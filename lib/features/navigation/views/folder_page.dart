@@ -734,7 +734,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
           .toList(growable: false);
       final toolIds = container.read(selectedToolIdsProvider);
       // Asked too before the folder's draft gives way to a new chat, with
-      // the files the send takes: a refusal leaves the user on this page.
+      // the files and context the send takes: a refusal leaves the user here.
       final sendingModel = container.read(selectedModelProvider);
       ensureHermesFilesStayInHermesChats(
         toHermes: sendingModel != null && isHermesModel(sendingModel),
@@ -742,7 +742,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         attachmentIds: uploadedFileIds,
         states: files.attachments,
       );
-
+      chat.refuseContextNotTaken(container, chat: null);
       ConduitHaptics.selectionClick();
       container.read(temporaryChatEnabledProvider.notifier).startNewChat();
       container.read(pendingFolderIdProvider.notifier).set(widget.folderId);
@@ -816,11 +816,11 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       // Hermes or nowhere.
       if (mounted) showHermesFilesRefused(context, error.reason);
       return null;
+    } on ChatContextNotTakenException {
+      if (mounted) showChatContextNotTaken(context);
+      return null;
     } catch (e, stackTrace) {
-      // durableSend adds an optimistic streaming placeholder before its
-      // throwable DB work; on failure recover the UI by finishing the
-      // placeholder so it does not hang in `isStreaming: true` forever
-      // (parity with chat_page.dart).
+      // Finishes the optimistic placeholder so it does not stay streaming.
       DebugLogger.error(
         'durable-send-failed',
         scope: 'navigation/folder',

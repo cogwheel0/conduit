@@ -250,6 +250,9 @@ pub struct ChatComposer {
     pub composer: Entity<ComposerStore>,
     pub input: Entity<TextareaState>,
     menu: Option<Menu>,
+    /// Whether `#` was offered when the text or the store last changed: a
+    /// word typed before the answer is read again once it offers context.
+    context_offered: bool,
     form: Option<PromptForm>,
     /// Bumped by each `prompts.render` and by Cancel: only the latest
     /// request, while it is not cancelled, changes the draft or the form.
@@ -481,6 +484,23 @@ impl ChatComposer {
                 }
                 // Dictation follows the draft and its model.
                 this.sync_dictation_target(cx);
+                let offered = store.read(cx).context_offered();
+                if std::mem::replace(&mut this.context_offered, offered) != offered
+                    && offered
+                    && this.menu.is_none()
+                {
+                    this.text_changed(cx);
+                }
+                // A `#` menu open for a model that no longer takes context
+                // closes: nothing chosen from it would go.
+                if !offered
+                    && this
+                        .menu
+                        .as_ref()
+                        .is_some_and(|m| m.trigger.kind == TriggerKind::Knowledge)
+                {
+                    this.menu = None;
+                }
                 cx.notify()
             }),
             // The menu and picker keys, ahead of the text field's own; ⌘↩
@@ -584,6 +604,7 @@ impl ChatComposer {
             composer,
             input,
             menu: None,
+            context_offered: false,
             form: None,
             prompt_request: 0,
             picker: None,
@@ -1056,10 +1077,10 @@ impl ChatComposer {
     /// Why Send waits though there is something to send: a file shown
     /// failed, which the message would go without.
     fn send_blocked_reason(&self, cx: &App) -> Option<String> {
-        self.composer
-            .read(cx)
+        let store = self.composer.read(cx);
+        store
             .send_blocked()
-            .then(|| cx.l10n().desktop_send_blocked_by_failed_attachment())
+            .then(|| send_blocked_why(cx.l10n(), store))
     }
 
     /// What Enter does while an answer is written: queue (Open WebUI), hand
@@ -1311,6 +1332,9 @@ impl ChatComposer {
         self.composer
             .update(cx, |c, cx| c.draft_changed(&value, cx));
         let options = self.composer.read(cx).options.clone();
+        // `#` as the model the message goes to takes context (an `@` one's).
+        let context = self.composer.read(cx).context_offered();
+        self.context_offered = context;
         // A trigger the model cannot take is plain text: `$` without Open
         // WebUI skills, `#` with Hermes.
         let channel_mode = self.channel_mode;
@@ -1318,7 +1342,7 @@ impl ChatComposer {
             .filter(|t| match t.kind {
                 _ if channel_mode => t.kind == TriggerKind::Model,
                 TriggerKind::Skill => options.skills,
-                TriggerKind::Knowledge => options.context,
+                TriggerKind::Knowledge => context,
                 _ => true,
             })
             .or_else(|| {
@@ -3343,16 +3367,23 @@ const CHIP_HEIGHT: f32 = 26.;
 /// What a chip's remove button does.
 type RemoveFn = Rc<dyn Fn(&mut Window, &mut App)>;
 
+/// `left_out`: what the chip says it is when it stays out of the next
+/// message, drawn muted.
 fn chip(
     id: String,
     label: String,
     t: &ConduitTheme,
     on_remove: RemoveFn,
     remove_label: String,
+    left_out: Option<String>,
 ) -> AnyElement {
     let r = t.roles;
+    let muted = left_out.is_some();
     div()
         .id(ElementId::Name(id.clone().into()))
+        .when_some(left_out, |d, why| {
+            d.role(Role::Group).aria_label(SharedString::from(why))
+        })
         .h(px(CHIP_HEIGHT))
         .pl(px(10.))
         .pr(px(3.))
@@ -3364,7 +3395,7 @@ fn chip(
         .map(|d| conduit_components::views::primitives::hairline(d, r.border_strong))
         .text_size(px(t.metrics.small))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(r.text)
+        .text_color(if muted { r.text_subtle } else { r.text })
         .child(SharedString::from(label))
         .child(
             IconButton::new(
@@ -3382,6 +3413,7 @@ fn chip(
 /// a web page or a transcript.
 fn context_chip(
     c: &ContextAttachmentDto,
+    left_out: bool,
     composer: &Entity<ComposerStore>,
     t: &ConduitTheme,
     cx: &App,
@@ -3407,7 +3439,11 @@ fn context_chip(
     div()
         .id(ElementId::Name(format!("context-{}", c.id).into()))
         .role(Role::Group)
-        .aria_label(SharedString::from(format!("{kind}: {}", c.name)))
+        .aria_label(SharedString::from(if left_out {
+            l10n.desktop_context_chip_left_out(&c.name)
+        } else {
+            format!("{kind}: {}", c.name)
+        }))
         .h(px(CHIP_HEIGHT))
         .max_w(px(260.))
         .pl(px(8.))
@@ -3420,7 +3456,7 @@ fn context_chip(
         .map(|d| conduit_components::views::primitives::hairline(d, r.border_strong))
         .text_size(px(t.metrics.small))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(r.text)
+        .text_color(if left_out { r.text_subtle } else { r.text })
         .child(icon(ic, 12., r.text_subtle))
         .child(
             div()
@@ -3442,7 +3478,9 @@ fn context_chip(
         .into_any_element()
 }
 
-pub(crate) use super::composer_notices::{composer_notice, composer_notice_about};
+pub(crate) use super::composer_notices::{
+    composer_notice, composer_notice_about, send_blocked_about, send_blocked_why,
+};
 
 /// Where a held file goes, as its chip's tooltip and accessible label say.
 pub(crate) fn held_destination_text(
@@ -4583,10 +4621,11 @@ impl Render for ChatComposer {
             .collect();
         let mention = store.mention.clone();
         let knowledge: Vec<KnowledgeSummary> = store.knowledge.clone();
+        let context_left_out = store.context_left_out();
         let context: Vec<AnyElement> = store
             .context
             .iter()
-            .map(|c| context_chip(c, &composer, &t, cx))
+            .map(|c| context_chip(c, context_left_out, &composer, &t, cx))
             .collect();
         let options = store.answered_options().cloned().unwrap_or_default();
         let (web_search, image_generation) = (store.web_search, store.image_generation);
@@ -4805,6 +4844,7 @@ impl Render for ChatComposer {
                         composer.update(cx, |c, cx| c.remove_compare_with(&id, cx))
                     }),
                     remove,
+                    None,
                 ));
             }
         }
@@ -4816,6 +4856,7 @@ impl Render for ChatComposer {
                 &t,
                 Rc::new(move |_, cx| composer.update(cx, |c, cx| c.set_mention(None, cx))),
                 l10n.desktop_clear_mention(),
+                None,
             ));
         }
         for k in &knowledge {
@@ -4827,6 +4868,7 @@ impl Render for ChatComposer {
                 &t,
                 Rc::new(move |_, cx| composer.update(cx, |c, cx| c.remove_knowledge(&id, cx))),
                 l10n.desktop_remove_attachment(&k.name),
+                context_left_out.then(|| l10n.desktop_context_chip_left_out(&k.name)),
             ));
         }
 
@@ -6598,6 +6640,57 @@ mod tests {
             view.read_with(cx, |c, _| c.menu.as_ref().map(|m| m.trigger.kind)),
             Some(TriggerKind::Model)
         );
+    }
+
+    /// Review (4887237278): `#` typed while the model's answer is out opens
+    /// its menu once the answer says the model takes context.
+    #[gpui_kit::test]
+    fn hash_opens_once_the_models_answer_offers_context(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<conduit_protocol::methods::ComposerOptions>(|_| {
+            Ok(serde_json::json!({ "context": true }))
+        });
+        let (view, cx, _) = composer_on(daemon.clone(), cx);
+        let store = view.read_with(cx, |c, _| c.composer.clone());
+        let answer = daemon.hold::<conduit_protocol::methods::ComposerOptions>();
+        store.update(cx, |s, cx| s.refresh_options(cx));
+        cx.run_until_parked();
+        cx.simulate_input("Use #");
+        assert!(
+            view.read_with(cx, |c, _| c.menu.is_none()),
+            "offered unanswered"
+        );
+        drop(answer);
+        cx.run_until_parked();
+        assert_eq!(
+            view.read_with(cx, |c, _| c.menu.as_ref().map(|m| m.trigger.kind)),
+            Some(TriggerKind::Knowledge)
+        );
+    }
+
+    /// Review (4887711322 follow-up 4887711330): an open `#` menu closes
+    /// once the model the message goes to no longer takes context, so no
+    /// item is attached for a model that would leave it out.
+    #[gpui_kit::test]
+    fn the_hash_menu_closes_once_context_is_no_longer_offered(cx: &mut TestAppContext) {
+        let takes = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let daemon = FakeDaemon::new();
+        let answer = takes.clone();
+        daemon.on::<conduit_protocol::methods::ComposerOptions>(move |_| {
+            let context = answer.load(std::sync::atomic::Ordering::SeqCst);
+            Ok(serde_json::json!({ "context": context }))
+        });
+        let (view, cx, _) = composer_on(daemon, cx);
+        cx.simulate_input("Use #");
+        assert_eq!(
+            view.read_with(cx, |c, _| c.menu.as_ref().map(|m| m.trigger.kind)),
+            Some(TriggerKind::Knowledge)
+        );
+        takes.store(false, std::sync::atomic::Ordering::SeqCst);
+        let store = view.read_with(cx, |c, _| c.composer.clone());
+        store.update(cx, |s, cx| s.refresh_options(cx));
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |c, _| c.menu.is_none()), "still open");
     }
 
     #[gpui_kit::test]

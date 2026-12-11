@@ -2085,6 +2085,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         );
       }
       return false;
+    } on ChatContextNotTakenException {
+      // Refused before anything was written; the draft and its context stay
+      // for the context to be removed or another model chosen.
+      if (mounted) showChatContextNotTaken(context);
+      return false;
     } on LibreChatTemporaryChatException {
       // Refused before anything was sent; the draft stays for once temporary
       // chat is off.

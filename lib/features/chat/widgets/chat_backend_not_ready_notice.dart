@@ -29,6 +29,17 @@ String chatBackendNotReadyMessage(
   ChatBackendNotReady.modelUnavailable => l10n.chatBackendModelUnavailable,
 };
 
+/// Says a message was not sent because the context attached to it (notes,
+/// knowledge, web pages) is not taken by the model it goes to
+/// ([ChatContextNotTakenException]); the draft and its context stay.
+void showChatContextNotTaken(BuildContext context) {
+  AdaptiveSnackBar.show(
+    context,
+    message: AppLocalizations.of(context)!.chatContextNotTaken,
+    type: AdaptiveSnackBarType.error,
+  );
+}
+
 /// Says why a send, regenerate or edit was refused before anything was
 /// written. A Hermes gateway waiting for its sign-in is offered it here, as
 /// the error card on a failed answer offered it; the draft is still there to

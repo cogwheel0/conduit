@@ -71,16 +71,29 @@ ChatSendRoute chatSendRoute(ChatSendRouteFacts facts) {
 bool chatSendSignalsTurnStart(ChatSendRouteFacts facts) =>
     facts.hermesModel || facts.directBinding == DirectModelSource.device;
 
-/// Whether the send takes the composer's context attachments. A LibreChat
-/// send never reads them; a Hermes send refuses them
-/// (`HermesAttachmentsUnsupportedException`), and so does a Direct
-/// connection's on the device (`DirectChatInputException`); every other send
-/// puts them in the message.
+/// Whether the send takes the composer's context attachments. A LibreChat,
+/// Hermes or device Direct send refuses them before the turn shows
+/// ([ChatContextNotTakenException]); every other send puts them in the
+/// message.
 bool chatSendTakesContext(ChatSendRouteFacts facts) =>
     !facts.hermesModel &&
     !facts.libreChatModel &&
     !facts.libreChatChat &&
     facts.directBinding != DirectModelSource.device;
+
+/// Raised when a send carries context attachments that its backend does not
+/// take ([chatSendTakesContext]), before anything is written or sent: the
+/// context and the draft stay.
+final class ChatContextNotTakenException implements Exception {
+  const ChatContextNotTakenException();
+
+  String get message =>
+      'This model cannot use notes, knowledge or web pages. Remove them to '
+      'send.';
+
+  @override
+  String toString() => message;
+}
 
 /// Whether a send made offline is said to be queued: the app has a durable
 /// store and the chat is not temporary, whatever the model.

@@ -1121,6 +1121,27 @@ void main() {
     check(onDisk(root)).isEmpty();
   });
 
+  // A Direct model on this computer takes no `#` context: a send that
+  // carries some is refused before anything is written or sent, whoever
+  // sends it.
+  test('context goes to no model that takes none', () async {
+    final before = provider.requests.length;
+    await refused(
+      turns.send(
+        SendTurn(
+          model: model,
+          text: 'What do the tide notes say?',
+          knowledge: const <KnowledgeSummary>[
+            KnowledgeSummary(id: 'kb-tides', name: 'Tide notes'),
+          ],
+        ),
+      ),
+      ConduitErrorCodes.unsupported,
+      reason: 'contextNotOffered',
+    );
+    check(provider.requests.length).equals(before);
+  });
+
   test('the composer is told where the files go, with the limits', () async {
     final options = await ComposerService(
       runtime.container,

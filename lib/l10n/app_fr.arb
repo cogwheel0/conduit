@@ -5492,5 +5492,6 @@
   "chatShareUnavailableOnDevice": "Cette conversation est conservée sur cet appareil, elle n'a donc pas de lien à partager.",
   "chatShareUnavailableTemporary": "Une conversation temporaire n'est pas enregistrée, elle n'a donc pas de lien à partager.",
   "chatShareUnavailableHermes": "Les conversations Hermes n'ont pas de liens à partager.",
-  "chatShareUnavailableReadOnly": "Cette conversation appartient à quelqu'un d'autre, vous ne pouvez donc pas la partager."
+  "chatShareUnavailableReadOnly": "Cette conversation appartient à quelqu'un d'autre, vous ne pouvez donc pas la partager.",
+  "chatContextNotTaken": "Ce modèle ne peut pas utiliser de notes, de connaissances ni de pages web. Retirez-les pour envoyer."
 }

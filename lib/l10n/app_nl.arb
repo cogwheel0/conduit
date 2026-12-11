@@ -5491,5 +5491,6 @@
   "chatShareUnavailableOnDevice": "Deze chat staat op dit apparaat, dus er is geen link om te delen.",
   "chatShareUnavailableTemporary": "Een tijdelijke chat wordt niet opgeslagen, dus er is geen link om te delen.",
   "chatShareUnavailableHermes": "Hermes-chats hebben geen links om te delen.",
-  "chatShareUnavailableReadOnly": "Deze chat is van iemand anders, dus je kunt hem niet delen."
+  "chatShareUnavailableReadOnly": "Deze chat is van iemand anders, dus je kunt hem niet delen.",
+  "chatContextNotTaken": "Dit model kan geen notities, kennis of webpagina's gebruiken. Verwijder ze om te verzenden."
 }

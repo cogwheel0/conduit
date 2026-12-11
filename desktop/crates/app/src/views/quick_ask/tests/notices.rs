@@ -23,3 +23,35 @@ fn a_files_notice_goes_with_its_own_chip_only(cx: &mut TestAppContext) {
     store.update(vcx, |_, cx| cx.emit(ComposerEvent::FileGone { id: 2 }));
     assert_eq!(shown(vcx), None, "stayed after its file went");
 }
+
+/// Review (4886584149): Open in Conduit held back for context the model
+/// takes none of says so, and that notice goes once the context does.
+#[gpui_kit::test]
+fn a_context_notice_from_open_in_conduit_goes_with_the_context(cx: &mut TestAppContext) {
+    let (daemon, _stores, view, vcx, _temp) = bench(cx);
+    // The model takes no context.
+    daemon.on::<methods::ComposerOptions>(|_| Ok(serde_json::json!({ "context": false })));
+    let store = view.read_with(vcx, |v, _| v.composer_store.clone());
+    store.update(vcx, |s, cx| s.refresh_options(cx));
+    vcx.run_until_parked();
+    store.update(vcx, |s, cx| {
+        s.add_knowledge(
+            conduit_protocol::KnowledgeSummary {
+                id: "kb-tides".into(),
+                name: "Tide notes".into(),
+                description: None,
+            },
+            cx,
+        )
+    });
+    view.update_in(vcx, |v, window, cx| {
+        v.composer
+            .update(cx, |c, cx| c.set_text("Read this", window, cx));
+        v.notice = None;
+        v.open_in_conduit(window, cx);
+    });
+    let shown = |vcx: &mut VisualTestContext| view.read_with(vcx, |v, _| v.notice.clone());
+    assert!(shown(vcx).is_some(), "said nothing");
+    store.update(vcx, |s, cx| s.remove_knowledge("kb-tides", cx));
+    assert_eq!(shown(vcx), None, "stayed after the context went");
+}
