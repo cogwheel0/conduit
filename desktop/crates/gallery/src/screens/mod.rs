@@ -37,6 +37,9 @@ pub enum Screen {
     ModelPicker,
     /// The main window off the Mac, with the app's own chrome (D13).
     Chrome(ChromeShot),
+    /// Settings › Appearance off the Mac: the window's own controls in its
+    /// headers (Windows' caption buttons, GNOME's window controls).
+    SettingsChrome(ChromeStyle),
     /// One page of the redesign's primitives in their states.
     Primitives(primitives::Page),
 }
@@ -64,7 +67,12 @@ pub enum Frame {
     Scene { w: f32, h: f32 },
     /// A borderless, clear window the chrome draws whole: Windows rounds
     /// its corners; GNOME's frame draws its own shadow `inset` around it.
-    Chrome { inset: f32, radius: f32 },
+    Chrome {
+        inset: f32,
+        radius: f32,
+        w: f32,
+        h: f32,
+    },
 }
 
 impl Screen {
@@ -101,6 +109,8 @@ impl Screen {
             start_controls: false,
             submenu: true,
         }),
+        Screen::SettingsChrome(ChromeStyle::Windows),
+        Screen::SettingsChrome(ChromeStyle::Gnome),
         Screen::Primitives(primitives::Page::Glass),
         Screen::Primitives(primitives::Page::GlassOpaque),
         Screen::Primitives(primitives::Page::DiscAndTitle),
@@ -121,6 +131,8 @@ impl Screen {
             Screen::PaletteRecent => "palette-recent",
             Screen::PaletteSearch => "palette-search",
             Screen::SettingsAppearance => "settings-appearance",
+            Screen::SettingsChrome(ChromeStyle::Windows) => "settings-windows",
+            Screen::SettingsChrome(ChromeStyle::Gnome) => "settings-gnome",
             Screen::ApprovalTool => "approval-tool",
             Screen::ApprovalSelect => "approval-select",
             Screen::QuickAsk => "quick-ask",
@@ -154,7 +166,7 @@ impl Screen {
             Screen::MainLong => 6,
             Screen::Sidebar => 7,
             Screen::PaletteRecent | Screen::PaletteSearch => 8,
-            Screen::SettingsAppearance => 9,
+            Screen::SettingsAppearance | Screen::SettingsChrome(_) => 9,
             Screen::ApprovalTool | Screen::ApprovalSelect => 10,
             Screen::QuickAsk | Screen::QuickAskEmpty => 11,
             Screen::MenuBar | Screen::ContextMenu => 12,
@@ -204,6 +216,20 @@ impl Screen {
                     ChromeStyle::Windows => 8.,
                     ChromeStyle::Gnome => 0.,
                 },
+                w: MAIN_WINDOW_SIZE.0,
+                h: MAIN_WINDOW_SIZE.1,
+            },
+            Screen::SettingsChrome(style) => Frame::Chrome {
+                inset: match style {
+                    ChromeStyle::Windows => 0.,
+                    ChromeStyle::Gnome => conduit_components::chrome::controls::SHADOW,
+                },
+                radius: match style {
+                    ChromeStyle::Windows => 8.,
+                    ChromeStyle::Gnome => 0.,
+                },
+                w: conduit_components::views::settings::SETTINGS_WINDOW_SIZE.0,
+                h: conduit_components::views::settings::SETTINGS_WINDOW_SIZE.1,
             },
             _ => Frame::Main { sidebar: material },
         }
@@ -215,10 +241,7 @@ impl Screen {
             Frame::Settings => (860., 760.),
             Frame::QuickAsk => QUICK_ASK_SIZE,
             Frame::Scene { w, h } => (w, h),
-            Frame::Chrome { inset, .. } => (
-                MAIN_WINDOW_SIZE.0 + 2. * inset,
-                MAIN_WINDOW_SIZE.1 + 2. * inset,
-            ),
+            Frame::Chrome { inset, w, h, .. } => (w + 2. * inset, h + 2. * inset),
         }
     }
 }
