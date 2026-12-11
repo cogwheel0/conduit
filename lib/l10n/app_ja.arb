@@ -7302,5 +7302,6 @@
   "chatShareUnavailableOnDevice": "このチャットはこのデバイスに保存されているため、共有するリンクがありません。",
   "chatShareUnavailableTemporary": "一時チャットは保存されないため、共有するリンクがありません。",
   "chatShareUnavailableHermes": "Hermes のチャットには共有するリンクがありません。",
-  "chatShareUnavailableReadOnly": "このチャットは他のユーザーのものなので、共有できません。"
+  "chatShareUnavailableReadOnly": "このチャットは他のユーザーのものなので、共有できません。",
+  "chatContextNotTaken": "このモデルはメモ、ナレッジ、Webページを使えません。送信するには削除してください。"
 }

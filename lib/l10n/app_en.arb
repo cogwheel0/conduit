@@ -12551,5 +12551,9 @@
   "chatShareUnavailableReadOnly": "This chat belongs to someone else, so you can't share it.",
   "@chatShareUnavailableReadOnly": {
     "description": "Shown on the native iPhone chat page when Share Chat is asked for another user's chat reached through a shared folder: its server refuses any change."
+  },
+  "chatContextNotTaken": "This model can't use notes, knowledge or web pages. Remove them to send.",
+  "@chatContextNotTaken": {
+    "description": "Shown when a message is not sent because notes, knowledge or web pages are attached (with #, the + menu, Share or Shortcuts) and the model it goes to cannot use them: a LibreChat model, a Hermes agent, or a Direct or Apple model on the device. The draft and its attachments stay. Not tied to one screen: any send that is refused for this reason shows it."
   }
 }

@@ -7608,5 +7608,6 @@
   "chatShareUnavailableOnDevice": "Tento chat je uložen v tomto zařízení, takže nemá odkaz ke sdílení.",
   "chatShareUnavailableTemporary": "Dočasný chat se neukládá, takže nemá odkaz ke sdílení.",
   "chatShareUnavailableHermes": "Chaty Hermes nemají odkazy ke sdílení.",
-  "chatShareUnavailableReadOnly": "Tento chat patří někomu jinému, takže ho nemůžete sdílet."
+  "chatShareUnavailableReadOnly": "Tento chat patří někomu jinému, takže ho nemůžete sdílet.",
+  "chatContextNotTaken": "Tento model nemůže používat poznámky, znalosti ani webové stránky. Před odesláním je odeberte."
 }

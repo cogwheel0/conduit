@@ -5480,5 +5480,6 @@
   "chatShareUnavailableOnDevice": "Este chat se guarda en este dispositivo, así que no tiene un enlace para compartir.",
   "chatShareUnavailableTemporary": "Un chat temporal no se guarda, así que no tiene un enlace para compartir.",
   "chatShareUnavailableHermes": "Los chats de Hermes no tienen enlaces para compartir.",
-  "chatShareUnavailableReadOnly": "Este chat pertenece a otra persona, así que no puedes compartirlo."
+  "chatShareUnavailableReadOnly": "Este chat pertenece a otra persona, así que no puedes compartirlo.",
+  "chatContextNotTaken": "Este modelo no puede usar notas, conocimiento ni páginas web. Quítalos para enviar."
 }

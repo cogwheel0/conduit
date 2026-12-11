@@ -816,11 +816,11 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       // Hermes or nowhere.
       if (mounted) showHermesFilesRefused(context, error.reason);
       return null;
+    } on ChatContextNotTakenException {
+      if (mounted) showChatContextNotTaken(context);
+      return null;
     } catch (e, stackTrace) {
-      // durableSend adds an optimistic streaming placeholder before its
-      // throwable DB work; on failure recover the UI by finishing the
-      // placeholder so it does not hang in `isStreaming: true` forever
-      // (parity with chat_page.dart).
+      // Finishes the optimistic placeholder so it does not stay streaming.
       DebugLogger.error(
         'durable-send-failed',
         scope: 'navigation/folder',
