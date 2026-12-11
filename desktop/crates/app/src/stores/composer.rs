@@ -4665,6 +4665,36 @@ impl ComposerStore {
         }
     }
 
+    /// A turn's send that ended with `error` before the daemon said whether
+    /// it ran (a timeout, a dropped socket, a closed client): the files it
+    /// took (`sent`, given back) may still be on their way with it. A copy
+    /// on a LibreChat server is that send's until it ends, so it is never
+    /// let go from here: each is sent again for the next message, and the
+    /// first copy stays on the server if that send never went.
+    pub fn send_unresolved(&mut self, error: &RpcError, sent: &[u64], cx: &mut Context<Self>) {
+        if ![codes::TIMEOUT, codes::DISCONNECTED, codes::CLOSED]
+            .iter()
+            .any(|c| error.is(c))
+        {
+            return;
+        }
+        let mut again = false;
+        for a in &mut self.attachments {
+            if sent.contains(&a.local_id)
+                && a.to == Some(UploadTo::LibreChat)
+                && a.bytes.is_some()
+                && matches!(a.state, UploadState::Done { .. })
+            {
+                a.attempt = 1;
+                a.state = UploadState::Reading;
+                again = true;
+            }
+        }
+        if again {
+            self.release_held(cx);
+        }
+    }
+
     /// Puts back what a message that was not sent used up: its attachments
     /// before any added since, its knowledge, context and model unless
     /// chosen anew.

@@ -382,3 +382,56 @@ fn a_librechat_copy_replaced_after_a_reconnect_is_let_go(cx: &mut TestAppContext
     cx.run_until_parked();
     assert_eq!(copies(&daemon), 2, "the second copy kept");
 }
+
+/// Review (4885711007): a send whose end the Mac never heard (a timeout, a
+/// dropped socket) may still be taking its LibreChat files in the daemon:
+/// given back, they are sent again for the next message, and the copies
+/// that send holds are never let go from here, by a reconnect, Remove or
+/// emptying the message. A send the daemon refused lets them go as before.
+#[gpui_kit::test]
+fn a_send_whose_end_is_unknown_keeps_its_librechat_copies(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT])];
+    for (code, then) in [
+        ("rpc.timeout", "remove"),
+        ("rpc.timeout", "discard"),
+        ("transport.disconnected", "reconnect"),
+        ("rpc.invalidParams", "remove"),
+    ] {
+        let (daemon, store, _asked, gates) = gated_routed_store(LISTS, cx);
+        open_chat(&store, "c-librechat", cx);
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        let first = gates.lock().unwrap().remove(0);
+        let _ = first.send(uploaded("librechat-sent-copy"));
+        cx.run_until_parked();
+        let error = conduit_daemon::protocol::error(code, "no answer");
+        store.update(cx, |s, cx| {
+            let used = s.one_shot();
+            assert!(s.take_turn(vec![], cx).is_some(), "not sent");
+            let sent: Vec<u64> = used.attachments.iter().map(|a| a.local_id).collect();
+            assert!(s.give_back(used, cx));
+            s.send_unresolved(&error, &sent, cx);
+        });
+        cx.run_until_parked();
+        let unknown = code != "rpc.invalidParams";
+        assert_eq!(
+            gates.lock().unwrap().len(),
+            usize::from(unknown),
+            "{code}: sent again"
+        );
+        let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+        store.update(cx, |s, cx| match then {
+            "remove" => s.remove_attachment(id, cx),
+            "discard" => s.discard_message(cx),
+            _ => s.reconnected(cx),
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            released(&daemon).contains(&"librechat-sent-copy".to_string()),
+            !unknown,
+            "{code}, {then}: {:?}",
+            released(&daemon)
+        );
+    }
+}
