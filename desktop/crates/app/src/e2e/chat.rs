@@ -263,6 +263,28 @@ async fn read_only(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
             .unwrap_or_default()
     });
     pass &= ok("chats.get marks it read-only", read_only);
+    // Another user's chat still exports (it is read, never written).
+    let out = dir.join("exports");
+    std::fs::create_dir_all(&out).ok();
+    for format in [
+        conduit_protocol::ChatExportFormat::Json,
+        conduit_protocol::ChatExportFormat::Markdown,
+    ] {
+        let (id, out) = (chat.clone(), out.clone());
+        let task =
+            cx.update(move |cx| crate::views::chat::export::export_to_dir(id, format, out, cx));
+        let text = task
+            .await
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .unwrap_or_default();
+        pass &= ok(
+            &format!("another user's chat exports as {format:?}"),
+            match format {
+                conduit_protocol::ChatExportFormat::Json => text.contains("\"history\""),
+                _ => !text.trim().is_empty(),
+            },
+        );
+    }
     pass &= ok("edit, regenerate and rate are off", !can_branch);
     settle(cx, 800).await;
     shoot_main(dir, "chat-read-only", cx).await;
@@ -385,10 +407,17 @@ async fn shared_folder(
     let items = in_main(cx, move |mw, _, cx| {
         let sidebar = mw.sidebar.read(cx);
         let chat = sidebar.stores.chat_list.read(cx).find(&id).cloned();
-        chat.map(|c| sidebar.menu_items(&c, cx).len())
+        chat.map(|c| sidebar.menu_items(&c, cx))
     })
-    .flatten();
-    pass &= ok("and no context menu", items == Some(0));
+    .flatten()
+    .unwrap_or_default();
+    pass &= ok(
+        &format!("its context menu is Export alone ({items:?})"),
+        items.len() == 2
+            && items
+                .iter()
+                .all(|(_, c)| matches!(c, crate::views::sidebar::ChatCommand::Export(_))),
+    );
     in_main(cx, |mw, _, cx| {
         mw.sidebar.update(cx, |s, cx| s.hover(None, cx))
     });

@@ -600,6 +600,8 @@ pub struct MenuState {
     pub full_screen: bool,
     /// The open chat, when it takes changes (not another user's).
     pub chat: Option<ChatMenuState>,
+    /// The open chat is another user's, and may still be exported.
+    pub read_only_export: bool,
     /// The open Hermes session, whose commands the Chat menu has instead.
     pub hermes: Option<conduit_protocol::HermesSessionDto>,
     /// Chats are chosen in the sidebar: Archive, Move to and Delete… act
@@ -662,6 +664,7 @@ impl Default for MenuState {
             side_pane: None,
             full_screen: false,
             chat: None,
+            read_only_export: false,
             hermes: None,
             choosing: false,
             folders: vec![],
@@ -722,21 +725,21 @@ pub fn menu_state(cx: &App) -> MenuState {
         .main_view
         .as_ref()
         .is_some_and(|v| v.read(cx).chat_pane.read(cx).branches(cx));
-    let chat = state
+    let open = state
         .stores
         .navigation
         .read(cx)
         .selected_chat()
-        .and_then(|id| chat_list.find(id))
-        .filter(|c| !c.read_only)
-        .map(|c| ChatMenuState {
-            pinned: c.pinned,
-            archived: c.archived,
-            folder_id: c.folder_id.clone(),
-            unread: c.unread,
-            offered: c.menu.clone(),
-            branches,
-        });
+        .and_then(|id| chat_list.find(id));
+    let read_only_export = open.is_some_and(|c| c.read_only && c.menu.export);
+    let chat = open.filter(|c| !c.read_only).map(|c| ChatMenuState {
+        pinned: c.pinned,
+        archived: c.archived,
+        folder_id: c.folder_id.clone(),
+        unread: c.unread,
+        offered: c.menu.clone(),
+        branches,
+    });
     let mut folders: Vec<(String, String)> = chat_list
         .list
         .as_ref()
@@ -805,6 +808,7 @@ pub fn menu_state(cx: &App) -> MenuState {
         side_pane,
         full_screen,
         chat,
+        read_only_export,
         hermes,
         choosing,
         folders,
@@ -917,9 +921,10 @@ fn install(state: MenuState, cx: &mut App) {
 }
 
 /// Chat › Export Chat has nothing to export: no chat open, or one whose
-/// backend offers no export (the core's rule, as the menu item reads it).
+/// backend offers no export (the core's rule, as the menu item reads it;
+/// it offers another user's chat too).
 pub fn export_disabled(state: &MenuState) -> bool {
-    !state.chat.as_ref().is_some_and(|c| c.offered.export)
+    !(state.read_only_export || state.chat.as_ref().is_some_and(|c| c.offered.export))
         || taken_by_selection(
             state,
             &ChatCommand::Export(conduit_protocol::ChatExportFormat::Json),

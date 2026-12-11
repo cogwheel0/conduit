@@ -12,7 +12,7 @@ files:
   desktop/crates/app/src/intents.rs: 1594
   desktop/crates/app/src/keymap.rs: 2454
   desktop/crates/app/src/lib.rs: 2056
-  desktop/crates/app/src/menus.rs: 1655
+  desktop/crates/app/src/menus.rs: 1660
   desktop/crates/app/src/shell/sso.rs: 1551
   desktop/crates/app/src/stores/call.rs: 1591
   desktop/crates/app/src/stores/chat.rs: 9421
