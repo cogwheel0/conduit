@@ -372,6 +372,33 @@ void main() {
       },
     );
 
+    test('a chat the account reads but never stores (another user\'s, in a '
+        'shared folder) exports from the server, in both formats', () async {
+      api.raw['theirs'] = _serverEnvelope(
+        'theirs',
+        _branchedBlob(title: 'Their chat'),
+      );
+
+      final export = await service().exportChat('theirs');
+      check(export.fromServer).isTrue();
+      check(export.hasUnsyncedChanges).isFalse();
+      check(export.title).equals('Their chat');
+
+      final markdown = await service().exportChatTranscript('theirs');
+      check(markdown).startsWith('# Their chat\n');
+      check(markdown).contains('text of a3');
+      check(await db.chatsDao.getChat('theirs')).isNull();
+    });
+
+    test('a chat with no stored copy that the server refuses fails as an '
+        'unknown one does', () async {
+      api.rawFailure = _http(404);
+      await expectFailure(
+        service().exportChat('theirs'),
+        ChatDataControlsFailure.unavailable,
+      );
+    });
+
     test(
       'refuses an unknown or deleted chat and an account that changed',
       () async {
