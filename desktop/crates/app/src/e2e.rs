@@ -124,6 +124,7 @@ mod channels;
 mod chat;
 mod chat_settings;
 mod composer;
+mod context;
 mod continue_shared;
 mod dictation;
 mod direct;
@@ -786,6 +787,7 @@ pub async fn run(inputs: E2eInputs, dir: PathBuf, cx: &mut AsyncApp) -> bool {
         "direct" => direct(&inputs, &dir, cx).await,
         "direct-advanced" => direct::run(&inputs, &dir, cx).await,
         "attachments-direct" => attachments::run(&inputs, &dir, cx).await,
+        "context-backends" => context::run(&inputs, &dir, cx).await,
         "attachments-librechat" => attachments_librechat::run(&inputs, &dir, cx).await,
         "apple" => apple::run(&inputs, &dir, cx).await,
         "hermes" => hermes(&inputs, &dir, cx).await,

@@ -44,7 +44,7 @@ fn composer_text(cx: &mut App) -> String {
         .unwrap_or_default()
 }
 
-async fn type_text(text: &str, cx: &mut AsyncApp) {
+pub(super) async fn type_text(text: &str, cx: &mut AsyncApp) {
     let text = text.to_string();
     in_pane(cx, move |p, window, cx| {
         p.composer.update(cx, |c, cx| {
@@ -61,7 +61,7 @@ async fn menu_action(action: ComposerMenu, cx: &mut AsyncApp) {
     });
 }
 
-fn menu_rows(cx: &mut App) -> Option<(TriggerKind, MenuRows)> {
+pub(super) fn menu_rows(cx: &mut App) -> Option<(TriggerKind, MenuRows)> {
     let pane = pane(cx)?;
     let composer = pane.read(cx).composer.clone();
     composer.read(cx).menu_rows(cx)
@@ -69,7 +69,7 @@ fn menu_rows(cx: &mut App) -> Option<(TriggerKind, MenuRows)> {
 
 /// Waits for the open menu to list a row titled `title` (in `group`), and
 /// returns its index.
-async fn wait_row(group: Option<&str>, title: &str, cx: &mut AsyncApp) -> Option<usize> {
+pub(super) async fn wait_row(group: Option<&str>, title: &str, cx: &mut AsyncApp) -> Option<usize> {
     let (group, title) = (group.map(str::to_string), title.to_string());
     let found = wait_until(cx, Duration::from_secs(15), |cx| {
         menu_rows(cx).is_some_and(|(_, rows)| {
@@ -88,7 +88,7 @@ async fn wait_row(group: Option<&str>, title: &str, cx: &mut AsyncApp) -> Option
     })
 }
 
-async fn choose(index: usize, cx: &mut AsyncApp) {
+pub(super) async fn choose(index: usize, cx: &mut AsyncApp) {
     in_pane(cx, move |p, window, cx| {
         p.composer
             .update(cx, |c, cx| c.choose_menu_item(index, window, cx))
