@@ -3743,6 +3743,9 @@ pub(crate) enum ActiveTooltip {
         tooltip: AnyTooltip,
         _task: Task<()>,
     },
+    /// The element was pressed while hovered (its menu may be open over it):
+    /// no tooltip until the pointer leaves it.
+    Suppressed,
 }
 
 pub(crate) fn clear_active_tooltip(
@@ -3754,6 +3757,7 @@ pub(crate) fn clear_active_tooltip(
         Some(ActiveTooltip::WaitingForShow { .. }) => {}
         Some(ActiveTooltip::Visible { .. }) => window.refresh(),
         Some(ActiveTooltip::WaitingForHide { .. }) => window.refresh(),
+        Some(ActiveTooltip::Suppressed) => {}
     }
 }
 
@@ -3766,6 +3770,7 @@ pub(crate) fn clear_active_tooltip_if_not_hoverable(
         Some(ActiveTooltip::WaitingForShow { .. }) => false,
         Some(ActiveTooltip::Visible { is_hoverable, .. }) => !is_hoverable,
         Some(ActiveTooltip::WaitingForHide { .. }) => false,
+        Some(ActiveTooltip::Suppressed) => false,
     };
     if should_clear {
         active_tooltip.borrow_mut().take();
@@ -3780,6 +3785,7 @@ pub(crate) fn set_tooltip_on_window(
     let tooltip = match active_tooltip.borrow().as_ref() {
         None => return None,
         Some(ActiveTooltip::WaitingForShow { .. }) => return None,
+        Some(ActiveTooltip::Suppressed) => return None,
         Some(ActiveTooltip::Visible { tooltip, .. }) => tooltip.clone(),
         Some(ActiveTooltip::WaitingForHide { tooltip, .. }) => tooltip.clone(),
     };
@@ -3822,10 +3828,32 @@ pub(crate) fn register_tooltip_mouse_handlers(
 
     window.on_mouse_event({
         let active_tooltip = active_tooltip.clone();
-        move |_: &MouseDownEvent, _phase, window: &mut Window, _cx| {
-            if !tooltip_id.is_some_and(|tooltip_id| tooltip_id.is_hovered(window)) {
-                clear_active_tooltip_if_not_hoverable(&active_tooltip, window);
+        let check_is_hovered = check_is_hovered.clone();
+        move |_: &MouseDownEvent, phase, window: &mut Window, _cx| {
+            if tooltip_id.is_some_and(|tooltip_id| tooltip_id.is_hovered(window)) {
+                return;
             }
+            // Conduit patch 10: a press on the element itself keeps its tooltip
+            // away until the pointer leaves (a menu it opens is under the
+            // pointer), as AppKit's tooltips do.
+            if phase.bubble() && check_is_hovered(window) {
+                let is_hoverable = matches!(
+                    active_tooltip.borrow().as_ref(),
+                    Some(ActiveTooltip::Visible { is_hoverable: true, .. })
+                );
+                if !is_hoverable {
+                    let was_visible = matches!(
+                        active_tooltip.borrow().as_ref(),
+                        Some(ActiveTooltip::Visible { .. } | ActiveTooltip::WaitingForHide { .. })
+                    );
+                    active_tooltip.borrow_mut().replace(ActiveTooltip::Suppressed);
+                    if was_visible {
+                        window.refresh();
+                    }
+                }
+                return;
+            }
+            clear_active_tooltip_if_not_hoverable(&active_tooltip, window);
         }
     });
 
@@ -3921,6 +3949,14 @@ fn handle_tooltip_mouse_move(
         Some(ActiveTooltip::WaitingForShow { .. }) => {
             let is_hovered = check_is_hovered(window);
             if is_hovered {
+                Action::None
+            } else {
+                Action::CancelShow
+            }
+        }
+        // Conduit patch 10: pressed; shown again only after the pointer left.
+        Some(ActiveTooltip::Suppressed) => {
+            if check_is_hovered(window) {
                 Action::None
             } else {
                 Action::CancelShow
@@ -4073,7 +4109,9 @@ fn handle_tooltip_check_visible_and_update(
                 Action::None
             }
         }
-        None | Some(ActiveTooltip::WaitingForShow { .. }) => Action::None,
+        None | Some(ActiveTooltip::WaitingForShow { .. } | ActiveTooltip::Suppressed) => {
+            Action::None
+        }
     };
 
     match action {
