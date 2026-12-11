@@ -300,6 +300,7 @@ final class DirectFilesService {
           _tries[key] = left;
         } else {
           _tries.remove(key);
+          _trimFences();
         }
       }
     }
@@ -476,13 +477,20 @@ final class DirectFilesService {
   void _fence(String key, int sequence) {
     _fences.remove(key);
     _fences[key] = sequence;
+    _trimFences();
+  }
+
+  /// Back to [_maxFences], the oldest keys first, once tries end: a key
+  /// with a try still being written keeps the fence that refuses it, so a
+  /// burst may leave more, until its tries end.
+  void _trimFences() {
     if (_fences.length <= _maxFences) return;
-    // The oldest key with no try on its way: one still being written keeps
-    // the fence that refuses it.
-    for (final old in _fences.keys) {
-      if (_tries.containsKey(old)) continue;
+    final idle = <String>[
+      for (final old in _fences.keys)
+        if (!_tries.containsKey(old)) old,
+    ];
+    for (final old in idle.take(_fences.length - _maxFences)) {
       _fences.remove(old);
-      return;
     }
   }
 
@@ -607,8 +615,10 @@ final class DirectFilesService {
     required Model model,
     required String? chatId,
   }) async {
-    const gone = RpcError(
+    // Names the file, for the composer to offer Try Again on its chip.
+    RpcError gone(String id) => RpcError(
       code: ConduitErrorCodes.notFound,
+      args: <String, String>{'reason': 'heldFileGone', 'fileId': id},
       debugMessage: 'a file held on this computer is no longer here',
     );
     final unique = fileIds.toSet().toList();
@@ -616,7 +626,7 @@ final class DirectFilesService {
     for (final id in unique) {
       final held = _held[id];
       if (held == null) {
-        if (holds(id)) throw gone;
+        if (holds(id)) throw gone(id);
         continue;
       }
       if (held.modelId != model.id ||
@@ -706,7 +716,7 @@ final class DirectFilesService {
         try {
           bytes = await held.file.readAsBytes();
         } on FileSystemException {
-          throw gone;
+          throw gone(id);
         }
         attachmentId = 'data:$image;base64,${base64Encode(bytes)}';
       } else if (held.pdf) {
@@ -732,7 +742,7 @@ final class DirectFilesService {
     }
     // Let go while being read (sent elsewhere, removed): not sent.
     for (final entry in taken.entries) {
-      if (!identical(_held[entry.key], entry.value)) throw gone;
+      if (!identical(_held[entry.key], entry.value)) throw gone(entry.key);
     }
     return DirectTurnFiles(attachmentIds: ids, states: states);
   }

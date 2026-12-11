@@ -119,6 +119,16 @@ impl ToastStore {
         self.push(level, message.into(), None, None, Some(about), cx);
     }
 
+    /// What was said about `about` no longer holds (its file left): its
+    /// notice goes.
+    pub fn dismiss_about(&mut self, about: &str, cx: &mut Context<Self>) {
+        let before = self.toasts.len();
+        self.toasts.retain(|t| t.about.as_deref() != Some(about));
+        if self.toasts.len() != before {
+            cx.notify();
+        }
+    }
+
     /// A toast whose button says `label` and runs `run` (pressing it
     /// dismisses the toast first): an in-app notification banner.
     pub fn show_with_action(
@@ -153,12 +163,14 @@ impl ToastStore {
         }
         announce(message.clone(), priority(level), cx);
         // The same notice twice in a row is one, unless it carries an action
-        // (Open, Try Again): each one's action stays reachable.
+        // (Open, Try Again): each one's action stays reachable. A notice
+        // about something is the same only as one about the same thing:
+        // each keeps its own, to leave with it.
         if retry.is_none()
             && self
                 .toasts
                 .last()
-                .is_some_and(|t| t.message == message && t.level == level)
+                .is_some_and(|t| t.message == message && t.level == level && t.about == about)
         {
             return;
         }
@@ -221,6 +233,36 @@ mod tests {
                 .collect::<Vec<_>>()
         });
         assert_eq!(messages, ["other", "newest"]);
+    }
+
+    /// Review (4875553449): a notice about one thing is not swallowed as a
+    /// repeat of the same words about another, and goes when what it is
+    /// about goes.
+    #[gpui_kit::test]
+    fn the_same_words_about_two_things_are_two_notices(cx: &mut TestAppContext) {
+        let store = cx.new(|_| ToastStore::new());
+        let messages = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                s.toasts
+                    .iter()
+                    .map(|t| (t.about.clone().unwrap_or_default(), t.message.clone()))
+                    .collect::<Vec<_>>()
+            })
+        };
+        store.update(cx, |s, cx| {
+            s.show_about(NoticeLevel::Warning, "a", "too large", cx);
+            s.show_about(NoticeLevel::Warning, "b", "unsupported", cx);
+            s.show_about(NoticeLevel::Warning, "b", "too large", cx);
+        });
+        assert_eq!(
+            messages(cx),
+            [
+                ("a".to_string(), "too large".to_string()),
+                ("b".to_string(), "too large".to_string())
+            ]
+        );
+        store.update(cx, |s, cx| s.dismiss_about("a", cx));
+        assert_eq!(messages(cx), [("b".to_string(), "too large".to_string())]);
     }
 
     #[gpui_kit::test]

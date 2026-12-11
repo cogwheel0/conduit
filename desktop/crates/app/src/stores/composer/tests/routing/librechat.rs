@@ -1,0 +1,215 @@
+//! A LibreChat model's files: sent to the LibreChat server of the account
+//! in use, for that model, and only there.
+
+use super::*;
+
+/// The model each upload was sent for, in order.
+type ModelLog = Arc<Mutex<Vec<Option<String>>>>;
+
+/// [`routed_store`] whose uploads also say which model each was sent for.
+fn librechat_store(
+    lists: &'static [(&'static str, &'static [&'static str])],
+    cx: &mut TestAppContext,
+) -> (FakeDaemon, Entity<ComposerStore>, UploadLog, ModelLog) {
+    let daemon = FakeDaemon::new();
+    core_verdicts(&daemon, true);
+    daemon.returns::<methods::DraftsGet>(Draft::default());
+    models_by_chat(&daemon, lists);
+    let asked: UploadLog = Arc::default();
+    let models: ModelLog = Arc::default();
+    let routed = routed_uploader(asked.clone());
+    let named = models.clone();
+    let uploader: Uploader = Arc::new(move |req: UploadRequest| {
+        named.lock().unwrap().push(req.model.clone());
+        routed(req)
+    });
+    let rpc = daemon.rpc();
+    let store = cx.new(|_| ComposerStore::new(rpc, Some(uploader)).with_converter(None));
+    (daemon, store, asked, models)
+}
+
+/// A file for an `@` LibreChat model in an Open WebUI chat goes to
+/// LibreChat for that model; one whose `@` goes before its verdict comes
+/// goes nowhere, kept for Try Again.
+#[gpui_kit::test]
+fn an_at_librechat_models_file_goes_there_for_it_or_nowhere(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel", LIBRECHAT])];
+    let (daemon, store, asked, models) = librechat_store(LISTS, cx);
+    open_chat(&store, "c-owui", cx);
+    store.update(cx, |s, cx| {
+        s.set_mention(Some(model(LIBRECHAT, "River")), cx)
+    });
+    cx.run_until_parked();
+    let notes = a_file("Tide table.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+    cx.run_until_parked();
+    assert_eq!(sent_to(&asked, UploadTo::LibreChat), vec!["Tide table.txt"]);
+    assert_eq!(*models.lock().unwrap(), [Some(LIBRECHAT.to_string())]);
+    store.update(cx, |s, cx| s.discard_message(cx));
+
+    // The `@` gone before its verdict: nothing goes anywhere.
+    store.update(cx, |s, cx| s.set_mention(None, cx));
+    cx.run_until_parked();
+    let verdict = daemon.hold::<methods::ComposerOptions>();
+    store.update(cx, |s, cx| {
+        s.set_mention(Some(model(LIBRECHAT, "River")), cx)
+    });
+    let moon = a_file("Moon phases.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&moon), cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| s.set_mention(None, cx));
+    drop(verdict);
+    cx.run_until_parked();
+    assert_eq!(sent_to(&asked, UploadTo::LibreChat), vec!["Tide table.txt"]);
+    assert_eq!(sent_to(&asked, UploadTo::OpenWebUi), Vec::<String>::new());
+    store.read_with(cx, |s, _| {
+        assert_eq!(s.attachments[0].refusal(), Some(Refusal::NotYetForModel));
+        assert!(s.attachments[0].can_retry());
+    });
+    store.update(cx, |s, cx| s.discard_message(cx));
+
+    // Added for an `@` Direct model whose verdict is out, then the `@` is
+    // a LibreChat model: never sent to LibreChat on its own.
+    let verdict = daemon.hold::<methods::ComposerOptions>();
+    store.update(cx, |s, cx| s.set_mention(Some(model(DIRECT, "Direct")), cx));
+    let tern = a_file("Tern count.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&tern), cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| {
+        s.set_mention(Some(model(LIBRECHAT, "River")), cx)
+    });
+    drop(verdict);
+    cx.run_until_parked();
+    assert_eq!(sent_to(&asked, UploadTo::LibreChat), vec!["Tide table.txt"]);
+    store.read_with(cx, |s, _| {
+        assert_eq!(s.attachments[0].refusal(), Some(Refusal::NotYetForModel));
+    });
+}
+
+/// A file sent to LibreChat, with the message moved to a Direct model, is
+/// left out of it (its record is LibreChat's, not the provider's); Try
+/// Again holds it on this computer for the Direct model.
+#[gpui_kit::test]
+fn a_librechat_file_is_left_out_of_a_direct_models_message(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT, DIRECT])];
+    let (_daemon, store, asked, _models) = librechat_store(LISTS, cx);
+    let seen = events(&store, cx);
+    open_chat(&store, "c-librechat", cx);
+    let notes = a_file("Tide table.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+    cx.run_until_parked();
+    assert_eq!(sent_to(&asked, UploadTo::LibreChat), vec!["Tide table.txt"]);
+    store.update(cx, |s, cx| s.set_mention(Some(model(DIRECT, "Direct")), cx));
+    cx.run_until_parked();
+    let id = store.read_with(cx, |s, _| {
+        let a = &s.attachments[0];
+        assert_eq!(a.refusal(), Some(Refusal::NotYetForModel));
+        assert!(a.can_retry());
+        assert!(s.send_blocked(), "sent without the file it shows");
+        a.local_id
+    });
+    assert!(
+        seen.lock()
+            .unwrap()
+            .contains(&ComposerEvent::LeftOutForAnotherModel {
+                id,
+                name: "Tide table.txt".into()
+            })
+    );
+    store.update(cx, |s, cx| s.retry_attachment(id, cx));
+    cx.run_until_parked();
+    assert_eq!(sent_to(&asked, UploadTo::Device), vec!["Tide table.txt"]);
+    assert_eq!(sent_to(&asked, UploadTo::LibreChat).len(), 1);
+    store.read_with(cx, |s, _| assert!(s.attachments[0].on_device()));
+}
+
+/// Review (4880887167): a daemon that started again holds no LibreChat
+/// record of the last one's: a file sent there is sent again, never named
+/// by the last daemon's id.
+#[gpui_kit::test]
+fn a_librechat_file_is_sent_again_after_a_daemon_restart(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT])];
+    let (_daemon, store, asked, _models) = librechat_store(LISTS, cx);
+    open_chat(&store, "c-librechat", cx);
+    let notes = a_file("Tide table.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| s.reconnected(cx));
+    store.read_with(cx, |s, _| {
+        assert!(!s.attachments[0].on_device());
+        assert!(s.uploading(), "sent with the last daemon's id");
+    });
+    cx.run_until_parked();
+    assert_eq!(sent_to(&asked, UploadTo::LibreChat).len(), 2);
+    store.read_with(cx, |s, _| {
+        assert!(matches!(s.attachments[0].state, UploadState::Done { .. }));
+    });
+}
+
+/// Review (4882892046): an upload that answers after the daemon started
+/// again is not taken: its id is the last daemon's. The file is sent again
+/// and takes the new daemon's answer.
+#[gpui_kit::test]
+fn an_upload_answering_after_a_daemon_restart_is_sent_again(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT])];
+    let (_daemon, store, asked, gates) = gated_routed_store(LISTS, cx);
+    open_chat(&store, "c-librechat", cx);
+    let notes = a_file("Tide table.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| s.reconnected(cx));
+    // The new daemon's verdict is in before the last one's answer lands.
+    cx.run_until_parked();
+    let last = gates.lock().unwrap().remove(0);
+    let _ = last.send(uploaded("librechat-last-daemon"));
+    cx.run_until_parked();
+    assert_eq!(
+        sent_to(&asked, UploadTo::LibreChat).len(),
+        2,
+        "not sent again"
+    );
+    let next = gates.lock().unwrap().remove(0);
+    let _ = next.send(uploaded("librechat-this-daemon"));
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| {
+        assert_eq!(
+            s.attachments[0].state,
+            UploadState::Done {
+                file_id: "librechat-this-daemon".into()
+            }
+        );
+    });
+}
+
+/// Review (4880887167, held open in 4882956027): a send that fails after
+/// the daemon started again gives the file back with the last daemon's
+/// id; it is sent again before any send can name that id.
+#[gpui_kit::test]
+fn a_file_given_back_after_a_daemon_restart_is_sent_again(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT])];
+    let (_daemon, store, asked, _models) = librechat_store(LISTS, cx);
+    open_chat(&store, "c-librechat", cx);
+    let notes = a_file("Tide table.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+    cx.run_until_parked();
+    let used = store.update(cx, |s, cx| {
+        let used = s.one_shot();
+        assert!(s.take_turn(vec![], cx).is_some(), "not sent");
+        used
+    });
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| assert!(s.give_back(used, cx)));
+    store.read_with(cx, |s, _| {
+        assert!(s.uploading(), "ready with the last daemon's id")
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        sent_to(&asked, UploadTo::LibreChat).len(),
+        2,
+        "not sent again"
+    );
+    store.read_with(cx, |s, _| {
+        assert!(matches!(s.attachments[0].state, UploadState::Done { .. }));
+    });
+}
