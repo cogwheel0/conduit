@@ -48,6 +48,9 @@ import UIKit
     registeredFlutterEngine = flutterEngine
 
     let window = UIWindow(windowScene: windowScene)
+    #if DEBUG && CONDUIT_NATIVE_SCREENS
+      ScreenDump.install()
+    #endif
     #if CONDUIT_NATIVE_SCREENS
       window.rootViewController = WindowRootViewController(
         flutterViewController: flutterViewController

@@ -249,6 +249,12 @@ and say which entries applied:
   `dart run tool/evidence.dart record <target> "<short label>" pass`, where
   the target is a build or `source`; the label never holds output, an
   address or a path.
+- On that pass, dump each screen you changed from the debug build and run
+  `dart run tool/screen_check.dart <dump.json>`, in light and in dark: it
+  names clipped text, small tap targets, controls under a bar or the
+  keyboard, low contrast, and controls VoiceOver cannot name. Its usage text
+  says how each UI takes a dump. A dump holds the screen's own text, so it is
+  scratch: never commit, paste, or attach one.
 
 ## Pull requests
 
