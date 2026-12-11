@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -53,16 +54,18 @@ void main() {
         'page',
         const HermesWorkWatch(chatId: _chat),
       );
-      expect(cards.unwatch('page', _chat).ok, isFalse);
+      check(cards.unwatch('page', _chat).ok).isFalse();
       opening.complete(container);
       await watching;
 
-      expect(releases, holds, reason: 'the scope the opening held is let go');
-      expect(
+      check(
+        because: 'the scope the opening held is let go',
+        releases,
+      ).equals(holds);
+      check(
+        because: 'the window is not left watching',
         cards.unwatch('page', _chat).ok,
-        isFalse,
-        reason: 'the window is not left watching',
-      );
+      ).isFalse();
     },
   );
 
@@ -76,9 +79,9 @@ void main() {
       await first;
       await second;
 
-      expect(releases, 0, reason: 'the newer watch holds the scope');
-      expect(cards.unwatch('page', _chat).ok, isTrue);
-      expect(releases, holds);
+      check(because: 'the newer watch holds the scope', releases).equals(0);
+      check(cards.unwatch('page', _chat).ok).isTrue();
+      check(releases).equals(holds);
     },
   );
 
@@ -93,8 +96,8 @@ void main() {
       opening.complete(container);
       await watching;
 
-      expect(releases, holds);
-      expect(cards.unwatch('page', _chat).ok, isFalse);
+      check(releases).equals(holds);
+      check(cards.unwatch('page', _chat).ok).isFalse();
     },
   );
 }
