@@ -1,5 +1,17 @@
 part of 'chat_page.dart';
 
+/// A Hermes chat's own items in `chatPageMoreItems`: its session's commands.
+const _hermesSessionItems = {
+  ChatPageMoreItem.pin,
+  ChatPageMoreItem.unpin,
+  ChatPageMoreItem.archive,
+  ChatPageMoreItem.unarchive,
+  ChatPageMoreItem.markRead,
+  ChatPageMoreItem.markUnread,
+  ChatPageMoreItem.rename,
+  ChatPageMoreItem.delete,
+};
+
 /// The chat page's More menu, past what the bar folds into it.
 extension _ChatPageMoreMenu on _ChatPageState {
   /// Adds the chat's items in the core's order (`chatPageMoreItems`): its
@@ -62,7 +74,12 @@ extension _ChatPageMoreMenu on _ChatPageState {
       chatSettings: settingsEntry,
       hermesContext: hermesContext,
     );
+    final hermesChat = isNativeHermesConversation(activeConversation);
     for (final item in menu) {
+      // A Hermes session's own commands are not bound on this page yet (its
+      // drawer row runs them): none shows here rather than one that acts on
+      // the Open WebUI chat path.
+      if (hermesChat && _hermesSessionItems.contains(item)) continue;
       switch (item) {
         case ChatPageMoreItem.chatSettings ||
             ChatPageMoreItem.chatSettingsApplied:

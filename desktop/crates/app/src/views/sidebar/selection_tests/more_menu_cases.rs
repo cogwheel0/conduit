@@ -68,6 +68,7 @@ fn the_core_shared_more_menu_cases(cx: &mut TestAppContext) {
                     "export",
                     "chatSettings",
                     "hermesContext",
+                    "unread",
                 ]
                 .contains(&input.as_str()),
                 "{}: an input this test does not read: {input}",
