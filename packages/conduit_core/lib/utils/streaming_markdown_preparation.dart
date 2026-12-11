@@ -782,7 +782,12 @@ class StreamingMarkdownPreparationEngine {
         preparedOffset: basePreparedOffset,
       );
     }
-    if (!preparedTail.startsWith(preparedPrefixTail)) {
+    // The raw boundary can sit inside a fence the preprocessor closed or left
+    // open, which the tail prepared alone would count differently, so the
+    // prepared text must have a block boundary there too.
+    if (!preparedTail.startsWith(preparedPrefixTail) ||
+        !streamingMarkdownBlockBoundaries(preparedTail)
+            .contains(preparedPrefixTail.length)) {
       return _MarkdownPreparationCheckpoint(
         rawOffset: baseRawOffset,
         preparedOffset: basePreparedOffset,

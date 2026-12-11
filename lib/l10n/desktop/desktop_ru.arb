@@ -364,6 +364,13 @@
   "desktopShareChat": "Поделиться чатом",
   "desktopShareLinkCopied": "Ссылка для общего доступа скопирована в буфер обмена.",
   "desktopShareFailed": "Не удалось поделиться этим чатом.",
+  "desktopShareChatCopyOnly": "Эта ссылка показывает чат таким, каким он был в момент публикации. Её можно скопировать, но ваша учётная запись не может её обновить.",
+  "desktopShareChatOnDevice": "Этот чат хранится на этом Mac, поэтому нет сервера, на котором можно создать ссылку.",
+  "desktopShareChatTemporary": "Временные чаты не сохраняются, поэтому у них не может быть ссылки.",
+  "desktopShareChatHermes": "Чатами Hermes нельзя поделиться по ссылке.",
+  "desktopShareChatReadOnly": "Этим чатом поделились с вами. Создать ссылку на него может только владелец.",
+  "desktopShareChatUnsupported": "Этим чатом нельзя поделиться здесь.",
+  "desktopShareChatAccountChanged": "Учётная запись сменилась во время публикации. Откройте «Поделиться чатом» снова.",
   "desktopLoadMore": "Загрузить ещё",
   "desktopTestConnection": "Проверить подключение",
   "desktopSaving": "Сохранение…",
@@ -1579,6 +1586,7 @@
   "desktopHermesMcpToolsOnTitle": "Инструменты включены",
   "desktopHermesCapabilitiesLink": "Навыки, наборы инструментов и серверы MCP",
   "desktopHermesCapabilitiesSearch": "Поиск возможностей",
+  "desktopBackTo": "Назад: {page}",
   "desktopChatChangeFailed": "Не удалось применить изменение.",
   "@desktopChatChangeFailed": {
     "placeholders": {

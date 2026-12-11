@@ -89,6 +89,13 @@ use session::{SessionEvent, SessionStore};
 use toasts::ToastStore;
 use ui_requests::UiRequestsStore;
 
+/// A stamp for a read's answer (or a store forgetting one), in one order
+/// across the stores: which of two stores' answers is the newer.
+pub fn answered_now() -> u64 {
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+}
+
 /// The session layer the sidebar and the chat view build on.
 #[derive(Clone)]
 pub struct Stores {

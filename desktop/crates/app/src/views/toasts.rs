@@ -21,7 +21,7 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::motion::{self, Reveal, specs};
 use conduit_components::theme::legible_text;
-use conduit_components::views::kit::{Button, IconButton, overlay_shadow};
+use conduit_components::views::kit::{Button, IconButton};
 use conduit_protocol::NoticeLevel;
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Div, ElementId, Entity, Role, Window, div, px, relative};
@@ -62,6 +62,19 @@ impl Drawn {
                 self.toasts.push((toast.clone(), false));
             }
         }
+    }
+}
+
+/// A notice's glyph and its colour.
+pub fn toast_glyph(
+    level: NoticeLevel,
+    r: &conduit_components::theme::Roles,
+) -> (IconName, gpui_kit::Hsla) {
+    match level {
+        NoticeLevel::Success => (IconName::CircleCheck, r.text_subtle),
+        NoticeLevel::Warning => (IconName::CircleAlert, r.warning),
+        NoticeLevel::Error => (IconName::CircleAlert, r.danger),
+        _ => (IconName::Info, r.text_subtle),
     }
 }
 
@@ -142,13 +155,10 @@ fn toast_column(
             .flex_col()
             .items_center()
             .children(toasts.into_iter().map(|(toast, shown)| {
-                let (glyph, tone) = match toast.level {
-                    NoticeLevel::Success => (IconName::CircleCheck, r.success),
-                    NoticeLevel::Warning => (IconName::CircleAlert, r.warning),
-                    NoticeLevel::Error => (IconName::CircleAlert, r.danger),
-                    _ => (IconName::Info, r.text_subtle),
-                };
-                let bg = conduit_components::views::kit::raised_fill(&t);
+                let (glyph, tone) = toast_glyph(toast.level, &r);
+                // SPEC "Toast": the page with Glass effects.
+                let glass = t.glass();
+                let bg = glass.fill;
                 let tone = legible_text(tone, r.text, bg, 3.0);
                 let id = toast.id;
                 let store = store.clone();
@@ -168,17 +178,21 @@ fn toast_column(
                         } else {
                             0.
                         }))
-                    .px(px(12.))
-                    .py(px(10.))
+                    // SPEC: 40 tall, padding [0,6,0,14], gap 10, radius 12;
+                    // a long message wraps and the toast grows.
+                    .min_h(px(40.))
+                    .pl(px(14.))
+                    .pr(px(6.))
+                    .py(px(4.))
                     .flex()
-                    .items_start()
-                    .gap(px(9.))
-                    .rounded(px(10.))
+                    .items_center()
+                    .gap(px(10.))
+                    .rounded(px(12.))
                     .bg(bg)
-                    .border_1()
-                    .border_color(r.border)
-                    .shadow(overlay_shadow(&t))
-                    .child(div().pt(px(1.)).child(icon(glyph, 15., tone)))
+                    .border(px(conduit_components::theme::HAIRLINE))
+                    .border_color(glass.border)
+                    .shadow(glass.shadow.clone())
+                    .child(icon(glyph, 15., tone))
                     .child(
                         // Sized by its text (not a 0 basis), so the toast
                         // hugs a short message; min_w_0: a long one wraps
@@ -187,7 +201,7 @@ fn toast_column(
                             .flex_grow(1.)
                             .flex_shrink_1()
                             .min_w_0()
-                            .text_size(px(t.metrics.control))
+                            .text_size(px(13.))
                             .line_height(relative(1.4))
                             .text_color(r.text)
                             .child(toast.message.clone()),
@@ -195,8 +209,7 @@ fn toast_column(
                     .when_some(toast.retry.clone(), |d, retry| {
                         let store = store.clone();
                         d.child(
-                            // Centred on the message's first line.
-                            div().mt(px(-3.)).flex_none().child(
+                            div().flex_none().child(
                                 Button::new(
                                     ElementId::NamedInteger("toast-retry".into(), id),
                                     toast
@@ -245,4 +258,35 @@ fn toast_column(
                 .bleed(48.)
             })),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Green and red are for connection and sync state (the maintainer's
+    /// status colour rule): a success notice's check is in the neutral
+    /// tone; a warning keeps the warning colour; an error stays red.
+    #[test]
+    fn a_notice_is_green_only_for_nothing() {
+        let t = conduit_components::theme::ConduitTheme::new(
+            "conduit",
+            false,
+            Default::default(),
+            gpui_kit::black(),
+        );
+        let r = t.roles;
+        assert_eq!(
+            toast_glyph(NoticeLevel::Success, &r).1,
+            r.text_subtle,
+            "success"
+        );
+        assert_eq!(toast_glyph(NoticeLevel::Info, &r).1, r.text_subtle, "info");
+        assert_eq!(
+            toast_glyph(NoticeLevel::Warning, &r).1,
+            r.warning,
+            "warning"
+        );
+        assert_eq!(toast_glyph(NoticeLevel::Error, &r).1, r.danger, "error");
+    }
 }

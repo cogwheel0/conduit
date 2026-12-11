@@ -364,6 +364,13 @@
   "desktopShareChat": "Partager le chat",
   "desktopShareLinkCopied": "Lien de partage copié dans le presse-papiers.",
   "desktopShareFailed": "Impossible de partager ce chat.",
+  "desktopShareChatCopyOnly": "Ce lien montre le chat tel qu’il était lors du partage. Vous pouvez le copier, mais votre compte ne peut pas le mettre à jour.",
+  "desktopShareChatOnDevice": "Ce chat est conservé sur ce Mac : aucun serveur ne peut en créer un lien.",
+  "desktopShareChatTemporary": "Les chats temporaires ne sont pas enregistrés et ne peuvent donc pas avoir de lien.",
+  "desktopShareChatHermes": "Les chats Hermes ne peuvent pas être partagés par lien.",
+  "desktopShareChatReadOnly": "Ce chat a été partagé avec vous. Seul son propriétaire peut en créer un lien.",
+  "desktopShareChatUnsupported": "Ce chat ne peut pas être partagé ici.",
+  "desktopShareChatAccountChanged": "Le compte a changé pendant le partage. Rouvrez Partager le chat.",
   "desktopLoadMore": "Charger plus",
   "desktopTestConnection": "Tester la connexion",
   "desktopSaving": "Enregistrement…",
@@ -1579,6 +1586,7 @@
   "desktopHermesMcpToolsOnTitle": "Outils activés",
   "desktopHermesCapabilitiesLink": "Compétences, ensembles d’outils et serveurs MCP",
   "desktopHermesCapabilitiesSearch": "Rechercher des capacités",
+  "desktopBackTo": "Retour à {page}",
   "desktopChatChangeFailed": "La modification n'a pas abouti.",
   "@desktopChatChangeFailed": {
     "placeholders": {

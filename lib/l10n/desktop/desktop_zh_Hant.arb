@@ -364,6 +364,13 @@
   "desktopShareChat": "分享聊天",
   "desktopShareLinkCopied": "已將分享連結複製到剪貼簿。",
   "desktopShareFailed": "無法分享此聊天。",
+  "desktopShareChatCopyOnly": "此連結顯示的是分享時的聊天內容。你可以複製它，但你的帳號無法更新它。",
+  "desktopShareChatOnDevice": "此聊天儲存在這台 Mac 上，因此沒有可以建立連結的伺服器。",
+  "desktopShareChatTemporary": "臨時聊天不會被儲存，因此無法擁有連結。",
+  "desktopShareChatHermes": "Hermes 聊天無法透過連結分享。",
+  "desktopShareChatReadOnly": "此聊天是別人分享給你的。只有其擁有者可以為它建立連結。",
+  "desktopShareChatUnsupported": "此聊天無法在這裡分享。",
+  "desktopShareChatAccountChanged": "分享時帳號已變更。請重新開啟「分享聊天」。",
   "desktopLoadMore": "載入更多",
   "desktopTestConnection": "測試連線",
   "desktopSaving": "正在儲存…",
@@ -1579,6 +1586,7 @@
   "desktopHermesMcpToolsOnTitle": "工具已開啟",
   "desktopHermesCapabilitiesLink": "技能、工具集與 MCP 伺服器",
   "desktopHermesCapabilitiesSearch": "搜尋功能",
+  "desktopBackTo": "返回{page}",
   "desktopChatChangeFailed": "未能完成變更。",
   "@desktopChatChangeFailed": {
     "placeholders": {

@@ -988,6 +988,34 @@
   "@desktopShareFailed": {
     "description": "Toast when a chat’s share link could not be made."
   },
+  "desktopShareChatCopyOnly": "This link shows the chat as it was when it was shared. You can copy it, but your account can't update it.",
+  "@desktopShareChatCopyOnly": {
+    "description": "Share Chat, when the account may not make or update the chat's link: the link there can still be copied as it is."
+  },
+  "desktopShareChatOnDevice": "This chat is kept on this Mac, so there's no server to make a link on.",
+  "@desktopShareChatOnDevice": {
+    "description": "Share Chat, in place of its controls, for a chat kept only on this Mac (a Direct connection or an Apple model): no server holds it."
+  },
+  "desktopShareChatTemporary": "Temporary chats aren't saved, so they can't have a link.",
+  "@desktopShareChatTemporary": {
+    "description": "Share Chat, in place of its controls, for a temporary chat."
+  },
+  "desktopShareChatHermes": "Hermes chats can't be shared with a link.",
+  "@desktopShareChatHermes": {
+    "description": "Share Chat, in place of its controls, for a Hermes agent's chat: Hermes makes no share links."
+  },
+  "desktopShareChatReadOnly": "This chat was shared with you. Only its owner can make a link to it.",
+  "@desktopShareChatReadOnly": {
+    "description": "Share Chat, in place of its controls, for another person's chat reached through a folder they shared."
+  },
+  "desktopShareChatUnsupported": "This chat can't be shared here.",
+  "@desktopShareChatUnsupported": {
+    "description": "Share Chat, when the server refuses to share the chat for a reason the app has no sentence for."
+  },
+  "desktopShareChatAccountChanged": "The account changed while sharing. Open Share Chat again.",
+  "@desktopShareChatAccountChanged": {
+    "description": "Share Chat, when another account took over while the link was being read or made."
+  },
   "desktopLoadMore": "Load More",
   "@desktopLoadMore": {
     "description": "Button at the end of the sidebar that loads older chats."
@@ -4493,6 +4521,11 @@
   "desktopHermesCapabilitiesSearch": "Search capabilities",
   "@desktopHermesCapabilitiesSearch": {
     "description": "The placeholder of the search field on the desktop's Hermes Capabilities page, which finds skills, toolsets and MCP servers by name or description."
+  },
+  "desktopBackTo": "Back to {page}",
+  "@desktopBackTo": {
+    "description": "The accessible name and tooltip of a back control on a desktop page whose detail is shown over its list, such as the Hermes Capabilities page in a narrow window. {page} is the list's name, such as MCP Servers.",
+    "placeholders": { "page": { "type": "String" } }
   },
   "desktopChatChangeFailed": "That change didn't go through.",
   "@desktopChatChangeFailed": {

@@ -364,6 +364,13 @@
   "desktopShareChat": "Chat delen",
   "desktopShareLinkCopied": "Deellink gekopieerd naar het klembord.",
   "desktopShareFailed": "Deze chat kon niet worden gedeeld.",
+  "desktopShareChatCopyOnly": "Deze link toont de chat zoals die was toen hij werd gedeeld. Je kunt hem kopiëren, maar je account kan hem niet bijwerken.",
+  "desktopShareChatOnDevice": "Deze chat staat op deze Mac, dus er is geen server om een link op te maken.",
+  "desktopShareChatTemporary": "Tijdelijke chats worden niet bewaard en kunnen dus geen link hebben.",
+  "desktopShareChatHermes": "Hermes-chats kunnen niet met een link worden gedeeld.",
+  "desktopShareChatReadOnly": "Deze chat is met je gedeeld. Alleen de eigenaar kan er een link naar maken.",
+  "desktopShareChatUnsupported": "Deze chat kan hier niet worden gedeeld.",
+  "desktopShareChatAccountChanged": "Het account is tijdens het delen gewijzigd. Open Chat delen opnieuw.",
   "desktopLoadMore": "Meer laden",
   "desktopTestConnection": "Verbinding testen",
   "desktopSaving": "Opslaan…",
@@ -1579,6 +1586,7 @@
   "desktopHermesMcpToolsOnTitle": "Tools aan",
   "desktopHermesCapabilitiesLink": "Skills, toolsets en MCP-servers",
   "desktopHermesCapabilitiesSearch": "Mogelijkheden zoeken",
+  "desktopBackTo": "Terug naar {page}",
   "desktopChatChangeFailed": "De wijziging is niet doorgevoerd.",
   "@desktopChatChangeFailed": {
     "placeholders": {
