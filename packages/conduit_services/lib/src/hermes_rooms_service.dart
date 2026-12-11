@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show max;
 
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart' as core;
 import 'package:conduit_core/features/hermes/models/hermes_room.dart' as core;
@@ -447,19 +448,56 @@ final class HermesRoomsService implements HermesBotChats {
   /// It belongs to the connection [began] names (the one in use when it is
   /// called, by default): once another is in use, it stops after its next
   /// wait, refused, and asks the new one nothing.
+  ///
+  /// One runs at a time (two windows may each ask): one that waited for
+  /// another marks after that one kept or took back its own.
   Future<void> markAllSeen({String? began}) async {
     final key = began ?? connection.current;
     connection.stillCurrent(key);
-    final before = Map<String, int>.of(_seen);
-    for (final room in _rooms.values) {
-      if (room.latestSeq case final latest?) _markSeen(room.id, latest);
+    final previous = _marking;
+    final done = Completer<void>();
+    _marking = done.future;
+    try {
+      await previous;
+      connection.stillCurrent(key);
+      await _markAllSeen(key);
+    } finally {
+      done.complete();
     }
+  }
+
+  Future<void> _marking = Future<void>.value();
+
+  Future<void> _markAllSeen(String key) async {
+    // What this marks, and what each was before: a failed write takes back
+    // only these, and none read again meanwhile.
+    final before = <String, int?>{};
+    _readSince.clear();
+    for (final room in _rooms.values) {
+      final latest = room.latestSeq;
+      if (latest == null || (_seen[room.id] ?? -1) >= latest) continue;
+      before[room.id] = _seen[room.id];
+      _seen[room.id] = latest;
+    }
+    final waiting = _seenWrite?.isActive ?? false;
     _seenWrite?.cancel();
     _seenWrite = null;
     try {
       await PreferencesStore.putChecked(_seenKey, jsonEncode(_seen));
     } on Object {
-      _seen = before;
+      var kept = false;
+      for (final MapEntry(key: id, value: was) in before.entries) {
+        final read = _readSince[id];
+        final back = read == null ? was : max(was ?? read, read);
+        kept |= back != was;
+        if (back == null) {
+          _seen.remove(id);
+        } else {
+          _seen[id] = back;
+        }
+      }
+      // A read meanwhile is kept, and saved as any read is.
+      if (waiting || kept) _writeSeenSoon();
       throw const RpcError(
         code: ConduitErrorCodes.internal,
         debugMessage: "the rooms' read marks could not be kept",
@@ -469,9 +507,18 @@ final class HermesRoomsService implements HermesBotChats {
     await _announceList(fresh: false);
   }
 
+  /// How far each room was read (shown, or first listed) since Mark All as
+  /// Read began: a failed write takes a room back to this, not further.
+  final Map<String, int> _readSince = <String, int>{};
+
   void _markSeen(String roomId, int seq) {
+    _readSince[roomId] = max(_readSince[roomId] ?? seq, seq);
     if ((_seen[roomId] ?? -1) >= seq) return;
     _seen[roomId] = seq;
+    _writeSeenSoon();
+  }
+
+  void _writeSeenSoon() {
     _seenWrite?.cancel();
     _seenWrite = Timer(const Duration(milliseconds: 500), () {
       unawaited(PreferencesStore.put(_seenKey, jsonEncode(_seen)));

@@ -11,6 +11,7 @@ import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show chatModelPickProvider, modelForId;
+import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachmentDestination;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -122,6 +123,8 @@ import 'servers_service.dart' show AddressReplies;
 import 'settled.dart';
 import 'temporary_chats.dart';
 import 'ui_requests_service.dart';
+
+part 'queue_service.dart';
 
 /// Implements `turns.*` by driving the core's chat library, the one mobile
 /// streams through.
@@ -277,6 +280,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// The app's open chat while a window shows it or a request acts on it:
   /// a session over the root, in [_sessions] first.
   _ChatSession? _appChat;
+
+  /// Messages `queue.remove` took out lately, by draft id ([TurnsQueue]).
+  final Map<String, _RemovedDraft> _removedDrafts = <String, _RemovedDraft>{};
 
   /// The clock and the pause the waits before a turn ([_untilQuiet],
   /// [_settleBeforeTurn]) measure and wait with; a test passes its own.
@@ -1004,6 +1010,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
       ),
       _container.listen<List<QueuedDraftAttachment>>(
         queuedDraftAttachmentsProvider,
+        (_, _) => _publishQueue(session),
+      ),
+      // What the message box offers while an answer runs.
+      _container.listen<ComposerBusyFacts>(
+        composerBusyFactsProvider,
         (_, _) => _publishQueue(session),
       ),
     ]);
@@ -3204,9 +3215,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// It refuses every later send ("already generating"), and the window
   /// shows Stop for it as the phone does; the core's own stop settles it,
   /// as the phone's Stop does (the answer marked done, the server's task
-  /// told to stop, a request that never started dropped). Nothing happens
-  /// for a chat that is quiet, or while a send is on its way (the window
-  /// stops that one once it is answered).
+  /// told to stop, a request that never started dropped). A Hermes Desktop
+  /// turn the gateway runs with no stream here is interrupted. Nothing
+  /// happens for a chat that is quiet, or while a send is on its way (the
+  /// window stops that one once it is answered).
   ///
   /// [account]: the account the Stop was asked under. Once another is in
   /// charge, nothing is stopped (logged, not an error, as a Stop with
@@ -3231,7 +3243,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
       return;
     }
     try {
-      if (session.scope.isDisposed || !session.scope.isStreaming) return;
+      if (session.scope.isDisposed) return;
+      if (!session.scope.isStreaming) {
+        // A Hermes Desktop turn the gateway runs with no stream here (the
+        // chat reopened, or the turn came from elsewhere): the app's Stop
+        // interrupts it, and so does this. Nothing for any other chat.
+        if (account.isCurrent) {
+          await _actOn(session)
+              .read(hermesBusyTurnControllerProvider)
+              .stopRecoveredTurn();
+        }
+        return;
+      }
       if (!account.isCurrent) {
         DebugLogger.info(
           'turn-stop-stranded-stale',
@@ -3258,188 +3281,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
     } finally {
       _release(session);
     }
-  }
-
-  // ---------------------------------------------------------------------------
-  // queue.* -- messages queued behind a running Open WebUI answer
-  // ---------------------------------------------------------------------------
-
-  /// [chatId]'s queue: the core's [ChatDraftQueueController] in the chat's
-  /// scope. A chat with no scope has no answer running and nothing queued.
-  QueueState queueGet(String chatId) {
-    final session = _sessionOf(chatId);
-    if (session == null || session.scope.isDisposed) {
-      return QueueState(chatId: chatId);
-    }
-    return _queueState(session);
-  }
-
-  /// Queues what the composer holds behind [QueueAdd.chatId]'s running
-  /// answer, as mobile's Queue does: its files and context go with it.
-  QueueState queueAdd(QueueAdd request) {
-    // Open WebUI's queue: files held for Hermes never go to it.
-    if (request.fileIds.any(HermesFilesService.holds)) {
-      throw const RpcError(
-        code: ConduitErrorCodes.invalidParams,
-        debugMessage: 'files held for Hermes go only to a Hermes agent',
-      );
-    }
-    // Nor files held on this computer: the queue is offered for Open WebUI's
-    // own models only.
-    if (request.fileIds.any(DirectFilesService.holds)) {
-      throw _directFilesElsewhere;
-    }
-    final session = _queueSession(request.chatId);
-    final scope = session.scope.container;
-    if (!scope.read(chatDraftQueueOfferProvider)) {
-      throw const RpcError(
-        code: ConduitErrorCodes.conflict,
-        debugMessage: 'that chat takes no queued message now',
-      );
-    }
-    // The scope's tray is the draft's: the core captures it for the queue.
-    final tray = scope.read(attachedFilesProvider.notifier)..clearAll();
-    for (final id in request.fileIds) {
-      tray.addRemoteFile(_uploaded(id));
-    }
-    final context = scope.read(contextAttachmentsProvider.notifier)..clear();
-    for (final attachment in request.context) {
-      context.add(contextFromDto(attachment));
-    }
-    final draft = scope
-        .read(chatDraftQueueProvider.notifier)
-        .enqueue(composerWireText(request.text, request.mentions));
-    if (draft == null) {
-      tray.clearAll();
-      context.clear();
-      throw const RpcError(
-        code: ConduitErrorCodes.conflict,
-        debugMessage: 'the answer ended before the message was queued',
-      );
-    }
-    return _publishQueue(session, force: true);
-  }
-
-  QueueState queueEdit(QueueEdit request) {
-    final session = _queueSession(request.chatId);
-    final edited = session.scope.container
-        .read(chatDraftQueueProvider.notifier)
-        .editDraft(request.draftId, request.text);
-    if (!edited) _refuseQueueChange();
-    return _publishQueue(session, force: true);
-  }
-
-  QueueState queueRemove(QueueDraftRef request) {
-    final session = _queueSession(request.chatId);
-    final removed = session.scope.container
-        .read(chatDraftQueueProvider.notifier)
-        .removeDraft(request.draftId);
-    if (!removed) _refuseQueueChange();
-    return _publishQueue(session, force: true);
-  }
-
-  /// Stops the running answer and sends one queued message now; the others
-  /// wait for that turn, as on mobile.
-  Future<QueueSendNowResult> queueSendNow(QueueDraftRef request) async {
-    final session = _queueSession(request.chatId);
-    final outcome = await session.scope.container
-        .read(chatDraftQueueProvider.notifier)
-        .sendNow(request.draftId);
-    return QueueSendNowResult(
-      outcome: outcome.name,
-      queue: session.scope.isDisposed
-          ? QueueState(chatId: request.chatId)
-          : _publishQueue(session, force: true),
-    );
-  }
-
-  QueueState queueRetry(String chatId) {
-    final session = _queueSession(chatId);
-    session.scope.container
-        .read(chatDraftQueueProvider.notifier)
-        .retryAdmission();
-    return _publishQueue(session, force: true);
-  }
-
-  _ChatSession _queueSession(String chatId) {
-    final session = _sessionOf(chatId);
-    if (session == null || session.scope.isDisposed) {
-      throw RpcError(
-        code: ConduitErrorCodes.notFound,
-        args: <String, String>{'chatId': chatId},
-        debugMessage: 'nothing is queued in that chat',
-      );
-    }
-    return session;
-  }
-
-  Never _refuseQueueChange() => throw const RpcError(
-    code: ConduitErrorCodes.conflict,
-    debugMessage: 'that message is being sent, or is gone',
-  );
-
-  /// A file this daemon uploaded (or one picked from the server), as the
-  /// server describes a file the tray takes as already uploaded.
-  FileInfo _uploaded(String id) {
-    final known = _files?.describe(id);
-    final now = DateTime.now();
-    return FileInfo(
-      id: id,
-      filename: known?.name ?? 'file',
-      originalFilename: known?.name ?? 'file',
-      size: known?.size ?? 0,
-      mimeType: known?.contentType ?? '',
-      createdAt: now,
-      updatedAt: now,
-    );
-  }
-
-  bool _queued(_ChatSession session) =>
-      !session.scope.isDisposed &&
-      (session.scope.container
-              .read(activeChatDraftQueueProvider)
-              ?.drafts
-              .isNotEmpty ??
-          false);
-
-  QueueState _queueState(_ChatSession session) {
-    final scope = session.scope.container;
-    final chatId = session.chatId ?? '';
-    final queue = scope.read(activeChatDraftQueueProvider);
-    final offer = scope.read(chatDraftQueueOfferProvider);
-    if (queue == null) return QueueState(chatId: chatId, offer: offer);
-    final held = scope.read(queuedDraftAttachmentsProvider);
-    return QueueState(
-      chatId: chatId,
-      drafts: <QueuedDraftDto>[
-        for (final draft in queue.drafts)
-          QueuedDraftDto(
-            id: draft.id,
-            text: draft.text,
-            files: <ChatFileDto>[
-              for (final file in chatDraftFiles(queue, draft, held))
-                if (file != null)
-                  ChatFileDto(
-                    id: file.upload.fileId,
-                    name: file.upload.fileName,
-                    image: file.upload.isImage ?? false,
-                  ),
-            ],
-            context: <ContextAttachmentDto>[
-              for (final context in draft.contextAttachments)
-                contextToDto(context),
-            ],
-            frozen: queue.isFrozen(draft.id),
-          ),
-      ],
-      phase: switch (queue.phase) {
-        ChatDraftQueuePhase.idle => QueuePhase.idle,
-        ChatDraftQueuePhase.stopping => QueuePhase.stopping,
-        ChatDraftQueuePhase.admitting => QueuePhase.admitting,
-      },
-      admissionFailed: queue.admissionFailed,
-      offer: offer,
-    );
   }
 
   /// Hands [insertion] (Hermes' prefill) to the windows showing
@@ -3476,175 +3317,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
           .read(composerTextInsertionProvider.notifier)
           .clear(insertion.id);
     });
-  }
-
-  /// Tells the windows showing [session]'s chat that its queue changed
-  /// (`queue.changed`), once per change, and keeps the scope while anything
-  /// is queued.
-  QueueState _publishQueue(_ChatSession session, {bool force = false}) {
-    if (session.scope.isDisposed) {
-      return QueueState(chatId: session.chatId ?? '');
-    }
-    final state = _queueState(session);
-    if (state.drafts.isNotEmpty) {
-      session.linger?.cancel();
-    } else if (session.lastQueue?.drafts.isNotEmpty ?? false) {
-      final turn = session.turn;
-      if ((turn == null || turn.finished) &&
-          session.pending == null &&
-          session.holds == 0) {
-        _scheduleLinger(session);
-      }
-    }
-    if (force || state != session.lastQueue) {
-      session.lastQueue = state;
-      if (state.chatId.isNotEmpty) {
-        _events.emit(
-          ConduitEventSpecs.queueChanged,
-          state,
-          scope: state.chatId,
-        );
-      }
-    }
-    return state;
-  }
-
-  /// The core queue's send for [session]: the batch as one turn, through
-  /// [_run] like any other, so its answer reaches the windows. Completes when
-  /// the core's send does, as [durableSend] would.
-  ///
-  /// The batch waits for the chat to be quiet ([_untilQuiet]) without holding
-  /// its admission, takes admission only then, and asks [chatQuietForTurnNow] again
-  /// once it has it: anything that came in between (an answer, a delete,
-  /// a stored copy) sends it back to wait, admission let go. So it claims
-  /// the chat in the same moment its placeholder appears. Its turn starts
-  /// once the core has committed it ([_PendingTurn.committed]).
-  Future<void> _queuedSend(
-    _ChatSession session,
-    String text,
-    List<String>? fileIds, {
-    required List<FileUploadState> attachmentStates,
-    List<String>? toolIds,
-    List<ChatContextAttachment>? contextAttachments,
-    void Function(ChatSendPlaceholderHandle handle)?
-    onAssistantPlaceholderCreated,
-    void Function(ChatSendAdmissionReceipt receipt)? onAdmissionCommitted,
-  }) {
-    final account = AccountScope.capture(_container);
-    final scope = session.scope.container;
-    final model = scope.read(selectedModelProvider);
-    if (model == null) {
-      return Future<void>.error(
-        const RpcError(
-          code: ConduitErrorCodes.serverError,
-          debugMessage: 'the chat has no model to send the queue with',
-        ),
-      );
-    }
-    final sent = Completer<void>();
-    unawaited(() async {
-      try {
-        // Stored copies already given their time, for every retry below.
-        final waitedOut = <Future<void>>{};
-        while (true) {
-          // The core sent the batch once it found no answer on screen, but
-          // a turn asked for before it (words in a call) may start one, a
-          // delete may begin, a stored copy may still be pulled: the batch
-          // waits for all of it, without holding admission, so words said
-          // meanwhile can still talk over that answer.
-          await _untilQuiet(session, waitedOut: waitedOut);
-          try {
-            await _run(
-              session,
-              account: account,
-              modelId: model.id,
-              userMessageId: null,
-              onAdmitted: () async {
-                if (!session.scope.isDisposed &&
-                    !chatQuietForTurnNow(
-                      session.scope.container,
-                      waitedOut: waitedOut,
-                    )) {
-                  throw const _NotQuietYet();
-                }
-              },
-              start: (onPlaceholder) => _sendBatch(
-                session,
-                scope,
-                text,
-                fileIds,
-                attachmentStates: attachmentStates,
-                toolIds: toolIds,
-                contextAttachments: contextAttachments,
-                onPlaceholder: onPlaceholder,
-                onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
-                onAdmissionCommitted: onAdmissionCommitted,
-                sent: sent,
-              ),
-            );
-            return;
-          } on _NotQuietYet {
-            // Admission let go: wait again.
-          }
-        }
-      } on Object catch (error, stackTrace) {
-        if (!sent.isCompleted) sent.completeError(error, stackTrace);
-      }
-    }());
-    return sent.future;
-  }
-
-  /// The batch's send, once admitted while the chat is quiet.
-  Future<void> _sendBatch(
-    _ChatSession session,
-    ProviderContainer scope,
-    String text,
-    List<String>? fileIds, {
-    required List<FileUploadState> attachmentStates,
-    List<String>? toolIds,
-    List<ChatContextAttachment>? contextAttachments,
-    required void Function(ChatSendPlaceholderHandle handle) onPlaceholder,
-    void Function(ChatSendPlaceholderHandle handle)?
-    onAssistantPlaceholderCreated,
-    void Function(ChatSendAdmissionReceipt receipt)? onAdmissionCommitted,
-    required Completer<void> sent,
-  }) async {
-    final pending = session.pending;
-    final sending = durableSend(
-      scope,
-      text,
-      fileIds,
-      attachmentStates: attachmentStates,
-      toolIds: toolIds,
-      contextAttachments: contextAttachments,
-      onAssistantPlaceholderCreated: (handle) {
-        onPlaceholder(handle);
-        onAssistantPlaceholderCreated?.call(handle);
-      },
-      // Only with the core's own receipt (an Open WebUI chat's
-      // durable send): a send without one takes none.
-      onAdmissionCommitted: onAdmissionCommitted == null
-          ? null
-          : (receipt) {
-              // Started before the batch leaves the queue, so the
-              // windows never see an empty queue with nothing
-              // answering.
-              if (pending != null && identical(session.pending, pending)) {
-                pending.committed = true;
-                _project(session);
-              }
-              onAdmissionCommitted(receipt);
-            },
-    );
-    sending.then(
-      (_) {
-        if (!sent.isCompleted) sent.complete();
-      },
-      onError: (Object error, StackTrace stackTrace) {
-        if (!sent.isCompleted) sent.completeError(error, stackTrace);
-      },
-    );
-    await sending;
   }
 
   // ---------------------------------------------------------------------------
@@ -6014,6 +5686,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
       ),
       scope.container.listen<List<QueuedDraftAttachment>>(
         queuedDraftAttachmentsProvider,
+        (_, _) => _publishQueue(session),
+      ),
+      scope.container.listen<ComposerBusyFacts>(
+        composerBusyFactsProvider,
         (_, _) => _publishQueue(session),
       ),
       scope.container.listen<Conversation?>(activeConversationProvider, (

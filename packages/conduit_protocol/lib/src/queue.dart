@@ -64,10 +64,65 @@ abstract class QueuedDraftDto with _$QueuedDraftDto {
 
     /// Being stopped for, or being sent: it cannot be edited or removed.
     @Default(false) bool frozen,
+
+    /// Every file the draft holds, in order, [files]' and any gone since:
+    /// each one's key (`queue.removeFile`) and upload state.
+    @Default(<QueuedAttachmentDto>[]) List<QueuedAttachmentDto> attachments,
+
+    /// Whether its files let it go (the core's `ChatDraftReadiness`): one
+    /// still uploading holds the whole queue; one failed or gone holds it
+    /// until removed. Send Now waits for `ready`.
+    @Default(QueueDraftReadiness.ready) QueueDraftReadiness readiness,
   }) = _QueuedDraftDto;
 
   factory QueuedDraftDto.fromJson(Map<String, dynamic> json) =>
       _$QueuedDraftDtoFromJson(json);
+}
+
+/// Whether a queued draft's files let it go (the core's
+/// `ChatDraftReadiness`).
+enum QueueDraftReadiness { ready, uploading, failed }
+
+/// Where one of a queued draft's files is.
+enum QueuedAttachmentStatus {
+  /// Uploaded: it goes with the draft.
+  ready,
+  uploading,
+
+  /// Its upload failed, or the file is no longer held.
+  failed,
+}
+
+/// One file a queued draft holds.
+@freezed
+abstract class QueuedAttachmentDto with _$QueuedAttachmentDto {
+  const factory QueuedAttachmentDto({
+    /// The queue's own id for it: `queue.removeFile` names it.
+    required String key,
+
+    /// Null once the file is no longer held.
+    String? name,
+    @Default(false) bool image,
+    @Default(QueuedAttachmentStatus.ready) QueuedAttachmentStatus status,
+  }) = _QueuedAttachmentDto;
+
+  factory QueuedAttachmentDto.fromJson(Map<String, dynamic> json) =>
+      _$QueuedAttachmentDtoFromJson(json);
+}
+
+/// What a Hermes Desktop Gateway takes from the message box while it works
+/// (the core's `ComposerBusyHermes`).
+enum QueueHermes {
+  /// Not a Hermes Desktop chat, or no turn runs there.
+  none,
+
+  /// A turn the gateway reports running: Steer and Send Next
+  /// (`turns.steer`).
+  steer,
+
+  /// A turn streaming that the gateway has not reported running: words go
+  /// next (`turns.steer` with `steer: false`), and nothing else.
+  nextOnly,
 }
 
 /// Where a queue is in handing its drafts over (the core's
@@ -94,6 +149,24 @@ abstract class QueueState with _$QueueState {
     /// A message typed now would be queued rather than sent: an answer is
     /// running in an Open WebUI chat that takes queued turns.
     @Default(false) bool offer,
+
+    /// A reply is being written in the chat: one streaming, or a Hermes
+    /// Desktop turn the gateway runs (a recovered one too). With [stop],
+    /// [offer] and [hermes], what the message box offers is the core's
+    /// `composerBusyActions` (`busy_composer.json`).
+    @Default(false) bool answering,
+
+    /// That reply is this account's to stop (`turns.stop`): not another
+    /// person's in a shared chat.
+    @Default(false) bool stop,
+
+    /// What a Hermes Desktop Gateway takes while it works.
+    @Default(QueueHermes.none) QueueHermes hermes,
+
+    /// Only on `queue.add`'s reply: the first message queued in the queue
+    /// controller's life (the app's on a phone, each chat's on a daemon).
+    /// Queued messages are not kept across a restart, which is said once.
+    @Default(false) bool firstInSession,
   }) = _QueueState;
 
   factory QueueState.fromJson(Map<String, dynamic> json) =>
@@ -113,13 +186,30 @@ abstract class QueueAdd with _$QueueAdd {
     /// server's files.
     @Default(<String>[]) List<String> fileIds,
     @Default(<ContextAttachmentDto>[]) List<ContextAttachmentDto> context,
+
+    /// Queue in the app's open chat (`chats.open`), as `turns.send`'s
+    /// `openChat`: [chatId] is that chat's. Refused (`rpc.unsupported`) by a
+    /// host with no such chat; refused (`conflict`) once another is open.
+    @Default(false) bool openChat,
+
+    /// With [openChat]: the app composer's tray as the page showed it, the
+    /// key of every file (uploading ones too: the queue waits for them) and
+    /// every context attachment (the core's `composerTrayFileKey` and
+    /// `composerTrayContextKey`). The draft takes the whole tray, which
+    /// empties. Refused (`conflict`, `trayChanged`), writing nothing, when
+    /// the tray holds anything else, or lacks a named item. Not with
+    /// [fileIds] or [context], nor without [openChat] (`invalidParams`).
+    /// Null with [openChat]: refused (`composerHolds`) while the tray holds
+    /// anything.
+    List<String>? shownTray,
   }) = _QueueAdd;
 
   factory QueueAdd.fromJson(Map<String, dynamic> json) =>
       _$QueueAddFromJson(json);
 }
 
-/// Params naming one queued draft: `queue.remove` and `queue.sendNow`.
+/// Params naming one queued draft: `queue.remove`, `queue.sendNow` and
+/// `queue.restore`.
 @freezed
 abstract class QueueDraftRef with _$QueueDraftRef {
   const factory QueueDraftRef({
@@ -129,6 +219,20 @@ abstract class QueueDraftRef with _$QueueDraftRef {
 
   factory QueueDraftRef.fromJson(Map<String, dynamic> json) =>
       _$QueueDraftRefFromJson(json);
+}
+
+/// Params for `queue.removeFile`: one file of a queued draft, by its
+/// [QueuedAttachmentDto.key]. A draft of files alone goes with its last.
+@freezed
+abstract class QueueFileRef with _$QueueFileRef {
+  const factory QueueFileRef({
+    required String chatId,
+    required String draftId,
+    required String key,
+  }) = _QueueFileRef;
+
+  factory QueueFileRef.fromJson(Map<String, dynamic> json) =>
+      _$QueueFileRefFromJson(json);
 }
 
 /// Params for `queue.edit`.

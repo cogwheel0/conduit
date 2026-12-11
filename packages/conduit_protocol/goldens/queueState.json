@@ -6,10 +6,16 @@
       "text": "And the north side?",
       "files": [],
       "context": [],
-      "frozen": false
+      "frozen": false,
+      "attachments": [],
+      "readiness": "ready"
     }
   ],
   "phase": "admitting",
   "admissionFailed": true,
-  "offer": true
+  "offer": true,
+  "answering": false,
+  "stop": false,
+  "hermes": "none",
+  "firstInSession": false
 }

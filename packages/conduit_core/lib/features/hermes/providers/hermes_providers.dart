@@ -75,6 +75,8 @@ import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.da
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_cookie_registry.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
 
+part 'hermes_session_lists.dart';
+
 final class _HermesCredentialRollbackFailure implements Exception {
   const _HermesCredentialRollbackFailure({
     required this.writeError,
@@ -3989,17 +3991,7 @@ final hermesArchivedSessionsProvider =
     FutureProvider<List<HermesSessionSummary>>((ref) async {
       final service = ref.watch(hermesApiServiceProvider);
       if (service == null) return const [];
-      final raw = await service.listArchivedSessions();
-      if (raw == null) {
-        return _hermesListedBy(
-          service,
-          await _hermesSetAsideSessions(service, HermesSetAsideKind.archived),
-        );
-      }
-      return _hermesListedBy(service, [
-        for (final session in _hermesSessionSummaries(raw))
-          if (session.archived && !session.hidden) session,
-      ]);
+      return hermesArchivedSessionsListedBy(service);
     }, retry: _doNotRetryHermesListRead);
 
 /// Hermes sessions hidden from this device that are still hidden, newest
