@@ -53,6 +53,12 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
   Object? _connection;
   bool _closing = false;
 
+  /// The pop has begun, however it came. The sheet stays mounted through its
+  /// exit animation, but what answers from now on is answered as to a
+  /// closed sheet, and nothing pops again.
+  bool _popped = false;
+  bool get _shown => mounted && !_popped;
+
   /// Where words go back to the message box: read once, so a save that
   /// answers after the sheet is gone can still give them back.
   late final ComposerTextInsertionNotifier _insertion;
@@ -74,7 +80,7 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
       ref.read(hermesChatQueueProvider(widget.storedId).notifier);
 
   void _close() {
-    if (_closing || !mounted) return;
+    if (_closing || !_shown) return;
     _closing = true;
     Navigator.of(context).maybePop();
   }
@@ -89,7 +95,9 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
   }
 
   void _onPop(bool didPop, Object? _) {
-    if (didPop) _keepEditedWords();
+    if (!didPop) return;
+    _popped = true;
+    _keepEditedWords();
   }
 
   void _giveBack(String words, {bool onlyIntoEmpty = false}) {
@@ -124,9 +132,9 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
     if (words != _editWords) _editId = null;
     _editWords = words;
     final result = await _queue.edit(turn.id, words, submissionId: _editId);
-    if (!mounted) {
-      // The sheet went while the save was out: the words go back unless
-      // Hermes took them, and the reason shows below.
+    if (!mounted || _popped) {
+      // The sheet went, or is leaving, while the save was out: the words go
+      // back unless Hermes took them, and the reason shows below.
       _saving = false;
       switch (result?.outcome) {
         case HermesQueueOutcome.done:

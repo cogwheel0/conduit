@@ -1198,6 +1198,102 @@ void main() {
       expect(given.single.onlyIntoEmpty, isFalse);
     });
 
+    // The pop has begun but the sheet is still on its way out (its exit
+    // animation) when Hermes answers a save: as to a closed sheet.
+    for (final (outcome, notice, intoEmpty)
+        in <(HermesQueueOutcome?, String?, bool?)>[
+          (HermesQueueOutcome.started, en.hermesQueueEditStarted, false),
+          (HermesQueueOutcome.gone, en.hermesQueueEditGone, false),
+          (
+            HermesQueueOutcome.unsupported,
+            en.hermesQueueEditUnsupported,
+            false,
+          ),
+          (HermesQueueOutcome.unknown, null, true),
+          // Another Hermes connection answered nothing.
+          (null, null, true),
+          // Saved: nothing comes back.
+          (HermesQueueOutcome.done, null, null),
+        ]) {
+      testWidgets('a save answered (${outcome?.name ?? 'by no one'}) while '
+          'the dismissed sheet is still leaving is answered as to a closed '
+          'sheet', (tester) async {
+        final queue = await _pumpHermesQueue(tester);
+        final given = <ComposerTextInsertion>[];
+        _container(tester).listen(composerTextInsertionProvider, (_, next) {
+          if (next != null) given.add(next);
+        });
+        await _openHermesSheet(tester);
+        await tester.tap(find.byKey(const Key('hermes-queued-edit-adm-2')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('hermes-queued-editor-adm-2')),
+          'Evening ferry times',
+        );
+        final held = queue.editHeld = Completer<HermesQueueEditResult?>();
+        await tester.tap(find.byKey(const Key('hermes-queued-save-adm-2')));
+        await tester.pump();
+
+        await tester.tapAt(const Offset(20, 20));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.byKey(const Key('hermes-queue-sheet')), findsOneWidget);
+        held.complete(
+          outcome == null ? null : (outcome: outcome, submissionId: 'edit-1'),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('hermes-queue-sheet')), findsNothing);
+        for (final text in [
+          en.hermesQueueEditStarted,
+          en.hermesQueueEditGone,
+          en.hermesQueueEditUnsupported,
+        ]) {
+          expect(
+            find.text(text),
+            text == notice ? findsOneWidget : findsNothing,
+          );
+        }
+        expect(
+          [
+            for (final insertion in given)
+              (insertion.text, insertion.onlyIntoEmpty),
+          ],
+          [if (intoEmpty != null) ('Evening ferry times', intoEmpty)],
+        );
+      });
+    }
+
+    testWidgets('a sheet dismissed by a tap outside, then closing itself on '
+        'its way out, closes only itself', (tester) async {
+      await _pumpHermesQueue(tester);
+      final navigator = tester.state<NavigatorState>(
+        find.byType(Navigator).first,
+      );
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(
+              body: Column(
+                children: [Text('Weekend chat'), ChatDraftQueueRow()],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _openHermesSheet(tester);
+
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pump();
+      // Another chat comes on screen while the sheet is still leaving.
+      _container(tester).read(_openHermesChat.notifier).open(null);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('hermes-queue-sheet')), findsNothing);
+      expect(find.text('Weekend chat'), findsOneWidget);
+    });
+
     testWidgets('another chat on screen closes the sheet, and words being '
         'edited go back to an empty message box', (tester) async {
       await _pumpHermesQueue(tester);
