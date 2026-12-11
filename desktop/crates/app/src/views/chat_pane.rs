@@ -8205,10 +8205,12 @@ mod tests {
                 d.temporary = true;
             }
             if let Some(d) = hermes.chat.as_mut() {
-                d.hermes = Some(serde_json::from_value(serde_json::json!({
-                    "sessionId": "s1", "readOnly": false, "owner": ""
-                }))
-                .unwrap());
+                d.hermes = Some(
+                    serde_json::from_value(serde_json::json!({
+                        "sessionId": "s1", "readOnly": false, "owner": ""
+                    }))
+                    .unwrap(),
+                );
                 d.abilities.hermes_context = true;
                 d.abilities.export = true;
             }
