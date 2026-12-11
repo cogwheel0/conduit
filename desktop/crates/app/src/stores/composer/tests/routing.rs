@@ -619,6 +619,16 @@ fn a_held_file_is_never_compared_nor_queued(cx: &mut TestAppContext) {
             .unwrap()
             .contains(&ComposerEvent::HeldFilesNotCompared)
     );
+    // Review (4883407647): a comparison that collapses (only the model the
+    // message goes to is left in it) compares nothing: the message goes.
+    store.update(cx, |s, cx| {
+        s.toggle_compare_with(model("owl", "Owl"), cx);
+        s.toggle_compare_with(model(DIRECT, "Direct"), cx);
+        assert!(
+            s.take_turn(vec![], cx).is_some(),
+            "refused for no comparison"
+        );
+    });
 }
 
 /// Review (4883274975): a file held on this computer whose upload answers

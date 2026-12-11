@@ -3866,7 +3866,7 @@ impl ComposerStore {
     /// with one model's own request only: the message is not sent until one
     /// of them goes.
     pub fn compares_held_files(&self) -> bool {
-        !self.compare_with.is_empty()
+        !self.compare_models().is_empty()
             && self
                 .attachments
                 .iter()
