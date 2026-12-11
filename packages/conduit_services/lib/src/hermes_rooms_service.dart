@@ -450,16 +450,31 @@ final class HermesRoomsService implements HermesBotChats {
   Future<void> markAllSeen({String? began}) async {
     final key = began ?? connection.current;
     connection.stillCurrent(key);
-    final before = Map<String, int>.of(_seen);
+    // What this marks, and what each was before: a failed write takes back
+    // only these, and none read again meanwhile.
+    final before = <String, int?>{};
+    _readSince.clear();
     for (final room in _rooms.values) {
-      if (room.latestSeq case final latest?) _markSeen(room.id, latest);
+      final latest = room.latestSeq;
+      if (latest == null || (_seen[room.id] ?? -1) >= latest) continue;
+      before[room.id] = _seen[room.id];
+      _seen[room.id] = latest;
     }
+    final waiting = _seenWrite?.isActive ?? false;
     _seenWrite?.cancel();
     _seenWrite = null;
     try {
       await PreferencesStore.putChecked(_seenKey, jsonEncode(_seen));
     } on Object {
-      _seen = before;
+      for (final MapEntry(key: id, value: was) in before.entries) {
+        if (_readSince.contains(id)) continue;
+        if (was == null) {
+          _seen.remove(id);
+        } else {
+          _seen[id] = was;
+        }
+      }
+      if (waiting) _writeSeenSoon();
       throw const RpcError(
         code: ConduitErrorCodes.internal,
         debugMessage: "the rooms' read marks could not be kept",
@@ -469,9 +484,17 @@ final class HermesRoomsService implements HermesBotChats {
     await _announceList(fresh: false);
   }
 
+  /// Rooms read (shown, or first listed) since Mark All as Read began.
+  final Set<String> _readSince = <String>{};
+
   void _markSeen(String roomId, int seq) {
+    _readSince.add(roomId);
     if ((_seen[roomId] ?? -1) >= seq) return;
     _seen[roomId] = seq;
+    _writeSeenSoon();
+  }
+
+  void _writeSeenSoon() {
     _seenWrite?.cancel();
     _seenWrite = Timer(const Duration(milliseconds: 500), () {
       unawaited(PreferencesStore.put(_seenKey, jsonEncode(_seen)));
