@@ -183,8 +183,9 @@ fn bots_on(connection: &str) -> HermesBots {
 }
 
 /// Mark All as Read's hold: a room's dot goes at once and stays gone
-/// through a list that lands meanwhile; refused, the list is read again
-/// and shows what the daemon keeps.
+/// through a list that lands meanwhile. When it ends, answered or refused,
+/// the list is read again and shows what the daemon keeps: news said while
+/// it ran shows as new.
 #[gpui_kit::test]
 fn held_rooms_stay_read_until_mark_all_answers(cx: &mut TestAppContext) {
     let daemon = FakeDaemon::new();
@@ -203,18 +204,55 @@ fn held_rooms_stay_read_until_mark_all_answers(cx: &mut TestAppContext) {
     };
     assert!(dot(&store, cx));
 
-    store.update(cx, |s, cx| s.hold_read(cx));
+    let hold = store.update(cx, |s, cx| s.hold_read(cx));
     assert!(!dot(&store, cx), "at once");
     store.update(cx, |s, cx| {
         s.on_event(&Event::HermesRoomsListChanged(unread()), cx)
     });
     assert!(!dot(&store, cx), "a list meanwhile");
 
+    // Answered, with news said since: the list as the daemon keeps it.
     let asked = daemon.calls::<methods::HermesRoomsList>().len();
-    store.update(cx, |s, cx| s.release_read_hold(true, cx));
+    store.update(cx, |s, cx| s.release_read_hold(hold, cx));
     cx.run_until_parked();
     assert_eq!(daemon.calls::<methods::HermesRoomsList>().len(), asked + 1);
-    assert!(dot(&store, cx), "refused: as the daemon keeps it");
+    assert!(dot(&store, cx), "news said while it ran");
+}
+
+/// A Mark All as Read that answers after another account came into use
+/// (whose own Mark All as Read now holds) releases nothing of that one's.
+#[gpui_kit::test]
+fn a_late_answer_releases_only_its_own_hold(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let unread = || {
+        let mut rooms = rooms_on("c1", "Tide desk");
+        rooms.rooms[0].unread = true;
+        rooms
+    };
+    daemon.returns::<methods::HermesBotsList>(bots_on("c1"));
+    daemon.returns::<methods::HermesRoomsList>(unread());
+    let store = cx.new(|_| HermesRoomsStore::new(daemon.rpc()));
+    store.update(cx, |s, cx| s.set_wanted(true, cx));
+    cx.run_until_parked();
+    let first = store.update(cx, |s, cx| s.hold_read(cx));
+    store.update(cx, |s, cx| {
+        s.reset(cx);
+        s.refresh(cx);
+    });
+    cx.run_until_parked();
+    let _second = store.update(cx, |s, cx| s.hold_read(cx));
+
+    let asked = daemon.calls::<methods::HermesRoomsList>().len();
+    store.update(cx, |s, cx| s.release_read_hold(first, cx));
+    store.update(cx, |s, cx| {
+        s.on_event(&Event::HermesRoomsListChanged(unread()), cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::HermesRoomsList>().len(), asked);
+    assert!(
+        store.read_with(cx, |s, _| !s.room_list()[0].unread),
+        "the second one's hold"
+    );
 }
 
 fn rooms_on(connection: &str, name: &str) -> HermesRooms {
