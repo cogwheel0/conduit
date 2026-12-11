@@ -72,6 +72,28 @@ final class HermesQueueTests: XCTestCase {
     XCTAssertEqual(queue.turns, [])
   }
 
+  /// A refused watch shows nothing, is not let go of (nothing was held),
+  /// and is asked again when the page subscribes again.
+  func testARefusedWatchIsAskedAgainOnTheNextSubscribe() async {
+    let queue = model()
+    host.fail(Methods.HermesWorkWatch.self, .unsupported)
+    await queue.refresh()
+    XCTAssertNil(queue.work)
+    host.answer(Methods.HermesWorkWatch.self, work())
+    await queue.refresh()
+    XCTAssertEqual(host.count(Methods.HermesWorkWatch.self), 2)
+    XCTAssertEqual(queue.turns, [first, second])
+    host.fail(Methods.HermesWorkWatch.self, .unsupported)
+    shown = ("local:hermes_s2", 2)
+    await queue.refresh()
+    shown = ("c1", 3)
+    await queue.refresh()
+    await settle()
+    XCTAssertEqual(
+      host.params(Methods.HermesWorkUnwatch.self), [HermesWorkChat(chatId: chat)],
+      "only the watch that was answered is let go")
+  }
+
   func testChangesFollowTheChatWatchedOnly() async {
     let queue = await watching()
     var other = work(queue: [])

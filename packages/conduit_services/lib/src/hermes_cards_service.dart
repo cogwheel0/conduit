@@ -28,6 +28,9 @@ import 'package:conduit_core/features/hermes/providers/hermes_working_directory_
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show activeConversationProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
@@ -116,8 +119,21 @@ final class HermesCardsService {
     final opening = _opening[chatId];
     if (opening != null) return opening;
     final future = () async {
-      final container = await _hold(chatId);
-      final watch = _Watch(chatId, container);
+      final held = await _scopeFor(chatId);
+      final container = held ?? _container;
+      final watch = _Watch(chatId, container, held: held != null);
+      if (held == null) {
+        // The app's open chat, read over the root, which outlives it: the
+        // watch ends when the app opens another chat.
+        watch.subscriptions.add(
+          _container.listen<Conversation?>(activeConversationProvider, (
+            _,
+            next,
+          ) {
+            if (next?.id != chatId) _close(watch);
+          }),
+        );
+      }
       watch.subscriptions.addAll(<ProviderSubscription<Object?>>[
         container.listen<core.HermesBackgroundWork?>(
           hermesBackgroundWorkProvider,
@@ -183,6 +199,22 @@ final class HermesCardsService {
     }
   }
 
+  /// [chatId]'s live scope, held; null for the app's open chat (the phone's),
+  /// which is served over the root and which no window may hold
+  /// (`appChat`): its watch reads the root instead.
+  Future<ProviderContainer?> _scopeFor(String chatId) async {
+    try {
+      return await _hold(chatId);
+    } on RpcError catch (error) {
+      if (error.code != ConduitErrorCodes.unsupported ||
+          error.args['reason'] != 'appChat' ||
+          _container.read(activeConversationProvider)?.id != chatId) {
+        rethrow;
+      }
+      return null;
+    }
+  }
+
   /// Stops following [chatId] for the window [sessionId].
   OkResult unwatch(String sessionId, String chatId) {
     final watch = _watches[chatId];
@@ -224,7 +256,7 @@ final class HermesCardsService {
     unawaited(watch.sideTasks?.cancel());
     unawaited(watch.queueChanges?.cancel());
     watch.closed = true;
-    _release(watch.chatId);
+    if (watch.held) _release(watch.chatId);
   }
 
   /// Reads [subagentId]'s output with the work (none for null).
@@ -1067,10 +1099,14 @@ final class HermesCardsService {
 }
 
 final class _Watch {
-  _Watch(this.chatId, this.container);
+  _Watch(this.chatId, this.container, {required this.held});
 
   final String chatId;
   final ProviderContainer container;
+
+  /// [container] is the chat's scope, held until the watch closes; false
+  /// for the app's open chat, read over the root.
+  final bool held;
 
   /// The windows watching, each with the subagent whose output it reads.
   final Map<String, String?> windows = <String, String?>{};

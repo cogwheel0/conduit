@@ -1,5 +1,6 @@
 import ConduitProtocol
 import Foundation
+import os
 
 /// The turns a Hermes Desktop Gateway queued behind the running one in the
 /// chat the page shows (`hermes.work.watch`: `queueListed`, `queue` and
@@ -110,9 +111,18 @@ public final class HermesQueueModel {
     }
     watched = chatId
     let seen = events
-    guard let work = try? await client.call(Methods.HermesWorkWatch.self, HermesWorkWatch(chatId: chatId)),
-      !stopped, self.owner == owner, current().chatId == chatId, events == seen
-    else { return }
+    let work: HermesWork
+    do {
+      work = try await client.call(Methods.HermesWorkWatch.self, HermesWorkWatch(chatId: chatId))
+    } catch {
+      // Not followed: no queue shows, and the page's next subscribe asks
+      // again. Said in the log, as nothing on the page can say it.
+      if watched == chatId { watched = nil }
+      sheetLog.error(
+        "hermes-queue-watch-refused \((error as? RpcError)?.code.description ?? "other", privacy: .public)")
+      return
+    }
+    guard !stopped, self.owner == owner, current().chatId == chatId, events == seen else { return }
     take(work, owner)
   }
 
