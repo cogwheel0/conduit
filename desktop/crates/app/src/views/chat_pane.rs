@@ -8251,11 +8251,10 @@ mod tests {
             assert_eq!(composer_text(&pane, vcx), "");
         }
 
-        /// The rule's inputs come from what the chat's detail says: a
-        /// temporary chat has none of its own items; a Hermes chat whose
-        /// detail offers its context lists its session's commands (no read
-        /// mark: the pane does not read the session's), Context & Usage
-        /// and its export.
+        /// The rule's inputs come from what the chat's detail and its
+        /// session say: a temporary chat has none of its own items; a
+        /// Hermes chat lists its session's commands as the session list has
+        /// it (pinned and unread here), its Context & Usage and its export.
         #[gpui_kit::test]
         fn the_open_chats_more_items_follow_its_detail(cx: &mut TestAppContext) {
             use super::super::more_items::MoreItem;
@@ -8275,13 +8274,26 @@ mod tests {
                 d.abilities.hermes_context = true;
                 d.abilities.export = true;
             }
+            stores.areas.update(vcx, |a, cx| {
+                a.adopt_hermes(
+                    serde_json::from_value(serde_json::json!({
+                        "sessions": [{"id": "s1", "chatId": "local:hermes_s1",
+                            "title": "Pond plants", "pinned": true, "archived": false,
+                            "hidden": false, "running": false, "unread": true}],
+                        "archived": []
+                    }))
+                    .unwrap(),
+                    cx,
+                )
+            });
             for (chat, want) in [
                 (temporary, vec![]),
                 (
                     hermes,
                     vec![
-                        MoreItem::Pin,
+                        MoreItem::Unpin,
                         MoreItem::Archive,
+                        MoreItem::MarkRead,
                         MoreItem::Rename,
                         MoreItem::HermesContext,
                         MoreItem::Export,

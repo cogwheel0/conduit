@@ -94,34 +94,40 @@ pub struct HermesMenu {
 /// where the gateway keeps read state; Export Chat… on a Desktop Gateway
 /// (`gateway`), which keeps every message.
 pub fn commands(session: &HermesSessionDto, gateway: bool) -> Vec<HermesCommand> {
+    use crate::views::chat_pane::more_items::{MoreInputs, MoreItem, more_items};
     use HermesCommand as C;
     let mut out = if session.hidden {
+        // Hidden Chats' own: the shared cases have no hidden session.
         vec![C::Unhide, C::Delete]
     } else {
-        let mut out = vec![];
-        if !session.archived {
-            out.push(if session.pinned { C::Unpin } else { C::Pin });
-        }
-        match session.unread {
-            Some(true) => out.push(C::MarkRead),
-            Some(false) => out.push(C::MarkUnread),
-            None => {}
-        }
-        if gateway {
-            out.push(C::Export);
-        }
-        out.extend([
-            C::Rename,
-            C::Fork,
-            if session.archived {
-                C::Unarchive
-            } else {
-                C::Archive
-            },
-            C::Hide,
-            C::Delete,
-        ]);
-        out
+        // The core's rule for a Hermes chat (its copy, held to
+        // `chat_page/more_items.json`), then Fork and Hide, the Mac's own.
+        let inputs = MoreInputs {
+            chat: true,
+            hermes: true,
+            pinned: session.pinned,
+            archived: session.archived,
+            unread: session.unread,
+            export: gateway,
+            ..MoreInputs::default()
+        };
+        more_items(&inputs)
+            .into_iter()
+            .filter_map(|item| match item {
+                MoreItem::Pin => Some(C::Pin),
+                MoreItem::Unpin => Some(C::Unpin),
+                MoreItem::Archive => Some(C::Archive),
+                MoreItem::Unarchive => Some(C::Unarchive),
+                MoreItem::MarkRead => Some(C::MarkRead),
+                MoreItem::MarkUnread => Some(C::MarkUnread),
+                MoreItem::Rename => Some(C::Rename),
+                MoreItem::Export => Some(C::Export),
+                MoreItem::Delete => Some(C::Delete),
+                // Context & Usage is the open chat's, beside these.
+                _ => None,
+            })
+            .chain([C::Fork, C::Hide])
+            .collect()
     };
     out.sort_by_key(|c| c.slot().rank());
     out
@@ -724,5 +730,70 @@ mod tests {
         stores
             .areas
             .read_with(vcx, |a, _| assert!(!a.hermes_unread_while_open("s1")));
+    }
+
+    /// The session's commands as they were drawn before they came from the
+    /// core's rule (kept here only to compare against).
+    fn commands_before(session: &HermesSessionDto, gateway: bool) -> Vec<HermesCommand> {
+        use HermesCommand as C;
+        let mut out = if session.hidden {
+            vec![C::Unhide, C::Delete]
+        } else {
+            let mut out = vec![];
+            if !session.archived {
+                out.push(if session.pinned { C::Unpin } else { C::Pin });
+            }
+            match session.unread {
+                Some(true) => out.push(C::MarkRead),
+                Some(false) => out.push(C::MarkUnread),
+                None => {}
+            }
+            if gateway {
+                out.push(C::Export);
+            }
+            out.extend([
+                C::Rename,
+                C::Fork,
+                if session.archived {
+                    C::Unarchive
+                } else {
+                    C::Archive
+                },
+                C::Hide,
+                C::Delete,
+            ]);
+            out
+        };
+        out.sort_by_key(|c| c.slot().rank());
+        out
+    }
+
+    /// A Hermes session's menu, now built from the core's rule, is what it
+    /// was in every state the shared cases name (pinned, archived, read,
+    /// unread, no read tracking), with and without a gateway's export, and
+    /// hidden; a session another Hermes app owns is one of these too (its
+    /// owner does not change its commands).
+    #[test]
+    fn the_sessions_menu_is_unchanged_in_every_state() {
+        for hidden in [false, true] {
+            for pinned in [false, true] {
+                for archived in [false, true] {
+                    for unread in [None, Some(true), Some(false)] {
+                        for gateway in [false, true] {
+                            let s = HermesSessionDto {
+                                unread,
+                                ..session(pinned, archived, hidden)
+                            };
+                            assert_eq!(
+                                commands(&s, gateway),
+                                commands_before(&s, gateway),
+                                "pinned {pinned}, archived {archived}, hidden {hidden}, \
+                                 unread {unread:?}, gateway {gateway}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 }
