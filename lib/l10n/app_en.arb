@@ -7499,6 +7499,18 @@
   "@hermesQueueEditUnsupported": {
     "description": "Notice when Hermes does not take new words for a queued message. The edited words are put in the message box."
   },
+  "hermesQueueEditStartedCopy": "That message started before your edit was saved. Copy your words from here.",
+  "@hermesQueueEditStartedCopy": {
+    "description": "Note in the editor of a message queued in a Hermes chat when the message started running before the edit was saved, and the message box already holds other words or another chat is open: the edited words stay in the editor with Copy, or, once the editor has closed, in a notice with Copy."
+  },
+  "hermesQueueEditGoneCopy": "Your edit wasn't saved because that message is no longer queued. Copy your words from here.",
+  "@hermesQueueEditGoneCopy": {
+    "description": "Note in the editor of a message queued in a Hermes chat when the message was no longer queued (it ran, or was removed or edited elsewhere), and the message box already holds other words or another chat is open: the edited words stay in the editor with Copy, or, once the editor has closed, in a notice with Copy."
+  },
+  "hermesQueueEditUnsupportedCopy": "Hermes can't change that message, so your edit wasn't saved. Copy your words from here.",
+  "@hermesQueueEditUnsupportedCopy": {
+    "description": "Note in the editor of a message queued in a Hermes chat when Hermes does not take new words for it, and the message box already holds other words or another chat is open: the edited words stay in the editor with Copy, or, once the editor has closed, in a notice with Copy."
+  },
   "hermesQueueEditUnknown": "Hermes didn't answer, so your edit may not have been saved. Save again to make sure; it won't be made twice.",
   "@hermesQueueEditUnknown": {
     "description": "Notice when Hermes did not answer an edit of a queued message, so it may or may not have been saved. The editor stays open; saving again is applied once by Hermes, never twice."

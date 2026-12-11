@@ -758,11 +758,11 @@
           done(false)
           editor?.say(strings.hermesQueueEditUnknown)
         case .started, .gone, .unsupported:
-          let notice =
+          let (notice, copyNotice) =
             switch outcome {
-            case .started: strings.hermesQueueEditStarted
-            case .gone: strings.hermesQueueEditGone
-            default: strings.hermesQueueEditUnsupported
+            case .started: (strings.hermesQueueEditStarted, strings.hermesQueueEditStartedCopy)
+            case .gone: (strings.hermesQueueEditGone, strings.hermesQueueEditGoneCopy)
+            default: (strings.hermesQueueEditUnsupported, strings.hermesQueueEditUnsupportedCopy)
             }
           if giveBack(words) {
             if self?.editedTurn?.id == turn.id { self?.editedTurn = nil }
@@ -773,7 +773,7 @@
             done(false)
             editor.copyInstead()
             // The box holds other words: these stay here, to copy.
-            editor.say(outcome == .unsupported ? nil : strings.hermesQueueRemoveGone)
+            editor.say(copyNotice)
           }
         case .failed:
           done(false)

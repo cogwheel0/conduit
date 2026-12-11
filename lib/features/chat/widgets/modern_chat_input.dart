@@ -663,6 +663,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       'modern-chat-input-${_nextGeneratedInsertionTargetId++}';
   String get _composerTextInsertionTargetId =>
       widget.composerTextInsertionTargetId ?? _generatedInsertionTargetId;
+  late final ComposerTextInsertionNotifier _insertions;
+  late final _shownTargetId = _composerTextInsertionTargetId;
+  bool _holdsText() => _controller.text.trim().isNotEmpty;
 
   /// Preserves the text field widget across parent shell swaps.
   /// Without this, different parent ValueKeys cause Flutter to unmount and
@@ -796,6 +799,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   void initState() {
     super.initState();
     ThemedSheets.activeSheetListenable.addListener(_handleActiveSheetChanged);
+    _insertions = ref.read(composerTextInsertionProvider.notifier)
+      ..showComposer(_shownTargetId, _holdsText);
 
     // Apply any prefilled text on first frame (focus handled via inputFocusTrigger)
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -968,6 +973,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       page.composer = null;
     }
     _controller.removeListener(_tellNativePageDraft);
+    _insertions.hideComposer(_shownTargetId, _holdsText);
     unawaited(_draftBinding?.dispose());
     WidgetsBinding.instance.removeObserver(this);
     _draftSubscription?.close();
