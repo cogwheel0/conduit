@@ -1287,7 +1287,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         _queueDraft();
         return;
       case ComposerBusyReturn.sendNext:
-        unawaited(_sendDesktopBusyMessage(steer: false));
+        unawaited(_sendDesktopBusyMessage(HermesBusyTurnAction.sendNext));
         return;
       case ComposerBusyReturn.nothing:
         return;
@@ -4528,28 +4528,29 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                 ),
                 const SizedBox(width: Spacing.xs),
               ],
-              if (quickPills.isNotEmpty)
-                Expanded(
-                  child: HorizontalOverflowFade(
-                    child: HorizontalScrollGestureBoundary(
-                      child: SingleChildScrollView(
-                        key: const ValueKey('composer-quick-pills'),
-                        scrollDirection: Axis.horizontal,
-                        physics: const BouncingScrollPhysics(),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: _withHorizontalSpacing(
-                            quickPills,
-                            Spacing.xxs,
+              Expanded(
+                child: _buildBusyRegion(
+                  leading: quickPills.isEmpty
+                      ? null
+                      : HorizontalOverflowFade(
+                          child: HorizontalScrollGestureBoundary(
+                            child: SingleChildScrollView(
+                              key: const ValueKey('composer-quick-pills'),
+                              scrollDirection: Axis.horizontal,
+                              physics: const BouncingScrollPhysics(),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: _withHorizontalSpacing(
+                                  quickPills,
+                                  Spacing.xxs,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                  ),
-                )
-              else
-                const Spacer(),
-              ..._buildBusyControls(l10n, busyActions),
+                  busy: _buildBusyControls(l10n, busyActions),
+                ),
+              ),
               if (showInlineMicAction) ...[
                 const SizedBox(width: Spacing.xs),
                 _buildInlineMicAction(voiceAvailable),
@@ -5050,7 +5051,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                   return null;
                 }
                 if (desktopTurnRunning) {
-                  unawaited(_sendDesktopBusyMessage(steer: false));
+                  unawaited(
+                    _sendDesktopBusyMessage(HermesBusyTurnAction.sendNext),
+                  );
                 } else {
                   _sendMessage();
                 }
@@ -5673,6 +5676,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     bool haptic = true,
     Color? iconColor,
     String? semanticsHint,
+    bool menuArrow = false,
   }) {
     final bool enabled = onTap != null;
     final theme = context.conduitTheme;
@@ -5744,6 +5748,19 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
+              if (menuArrow) ...[
+                const SizedBox(width: Spacing.xxs),
+                Icon(
+                  key: key is ValueKey<String>
+                      ? ValueKey('${key.value}-menu-arrow')
+                      : null,
+                  Platform.isIOS
+                      ? CupertinoIcons.chevron_down
+                      : Icons.expand_more_rounded,
+                  size: IconSize.xs,
+                  color: textColor,
+                ),
+              ],
             ],
           ),
         ),
