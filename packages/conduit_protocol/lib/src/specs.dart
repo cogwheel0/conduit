@@ -1379,11 +1379,12 @@ abstract final class ConduitMethodSpecs {
         params: HandoffAnswer.fromJson,
         result: HandoffAnswered.fromJson,
       );
-  static const turnsRetryQueued = ConduitMethodSpec<QueuedTurnRef, OkResult>(
-    ConduitMethods.turnsRetryQueued,
-    params: QueuedTurnRef.fromJson,
-    result: OkResult.fromJson,
-  );
+  static const turnsRetryQueued =
+      ConduitMethodSpec<QueuedTurnRef, RetryQueuedResult>(
+        ConduitMethods.turnsRetryQueued,
+        params: QueuedTurnRef.fromJson,
+        result: RetryQueuedResult.fromJson,
+      );
   static const turnsRemoveQueued = ConduitMethodSpec<QueuedTurnRef, OkResult>(
     ConduitMethods.turnsRemoveQueued,
     params: QueuedTurnRef.fromJson,

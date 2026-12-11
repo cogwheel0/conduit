@@ -68,7 +68,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatForkAvailability,
         comparisonColumnModelId,
-        errorMentionsReasoningEffort,
+        modelByIdOrSelected,
+        reasoningEffortOptedIn,
         isReasoningEffortRejection,
         isUnconfirmedLibreChatMessage,
         ComparisonAnswerStop,
@@ -1783,9 +1784,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                   icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
                   isCompact: true,
                 ),
-              if (info.isFailed &&
-                  !info.parentGone &&
-                  _isQueuedReasoningEffortRejection(info))
+              if (_isQueuedReasoningEffortRejection(info))
                 ConduitButton(
                   onPressed: () => _retryQueuedWithoutReasoningEffort(info),
                   text: l10n.retryWithoutReasoningEffort,
@@ -2694,16 +2693,9 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   /// when the id is absent or already the selected one. Null when the id
   /// names a model that left the list — then only the chat-wide override can
   /// still be cleared.
-  Model? _modelByIdOrSelected(String? modelId) {
-    final selected = ref.read(selectedModelProvider);
-    if (modelId == null || modelId.isEmpty || selected?.id == modelId) {
-      return selected;
-    }
-    for (final model in ref.read(modelsProvider).value ?? const <Model>[]) {
-      if (model.id == modelId) return model;
-    }
-    return null;
-  }
+  Model? _modelByIdOrSelected(String? modelId) =>
+      modelByIdOrSelected(ref, modelId);
+
 
   String? get _answerModelId {
     final message = widget.message is ChatMessage
@@ -2777,28 +2769,22 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         retryModel: retryModel,
       );
 
-  /// Like [_isReasoningEffortRejection] for a parked queued completion,
-  /// additionally qualified from the request itself: the replay sends the
-  /// snapshot frozen at enqueue time, so the rejected value can still be on
-  /// the wire after the picker and the chat override went back to automatic
-  /// (issue #779). The error text alone never qualifies —
-  /// unrelated failures can mention the parameter — and a raw snapshot value
-  /// alone never qualifies either, because the request boundary strips it
-  /// for models that explicitly refuse reasoning effort; that guard lives
-  /// in [_isReasoningEffortRejection] and is applied to the frozen value
-  /// here as well.
+  /// Retry Without Reasoning Effort on a parked queued completion, as the
+  /// core decides it for every UI ([queuedCompletionRejectsReasoningEffort]):
+  /// the replay sends the snapshot frozen at enqueue time, so the rejected
+  /// value can still be on the wire after the picker and the chat override
+  /// went back to automatic (issue #779).
   bool _isQueuedReasoningEffortRejection(QueuedCompletionInfo info) {
-    final errorText = info.lastError ?? '';
-    if (!errorMentionsReasoningEffort(errorText)) return false;
     final retryModel = _modelForQueuedRetry();
-    if (_isReasoningEffortRejection(errorText, retryModel)) return true;
-    if (retryModel?.explicitlyRejectsReasoningEffort ?? false) return false;
-    // As above: a model that does not advertise support was sent only the
-    // picker's frozen value, never the chat's.
-    final frozen = retryModel == null || retryModel.advertisesReasoningEffort
-        ? info.frozenReasoningEffort
-        : info.frozenPickedReasoningEffort;
-    return frozen != null;
+    return queuedCompletionRejectsReasoningEffort(
+      info,
+      retryModel,
+      liveOptIn: reasoningEffortOptedIn(
+        ref,
+        chatParams: ref.read(activeConversationProvider)?.chatParams,
+        model: retryModel,
+      ),
+    );
   }
 
   Future<void> _retryWithoutReasoningEffort() async {

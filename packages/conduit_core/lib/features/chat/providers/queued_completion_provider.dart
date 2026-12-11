@@ -21,10 +21,14 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
 
 import 'chat_providers.dart'
-    show chatMessagesProvider, conversationUsesOpenWebUiStorage;
+    show
+        chatMessagesProvider,
+        conversationUsesOpenWebUiStorage,
+        errorMentionsReasoningEffort;
 import 'reasoning_effort_provider.dart' show kAutomaticReasoningEffort;
 
 part 'queued_completion_provider.g.dart';
@@ -49,7 +53,45 @@ final class _QueuedCompletionSessionRetired implements Exception {
   const _QueuedCompletionSessionRetired();
 }
 
-class QueuedCompletionInfo {
+/// What a queued answer shows that decides its recovery, read from the op
+/// ([QueuedCompletionDisplay]) or followed for an answer on screen
+/// ([QueuedCompletionInfo]).
+abstract interface class QueuedCompletionShown {
+  QueuedCompletionPhase get phase;
+  String? get lastError;
+  String? get frozenReasoningEffort;
+  String? get frozenPickedReasoningEffort;
+  bool get parentGone;
+}
+
+/// Whether queued answer [info], replayed through [model], offers Retry
+/// Without Reasoning Effort (issue #779): it failed, its parent is there, the
+/// error names the parameter, and the request was sent an effort [model]
+/// takes. [liveOptIn] is that the chat or the picker opts in to one for
+/// [model] now ([reasoningEffortOptedIn]); otherwise only the effort frozen in
+/// the request counts. The error text alone never qualifies: unrelated
+/// failures can mention the parameter. Nor does a frozen value alone, as the
+/// request boundary strips it for a model that refuses reasoning effort, and
+/// a model that does not advertise support was sent only the picker's frozen
+/// value, never the chat's (issue #611).
+bool queuedCompletionRejectsReasoningEffort(
+  QueuedCompletionShown info,
+  Model? model, {
+  required bool liveOptIn,
+}) {
+  if (info.phase != QueuedCompletionPhase.failed || info.parentGone) {
+    return false;
+  }
+  if (!errorMentionsReasoningEffort(info.lastError ?? '')) return false;
+  if (liveOptIn) return true;
+  if (model?.explicitlyRejectsReasoningEffort ?? false) return false;
+  final frozen = model == null || model.advertisesReasoningEffort
+      ? info.frozenReasoningEffort
+      : info.frozenPickedReasoningEffort;
+  return frozen != null;
+}
+
+class QueuedCompletionInfo implements QueuedCompletionShown {
   const QueuedCompletionInfo({
     required Object databaseOwner,
     required this.seq,
@@ -94,8 +136,10 @@ class QueuedCompletionInfo {
   final String chatId;
   final String scopedChatId;
   final String assistantMessageId;
+  @override
   final QueuedCompletionPhase phase;
   final bool isOffline;
+  @override
   final String? lastError;
   final int? nextAttemptAt;
 
@@ -104,15 +148,18 @@ class QueuedCompletionInfo {
   /// picker and the chat override moved on. Null when the snapshot holds no
   /// explicit effort (or only the automatic one, e.g. after a prior
   /// without-effort recovery froze it).
+  @override
   final String? frozenReasoningEffort;
 
   /// The picker's non-automatic value frozen in the snapshot: the only effort
   /// a replay sends a model that does not advertise support (issue #611).
+  @override
   final String? frozenPickedReasoningEffort;
 
   /// The server refused the request because the message it follows is no
   /// longer in the chat: sent again it is refused again, so only Remove is
   /// offered.
+  @override
   final bool parentGone;
 
   bool get isFailed => phase == QueuedCompletionPhase.failed;
@@ -411,7 +458,7 @@ bool _queuedOpIsStuck(OutboxOp op, {required bool isOnline}) =>
         (!isOnline && op.attempts > 0));
 
 /// What one queued completion shows ([queuedCompletionDisplayOf]).
-final class QueuedCompletionDisplay {
+final class QueuedCompletionDisplay implements QueuedCompletionShown {
   const QueuedCompletionDisplay({
     required this.assistantMessageId,
     required this.phase,
@@ -423,17 +470,22 @@ final class QueuedCompletionDisplay {
   });
 
   final String assistantMessageId;
+  @override
   final QueuedCompletionPhase phase;
   final bool isOffline;
+  @override
   final String? lastError;
 
   /// As [QueuedCompletionInfo.frozenReasoningEffort].
+  @override
   final String? frozenReasoningEffort;
 
   /// As [QueuedCompletionInfo.frozenPickedReasoningEffort].
+  @override
   final String? frozenPickedReasoningEffort;
 
   /// As [QueuedCompletionInfo.parentGone].
+  @override
   final bool parentGone;
 
   bool get isFailed => phase == QueuedCompletionPhase.failed;
