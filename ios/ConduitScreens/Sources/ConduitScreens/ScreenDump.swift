@@ -121,12 +121,16 @@
           return true
         }
         // A panel laid over it as a later sibling, with a fill of its own.
+        // What `v` draws outside itself may still show beside the panel.
+        guard v.clipsToBounds || v.subviews.isEmpty else { return false }
         return siblings[(mine + 1)...].contains { over in
           !over.isHidden && over.alpha > 0.99
             && (over.backgroundColor?.resolvedColor(with: over.traitCollection).cgColor.alpha ?? 0)
               > 0.99
-            // Rounded corners or a mask leave part of what is under showing.
+            // Rounded corners, a mask or a turn leave part of what is under
+            // showing.
             && over.layer.cornerRadius == 0 && over.layer.mask == nil
+            && over.transform.isIdentity
             && over.frame.contains(v.frame)
         }
       }
@@ -357,20 +361,31 @@
         let p = v.convert(CGPoint(x: v.bounds.midX, y: v.bounds.midY), to: window)
         var layers: [UIColor] = []
         var opaque = false
-        func take(_ view: UIView) {
+        /// Whether `view`'s fill reaches `p`: not in a rounded corner.
+        func paints(_ view: UIView) -> Bool {
+          let r = view.layer.cornerRadius
+          guard r > 0 else { return true }
+          let q = view.convert(p, from: window), b = view.bounds
+          let dx = max(b.minX + r - q.x, q.x - (b.maxX - r), 0)
+          let dy = max(b.minY + r - q.y, q.y - (b.maxY - r), 0)
+          return dx * dx + dy * dy <= r * r
+        }
+        /// `through`: the opacity of the ancestors it is drawn inside.
+        func take(_ view: UIView, through: CGFloat = 1) {
           guard let c = view.backgroundColor?.resolvedColor(with: view.traitCollection),
-            c.cgColor.alpha > 0.01, !view.isHidden, view.alpha > 0.01
+            c.cgColor.alpha > 0.01, !view.isHidden, view.alpha > 0.01, paints(view)
           else { return }
-          layers.append(c.withAlphaComponent(c.cgColor.alpha * view.alpha))
-          opaque = c.cgColor.alpha * view.alpha > 0.99
+          let alpha = c.cgColor.alpha * view.alpha * through
+          layers.append(c.withAlphaComponent(alpha))
+          opaque = alpha > 0.99
         }
         /// The fills holding `p` in `view`'s subtree, from the front one.
-        func behind(_ view: UIView) {
+        func behind(_ view: UIView, through: CGFloat = 1) {
           guard !opaque, !view.isHidden, view.alpha > 0.01,
             view.convert(view.bounds, to: window).contains(p)
           else { return }
-          for sub in view.subviews.reversed() { behind(sub) }
-          if !opaque { take(view) }
+          for sub in view.subviews.reversed() { behind(sub, through: through * view.alpha) }
+          if !opaque { take(view, through: through) }
         }
         if !skippingSelf { take(v) }
         var child = v

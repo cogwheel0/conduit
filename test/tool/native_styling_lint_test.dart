@@ -116,6 +116,7 @@ void main() {
       ['withSize(fixed)'],
     ),
     ('let f = mono.withSize(body.pointSize)', []),
+    ('let box = withSize(width)', []),
     (
       'extension UIFont { var fixed: UIFont { return withSize(17) } }',
       ['withSize(17)'],

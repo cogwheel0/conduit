@@ -110,6 +110,7 @@ List<String> rawStyling(String source) {
     final descriptor =
         name == 'UIFont' && args.any((a) => a.label == 'descriptor');
     final withSize = name == 'withSize';
+    final bare = withSize && !before.endsWith('.');
     if (_fontsBySize.contains(name) ||
         name == 'custom' ||
         descriptor ||
@@ -124,7 +125,8 @@ List<String> rawStyling(String source) {
         found.add(text());
         continue;
       }
-      if (_scaledSize.hasMatch(size.first.code)) continue;
+      // A bare `withSize(x)` may be any helper; only a number says font.
+      if (bare || _scaledSize.hasMatch(size.first.code)) continue;
       // Settled once every scaledFont( around it has been seen.
       found.add('\u0000${match.start}\u0000${text()}');
     }
