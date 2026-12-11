@@ -2702,5 +2702,8 @@
   "desktopAdminGroupDefaultModelsHelp": "Leden zonder eigen standaardmodel beginnen nieuwe chats met deze. Voor een lid van meerdere groepen met standaardmodellen, bovenliggende groepen inbegrepen, gelden die van de diepste groep; zonder zulke groepen die van de server. Een wijziging bewaren verbreekt de verbinding van de geopende apps van elk lid.",
   "desktopAdminGroupChangeUnassignsTasks": "Wie door deze wijziging een map niet meer kan bewerken, wordt van de taken in die map gehaald en krijgt daar geen bericht over.",
   "desktopSidebarHistory": "Geschiedenis",
-  "desktopKeyboardSwitchHistory": "Wissel geschiedenis"
+  "desktopKeyboardSwitchHistory": "Wissel geschiedenis",
+  "desktopContextLeftOut": "Dit model kan {names} niet gebruiken, dus het blijft buiten dit bericht. Verwijder het, of kies een model dat het wel kan gebruiken.",
+  "desktopSendBlockedByContext": "Verwijder de notities en kennis die dit model niet kan gebruiken.",
+  "desktopContextChipLeftOut": "{name}, weggelaten: dit model kan het niet gebruiken"
 }

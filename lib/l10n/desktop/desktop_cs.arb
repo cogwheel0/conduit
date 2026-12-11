@@ -2702,5 +2702,8 @@
   "desktopAdminGroupDefaultModelsHelp": "Členové bez vlastního výchozího modelu začínají nové chaty s těmito. U člena více skupin s výchozími modely, včetně nadřazených, platí modely nejhlubší skupiny; bez nich modely serveru. Uložení změny odpojí otevřené aplikace všech členů.",
   "desktopAdminGroupChangeUnassignsTasks": "Lidé, kteří kvůli této změně už nemohou upravovat složku, přestanou být přiřazeni k jejím úkolům a nedozví se o tom.",
   "desktopSidebarHistory": "Historie",
-  "desktopKeyboardSwitchHistory": "Přepnout historii"
+  "desktopKeyboardSwitchHistory": "Přepnout historii",
+  "desktopContextLeftOut": "{names} tento model nemůže použít, a proto zůstává mimo tuto zprávu. Odeberte to, nebo zvolte model, který to použít může.",
+  "desktopSendBlockedByContext": "Odeberte poznámky a znalosti, které tento model nemůže použít.",
+  "desktopContextChipLeftOut": "{name}, vynecháno: tento model to nemůže použít"
 }

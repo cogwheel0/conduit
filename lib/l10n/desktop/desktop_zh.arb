@@ -2702,5 +2702,8 @@
   "desktopAdminGroupDefaultModelsHelp": "没有自己默认模型的成员会使用这些模型开始新聊天。成员属于多个设有默认模型的群组（包括上级群组）时，使用层级最深的群组的模型；若没有，则使用服务器的。保存更改会断开每位成员已打开的应用的连接。",
   "desktopAdminGroupChangeUnassignsTasks": "因此更改而无法再编辑某个文件夹的人，将被取消该文件夹中任务的指派，且不会收到通知。",
   "desktopSidebarHistory": "历史记录",
-  "desktopKeyboardSwitchHistory": "切换历史记录"
+  "desktopKeyboardSwitchHistory": "切换历史记录",
+  "desktopContextLeftOut": "此模型无法使用{names}，因此不会包含在这条消息中。请移除它，或选择可以使用它的模型。",
+  "desktopSendBlockedByContext": "请移除此模型无法使用的笔记和知识。",
+  "desktopContextChipLeftOut": "{name}，已排除：此模型无法使用"
 }

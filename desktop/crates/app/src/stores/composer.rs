@@ -694,6 +694,10 @@ pub enum ComposerEvent {
     /// A comparison was chosen beside a file held on this computer
     /// ([`ComposerStore::compares_held_files`]): nothing was sent.
     HeldFilesNotCompared,
+    /// `#` context (`names`: knowledge bases, then notes, files and pages)
+    /// stays out of the next message, whose model takes none
+    /// ([`ComposerStore::context_left_out`]): Send waits for its removal.
+    ContextLeftOut { names: Vec<String> },
     /// A file's chip left the composer (removed, sent, tried again, or its
     /// draft gone): what was said about it goes too.
     FileGone { id: u64 },
@@ -754,15 +758,20 @@ pub struct ComposerStore {
     /// The core's verdict on an `@` model's files ([`Self::route`]), and for
     /// which chat, model and folder: the options are the shown model's, so
     /// a model named for one message is asked of its own.
+    /// Whether that model takes `#` context ([`Self::takes_context`]).
     mention_route: Option<(
         OptionsKey,
         Option<AttachmentRouteDto>,
         Option<DirectAttachmentLimitsDto>,
+        bool,
     )>,
     _mention_route: Option<Task<()>>,
     /// The selected model's options are being asked again: its verdict is
     /// not known until they answer.
     route_pending: bool,
+    /// [`ComposerEvent::ContextLeftOut`] was said for the context left out
+    /// now: said again only once it goes with the message again.
+    context_said: bool,
     /// Failed reads of a verdict in a row, and the wait before the next:
     /// the selected model's ([`VERDICT_SELECTED`]) and the `@` model's
     /// ([`VERDICT_MENTION`]), each its own.
@@ -1057,6 +1066,7 @@ impl ComposerStore {
             selecting: None,
             _options: None,
             route_pending: false,
+            context_said: false,
             verdict_failures: [0, 0],
             _verdict_retry: [None, None],
             _searches: [None, None, None, None, None],
@@ -2296,7 +2306,7 @@ impl ComposerStore {
         if self
             .mention_route
             .as_ref()
-            .is_some_and(|(k, _, _)| *k == key)
+            .is_some_and(|(k, _, _, _)| *k == key)
         {
             return;
         }
@@ -2325,7 +2335,8 @@ impl ComposerStore {
                     match options {
                         Ok(o) => {
                             let placed = o.attachment_route.is_some();
-                            s.mention_route = Some((key, o.attachment_route, o.direct_limits));
+                            s.mention_route =
+                                Some((key, o.attachment_route, o.direct_limits, o.context));
                             s.release_held(cx);
                             s.verdict_read(VERDICT_MENTION, placed, cx);
                         }
@@ -2347,7 +2358,7 @@ impl ComposerStore {
         if self.mention.is_some() {
             let key = self.mention_key()?;
             return match &self.mention_route {
-                Some((k, route, _)) if *k == key => route.as_ref(),
+                Some((k, route, _, _)) if *k == key => route.as_ref(),
                 _ => None,
             };
         }
@@ -2386,7 +2397,7 @@ impl ComposerStore {
         if self.mention.is_some() {
             let key = self.mention_key()?;
             return match &self.mention_route {
-                Some((k, _, limits)) if *k == key => limits.as_ref(),
+                Some((k, _, limits, _)) if *k == key => limits.as_ref(),
                 _ => None,
             };
         }
@@ -2394,6 +2405,46 @@ impl ComposerStore {
             return None;
         }
         self.answered_options()?.direct_limits.as_ref()
+    }
+
+    /// Whether the next message's model takes `#` context: the core's
+    /// answer for it (`composer.options`, an `@` model's own), None until
+    /// it has answered, as for [`Self::route`].
+    pub fn takes_context(&self) -> Option<bool> {
+        if self.mention.is_some() {
+            let key = self.mention_key()?;
+            return match &self.mention_route {
+                Some((k, _, _, takes)) if *k == key => Some(*takes),
+                _ => None,
+            };
+        }
+        if !self.models_settled() || self.route_pending {
+            return None;
+        }
+        Some(self.answered_options()?.context)
+    }
+
+    /// `#` context chosen that the next message's model takes none of: it
+    /// stays, shown, and goes again once the message goes to a model that
+    /// takes it. Send waits for its removal ([`Self::send_blocked`]).
+    pub fn context_left_out(&self) -> bool {
+        (!self.knowledge.is_empty() || !self.context.is_empty())
+            && self.takes_context() == Some(false)
+    }
+
+    /// Says once which context the next message leaves out.
+    fn say_context_left_out(&mut self, cx: &mut Context<Self>) {
+        let left_out = self.context_left_out();
+        if left_out && !self.context_said {
+            let names = self
+                .knowledge
+                .iter()
+                .map(|k| k.name.clone())
+                .chain(self.context.iter().map(|c| c.name.clone()))
+                .collect();
+            cx.emit(ComposerEvent::ContextLeftOut { names });
+        }
+        self.context_said = left_out;
     }
 
     // ── Prompts and knowledge ───────────────────────────────────────────
@@ -2923,6 +2974,7 @@ impl ComposerStore {
     /// once the models say where the message goes. Only the files shown:
     /// a parked one is another chat's, decided when its draft is back.
     fn release_held(&mut self, cx: &mut Context<Self>) {
+        self.say_context_left_out(cx);
         self.ask_hermes_files(cx);
         let files = self.files();
         if files == Files::Unknown {
@@ -3859,7 +3911,7 @@ impl ComposerStore {
     /// Queue wait until it is removed or tried again, so no message goes
     /// without a file the person still sees attached.
     pub fn send_blocked(&self) -> bool {
-        self.attachments.iter().any(Attachment::failed)
+        self.attachments.iter().any(Attachment::failed) || self.context_left_out()
     }
 
     /// A comparison chosen beside a file held on this computer, which goes

@@ -1056,10 +1056,10 @@ impl ChatComposer {
     /// Why Send waits though there is something to send: a file shown
     /// failed, which the message would go without.
     fn send_blocked_reason(&self, cx: &App) -> Option<String> {
-        self.composer
-            .read(cx)
+        let store = self.composer.read(cx);
+        store
             .send_blocked()
-            .then(|| cx.l10n().desktop_send_blocked_by_failed_attachment())
+            .then(|| send_blocked_why(cx.l10n(), store))
     }
 
     /// What Enter does while an answer is written: queue (Open WebUI), hand
@@ -3343,16 +3343,23 @@ const CHIP_HEIGHT: f32 = 26.;
 /// What a chip's remove button does.
 type RemoveFn = Rc<dyn Fn(&mut Window, &mut App)>;
 
+/// `left_out`: what the chip says it is when it stays out of the next
+/// message, drawn muted.
 fn chip(
     id: String,
     label: String,
     t: &ConduitTheme,
     on_remove: RemoveFn,
     remove_label: String,
+    left_out: Option<String>,
 ) -> AnyElement {
     let r = t.roles;
+    let muted = left_out.is_some();
     div()
         .id(ElementId::Name(id.clone().into()))
+        .when_some(left_out, |d, why| {
+            d.role(Role::Group).aria_label(SharedString::from(why))
+        })
         .h(px(CHIP_HEIGHT))
         .pl(px(10.))
         .pr(px(3.))
@@ -3364,7 +3371,7 @@ fn chip(
         .map(|d| conduit_components::views::primitives::hairline(d, r.border_strong))
         .text_size(px(t.metrics.small))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(r.text)
+        .text_color(if muted { r.text_subtle } else { r.text })
         .child(SharedString::from(label))
         .child(
             IconButton::new(
@@ -3382,6 +3389,7 @@ fn chip(
 /// a web page or a transcript.
 fn context_chip(
     c: &ContextAttachmentDto,
+    left_out: bool,
     composer: &Entity<ComposerStore>,
     t: &ConduitTheme,
     cx: &App,
@@ -3407,7 +3415,11 @@ fn context_chip(
     div()
         .id(ElementId::Name(format!("context-{}", c.id).into()))
         .role(Role::Group)
-        .aria_label(SharedString::from(format!("{kind}: {}", c.name)))
+        .aria_label(SharedString::from(if left_out {
+            l10n.desktop_context_chip_left_out(&c.name)
+        } else {
+            format!("{kind}: {}", c.name)
+        }))
         .h(px(CHIP_HEIGHT))
         .max_w(px(260.))
         .pl(px(8.))
@@ -3420,7 +3432,7 @@ fn context_chip(
         .map(|d| conduit_components::views::primitives::hairline(d, r.border_strong))
         .text_size(px(t.metrics.small))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(r.text)
+        .text_color(if left_out { r.text_subtle } else { r.text })
         .child(icon(ic, 12., r.text_subtle))
         .child(
             div()
@@ -3442,7 +3454,9 @@ fn context_chip(
         .into_any_element()
 }
 
-pub(crate) use super::composer_notices::{composer_notice, composer_notice_about};
+pub(crate) use super::composer_notices::{
+    composer_notice, composer_notice_about, send_blocked_why,
+};
 
 /// Where a held file goes, as its chip's tooltip and accessible label say.
 pub(crate) fn held_destination_text(
@@ -4583,10 +4597,11 @@ impl Render for ChatComposer {
             .collect();
         let mention = store.mention.clone();
         let knowledge: Vec<KnowledgeSummary> = store.knowledge.clone();
+        let context_left_out = store.context_left_out();
         let context: Vec<AnyElement> = store
             .context
             .iter()
-            .map(|c| context_chip(c, &composer, &t, cx))
+            .map(|c| context_chip(c, context_left_out, &composer, &t, cx))
             .collect();
         let options = store.answered_options().cloned().unwrap_or_default();
         let (web_search, image_generation) = (store.web_search, store.image_generation);
@@ -4805,6 +4820,7 @@ impl Render for ChatComposer {
                         composer.update(cx, |c, cx| c.remove_compare_with(&id, cx))
                     }),
                     remove,
+                    None,
                 ));
             }
         }
@@ -4816,6 +4832,7 @@ impl Render for ChatComposer {
                 &t,
                 Rc::new(move |_, cx| composer.update(cx, |c, cx| c.set_mention(None, cx))),
                 l10n.desktop_clear_mention(),
+                None,
             ));
         }
         for k in &knowledge {
@@ -4827,6 +4844,7 @@ impl Render for ChatComposer {
                 &t,
                 Rc::new(move |_, cx| composer.update(cx, |c, cx| c.remove_knowledge(&id, cx))),
                 l10n.desktop_remove_attachment(&k.name),
+                context_left_out.then(|| l10n.desktop_context_chip_left_out(&k.name)),
             ));
         }
 

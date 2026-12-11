@@ -2702,5 +2702,8 @@
   "desktopAdminGroupDefaultModelsHelp": "Los miembros sin modelo predeterminado propio empiezan los chats nuevos con estos. Para un miembro de varios grupos con modelos predeterminados, incluidos los superiores, se usan los del grupo más profundo; sin ninguno, los del servidor. Guardar un cambio desconecta las apps abiertas de cada miembro.",
   "desktopAdminGroupChangeUnassignsTasks": "Las personas que ya no puedan editar una carpeta por este cambio dejan de estar asignadas a sus tareas, y no se les avisa.",
   "desktopSidebarHistory": "Historial",
-  "desktopKeyboardSwitchHistory": "Cambiar historial"
+  "desktopKeyboardSwitchHistory": "Cambiar historial",
+  "desktopContextLeftOut": "Este modelo no puede usar {names}, así que queda fuera de este mensaje. Quítalo o elige un modelo que pueda usarlo.",
+  "desktopSendBlockedByContext": "Quita las notas y el conocimiento que este modelo no puede usar.",
+  "desktopContextChipLeftOut": "{name}, excluido: este modelo no puede usarlo"
 }

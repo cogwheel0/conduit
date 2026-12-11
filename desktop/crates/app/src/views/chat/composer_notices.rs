@@ -1,7 +1,7 @@
 //! What the composer says about a file or the next message's files, and
 //! what each notice is about, so a newer one replaces it.
 
-use crate::stores::composer::ComposerEvent;
+use crate::stores::composer::{ComposerEvent, ComposerStore};
 
 /// What a composer notice is about: one file's chip (its id in the
 /// composer `store`), else the notice's kind. A newer notice about the same
@@ -21,6 +21,7 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         ComposerEvent::HermesFilesOnlyInHermesChats => "hermes-chats",
         ComposerEvent::FilesRefusedForMessage => "refused-message",
         ComposerEvent::HeldFilesNotCompared => "not-compared",
+        ComposerEvent::ContextLeftOut { .. } => "context-left-out",
         ComposerEvent::ModelNotSelected(_) => "model",
         ComposerEvent::ControlNotSaved(_) => "control",
         ComposerEvent::DraftSwitched
@@ -46,6 +47,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         }
         ComposerEvent::FilesRefusedForMessage => l10n.desktop_files_refused_for_message(),
         ComposerEvent::HeldFilesNotCompared => l10n.desktop_held_files_not_compared(),
+        ComposerEvent::ContextLeftOut { names } => l10n.desktop_context_left_out(&names.join(", ")),
         // The core's reason (`DirectAttachmentRefusal`) and the limit it met.
         ComposerEvent::DirectFileRefused {
             name,
@@ -69,4 +71,15 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         | ComposerEvent::DraftReadEnded
         | ComposerEvent::FileGone { .. } => return None,
     })
+}
+
+/// Why Send waits though there is something to send
+/// ([`ComposerStore::send_blocked`]): a file shown failed, else context the
+/// message's model takes none of.
+pub(crate) fn send_blocked_why(l10n: &crate::l10n::L10n, store: &ComposerStore) -> String {
+    if store.context_left_out() && !store.attachments.iter().any(|a| a.failed()) {
+        l10n.desktop_send_blocked_by_context()
+    } else {
+        l10n.desktop_send_blocked_by_failed_attachment()
+    }
 }

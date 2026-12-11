@@ -2702,5 +2702,8 @@
   "desktopAdminGroupDefaultModelsHelp": "I membri senza un modello predefinito proprio iniziano le nuove chat con questi. Per un membro di più gruppi con modelli predefiniti, gruppi superiori compresi, valgono quelli del gruppo più interno; senza nessuno, quelli del server. Salvare una modifica disconnette le app aperte di ogni membro.",
   "desktopAdminGroupChangeUnassignsTasks": "Le persone che per questa modifica non possono più modificare una cartella vengono tolte dalle sue attività, senza essere avvisate.",
   "desktopSidebarHistory": "Cronologia",
-  "desktopKeyboardSwitchHistory": "Cambia cronologia"
+  "desktopKeyboardSwitchHistory": "Cambia cronologia",
+  "desktopContextLeftOut": "Questo modello non può usare {names}, quindi resta fuori da questo messaggio. Rimuovilo o scegli un modello che possa usarlo.",
+  "desktopSendBlockedByContext": "Rimuovi le note e le conoscenze che questo modello non può usare.",
+  "desktopContextChipLeftOut": "{name}, escluso: questo modello non può usarlo"
 }

@@ -2702,5 +2702,8 @@
   "desktopAdminGroupDefaultModelsHelp": "自分の既定モデルがないメンバーは、これらのモデルで新しいチャットを始めます。既定モデルのあるグループ（親グループを含む）に複数所属するメンバーには最も深いグループのものが使われ、ない場合はサーバーのものが使われます。変更を保存すると、全メンバーの開いているアプリの接続が切れます。",
   "desktopAdminGroupChangeUnassignsTasks": "この変更でフォルダーを編集できなくなった人は、そのフォルダーのタスクの担当から外され、そのことは通知されません。",
   "desktopSidebarHistory": "履歴",
-  "desktopKeyboardSwitchHistory": "履歴を切り替え"
+  "desktopKeyboardSwitchHistory": "履歴を切り替え",
+  "desktopContextLeftOut": "このモデルは{names}を使えないため、このメッセージには含まれません。削除するか、使えるモデルを選んでください。",
+  "desktopSendBlockedByContext": "このモデルが使えないメモとナレッジを削除してください。",
+  "desktopContextChipLeftOut": "{name}は除外されています：このモデルでは使えません"
 }

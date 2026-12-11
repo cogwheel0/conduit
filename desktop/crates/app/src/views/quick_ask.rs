@@ -38,7 +38,7 @@ use crate::stores::connection::ConnectionEvent;
 use crate::stores::router::RouterEvent;
 use crate::stores::session::Route;
 use crate::stores::settings::SettingsStore;
-use crate::views::chat::composer::{ChatComposer, ChatComposerEvent};
+use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, send_blocked_why};
 use crate::views::chat::rows::{RowHost, RowSink};
 use crate::views::chat::transcript::Transcript;
 use crate::views::chat_pane::{daemon_uploader, follow_daemon_http};
@@ -453,7 +453,7 @@ impl QuickAskView {
         }
         // So would a file shown failed: it says why instead.
         if self.composer_store.read(cx).send_blocked() {
-            self.notice = Some(cx.l10n().desktop_send_blocked_by_failed_attachment());
+            self.notice = Some(send_blocked_why(cx.l10n(), self.composer_store.read(cx)));
             cx.notify();
             return;
         }
@@ -674,9 +674,9 @@ impl QuickAskView {
             .composer_store
             .update(cx, |c, cx| c.take_turn(mentions.clone(), cx))
         else {
-            // A file shown failed would be left behind: the text waits in
-            // the field, and the notice says why.
-            self.notice = Some(cx.l10n().desktop_send_blocked_by_failed_attachment());
+            // A file shown failed (or context the model takes none of)
+            // would be left behind: the text waits, and the notice says why.
+            self.notice = Some(send_blocked_why(cx.l10n(), self.composer_store.read(cx)));
             self.composer
                 .update(cx, |c, cx| c.restore_with(&text, &mentions, window, cx));
             cx.notify();

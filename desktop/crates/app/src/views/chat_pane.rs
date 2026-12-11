@@ -60,7 +60,7 @@ use crate::stores::layout::LayoutStore;
 use crate::stores::navigation::Selection;
 use crate::stores::router::RouterEvent;
 use crate::views::approvals::ApprovalsView;
-use crate::views::chat::composer::{ChatComposer, ChatComposerEvent};
+use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, send_blocked_why};
 use crate::views::chat::last_code_block;
 use crate::views::chat::queue::{
     HermesQueueEditing, QueueEditing, hermes_queue_panel, queue_panel,
@@ -1784,7 +1784,7 @@ impl ChatPane {
     ) {
         // A comparison refused beside a held file says so itself.
         if !self.composer_store.read(cx).refused_for_comparison() {
-            let why = cx.l10n().desktop_send_blocked_by_failed_attachment();
+            let why = send_blocked_why(cx.l10n(), self.composer_store.read(cx));
             self.toast(NoticeLevel::Warning, why, cx);
         }
         self.composer.update(cx, |c, cx| {

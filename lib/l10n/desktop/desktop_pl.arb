@@ -2702,5 +2702,8 @@
   "desktopAdminGroupDefaultModelsHelp": "Członkowie bez własnego modelu domyślnego zaczynają nowe czaty od tych. Dla członka kilku grup z modelami domyślnymi, wliczając nadrzędne, obowiązują modele grupy najgłębszej; bez takich grup modele serwera. Zapisanie zmiany rozłącza otwarte aplikacje wszystkich członków.",
   "desktopAdminGroupChangeUnassignsTasks": "Osoby, które przez tę zmianę nie mogą już edytować folderu, przestają być przypisane do jego zadań i nie są o tym powiadamiane.",
   "desktopSidebarHistory": "Historia",
-  "desktopKeyboardSwitchHistory": "Przełącz historię"
+  "desktopKeyboardSwitchHistory": "Przełącz historię",
+  "desktopContextLeftOut": "Ten model nie może użyć {names}, więc zostaje poza tą wiadomością. Usuń to albo wybierz model, który może tego użyć.",
+  "desktopSendBlockedByContext": "Usuń notatki i wiedzę, których ten model nie może użyć.",
+  "desktopContextChipLeftOut": "{name}, pominięte: ten model nie może tego użyć"
 }

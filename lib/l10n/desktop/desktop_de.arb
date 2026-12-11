@@ -2702,5 +2702,8 @@
   "desktopAdminGroupDefaultModelsHelp": "Mitglieder ohne eigenes Standardmodell beginnen neue Chats mit diesen. Ist ein Mitglied in mehreren Gruppen mit Standardmodellen, übergeordnete eingeschlossen, gelten die der tiefsten Gruppe; ohne solche die des Servers. Das Sichern einer Änderung trennt die geöffneten Apps aller Mitglieder.",
   "desktopAdminGroupChangeUnassignsTasks": "Wer durch diese Änderung einen Ordner nicht mehr bearbeiten kann, wird von dessen Aufgaben abgezogen und nicht benachrichtigt.",
   "desktopSidebarHistory": "Verlauf",
-  "desktopKeyboardSwitchHistory": "Verlauf wechseln"
+  "desktopKeyboardSwitchHistory": "Verlauf wechseln",
+  "desktopContextLeftOut": "{names} kann dieses Modell nicht verwenden, daher bleibt es aus dieser Nachricht heraus. Entferne es oder wähle ein Modell, das es verwenden kann.",
+  "desktopSendBlockedByContext": "Entferne die Notizen und das Wissen, die dieses Modell nicht verwenden kann.",
+  "desktopContextChipLeftOut": "{name}, ausgelassen: Dieses Modell kann es nicht verwenden"
 }
