@@ -57,8 +57,9 @@ pub fn queue_panel(
             true,
         ))
     } else if queue.held {
-        // The answer they waited for failed: they wait for Send.
-        Some((l10n.queued_drafts_held_after_failure(), true))
+        // The answer they waited for failed: they wait for Send. The error
+        // is on the answer; this is only why they wait.
+        Some((l10n.queued_drafts_held_after_failure(), false))
     } else if queue.phase == QueuePhase::Admitting {
         Some((l10n.queued_drafts_sending(), false))
     } else {

@@ -84,17 +84,17 @@ class ChatDraftQueueRow extends ConsumerWidget {
   ) {
     final l10n = AppLocalizations.of(context)!;
     final sending = queue.phase != ChatDraftQueuePhase.idle;
-    final failed = (queue.admissionFailed || queue.held) && !sending;
+    final failed = queue.admissionFailed && !sending;
     final preview = chatDraftPreview(queue, queue.drafts.first, held);
     return _queueRow(
       context,
       title: l10n.queuedDraftsCount(queue.drafts.length),
       detail: sending
           ? l10n.queuedDraftsSending
-          : queue.held && !queue.admissionFailed
-          ? l10n.queuedDraftsHeldAfterFailure
           : failed
           ? queue.refusal ?? l10n.queuedDraftsSendFailed
+          : queue.held
+          ? l10n.queuedDraftsHeldAfterFailure
           : preview.replaceAll(RegExp(r'\s+'), ' '),
       failed: failed,
       onTap: () => showChatDraftQueueSheet(context),
@@ -531,7 +531,12 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
                     ? l10n.queuedDraftsSendFailed
                     : l10n.queuedDraftsHeldAfterFailure,
                 key: const Key('chat-draft-queue-failed'),
-                style: theme.bodySmall?.copyWith(color: theme.error),
+                // Held is not an error: the error is on the answer above.
+                style: theme.bodySmall?.copyWith(
+                  color: queue.admissionFailed
+                      ? theme.error
+                      : theme.textSecondary,
+                ),
               ),
               // The send's own words for what it refused.
               if (queue.admissionFailed && queue.refusal != null)
