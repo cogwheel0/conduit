@@ -262,8 +262,9 @@ final class LibreChatApiService {
   /// leaves the composer unsent. The server deletes only its owner's files.
   Future<void> deleteFiles(List<Map<String, dynamic>> records) async {
     if (records.isEmpty) return;
+    final Response<dynamic> response;
     try {
-      await _dio.delete<dynamic>(
+      response = await _dio.delete<dynamic>(
         '/api/files',
         data: {
           'files': [
@@ -282,6 +283,16 @@ final class LibreChatApiService {
       throw libreChatErrorOf(
         error,
         fallback: 'The files could not be deleted.',
+      );
+    }
+    // A file whose storage could not be deleted is named in the body of a
+    // 200 (`buildDeleteFilesResponse`), not answered with an error status.
+    final body = response.data;
+    final failed = body is Map ? body['failedFileIds'] : null;
+    if (failed is List && failed.isNotEmpty) {
+      throw LibreChatApiException(
+        message: 'Some files could not be deleted: ${failed.join(', ')}',
+        statusCode: response.statusCode,
       );
     }
   }
