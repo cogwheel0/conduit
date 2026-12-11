@@ -109,7 +109,6 @@ public final class QueuedAnswerActions {
       spacing = 2
       symbol.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .subheadline)
       symbol.setContentHuggingPriority(.required, for: .horizontal)
-      title.font = .preferredFont(forTextStyle: .subheadline).withTraits(.traitBold)
       let heading = UIStackView(arrangedSubviews: [symbol, title])
       heading.spacing = 6
       heading.alignment = .firstBaseline
@@ -134,6 +133,9 @@ public final class QueuedAnswerActions {
         systemName: failed ? "exclamationmark.triangle" : queued.offline ? "wifi.slash" : "clock")
       symbol.tintColor = failed ? .systemRed : .secondaryLabel
       let words = TranscriptWords(strings).queued(queued)
+      // A derived bold font does not follow the text size by itself: made
+      // again on each show, as the page redraws every row when it changes.
+      title.font = .preferredFont(forTextStyle: .subheadline).withTraits(.traitBold)
       title.text = words.title
       message.text = words.line
       message.isHidden = words.line == nil
@@ -143,10 +145,16 @@ public final class QueuedAnswerActions {
       buttons.axis = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? .vertical : .horizontal
       buttons.alignment = .leading
       // Drawn again when a call goes out or ends, often from a tap on one of
-      // these buttons: the same buttons stay, and only wait or come back.
+      // these buttons: the same buttons stay, and only wait or come back. A
+      // new language or text size redraws them too: their titles are set
+      // again, which also makes their font again.
       let now = QueuedAnswerAction.offered(queued)
       if now == offered {
-        for case let button as UIButton in buttons.arrangedSubviews { button.isEnabled = !busy }
+        for (action, view) in zip(now, buttons.arrangedSubviews) {
+          guard let button = view as? UIButton else { continue }
+          button.configuration?.title = Self.title(action, strings)
+          button.isEnabled = !busy
+        }
         return
       }
       offered = now
