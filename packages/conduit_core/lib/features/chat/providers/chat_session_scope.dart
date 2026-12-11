@@ -216,6 +216,7 @@ List<Override> chatSessionScopeOverrides() => <Override>[
   ),
   // The messages queued behind this chat's running answer.
   ...chatSessionScopedDraftQueueOverrides(),
+  ...chatSessionScopedComposerBusyOverrides(),
   ...chatSessionScopedQueuedCompletionOverrides(),
   chatBranchControlsProvider.overrideWith(_chatBranchControls),
   regenerateLastMessageProvider.overrideWith(_regenerateLastMessage),

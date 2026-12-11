@@ -1308,6 +1308,14 @@ class RpcSession {
       (r) => _requireTurns().queueSendNow(r),
     );
     _on(ConduitMethodSpecs.queueRetry, (r) => _requireTurns().queueRetry(r.id));
+    _on(
+      ConduitMethodSpecs.queueRestore,
+      (r) => _requireTurns().queueRestore(r),
+    );
+    _on(
+      ConduitMethodSpecs.queueRemoveFile,
+      (r) => _requireTurns().queueRemoveFile(r),
+    );
   }
 
   /// `intents.*`: Shortcuts' Ask Conduit and Open Chat (the Mac's App
