@@ -1249,3 +1249,59 @@ fn tooltips_learn_the_bound_chords() {
     );
     assert!(shortcut_hints(&k, None).quick_ask.is_none());
 }
+
+/// Holds a drawn menu in a window, as the fallback menus are shown off the
+/// Mac and Windows.
+struct MenuHost(Option<gpui_kit::Entity<gpui_kit::component::menu::PopupMenu>>);
+
+impl gpui_kit::Render for MenuHost {
+    fn render(
+        &mut self,
+        _: &mut gpui_kit::Window,
+        _: &mut gpui_kit::Context<Self>,
+    ) -> impl gpui_kit::IntoElement {
+        use gpui_kit::ParentElement;
+        gpui_kit::div().children(self.0.clone())
+    }
+}
+
+/// A drawn menu's own keys win while it has focus: Esc closes it, rather
+/// than reaching Stop Generating (bound with no context, so as deep as any
+/// focus, and bound after Kit's).
+#[gpui_kit::test]
+fn esc_closes_a_focused_drawn_menu(cx: &mut gpui_kit::TestAppContext) {
+    use std::{cell::Cell, rc::Rc};
+    cx.update(crate::views::test_globals);
+    let stops = Rc::new(Cell::new(0));
+    let seen = stops.clone();
+    cx.update(|cx| {
+        KitBindings::capture(cx);
+        bind_keys(&Keymap::default(), cx);
+        cx.on_action(move |_: &crate::actions::StopGenerating, _| seen.set(seen.get() + 1));
+    });
+    let (host, vcx) = cx.add_window_view(|_, _| MenuHost(None));
+    let dismissed = Rc::new(Cell::new(false));
+    let flag = dismissed.clone();
+    host.update_in(vcx, |h, window, cx| {
+        let menu = gpui_kit::component::menu::PopupMenu::build(window, cx, |m, _, _| {
+            m.menu("New Chat", Box::new(crate::actions::NewChat))
+        });
+        cx.subscribe(&menu, move |_, _, _: &gpui_kit::DismissEvent, _| {
+            flag.set(true)
+        })
+        .detach();
+        let focus = gpui_kit::Focusable::focus_handle(menu.read(cx), cx);
+        window.focus(&focus, cx);
+        h.0 = Some(menu);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert!(dismissed.get(), "Esc left the menu open");
+    assert_eq!(
+        stops.get(),
+        0,
+        "Esc reached Stop Generating behind the menu"
+    );
+}

@@ -406,6 +406,18 @@ pub fn bind_keys(keymap: &Keymap, cx: &mut App) {
         let guard = crate::shell::app_prompt::guard_bindings(&chords, KeyOs::CURRENT, cx);
         cx.bind_keys(guard);
     }
+    // A drawn menu's own keys (Esc, Return, the arrows), last for the same
+    // reason: while it is open it has focus, and its Esc closes it.
+    let menu_keys: Vec<KeyBinding> = cx
+        .try_global::<KitBindings>()
+        .map(|k| {
+            k.0.iter()
+                .filter(|b| b.predicate().is_some_and(|p| p.to_string() == "PopupMenu"))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    cx.bind_keys(menu_keys);
     cx.set_global(shortcut_hints(keymap, quick_ask_stroke(cx).as_ref()));
 }
 
