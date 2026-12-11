@@ -144,12 +144,13 @@ default (the browser's Pyodide, which offers no Run in the desktop app).
 (`packages/conduit_services/test/support/fake_hermes_server.dart`) for the desktop app's
 Hermes pass. `owui.sh start` runs it when `dart` is on `PATH`.
 
-It is the API server's shape, not a Desktop Gateway's, so it keeps no read
-state, and a pass on it cannot check Mark as Read or Mark All as Read. TODO,
-for the next Hermes pass that needs them:
+It keeps read state as the API server does (a `last_read_at` watermark
+per session; rows say `unread`; `PATCH` with `unread` moves it), and a
+seed through `POST /api/sessions` may say a session is `unread`, or that
+changes to it are refused (`refuse_changes`).
 
-- `GET /api/sessions` rows carrying `unread`;
-- `PATCH /api/sessions/{id}` keeping `unread`;
-- `GET /api/sessions/{id}/mutation-snapshot`, which a Desktop Gateway
-  answers before each change to a session;
-- Group Chat rooms with `latest_seq`, so a room can read as unread.
+It is the API server's shape, not a Desktop Gateway's: it serves no Group
+Chat rooms (a Desktop Gateway's, over its own RPC channel) and no
+`GET /api/sessions/{id}/mutation-snapshot`, which only a Desktop Gateway
+answers. Those need a real local gateway, as `--e2e hermes-sessions`
+uses.
