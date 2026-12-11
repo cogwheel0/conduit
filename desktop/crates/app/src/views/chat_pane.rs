@@ -8253,7 +8253,9 @@ mod tests {
 
         /// The rule's inputs come from what the chat's detail says: a
         /// temporary chat has none of its own items; a Hermes chat whose
-        /// detail offers its context lists Context & Usage and its export.
+        /// detail offers its context lists its session's commands (no read
+        /// mark: the pane does not read the session's), Context & Usage
+        /// and its export.
         #[gpui_kit::test]
         fn the_open_chats_more_items_follow_its_detail(cx: &mut TestAppContext) {
             use super::super::more_items::MoreItem;
@@ -8275,7 +8277,17 @@ mod tests {
             }
             for (chat, want) in [
                 (temporary, vec![]),
-                (hermes, vec![MoreItem::HermesContext, MoreItem::Export]),
+                (
+                    hermes,
+                    vec![
+                        MoreItem::Pin,
+                        MoreItem::Archive,
+                        MoreItem::Rename,
+                        MoreItem::HermesContext,
+                        MoreItem::Export,
+                        MoreItem::Delete,
+                    ],
+                ),
             ] {
                 daemon.returns::<methods::ChatsGet>(chat);
                 stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));

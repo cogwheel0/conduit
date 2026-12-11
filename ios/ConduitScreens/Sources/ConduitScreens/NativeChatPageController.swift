@@ -539,6 +539,10 @@
         transcript.onEdit = { [weak self] id, text in self?.beginEdit(id, text: text) }
         transcript.answering = { [weak self] in self?.answering ?? false }
         transcript.temporaryChat = { [weak self] in self?.facts.temporary ?? false }
+        transcript.queuedActions = client.map { client in
+          QueuedAnswerActions(client: client) { [weak self] in (self?.model?.chatId, self?.model?.conversation ?? -1) }
+        }
+        transcript.say = { [weak self] in self?.say($0) }
       }
       model?.onTextBack = { [weak self] text, chatId in self?.putBack(text, chatId: chatId) }
       notice.numberOfLines = 0

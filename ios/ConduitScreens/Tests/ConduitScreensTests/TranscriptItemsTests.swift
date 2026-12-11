@@ -98,10 +98,12 @@ final class TranscriptItemsTests: XCTestCase {
     XCTAssertFalse(pace.wantsFrames)
   }
 
-  func testAQueuedAnswerHasNoActionRow() {
-    var queued = row("a1", .answer, [.markdown("Noon."), .aside(.queued(QueuedCompletionDto(offline: true)))], bar: true)
+  func testAQueuedAnswerIsDrawnInPlaceWithNoActionRow() {
+    var queued = row("a1", .answer, [.markdown("Noon."), .queued(QueuedCompletionDto(offline: true))], bar: true)
     queued.finished = true
-    XCTAssertFalse(TranscriptItems.items([queued]).contains { $0.id == "a1/bar" })
+    let items = TranscriptItems.items([queued])
+    XCTAssertEqual(items.first { $0.id == "a1/p1" }?.content, .queued(QueuedCompletionDto(offline: true)))
+    XCTAssertFalse(items.contains { $0.id == "a1/bar" })
   }
 
   func testTheBarChangesWithThePagerAndTheSourcesItShows() {
