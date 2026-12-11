@@ -29,6 +29,10 @@
 //!   this Mac and reach the Direct endpoint (the picture matched by its
 //!   SHA-256) while the server's file list does not grow; an Open WebUI
 //!   file is left out of a message to the Direct model ([`attachments`]).
+//! * `attachments-librechat`: signed in to the local Open WebUI (with the
+//!   fake model as a Direct connection) and the fake LibreChat: a LibreChat
+//!   model's file reaches the fake LibreChat alone, and a Direct or Open
+//!   WebUI one never does ([`attachments_librechat`]).
 //! * `hermes`: a fresh profile, Hermes in API-server mode against the fake
 //!   Hermes server (`FAKE_HERMES_URL`, `FAKE_HERMES_KEY`), Test, Save, and
 //!   the Hermes-only main frame.
@@ -114,6 +118,7 @@ mod agents;
 mod apple;
 mod apps_leftovers;
 mod attachments;
+mod attachments_librechat;
 mod calendar;
 mod channels;
 mod chat;
@@ -782,6 +787,7 @@ pub async fn run(inputs: E2eInputs, dir: PathBuf, cx: &mut AsyncApp) -> bool {
         "direct" => direct(&inputs, &dir, cx).await,
         "direct-advanced" => direct::run(&inputs, &dir, cx).await,
         "attachments-direct" => attachments::run(&inputs, &dir, cx).await,
+        "attachments-librechat" => attachments_librechat::run(&inputs, &dir, cx).await,
         "apple" => apple::run(&inputs, &dir, cx).await,
         "hermes" => hermes(&inputs, &dir, cx).await,
         "hermes-sessions" => hermes_sessions::run_scenario(&inputs, &dir, cx).await,

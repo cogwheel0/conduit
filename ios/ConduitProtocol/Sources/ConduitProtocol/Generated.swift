@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-0510ec256e5a"
+public let protocolVersion = "wire-3fa9e8ab03de"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -39223,6 +39223,39 @@ public enum SettingsPasswordRole: Codable, Hashable, Sendable {
 }
 
 /// Where a client draws Settings: some rows are one platform's alone.
+/// A colour a row's symbol is drawn in, by what it means; each client draws
+/// its own platform's colour for it.
+public enum SettingsSymbolTint: Codable, Hashable, Sendable {
+  /// On, working, reachable: an online device.
+  case positive
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "positive": self = .positive
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .positive: return "positive"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
 public enum SettingsPlatform: Codable, Hashable, Sendable {
   case ios
   case android
@@ -39411,6 +39444,10 @@ public struct SettingsRow: Codable, Equatable, Sendable {
   /// Marked as the one in use.
   public var checked: Bool
   public var disabled: Bool
+  /// Working on what it does: a spinner beside it.
+  public var pending: Bool
+  /// The colour of its symbol; absent is the page's.
+  public var symbolTint: SettingsSymbolTint?
   /// Asked before the row acts; the title is the answer that goes ahead.
   public var confirmMessage: String?
 
@@ -39435,6 +39472,8 @@ public struct SettingsRow: Codable, Equatable, Sendable {
     accent: Bool = false,
     checked: Bool = false,
     disabled: Bool = false,
+    pending: Bool = false,
+    symbolTint: SettingsSymbolTint? = nil,
     confirmMessage: String? = nil
   ) {
     self.id = id
@@ -39457,6 +39496,8 @@ public struct SettingsRow: Codable, Equatable, Sendable {
     self.accent = accent
     self.checked = checked
     self.disabled = disabled
+    self.pending = pending
+    self.symbolTint = symbolTint
     self.confirmMessage = confirmMessage
   }
 
@@ -39481,6 +39522,8 @@ public struct SettingsRow: Codable, Equatable, Sendable {
     case accent
     case checked
     case disabled
+    case pending
+    case symbolTint
     case confirmMessage
   }
 
@@ -39506,6 +39549,8 @@ public struct SettingsRow: Codable, Equatable, Sendable {
     self.accent = try container.decodeIfPresent(Bool.self, forKey: .accent) ?? false
     self.checked = try container.decodeIfPresent(Bool.self, forKey: .checked) ?? false
     self.disabled = try container.decodeIfPresent(Bool.self, forKey: .disabled) ?? false
+    self.pending = try container.decodeIfPresent(Bool.self, forKey: .pending) ?? false
+    self.symbolTint = try container.decodeIfPresent(SettingsSymbolTint.self, forKey: .symbolTint)
     self.confirmMessage = try container.decodeIfPresent(String.self, forKey: .confirmMessage)
   }
 
@@ -39531,6 +39576,8 @@ public struct SettingsRow: Codable, Equatable, Sendable {
     try container.encode(self.accent, forKey: .accent)
     try container.encode(self.checked, forKey: .checked)
     try container.encode(self.disabled, forKey: .disabled)
+    try container.encode(self.pending, forKey: .pending)
+    try container.encodeIfPresent(self.symbolTint, forKey: .symbolTint)
     try container.encodeIfPresent(self.confirmMessage, forKey: .confirmMessage)
   }
 }

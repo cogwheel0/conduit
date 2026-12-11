@@ -5514,5 +5514,9 @@
   "tailscaleIpLabel": "Tailscale IP",
   "tailscaleAddressCopied": "Адрес скопирован",
   "tailscalePrivacyNote": "При включении Conduit подключается к серверу управления и ретрансляторам DERP Tailscale (или к вашему серверу Headscale). Отправка телеметрии Tailscale отключена, а ключи узла хранятся в защищённом хранилище устройства.",
-  "settingsRowNotAvailable": "Недоступно в этой версии"
+  "settingsRowNotAvailable": "Недоступно в этой версии",
+  "chatShareUnavailableOnDevice": "Этот чат хранится на этом устройстве, поэтому у него нет ссылки для общего доступа.",
+  "chatShareUnavailableTemporary": "Временный чат не сохраняется, поэтому у него нет ссылки для общего доступа.",
+  "chatShareUnavailableHermes": "У чатов Hermes нет ссылок для общего доступа.",
+  "chatShareUnavailableReadOnly": "Этот чат принадлежит другому пользователю, поэтому вы не можете им поделиться."
 }

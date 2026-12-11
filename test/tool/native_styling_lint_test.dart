@@ -112,6 +112,21 @@ void main() {
       ['withSize(17)'],
     ),
     (
+      'let fixed: CGFloat = 17; let f = body.withSize(fixed)',
+      ['withSize(fixed)'],
+    ),
+    ('let f = mono.withSize(body.pointSize)', []),
+    ('let box = withSize(width)', []),
+    (
+      'extension UIFont { var fixed: UIFont { return withSize(17) } }',
+      ['withSize(17)'],
+    ),
+    ('let f = metrics.scaledFont(for: mono.withSize(base))', []),
+    (
+      'typealias Ink = UIColor; let c = Ink.init(white: 0.5, alpha: 1)',
+      ['init(white: 0.5, alpha: 1)'],
+    ),
+    (
       'let s = #"a"#; let f = UIFont.systemFont(ofSize: 15)',
       ['systemFont(ofSize: 15)'],
     ),

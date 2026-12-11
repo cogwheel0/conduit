@@ -14,6 +14,9 @@
     /// chats have no folder rows.
     private weak var folderTarget: ChatListModel?
     weak var presenter: UIViewController?
+    /// How the native chat page presents a prompt: over whatever is up over
+    /// it already (a notice, one of the app's sheets). Nil: from `presenter`.
+    var presentOnTop: ((UIViewController) -> Void)?
     var strings = ConduitStrings(languageTag: nil)
     var colors: ChatListColors?
 
@@ -26,14 +29,17 @@
     // MARK: What a row offers
 
     func menu(_ chat: ChatSummary, _ actions: [ChatRowAction]) -> UIMenu {
-      UIMenu(children: actions.map { action in
-        if action == .move { return moveMenu(chat) }
-        let (title, symbol) = label(action)
-        return UIAction(
-          title: title, image: UIImage(systemName: symbol),
-          attributes: action == .delete ? .destructive : []
-        ) { [weak self] _ in self?.perform(action, chat) }
-      })
+      UIMenu(children: actions.map { element($0, chat) })
+    }
+
+    /// One action of a chat's menu, as its row's menu has it.
+    func element(_ action: ChatRowAction, _ chat: ChatSummary) -> UIMenuElement {
+      if action == .move { return moveMenu(chat) }
+      let (title, symbol) = label(action)
+      return UIAction(
+        title: title, image: UIImage(systemName: symbol),
+        attributes: action == .delete ? .destructive : []
+      ) { [weak self] _ in self?.perform(action, chat) }
     }
 
     /// Archive (or unarchive) from the leading edge, which a full swipe
@@ -226,6 +232,7 @@
       case .rename: strings.failedToRenameChat
       case .markUnread: strings.failedToMarkChatUnread
       case .duplicate: strings.libreChatCopyFailed
+      case .duplicateWhileAnswering: strings.chatBranchWaitForResponse
       case .move: strings.failedToMoveChat
       case .createFolder: strings.failedToCreateFolder
       case .renameFolder: strings.failedToRenameFolder
@@ -348,6 +355,10 @@
     }
 
     private func present(_ controller: UIViewController) {
+      if let presentOnTop {
+        presentOnTop(controller)
+        return
+      }
       guard let presenter, presenter.viewIfLoaded?.window != nil else { return }
       if let popover = controller.popoverPresentationController {
         popover.sourceView = presenter.view

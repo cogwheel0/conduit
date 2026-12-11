@@ -10,5 +10,6 @@
   "destructive": false,
   "accent": false,
   "checked": false,
-  "disabled": false
+  "disabled": false,
+  "pending": false
 }

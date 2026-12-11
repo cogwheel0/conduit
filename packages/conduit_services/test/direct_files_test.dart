@@ -454,7 +454,7 @@ void main() {
   });
 
   test('a try arriving while 1,024 other files are on their way keeps its '
-      'own fence', () async {
+      'own fence, and the fences go back to the limit once they end', () async {
     final reached = Completer<void>();
     final open = Completer<void>();
     final service = serviceAt(
@@ -482,7 +482,31 @@ void main() {
     await refused(older, ConduitErrorCodes.conflict, reason: 'superseded');
     final kept = await newer;
     final rest = await Future.wait(others);
-    await service.release(<String>[kept.id, for (final file in rest) file.id]);
+    // 1,025 keys were on their way: once they end, one key's fence is
+    // forgotten, whichever ended first, so an older try of it is kept.
+    // Probed until the first kept: a kept try's own fence would make the
+    // next trim forget another.
+    UploadedFile? probed;
+    final keys = <String>['c', for (var i = 0; i < 1024; i++) 'other-$i'];
+    for (var i = 0; i < keys.length && probed == null; i++) {
+      try {
+        probed = await holdAt(
+          service,
+          'probe.txt',
+          'older',
+          key: keys[i],
+          sequence: -1,
+        );
+      } on RpcError catch (error) {
+        check(error.args['reason']).equals('superseded');
+      }
+    }
+    check(probed).isNotNull();
+    await service.release(<String>[
+      kept.id,
+      ?probed?.id,
+      for (final file in rest) file.id,
+    ]);
   });
 
   test('a daemon making its folder keeps it from another daemon\'s sweep, '
@@ -628,6 +652,8 @@ void main() {
     await refused(
       service.forTurn(<String>[lost.id], model: shown, chatId: null),
       ConduitErrorCodes.notFound,
+      reason: 'heldFileGone',
+      fileId: lost.id,
     );
     await service.release(<String>[kept.id]);
   });
@@ -860,7 +886,12 @@ void main() {
     );
     final reading = files.forTurn(<String>[pic.id], model: shown, chatId: null);
     await files.release(<String>[pic.id]);
-    await refused(reading, ConduitErrorCodes.notFound);
+    await refused(
+      reading,
+      ConduitErrorCodes.notFound,
+      reason: 'heldFileGone',
+      fileId: pic.id,
+    );
   });
 
   test(

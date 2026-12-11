@@ -33,7 +33,7 @@ use gpui_kit::{
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::chat::{CHAT_EVENTS, ChatStore, ChatStoreEvent, PendingMessage, Subscribe};
-use crate::stores::composer::{ComposerPrefs, ComposerStore};
+use crate::stores::composer::{ComposerEvent, ComposerPrefs, ComposerStore};
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::router::RouterEvent;
 use crate::stores::session::Route;
@@ -97,6 +97,9 @@ pub struct QuickAskView {
     scope: (Option<String>, bool),
     /// A short notice in the footer ("Copied", a failed send).
     notice: Option<String>,
+    /// What the composer's notice in [`Self::notice`] is about, with its
+    /// words: it goes with its file's chip, unless replaced since.
+    notice_about: Option<(String, String)>,
     /// The panel's tint and hairline, and the mask that fades the
     /// transcript's edges into them (made on first draw).
     #[cfg(target_os = "macos")]
@@ -232,12 +235,29 @@ impl QuickAskView {
                     }
                 },
             ),
-            cx.subscribe(&composer_store, |this, _, event, cx| {
+            cx.subscribe(&composer_store, |this, store, event, cx| {
                 let l10n = cx.l10n().clone();
+                let about = super::chat::composer::composer_notice_about(store.entity_id(), event);
+                // A file's notice goes with its chip.
+                if let ComposerEvent::FileGone { .. } = event {
+                    // Another file's going leaves this one's notice as it is.
+                    if this
+                        .notice_about
+                        .as_ref()
+                        .is_some_and(|(of, _)| *of == about)
+                        && let Some((_, text)) = this.notice_about.take()
+                        && this.notice.as_ref() == Some(&text)
+                    {
+                        this.notice = None;
+                        cx.notify();
+                    }
+                    return;
+                }
                 // Quick Ask keeps no drafts.
                 let Some(text) = super::chat::composer::composer_notice(&l10n, event) else {
                     return;
                 };
+                this.notice_about = Some((about, text.clone()));
                 this.notice = Some(text);
                 cx.notify();
             }),
@@ -256,6 +276,7 @@ impl QuickAskView {
             generation: 0,
             scope,
             notice: None,
+            notice_about: None,
             #[cfg(target_os = "macos")]
             chrome: Rc::default(),
             focus: cx.focus_handle(),
@@ -674,12 +695,25 @@ impl QuickAskView {
             chat.transcript.update(cx, |t, cx| t.scroll_to_end(cx));
             let composer = self.composer.downgrade();
             let models = self.composer_store.downgrade();
-            cx.spawn_in(window, async move |_, cx| {
-                let result = task.await;
-                if result.is_err() {
-                    // Not after New Chat or another account (give_back).
-                    let _ = composer
-                        .update_in(cx, |c, window, cx| c.give_back(&text, used, window, cx));
+            cx.spawn_in(window, async move |this, cx| {
+                if let Err(e) = task.await {
+                    // Not after New Chat or another account (give_back). One
+                    // notice: on the file's chip, else the send's own.
+                    let marked = composer
+                        .update_in(cx, |c, window, cx| {
+                            c.send_failed(&text, used, &e, window, cx)
+                        })
+                        .unwrap_or(false);
+                    if !marked && e.args.contains_key("fileId") {
+                        let _ = this.update(cx, |v, cx| {
+                            v.notice = Some(crate::views::chat_pane::failure_text(
+                                crate::stores::chat::ChatAction::Send,
+                                e.args.get("reason").map(String::as_str),
+                                cx.l10n(),
+                            ));
+                            cx.notify();
+                        });
+                    }
                 }
                 // The daemon may have picked the model just now.
                 let _ = models.update(cx, |m, cx| m.refresh_models(cx));
@@ -717,9 +751,13 @@ impl QuickAskView {
                     }
                     Err(e) => {
                         log::warn!("turns.send (quick ask): {e}");
-                        this.composer
-                            .update(cx, |c, cx| c.give_back(&text, used, window, cx));
-                        this.notice = Some(cx.l10n().desktop_action_failed());
+                        // A file the daemon refused says so on its own chip.
+                        if !this
+                            .composer
+                            .update(cx, |c, cx| c.send_failed(&text, used, &e, window, cx))
+                        {
+                            this.notice = Some(cx.l10n().desktop_action_failed());
+                        }
                         // The daemon may have picked the model just now. A
                         // chat that opened lists itself (`follow_chat`).
                         this.composer_store.update(cx, |m, cx| m.refresh_models(cx));
@@ -1468,100 +1506,8 @@ mod tests {
         );
     }
 
-    #[gpui_kit::test]
-    fn a_failed_send_in_its_chat_gives_nothing_back_after_new_chat(cx: &mut TestAppContext) {
-        let (daemon, _stores, view, vcx, _temp) = bench(cx);
-        daemon.returns::<methods::ChatsGet>(
-            serde_json::from_value(serde_json::json!({"chat": {
-                "summary": {"id": "chat-q", "title": "Quick", "updatedAtMs": 1,
-                    "pinned": false, "archived": false, "tags": [], "shared": false,
-                    "readOnly": false},
-                "messages": [], "readOnly": false
-            }}))
-            .unwrap(),
-        );
-        daemon.on::<methods::TurnsSend>(|_| {
-            Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
-        });
-        view.update_in(vcx, |v, window, cx| {
-            v.open_chat("chat-q".into(), window, cx);
-        });
-        vcx.run_until_parked();
-        let held = daemon.hold::<methods::TurnsSend>();
-        view.update_in(vcx, |v, window, cx| {
-            v.composer_store
-                .update(cx, |c, cx| c.adopt_attachments(vec![uploaded("q.txt")], cx));
-            v.send_text("In the chat".into(), vec![], window, cx);
-            v.new_chat(window, cx);
-        });
-        held.release();
-        vcx.run_until_parked();
-        view.read_with(vcx, |v, cx| {
-            assert!(v.composer_store.read(cx).attachments.is_empty());
-            assert_eq!(v.composer.read(cx).text(cx), "");
-        });
-    }
-
-    #[gpui_kit::test]
-    fn a_failed_first_send_gives_nothing_back_after_another_account(cx: &mut TestAppContext) {
-        let (daemon, stores, view, vcx, _temp) = bench(cx);
-        daemon.on::<methods::TurnsSend>(|_| {
-            Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
-        });
-        let held = daemon.hold::<methods::TurnsSend>();
-        view.update_in(vcx, |v, window, cx| {
-            v.composer_store.update(cx, |c, cx| {
-                c.adopt_attachments(vec![uploaded("first.txt")], cx)
-            });
-            v.send_text("First".into(), vec![], window, cx);
-        });
-        stores.accounts.update(vcx, |a, cx| {
-            a.adopt(
-                list(vec![
-                    account("a", "Avery", false, true),
-                    account("b", "Blake", true, true),
-                ]),
-                cx,
-            )
-        });
-        vcx.run_until_parked();
-        held.release();
-        vcx.run_until_parked();
-        view.read_with(vcx, |v, cx| {
-            assert!(v.composer_store.read(cx).attachments.is_empty());
-            assert_eq!(v.composer.read(cx).text(cx), "");
-        });
-    }
-
-    #[gpui_kit::test]
-    fn new_chat_drops_a_first_send_still_on_its_way(cx: &mut TestAppContext) {
-        let (daemon, _stores, view, vcx, _temp) = bench(cx);
-        daemon.returns::<methods::TurnsSend>(
-            serde_json::from_value(serde_json::json!({
-                "chatId": "chat-late",
-                "userMessageId": "m",
-                "assistantMessageId": "a",
-            }))
-            .unwrap(),
-        );
-        let held = daemon.hold::<methods::TurnsSend>();
-        view.update_in(vcx, |v, window, cx| {
-            v.composer_store.update(cx, |c, cx| {
-                c.adopt_attachments(vec![uploaded("old.txt")], cx)
-            });
-            v.send_text("hello".into(), vec![], window, cx);
-            v.composer_store.update(cx, |c, cx| {
-                c.adopt_attachments(vec![uploaded("next.txt")], cx)
-            });
-            v.new_chat(window, cx);
-        });
-        held.release();
-        vcx.run_until_parked();
-        view.read_with(vcx, |v, cx| {
-            assert!(v.chat.is_none(), "the late reply opened its chat");
-            assert!(v.composer_store.read(cx).attachments.is_empty());
-        });
-    }
+    mod failed_sends;
+    mod notices;
 
     /// Another account while the panel shows a chat: that chat goes with
     /// the account it belongs to, and nothing of it is read in the new one.

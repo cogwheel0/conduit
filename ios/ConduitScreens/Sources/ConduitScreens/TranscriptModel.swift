@@ -193,6 +193,9 @@ public final class TranscriptModel {
   public private(set) var readOnly = false
   /// A Hermes Bot Chat's bot, whose title every answer shows.
   private var botTitle: String?
+  /// What the chat's menu is built from, as the last read gave it: nil on a
+  /// new chat and until the chat is read.
+  public private(set) var chatFacts: ChatMenuFacts?
   /// The account's models, for answers' names, and the chat they were
   /// asked for.
   private var models: ModelList?
@@ -629,6 +632,7 @@ public final class TranscriptModel {
     models = nil
     modelsChat = nil
     botTitle = nil
+    chatFacts = nil
     hasOlder = false
     olderRequest += 1
     loadingOlder = false
@@ -875,6 +879,7 @@ public final class TranscriptModel {
     hasOlder = detail?.hasOlder ?? false
     readOnly = detail?.readOnly ?? false
     botTitle = detail?.hermes?.bot?.title
+    chatFacts = detail.map(ChatMenuFacts.init)
     if namesModels, let id = chatId, modelsChat != id { askModels() }
     // An answer the stored copy holds finished is drawn from it: ended, or
     // not (a turn stopped before it showed anything sends the page no end;

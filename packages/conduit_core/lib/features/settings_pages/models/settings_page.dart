@@ -56,6 +56,13 @@ enum SettingsRowKind {
   code,
 }
 
+/// A colour a row's symbol is drawn in, by what it means: each renderer
+/// draws its own platform's colour for it.
+enum SettingsSymbolTint {
+  /// On, working, reachable: an online device.
+  positive,
+}
+
 /// The keyboard a text row brings up.
 enum SettingsKeyboard { url, email, number, decimal }
 
@@ -110,23 +117,32 @@ enum SettingsSymbol {
   arrowTriangleBranch('arrow.triangle.branch'),
   arrowTriangleMerge('arrow.triangle.merge'),
   bolt('bolt'),
+  checkmarkCircle('checkmark.circle'),
   circle('circle'),
+  circleFill('circle.fill'),
   clockArrowCirclepath('clock.arrow.circlepath'),
   cpu('cpu'),
   cubeBox('cube.box'),
   display('display'),
+  docOnDoc('doc.on.doc'),
   ellipsisCircle('ellipsis.circle'),
   exclamationmarkTriangle('exclamationmark.triangle'),
   gearshape2('gearshape.2'),
+  globe('globe'),
   infoCircle('info.circle'),
+  iphone('iphone'),
+  key('key'),
   link('link'),
   lock('lock'),
   magnifyingglass('magnifyingglass'),
+  network('network'),
   noteTextBadgePlus('note.text.badge.plus'),
+  number('number'),
   paperplane('paperplane'),
   photo('photo'),
   photoOnRectangle('photo.on.rectangle'),
   puzzlepieceExtension('puzzlepiece.extension'),
+  rectanglePortraitAndArrowRight('rectangle.portrait.and.arrow.right'),
   slashCircle('slash.circle'),
   sparkles('sparkles'),
   speakerWave2('speaker.wave.2'),
@@ -204,6 +220,12 @@ abstract class SettingsRow with _$SettingsRow {
     /// Marked as the one in use.
     @Default(false) bool checked,
     @Default(false) bool disabled,
+
+    /// Working on what it does: a spinner beside it.
+    @Default(false) bool pending,
+
+    /// The colour of its symbol; none is the page's.
+    SettingsSymbolTint? symbolTint,
 
     /// Asked before the row acts; the title is the answer that goes ahead.
     String? confirmMessage,

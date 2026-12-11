@@ -5477,5 +5477,9 @@
   "tailscaleIpLabel": "Tailscale IP",
   "tailscaleAddressCopied": "已複製位址",
   "tailscalePrivacyNote": "啟用後，Conduit 將連線至 Tailscale 控制平面與 DERP 中繼（或你自訂的 Headscale 伺服器）。Tailscale 遙測記錄已停用，節點金鑰僅保存在裝置的安全儲存空間中。",
-  "settingsRowNotAvailable": "此版本無法使用"
+  "settingsRowNotAvailable": "此版本無法使用",
+  "chatShareUnavailableOnDevice": "此聊天保存在此裝置上，因此沒有可分享的連結。",
+  "chatShareUnavailableTemporary": "臨時聊天不會被儲存，因此沒有可分享的連結。",
+  "chatShareUnavailableHermes": "Hermes 聊天沒有可分享的連結。",
+  "chatShareUnavailableReadOnly": "此聊天屬於其他人，因此你無法分享。"
 }

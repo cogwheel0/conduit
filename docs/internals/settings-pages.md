@@ -79,9 +79,17 @@ app does not get.
 - **Text being typed is the renderer's**, because typing cannot wait for a
   round trip. A text row sends its text when the person commits it, and a
   page sent again must keep what is being typed in a row whose value did
-  not change. The core holds no draft for such a row. A page that saves as
-  a whole (`confirmId`) will hold its draft in the core, in a provider that
-  lives while the page is open; none does yet.
+  not change. A page that saves its fields together (Tailscale's Save)
+  holds what was committed in the core (`settingsDraftProvider`), which
+  lives while the page is watched and starts empty on each visit and when
+  the signed-in Open WebUI user or server changes, the account
+  `SettingsPages.act` checks; a LibreChat switch does not reset it. A
+  change sent on one visit and still waiting when the page is opened again
+  is dropped. The draft is one per page in a container: two clients
+  opening the same page in one container would share it, and the second
+  opening would empty the first's. Only one client opens these pages
+  today. A secret in it is never put on a page: its field stays empty, and
+  its placeholder says one is there.
 - **A page has no subtitle.** Today's renderers draw a page that is one list
   with its subtitle as the group's footer and its destructive rows in a
   group of their own; the core lays that out (`settingsListPage`), so no

@@ -458,6 +458,24 @@ enum class PlatformNativeDrawerHandOffOutcome(val raw: Int) {
 }
 
 /**
+ * What the chat page's top bar offers in the temporary switch's place
+ * (the core's `chatBarActions`).
+ */
+enum class PlatformNativeChatTemporaryAction(val raw: Int) {
+  NONE(0),
+  /** The switch: [PlatformNativeChatPageState.temporary] is its state. */
+  TOGGLE(1),
+  /** Save Chat: the temporary chat with messages becomes a stored one. */
+  SAVE(2);
+
+  companion object {
+    fun ofRaw(raw: Int): PlatformNativeChatTemporaryAction? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
+/**
  * What the native chat page shows of the app's open chat: what Flutter's
  * top bar works out, and how the page looks.
  * What Flutter's composer knows of the draft it names
@@ -560,69 +578,89 @@ enum class PlatformNativeChatPageHandOffKind(val raw: Int) {
   NEW_CHAT(3),
   OPEN_SETTINGS(4),
   /**
-   * Run the More menu's item named by `index` and `revision`, once the page
-   * has stepped aside.
+   * Turn the temporary chat switch on (`accepted` true) or off, as the
+   * top bar's switch does.
    */
-  MORE_ITEM(5),
+  SET_TEMPORARY(5),
+  /**
+   * Open Computer, as the top bar's button does: Flutter's page over the
+   * chat, which the native page leaves the screen to while it is up.
+   */
+  OPEN_COMPUTER(6),
+  /**
+   * Open the chat `chatId` (a copy just made), as a tap in the sidebar
+   * does.
+   */
+  OPEN_CHAT(7),
+  /**
+   * Open the chat's settings in Flutter's sheet (the editor, or what
+   * applies), which the native page leaves the screen to while it is up.
+   */
+  CHAT_SETTINGS(8),
+  /**
+   * Open the Hermes chat's Context & Usage in Flutter's sheet, which the
+   * native page leaves the screen to while it is up.
+   */
+  HERMES_CONTEXT(9),
   /** Show Flutter's chat page for the same chat until the next chat opens. */
-  STEP_ASIDE(6),
+  STEP_ASIDE(10),
   /**
    * The page's composer now holds `text` for the chat `chatId` (null: a
    * new chat); `revision` counts the page's edits.
    */
-  DRAFT(7),
+  DRAFT(11),
   /** Step aside, then open the composer's attach menu, as its plus does. */
-  ATTACH(8),
+  ATTACH(12),
   /**
    * Start dictation, as the composer's microphone does; the page stays and
    * draws it.
    */
-  DICTATE(9),
+  DICTATE(13),
   /** Stop dictating: the words so far stay in the draft. */
-  STOP_DICTATION(10),
+  STOP_DICTATION(14),
   /**
    * Stop dictating and put the draft back as it was before; the
    * recording is discarded.
    */
-  CANCEL_DICTATION(11),
+  CANCEL_DICTATION(15),
   /**
    * The page is about to send the draft as message `revision`: the
    * draft's saved recordings are noted.
    */
-  SEND_STARTED(12),
+  SEND_STARTED(16),
   /**
    * The send `revision` was taken (`accepted`), or refused: taken, the
    * recordings noted for it are discarded, as the composer's own send
    * discards them.
    */
-  SEND_SETTLED(13),
+  SEND_SETTLED(17),
   /**
    * Run the attach panel's action `text` (an id), as the standard page's
    * panel does: a picker the page presents (`presentPicker`), a switch, or
    * one Flutter draws, which runs once the page has stepped aside.
    */
-  ATTACH_ACTION(14),
+  ATTACH_ACTION(18),
   /**
    * Attach the files the page picked and copied (`paths`, shown as
    * `names`), as the composer's own Files (or, with `images`, Photos and
    * Camera) attaches its picks; `revision` is the picker's token.
    */
-  ATTACH_FILES(15),
+  ATTACH_FILES(19),
   /** Take the tray item `text` (its key) out of the tray. */
-  REMOVE_ATTACHMENT(16),
+  REMOVE_ATTACHMENT(20),
   /**
    * Read the answer `messageIds` names aloud (a grouped response's in
    * order, its last the one the reading goes by), or the version `version`
    * shown in its place, as its bar's Read aloud does; the page stays.
    */
-  READ_ALOUD(17),
+  READ_ALOUD(21),
   /** Stop reading aloud; the page stays. */
-  STOP_READ_ALOUD(18),
+  STOP_READ_ALOUD(22),
   /**
    * The person pressed the action the composer's notice `revision`
    * offered ([PlatformNativeChatPageState.composerNoticeAction]).
    */
-  COMPOSER_NOTICE_ACTION(19);
+  COMPOSER_NOTICE_ACTION(23);
 
   companion object {
     fun ofRaw(raw: Int): PlatformNativeChatPageHandOffKind? {
@@ -4468,60 +4506,6 @@ data class PlatformNativeDrawerHandOff (
 }
 
 /**
- * An item of the chat page's More menu, as Flutter's top bar lists it.
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
-data class PlatformNativeChatPageMoreItem (
-  val label: String,
-  /** An SF Symbol name. */
-  val symbol: String? = null,
-  val destructive: Boolean,
-  val enabled: Boolean
-)
- {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): PlatformNativeChatPageMoreItem {
-      val label = pigeonVar_list[0] as String
-      val symbol = pigeonVar_list[1] as String?
-      val destructive = pigeonVar_list[2] as Boolean
-      val enabled = pigeonVar_list[3] as Boolean
-      return PlatformNativeChatPageMoreItem(label, symbol, destructive, enabled)
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-      label,
-      symbol,
-      destructive,
-      enabled,
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    val other = other as PlatformNativeChatPageMoreItem
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.label, other.label) && ConduitPlatformApisPigeonUtils.deepEquals(this.symbol, other.symbol) && ConduitPlatformApisPigeonUtils.deepEquals(this.destructive, other.destructive) && ConduitPlatformApisPigeonUtils.deepEquals(this.enabled, other.enabled)
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.label)
-    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.symbol)
-    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.destructive)
-    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.enabled)
-    return result
-  }
-  override fun toString(): String {
-    return "PlatformNativeChatPageMoreItem(label=$label, symbol=$symbol, destructive=$destructive, enabled=$enabled)"
-  }
-}
-
-/**
  * An item of the app's composer tray, as the native chat page shows it: a
  * file, or context (a web page, a knowledge base). Never its contents.
  *
@@ -4620,13 +4604,21 @@ data class PlatformNativeChatPageState (
   val hermes: Boolean,
   /** An answer is streaming in the chat. */
   val answering: Boolean,
-  /** The More menu's items, in order. */
-  val moreItems: List<PlatformNativeChatPageMoreItem>,
   /**
-   * Changes whenever [moreItems] may name other actions: a pick names the
-   * item by its index and this revision.
+   * The top bar's temporary switch, or Save Chat in its place, as
+   * Flutter's bar offers it; [temporaryActionEnabled] false while the
+   * switch cannot change the chat any more (its first message is being
+   * sent).
    */
-  val moreRevision: Long,
+  val temporaryAction: PlatformNativeChatTemporaryAction,
+  val temporaryActionEnabled: Boolean,
+  /**
+   * The top bar offers Computer: the chosen terminal has a desktop or a
+   * browser.
+   */
+  val computer: Boolean,
+  /** The top bar offers New Chat: there is a chat or a message to leave. */
+  val showsNewChat: Boolean,
   /** Flutter's layout direction. */
   val rightToLeft: Boolean,
   /** The app's language, as a BCP 47 tag. */
@@ -4707,30 +4699,32 @@ data class PlatformNativeChatPageState (
       val temporary = pigeonVar_list[5] as Boolean
       val hermes = pigeonVar_list[6] as Boolean
       val answering = pigeonVar_list[7] as Boolean
-      val moreItems = pigeonVar_list[8] as List<PlatformNativeChatPageMoreItem>
-      val moreRevision = pigeonVar_list[9] as Long
-      val rightToLeft = pigeonVar_list[10] as Boolean
-      val languageTag = pigeonVar_list[11] as String?
-      val pageColor = pigeonVar_list[12] as Long
-      val pageTextColor = pigeonVar_list[13] as Long
-      val draft = pigeonVar_list[14] as String
-      val draftChatId = pigeonVar_list[15] as String?
-      val draftRead = pigeonVar_list[16] as PlatformNativeChatDraftRead
-      val draftRevision = pigeonVar_list[17] as Long
-      val sendOnEnter = pigeonVar_list[18] as Boolean
-      val regenerates = pigeonVar_list[19] as Boolean
-      val deletes = pigeonVar_list[20] as Boolean
-      val inlineActions = pigeonVar_list[21] as List<String>?
-      val readAloudMessageId = pigeonVar_list[22] as String?
-      val readAloud = pigeonVar_list[23] as PlatformNativeChatReadAloud
-      val readAloudUsable = pigeonVar_list[24] as Boolean
-      val dictation = pigeonVar_list[25] as PlatformNativeChatDictation
-      val composerNotice = pigeonVar_list[26] as String?
-      val composerNoticeRevision = pigeonVar_list[27] as Long
-      val composerNoticeAction = pigeonVar_list[28] as String?
-      val attachActions = pigeonVar_list[29] as List<PlatformKeyboardAttachmentActionConfig>?
-      val tray = pigeonVar_list[30] as List<PlatformNativeChatTrayItem>
-      return PlatformNativeChatPageState(chatId, title, model, showsModel, readOnly, temporary, hermes, answering, moreItems, moreRevision, rightToLeft, languageTag, pageColor, pageTextColor, draft, draftChatId, draftRead, draftRevision, sendOnEnter, regenerates, deletes, inlineActions, readAloudMessageId, readAloud, readAloudUsable, dictation, composerNotice, composerNoticeRevision, composerNoticeAction, attachActions, tray)
+      val temporaryAction = pigeonVar_list[8] as PlatformNativeChatTemporaryAction
+      val temporaryActionEnabled = pigeonVar_list[9] as Boolean
+      val computer = pigeonVar_list[10] as Boolean
+      val showsNewChat = pigeonVar_list[11] as Boolean
+      val rightToLeft = pigeonVar_list[12] as Boolean
+      val languageTag = pigeonVar_list[13] as String?
+      val pageColor = pigeonVar_list[14] as Long
+      val pageTextColor = pigeonVar_list[15] as Long
+      val draft = pigeonVar_list[16] as String
+      val draftChatId = pigeonVar_list[17] as String?
+      val draftRead = pigeonVar_list[18] as PlatformNativeChatDraftRead
+      val draftRevision = pigeonVar_list[19] as Long
+      val sendOnEnter = pigeonVar_list[20] as Boolean
+      val regenerates = pigeonVar_list[21] as Boolean
+      val deletes = pigeonVar_list[22] as Boolean
+      val inlineActions = pigeonVar_list[23] as List<String>?
+      val readAloudMessageId = pigeonVar_list[24] as String?
+      val readAloud = pigeonVar_list[25] as PlatformNativeChatReadAloud
+      val readAloudUsable = pigeonVar_list[26] as Boolean
+      val dictation = pigeonVar_list[27] as PlatformNativeChatDictation
+      val composerNotice = pigeonVar_list[28] as String?
+      val composerNoticeRevision = pigeonVar_list[29] as Long
+      val composerNoticeAction = pigeonVar_list[30] as String?
+      val attachActions = pigeonVar_list[31] as List<PlatformKeyboardAttachmentActionConfig>?
+      val tray = pigeonVar_list[32] as List<PlatformNativeChatTrayItem>
+      return PlatformNativeChatPageState(chatId, title, model, showsModel, readOnly, temporary, hermes, answering, temporaryAction, temporaryActionEnabled, computer, showsNewChat, rightToLeft, languageTag, pageColor, pageTextColor, draft, draftChatId, draftRead, draftRevision, sendOnEnter, regenerates, deletes, inlineActions, readAloudMessageId, readAloud, readAloudUsable, dictation, composerNotice, composerNoticeRevision, composerNoticeAction, attachActions, tray)
     }
   }
   fun toList(): List<Any?> {
@@ -4743,8 +4737,10 @@ data class PlatformNativeChatPageState (
       temporary,
       hermes,
       answering,
-      moreItems,
-      moreRevision,
+      temporaryAction,
+      temporaryActionEnabled,
+      computer,
+      showsNewChat,
       rightToLeft,
       languageTag,
       pageColor,
@@ -4776,7 +4772,7 @@ data class PlatformNativeChatPageState (
       return true
     }
     val other = other as PlatformNativeChatPageState
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.model, other.model) && ConduitPlatformApisPigeonUtils.deepEquals(this.showsModel, other.showsModel) && ConduitPlatformApisPigeonUtils.deepEquals(this.readOnly, other.readOnly) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporary, other.temporary) && ConduitPlatformApisPigeonUtils.deepEquals(this.hermes, other.hermes) && ConduitPlatformApisPigeonUtils.deepEquals(this.answering, other.answering) && ConduitPlatformApisPigeonUtils.deepEquals(this.moreItems, other.moreItems) && ConduitPlatformApisPigeonUtils.deepEquals(this.moreRevision, other.moreRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.rightToLeft, other.rightToLeft) && ConduitPlatformApisPigeonUtils.deepEquals(this.languageTag, other.languageTag) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageColor, other.pageColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageTextColor, other.pageTextColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.draft, other.draft) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftChatId, other.draftChatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftRead, other.draftRead) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftRevision, other.draftRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.sendOnEnter, other.sendOnEnter) && ConduitPlatformApisPigeonUtils.deepEquals(this.regenerates, other.regenerates) && ConduitPlatformApisPigeonUtils.deepEquals(this.deletes, other.deletes) && ConduitPlatformApisPigeonUtils.deepEquals(this.inlineActions, other.inlineActions) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloudMessageId, other.readAloudMessageId) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloud, other.readAloud) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloudUsable, other.readAloudUsable) && ConduitPlatformApisPigeonUtils.deepEquals(this.dictation, other.dictation) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNotice, other.composerNotice) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNoticeRevision, other.composerNoticeRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNoticeAction, other.composerNoticeAction) && ConduitPlatformApisPigeonUtils.deepEquals(this.attachActions, other.attachActions) && ConduitPlatformApisPigeonUtils.deepEquals(this.tray, other.tray)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.model, other.model) && ConduitPlatformApisPigeonUtils.deepEquals(this.showsModel, other.showsModel) && ConduitPlatformApisPigeonUtils.deepEquals(this.readOnly, other.readOnly) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporary, other.temporary) && ConduitPlatformApisPigeonUtils.deepEquals(this.hermes, other.hermes) && ConduitPlatformApisPigeonUtils.deepEquals(this.answering, other.answering) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporaryAction, other.temporaryAction) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporaryActionEnabled, other.temporaryActionEnabled) && ConduitPlatformApisPigeonUtils.deepEquals(this.computer, other.computer) && ConduitPlatformApisPigeonUtils.deepEquals(this.showsNewChat, other.showsNewChat) && ConduitPlatformApisPigeonUtils.deepEquals(this.rightToLeft, other.rightToLeft) && ConduitPlatformApisPigeonUtils.deepEquals(this.languageTag, other.languageTag) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageColor, other.pageColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageTextColor, other.pageTextColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.draft, other.draft) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftChatId, other.draftChatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftRead, other.draftRead) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftRevision, other.draftRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.sendOnEnter, other.sendOnEnter) && ConduitPlatformApisPigeonUtils.deepEquals(this.regenerates, other.regenerates) && ConduitPlatformApisPigeonUtils.deepEquals(this.deletes, other.deletes) && ConduitPlatformApisPigeonUtils.deepEquals(this.inlineActions, other.inlineActions) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloudMessageId, other.readAloudMessageId) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloud, other.readAloud) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloudUsable, other.readAloudUsable) && ConduitPlatformApisPigeonUtils.deepEquals(this.dictation, other.dictation) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNotice, other.composerNotice) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNoticeRevision, other.composerNoticeRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNoticeAction, other.composerNoticeAction) && ConduitPlatformApisPigeonUtils.deepEquals(this.attachActions, other.attachActions) && ConduitPlatformApisPigeonUtils.deepEquals(this.tray, other.tray)
   }
 
   override fun hashCode(): Int {
@@ -4789,8 +4785,10 @@ data class PlatformNativeChatPageState (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.temporary)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.hermes)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.answering)
-    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.moreItems)
-    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.moreRevision)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.temporaryAction)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.temporaryActionEnabled)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.computer)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.showsNewChat)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.rightToLeft)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.languageTag)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pageColor)
@@ -4815,14 +4813,13 @@ data class PlatformNativeChatPageState (
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeChatPageState(chatId=$chatId, title=$title, model=$model, showsModel=$showsModel, readOnly=$readOnly, temporary=$temporary, hermes=$hermes, answering=$answering, moreItems=$moreItems, moreRevision=$moreRevision, rightToLeft=$rightToLeft, languageTag=$languageTag, pageColor=$pageColor, pageTextColor=$pageTextColor, draft=$draft, draftChatId=$draftChatId, draftRead=$draftRead, draftRevision=$draftRevision, sendOnEnter=$sendOnEnter, regenerates=$regenerates, deletes=$deletes, inlineActions=$inlineActions, readAloudMessageId=$readAloudMessageId, readAloud=$readAloud, readAloudUsable=$readAloudUsable, dictation=$dictation, composerNotice=$composerNotice, composerNoticeRevision=$composerNoticeRevision, composerNoticeAction=$composerNoticeAction, attachActions=$attachActions, tray=$tray)"
+    return "PlatformNativeChatPageState(chatId=$chatId, title=$title, model=$model, showsModel=$showsModel, readOnly=$readOnly, temporary=$temporary, hermes=$hermes, answering=$answering, temporaryAction=$temporaryAction, temporaryActionEnabled=$temporaryActionEnabled, computer=$computer, showsNewChat=$showsNewChat, rightToLeft=$rightToLeft, languageTag=$languageTag, pageColor=$pageColor, pageTextColor=$pageTextColor, draft=$draft, draftChatId=$draftChatId, draftRead=$draftRead, draftRevision=$draftRevision, sendOnEnter=$sendOnEnter, regenerates=$regenerates, deletes=$deletes, inlineActions=$inlineActions, readAloudMessageId=$readAloudMessageId, readAloud=$readAloud, readAloudUsable=$readAloudUsable, dictation=$dictation, composerNotice=$composerNotice, composerNoticeRevision=$composerNoticeRevision, composerNoticeAction=$composerNoticeAction, attachActions=$attachActions, tray=$tray)"
   }
 }
 
 /** Generated class from Pigeon that represents data sent in messages. */
 data class PlatformNativeChatPageHandOff (
   val kind: PlatformNativeChatPageHandOffKind,
-  val index: Long? = null,
   val revision: Long? = null,
   val text: String? = null,
   val chatId: String? = null,
@@ -4863,27 +4860,25 @@ data class PlatformNativeChatPageHandOff (
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): PlatformNativeChatPageHandOff {
       val kind = pigeonVar_list[0] as PlatformNativeChatPageHandOffKind
-      val index = pigeonVar_list[1] as Long?
-      val revision = pigeonVar_list[2] as Long?
-      val text = pigeonVar_list[3] as String?
-      val chatId = pigeonVar_list[4] as String?
-      val anchorMessageId = pigeonVar_list[5] as String?
-      val anchorOffset = pigeonVar_list[6] as Double?
-      val anchorFraction = pigeonVar_list[7] as Double?
-      val anchorAtEnd = pigeonVar_list[8] as Boolean?
-      val messageIds = pigeonVar_list[9] as List<String>?
-      val version = pigeonVar_list[10] as Long?
-      val accepted = pigeonVar_list[11] as Boolean?
-      val paths = pigeonVar_list[12] as List<String>?
-      val names = pigeonVar_list[13] as List<String>?
-      val images = pigeonVar_list[14] as Boolean?
-      return PlatformNativeChatPageHandOff(kind, index, revision, text, chatId, anchorMessageId, anchorOffset, anchorFraction, anchorAtEnd, messageIds, version, accepted, paths, names, images)
+      val revision = pigeonVar_list[1] as Long?
+      val text = pigeonVar_list[2] as String?
+      val chatId = pigeonVar_list[3] as String?
+      val anchorMessageId = pigeonVar_list[4] as String?
+      val anchorOffset = pigeonVar_list[5] as Double?
+      val anchorFraction = pigeonVar_list[6] as Double?
+      val anchorAtEnd = pigeonVar_list[7] as Boolean?
+      val messageIds = pigeonVar_list[8] as List<String>?
+      val version = pigeonVar_list[9] as Long?
+      val accepted = pigeonVar_list[10] as Boolean?
+      val paths = pigeonVar_list[11] as List<String>?
+      val names = pigeonVar_list[12] as List<String>?
+      val images = pigeonVar_list[13] as Boolean?
+      return PlatformNativeChatPageHandOff(kind, revision, text, chatId, anchorMessageId, anchorOffset, anchorFraction, anchorAtEnd, messageIds, version, accepted, paths, names, images)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       kind,
-      index,
       revision,
       text,
       chatId,
@@ -4907,13 +4902,12 @@ data class PlatformNativeChatPageHandOff (
       return true
     }
     val other = other as PlatformNativeChatPageHandOff
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.kind, other.kind) && ConduitPlatformApisPigeonUtils.deepEquals(this.index, other.index) && ConduitPlatformApisPigeonUtils.deepEquals(this.revision, other.revision) && ConduitPlatformApisPigeonUtils.deepEquals(this.text, other.text) && ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorMessageId, other.anchorMessageId) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorOffset, other.anchorOffset) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorFraction, other.anchorFraction) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorAtEnd, other.anchorAtEnd) && ConduitPlatformApisPigeonUtils.deepEquals(this.messageIds, other.messageIds) && ConduitPlatformApisPigeonUtils.deepEquals(this.version, other.version) && ConduitPlatformApisPigeonUtils.deepEquals(this.accepted, other.accepted) && ConduitPlatformApisPigeonUtils.deepEquals(this.paths, other.paths) && ConduitPlatformApisPigeonUtils.deepEquals(this.names, other.names) && ConduitPlatformApisPigeonUtils.deepEquals(this.images, other.images)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.kind, other.kind) && ConduitPlatformApisPigeonUtils.deepEquals(this.revision, other.revision) && ConduitPlatformApisPigeonUtils.deepEquals(this.text, other.text) && ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorMessageId, other.anchorMessageId) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorOffset, other.anchorOffset) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorFraction, other.anchorFraction) && ConduitPlatformApisPigeonUtils.deepEquals(this.anchorAtEnd, other.anchorAtEnd) && ConduitPlatformApisPigeonUtils.deepEquals(this.messageIds, other.messageIds) && ConduitPlatformApisPigeonUtils.deepEquals(this.version, other.version) && ConduitPlatformApisPigeonUtils.deepEquals(this.accepted, other.accepted) && ConduitPlatformApisPigeonUtils.deepEquals(this.paths, other.paths) && ConduitPlatformApisPigeonUtils.deepEquals(this.names, other.names) && ConduitPlatformApisPigeonUtils.deepEquals(this.images, other.images)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.kind)
-    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.index)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.revision)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.text)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.chatId)
@@ -4930,7 +4924,7 @@ data class PlatformNativeChatPageHandOff (
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeChatPageHandOff(kind=$kind, index=$index, revision=$revision, text=$text, chatId=$chatId, anchorMessageId=$anchorMessageId, anchorOffset=$anchorOffset, anchorFraction=$anchorFraction, anchorAtEnd=$anchorAtEnd, messageIds=$messageIds, version=$version, accepted=$accepted, paths=$paths, names=$names, images=$images)"
+    return "PlatformNativeChatPageHandOff(kind=$kind, revision=$revision, text=$text, chatId=$chatId, anchorMessageId=$anchorMessageId, anchorOffset=$anchorOffset, anchorFraction=$anchorFraction, anchorAtEnd=$anchorAtEnd, messageIds=$messageIds, version=$version, accepted=$accepted, paths=$paths, names=$names, images=$images)"
   }
 }
 
@@ -5521,372 +5515,372 @@ private open class ConduitPlatformApisPigeonCodec : StandardMessageCodec() {
       }
       143.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PlatformNativeChatDraftRead.ofRaw(it.toInt())
+          PlatformNativeChatTemporaryAction.ofRaw(it.toInt())
         }
       }
       144.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PlatformNativeChatReadAloud.ofRaw(it.toInt())
+          PlatformNativeChatDraftRead.ofRaw(it.toInt())
         }
       }
       145.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PlatformNativeChatDictation.ofRaw(it.toInt())
+          PlatformNativeChatReadAloud.ofRaw(it.toInt())
         }
       }
       146.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PlatformNativeChatPicker.ofRaw(it.toInt())
+          PlatformNativeChatDictation.ofRaw(it.toInt())
         }
       }
       147.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PlatformNativeChatTrayStatus.ofRaw(it.toInt())
+          PlatformNativeChatPicker.ofRaw(it.toInt())
         }
       }
       148.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PlatformNativeChatPageHandOffKind.ofRaw(it.toInt())
+          PlatformNativeChatTrayStatus.ofRaw(it.toInt())
         }
       }
       149.toByte() -> {
         return (readValue(buffer) as Long?)?.let {
-          PlatformBrowserAuthOutcome.ofRaw(it.toInt())
+          PlatformNativeChatPageHandOffKind.ofRaw(it.toInt())
         }
       }
       150.toByte() -> {
-        return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBackgroundStreamLease.fromList(it)
+        return (readValue(buffer) as Long?)?.let {
+          PlatformBrowserAuthOutcome.ofRaw(it.toInt())
         }
       }
       151.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBackgroundStartRequest.fromList(it)
+          PlatformBackgroundStreamLease.fromList(it)
         }
       }
       152.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBackgroundStopRequest.fromList(it)
+          PlatformBackgroundStartRequest.fromList(it)
         }
       }
       153.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBackgroundKeepAliveRequest.fromList(it)
+          PlatformBackgroundStopRequest.fromList(it)
         }
       }
       154.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBackgroundAudioSessionOwnerRequest.fromList(it)
+          PlatformBackgroundKeepAliveRequest.fromList(it)
         }
       }
       155.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformServiceFailureEvent.fromList(it)
+          PlatformBackgroundAudioSessionOwnerRequest.fromList(it)
         }
       }
       156.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformTimeLimitWarningEvent.fromList(it)
+          PlatformServiceFailureEvent.fromList(it)
         }
       }
       157.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformStreamsSuspendingEvent.fromList(it)
+          PlatformTimeLimitWarningEvent.fromList(it)
         }
       }
       158.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformBackgroundTaskExtendedEvent.fromList(it)
+          PlatformStreamsSuspendingEvent.fromList(it)
         }
       }
       159.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformAppIntentImagePayload.fromList(it)
+          PlatformBackgroundTaskExtendedEvent.fromList(it)
         }
       }
       160.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformAppIntentResponse.fromList(it)
+          PlatformAppIntentImagePayload.fromList(it)
         }
       }
       161.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativePasteImageItem.fromList(it)
+          PlatformAppIntentResponse.fromList(it)
         }
       }
       162.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativePastePayload.fromList(it)
+          PlatformNativePasteImageItem.fromList(it)
         }
       }
       163.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformKeyboardAttachmentActionConfig.fromList(it)
+          PlatformNativePastePayload.fromList(it)
         }
       }
       164.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformKeyboardAttachmentConfig.fromList(it)
+          PlatformKeyboardAttachmentActionConfig.fromList(it)
         }
       }
       165.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformKeyboardAttachmentActionEvent.fromList(it)
+          PlatformKeyboardAttachmentConfig.fromList(it)
         }
       }
       166.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformKeyboardAttachmentVisibilityEvent.fromList(it)
+          PlatformKeyboardAttachmentActionEvent.fromList(it)
         }
       }
       167.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformRect.fromList(it)
+          PlatformKeyboardAttachmentVisibilityEvent.fromList(it)
         }
       }
       168.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformDropdownOption.fromList(it)
+          PlatformRect.fromList(it)
         }
       }
       169.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformImageViewerItem.fromList(it)
+          PlatformDropdownOption.fromList(it)
         }
       }
       170.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformImageViewerRequest.fromList(it)
+          PlatformImageViewerItem.fromList(it)
         }
       }
       171.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformDropdownRequest.fromList(it)
+          PlatformImageViewerRequest.fromList(it)
         }
       }
       172.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetOption.fromList(it)
+          PlatformDropdownRequest.fromList(it)
         }
       }
       173.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetTheme.fromList(it)
+          PlatformNativeSheetOption.fromList(it)
         }
       }
       174.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetItem.fromList(it)
+          PlatformNativeSheetTheme.fromList(it)
         }
       }
       175.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetRowAction.fromList(it)
+          PlatformNativeSheetItem.fromList(it)
         }
       }
       176.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetLink.fromList(it)
+          PlatformNativeSheetRowAction.fromList(it)
         }
       }
       177.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetSection.fromList(it)
+          PlatformNativeSheetLink.fromList(it)
         }
       }
       178.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeEditProfileSheetConfig.fromList(it)
+          PlatformNativeSheetSection.fromList(it)
         }
       }
       179.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeProfileSheetUser.fromList(it)
+          PlatformNativeEditProfileSheetConfig.fromList(it)
         }
       }
       180.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetDetail.fromList(it)
+          PlatformNativeProfileSheetUser.fromList(it)
         }
       }
       181.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetMonthCalendar.fromList(it)
+          PlatformNativeSheetDetail.fromList(it)
         }
       }
       182.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetCalendarMark.fromList(it)
+          PlatformNativeSheetMonthCalendar.fromList(it)
         }
       }
       183.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetSearch.fromList(it)
+          PlatformNativeSheetCalendarMark.fromList(it)
         }
       }
       184.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeProfileSheetConfig.fromList(it)
+          PlatformNativeSheetSearch.fromList(it)
         }
       }
       185.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetModelOption.fromList(it)
+          PlatformNativeProfileSheetConfig.fromList(it)
         }
       }
       186.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetModelSelectorRequest.fromList(it)
+          PlatformNativeSheetModelOption.fromList(it)
         }
       }
       187.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetModelControl.fromList(it)
+          PlatformNativeSheetModelSelectorRequest.fromList(it)
         }
       }
       188.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetOptionsSelectorRequest.fromList(it)
+          PlatformNativeSheetModelControl.fromList(it)
         }
       }
       189.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetAlertAction.fromList(it)
+          PlatformNativeSheetOptionsSelectorRequest.fromList(it)
         }
       }
       190.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetAlertRequest.fromList(it)
+          PlatformNativeSheetAlertAction.fromList(it)
         }
       }
       191.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformWebSignInRequest.fromList(it)
+          PlatformNativeSheetAlertRequest.fromList(it)
         }
       }
       192.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetDatePickerRequest.fromList(it)
+          PlatformWebSignInRequest.fromList(it)
         }
       }
       193.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetTextEditorRequest.fromList(it)
+          PlatformNativeSheetDatePickerRequest.fromList(it)
         }
       }
       194.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetResultRequest.fromList(it)
+          PlatformNativeSheetTextEditorRequest.fromList(it)
         }
       }
       195.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetApplyDetailPatchRequest.fromList(it)
+          PlatformNativeSheetResultRequest.fromList(it)
         }
       }
       196.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetControlChangedEvent.fromList(it)
+          PlatformNativeSheetApplyDetailPatchRequest.fromList(it)
         }
       }
       197.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetDetailAppearedEvent.fromList(it)
+          PlatformNativeSheetControlChangedEvent.fromList(it)
         }
       }
       198.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetModelPinToggledEvent.fromList(it)
+          PlatformNativeSheetDetailAppearedEvent.fromList(it)
         }
       }
       199.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetReasoningEffortChangedEvent.fromList(it)
+          PlatformNativeSheetModelPinToggledEvent.fromList(it)
         }
       }
       200.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetModelControlChangedEvent.fromList(it)
+          PlatformNativeSheetReasoningEffortChangedEvent.fromList(it)
         }
       }
       201.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeEditProfileCommittedEvent.fromList(it)
+          PlatformNativeSheetModelControlChangedEvent.fromList(it)
         }
       }
       202.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeSheetActionResult.fromList(it)
+          PlatformNativeEditProfileCommittedEvent.fromList(it)
         }
       }
       203.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccStatus.fromList(it)
+          PlatformNativeSheetActionResult.fromList(it)
         }
       }
       204.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccImage.fromList(it)
+          PlatformPccStatus.fromList(it)
         }
       }
       205.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccMessage.fromList(it)
+          PlatformPccImage.fromList(it)
         }
       }
       206.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccToolDefinition.fromList(it)
+          PlatformPccMessage.fromList(it)
         }
       }
       207.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccToolCall.fromList(it)
+          PlatformPccToolDefinition.fromList(it)
         }
       }
       208.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccToolResult.fromList(it)
+          PlatformPccToolCall.fromList(it)
         }
       }
       209.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccCompletionRequest.fromList(it)
+          PlatformPccToolResult.fromList(it)
         }
       }
       210.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPccStreamEvent.fromList(it)
+          PlatformPccCompletionRequest.fromList(it)
         }
       }
       211.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeScreenRequest.fromList(it)
+          PlatformPccStreamEvent.fromList(it)
         }
       }
       212.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeScreenResult.fromList(it)
+          PlatformNativeScreenRequest.fromList(it)
         }
       }
       213.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeDrawerShown.fromList(it)
+          PlatformNativeScreenResult.fromList(it)
         }
       }
       214.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeDrawerRequest.fromList(it)
+          PlatformNativeDrawerShown.fromList(it)
         }
       }
       215.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeDrawerHandOff.fromList(it)
+          PlatformNativeDrawerRequest.fromList(it)
         }
       }
       216.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          PlatformNativeChatPageMoreItem.fromList(it)
+          PlatformNativeDrawerHandOff.fromList(it)
         }
       }
       217.toByte() -> {
@@ -6010,299 +6004,299 @@ private open class ConduitPlatformApisPigeonCodec : StandardMessageCodec() {
         stream.write(142)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformNativeChatDraftRead -> {
+      is PlatformNativeChatTemporaryAction -> {
         stream.write(143)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformNativeChatReadAloud -> {
+      is PlatformNativeChatDraftRead -> {
         stream.write(144)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformNativeChatDictation -> {
+      is PlatformNativeChatReadAloud -> {
         stream.write(145)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformNativeChatPicker -> {
+      is PlatformNativeChatDictation -> {
         stream.write(146)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformNativeChatTrayStatus -> {
+      is PlatformNativeChatPicker -> {
         stream.write(147)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformNativeChatPageHandOffKind -> {
+      is PlatformNativeChatTrayStatus -> {
         stream.write(148)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformBrowserAuthOutcome -> {
+      is PlatformNativeChatPageHandOffKind -> {
         stream.write(149)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformBackgroundStreamLease -> {
+      is PlatformBrowserAuthOutcome -> {
         stream.write(150)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is PlatformBackgroundStartRequest -> {
+      is PlatformBackgroundStreamLease -> {
         stream.write(151)
         writeValue(stream, value.toList())
       }
-      is PlatformBackgroundStopRequest -> {
+      is PlatformBackgroundStartRequest -> {
         stream.write(152)
         writeValue(stream, value.toList())
       }
-      is PlatformBackgroundKeepAliveRequest -> {
+      is PlatformBackgroundStopRequest -> {
         stream.write(153)
         writeValue(stream, value.toList())
       }
-      is PlatformBackgroundAudioSessionOwnerRequest -> {
+      is PlatformBackgroundKeepAliveRequest -> {
         stream.write(154)
         writeValue(stream, value.toList())
       }
-      is PlatformServiceFailureEvent -> {
+      is PlatformBackgroundAudioSessionOwnerRequest -> {
         stream.write(155)
         writeValue(stream, value.toList())
       }
-      is PlatformTimeLimitWarningEvent -> {
+      is PlatformServiceFailureEvent -> {
         stream.write(156)
         writeValue(stream, value.toList())
       }
-      is PlatformStreamsSuspendingEvent -> {
+      is PlatformTimeLimitWarningEvent -> {
         stream.write(157)
         writeValue(stream, value.toList())
       }
-      is PlatformBackgroundTaskExtendedEvent -> {
+      is PlatformStreamsSuspendingEvent -> {
         stream.write(158)
         writeValue(stream, value.toList())
       }
-      is PlatformAppIntentImagePayload -> {
+      is PlatformBackgroundTaskExtendedEvent -> {
         stream.write(159)
         writeValue(stream, value.toList())
       }
-      is PlatformAppIntentResponse -> {
+      is PlatformAppIntentImagePayload -> {
         stream.write(160)
         writeValue(stream, value.toList())
       }
-      is PlatformNativePasteImageItem -> {
+      is PlatformAppIntentResponse -> {
         stream.write(161)
         writeValue(stream, value.toList())
       }
-      is PlatformNativePastePayload -> {
+      is PlatformNativePasteImageItem -> {
         stream.write(162)
         writeValue(stream, value.toList())
       }
-      is PlatformKeyboardAttachmentActionConfig -> {
+      is PlatformNativePastePayload -> {
         stream.write(163)
         writeValue(stream, value.toList())
       }
-      is PlatformKeyboardAttachmentConfig -> {
+      is PlatformKeyboardAttachmentActionConfig -> {
         stream.write(164)
         writeValue(stream, value.toList())
       }
-      is PlatformKeyboardAttachmentActionEvent -> {
+      is PlatformKeyboardAttachmentConfig -> {
         stream.write(165)
         writeValue(stream, value.toList())
       }
-      is PlatformKeyboardAttachmentVisibilityEvent -> {
+      is PlatformKeyboardAttachmentActionEvent -> {
         stream.write(166)
         writeValue(stream, value.toList())
       }
-      is PlatformRect -> {
+      is PlatformKeyboardAttachmentVisibilityEvent -> {
         stream.write(167)
         writeValue(stream, value.toList())
       }
-      is PlatformDropdownOption -> {
+      is PlatformRect -> {
         stream.write(168)
         writeValue(stream, value.toList())
       }
-      is PlatformImageViewerItem -> {
+      is PlatformDropdownOption -> {
         stream.write(169)
         writeValue(stream, value.toList())
       }
-      is PlatformImageViewerRequest -> {
+      is PlatformImageViewerItem -> {
         stream.write(170)
         writeValue(stream, value.toList())
       }
-      is PlatformDropdownRequest -> {
+      is PlatformImageViewerRequest -> {
         stream.write(171)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetOption -> {
+      is PlatformDropdownRequest -> {
         stream.write(172)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetTheme -> {
+      is PlatformNativeSheetOption -> {
         stream.write(173)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetItem -> {
+      is PlatformNativeSheetTheme -> {
         stream.write(174)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetRowAction -> {
+      is PlatformNativeSheetItem -> {
         stream.write(175)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetLink -> {
+      is PlatformNativeSheetRowAction -> {
         stream.write(176)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetSection -> {
+      is PlatformNativeSheetLink -> {
         stream.write(177)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeEditProfileSheetConfig -> {
+      is PlatformNativeSheetSection -> {
         stream.write(178)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeProfileSheetUser -> {
+      is PlatformNativeEditProfileSheetConfig -> {
         stream.write(179)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetDetail -> {
+      is PlatformNativeProfileSheetUser -> {
         stream.write(180)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetMonthCalendar -> {
+      is PlatformNativeSheetDetail -> {
         stream.write(181)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetCalendarMark -> {
+      is PlatformNativeSheetMonthCalendar -> {
         stream.write(182)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetSearch -> {
+      is PlatformNativeSheetCalendarMark -> {
         stream.write(183)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeProfileSheetConfig -> {
+      is PlatformNativeSheetSearch -> {
         stream.write(184)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetModelOption -> {
+      is PlatformNativeProfileSheetConfig -> {
         stream.write(185)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetModelSelectorRequest -> {
+      is PlatformNativeSheetModelOption -> {
         stream.write(186)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetModelControl -> {
+      is PlatformNativeSheetModelSelectorRequest -> {
         stream.write(187)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetOptionsSelectorRequest -> {
+      is PlatformNativeSheetModelControl -> {
         stream.write(188)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetAlertAction -> {
+      is PlatformNativeSheetOptionsSelectorRequest -> {
         stream.write(189)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetAlertRequest -> {
+      is PlatformNativeSheetAlertAction -> {
         stream.write(190)
         writeValue(stream, value.toList())
       }
-      is PlatformWebSignInRequest -> {
+      is PlatformNativeSheetAlertRequest -> {
         stream.write(191)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetDatePickerRequest -> {
+      is PlatformWebSignInRequest -> {
         stream.write(192)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetTextEditorRequest -> {
+      is PlatformNativeSheetDatePickerRequest -> {
         stream.write(193)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetResultRequest -> {
+      is PlatformNativeSheetTextEditorRequest -> {
         stream.write(194)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetApplyDetailPatchRequest -> {
+      is PlatformNativeSheetResultRequest -> {
         stream.write(195)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetControlChangedEvent -> {
+      is PlatformNativeSheetApplyDetailPatchRequest -> {
         stream.write(196)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetDetailAppearedEvent -> {
+      is PlatformNativeSheetControlChangedEvent -> {
         stream.write(197)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetModelPinToggledEvent -> {
+      is PlatformNativeSheetDetailAppearedEvent -> {
         stream.write(198)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetReasoningEffortChangedEvent -> {
+      is PlatformNativeSheetModelPinToggledEvent -> {
         stream.write(199)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetModelControlChangedEvent -> {
+      is PlatformNativeSheetReasoningEffortChangedEvent -> {
         stream.write(200)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeEditProfileCommittedEvent -> {
+      is PlatformNativeSheetModelControlChangedEvent -> {
         stream.write(201)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeSheetActionResult -> {
+      is PlatformNativeEditProfileCommittedEvent -> {
         stream.write(202)
         writeValue(stream, value.toList())
       }
-      is PlatformPccStatus -> {
+      is PlatformNativeSheetActionResult -> {
         stream.write(203)
         writeValue(stream, value.toList())
       }
-      is PlatformPccImage -> {
+      is PlatformPccStatus -> {
         stream.write(204)
         writeValue(stream, value.toList())
       }
-      is PlatformPccMessage -> {
+      is PlatformPccImage -> {
         stream.write(205)
         writeValue(stream, value.toList())
       }
-      is PlatformPccToolDefinition -> {
+      is PlatformPccMessage -> {
         stream.write(206)
         writeValue(stream, value.toList())
       }
-      is PlatformPccToolCall -> {
+      is PlatformPccToolDefinition -> {
         stream.write(207)
         writeValue(stream, value.toList())
       }
-      is PlatformPccToolResult -> {
+      is PlatformPccToolCall -> {
         stream.write(208)
         writeValue(stream, value.toList())
       }
-      is PlatformPccCompletionRequest -> {
+      is PlatformPccToolResult -> {
         stream.write(209)
         writeValue(stream, value.toList())
       }
-      is PlatformPccStreamEvent -> {
+      is PlatformPccCompletionRequest -> {
         stream.write(210)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeScreenRequest -> {
+      is PlatformPccStreamEvent -> {
         stream.write(211)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeScreenResult -> {
+      is PlatformNativeScreenRequest -> {
         stream.write(212)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeDrawerShown -> {
+      is PlatformNativeScreenResult -> {
         stream.write(213)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeDrawerRequest -> {
+      is PlatformNativeDrawerShown -> {
         stream.write(214)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeDrawerHandOff -> {
+      is PlatformNativeDrawerRequest -> {
         stream.write(215)
         writeValue(stream, value.toList())
       }
-      is PlatformNativeChatPageMoreItem -> {
+      is PlatformNativeDrawerHandOff -> {
         stream.write(216)
         writeValue(stream, value.toList())
       }
