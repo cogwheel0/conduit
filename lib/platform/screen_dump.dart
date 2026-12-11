@@ -238,6 +238,10 @@ class _Walk {
         data.hasAction(SemanticsAction.tap);
     if (!interactive) return null;
     final rect = MatrixUtils.transformRect(_toView(owner), s.rect);
+    final whole = MatrixUtils.transformRect(
+      _toView(owner),
+      Offset.zero & owner.size,
+    );
     final clipped = at.clip != null && at.clip!.intersect(rect).isEmpty;
     // A field's placeholder is read as its name while it is empty; a hint
     // on anything else, and what was typed, name nothing.
@@ -247,6 +251,10 @@ class _Walk {
     return {
       'kind': 'control',
       'frame': _rect(rect),
+      // A row its list cuts has only the part in view for a frame; a tap
+      // lands on the whole of it once it scrolls in.
+      if (whole.width - rect.width >= 1 || whole.height - rect.height >= 1)
+        'hit': {'w': whole.width, 'h': whole.height},
       'enabled': f.isEnabled != ui.Tristate.isFalse,
       if (at.hidden || f.isHidden || clipped) 'hidden': true,
       'a11y': {

@@ -284,7 +284,14 @@ List<Finding> judgeScreen(Map dump) => inspectScreen(dump).found;
         if (keyboard != null && keyboard.holdsPoint(at.cx, at.cy)) {
           add('under-keyboard', n, 'its middle is under the keyboard');
         }
-        if (safe != null && !inSystemBar(n)) {
+        // A control over the whole safe area, a scrim for one, has room in it.
+        final spansSafe =
+            safe != null &&
+            at.x <= safe.x &&
+            at.y <= safe.y &&
+            at.right >= safe.right &&
+            at.bottom >= safe.bottom;
+        if (safe != null && !inSystemBar(n) && !spansSafe) {
           final out = [
             safe.x - at.x,
             safe.y - at.y,
@@ -314,7 +321,8 @@ List<Finding> judgeScreen(Map dump) => inspectScreen(dump).found;
       }
 
       // A control on the very frame of a named control is the same tap
-      // target, read with it (Flutter can give a merged one two nodes).
+      // target, read with it (Flutter can give a merged one two nodes); so
+      // is one that only wraps a named control, with a little padding.
       if (n.a11y['exposed'] != false &&
           n.label.isEmpty &&
           !inSystemBar(n) &&
@@ -324,6 +332,17 @@ List<Finding> judgeScreen(Map dump) => inspectScreen(dump).found;
                 a.label.isNotEmpty &&
                 a.frame != null &&
                 _sameFrame(a.frame!, frame),
+          ) &&
+          !nodes.any(
+            (c) =>
+                c.control &&
+                c.label.isNotEmpty &&
+                c.frame != null &&
+                !hiddenAt(c) &&
+                c.a11y['exposed'] != false &&
+                ancestors(c).contains(n) &&
+                c.frame!.meet(frame).w >= frame.w * 0.9 &&
+                c.frame!.meet(frame).h >= frame.h * 0.9,
           )) {
         add('unnamed', n, 'an interactive control with no accessibility name');
       }
