@@ -75,8 +75,9 @@ String? libreChatMimeType(String fileName) {
 /// `file_id` the id the turn names.
 ///
 /// Refused before anything is sent when it is larger than the server
-/// takes. [imageSize] marks an image (LibreChat stores images apart); the
-/// host reads it, and turns a format LibreChat cannot read into JPEG first.
+/// takes ([limit], when the caller already asked it, else asked here).
+/// [imageSize] marks an image (LibreChat stores images apart); the host
+/// reads it, and turns a format LibreChat cannot read into JPEG first.
 Future<Map<String, dynamic>> uploadLibreChatAttachment({
   required LibreChatApiService api,
   required LibreChatTarget target,
@@ -86,11 +87,9 @@ Future<Map<String, dynamic>> uploadLibreChatAttachment({
   ({int width, int height})? imageSize,
   void Function(int sent, int total)? onProgress,
   CancelToken? cancelToken,
+  int? limit,
 }) async {
-  final limit = await libreChatServerFileSizeLimit(
-    api,
-    cancelToken: cancelToken,
-  );
+  limit ??= await libreChatServerFileSizeLimit(api, cancelToken: cancelToken);
   if (cancelToken?.isCancelled ?? false) {
     throw libreChatErrorOf(
       DioException.requestCancelled(

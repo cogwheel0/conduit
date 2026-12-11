@@ -651,6 +651,7 @@ final class ProtocolByteRoutes {
         api: api,
         target: target,
         account: account,
+        limit: limit,
         name: name,
         bytes: bytes,
         contentType: request.headers['content-type'],

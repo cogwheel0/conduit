@@ -9,6 +9,7 @@ import 'package:conduit_core/features/librechat/services/librechat_api_service.d
 import 'package:conduit_core/features/librechat/services/librechat_attachment_upload.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:riverpod/riverpod.dart';
 
 /// A file for a message to a LibreChat model, sent at once to the LibreChat
@@ -58,19 +59,32 @@ final class LibreChatFilesService {
   Future<int> limitOf(LibreChatApiService api) =>
       libreChatServerFileSizeLimit(api);
 
-  /// Sends [bytes] to [target]'s server and keeps its record for the turn,
-  /// unless another account came into use meanwhile.
+  /// Sends [bytes] to [target]'s server, judged against [limit], and keeps
+  /// its record for the turn, unless another account came into use
+  /// meanwhile: then nothing is sent, or the request on its way is
+  /// cancelled. A copy the server took before that cannot be removed from
+  /// here (the last account's client goes with it); no turn names it.
   Future<UploadedFile> upload({
     required LibreChatApiService api,
     required LibreChatTarget target,
     required String? account,
+    required int limit,
     required String name,
     required Uint8List bytes,
     String? contentType,
   }) async {
     final type = contentType ?? libreChatMimeType(name);
+    final cancel = CancelToken();
+    final watch = _container.listen<String?>(
+      activeLibreChatAccountProvider.select((active) => active?.id),
+      (_, now) {
+        if (now != account) cancel.cancel('the LibreChat account changed');
+      },
+    );
     final Map<String, dynamic> record;
     try {
+      // Checked last before the bytes leave.
+      _sameAccount(account);
       record = await uploadLibreChatAttachment(
         api: api,
         target: target,
@@ -80,11 +94,15 @@ final class LibreChatFilesService {
         imageSize: (type?.startsWith('image/') ?? false)
             ? libreChatImageSize(bytes)
             : null,
+        cancelToken: cancel,
+        limit: limit,
       );
     } on Object {
       // Failed because the account went (its client with it): said so.
       _sameAccount(account);
       rethrow;
+    } finally {
+      watch.close();
     }
     // The record is the uploading account's; another account in use never
     // gets it.
