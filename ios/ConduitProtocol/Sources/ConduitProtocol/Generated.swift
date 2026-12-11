@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-3fa9e8ab03de"
+public let protocolVersion = "wire-049d3f5e6b97"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -35609,19 +35609,30 @@ public struct QueuedDraftDto: Codable, Equatable, Sendable {
   public var context: [ContextAttachmentDto]
   /// Being stopped for, or being sent: it cannot be edited or removed.
   public var frozen: Bool
+  /// Every file the draft holds, in order, [files]' and any gone since:
+  /// each one's key (`queue.removeFile`) and upload state.
+  public var attachments: [QueuedAttachmentDto]
+  /// Whether its files let it go (the core's `ChatDraftReadiness`): one
+  /// still uploading holds the whole queue; one failed or gone holds it
+  /// until removed. Send Now waits for `ready`.
+  public var readiness: QueueDraftReadiness
 
   public init(
     id: String,
     text: String,
     files: [ChatFileDto] = [],
     context: [ContextAttachmentDto] = [],
-    frozen: Bool = false
+    frozen: Bool = false,
+    attachments: [QueuedAttachmentDto] = [],
+    readiness: QueueDraftReadiness = .ready
   ) {
     self.id = id
     self.text = text
     self.files = files
     self.context = context
     self.frozen = frozen
+    self.attachments = attachments
+    self.readiness = readiness
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -35630,6 +35641,8 @@ public struct QueuedDraftDto: Codable, Equatable, Sendable {
     case files
     case context
     case frozen
+    case attachments
+    case readiness
   }
 
   public init(from decoder: Decoder) throws {
@@ -35639,6 +35652,8 @@ public struct QueuedDraftDto: Codable, Equatable, Sendable {
     self.files = try container.decodeIfPresent([ChatFileDto].self, forKey: .files) ?? []
     self.context = try container.decodeIfPresent([ContextAttachmentDto].self, forKey: .context) ?? []
     self.frozen = try container.decodeIfPresent(Bool.self, forKey: .frozen) ?? false
+    self.attachments = try container.decodeIfPresent([QueuedAttachmentDto].self, forKey: .attachments) ?? []
+    self.readiness = try container.decodeIfPresent(QueueDraftReadiness.self, forKey: .readiness) ?? .ready
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -35648,6 +35663,173 @@ public struct QueuedDraftDto: Codable, Equatable, Sendable {
     try container.encode(self.files, forKey: .files)
     try container.encode(self.context, forKey: .context)
     try container.encode(self.frozen, forKey: .frozen)
+    try container.encode(self.attachments, forKey: .attachments)
+    try container.encode(self.readiness, forKey: .readiness)
+  }
+}
+
+/// Whether a queued draft's files let it go (the core's
+/// `ChatDraftReadiness`).
+public enum QueueDraftReadiness: Codable, Hashable, Sendable {
+  case ready
+  case uploading
+  case failed
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "ready": self = .ready
+    case "uploading": self = .uploading
+    case "failed": self = .failed
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .ready: return "ready"
+    case .uploading: return "uploading"
+    case .failed: return "failed"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Where one of a queued draft's files is.
+public enum QueuedAttachmentStatus: Codable, Hashable, Sendable {
+  /// Uploaded: it goes with the draft.
+  case ready
+  case uploading
+  /// Its upload failed, or the file is no longer held.
+  case failed
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "ready": self = .ready
+    case "uploading": self = .uploading
+    case "failed": self = .failed
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .ready: return "ready"
+    case .uploading: return "uploading"
+    case .failed: return "failed"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// One file a queued draft holds.
+public struct QueuedAttachmentDto: Codable, Equatable, Sendable {
+  /// The queue's own id for it: `queue.removeFile` names it.
+  public var key: String
+  /// Null once the file is no longer held.
+  public var name: String?
+  public var image: Bool
+  public var status: QueuedAttachmentStatus
+
+  public init(
+    key: String,
+    name: String? = nil,
+    image: Bool = false,
+    status: QueuedAttachmentStatus = .ready
+  ) {
+    self.key = key
+    self.name = name
+    self.image = image
+    self.status = status
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case key
+    case name
+    case image
+    case status
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.key = try container.decode(String.self, forKey: .key)
+    self.name = try container.decodeIfPresent(String.self, forKey: .name)
+    self.image = try container.decodeIfPresent(Bool.self, forKey: .image) ?? false
+    self.status = try container.decodeIfPresent(QueuedAttachmentStatus.self, forKey: .status) ?? .ready
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.key, forKey: .key)
+    try container.encodeIfPresent(self.name, forKey: .name)
+    try container.encode(self.image, forKey: .image)
+    try container.encode(self.status, forKey: .status)
+  }
+}
+
+/// What a Hermes Desktop Gateway takes from the message box while it works
+/// (the core's `ComposerBusyHermes`).
+public enum QueueHermes: Codable, Hashable, Sendable {
+  /// Not a Hermes Desktop chat, or no turn runs there.
+  case none
+  /// A turn the gateway reports running: Steer and Send Next
+  /// (`turns.steer`).
+  case steer
+  /// A turn streaming that the gateway has not reported running: words go
+  /// next (`turns.steer` with `steer: false`), and nothing else.
+  case nextOnly
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "none": self = .none
+    case "steer": self = .steer
+    case "nextOnly": self = .nextOnly
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .none: return "none"
+    case .steer: return "steer"
+    case .nextOnly: return "nextOnly"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
   }
 }
 
@@ -35705,19 +35887,41 @@ public struct QueueState: Codable, Equatable, Sendable {
   /// A message typed now would be queued rather than sent: an answer is
   /// running in an Open WebUI chat that takes queued turns.
   public var offer: Bool
+  /// A reply is being written in the chat: one streaming, or a Hermes
+  /// Desktop turn the gateway runs (a recovered one too). With [stop],
+  /// [offer] and [hermes], what the message box offers is the core's
+  /// `composerBusyActions` (`busy_composer.json`).
+  public var answering: Bool
+  /// That reply is this account's to stop (`turns.stop`): not another
+  /// person's in a shared chat.
+  public var stop: Bool
+  /// What a Hermes Desktop Gateway takes while it works.
+  public var hermes: QueueHermes
+  /// Only on `queue.add`'s reply: the first message queued in the queue
+  /// controller's life (the app's on a phone, each chat's on a daemon).
+  /// Queued messages are not kept across a restart, which is said once.
+  public var firstInSession: Bool
 
   public init(
     chatId: String,
     drafts: [QueuedDraftDto] = [],
     phase: QueuePhase = .idle,
     admissionFailed: Bool = false,
-    offer: Bool = false
+    offer: Bool = false,
+    answering: Bool = false,
+    stop: Bool = false,
+    hermes: QueueHermes = .none,
+    firstInSession: Bool = false
   ) {
     self.chatId = chatId
     self.drafts = drafts
     self.phase = phase
     self.admissionFailed = admissionFailed
     self.offer = offer
+    self.answering = answering
+    self.stop = stop
+    self.hermes = hermes
+    self.firstInSession = firstInSession
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -35726,6 +35930,10 @@ public struct QueueState: Codable, Equatable, Sendable {
     case phase
     case admissionFailed
     case offer
+    case answering
+    case stop
+    case hermes
+    case firstInSession
   }
 
   public init(from decoder: Decoder) throws {
@@ -35735,6 +35943,10 @@ public struct QueueState: Codable, Equatable, Sendable {
     self.phase = try container.decodeIfPresent(QueuePhase.self, forKey: .phase) ?? .idle
     self.admissionFailed = try container.decodeIfPresent(Bool.self, forKey: .admissionFailed) ?? false
     self.offer = try container.decodeIfPresent(Bool.self, forKey: .offer) ?? false
+    self.answering = try container.decodeIfPresent(Bool.self, forKey: .answering) ?? false
+    self.stop = try container.decodeIfPresent(Bool.self, forKey: .stop) ?? false
+    self.hermes = try container.decodeIfPresent(QueueHermes.self, forKey: .hermes) ?? .none
+    self.firstInSession = try container.decodeIfPresent(Bool.self, forKey: .firstInSession) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -35744,6 +35956,10 @@ public struct QueueState: Codable, Equatable, Sendable {
     try container.encode(self.phase, forKey: .phase)
     try container.encode(self.admissionFailed, forKey: .admissionFailed)
     try container.encode(self.offer, forKey: .offer)
+    try container.encode(self.answering, forKey: .answering)
+    try container.encode(self.stop, forKey: .stop)
+    try container.encode(self.hermes, forKey: .hermes)
+    try container.encode(self.firstInSession, forKey: .firstInSession)
   }
 }
 
@@ -35757,19 +35973,37 @@ public struct QueueAdd: Codable, Equatable, Sendable {
   /// server's files.
   public var fileIds: [String]
   public var context: [ContextAttachmentDto]
+  /// Queue in the app's open chat (`chats.open`), as `turns.send`'s
+  /// `openChat`: [chatId] is that chat's. Refused (`rpc.unsupported`) by a
+  /// host with no such chat; refused (`conflict`) once another is open.
+  public var openChat: Bool
+  /// With [openChat]: the app composer's tray as the page showed it, the
+  /// key of every file (uploading ones too: the queue waits for them) and
+  /// every context attachment (the core's `composerTrayFileKey` and
+  /// `composerTrayContextKey`). The draft takes the whole tray, which
+  /// empties. Refused (`conflict`, `trayChanged`), writing nothing, when
+  /// the tray holds anything else, or lacks a named item. Not with
+  /// [fileIds] or [context], nor without [openChat] (`invalidParams`).
+  /// Null with [openChat]: refused (`composerHolds`) while the tray holds
+  /// anything.
+  public var shownTray: [String]?
 
   public init(
     chatId: String,
     text: String,
     mentions: [ComposerMentionDto] = [],
     fileIds: [String] = [],
-    context: [ContextAttachmentDto] = []
+    context: [ContextAttachmentDto] = [],
+    openChat: Bool = false,
+    shownTray: [String]? = nil
   ) {
     self.chatId = chatId
     self.text = text
     self.mentions = mentions
     self.fileIds = fileIds
     self.context = context
+    self.openChat = openChat
+    self.shownTray = shownTray
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -35778,6 +36012,8 @@ public struct QueueAdd: Codable, Equatable, Sendable {
     case mentions
     case fileIds
     case context
+    case openChat
+    case shownTray
   }
 
   public init(from decoder: Decoder) throws {
@@ -35787,6 +36023,8 @@ public struct QueueAdd: Codable, Equatable, Sendable {
     self.mentions = try container.decodeIfPresent([ComposerMentionDto].self, forKey: .mentions) ?? []
     self.fileIds = try container.decodeIfPresent([String].self, forKey: .fileIds) ?? []
     self.context = try container.decodeIfPresent([ContextAttachmentDto].self, forKey: .context) ?? []
+    self.openChat = try container.decodeIfPresent(Bool.self, forKey: .openChat) ?? false
+    self.shownTray = try container.decodeIfPresent([String].self, forKey: .shownTray)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -35796,10 +36034,13 @@ public struct QueueAdd: Codable, Equatable, Sendable {
     try container.encode(self.mentions, forKey: .mentions)
     try container.encode(self.fileIds, forKey: .fileIds)
     try container.encode(self.context, forKey: .context)
+    try container.encode(self.openChat, forKey: .openChat)
+    try container.encodeIfPresent(self.shownTray, forKey: .shownTray)
   }
 }
 
-/// Params naming one queued draft: `queue.remove` and `queue.sendNow`.
+/// Params naming one queued draft: `queue.remove`, `queue.sendNow` and
+/// `queue.restore`.
 public struct QueueDraftRef: Codable, Equatable, Sendable {
   public var chatId: String
   public var draftId: String
@@ -35827,6 +36068,44 @@ public struct QueueDraftRef: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.chatId, forKey: .chatId)
     try container.encode(self.draftId, forKey: .draftId)
+  }
+}
+
+/// Params for `queue.removeFile`: one file of a queued draft, by its
+/// [QueuedAttachmentDto.key]. A draft of files alone goes with its last.
+public struct QueueFileRef: Codable, Equatable, Sendable {
+  public var chatId: String
+  public var draftId: String
+  public var key: String
+
+  public init(
+    chatId: String,
+    draftId: String,
+    key: String
+  ) {
+    self.chatId = chatId
+    self.draftId = draftId
+    self.key = key
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case chatId
+    case draftId
+    case key
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.chatId = try container.decode(String.self, forKey: .chatId)
+    self.draftId = try container.decode(String.self, forKey: .draftId)
+    self.key = try container.decode(String.self, forKey: .key)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.chatId, forKey: .chatId)
+    try container.encode(self.draftId, forKey: .draftId)
+    try container.encode(self.key, forKey: .key)
   }
 }
 
@@ -49323,6 +49602,26 @@ public enum Methods {
     public typealias Result = ConduitProtocol.QueueState
   }
 
+  /// Puts back a message `queue.remove` took out in the last five seconds,
+  /// between the neighbours it had; one with a file not uploaded then
+  /// cannot come back.
+  ///
+  /// `queue.restore`: QueueDraftRef -> QueueState.
+  public enum QueueRestore: ConduitMethod {
+    public static let name = "queue.restore"
+    public typealias Params = ConduitProtocol.QueueDraftRef
+    public typealias Result = ConduitProtocol.QueueState
+  }
+
+  /// Takes one file out of a queued message.
+  ///
+  /// `queue.removeFile`: QueueFileRef -> QueueState.
+  public enum QueueRemoveFile: ConduitMethod {
+    public static let name = "queue.removeFile"
+    public typealias Params = ConduitProtocol.QueueFileRef
+    public typealias Result = ConduitProtocol.QueueState
+  }
+
   /// The server's users and channels matching what follows an `@`.
   ///
   /// `mentions.search`: ComposerSearch -> MentionList.
@@ -52522,6 +52821,8 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "queue.remove", params: "QueueDraftRef", result: "QueueState"),
   MethodSpec(name: "queue.sendNow", params: "QueueDraftRef", result: "QueueSendNowResult"),
   MethodSpec(name: "queue.retry", params: "ChatRef", result: "QueueState"),
+  MethodSpec(name: "queue.restore", params: "QueueDraftRef", result: "QueueState"),
+  MethodSpec(name: "queue.removeFile", params: "QueueFileRef", result: "QueueState"),
   MethodSpec(name: "mentions.search", params: "ComposerSearch", result: "MentionList"),
   MethodSpec(name: "skills.search", params: "ComposerSearch", result: "SkillList"),
   MethodSpec(name: "context.search", params: "ComposerSearch", result: "ContextSuggestions"),
@@ -54180,8 +54481,10 @@ public enum Conformance {
     "QueueAdd",
     "QueueDraftRef",
     "QueueEdit",
+    "QueueFileRef",
     "QueueSendNowResult",
     "QueueState",
+    "QueuedAttachmentDto",
     "QueuedCompletionDto",
     "QueuedDraftDto",
     "QueuedTurnRef",
@@ -55006,8 +55309,10 @@ public enum Conformance {
     case "QueueAdd": return try json.roundTrip(QueueAdd.self)
     case "QueueDraftRef": return try json.roundTrip(QueueDraftRef.self)
     case "QueueEdit": return try json.roundTrip(QueueEdit.self)
+    case "QueueFileRef": return try json.roundTrip(QueueFileRef.self)
     case "QueueSendNowResult": return try json.roundTrip(QueueSendNowResult.self)
     case "QueueState": return try json.roundTrip(QueueState.self)
+    case "QueuedAttachmentDto": return try json.roundTrip(QueuedAttachmentDto.self)
     case "QueuedCompletionDto": return try json.roundTrip(QueuedCompletionDto.self)
     case "QueuedDraftDto": return try json.roundTrip(QueuedDraftDto.self)
     case "QueuedTurnRef": return try json.roundTrip(QueuedTurnRef.self)

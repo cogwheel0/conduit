@@ -1054,6 +1054,16 @@ abstract final class ConduitMethodSpecs {
     params: ChatRef.fromJson,
     result: QueueState.fromJson,
   );
+  static const queueRestore = ConduitMethodSpec<QueueDraftRef, QueueState>(
+    ConduitMethods.queueRestore,
+    params: QueueDraftRef.fromJson,
+    result: QueueState.fromJson,
+  );
+  static const queueRemoveFile = ConduitMethodSpec<QueueFileRef, QueueState>(
+    ConduitMethods.queueRemoveFile,
+    params: QueueFileRef.fromJson,
+    result: QueueState.fromJson,
+  );
   static const mentionsSearch = ConduitMethodSpec<ComposerSearch, MentionList>(
     ConduitMethods.mentionsSearch,
     params: ComposerSearch.fromJson,
@@ -3157,6 +3167,8 @@ abstract final class ConduitMethodSpecs {
         queueRemove,
         queueSendNow,
         queueRetry,
+        queueRestore,
+        queueRemoveFile,
         mentionsSearch,
         skillsSearch,
         contextSearch,

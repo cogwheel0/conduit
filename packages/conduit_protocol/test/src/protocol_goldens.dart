@@ -6470,6 +6470,12 @@ const Map<String, String> protocolGoldens = <String, String>{
   "stored": false
 }''',
 
+  'composerInsertText': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "text": "Summarise the packing list"
+}''',
+
   'queuedDraftDto': r'''
 {
   "id": "draft-1",
@@ -6482,13 +6488,9 @@ const Map<String, String> protocolGoldens = <String, String>{
     }
   ],
   "context": [],
-  "frozen": true
-}''',
-
-  'composerInsertText': r'''
-{
-  "chatId": "chat-7c1f0b2a",
-  "text": "Summarise the packing list"
+  "frozen": true,
+  "attachments": [],
+  "readiness": "ready"
 }''',
 
   'queueState': r'''
@@ -6500,12 +6502,18 @@ const Map<String, String> protocolGoldens = <String, String>{
       "text": "And the north side?",
       "files": [],
       "context": [],
-      "frozen": false
+      "frozen": false,
+      "attachments": [],
+      "readiness": "ready"
     }
   ],
   "phase": "admitting",
   "admissionFailed": true,
-  "offer": true
+  "offer": true,
+  "answering": false,
+  "stop": false,
+  "hermes": "none",
+  "firstInSession": false
 }''',
 
   'queueAdd': r'''
@@ -6516,7 +6524,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "fileIds": [
     "file-2"
   ],
-  "context": []
+  "context": [],
+  "openChat": false
 }''',
 
   'queueDraftRef': r'''
@@ -6540,8 +6549,77 @@ const Map<String, String> protocolGoldens = <String, String>{
     "drafts": [],
     "phase": "idle",
     "admissionFailed": false,
-    "offer": false
+    "offer": false,
+    "answering": false,
+    "stop": false,
+    "hermes": "none",
+    "firstInSession": false
   }
+}''',
+
+  'queuedAttachmentDto': r'''
+{
+  "key": "held-1",
+  "name": "kiln-log.txt",
+  "image": false,
+  "status": "uploading"
+}''',
+
+  'queuedDraftDtoAttachments': r'''
+{
+  "id": "draft-2",
+  "text": "And the glaze firing?",
+  "files": [],
+  "context": [],
+  "frozen": false,
+  "attachments": [
+    {
+      "key": "held-1",
+      "name": "kiln-log.txt",
+      "image": true,
+      "status": "ready"
+    },
+    {
+      "key": "held-2",
+      "image": false,
+      "status": "failed"
+    }
+  ],
+  "readiness": "failed"
+}''',
+
+  'queueStateBusy': r'''
+{
+  "chatId": "local:hermes_stored-1",
+  "drafts": [],
+  "phase": "idle",
+  "admissionFailed": false,
+  "offer": false,
+  "answering": true,
+  "stop": true,
+  "hermes": "steer",
+  "firstInSession": true
+}''',
+
+  'queueAddOpenChat': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "text": "And the glaze firing?",
+  "mentions": [],
+  "fileIds": [],
+  "context": [],
+  "openChat": true,
+  "shownTray": [
+    "file:/tmp/kiln-log.txt",
+    "context:note-1"
+  ]
+}''',
+
+  'queueFileRef': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "draftId": "draft-2",
+  "key": "held-1"
 }''',
 
   'syncState': r'''
