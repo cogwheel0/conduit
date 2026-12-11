@@ -684,7 +684,6 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         );
         return ChatDraftSendNowOutcome.stopFailed;
       }
-      _replace(queueId, (queue) => queue._copyWith(stopRefused: false));
       // Some runs end after their Stop settles (a LibreChat run ends when its
       // server says so): the draft goes once the stopped one has, never
       // beside the others, which wait while this one is stopping. A newer
@@ -1008,6 +1007,12 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       }
       break;
     }
+    // Nothing is owed now: a Stop once refused has gone through, so Send Now
+    // has nothing left to ask again.
+    if (ref.mounted &&
+        state.any((queue) => queue.id == queueId && queue.stopRefused)) {
+      _replace(queueId, (queue) => queue._copyWith(stopRefused: false));
+    }
     // Waiting on the server (or the host) leaves the composer free, so another
     // answer may have started meanwhile. A turn is not sent over it: the drafts
     // stay whole, and the queue drains when that answer is done, as it does
@@ -1186,12 +1191,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     if (!ref.mounted) return ChatDraftSendNowOutcome.changed;
     final here =
         chatMutationTokenStillActive(ref, owner) && _active?.id == queueId;
-    if (here && stored) {
-      if (stop) {
-        _replace(queueId, (queue) => queue._copyWith(stopRefused: false));
-      }
-      return null;
-    }
+    if (here && stored) return null;
     _replace(
       queueId,
       (queue) => queue._copyWith(
