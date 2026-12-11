@@ -516,3 +516,13 @@ fn tool_text_is_pretty_printed_when_it_is_json() {
     let long = "x".repeat(MAX_TOOL_TEXT + 10);
     assert!(pretty(&long).ends_with('…'));
 }
+
+/// A search tool shows the globe however its name is written: the raw
+/// `web_search`, its display name "Web Search", or an MCP tool's.
+#[test]
+fn a_search_tool_shows_the_globe() {
+    assert_eq!(tool_glyph("web_search"), IconName::Globe);
+    assert_eq!(tool_glyph("Web Search"), IconName::Globe);
+    assert_eq!(tool_glyph("SearchDocs"), IconName::Globe);
+    assert_eq!(tool_glyph("get_weather"), IconName::Wrench);
+}

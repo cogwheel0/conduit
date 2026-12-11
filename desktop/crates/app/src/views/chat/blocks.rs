@@ -1779,11 +1779,7 @@ impl AssistantRow {
         self.card(
             format!("tool-{key}-{i}-{j}"),
             x,
-            if name.contains("search") {
-                IconName::Globe
-            } else {
-                IconName::Wrench
-            },
+            tool_glyph(raw),
             title,
             detail,
             if call.is_error {
@@ -2250,6 +2246,16 @@ fn run_part_for(
     state_key: String,
 ) -> Option<super::code_runs::RunPart> {
     (!streaming && !pending).then(|| run_part(host, state_key))
+}
+
+/// A tool call's glyph, from its raw name: a globe for a search, however
+/// the name is cased.
+fn tool_glyph(name: &str) -> IconName {
+    if name.to_ascii_lowercase().contains("search") {
+        IconName::Globe
+    } else {
+        IconName::Wrench
+    }
 }
 
 fn text_mode(streaming: bool, paced: bool) -> (bool, bool) {
