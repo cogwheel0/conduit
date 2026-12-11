@@ -166,6 +166,9 @@ public final class ChatPageActions: ChatRowActing {
       && accounts.count == owner.accounts
   }
 
+  /// Whether the account `owner` was for is still the one in use.
+  func sameAccount(as owner: Owner) -> Bool { accounts.count == owner.accounts }
+
   /// What the chat's server holds for its link (`chats.share`, read); nil
   /// once the page shows another chat or account.
   public func readShare(_ owner: Owner) async throws -> ChatShare? {
@@ -222,7 +225,7 @@ public final class ChatPageActions: ChatRowActing {
   /// it is the next account's. Another chat of the same account still hears
   /// it.
   private func say(_ failure: ChatActionFailure, _ error: Error, _ owner: Owner) {
-    if (error as? RpcError)?.code == .sessionExpired || accounts.count != owner.accounts { return }
+    if (error as? RpcError)?.code == .sessionExpired || !sameAccount(as: owner) { return }
     onFailure?(failure)
   }
 }

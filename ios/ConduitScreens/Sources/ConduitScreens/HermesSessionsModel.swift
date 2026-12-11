@@ -18,6 +18,19 @@ public func hermesRowActions(_ session: HermesSessionDto) -> [HermesRowAction] {
   return actions
 }
 
+/// What a session's row actions go to: the Hermes list, or the chat page
+/// for its open session (`ChatPageHermesActions`).
+@MainActor
+public protocol HermesRowActing: AnyObject {
+  func setPinned(_ id: String, _ pinned: Bool) async
+  func setArchived(_ id: String, _ archived: Bool) async
+  func hide(_ id: String) async
+  func fork(_ id: String) async
+  func rename(_ id: String, to title: String) async
+  /// Asked once the person has confirmed it.
+  func delete(_ id: String) async
+}
+
 /// An action on a session that did not happen, to say so.
 public enum HermesActionFailure: Equatable, Sendable {
   /// Pin, archive or hide, or undoing one.
@@ -229,7 +242,7 @@ final class HermesRoomsCalls {
 /// one list, as in `ChatListModel`. Picking a session hands it to Flutter
 /// (`handOff`).
 @MainActor
-public final class HermesSessionsModel: ObservableObject {
+public final class HermesSessionsModel: ObservableObject, HermesRowActing {
   /// Where a search stands: none typed, the first answer on its way, hits
   /// shown, none found, or the search failed.
   public enum SearchState: Equatable, Sendable { case idle, searching, results, empty, failed }

@@ -226,6 +226,7 @@
   "enterChatName": "Введите имя чата",
   "failedToRenameChat": "Не удалось переименовать чат",
   "failedToUpdateArchive": "Не удалось обновить архив",
+  "markAsRead": "Отметить как прочитанный",
   "markAsUnread": "Отметить как непрочитанный",
   "failedToMarkChatUnread": "Не удалось отметить чат как непрочитанный",
   "unarchive": "Разархивировать",
