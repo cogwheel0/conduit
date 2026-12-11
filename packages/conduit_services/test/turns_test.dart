@@ -188,9 +188,14 @@ void main() {
       expect(heard, isNotEmpty);
       // Every scoped event this window heard was about its own chat.
       expect(heard.map((e) => e.scope).toSet(), <String>{accepted.chatId});
-      expect(heard.map((e) => e.payload['messageId']).toSet(), <String>{
-        accepted.assistantMessageId,
-      });
+      // A queue state names no answer: it says the chat is answering.
+      expect(
+        heard
+            .where((e) => e.event != ConduitEvents.queueChanged)
+            .map((e) => e.payload['messageId'])
+            .toSet(),
+        <String>{accepted.assistantMessageId},
+      );
       final completed = TurnCompleted.fromJson(
         of(windowId, ConduitEvents.turnCompleted).single.payload,
       );

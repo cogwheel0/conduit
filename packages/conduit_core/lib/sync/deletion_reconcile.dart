@@ -104,10 +104,15 @@ class DeletionReconcile {
     required AppDatabase db,
     required ConversationLocks locks,
     required SyncClock clock,
+    void Function(String chatId)? onPurged,
   }) : _client = client,
        _db = db,
        _locks = locks,
-       _clock = clock;
+       _clock = clock,
+       _onPurged = onPurged;
+
+  /// Told of each chat purged, for what else holds something of it.
+  final void Function(String chatId)? _onPurged;
 
   final SyncApiClient _client;
   final AppDatabase _db;
@@ -300,6 +305,7 @@ class DeletionReconcile {
         // Confirmed gone with a verified-live session: purge rows + drop ops.
         await _db.chatsDao.purgeReconciledChat(id);
         purged++;
+        _onPurged?.call(id);
         DebugLogger.log(
           'reconcile-purged',
           scope: 'sync/reconcile',

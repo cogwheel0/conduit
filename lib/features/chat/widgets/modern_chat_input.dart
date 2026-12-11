@@ -22,6 +22,7 @@ import 'dart:ui' as ui;
 
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
+import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
 import 'package:conduit_core/features/chat/composer/composer_send_recordings.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -50,7 +51,6 @@ import 'package:conduit_core/features/hermes/controllers/hermes_busy_turn_contro
 
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
-import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
@@ -138,6 +138,8 @@ import 'personal_valves_sheet.dart';
 import 'model_suggestion_overlay.dart';
 import 'prompt_suggestion_overlay.dart';
 import 'skill_suggestion_overlay.dart';
+
+part 'composer_busy_controls.dart';
 
 /// Native platform views are recomposited for every animated cursor-opacity
 /// frame. Keep the normal animated caret everywhere else, but use a discrete
@@ -1238,36 +1240,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     );
   }
 
-  /// Whether this composer sends to a Hermes Desktop Gateway.
-  bool get _isDesktopHermesComposer =>
-      isHermesDesktopComposer(ref.read, ref.read(selectedModelProvider));
-
-  /// Queues what is typed, with the composer's files, and clears the composer.
-  /// A draft the queue refuses (the response just ended) leaves it untouched.
-  /// Queueing is a send, so it is felt once, as one, whichever way it came.
-  void _queueDraft() {
-    if (!widget.enabled ||
-        (_controller.text.trim().isEmpty &&
-            ref.read(attachedFilesProvider).isEmpty)) {
-      return;
-    }
-    final wireText = _outgoingText();
-    final queue = ref.read(chatDraftQueueProvider.notifier);
-    if (queue.enqueue(wireText) == null) return;
-    ConduitHaptics.mediumImpact();
-    _controller.clearMentions();
-    _controller.clear();
-    _focusNode.requestFocus();
-    // Drafts do not survive a restart, so say so once per session.
-    if (queue.takeLifetimeNotice() && mounted) {
-      AdaptiveSnackBar.show(
-        context,
-        message: AppLocalizations.of(context)!.queuedDraftsSessionNote,
-        type: AdaptiveSnackBarType.info,
-        duration: const Duration(seconds: 5),
-      );
-    }
-  }
+  void _setDesktopQueueActionBusy(bool busy) =>
+      setState(() => _desktopQueueActionBusy = busy);
 
   bool get _isRecoveringRecording =>
       _transcribingRecordingOwner != null &&
@@ -1292,34 +1266,35 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       return;
     }
     if (!widget.enabled) return;
-    // A queued draft may hold files still uploading, so Enter takes what
-    // Queue takes.
-    if (_queuesInsteadOfSending) {
-      _queueDraft();
-      return;
-    }
     final text = _controller.text.trim();
     final files = ref.read(attachedFilesProvider);
-    // As Send does, wait for every file: the send would leave out one still
-    // uploading.
-    if (!files.every((file) => file.status == FileUploadStatus.completed) ||
-        !draftHasSendableContent(text, files)) {
-      return;
+    // The core's busy rule. A queued draft may hold files still uploading,
+    // so Enter takes what Queue takes. Otherwise, as Send does, it waits for
+    // every file: the send would leave out one still uploading. While a
+    // reply runs the send button is Stop, and no other way to send starts a
+    // second turn over it either: a Hermes or Direct turn gives up its text
+    // as soon as it is handed to its run, so nothing else holds the next
+    // send back. A Desktop Gateway takes a busy turn's messages itself, as
+    // the next message, as Enter sends them.
+    switch (composerBusyActions(
+      ref.read(composerBusyFactsProvider),
+      typed: text.isNotEmpty,
+      files: files.isNotEmpty,
+      uploading:
+          !files.every((file) => file.status == FileUploadStatus.completed) ||
+          !draftHasSendableContent(text, files),
+    ).returnKey) {
+      case ComposerBusyReturn.queue:
+        _queueDraft();
+        return;
+      case ComposerBusyReturn.sendNext:
+        unawaited(_sendDesktopBusyMessage(HermesBusyTurnAction.sendNext));
+        return;
+      case ComposerBusyReturn.nothing:
+        return;
+      case ComposerBusyReturn.send:
+        break;
     }
-    // While a reply runs the send button is Stop, and no other way to send
-    // starts a second turn over it either: a Hermes or Direct turn gives up
-    // its text as soon as it is handed to its run, so nothing else holds the
-    // next send back. A Desktop Gateway takes a busy turn's messages itself,
-    // as the next message, as Enter sends them.
-    final streaming = ref.read(isChatStreamingProvider);
-    if (_isDesktopHermesComposer &&
-        (streaming ||
-            ref.read(hermesDesktopTurnStateProvider).asData?.value ==
-                HermesDesktopTurnState.running)) {
-      unawaited(_sendDesktopBusyMessage(steer: false));
-      return;
-    }
-    if (streaming) return;
     // A project draft that starts with two saved models sends to both, through
     // the same committed-turn path as the Compare command. A host that cannot
     // admit a comparison sends the message the ordinary way.
@@ -1354,39 +1329,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       SystemChannels.textInput.invokeMethod('TextInput.hide');
     } catch (_) {
       // Silently handle if keyboard dismissal fails
-    }
-  }
-
-  Future<void> _sendDesktopBusyMessage({required bool steer}) async {
-    if (!widget.enabled || _isRecording || _desktopQueueActionBusy) return;
-    final text = _controller.toWireFormat().trim();
-    if (text.isEmpty) return;
-    setState(() => _desktopQueueActionBusy = true);
-    try {
-      final accepted = await ref
-          .read(hermesBusyTurnControllerProvider)
-          .submit(
-            action: steer
-                ? HermesBusyTurnAction.steer
-                : HermesBusyTurnAction.sendNext,
-            text: text,
-            localStreaming: ref.read(isChatStreamingProvider),
-          );
-      if (!mounted || !accepted) return;
-      if (_controller.toWireFormat().trim() != text) return;
-      _controller.clearMentions();
-      _controller.clear();
-      _focusNode.requestFocus();
-    } on HermesSteerUncertain {
-      // The turn may have it already: the text stays, and is not resent.
-      if (!mounted) return;
-      AdaptiveSnackBar.show(
-        context,
-        message: AppLocalizations.of(context)!.hermesSteerUncertain,
-        type: AdaptiveSnackBarType.warning,
-      );
-    } finally {
-      if (mounted) setState(() => _desktopQueueActionBusy = false);
     }
   }
 
@@ -4088,13 +4030,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       _scheduleNativeKeyboardAttachmentSync();
     });
 
-    // Use dedicated streaming provider to avoid rebuilding on every message
-    // change. Any reply running, in a shared chat another person's too, has a
-    // message typed now queued behind it.
-    final localTurnIsGenerating = ref.watch(isChatStreamingProvider);
-    // Only a reply this account asked for is its to stop; another person's
-    // is not, and the composer offers no Stop for it.
-    final localTurnCanStop = ref.watch(isOwnChatStreamingProvider);
+    // What the open chat's answer allows (the core's busy rule): any reply
+    // running, in a shared chat another person's too, has a message typed
+    // now queued behind it, and only this account's own has Stop.
+    final busy = ref.watch(composerBusyFactsProvider);
     final stopGeneration = ref.read(stopGenerationProvider);
 
     // Watch only upload send-state booleans so metadata/progress churn does not
@@ -4116,9 +4055,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       ),
     );
     // Files alone make a message: Send stands in for the voice call.
-    final hasDraft =
-        _hasText ||
-        ref.watch(attachedFilesProvider.select((files) => files.isNotEmpty));
+    final hasFiles = ref.watch(
+      attachedFilesProvider.select((files) => files.isNotEmpty),
+    );
+    final hasDraft = _hasText || hasFiles;
 
     final webSearchEnabled = ref.watch(webSearchEnabledProvider);
     final webSearchAvailable = ref.watch(webSearchAvailableProvider);
@@ -4225,25 +4165,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final bool isHermesComposer = ref.watch(
       selectedModelProvider.select((m) => m != null && isHermesModel(m)),
     );
-    final bool isDesktopHermesComposer =
-        isHermesComposer &&
-        ref.watch(hermesConfigProvider.select((config) => config.mode)) ==
-            HermesBackendMode.desktopGateway;
-    final desktopTurnState = ref
-        .watch(hermesDesktopTurnStateProvider)
-        .asData
-        ?.value;
-    final isGenerating =
-        localTurnIsGenerating ||
-        (isDesktopHermesComposer &&
-            desktopTurnState == HermesDesktopTurnState.running);
-    final canStop =
-        localTurnCanStop ||
-        (isDesktopHermesComposer &&
-            desktopTurnState == HermesDesktopTurnState.running);
-    final desktopTurnControlsSupported =
-        !isDesktopHermesComposer ||
-        desktopTurnState != HermesDesktopTurnState.unsupportedGateway;
+    final isGenerating = busy.answering;
+    final canStop = busy.stop;
+    final desktopTurnRunning = busy.hermes == ComposerBusyHermes.steer;
     // Watching the capabilities value makes a loading -> data transition
     // rebuild the composer. Attachment access still fails closed below.
     ref.watch(hermesCapabilitiesProvider);
@@ -4510,18 +4434,20 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // While the typed message is itself being sent, the turn it starts is
     // already generating but the draft has not cleared yet; that text is not
     // a new message to queue, so Queue must not flash in for those frames.
-    final bool showQueueAction =
-        hasDraft &&
-        isGenerating &&
-        !_sendingDraft &&
-        ref.watch(chatDraftQueueOfferProvider);
+    final busyActions = composerBusyActions(
+      busy,
+      typed: _hasText,
+      files: hasFiles,
+      uploading: !allUploadsComplete,
+      sendingDraft: _sendingDraft,
+    );
     final bool showCompactComposer =
         conduitSystemControlScaleOf(context) <=
             _maxCompactComposerControlScale &&
         quickPills.isEmpty &&
         !_isMultiline &&
-        !showQueueAction &&
-        !(isDesktopHermesComposer && isGenerating && _hasText);
+        !busyActions.queue &&
+        !(busy.hermes != ComposerBusyHermes.none && _hasText);
     final bool showInlineMicAction =
         !_isRecording && !_hasText && voiceAvailable && !isGenerating;
 
@@ -4560,9 +4486,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                       sendOnEnter: sendOnEnter,
                       voiceAvailable: voiceAvailable,
                       isGenerating: isGenerating,
-                      desktopTurnRunning:
-                          isDesktopHermesComposer &&
-                          desktopTurnState == HermesDesktopTurnState.running,
+                      desktopTurnRunning: desktopTurnRunning,
                       allUploadsComplete: allUploadsComplete,
                       placeholderBase: placeholderBase,
                       placeholderFocused: placeholderFocused,
@@ -4605,71 +4529,29 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                 ),
                 const SizedBox(width: Spacing.xs),
               ],
-              if (quickPills.isNotEmpty)
-                Expanded(
-                  child: HorizontalOverflowFade(
-                    child: HorizontalScrollGestureBoundary(
-                      child: SingleChildScrollView(
-                        key: const ValueKey('composer-quick-pills'),
-                        scrollDirection: Axis.horizontal,
-                        physics: const BouncingScrollPhysics(),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: _withHorizontalSpacing(
-                            quickPills,
-                            Spacing.xxs,
+              Expanded(
+                child: _buildBusyRegion(
+                  leading: quickPills.isEmpty
+                      ? null
+                      : HorizontalOverflowFade(
+                          child: HorizontalScrollGestureBoundary(
+                            child: SingleChildScrollView(
+                              key: const ValueKey('composer-quick-pills'),
+                              scrollDirection: Axis.horizontal,
+                              physics: const BouncingScrollPhysics(),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: _withHorizontalSpacing(
+                                  quickPills,
+                                  Spacing.xxs,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                  ),
-                )
-              else
-                const Spacer(),
-              if (isDesktopHermesComposer &&
-                  desktopTurnControlsSupported &&
-                  desktopTurnState == HermesDesktopTurnState.running &&
-                  _hasText) ...[
-                _buildPillButton(
-                  icon: Icons.turn_right_rounded,
-                  label: l10n.hermesTurnSteer,
-                  isActive: true,
-                  dense: true,
-                  onTap:
-                      widget.enabled &&
-                          !_isRecording &&
-                          !_desktopQueueActionBusy
-                      ? () => unawaited(_sendDesktopBusyMessage(steer: true))
-                      : null,
+                  busy: _buildBusyControls(l10n, busyActions),
                 ),
-                const SizedBox(width: Spacing.xs),
-                _buildPillButton(
-                  icon: Icons.queue_rounded,
-                  label: l10n.hermesTurnSendNext,
-                  isActive: false,
-                  dense: true,
-                  onTap:
-                      widget.enabled &&
-                          !_isRecording &&
-                          !_desktopQueueActionBusy
-                      ? () => unawaited(_sendDesktopBusyMessage(steer: false))
-                      : null,
-                ),
-              ],
-              if (showQueueAction) ...[
-                _buildPillButton(
-                  icon: Platform.isIOS
-                      ? CupertinoIcons.list_bullet
-                      : Icons.queue_rounded,
-                  label: l10n.queueDraftAction,
-                  isActive: true,
-                  dense: true,
-                  // _queueDraft gives the one haptic, and only if it queued.
-                  haptic: false,
-                  onTap: widget.enabled && !_isRecording ? _queueDraft : null,
-                ),
-                const SizedBox(width: Spacing.xs),
-              ],
+              ),
               if (showInlineMicAction) ...[
                 const SizedBox(width: Spacing.xs),
                 _buildInlineMicAction(voiceAvailable),
@@ -4748,9 +4630,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                     sendOnEnter: sendOnEnter,
                     voiceAvailable: voiceAvailable,
                     isGenerating: isGenerating,
-                    desktopTurnRunning:
-                        isDesktopHermesComposer &&
-                        desktopTurnState == HermesDesktopTurnState.running,
+                    desktopTurnRunning: desktopTurnRunning,
                     allUploadsComplete: allUploadsComplete,
                     placeholderBase: placeholderBase,
                     placeholderFocused: placeholderFocused,
@@ -5172,7 +5052,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                   return null;
                 }
                 if (desktopTurnRunning) {
-                  unawaited(_sendDesktopBusyMessage(steer: false));
+                  unawaited(
+                    _sendDesktopBusyMessage(HermesBusyTurnAction.sendNext),
+                  );
                 } else {
                   _sendMessage();
                 }
@@ -5795,6 +5677,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     bool haptic = true,
     Color? iconColor,
     String? semanticsHint,
+    bool menuArrow = false,
   }) {
     final bool enabled = onTap != null;
     final theme = context.conduitTheme;
@@ -5866,6 +5749,19 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
+              if (menuArrow) ...[
+                const SizedBox(width: Spacing.xxs),
+                Icon(
+                  key: key is ValueKey<String>
+                      ? ValueKey('${key.value}-menu-arrow')
+                      : null,
+                  Platform.isIOS
+                      ? CupertinoIcons.chevron_down
+                      : Icons.expand_more_rounded,
+                  size: IconSize.xs,
+                  color: textColor,
+                ),
+              ],
             ],
           ),
         ),

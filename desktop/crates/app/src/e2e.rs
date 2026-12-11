@@ -130,6 +130,7 @@ mod direct;
 mod hermes_admin;
 mod hermes_cards;
 mod hermes_extras;
+mod hermes_read;
 mod hermes_rooms;
 mod hermes_sessions;
 mod integration;
@@ -1277,6 +1278,8 @@ async fn hermes(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     settle(cx, 800).await;
     shoot_main(dir, "main-hermes-only", cx).await;
     settings_tab(Tab::Hermes, dir, "settings-hermes-saved", cx).await;
+    let key = inputs.get("FAKE_HERMES_KEY").unwrap_or_default();
+    pass &= hermes_read::mark_all(base.trim_end_matches("/v1"), &key, dir, cx).await;
     pass
 }
 

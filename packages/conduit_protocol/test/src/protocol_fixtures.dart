@@ -1,5 +1,6 @@
 import 'package:conduit_protocol/conduit_protocol.dart';
 
+import 'protocol_fixtures_queue.dart';
 import 'protocol_fixtures_settings_pages.dart';
 export 'protocol_decoders.dart';
 
@@ -3167,43 +3168,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'draftSave': const DraftSave(chatId: 'chat-7c1f0b2a', text: 'Half a thought'),
   'draft': const Draft(text: 'Half a thought'),
   'draftUnstored': const Draft(stored: false),
-  'queuedDraftDto': const QueuedDraftDto(
-    id: 'draft-1',
-    text: 'And the north side?',
-    files: <ChatFileDto>[ChatFileDto(id: 'file-2', name: 'budget.csv')],
-    frozen: true,
-  ),
   'composerInsertText': const ComposerInsertText(
     chatId: 'chat-7c1f0b2a',
     text: 'Summarise the packing list',
   ),
-  'queueState': const QueueState(
-    chatId: 'chat-7c1f0b2a',
-    drafts: <QueuedDraftDto>[
-      QueuedDraftDto(id: 'draft-1', text: 'And the north side?'),
-    ],
-    phase: QueuePhase.admitting,
-    admissionFailed: true,
-    offer: true,
-  ),
-  'queueAdd': const QueueAdd(
-    chatId: 'chat-7c1f0b2a',
-    text: 'And the north side?',
-    fileIds: <String>['file-2'],
-  ),
-  'queueDraftRef': const QueueDraftRef(
-    chatId: 'chat-7c1f0b2a',
-    draftId: 'draft-1',
-  ),
-  'queueEdit': const QueueEdit(
-    chatId: 'chat-7c1f0b2a',
-    draftId: 'draft-1',
-    text: 'And the south side?',
-  ),
-  'queueSendNowResult': const QueueSendNowResult(
-    outcome: 'admitted',
-    queue: QueueState(chatId: 'chat-7c1f0b2a'),
-  ),
+  ...queueFixtures,
   'syncState': const SyncState(running: true, progress: 0.4, online: false),
   'chatsChanged': const ChatsChanged(chatId: 'chat-7c1f0b2a'),
   'openChat': const OpenChat(chatId: 'chat-7c1f0b2a'),

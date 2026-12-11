@@ -735,6 +735,15 @@ class AdaptivePopupMenuButton<T> {
     );
   }
 
+  /// Opens [items] from code under [anchorContext]'s widget, for a control
+  /// that keeps its own look and gestures; as [widget]'s menu otherwise.
+  static Future<void> show<T>(
+    BuildContext anchorContext, {
+    required List<AdaptivePopupMenuEntry> items,
+    required void Function(int index, AdaptivePopupMenuItem<T> entry)
+    onSelected,
+  }) => _showWidgetMenu<T>(anchorContext, items, onSelected);
+
   /// From iOS 26 the menu is the system's, anchored to [context]. A menu
   /// with an item the system one cannot show, such as an image, or one the
   /// system fails to present, opens the Flutter menu instead.

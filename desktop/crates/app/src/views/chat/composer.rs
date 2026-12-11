@@ -1223,7 +1223,7 @@ impl ChatComposer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.give_back(text, used, window, cx);
+        self.give_back(text, used.unresolved(error), window, cx);
         self.composer
             .update(cx, |c, cx| c.refused_at_send(error, cx))
     }

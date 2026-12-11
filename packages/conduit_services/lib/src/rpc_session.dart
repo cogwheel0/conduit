@@ -11,6 +11,7 @@ import 'chat_prompts_service.dart';
 import 'chats_service.dart';
 import 'composer_service.dart';
 import 'drafts_service.dart';
+import 'librechat_files_service.dart';
 import 'direct_service.dart';
 import 'web_search_service.dart';
 import 'webhooks_service.dart';
@@ -73,6 +74,7 @@ final class CoreServices {
     this.settings,
     this.chats,
     this.turns,
+    this.libreChatFiles,
     this.models,
     this.uiRequests,
     this.chatPrompts,
@@ -128,6 +130,10 @@ final class CoreServices {
   final SettingsService? settings;
   final ChatsService? chats;
   final TurnsService? turns;
+
+  /// The LibreChat copies of files a message did not send, let go with
+  /// the files held on this computer (`files.releaseHeld`).
+  final LibreChatFilesService? libreChatFiles;
   final ModelsService? models;
   final UiRequestsService? uiRequests;
   final ChatPromptsService? chatPrompts;
@@ -1308,6 +1314,14 @@ class RpcSession {
       (r) => _requireTurns().queueSendNow(r),
     );
     _on(ConduitMethodSpecs.queueRetry, (r) => _requireTurns().queueRetry(r.id));
+    _on(
+      ConduitMethodSpecs.queueRestore,
+      (r) => _requireTurns().queueRestore(r),
+    );
+    _on(
+      ConduitMethodSpecs.queueRemoveFile,
+      (r) => _requireTurns().queueRemoveFile(r),
+    );
   }
 
   /// `intents.*`: Shortcuts' Ask Conduit and Open Chat (the Mac's App
@@ -1370,7 +1384,10 @@ class RpcSession {
           debugMessage: 'the core is not up yet',
         );
       }
-      return turns.releaseHeld(r);
+      return Future.wait(<Future<Object?>>[
+        ?_services().libreChatFiles?.release(r.ids),
+        turns.releaseHeld(r),
+      ]).then((results) => results.last! as OkResult);
     });
     _on(ConduitMethodSpecs.composerKnowledge, (request) {
       final composer = _composer;
