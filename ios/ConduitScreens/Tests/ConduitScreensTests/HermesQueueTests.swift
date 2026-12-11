@@ -94,6 +94,24 @@ final class HermesQueueTests: XCTestCase {
       "only the watch that was answered is let go")
   }
 
+  /// An older watch of the same chat that fails after a newer one was
+  /// answered does not end the newer one: changes still come.
+  func testAnOlderRefusedWatchLeavesTheNewerOne() async {
+    let queue = model()
+    host.answers[Methods.HermesWorkWatch.name] = [
+      .failure(RpcError(code: .timeout, debugMessage: "lost")), .success(work()),
+    ]
+    host.hold(Methods.HermesWorkWatch.self)
+    let older = Task { await queue.refresh() }
+    await untilHeld(Methods.HermesWorkWatch.self)
+    host.unhold(Methods.HermesWorkWatch.self)
+    await queue.refresh()
+    host.release(Methods.HermesWorkWatch.self)
+    await older.value
+    changed(work(queue: [second]))
+    XCTAssertEqual(queue.turns, [second])
+  }
+
   func testChangesFollowTheChatWatchedOnly() async {
     let queue = await watching()
     var other = work(queue: [])

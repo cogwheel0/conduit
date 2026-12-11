@@ -132,6 +132,9 @@
   /// nothing is left to show.
   @MainActor private protocol QueueListing: UIViewController {
     func show() -> Bool
+    /// The sheet is to close: true keeps it open for now (an edit whose
+    /// words have nowhere else to go).
+    func closing() -> Bool
   }
 
   /// The queued messages, in a sheet over the page: each one's words and
@@ -180,12 +183,14 @@
 
     /// Closes the sheet and what it opened over itself (an editor).
     func close() {
-      guard presentingViewController != nil, !isBeingDismissed else { return }
+      guard presentingViewController != nil, !isBeingDismissed, !list.closing() else { return }
       presentingViewController?.dismiss(animated: true)
     }
   }
 
   private final class ChatQueueList: UITableViewController, QueueListing {
+    func closing() -> Bool { false }
+
     private enum Row: Equatable {
       case draft(QueuedDraftDto)
       case removed(QueuedDraftDto)
@@ -535,6 +540,9 @@
     /// says why) and the words are not lost.
     private var editedTurn: HermesQueuedTurnDto?
     private weak var editor: QueueEditController?
+    /// The sheet was to close while an edit was open: it closes once the
+    /// editor goes.
+    private var closeAfterEdit = false
 
     init(
       queue: HermesQueueModel, strings: ConduitStrings, say: @escaping (String) -> Void,
@@ -568,6 +576,25 @@
       let words = editor.words
       editedTurn = nil
       if !words.isEmpty { _ = giveBack(words) }
+    }
+
+    /// Another connection, or no queue to show: an edit's words go to an
+    /// empty message box of their chat; with the box full, the editor stays
+    /// with them, to copy, and the sheet closes once it goes. A save still
+    /// out keeps it too: its answer says where the words go.
+    func closing() -> Bool {
+      guard editedTurn != nil, let editor else { return false }
+      if !editor.saving {
+        let words = editor.words
+        guard !words.isEmpty, !giveBack(words) else {
+          editedTurn = nil
+          return false
+        }
+        editor.copyInstead()
+        editor.say(nil)
+      }
+      closeAfterEdit = true
+      return true
     }
 
     func show() -> Bool {
@@ -702,7 +729,7 @@
       editor.onClose = { [weak self] in
         guard let self, self.editedTurn?.id == turn.id else { return }
         self.editedTurn = nil
-        if !self.show() { (self.navigationController as? ChatQueueSheet)?.close() }
+        if self.closeAfterEdit || !self.show() { (self.navigationController as? ChatQueueSheet)?.close() }
         self.tableView.reloadData()
       }
       self.editor = editor
@@ -721,9 +748,9 @@
     /// Not answered: the editor stays, to save again under the same edit.
     private func save(_ turn: HermesQueuedTurnDto, text: String, done: @escaping (Bool) -> Void) {
       let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-      Task { [weak self, queue, strings, say, giveBack] in
+      // The editor that saved: the answer is its own, whatever shows then.
+      Task { [weak self, weak editor = self.editor, queue, strings, say, giveBack] in
         let outcome = await queue.edit(turn.id, text: words)
-        let editor = self?.editor
         switch outcome {
         case .done:
           done(true)
@@ -738,7 +765,7 @@
             default: strings.hermesQueueEditUnsupported
             }
           if giveBack(words) {
-            self?.editedTurn = nil
+            if self?.editedTurn?.id == turn.id { self?.editedTurn = nil }
             done(true)
             (self?.navigationController as? ChatQueueSheet)?.close()
             say(notice)
@@ -752,10 +779,14 @@
           done(false)
           say(strings.errorMessage)
         case .ignored:
-          // Another connection, chat or account: the sheet closed on it, and
-          // the words go back to an empty box of the chat they came from.
-          done(true)
-          _ = giveBack(words)
+          // Another connection, chat or account: the words go back to an
+          // empty box of the chat they came from, or stay here, to copy.
+          if giveBack(words) || editor == nil {
+            done(true)
+          } else {
+            done(false)
+            editor?.copyInstead()
+          }
         }
       }
     }
@@ -865,9 +896,14 @@
       saving = true
       field.isEditable = false
       textViewDidChange(field)
+      // The editor stays until its save answers: the answer is about it.
+      navigationController?.isModalInPresentation = true
+      navigationItem.leftBarButtonItem?.isEnabled = false
       save(field.text) { [weak self] closes in
         guard let self else { return }
         self.saving = false
+        self.navigationController?.isModalInPresentation = false
+        self.navigationItem.leftBarButtonItem?.isEnabled = true
         if closes {
           self.dismiss(animated: true)
         } else {

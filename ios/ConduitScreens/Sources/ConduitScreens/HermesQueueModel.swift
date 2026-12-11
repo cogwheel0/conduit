@@ -39,6 +39,8 @@ public final class HermesQueueModel {
   private var stopped = false
   /// The chat the services follow for the page.
   private var watched: String?
+  /// Watches asked for: only the last one's refusal ends what is followed.
+  private var watches = 0
   private var held: (work: HermesWork, owner: Owner)?
   /// `hermes.work.changed` events taken: a watch answered after one is
   /// older than what it carried.
@@ -110,6 +112,8 @@ public final class HermesQueueModel {
       return
     }
     watched = chatId
+    watches += 1
+    let attempt = watches
     let seen = events
     let work: HermesWork
     do {
@@ -117,7 +121,7 @@ public final class HermesQueueModel {
     } catch {
       // Not followed: no queue shows, and the page's next subscribe asks
       // again. Said in the log, as nothing on the page can say it.
-      if watched == chatId { watched = nil }
+      if watched == chatId, attempt == watches { watched = nil }
       sheetLog.error(
         "hermes-queue-watch-refused \((error as? RpcError)?.code.description ?? "other", privacy: .public)")
       return
