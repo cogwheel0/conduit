@@ -3495,15 +3495,24 @@ impl ComposerStore {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = future.await;
             let _ = this.update(cx, |s, cx| {
-                // Begun before a reconnect or a connection change: the file
-                // is being held again ([`Self::hold_gateway_files_again`]).
-                if to == UploadTo::HermesGateway && round != s.gateway_round {
-                    return;
-                }
-                // Begun under the last daemon session, wherever it went: what
-                // that daemon answered (an id, a record, a refusal) is not this
-                // one's. The file is sent again; a removed one is let go.
-                if session != s.session {
+                // Begun before a reconnect or a connection change (a gateway
+                // file is being held again, [`Self::hold_gateway_files_again`]),
+                // or under the last daemon session: what was answered is not
+                // this one's. An Open WebUI id is the server's own and is
+                // taken as it is.
+                let gateway_moved = to == UploadTo::HermesGateway && round != s.gateway_round;
+                if gateway_moved || (session != s.session && to != UploadTo::OpenWebUi) {
+                    // A copy the daemon holds for an answer no chip takes (a
+                    // reconnect to the same daemon keeps it): let go.
+                    if let Ok(file) = &result
+                        && matches!(to, UploadTo::Device | UploadTo::HermesGateway)
+                    {
+                        s.release_held_ids(vec![file.id.clone()], cx);
+                    }
+                    if gateway_moved {
+                        return;
+                    }
+                    // Sent again; a removed one is gone.
                     if let Some(a) = s.get(id)
                         && matches!(a.state, UploadState::Uploading { .. })
                         && let Some(bytes) = a.bytes.clone()

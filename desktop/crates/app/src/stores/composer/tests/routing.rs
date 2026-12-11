@@ -621,6 +621,55 @@ fn a_held_file_is_never_compared_nor_queued(cx: &mut TestAppContext) {
     );
 }
 
+/// Review (4883274975): a file held on this computer whose upload answers
+/// after the daemon connection came back (the same daemon may still hold
+/// that copy) lets that copy go, whether the file is sent again or was
+/// removed meanwhile; an Open WebUI upload's answer is the server's own id
+/// and is taken, not sent twice.
+#[gpui_kit::test]
+fn an_answer_from_before_a_reconnect_lets_its_copy_go(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-direct", &[DIRECT]), ("c-owui", &["kestrel"])];
+    for removed in [false, true] {
+        let (daemon, store, _asked, gates) = gated_routed_store(LISTS, cx);
+        open_chat(&store, "c-direct", cx);
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        if removed {
+            let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+            store.update(cx, |s, cx| s.remove_attachment(id, cx));
+        }
+        store.update(cx, |s, cx| s.reconnected(cx));
+        cx.run_until_parked();
+        let last = gates.lock().unwrap().remove(0);
+        let _ = last.send(uploaded("direct-local:held-before"));
+        cx.run_until_parked();
+        assert!(
+            released(&daemon).contains(&"direct-local:held-before".to_string()),
+            "kept (removed: {removed})"
+        );
+    }
+    let (_daemon, store, asked, gates) = gated_routed_store(LISTS, cx);
+    open_chat(&store, "c-owui", cx);
+    let notes = a_file("Tide table.txt");
+    store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| s.reconnected(cx));
+    cx.run_until_parked();
+    let last = gates.lock().unwrap().remove(0);
+    let _ = last.send(uploaded("owui-file-1"));
+    cx.run_until_parked();
+    assert_eq!(sent_to(&asked, UploadTo::OpenWebUi).len(), 1, "sent twice");
+    store.read_with(cx, |s, _| {
+        assert_eq!(
+            s.attachments[0].state,
+            UploadState::Done {
+                file_id: "owui-file-1".into()
+            }
+        );
+    });
+}
+
 /// Review (4873525485): another Hermes connection asks the `@` model's
 /// verdict again; the one read of the last connection is not kept.
 #[gpui_kit::test]
