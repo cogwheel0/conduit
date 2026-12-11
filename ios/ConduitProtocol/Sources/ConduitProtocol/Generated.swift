@@ -17064,8 +17064,10 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// `$` lists Open WebUI skills: an Open WebUI account, and a model
   /// that is not Hermes, LibreChat or an on-device Direct one.
   public var skills: Bool
-  /// `#` lists context (notes, knowledge bases and their files): not for
-  /// a Hermes or LibreChat model, which cannot resolve Open WebUI ids.
+  /// `#` lists context (notes, knowledge bases and their files): where an
+  /// Open WebUI account is signed in and the send takes context (the
+  /// core's `chatSendTakesContext`): not for a Hermes or LibreChat model,
+  /// nor a Direct (or Apple) model on this computer.
   public var context: Bool
   /// `#` includes notes: the account's notes feature is on.
   public var notes: Bool
@@ -42706,7 +42708,9 @@ public struct SendTurn: Codable, Equatable, Sendable {
   public var model: String?
   public var text: String
   public var toolIds: [String]
-  /// Knowledge bases to draw on, chosen with `#`.
+  /// Knowledge bases to draw on, chosen with `#`. With [context], refused
+  /// (`rpc.unsupported`, `contextNotOffered`) before anything is written
+  /// when the model takes no context (`ComposerOptions.context`).
   public var knowledge: [KnowledgeSummary]
   public var webSearch: Bool
   public var imageGeneration: Bool
@@ -42717,6 +42721,8 @@ public struct SendTurn: Codable, Equatable, Sendable {
   public var fileIds: [String]
   /// Web pages, YouTube transcripts, notes and knowledge files (`#`, the
   /// + menu's Web Page): the core's context attachments.
+  ///
+  /// Refused as [knowledge] is for a model that takes none.
   public var context: [ContextAttachmentDto]
   /// `@` users and channels and `$` skills in [text], which the daemon
   /// writes in Open WebUI's wire format.

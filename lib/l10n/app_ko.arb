@@ -5265,5 +5265,6 @@
   "chatShareUnavailableOnDevice": "이 채팅은 이 기기에 보관되어 있어 공유할 링크가 없습니다.",
   "chatShareUnavailableTemporary": "임시 채팅은 저장되지 않아 공유할 링크가 없습니다.",
   "chatShareUnavailableHermes": "Hermes 채팅에는 공유할 링크가 없습니다.",
-  "chatShareUnavailableReadOnly": "이 채팅은 다른 사람의 것이므로 공유할 수 없습니다."
+  "chatShareUnavailableReadOnly": "이 채팅은 다른 사람의 것이므로 공유할 수 없습니다.",
+  "chatContextNotTaken": "이 모델은 노트, 지식, 웹 페이지를 사용할 수 없습니다. 보내려면 제거하세요."
 }

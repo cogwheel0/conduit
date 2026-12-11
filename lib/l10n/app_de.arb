@@ -5493,5 +5493,6 @@
   "chatShareUnavailableOnDevice": "Dieser Chat ist nur auf diesem Gerät gespeichert und hat daher keinen Link zum Teilen.",
   "chatShareUnavailableTemporary": "Ein temporärer Chat wird nicht gespeichert und hat daher keinen Link zum Teilen.",
   "chatShareUnavailableHermes": "Hermes-Chats haben keine Links zum Teilen.",
-  "chatShareUnavailableReadOnly": "Dieser Chat gehört jemand anderem, daher kannst du ihn nicht teilen."
+  "chatShareUnavailableReadOnly": "Dieser Chat gehört jemand anderem, daher kannst du ihn nicht teilen.",
+  "chatContextNotTaken": "Dieses Modell kann keine Notizen, kein Wissen und keine Webseiten verwenden. Entferne sie, um zu senden."
 }

@@ -486,7 +486,7 @@
   "desktopDirectFileTooManyImages": "{count, plural, other{此模型每則訊息最多接收 {count} 張圖片。請移除一張後再新增。}}",
   "desktopDirectFileImagesTooLarge": "這則訊息的圖片合計超過 20 MB。請移除一張，或附加較小的圖片。",
   "desktopAttachmentLeftOut": "{name} 是為另一個模型附加的，因此不會隨這則訊息傳送。請移除它，或選擇「再試一次」為此模型附加。",
-  "desktopFilesVerdictUnavailable": "Conduit 無法確認這則訊息的檔案將傳往何處，因此暫不傳送。它會再試一次。",
+  "desktopFilesVerdictUnavailable": "Conduit 無法確認此模型接受哪些內容，因此這則訊息正在等待。它會再試一次。",
   "desktopAttachmentHeldUntilSent": "傳送前保留",
   "desktopAttachmentHeldFor": "保留在這台 Mac 上。會隨你的訊息傳送到 {connection}。",
   "desktopAttachmentHeldForModel": "保留在這台 Mac 上。會隨你的訊息傳送給該模型的提供者。",
@@ -2702,5 +2702,8 @@
   "desktopAdminGroupDefaultModelsHelp": "沒有自己預設模型的成員會使用這些模型開始新聊天。成員屬於多個設有預設模型的群組（包括上層群組）時，使用層級最深的群組的模型；若沒有，則使用伺服器的。儲存變更會中斷每位成員已開啟的應用程式的連線。",
   "desktopAdminGroupChangeUnassignsTasks": "因此變更而無法再編輯某個資料夾的人，將被取消該資料夾中任務的指派，且不會收到通知。",
   "desktopSidebarHistory": "歷史記錄",
-  "desktopKeyboardSwitchHistory": "切換歷史記錄"
+  "desktopKeyboardSwitchHistory": "切換歷史記錄",
+  "desktopContextLeftOut": "此模型無法使用{names}。在你移除它無法使用的內容或選擇其他模型之前，這則訊息會等待。",
+  "desktopSendBlockedByContext": "請移除此模型無法使用的筆記、知識或網頁，或選擇其他模型。",
+  "desktopContextChipLeftOut": "{name}，已排除：此模型無法使用"
 }

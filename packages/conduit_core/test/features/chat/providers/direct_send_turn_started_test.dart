@@ -280,7 +280,7 @@ void main() {
           null,
           contextAttachments: [note],
         ),
-      ).throws<DirectChatInputException>();
+      ).throws<ChatContextNotTakenException>();
       check(adapter.runs).equals(0);
     });
 

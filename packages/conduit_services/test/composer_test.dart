@@ -3,9 +3,12 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/features/direct_connections/direct_connections.dart'
+    show DirectModelId;
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
@@ -383,6 +386,74 @@ void main() {
     );
   });
 
+  test(
+    '# is offered only where the send takes context: not to a Direct '
+    'model on this computer, with an Open WebUI account all the same',
+    () async {
+      final api = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'tide',
+          name: 'Tide server',
+          url: 'https://tide.invalid',
+        ),
+        workerManager: WorkerManager(),
+      );
+      // Nothing leaves the test: every request to it is answered as not found.
+      api.dio.interceptors.clear();
+      api.dio.httpClientAdapter = _NotFound();
+      final temporary = Directory.systemTemp.createTempSync('composer-context');
+      final runtime = await startTestCore(
+        temporary,
+        overrides: [apiServiceProvider.overrideWithValue(api)],
+      );
+      final provider = await FakeOpenAi.start();
+      addTearDown(() async {
+        await provider.close();
+        await runtime.dispose();
+        temporary.deleteSync(recursive: true);
+      });
+      final container = runtime.container;
+      final composer = ComposerService(container);
+      container
+          .read(selectedModelProvider.notifier)
+          .set(const core.Model(id: 'tide-notes', name: 'Tide notes'));
+      expect((await composer.options()).context, isTrue);
+      final direct = DirectService(container);
+      await direct.setPreferred(preferred: true);
+      final saved = await direct.save(
+        DirectConnectionEdit(
+          name: 'Tide provider',
+          kind: DirectKind.openai,
+          baseUrl: provider.baseUrl,
+          manualModelIds: const <String>['tide-model'],
+        ),
+      );
+      final directId = DirectModelId.encode(
+        saved.connections.single.id,
+        'tide-model',
+      );
+      // The connection's model, once the model list has it.
+      final listed = Completer<void>();
+      final subscription = container.listen<AsyncValue<List<core.Model>>>(
+        modelsProvider,
+        (_, next) {
+          if (next.value?.any((m) => m.id == directId) == true &&
+              !listed.isCompleted) {
+            listed.complete();
+          }
+        },
+        fireImmediately: true,
+      );
+      await listed.future;
+      subscription.close();
+      expect(
+        (await composer.options(ComposerOptionsQuery(modelId: directId)))
+            .context,
+        isFalse,
+      );
+    },
+  );
+
   group('with a direct connection', () {
     late Directory temporary;
     late CoreRuntime runtime;
@@ -583,4 +654,16 @@ final class _DesktopGateway extends HermesConfigController {
   @override
   HermesConfig build() =>
       const HermesConfig(enabled: true, mode: HermesBackendMode.desktopGateway);
+}
+
+final class _NotFound implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => ResponseBody.fromString('{}', 404);
+
+  @override
+  void close({bool force = false}) {}
 }
