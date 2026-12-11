@@ -459,11 +459,15 @@ impl RenderOnce for SettingsWindow {
             .flex()
             .items_center()
             .gap(px(6.))
+            // On Windows the header is the caption's drag area: Back takes
+            // its own clicks (`chrome::header_drag`).
             .when_some(self.back, |d, (label, on_back)| {
                 d.child(
-                    IconButton::new("settings-back", IconName::ChevronLeft, label)
-                        .size(28., 15.)
-                        .on_click(on_back),
+                    div().flex_none().occlude().child(
+                        IconButton::new("settings-back", IconName::ChevronLeft, label)
+                            .size(28., 15.)
+                            .on_click(on_back),
+                    ),
                 )
             })
             .child(

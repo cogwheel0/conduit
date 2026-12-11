@@ -58,6 +58,25 @@ pub fn of(window: &Window, cx: &App) -> Option<WindowChrome> {
     })
 }
 
+/// Settings is closing (its close button, Ctrl+W / ⌘W or the OS's): a
+/// shortcut being recorded ends, so keys go back to the app, and the view
+/// held for the window is let go.
+pub fn closing(cx: &mut App) {
+    let settings = cx.global::<crate::AppState>().settings.clone();
+    settings.update(cx, |s, cx| s.stop_recording(cx));
+    cx.global_mut::<crate::AppState>().settings_window = None;
+}
+
+/// [`closing`] when `w` is the Settings window.
+pub fn closing_window(w: gpui_kit::AnyWindowHandle, cx: &mut App) {
+    let settings = cx
+        .try_global::<crate::AppState>()
+        .and_then(|s| s.settings_window.as_ref());
+    if settings.is_some_and(|(h, _)| *h == w) {
+        closing(cx);
+    }
+}
+
 /// The window's frame off the Mac (GNOME's shadow, rounded corners and
 /// resize edges under client-side decorations); the content alone on the
 /// Mac.
@@ -72,5 +91,53 @@ pub fn framed(content: impl IntoElement, window: &Window) -> AnyElement {
         )
         .into_any_element(),
         None => content.into_any_element(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::TestAppContext;
+
+    use crate::AppState;
+    use crate::keymap::ShortcutAction;
+    use crate::stores::Stores;
+    use crate::stores::rpc::fake::FakeDaemon;
+
+    /// Closing Settings by its own close button (or Ctrl+W, the same path)
+    /// while a shortcut is being recorded ends the recording and lets the
+    /// window go, as the OS's close does: keys aren't eaten after it.
+    #[gpui_kit::test]
+    fn closing_settings_stops_recording_and_lets_it_go(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        cx.update(|cx| {
+            crate::views::test_globals(cx);
+            let scratch = crate::temp_dir_kept_for_test();
+            let stores = Stores::for_test(daemon.rpc(), &scratch, cx);
+            crate::install_state_for_test(stores, cx);
+            crate::open_settings(None, cx);
+        });
+        cx.run_until_parked();
+        let (handle, settings) = cx.update(|cx| {
+            let state = cx.global::<AppState>();
+            let (handle, _) = state.settings_window.clone().expect("Settings opened");
+            (handle, state.settings.clone())
+        });
+        settings.update(cx, |s, cx| s.record_for(Some(ShortcutAction::NewChat), cx));
+        cx.update(|cx| crate::close_window(handle, cx));
+        cx.run_until_parked();
+        cx.update(|cx| {
+            assert!(
+                cx.global::<AppState>().settings_window.is_none(),
+                "the closed Settings window is still held"
+            );
+            assert!(
+                cx.global::<AppState>()
+                    .settings
+                    .read(cx)
+                    .recording
+                    .is_none(),
+                "the shortcut recording outlived the window"
+            );
+        });
     }
 }
