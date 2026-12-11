@@ -125,9 +125,10 @@ impl Spec {
 pub mod specs {
     use super::{Curve, Spec};
 
-    /// The sidebar sliding in and out, the content beside it reflowing, as
-    /// NSSplitView collapses a pane (220 ms, even at both ends).
-    pub const SIDEBAR: Spec = Spec::new(220, Curve::Standard);
+    /// The sidebar sliding in and out, the content beside it reflowing
+    /// (MOTION.md: the drawer curve, 220 ms in and 200 ms out).
+    pub const SIDEBAR_IN: Spec = Spec::new(220, Curve::Drawer);
+    pub const SIDEBAR_OUT: Spec = Spec::new(200, Curve::Drawer);
     /// The model picker and the citation popover, from their trigger: in
     /// with a short tail (no last step landing late), out evenly.
     pub const POPOVER_IN: Spec = Spec::new(120, Curve::Decelerate);
@@ -136,13 +137,13 @@ pub mod specs {
     pub const TOAST_IN: Spec = Spec::new(200, Curve::EaseOut);
     pub const TOAST_OUT: Spec = Spec::new(150, Curve::EaseOut);
     /// The approval card docking above the composer, and leaving: once
-    /// answered it fades and collapses where it stands.
+    /// answered it fades and collapses where it stands (MOTION.md: out).
     pub const CARD_IN: Spec = Spec::new(200, Curve::EaseOut);
-    pub const CARD_OUT: Spec = Spec::new(150, Curve::Standard);
+    pub const CARD_OUT: Spec = Spec::new(150, Curve::EaseOut);
     /// Reasoning and tool disclosures: the height and the chevron.
     pub const DISCLOSURE: Spec = Spec::new(180, Curve::EaseOut);
-    /// A Settings pane replacing another.
-    pub const CROSSFADE: Spec = Spec::new(100, Curve::Decelerate);
+    /// A Settings pane replacing another (MOTION.md: out, 120 ms).
+    pub const CROSSFADE: Spec = Spec::new(120, Curve::EaseOut);
     /// Settings: a deep page pushed in from the right (MOTION.md: drawer,
     /// 240 ms), and back the other way (220 ms).
     pub const SETTINGS_PUSH: Spec = Spec::new(240, Curve::Drawer);
@@ -1005,18 +1006,19 @@ mod tests {
     }
 
     #[test]
-    fn the_sidebar_moves_evenly_with_no_crawl_into_place() {
-        assert_eq!(specs::SIDEBAR.duration, Duration::from_millis(220));
-        let p = frames(specs::SIDEBAR);
-        // On its way from the first frame, never more than a fifth of the
-        // way in one frame (the drawer curve covered 80% in two), and the
-        // last tenth of the distance takes at most a third of the frames
-        // (the drawer curve crawled through it for over half).
-        let tail = |p: &[f32]| p.iter().filter(|v| **v > 0.9).count() * 3 <= p.len();
-        assert!(p[0] > 0.005, "{p:?}");
-        assert!(p.windows(2).all(|w| w[1] - w[0] <= 0.2), "{p:?}");
-        assert!(tail(&p), "{p:?}");
-        assert!(!tail(&frames(Spec::new(220, Curve::Drawer))));
+    fn the_sidebar_slides_on_the_drawer_curve_from_the_first_frame() {
+        // MOTION.md: the drawer curve, 220 ms in, 200 ms out.
+        assert_eq!(specs::SIDEBAR_IN.duration, Duration::from_millis(220));
+        assert_eq!(specs::SIDEBAR_OUT.duration, Duration::from_millis(200));
+        for spec in [specs::SIDEBAR_IN, specs::SIDEBAR_OUT] {
+            assert_eq!(spec.curve, Curve::Drawer, "{spec:?}");
+            let p = frames(spec);
+            // On its way from the first frame, never stepping back, and
+            // in place on its last.
+            assert!(p[0] > 0.005, "{p:?}");
+            assert!(p.windows(2).all(|w| w[1] >= w[0]), "{p:?}");
+            assert_eq!(*p.last().unwrap(), 1., "{p:?}");
+        }
     }
 
     #[test]
@@ -1029,7 +1031,7 @@ mod tests {
         for spec in [specs::POPOVER_IN, specs::CROSSFADE, specs::REVEAL] {
             assert!(spec.curve.sample(0.75) > 0.97, "{spec:?}");
         }
-        assert!(specs::CROSSFADE.duration <= Duration::from_millis(100));
+        assert_eq!(specs::CROSSFADE.duration, Duration::from_millis(120));
     }
 
     #[test]

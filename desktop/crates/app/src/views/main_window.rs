@@ -19,9 +19,9 @@
 //! The sidebar's NSVisualEffectView follows the sidebar setting, the
 //! density's width and the sidebar's visibility.
 //!
-//! Hiding or showing the sidebar slides it over 220 ms on AppKit's
-//! ease-in-ease-out, as NSSplitView collapses a pane
-//! (`motion::specs::SIDEBAR`), interruptible, with the content reflowing
+//! Hiding or showing the sidebar slides it on the drawer curve, 220 ms in
+//! and 200 ms out (`motion::specs::SIDEBAR_IN`, `SIDEBAR_OUT`),
+//! interruptible, with the content reflowing
 //! beside it; the toolbar's traffic-light room follows the same progress
 //! ([`SidebarReveal`]). Under Reduce Motion it is instant.
 
@@ -865,10 +865,11 @@ impl Render for MainWindow {
         cx.set_global(ActiveChrome(chrome.clone()));
         let t = cx.conduit().clone();
         let shows_main = !blocked && route == Route::Main;
-        let reveal = motion::tween(
+        let reveal = motion::tween_with(
             "sidebar-reveal",
             if sidebar_visible { 1. } else { 0. },
-            specs::SIDEBAR,
+            specs::SIDEBAR_IN,
+            specs::SIDEBAR_OUT,
             Reduced::Snap,
             window,
             cx,
