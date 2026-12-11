@@ -93,11 +93,50 @@ fn context_is_left_out_of_a_message_whose_model_takes_none(cx: &mut TestAppConte
         store.update(cx, |s, cx| s.select_model("kestrel", cx));
         cx.run_until_parked();
         store.read_with(cx, |s, _| assert!(!s.send_blocked(), "{picked}: back"));
+        // What was said goes once it no longer holds.
+        assert!(
+            seen.lock().unwrap().contains(&ComposerEvent::ContextBack),
+            "{picked}: the notice stays"
+        );
     }
     // An `@` model is asked of its own.
     store.update(cx, |s, cx| s.set_mention(Some(model(DIRECT, "Direct")), cx));
     cx.run_until_parked();
     store.read_with(cx, |s, _| assert!(s.context_left_out(), "@ Direct"));
+    // Removed, it goes with its notice.
+    seen.lock().unwrap().clear();
+    store.update(cx, |s, cx| s.remove_context("note-pond", cx));
+    assert!(
+        !seen.lock().unwrap().contains(&ComposerEvent::ContextBack),
+        "said gone too soon"
+    );
+    store.update(cx, |s, cx| s.remove_knowledge("kb-tides", cx));
+    assert!(
+        seen.lock().unwrap().contains(&ComposerEvent::ContextBack),
+        "the notice stays"
+    );
+    store.update(cx, |s, cx| {
+        s.add_knowledge(
+            KnowledgeSummary {
+                id: "kb-tides".into(),
+                name: "Tide notes".into(),
+                description: None,
+            },
+            cx,
+        );
+        s.add_context(
+            ContextAttachmentDto {
+                id: "note-pond".into(),
+                kind: ContextAttachmentKind::Note,
+                name: "Pond survey".into(),
+                url: None,
+                content: None,
+                collection_name: None,
+                file_id: None,
+            },
+            cx,
+        );
+    });
     store.update(cx, |s, cx| s.set_mention(None, cx));
     cx.run_until_parked();
     store.update(cx, |s, cx| {

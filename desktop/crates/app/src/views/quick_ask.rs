@@ -239,7 +239,7 @@ impl QuickAskView {
                 let l10n = cx.l10n().clone();
                 let about = super::chat::composer::composer_notice_about(store.entity_id(), event);
                 // A file's notice goes with its chip.
-                if let ComposerEvent::FileGone { .. } = event {
+                if let ComposerEvent::FileGone { .. } | ComposerEvent::ContextBack = event {
                     // Another file's going leaves this one's notice as it is.
                     if this
                         .notice_about

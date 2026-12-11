@@ -698,6 +698,9 @@ pub enum ComposerEvent {
     /// stays out of the next message, whose model takes none
     /// ([`ComposerStore::context_left_out`]): Send waits for its removal.
     ContextLeftOut { names: Vec<String> },
+    /// The context left out goes with the message again, or is gone: what
+    /// [`Self::ContextLeftOut`] said goes too.
+    ContextBack,
     /// A file's chip left the composer (removed, sent, tried again, or its
     /// draft gone): what was said about it goes too.
     FileGone { id: u64 },
@@ -2432,9 +2435,13 @@ impl ComposerStore {
             && self.takes_context() == Some(false)
     }
 
-    /// Says once which context the next message leaves out.
+    /// Says once which context the next message leaves out, and takes it
+    /// back once it no longer does.
     fn say_context_left_out(&mut self, cx: &mut Context<Self>) {
         let left_out = self.context_left_out();
+        if !left_out && self.context_said {
+            cx.emit(ComposerEvent::ContextBack);
+        }
         if left_out && !self.context_said {
             let names = self
                 .knowledge
@@ -2708,11 +2715,13 @@ impl ComposerStore {
         if !self.context.iter().any(same) {
             self.context.push(item);
         }
+        self.say_context_left_out(cx);
         cx.notify();
     }
 
     pub fn remove_context(&mut self, id: &str, cx: &mut Context<Self>) {
         self.context.retain(|c| c.id != id);
+        self.say_context_left_out(cx);
         cx.notify();
     }
 
@@ -2720,11 +2729,13 @@ impl ComposerStore {
         if !self.knowledge.iter().any(|k| k.id == item.id) {
             self.knowledge.push(item);
         }
+        self.say_context_left_out(cx);
         cx.notify();
     }
 
     pub fn remove_knowledge(&mut self, id: &str, cx: &mut Context<Self>) {
         self.knowledge.retain(|k| k.id != id);
+        self.say_context_left_out(cx);
         cx.notify();
     }
 
@@ -4212,6 +4223,7 @@ impl ComposerStore {
         self.compare_with.clear();
         self.knowledge.clear();
         self.context.clear();
+        self.say_context_left_out(cx);
         let gone = std::mem::take(&mut self.attachments);
         self.files_gone(&gone, cx);
         cx.notify();
@@ -4837,6 +4849,7 @@ impl ComposerStore {
         self.compare_with.clear();
         self.knowledge.clear();
         self.context.clear();
+        self.say_context_left_out(cx);
         self.tool_ids.clear();
         self.filter_ids.clear();
         self.filters_touched = false;

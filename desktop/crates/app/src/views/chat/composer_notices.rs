@@ -21,7 +21,7 @@ pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerE
         ComposerEvent::HermesFilesOnlyInHermesChats => "hermes-chats",
         ComposerEvent::FilesRefusedForMessage => "refused-message",
         ComposerEvent::HeldFilesNotCompared => "not-compared",
-        ComposerEvent::ContextLeftOut { .. } => "context-left-out",
+        ComposerEvent::ContextLeftOut { .. } | ComposerEvent::ContextBack => "context-left-out",
         ComposerEvent::ModelNotSelected(_) => "model",
         ComposerEvent::ControlNotSaved(_) => "control",
         ComposerEvent::DraftSwitched
@@ -69,7 +69,8 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
         ComposerEvent::DraftSwitched
         | ComposerEvent::DraftLoaded { .. }
         | ComposerEvent::DraftReadEnded
-        | ComposerEvent::FileGone { .. } => return None,
+        | ComposerEvent::FileGone { .. }
+        | ComposerEvent::ContextBack => return None,
     })
 }
 
