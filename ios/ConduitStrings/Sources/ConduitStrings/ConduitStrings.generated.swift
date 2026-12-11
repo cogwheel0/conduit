@@ -326,6 +326,17 @@ extension ConduitStrings {
         "queuedDraftUndo": .text("Zpět"),
         "removeFile": .text("Odebrat soubor"),
         "fileRemoved": .text("Soubor odebrán"),
+        "hermesTurnRedirect": .text("Přesměrovat"),
+        "hermesTurnRedirectDetail": .text("Změnit směr běžícího tahu hned, i s dosavadní prací"),
+        "hermesTurnSteerDetail": .text("Po jeho dalším kroku"),
+        "hermesQueueEditMovesLast": .text("Upravená zpráva se přesune na konec fronty."),
+        "hermesQueueEditStarted": .text("Ta zpráva začala dřív, než se vaše úprava uložila. Vaše slova jsou v poli zprávy."),
+        "hermesQueueEditGone": .text("Ta zpráva už nebyla ve frontě, takže se vaše úprava neuložila. Vaše slova jsou v poli zprávy."),
+        "hermesQueueEditUnsupported": .text("Hermes tu zprávu nemůže změnit, takže se vaše úprava neuložila. Vaše slova jsou v poli zprávy."),
+        "hermesQueueEditUnknown": .text("Hermes neodpověděl, takže se vaše úprava možná neuložila. Pro jistotu ji uložte znovu; neprovede se dvakrát."),
+        "hermesQueueRemoveStarted": .text("Ta zpráva už začala, takže ji Hermes zastavil."),
+        "hermesQueueRemoveGone": .text("Ta zpráva už nebyla ve frontě."),
+        "hermesQueueRemoveUnknown": .text("Hermes neodpověděl, takže zpráva možná nebyla odebrána. Fronta ukazuje, co má brána."),
       ])
     case "de":
       return (.oneOther, [
@@ -642,6 +653,17 @@ extension ConduitStrings {
         "queuedDraftUndo": .text("Rückgängig"),
         "removeFile": .text("Datei entfernen"),
         "fileRemoved": .text("Datei entfernt"),
+        "hermesTurnRedirect": .text("Umlenken"),
+        "hermesTurnRedirectDetail": .text("Den laufenden Durchgang jetzt umlenken und die bisherige Arbeit behalten"),
+        "hermesTurnSteerDetail": .text("Nach seinem nächsten Schritt"),
+        "hermesQueueEditMovesLast": .text("Eine bearbeitete Nachricht rückt ans Ende der Warteschlange."),
+        "hermesQueueEditStarted": .text("Diese Nachricht hat begonnen, bevor deine Änderung gespeichert wurde. Deine Worte stehen im Nachrichtenfeld."),
+        "hermesQueueEditGone": .text("Diese Nachricht war nicht mehr in der Warteschlange, deine Änderung wurde also nicht gespeichert. Deine Worte stehen im Nachrichtenfeld."),
+        "hermesQueueEditUnsupported": .text("Hermes kann diese Nachricht nicht ändern, deine Änderung wurde also nicht gespeichert. Deine Worte stehen im Nachrichtenfeld."),
+        "hermesQueueEditUnknown": .text("Hermes hat nicht geantwortet, deine Änderung wurde also vielleicht nicht gespeichert. Speichere erneut, um sicherzugehen; sie wird nicht doppelt ausgeführt."),
+        "hermesQueueRemoveStarted": .text("Diese Nachricht hatte schon begonnen, also hat Hermes sie gestoppt."),
+        "hermesQueueRemoveGone": .text("Diese Nachricht war nicht mehr in der Warteschlange."),
+        "hermesQueueRemoveUnknown": .text("Hermes hat nicht geantwortet, die Nachricht wurde also vielleicht nicht entfernt. Die Warteschlange zeigt, was das Gateway hat."),
       ])
     case "es":
       return (.oneManyOther, [
@@ -958,6 +980,17 @@ extension ConduitStrings {
         "queuedDraftUndo": .text("Deshacer"),
         "removeFile": .text("Eliminar archivo"),
         "fileRemoved": .text("Archivo eliminado"),
+        "hermesTurnRedirect": .text("Redirigir"),
+        "hermesTurnRedirectDetail": .text("Cambiar ahora el rumbo del turno en curso, conservando su trabajo"),
+        "hermesTurnSteerDetail": .text("Tras su siguiente paso"),
+        "hermesQueueEditMovesLast": .text("Un mensaje editado pasa al final de la cola."),
+        "hermesQueueEditStarted": .text("Ese mensaje empezó antes de que se guardara tu edición. Tus palabras están en el cuadro de mensaje."),
+        "hermesQueueEditGone": .text("Ese mensaje ya no estaba en la cola, así que tu edición no se guardó. Tus palabras están en el cuadro de mensaje."),
+        "hermesQueueEditUnsupported": .text("Hermes no puede cambiar ese mensaje, así que tu edición no se guardó. Tus palabras están en el cuadro de mensaje."),
+        "hermesQueueEditUnknown": .text("Hermes no respondió, así que puede que tu edición no se haya guardado. Vuelve a guardar para asegurarte; no se hará dos veces."),
+        "hermesQueueRemoveStarted": .text("Ese mensaje ya había empezado, así que Hermes lo detuvo."),
+        "hermesQueueRemoveGone": .text("Ese mensaje ya no estaba en la cola."),
+        "hermesQueueRemoveUnknown": .text("Hermes no respondió, así que puede que el mensaje no se haya quitado. La cola muestra lo que tiene la pasarela."),
       ])
     case "fr":
       return (.french, [
@@ -1274,6 +1307,17 @@ extension ConduitStrings {
         "queuedDraftUndo": .text("Annuler"),
         "removeFile": .text("Retirer le fichier"),
         "fileRemoved": .text("Fichier retiré"),
+        "hermesTurnRedirect": .text("Réorienter"),
+        "hermesTurnRedirectDetail": .text("Changer de cap maintenant pour le tour en cours, en gardant son travail"),
+        "hermesTurnSteerDetail": .text("Après sa prochaine étape"),
+        "hermesQueueEditMovesLast": .text("Un message modifié passe en fin de file d’attente."),
+        "hermesQueueEditStarted": .text("Ce message a commencé avant que votre modification soit enregistrée. Vos mots sont dans le champ de message."),
+        "hermesQueueEditGone": .text("Ce message n’était plus dans la file d’attente : votre modification n’a pas été enregistrée. Vos mots sont dans le champ de message."),
+        "hermesQueueEditUnsupported": .text("Hermes ne peut pas modifier ce message : votre modification n’a pas été enregistrée. Vos mots sont dans le champ de message."),
+        "hermesQueueEditUnknown": .text("Hermes n’a pas répondu : votre modification n’a peut-être pas été enregistrée. Enregistrez à nouveau pour en être sûr ; elle ne sera pas appliquée deux fois."),
+        "hermesQueueRemoveStarted": .text("Ce message avait déjà commencé : Hermes l’a arrêté."),
+        "hermesQueueRemoveGone": .text("Ce message n’était plus dans la file d’attente."),
+        "hermesQueueRemoveUnknown": .text("Hermes n’a pas répondu : le message n’a peut-être pas été retiré. La file d’attente affiche ce que contient la passerelle."),
       ])
     case "it":
       return (.oneManyOther, [
@@ -1590,6 +1634,17 @@ extension ConduitStrings {
         "queuedDraftUndo": .text("Annulla"),
         "removeFile": .text("Rimuovi file"),
         "fileRemoved": .text("File rimosso"),
+        "hermesTurnRedirect": .text("Reindirizza"),
+        "hermesTurnRedirectDetail": .text("Cambia ora la direzione del turno in corso, mantenendo il lavoro fatto"),
+        "hermesTurnSteerDetail": .text("Dopo il suo prossimo passaggio"),
+        "hermesQueueEditMovesLast": .text("Un messaggio modificato passa in fondo alla coda."),
+        "hermesQueueEditStarted": .text("Quel messaggio è partito prima che la tua modifica fosse salvata. Le tue parole sono nella casella del messaggio."),
+        "hermesQueueEditGone": .text("Quel messaggio non era più in coda, quindi la tua modifica non è stata salvata. Le tue parole sono nella casella del messaggio."),
+        "hermesQueueEditUnsupported": .text("Hermes non può modificare quel messaggio, quindi la tua modifica non è stata salvata. Le tue parole sono nella casella del messaggio."),
+        "hermesQueueEditUnknown": .text("Hermes non ha risposto, quindi la tua modifica potrebbe non essere stata salvata. Salva di nuovo per sicurezza; non verrà applicata due volte."),
+        "hermesQueueRemoveStarted": .text("Quel messaggio era già partito, quindi Hermes lo ha fermato."),
+        "hermesQueueRemoveGone": .text("Quel messaggio non era più in coda."),
+        "hermesQueueRemoveUnknown": .text("Hermes non ha risposto, quindi il messaggio potrebbe non essere stato rimosso. La coda mostra ciò che ha il gateway."),
       ])
     case "ja":
       return (.otherOnly, [
@@ -1906,6 +1961,17 @@ extension ConduitStrings {
         "queuedDraftUndo": .text("取り消す"),
         "removeFile": .text("ファイルを削除"),
         "fileRemoved": .text("ファイルを削除しました"),
+        "hermesTurnRedirect": .text("方向転換"),
+        "hermesTurnRedirectDetail": .text("実行中のターンの方向を今すぐ変更（これまでの作業は保持）"),
+        "hermesTurnSteerDetail": .text("次のステップの後に反映"),
+        "hermesQueueEditMovesLast": .text("編集したメッセージはキューの最後に移動します。"),
+        "hermesQueueEditStarted": .text("編集を保存する前にそのメッセージが開始されました。入力した内容はメッセージ欄にあります。"),
+        "hermesQueueEditGone": .text("そのメッセージはもうキューにないため、編集は保存されませんでした。入力した内容はメッセージ欄にあります。"),
+        "hermesQueueEditUnsupported": .text("Hermes はそのメッセージを変更できないため、編集は保存されませんでした。入力した内容はメッセージ欄にあります。"),
+        "hermesQueueEditUnknown": .text("Hermes から応答がなかったため、編集が保存されていない可能性があります。念のためもう一度保存してください。二重に適用されることはありません。"),
+        "hermesQueueRemoveStarted": .text("そのメッセージはすでに開始されていたため、Hermes が停止しました。"),
+        "hermesQueueRemoveGone": .text("そのメッセージはもうキューにありませんでした。"),
+        "hermesQueueRemoveUnknown": .text("Hermes から応答がなかったため、メッセージが削除されていない可能性があります。キューにはゲートウェイ上の内容が表示されています。"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -2222,6 +2288,17 @@ extension ConduitStrings {
         "queuedDraftUndo": .text("실행 취소"),
         "removeFile": .text("파일 제거"),
         "fileRemoved": .text("파일 제거됨"),
+        "hermesTurnRedirect": .text("방향 전환"),
+        "hermesTurnRedirectDetail": .text("진행 중인 턴의 방향을 지금 바꾸고 지금까지의 작업은 유지"),
+        "hermesTurnSteerDetail": .text("다음 단계 이후에 반영"),
+        "hermesQueueEditMovesLast": .text("편집한 메시지는 대기열 맨 뒤로 이동합니다."),
+        "hermesQueueEditStarted": .text("편집 내용이 저장되기 전에 그 메시지가 시작되었습니다. 입력한 내용은 메시지 입력란에 있습니다."),
+        "hermesQueueEditGone": .text("그 메시지가 더 이상 대기열에 없어 편집 내용이 저장되지 않았습니다. 입력한 내용은 메시지 입력란에 있습니다."),
+        "hermesQueueEditUnsupported": .text("Hermes가 그 메시지를 바꿀 수 없어 편집 내용이 저장되지 않았습니다. 입력한 내용은 메시지 입력란에 있습니다."),
+        "hermesQueueEditUnknown": .text("Hermes가 응답하지 않아 편집 내용이 저장되지 않았을 수 있습니다. 확실히 하려면 다시 저장하세요. 두 번 적용되지는 않습니다."),
+        "hermesQueueRemoveStarted": .text("그 메시지가 이미 시작되어 Hermes가 중지했습니다."),
+        "hermesQueueRemoveGone": .text("그 메시지는 더 이상 대기열에 없었습니다."),
+        "hermesQueueRemoveUnknown": .text("Hermes가 응답하지 않아 메시지가 제거되지 않았을 수 있습니다. 대기열에는 게이트웨이에 있는 내용이 표시됩니다."),
       ])
     case "nl":
       return (.oneOther, [
@@ -2538,6 +2615,17 @@ extension ConduitStrings {
         "queuedDraftUndo": .text("Ongedaan maken"),
         "removeFile": .text("Bestand verwijderen"),
         "fileRemoved": .text("Bestand verwijderd"),
+        "hermesTurnRedirect": .text("Omleiden"),
+        "hermesTurnRedirectDetail": .text("De lopende beurt nu een andere kant op sturen, met behoud van het werk"),
+        "hermesTurnSteerDetail": .text("Na de volgende stap"),
+        "hermesQueueEditMovesLast": .text("Een bewerkt bericht gaat naar het einde van de wachtrij."),
+        "hermesQueueEditStarted": .text("Dat bericht begon voordat je bewerking was opgeslagen. Je woorden staan in het berichtveld."),
+        "hermesQueueEditGone": .text("Dat bericht stond niet meer in de wachtrij, dus je bewerking is niet opgeslagen. Je woorden staan in het berichtveld."),
+        "hermesQueueEditUnsupported": .text("Hermes kan dat bericht niet wijzigen, dus je bewerking is niet opgeslagen. Je woorden staan in het berichtveld."),
+        "hermesQueueEditUnknown": .text("Hermes antwoordde niet, dus je bewerking is misschien niet opgeslagen. Sla opnieuw op om zeker te zijn; ze wordt niet twee keer uitgevoerd."),
+        "hermesQueueRemoveStarted": .text("Dat bericht was al begonnen, dus Hermes heeft het gestopt."),
+        "hermesQueueRemoveGone": .text("Dat bericht stond niet meer in de wachtrij."),
+        "hermesQueueRemoveUnknown": .text("Hermes antwoordde niet, dus het bericht is misschien niet verwijderd. De wachtrij toont wat de gateway heeft."),
       ])
     case "pl":
       return (.polish, [
@@ -2854,6 +2942,17 @@ extension ConduitStrings {
         "queuedDraftUndo": .text("Cofnij"),
         "removeFile": .text("Usuń plik"),
         "fileRemoved": .text("Usunięto plik"),
+        "hermesTurnRedirect": .text("Przekieruj"),
+        "hermesTurnRedirectDetail": .text("Zmień teraz kierunek bieżącej tury, zachowując dotychczasową pracę"),
+        "hermesTurnSteerDetail": .text("Po następnym kroku"),
+        "hermesQueueEditMovesLast": .text("Edytowana wiadomość przechodzi na koniec kolejki."),
+        "hermesQueueEditStarted": .text("Ta wiadomość zaczęła się, zanim Twoja edycja została zapisana. Twoje słowa są w polu wiadomości."),
+        "hermesQueueEditGone": .text("Tej wiadomości nie było już w kolejce, więc Twoja edycja nie została zapisana. Twoje słowa są w polu wiadomości."),
+        "hermesQueueEditUnsupported": .text("Hermes nie może zmienić tej wiadomości, więc Twoja edycja nie została zapisana. Twoje słowa są w polu wiadomości."),
+        "hermesQueueEditUnknown": .text("Hermes nie odpowiedział, więc Twoja edycja mogła nie zostać zapisana. Zapisz ponownie, aby mieć pewność; nie zostanie wykonana dwa razy."),
+        "hermesQueueRemoveStarted": .text("Ta wiadomość już się zaczęła, więc Hermes ją zatrzymał."),
+        "hermesQueueRemoveGone": .text("Tej wiadomości nie było już w kolejce."),
+        "hermesQueueRemoveUnknown": .text("Hermes nie odpowiedział, więc wiadomość mogła nie zostać usunięta. Kolejka pokazuje to, co ma brama."),
       ])
     case "ru":
       return (.russian, [
@@ -3170,6 +3269,17 @@ extension ConduitStrings {
         "queuedDraftUndo": .text("Отменить"),
         "removeFile": .text("Удалить файл"),
         "fileRemoved": .text("Файл удалён"),
+        "hermesTurnRedirect": .text("Перенаправить"),
+        "hermesTurnRedirectDetail": .text("Сменить курс текущего хода сейчас, сохранив сделанное"),
+        "hermesTurnSteerDetail": .text("После следующего шага"),
+        "hermesQueueEditMovesLast": .text("Изменённое сообщение перемещается в конец очереди."),
+        "hermesQueueEditStarted": .text("Это сообщение началось раньше, чем сохранилась ваша правка. Ваш текст в поле сообщения."),
+        "hermesQueueEditGone": .text("Этого сообщения уже не было в очереди, поэтому правка не сохранилась. Ваш текст в поле сообщения."),
+        "hermesQueueEditUnsupported": .text("Hermes не может изменить это сообщение, поэтому правка не сохранилась. Ваш текст в поле сообщения."),
+        "hermesQueueEditUnknown": .text("Hermes не ответил, поэтому правка, возможно, не сохранилась. Сохраните ещё раз, чтобы убедиться; дважды она не применится."),
+        "hermesQueueRemoveStarted": .text("Это сообщение уже началось, поэтому Hermes его остановил."),
+        "hermesQueueRemoveGone": .text("Этого сообщения уже не было в очереди."),
+        "hermesQueueRemoveUnknown": .text("Hermes не ответил, поэтому сообщение, возможно, не удалено. Очередь показывает то, что есть на шлюзе."),
       ])
     case "sk":
       return (.czech, [
@@ -3486,6 +3596,17 @@ extension ConduitStrings {
         "queuedDraftUndo": .text("Späť"),
         "removeFile": .text("Odstrániť súbor"),
         "fileRemoved": .text("Súbor odstránený"),
+        "hermesTurnRedirect": .text("Presmerovať"),
+        "hermesTurnRedirectDetail": .text("Zmeniť smer bežiaceho ťahu hneď, aj s doterajšou prácou"),
+        "hermesTurnSteerDetail": .text("Po jeho ďalšom kroku"),
+        "hermesQueueEditMovesLast": .text("Upravená správa sa presunie na koniec frontu."),
+        "hermesQueueEditStarted": .text("Tá správa začala skôr, než sa vaša úprava uložila. Vaše slová sú v poli správy."),
+        "hermesQueueEditGone": .text("Tá správa už nebola vo fronte, takže sa vaša úprava neuložila. Vaše slová sú v poli správy."),
+        "hermesQueueEditUnsupported": .text("Hermes tú správu nemôže zmeniť, takže sa vaša úprava neuložila. Vaše slová sú v poli správy."),
+        "hermesQueueEditUnknown": .text("Hermes neodpovedal, takže sa vaša úprava možno neuložila. Pre istotu ju uložte znova; nevykoná sa dvakrát."),
+        "hermesQueueRemoveStarted": .text("Tá správa už začala, takže ju Hermes zastavil."),
+        "hermesQueueRemoveGone": .text("Tá správa už nebola vo fronte."),
+        "hermesQueueRemoveUnknown": .text("Hermes neodpovedal, takže správa možno nebola odstránená. Front zobrazuje, čo má brána."),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -3802,6 +3923,17 @@ extension ConduitStrings {
         "queuedDraftUndo": .text("撤销"),
         "removeFile": .text("移除文件"),
         "fileRemoved": .text("文件已移除"),
+        "hermesTurnRedirect": .text("改变方向"),
+        "hermesTurnRedirectDetail": .text("立即改变正在进行的回合的方向，保留已完成的工作"),
+        "hermesTurnSteerDetail": .text("在下一步之后生效"),
+        "hermesQueueEditMovesLast": .text("编辑后的消息会移到队列末尾。"),
+        "hermesQueueEditStarted": .text("在您的编辑保存之前，那条消息已经开始。您的文字在消息框中。"),
+        "hermesQueueEditGone": .text("那条消息已不在队列中，因此您的编辑未保存。您的文字在消息框中。"),
+        "hermesQueueEditUnsupported": .text("Hermes 无法更改那条消息，因此您的编辑未保存。您的文字在消息框中。"),
+        "hermesQueueEditUnknown": .text("Hermes 没有响应，您的编辑可能未保存。请再次保存以确认；不会重复执行。"),
+        "hermesQueueRemoveStarted": .text("那条消息已经开始，因此 Hermes 已将其停止。"),
+        "hermesQueueRemoveGone": .text("那条消息已不在队列中。"),
+        "hermesQueueRemoveUnknown": .text("Hermes 没有响应，消息可能未被移除。队列显示的是网关上的内容。"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -4118,6 +4250,17 @@ extension ConduitStrings {
         "queuedDraftUndo": .text("復原"),
         "removeFile": .text("移除檔案"),
         "fileRemoved": .text("檔案已移除"),
+        "hermesTurnRedirect": .text("改變方向"),
+        "hermesTurnRedirectDetail": .text("立即改變進行中回合的方向，保留已完成的工作"),
+        "hermesTurnSteerDetail": .text("在下一步之後生效"),
+        "hermesQueueEditMovesLast": .text("編輯後的訊息會移到佇列末尾。"),
+        "hermesQueueEditStarted": .text("在您的編輯儲存之前，那則訊息已經開始。您的文字在訊息框中。"),
+        "hermesQueueEditGone": .text("那則訊息已不在佇列中，因此您的編輯未儲存。您的文字在訊息框中。"),
+        "hermesQueueEditUnsupported": .text("Hermes 無法變更那則訊息，因此您的編輯未儲存。您的文字在訊息框中。"),
+        "hermesQueueEditUnknown": .text("Hermes 沒有回應，您的編輯可能未儲存。請再次儲存以確認；不會重複執行。"),
+        "hermesQueueRemoveStarted": .text("那則訊息已經開始，因此 Hermes 已將其停止。"),
+        "hermesQueueRemoveGone": .text("那則訊息已不在佇列中。"),
+        "hermesQueueRemoveUnknown": .text("Hermes 沒有回應，訊息可能未被移除。佇列顯示的是閘道上的內容。"),
       ])
     default:
       return (.oneOther, [
@@ -4434,6 +4577,17 @@ extension ConduitStrings {
         "queuedDraftUndo": .text("Undo"),
         "removeFile": .text("Remove File"),
         "fileRemoved": .text("File removed"),
+        "hermesTurnRedirect": .text("Redirect"),
+        "hermesTurnRedirectDetail": .text("Change the running turn's course now, keeping its work so far"),
+        "hermesTurnSteerDetail": .text("After its next step"),
+        "hermesQueueEditMovesLast": .text("An edited message moves to the end of the queue."),
+        "hermesQueueEditStarted": .text("That message started before your edit was saved. Your words are in the message box."),
+        "hermesQueueEditGone": .text("That message was no longer queued, so your edit wasn't saved. Your words are in the message box."),
+        "hermesQueueEditUnsupported": .text("Hermes can't change that message, so your edit wasn't saved. Your words are in the message box."),
+        "hermesQueueEditUnknown": .text("Hermes didn't answer, so your edit may not have been saved. Save again to make sure; it won't be made twice."),
+        "hermesQueueRemoveStarted": .text("That message had already started, so Hermes stopped it."),
+        "hermesQueueRemoveGone": .text("That message was no longer queued."),
+        "hermesQueueRemoveUnknown": .text("Hermes didn't answer, so the message may not have been removed. The queue shows what the gateway has."),
       ])
     }
   }
@@ -4732,6 +4886,17 @@ extension ConduitStrings {
     ("queuedDraftUndo", \.queuedDraftUndo),
     ("removeFile", \.removeFile),
     ("fileRemoved", \.fileRemoved),
+    ("hermesTurnRedirect", \.hermesTurnRedirect),
+    ("hermesTurnRedirectDetail", \.hermesTurnRedirectDetail),
+    ("hermesTurnSteerDetail", \.hermesTurnSteerDetail),
+    ("hermesQueueEditMovesLast", \.hermesQueueEditMovesLast),
+    ("hermesQueueEditStarted", \.hermesQueueEditStarted),
+    ("hermesQueueEditGone", \.hermesQueueEditGone),
+    ("hermesQueueEditUnsupported", \.hermesQueueEditUnsupported),
+    ("hermesQueueEditUnknown", \.hermesQueueEditUnknown),
+    ("hermesQueueRemoveStarted", \.hermesQueueRemoveStarted),
+    ("hermesQueueRemoveGone", \.hermesQueueRemoveGone),
+    ("hermesQueueRemoveUnknown", \.hermesQueueRemoveUnknown),
   ]
 
   /// Archived
@@ -6340,4 +6505,59 @@ extension ConduitStrings {
   ///
   /// Success message after removing a file attachment.
   public var fileRemoved: String { self.table.text("fileRemoved") }
+
+  /// Redirect
+  ///
+  /// Item in the menu that the Steer action opens while a Hermes turn runs on a Desktop Gateway that supports it: the running turn changes course to the typed text, keeping the work it has done so far.
+  public var hermesTurnRedirect: String { self.table.text("hermesTurnRedirect") }
+
+  /// Change the running turn's course now, keeping its work so far
+  ///
+  /// Second line of the Redirect item in Steer's menu while Hermes works: the turn drops its current plan for the typed text but keeps what it has already done.
+  public var hermesTurnRedirectDetail: String { self.table.text("hermesTurnRedirectDetail") }
+
+  /// After its next step
+  ///
+  /// Accessibility hint of the Steer action while Hermes works, and the second line of the Steer item in its menu: the running turn takes the typed text after its next step.
+  public var hermesTurnSteerDetail: String { self.table.text("hermesTurnSteerDetail") }
+
+  /// An edited message moves to the end of the queue.
+  ///
+  /// Note at the bottom of the sheet listing the messages queued on a Hermes Desktop Gateway: Hermes queues an edited message again at the end.
+  public var hermesQueueEditMovesLast: String { self.table.text("hermesQueueEditMovesLast") }
+
+  /// That message started before your edit was saved. Your words are in the message box.
+  ///
+  /// Notice when an edit of a message queued in a Hermes chat could not be saved because the message started running first. The edited words are put in the message box, so nothing is lost.
+  public var hermesQueueEditStarted: String { self.table.text("hermesQueueEditStarted") }
+
+  /// That message was no longer queued, so your edit wasn't saved. Your words are in the message box.
+  ///
+  /// Notice when an edit of a message queued in a Hermes chat could not be saved because the message was no longer queued (removed or edited from another device or Hermes client). The edited words are put in the message box.
+  public var hermesQueueEditGone: String { self.table.text("hermesQueueEditGone") }
+
+  /// Hermes can't change that message, so your edit wasn't saved. Your words are in the message box.
+  ///
+  /// Notice when Hermes does not take new words for a queued message. The edited words are put in the message box.
+  public var hermesQueueEditUnsupported: String { self.table.text("hermesQueueEditUnsupported") }
+
+  /// Hermes didn't answer, so your edit may not have been saved. Save again to make sure; it won't be made twice.
+  ///
+  /// Notice when Hermes did not answer an edit of a queued message, so it may or may not have been saved. The editor stays open; saving again is applied once by Hermes, never twice.
+  public var hermesQueueEditUnknown: String { self.table.text("hermesQueueEditUnknown") }
+
+  /// That message had already started, so Hermes stopped it.
+  ///
+  /// Notice after deleting a message queued in a Hermes chat when it had started running before Hermes took the removal; Hermes stopped it instead.
+  public var hermesQueueRemoveStarted: String { self.table.text("hermesQueueRemoveStarted") }
+
+  /// That message was no longer queued.
+  ///
+  /// Notice after deleting a message queued in a Hermes chat when it was no longer queued (it had already run, or was removed elsewhere).
+  public var hermesQueueRemoveGone: String { self.table.text("hermesQueueRemoveGone") }
+
+  /// Hermes didn't answer, so the message may not have been removed. The queue shows what the gateway has.
+  ///
+  /// Notice after deleting a message queued in a Hermes chat when Hermes did not answer, so the message may or may not have been removed; the queue shows what the gateway lists.
+  public var hermesQueueRemoveUnknown: String { self.table.text("hermesQueueRemoveUnknown") }
 }

@@ -20,6 +20,8 @@
     /// Stop in the microphone's place.
     var onStop: (() -> Void)?
     var onSteer: (() -> Void)?
+    /// Redirect, in Steer's menu.
+    var onRedirect: (() -> Void)?
     var onAttach: (() -> Void)?
     var onDictate: (() -> Void)?
     var onCancelDictation: (() -> Void)?
@@ -35,7 +37,9 @@
     private let field = ComposerTextView(usingTextLayoutManager: true)
     private let placeholder = UILabel()
     private let plus = UIButton(type: .system)
-    /// Steer, a plain text button in plus's place.
+    /// Steer, a plain text button in plus's place. A tap steers; where the
+    /// gateway offers Redirect, its menu (a long press) holds Steer and
+    /// Redirect, and a chevron says it has one.
     private let steer = UIButton(configuration: .plain())
     private let microphone = UIButton(type: .system)
     private let primary = UIButton(type: .system)
@@ -347,6 +351,46 @@
       }
     }
 
+    /// Steer's menu, where the gateway offers Redirect: Steer, after its
+    /// next step, and Redirect, which changes its course now. VoiceOver has
+    /// both as the button's actions.
+    private func steerMenu(_ redirect: Bool) {
+      // The chevron changes Steer's width, and so the field's.
+      let toggles = redirect != (steer.menu != nil)
+      defer {
+        if toggles {
+          fit()
+          setNeedsLayout()
+        }
+      }
+      guard redirect, let strings else {
+        steer.menu = nil
+        steer.configuration?.image = nil
+        steer.accessibilityCustomActions = nil
+        return
+      }
+      steer.menu = UIMenu(children: [
+        UIAction(title: strings.hermesTurnSteer, subtitle: strings.hermesTurnSteerDetail) { [weak self] _ in
+          self?.onSteer?()
+        },
+        UIAction(title: strings.hermesTurnRedirect, subtitle: strings.hermesTurnRedirectDetail) { [weak self] _ in
+          self?.onRedirect?()
+        },
+      ])
+      steer.showsMenuAsPrimaryAction = false
+      steer.configuration?.image = UIImage(
+        systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(textStyle: .caption2))
+      steer.configuration?.imagePlacement = .trailing
+      steer.configuration?.imagePadding = 3
+      steer.accessibilityCustomActions = [
+        UIAccessibilityCustomAction(name: strings.hermesTurnRedirect) { [weak self] _ in
+          guard self?.steer.isEnabled == true else { return false }
+          self?.onRedirect?()
+          return true
+        }
+      ]
+    }
+
     private func showFace() {
       let plusShown: Bool
       switch face.leading {
@@ -367,7 +411,9 @@
       // Hermes takes words alone, so Steer has plus's place.
       let steerShown = busy.steer && face.leading == .plus
       steer.configuration?.title = strings?.hermesTurnSteer
+      steer.accessibilityLabel = strings?.hermesTurnSteer
       steer.isEnabled = busy.steerEnabled
+      steerMenu(busy.redirect)
       if plus.isHidden == plusShown || steer.isHidden == steerShown {
         plus.isHidden = !plusShown
         steer.isHidden = !steerShown

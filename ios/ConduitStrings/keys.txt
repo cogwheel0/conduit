@@ -391,3 +391,18 @@ queuedDraftRemoved
 queuedDraftUndo
 removeFile
 fileRemoved
+
+# A Hermes Desktop Gateway's queue in the same sheet, and Steer's menu
+# (lib/features/chat/widgets/hermes_queue_section.dart and
+# composer_busy_controls.dart).
+hermesTurnRedirect
+hermesTurnRedirectDetail
+hermesTurnSteerDetail
+hermesQueueEditMovesLast
+hermesQueueEditStarted
+hermesQueueEditGone
+hermesQueueEditUnsupported
+hermesQueueEditUnknown
+hermesQueueRemoveStarted
+hermesQueueRemoveGone
+hermesQueueRemoveUnknown

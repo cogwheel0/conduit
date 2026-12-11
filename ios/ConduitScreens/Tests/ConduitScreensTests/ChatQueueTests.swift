@@ -326,19 +326,23 @@ final class ChatQueueTests: XCTestCase {
     XCTAssertEqual(host.count(Methods.QueueAdd.self) + host.count(Methods.TurnsSteer.self), 0)
   }
 
-  /// A read begun under a chat's old id, answered after the id changed, is
-  /// not the shown chat's.
+  /// A read begun under a chat's old id, answered after the id changed and
+  /// the new id's read, is not the shown chat's: no `queue.changed` comes
+  /// between, so only the chat check drops it.
   func testAReadForAnIdTheChatNoLongerHasIsDropped() async {
     let queue = model()
-    host.answer(Methods.QueueGet.self, queued)
+    let renamed = QueueState(chatId: "c9", drafts: [draft], offer: true)
+    host.answer(Methods.QueueGet.self, queued, renamed)
     host.hold(Methods.QueueGet.self)
-    let reading = Task { await queue.refresh() }
+    let old = Task { await queue.refresh() }
     await untilHeld(Methods.QueueGet.self)
     shown = ("c9", 1)
-    changed(QueueState(chatId: "c9", drafts: [draft], offer: true))
+    host.unhold(Methods.QueueGet.self)
+    await queue.refresh()
+    XCTAssertEqual(queue.state, renamed)
     host.release(Methods.QueueGet.self)
-    await reading.value
-    XCTAssertEqual(queue.state?.chatId, "c9")
+    await old.value
+    XCTAssertEqual(queue.state, renamed, "the old id's read came last and was dropped")
   }
 
   /// A message removed, put back and removed again has its own five

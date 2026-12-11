@@ -75,12 +75,17 @@ public struct ComposerFace: Equatable, Sendable {
   public var steer: Bool
   /// Steer waits while a call for the words is out.
   public var steerEnabled: Bool
+  /// Steer's menu also offers Redirect (`ComposerOptions.redirect`).
+  public var redirect: Bool
 
-  public init(disc: Disc, stopAside: Bool = false, steer: Bool = false, steerEnabled: Bool = true) {
+  public init(
+    disc: Disc, stopAside: Bool = false, steer: Bool = false, steerEnabled: Bool = true, redirect: Bool = false
+  ) {
     self.disc = disc
     self.stopAside = stopAside
     self.steer = steer
     self.steerEnabled = steer && steerEnabled
+    self.redirect = steer && redirect
   }
 }
 
@@ -94,6 +99,7 @@ extension ComposerRules {
     case queue(String)
     case sendNext(String)
     case steer(String)
+    case redirect(String)
   }
 
   /// The core's `composerBusyActions`, held to its shared cases
@@ -134,7 +140,8 @@ extension ComposerRules {
 
   /// The composer for `actions`. `callOut`: a queue or steer call for the
   /// last words is out, so nothing that takes words goes until it answers.
-  public static func face(_ actions: BusyActions, callOut: Bool = false) -> ComposerFace {
+  /// `redirect`: the gateway offers Redirect, in Steer's menu.
+  public static func face(_ actions: BusyActions, callOut: Bool = false, redirect: Bool = false) -> ComposerFace {
     let disc: ComposerFace.Disc =
       switch actions.returnKey {
       case .send: .send(enabled: !callOut)
@@ -143,7 +150,8 @@ extension ComposerRules {
       case .nothing: actions.stop ? .stop : .send(enabled: false)
       }
     let aside = actions.stop && disc != .stop
-    return ComposerFace(disc: disc, stopAside: aside, steer: actions.steer, steerEnabled: !callOut)
+    return ComposerFace(
+      disc: disc, stopAside: aside, steer: actions.steer, steerEnabled: !callOut, redirect: redirect)
   }
 
   /// What the round button does.
@@ -168,6 +176,12 @@ extension ComposerRules {
   public static func steerTap(_ actions: BusyActions, text: String, callOut: Bool = false) -> Tap {
     actions.steer && !callOut ? .steer(trimmed(text)) : .none
   }
+
+  /// What Redirect in Steer's menu does: only where Steer is, and where the
+  /// gateway `offered` it.
+  public static func redirectTap(_ actions: BusyActions, text: String, callOut: Bool = false, offered: Bool) -> Tap {
+    offered && actions.steer && !callOut ? .redirect(trimmed(text)) : .none
+  }
 }
 
 #if os(iOS)
@@ -185,19 +199,33 @@ extension ComposerRules {
     /// Words queued or handed to Hermes are on their way.
     var wordsOut: Bool { queue?.isBusy("words") ?? false }
 
+    /// The composer as the busy rule draws it, Steer's menu with Redirect
+    /// where the gateway offers it.
+    var busyFace: ComposerFace {
+      ComposerRules.face(busyActions, callOut: wordsOut, redirect: hermesQueue?.redirect ?? false)
+    }
+
     func wireQueue() {
       queueRow.isHidden = true
       queueRow.addAction(UIAction { [weak self] _ in self?.openQueue() }, for: .touchUpInside)
       queueRow.onRetry = { [weak self] in self?.retryQueue() }
       queue?.onChange = { [weak self] in
+        self?.hermesQueue?.steerShown(self?.queue?.state?.hermes == .steer)
         self?.showButton()
         self?.showQueue()
       }
+      hermesQueue?.onChange = { [weak self] in
+        self?.showButton()
+        self?.showQueue()
+      }
+      // Another gateway's queue: what the sheet shows of the last one goes.
+      hermesQueue?.onConnectionChange = { [weak self] in self?.queueSheet?.close() }
+      composer.onRedirect = { [weak self] in self?.redirectTapped() }
       // The queue is read once the page's subscription names the chat, so
       // no `queue.changed` after the read is missed.
       model?.onSubscribed = { [weak self] in
-        guard let queue = self?.queue else { return }
-        Task { await queue.refresh() }
+        if let queue = self?.queue { Task { await queue.refresh() } }
+        if let hermesQueue = self?.hermesQueue { Task { await hermesQueue.refresh() } }
       }
     }
 
@@ -213,7 +241,7 @@ extension ComposerRules {
         }
       case .send(let words):
         send(words, typed: composer.text)
-      case .queue, .sendNext, .steer:
+      case .queue, .sendNext, .steer, .redirect:
         handOver(tap)
       }
     }
@@ -221,6 +249,13 @@ extension ComposerRules {
     func steerTapped() {
       guard ComposerRules.sends(dictation: facts.dictation), editingQuestion == nil else { return }
       act(ComposerRules.steerTap(busyActions, text: composer.text, callOut: wordsOut))
+    }
+
+    private func redirectTapped() {
+      guard ComposerRules.sends(dictation: facts.dictation), editingQuestion == nil else { return }
+      act(
+        ComposerRules.redirectTap(
+          busyActions, text: composer.text, callOut: wordsOut, offered: hermesQueue?.redirect ?? false))
     }
 
     /// Queues the words, or hands them to the Hermes turn. The field clears
@@ -250,9 +285,10 @@ extension ComposerRules {
             if case .trayChanged = reason { notice = self?.strings.nativeChatPageTrayChanged }
           case .ignored: break
           }
-        case .steer(let words), .sendNext(let words):
-          let steers = if case .steer = tap { true } else { false }
-          switch await queue.steer(words, steer: steers, shown: shown) {
+        case .steer(let words), .sendNext(let words), .redirect(let words):
+          let redirects = if case .redirect = tap { true } else { false }
+          let steers = if case .sendNext = tap { false } else { true }
+          switch await queue.steer(words, steer: steers, redirect: redirects, shown: shown) {
           case .done, .ignored: break
           case .uncertain:
             back = typed
@@ -273,15 +309,20 @@ extension ComposerRules {
       }
     }
 
-    /// The queue's line above the composer, while anything is queued; the
-    /// sheet follows the queue too.
+    /// The queue's line above the composer, while anything is queued: the
+    /// core's, or else a Hermes Desktop Gateway's (a chat has one or the
+    /// other). The sheet follows the queue too.
     func showQueue() {
       let state = queue?.state
+      let turns = hermesQueue?.turns ?? []
       queueSheet?.show()
-      let shown = !(state?.drafts.isEmpty ?? true)
-      if let state, shown {
+      let drafts = !(state?.drafts.isEmpty ?? true)
+      let shown = drafts || !turns.isEmpty
+      if let state, drafts {
         queueRow.show(state, strings: strings)
         queueRow.waiting(queue?.isBusy("retry") ?? false)
+      } else if shown {
+        queueRow.show(hermes: turns, strings: strings)
       }
       guard queueRow.isHidden == shown else { return }
       let change = {
@@ -299,13 +340,34 @@ extension ComposerRules {
     }
 
     private func openQueue() {
-      guard let queue, queue.state?.drafts.isEmpty == false, presentedViewController == nil else { return }
-      let sheet = ChatQueueSheet(queue: queue, strings: strings) { [weak self] in self?.say($0) }
+      guard presentedViewController == nil else { return }
+      let say: (String) -> Void = { [weak self] in self?.say($0) }
+      let sheet: ChatQueueSheet
+      if let queue, queue.state?.drafts.isEmpty == false {
+        sheet = ChatQueueSheet(queue: queue, strings: strings, say: say)
+      } else if let hermesQueue, !hermesQueue.turns.isEmpty, let model {
+        let from = (chatId: model.chatId, conversation: model.conversation)
+        sheet = ChatQueueSheet(hermes: hermesQueue, strings: strings, say: say) { [weak self] words in
+          self?.giveBack(words, from: from) ?? false
+        }
+      } else {
+        return
+      }
       dress(sheet)
       // It is the chat's: it closes when another chat shows.
       chatOpened.add(sheet)
       queueSheet = sheet
       present(sheet, animated: true)
+    }
+
+    /// An edit's words the gateway did not use go back to the message box
+    /// of the chat they came `from`, and only into an empty one.
+    private func giveBack(_ words: String, from: (chatId: String?, conversation: Int)) -> Bool {
+      guard let model, model.chatId == from.chatId, model.conversation == from.conversation,
+        composer.text.isEmpty, editingQuestion == nil
+      else { return false }
+      putBack(words, chatId: model.chatId)
+      return true
     }
 
     private func retryQueue() {
