@@ -118,10 +118,25 @@ public enum ChatActionFailure: Equatable, Sendable {
   case archive, unarchive, pin, delete, rename, markUnread, duplicate, move, createFolder
   case renameFolder, moveFolder, deleteFolder
   case generateTitle
+  /// Duplicate refused while the chat answers.
+  case duplicateWhileAnswering
   /// A pull to refresh failed with the list already shown.
   case refresh
   /// The model wrote no title.
   case generateTitleNone
+}
+
+extension ChatActionFailure {
+  /// How a Duplicate that did not happen failed: refused while the chat
+  /// answers (the core's `responseRunning`), or not made.
+  public static func duplicate(_ error: Error) -> ChatActionFailure {
+    if let refusal = error as? RpcError, refusal.code == .conflict,
+      refusal.args["reason"] == "responseRunning"
+    {
+      return .duplicateWhileAnswering
+    }
+    return .duplicate
+  }
 }
 
 /// What a row's menu, swipes and VoiceOver actions call, on the chat list

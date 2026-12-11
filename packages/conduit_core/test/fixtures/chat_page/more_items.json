@@ -1,0 +1,66 @@
+{
+  "about": "Shared cases for the chat page's More menu (the core's chatPageMoreItems), which Flutter's chat page and the native iPhone page both list. Inputs are what the core decides for the open chat: `chat` a chat is open, `temporary` it is never stored, `hermes` it is a Hermes session's, `readOnly` another user's; `share`, `generateTitle`, `duplicate`, `move` and `export` what the menu rules offer it; `chatSettings` the Chat Settings entry (none, editor or applied); `hermesContext` its Context & Usage. Absent inputs are false (none for chatSettings). Items are listed in order.",
+  "cases": [
+    {
+      "name": "a new chat lists nothing of its own",
+      "inputs": { "chat": false },
+      "expected": []
+    },
+    {
+      "name": "a new chat lists its settings when the core offers them",
+      "inputs": { "chat": false, "chatSettings": "editor" },
+      "expected": ["chatSettings"]
+    },
+    {
+      "name": "an Open WebUI chat lists everything the rules offer, Delete last",
+      "inputs": {
+        "chat": true, "share": true, "generateTitle": true, "duplicate": true,
+        "move": true, "export": true, "chatSettings": "editor"
+      },
+      "expected": [
+        "pin", "archive", "share", "rename", "generateTitle", "duplicate", "move",
+        "chatSettings", "export", "delete"
+      ]
+    },
+    {
+      "name": "a pinned, archived chat offers to undo each",
+      "inputs": { "chat": true, "pinned": true, "archived": true },
+      "expected": ["unpin", "unarchive", "rename", "delete"]
+    },
+    {
+      "name": "saved settings that cannot be edited show as applied",
+      "inputs": { "chat": true, "chatSettings": "applied" },
+      "expected": ["pin", "archive", "rename", "chatSettingsApplied", "delete"]
+    },
+    {
+      "name": "a LibreChat chat lists what LibreChat offers",
+      "inputs": { "chat": true, "share": true, "duplicate": true },
+      "expected": ["pin", "archive", "share", "rename", "duplicate", "delete"]
+    },
+    {
+      "name": "a chat kept on this device has its own actions and no server's",
+      "inputs": { "chat": true },
+      "expected": ["pin", "archive", "rename", "delete"]
+    },
+    {
+      "name": "a temporary chat has none of its own actions",
+      "inputs": { "chat": true, "temporary": true, "chatSettings": "editor" },
+      "expected": ["chatSettings"]
+    },
+    {
+      "name": "a Hermes chat lists its context and its export",
+      "inputs": { "chat": true, "hermes": true, "hermesContext": true, "export": true },
+      "expected": ["hermesContext", "export"]
+    },
+    {
+      "name": "another user's chat may still be exported",
+      "inputs": { "chat": true, "readOnly": true, "export": true, "share": true },
+      "expected": ["export"]
+    },
+    {
+      "name": "export needs a chat",
+      "inputs": { "chat": false, "export": true },
+      "expected": []
+    }
+  ]
+}

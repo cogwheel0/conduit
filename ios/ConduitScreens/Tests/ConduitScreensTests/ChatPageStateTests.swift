@@ -44,16 +44,9 @@ final class ChatPageStateTests: XCTestCase {
       english.chatComparisonSlotResponding)
   }
 
-  func testTheMenuAndItsRevisionPassThroughAndThePageKnowsItsShade() {
-    let items = [
-      ChatPageFacts.MoreItem(label: "Pin", symbol: "pin"),
-      ChatPageFacts.MoreItem(label: "Delete", symbol: "trash", destructive: true, enabled: false),
-    ]
+  func testThePageKnowsItsDirectionAndShade() {
     let content = ChatPageContent(
-      ChatPageFacts(moreItems: items, moreRevision: 7, rightToLeft: true, pageColor: 0xFF10_1418),
-      strings: english)
-    XCTAssertEqual(content.moreItems, items)
-    XCTAssertEqual(content.moreRevision, 7)
+      ChatPageFacts(rightToLeft: true, pageColor: 0xFF10_1418), strings: english)
     XCTAssertTrue(content.rightToLeft)
     XCTAssertTrue(content.dark)
     XCTAssertFalse(ChatPageContent(ChatPageFacts(), strings: english).dark)
