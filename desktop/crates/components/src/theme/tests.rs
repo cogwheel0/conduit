@@ -358,26 +358,6 @@ fn accent_policy_only_moves_selection_and_focus() {
     assert_eq!(mono.roles.content, system.roles.content);
 }
 
-/// Native controls (switches, checkboxes, radios, the slider's fill) wear
-/// the system accent on every OS (the maintainer's answer 1; SPEC "Native
-/// controls"), with a white mark at 3:1.
-#[test]
-fn native_controls_take_the_system_accent_on_every_os() {
-    for mac in [true, false] {
-        let t = ConduitTheme::new_on("conduit", false, DesignPrefs::default(), accent(), mac);
-        assert_eq!(
-            t.roles.control_accent,
-            legible_fill(accent(), rgb(0xffffff).into(), 3.0),
-            "mac: {mac}"
-        );
-        assert_eq!(
-            t.roles.control_accent_foreground,
-            rgb(0xffffff).into(),
-            "mac: {mac}"
-        );
-    }
-}
-
 #[test]
 fn sidebar_style_controls_the_sidebar_fill() {
     let material = ConduitTheme::new_on("conduit", true, DesignPrefs::default(), accent(), true);
@@ -690,11 +670,12 @@ fn fonts_come_from_what_is_installed() {
     assert_eq!(ui_font(), UI_FONT);
 }
 
-/// Switches, checkboxes and radios take the system accent on the Mac
-/// (the maintainer's answer 1); everything else stays monochrome, and off
-/// the Mac the controls keep the palette until their platform's own land.
+/// Switches, checkboxes and radios take the system accent on every OS
+/// (the maintainer's answer 1; SPEC "Native controls": Windows' and
+/// GNOME's switches are on in the accent too); everything else stays
+/// monochrome.
 #[test]
-fn native_controls_take_the_system_accent_on_the_mac_only() {
+fn native_controls_take_the_system_accent_on_every_os() {
     let blue = accent();
     let white: Hsla = rgb(0xffffff).into();
     for dark in [false, true] {
@@ -709,10 +690,12 @@ fn native_controls_take_the_system_accent_on_the_mac_only() {
         assert_eq!(mac.roles.primary, elsewhere.roles.primary);
         assert_eq!(mac.roles.link, elsewhere.roles.link);
         assert_eq!(mac.roles.checked, elsewhere.roles.checked);
-        // Off the Mac a switch is the palette's checked colour.
+        // Off the Mac too, in the system accent.
         assert_eq!(
             crate::views::kit::switch_track(true, &elsewhere),
-            elsewhere.roles.checked
+            legible_fill(blue, white, 3.0),
+            "off the Mac, dark {dark}"
         );
+        assert_eq!(elsewhere.roles.control_accent_foreground, white);
     }
 }
