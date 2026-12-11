@@ -267,30 +267,49 @@ void main() {
     });
 
     // LibreChat cannot read Open WebUI's notes or knowledge: the send used
-    // to go without them, saying nothing.
-    test('context goes nowhere a LibreChat model would leave it out', () async {
-      final model = libreChatCatalog(
-        startupConfig: const <String, dynamic>{},
-        endpoints: const <String, dynamic>{
-          'Sample': <String, dynamic>{'order': 0},
-        },
-        models: const <String, List<String>>{
-          'Sample': <String>['sample-model'],
-        },
-      ).single;
-      final container = stateWith(model, DirectModelRegistry());
-      const note = ChatContextAttachment(
-        id: 'note-1',
-        type: ChatContextAttachmentType.note,
-        displayName: 'Pond survey',
-      );
-      container.read(contextAttachmentsProvider.notifier).add(note);
-      await check(
-        sendMessageWithContainer(container, 'Heron count at dawn?', null),
-      ).throws<ChatContextNotTakenException>();
-      check(container.read(chatMessagesProvider)).isEmpty();
-      check(container.read(contextAttachmentsProvider)).deepEquals([note]);
-    });
+    // to go without them, saying nothing. A queued batch carries the context
+    // its drafts captured, with the composer's own empty.
+    for (final queued in [false, true]) {
+      test('context goes nowhere a LibreChat model would leave it out'
+          '${queued ? ', when a queued batch carries it' : ''}', () async {
+        final model = libreChatCatalog(
+          startupConfig: const <String, dynamic>{},
+          endpoints: const <String, dynamic>{
+            'Sample': <String, dynamic>{'order': 0},
+          },
+          models: const <String, List<String>>{
+            'Sample': <String>['sample-model'],
+          },
+        ).single;
+        final container = stateWith(model, DirectModelRegistry());
+        const note = ChatContextAttachment(
+          id: 'note-1',
+          type: ChatContextAttachmentType.note,
+          displayName: 'Pond survey',
+        );
+        if (!queued) {
+          container.read(contextAttachmentsProvider.notifier).add(note);
+        }
+        await check(
+          queued
+              ? durableSend(
+                  container,
+                  'Heron count at dawn?',
+                  null,
+                  contextAttachments: const [note],
+                  backendPrepared: true,
+                )
+              : sendMessageWithContainer(
+                  container,
+                  'Heron count at dawn?',
+                  null,
+                ),
+        ).throws<ChatContextNotTakenException>();
+        check(container.read(chatMessagesProvider)).isEmpty();
+        check(container.read(contextAttachmentsProvider))
+            .deepEquals(queued ? const [] : const [note]);
+      });
+    }
   });
 
   group('a LibreChat attachment', () {

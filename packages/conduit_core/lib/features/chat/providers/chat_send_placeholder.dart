@@ -1288,12 +1288,17 @@ String _deriveHermesSessionTitle(String input, Iterable<ChatMessage> messages) {
 
 /// Refuses a send in [chat] whose context its backend does not take
 /// ([chatSendTakesContext]), before anything of it is stored or sent: the
-/// context and the draft stay. A caller that leaves its page to send (a
-/// folder's new chat) asks before it goes.
-void refuseContextNotTaken(dynamic ref, {required Conversation? chat}) {
-  final context =
-      ref.read(contextAttachmentsProvider) as List<ChatContextAttachment>;
-  if (context.isEmpty) return;
+/// context and the draft stay. [context] is what the send carries (a queued
+/// batch's own); null is the composer's. A caller that leaves its page to
+/// send (a folder's new chat) asks before it goes.
+void refuseContextNotTaken(
+  dynamic ref, {
+  required Conversation? chat,
+  List<ChatContextAttachment>? context,
+}) {
+  final List<ChatContextAttachment> carried =
+      context ?? ref.read(contextAttachmentsProvider);
+  if (carried.isEmpty) return;
   if (!chatSendTakesContext(chatSendRouteFactsFor(ref, chat: chat))) {
     throw const ChatContextNotTakenException();
   }

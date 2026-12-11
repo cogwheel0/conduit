@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
+        ChatContextNotTakenException,
         ComposerTextInsertionNotifier,
         chatComposerTextInsertionTargetId,
         composerTextInsertionProvider;
@@ -90,7 +91,7 @@ class ChatDraftQueueRow extends ConsumerWidget {
       detail: sending
           ? l10n.queuedDraftsSending
           : failed
-          ? queue.refusal ?? l10n.queuedDraftsSendFailed
+          ? _refusalWords(queue, l10n) ?? l10n.queuedDraftsSendFailed
           : queue.held
           ? l10n.queuedDraftsHeldAfterFailure
           : preview.replaceAll(RegExp(r'\s+'), ' '),
@@ -99,6 +100,13 @@ class ChatDraftQueueRow extends ConsumerWidget {
     );
   }
 }
+
+/// Why [queue]'s last batch was refused, in the send's own words, or in the
+/// app's language where the app has words for the reason.
+String? _refusalWords(ChatDraftQueue queue, AppLocalizations l10n) =>
+    queue.refusal == const ChatContextNotTakenException().message
+    ? l10n.chatContextNotTaken
+    : queue.refusal;
 
 /// The "N queued messages" row above the composer, opening its sheet.
 Widget _queueRow(
@@ -539,7 +547,7 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
               // The send's own words for what it refused.
               if (queue.admissionFailed && queue.refusal != null)
                 Text(
-                  queue.refusal!,
+                  _refusalWords(queue, l10n)!,
                   key: const Key('chat-draft-queue-refusal'),
                   style: theme.bodySmall?.copyWith(color: theme.textSecondary),
                 ),
