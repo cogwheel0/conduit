@@ -1,3 +1,4 @@
+import 'package:checks/checks.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/screen_check.dart';
@@ -206,6 +207,48 @@ void main() {
               'parent': 'frame',
               'kind': 'container',
               'frame': rect(32, 161, 56, 56),
+              'paints': true,
+            },
+          ]),
+          rules: [],
+        ),
+        (
+          name: 'a picture over half the box leaves the other half bare',
+          dump: screen([
+            {
+              'id': 'frame',
+              'kind': 'container',
+              'frame': rect(32, 161, 56, 56),
+              'fill': '#FFFFFFFF',
+              'backdrop': '#FFFFFFFF',
+            },
+            {
+              'id': 'picture',
+              'parent': 'frame',
+              'kind': 'container',
+              'frame': rect(60, 161, 56, 56),
+              'paints': true,
+            },
+          ]),
+          rules: ['card-invisible'],
+        ),
+        (
+          name: 'a picture covers all that a clip leaves of its box',
+          dump: screen([
+            {
+              'id': 'frame',
+              'kind': 'container',
+              'frame': rect(32, 161, 56, 56),
+              'clip': rect(32, 161, 28, 56),
+              'fill': '#FFFFFFFF',
+              'backdrop': '#FFFFFFFF',
+            },
+            {
+              'id': 'picture',
+              'parent': 'frame',
+              'kind': 'container',
+              'frame': rect(32, 161, 56, 56),
+              'clip': rect(32, 161, 28, 56),
               'paints': true,
             },
           ]),
@@ -462,11 +505,30 @@ void main() {
           rules: [],
         ),
         (
+          name: 'a box clips its text at the screen\'s edge, in a tall list',
+          dump: screen([
+            {'id': 'list', 'kind': 'scroll', 'frame': rect(0, 59, 393, 841)},
+            text(
+              't',
+              'Figs',
+              parent: 'list',
+              frame: rect(32, 840, 300, 22),
+              extra: {'clip': rect(32, 840, 100, 22)},
+            ),
+          ]),
+          rules: ['text-clipped'],
+        ),
+        (
           name: 'a page slid off the screen is not judged',
           dump: screen([
             button('b', label: '', frame: rect(420, 200, 20, 20)),
             text('t', 'Figs', frame: rect(420, 100, 0, 22)),
           ]),
+          rules: [],
+        ),
+        (
+          name: 'text squeezed to nothing at the screen\'s own edge',
+          dump: screen([text('t', 'Figs', frame: rect(0, 100, 0, 22))]),
           rules: ['text-zero'],
         ),
         (
@@ -557,14 +619,26 @@ void main() {
     });
   }
 
-  test('a finding names the node and its frame', () {
+  test('a finding names the node and its frame, on one line', () {
     final found = judgeScreen(
-      screen([button('b', frame: rect(16, 200, 30, 30))]),
+      screen([button('b', label: 'Send\nnow', frame: rect(16, 200, 30, 30))]),
     );
     expect(
       found.single.toString(),
-      'small-target   "Send" [16,200 30×30]: 30×30 target, under the 44×44 minimum',
+      'small-target   "Send now" [16,200 30×30]: 30×30 target, under the 44×44 minimum',
     );
+  });
+
+  test('only what shows counts as judged', () {
+    int judged(List<Map<String, Object?>> nodes) =>
+        inspectScreen(screen(nodes)).judged;
+    check(judged([button('b')])).equals(1);
+    check(
+      judged([
+        {'id': 'box', 'kind': 'container', 'hidden': true},
+        text('t', 'Figs', parent: 'box'),
+      ]),
+    ).equals(0);
   });
 
   test('contrast ratio matches WCAG', () {
