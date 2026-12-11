@@ -2075,9 +2075,14 @@ def fake_state(h):
             "shares": STATE.shares,
             "turns": STATE.turns[-20:],
             "sessions": len(STATE.refresh),
-            # A file's bytes as their SHA-256, for a test to match what it sent.
+            # A file's bytes as their SHA-256, and a small one's bytes too
+            # (base64), for a test to match what it sent.
             "files": [
-                dict([(k, v) for k, v in f.items() if k != "data"] + [("sha256", hashlib.sha256(f["data"]).hexdigest())])
+                dict(
+                    [(k, v) for k, v in f.items() if k != "data"]
+                    + [("sha256", hashlib.sha256(f["data"]).hexdigest())]
+                    + ([("data", base64.b64encode(f["data"]).decode())] if len(f["data"]) <= 65536 else [])
+                )
                 for f in STATE.files.values()
             ],
         }

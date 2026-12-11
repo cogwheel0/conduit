@@ -127,12 +127,13 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     pass &= ok("the note goes up for the LibreChat model", up);
     let file_id = cx.update(done_id).unwrap_or_default();
     let held = held_files(&lc_url, cx).await;
-    let size = std::fs::metadata(&harbour).map_or(0, |m| m.len());
-    // Its SHA-256 is matched by the driver, from the fake's state.
+    let sent_bytes = std::fs::read(&harbour).unwrap_or_default();
     pass &= ok(
-        "the fake LibreChat holds it, its whole length",
-        held.iter()
-            .any(|(name, bytes)| name == "harbour-notes.txt" && *bytes == size),
+        "the fake LibreChat holds it, byte for byte",
+        held.as_ref().is_some_and(|held| {
+            held.iter()
+                .any(|(name, data)| name == "harbour-notes.txt" && *data == sent_bytes)
+        }),
     );
     shoot_main(dir, "s4-librechat-uploaded", cx).await;
     send("What does the harbour note say?", cx).await;
@@ -188,10 +189,16 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     })
     .await;
     pass &= ok("the Direct endpoint's request carries the note", carried);
+    pass &= ok(
+        "and no Direct request carries the LibreChat note",
+        !requests(&log)
+            .iter()
+            .any(|r| r.to_string().contains(&lc_marker)),
+    );
     let held = held_files(&lc_url, cx).await;
     pass &= ok(
         "and the fake LibreChat never got it",
-        !held.iter().any(|(name, _)| name.starts_with("heron-notes")),
+        held.is_some_and(|held| !held.iter().any(|(name, _)| name.starts_with("heron-notes"))),
     );
 
     // Back on Open WebUI: the note goes there, and never to LibreChat.
@@ -230,11 +237,6 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         "the server's list grew by that file",
         after.is_some_and(|a| a.len() == before.len() + 1),
     );
-    let held = held_files(&lc_url, cx).await;
-    pass &= ok(
-        "and the fake LibreChat never got it",
-        !held.iter().any(|(name, _)| name.starts_with("egret-notes")),
-    );
     shoot_main(dir, "s4-openwebui-uploaded", cx).await;
     send("What does the egret note say?", cx).await;
     pass &= ok(
@@ -242,7 +244,14 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         shows_sent_file("egret-notes-s4.txt", cx).await,
     );
     shoot_main(dir, "s4-openwebui-sent", cx).await;
-    pass &= ok("the fake LibreChat holds one file in all", held.len() == 1);
+    // Read once everything was sent: the LibreChat note alone, still.
+    let held = held_files(&lc_url, cx).await;
+    pass &= ok(
+        "the fake LibreChat holds the LibreChat note alone",
+        held.is_some_and(|held| {
+            held.len() == 1 && held.iter().all(|(name, _)| name == "harbour-notes.txt")
+        }),
+    );
     pass
 }
 
@@ -285,23 +294,25 @@ fn done_id(cx: &mut App) -> Option<String> {
     }
 }
 
-/// The files the fake LibreChat holds: name and length each.
-async fn held_files(url: &str, cx: &mut AsyncApp) -> Vec<(String, u64)> {
-    let Some(state) = fake_state(url, cx).await else {
-        return Vec::new();
-    };
-    state["files"]
-        .as_array()
-        .map(|files| {
-            files
-                .iter()
-                .map(|f| {
-                    let name = f["filename"].as_str().unwrap_or_default().to_string();
-                    (name, f["bytes"].as_u64().unwrap_or_default())
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+/// The files the fake LibreChat holds, by name, with a small one's bytes;
+/// None when its state cannot be read.
+async fn held_files(url: &str, cx: &mut AsyncApp) -> Option<Vec<(String, Vec<u8>)>> {
+    use base64::Engine as _;
+    let state = fake_state(url, cx).await?;
+    let files = state["files"].as_array()?;
+    Some(
+        files
+            .iter()
+            .map(|f| {
+                let name = f["filename"].as_str().unwrap_or_default().to_string();
+                let data = f["data"]
+                    .as_str()
+                    .and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok())
+                    .unwrap_or_default();
+                (name, data)
+            })
+            .collect(),
+    )
 }
 
 /// Waits until a turn the fake LibreChat took names `file_id` in `files`.
