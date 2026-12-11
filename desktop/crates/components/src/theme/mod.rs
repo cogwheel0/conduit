@@ -149,6 +149,9 @@ const MONO_WORDS: &[&str] = &[
 
 /// macOS's default accent (blue), used when the system colour can't be read.
 pub const DEFAULT_SYSTEM_ACCENT: u32 = 0x007AFF;
+/// GNOME's default accent (Adwaita blue), used on Linux when the desktop
+/// reports none (GNOME before 47 has no accent setting).
+pub const LINUX_DEFAULT_ACCENT: u32 = 0x3584E4;
 /// How far raised content moves from the column toward the text colour in
 /// dark mode: Conduit's #000 column and #ECECEC text give #181818.
 pub const DARK_RAISED_LIFT: f32 = DARK_RAMP[1];
