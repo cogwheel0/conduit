@@ -270,6 +270,127 @@ final class TranscriptItemsTests: XCTestCase {
     XCTAssertFalse(LivePace.needsRebuild(old: corrected, new: grown, pace: LivePace(row: corrected, now: 0)))
   }
 
+  /// The list keeps a cell kind per view an item is drawn with. An item
+  /// whose view changes under the same id (the thinking row became the
+  /// error) needs another cell; text that grows keeps its cell.
+  func testAnItemDrawnWithAnotherViewUnderItsIdNeedsAnotherCell() {
+    let error = MessageBlockDto(kind: .error, body: "The model stopped.")
+    let reasoning = MessageBlockDto(kind: .reasoning, body: "First the moon.")
+    let thinking = TranscriptItem.Content.thinking
+    XCTAssertNotEqual(thinking.reuseKind, TranscriptItem.Content.block(error, open: false).reuseKind)
+    XCTAssertEqual(thinking.reuseKind, TranscriptItem.Content.block(reasoning, open: false).reuseKind)
+    XCTAssertEqual(
+      TranscriptItem.Content.chunk("Tide", settled: false).reuseKind,
+      TranscriptItem.Content.chunk("Tide at noon.", settled: true).reuseKind)
+    XCTAssertNotEqual(
+      TranscriptItem.Content.chunk("Tide", settled: true).reuseKind,
+      TranscriptItem.Content.question("Tide?").reuseKind)
+  }
+
+  /// A chunk's height is found again only for the same text, width and
+  /// text size; a later measure replaces it; the cache stays bounded.
+  func testAChunkHeightHoldsOnlyForItsTextWidthAndTextSize() {
+    var sizes = ChunkSizes()
+    let key = ChunkSizes.Key(text: "High tide at noon.", width: 370, textSize: "large")
+    sizes.store(120, key)
+    XCTAssertEqual(sizes.height(key), 120)
+    var other = key
+    other.text = "High tide at noon. Low tide at six."
+    XCTAssertNil(sizes.height(other))
+    other = key
+    other.width = 402
+    XCTAssertNil(sizes.height(other))
+    other = key
+    other.textSize = "extraLarge"
+    XCTAssertNil(sizes.height(other))
+    sizes.store(132, key)
+    XCTAssertEqual(sizes.height(key), 132)
+    for n in 0..<ChunkSizes.limit { sizes.store(10, .init(text: "\(n)", width: 370, textSize: "large")) }
+    XCTAssertNil(sizes.height(key))
+  }
+
+  /// A segment laid out ahead is found only for its chunk, its place in it,
+  /// the width and the text size it was laid out for; the cache keeps the
+  /// most recently used and stays bounded.
+  func testALaidOutSegmentIsFoundOnlyUnderItsOwnKeyAndTheCacheStaysBounded() {
+    var cache = BoundedCache<SegmentKey, String>(limit: 2)
+    let key = SegmentKey(chunk: "High tide at noon.", segment: 0, width: 370, textSize: "large 0")
+    cache.put("laid out", key)
+    XCTAssertEqual(cache.get(key), "laid out")
+    for change in [
+      { (k: inout SegmentKey) in k.chunk = "High tide at one." },
+      { (k: inout SegmentKey) in k.segment = 2 },
+      { (k: inout SegmentKey) in k.width = 402 },
+      { (k: inout SegmentKey) in k.textSize = "extraLarge 0" },
+      { (k: inout SegmentKey) in k.textSize = "large 1" },
+    ] {
+      var other = key
+      change(&other)
+      XCTAssertNil(cache.get(other))
+    }
+    var second = key
+    second.segment = 1
+    cache.put("second", second)
+    _ = cache.get(key)
+    var third = key
+    third.segment = 2
+    cache.put("third", third)
+    XCTAssertEqual(cache.count, 2)
+    XCTAssertTrue(cache.contains(key))
+    XCTAssertFalse(cache.contains(second))
+  }
+
+  /// Two chunks that differ only in how an accent is written (one character
+  /// or a letter and a combining mark) are equal as Swift strings, but their
+  /// links can differ: each keeps its own layout.
+  func testCanonicallyEquivalentChunksDoNotShareALayout() {
+    let composed = "[caf\u{E9}](https://example.org/caf\u{E9})"
+    let decomposed = "[cafe\u{301}](https://example.org/cafe\u{301})"
+    XCTAssertEqual(composed, decomposed)
+    var cache = BoundedCache<SegmentKey, String>(limit: 4)
+    cache.put("composed", SegmentKey(chunk: composed, segment: 0, width: 370, textSize: "large 0"))
+    XCTAssertNil(cache.get(SegmentKey(chunk: decomposed, segment: 0, width: 370, textSize: "large 0")))
+  }
+
+  /// A selection stays while its segment is shown unchanged (the answer grows
+  /// in a later one) and goes when that segment changes or is gone.
+  func testASelectionStaysOnlyWhileItsSegmentIsUnchanged() {
+    let style = TranscriptMarkdown.Style.standard
+    let before = TranscriptMarkdown.segments("Tides rise.\n\n```\nlet a = 1\n```\n\nThen", style: style)
+    let grown = TranscriptMarkdown.segments("Tides rise.\n\n```\nlet a = 1\n```\n\nThen they fall.", style: style)
+    guard case .text(let selected) = before[0] else { return XCTFail("text first") }
+    XCTAssertTrue(ChunkSelection.stays(segment: 0, text: selected, in: grown))
+    let changed = TranscriptMarkdown.segments("Tides rose.\n\nThen", style: style)
+    XCTAssertFalse(ChunkSelection.stays(segment: 0, text: selected, in: changed))
+    XCTAssertFalse(ChunkSelection.stays(segment: 1, text: selected, in: grown))
+    XCTAssertFalse(ChunkSelection.stays(segment: 5, text: selected, in: grown))
+  }
+
+  /// A chunk with more text segments than the layout cache holds is not laid
+  /// out ahead: it would be laid out again on every prefetch.
+  func testAChunkWithMoreTextThanTheCacheHoldsIsNotPreparedAhead() {
+    let style = TranscriptMarkdown.Style.standard
+    let many = TranscriptMarkdown.segments(String(repeating: "a\n$$x$$\n", count: 241), style: style)
+    XCTAssertFalse(ChunkPreparing.fits(many, limit: 240))
+    let few = TranscriptMarkdown.segments("Tides rise.\n\n$$x$$\n\nThen they fall.", style: style)
+    XCTAssertTrue(ChunkPreparing.fits(few, limit: 240))
+  }
+
+  /// A chunk of another shape takes views of the same kind, each once, and
+  /// sets the rest aside; one of the same shape keeps its views in place.
+  func testAChunkOfAnotherShapeTakesEachViewOfItsKindOnce() {
+    XCTAssertEqual(SegmentViews.plan(have: [0, 1, 0], next: [0, 1, 0]).take, [0, 1, 2])
+    let have = [0, 1, 0, 1]
+    let next = [1, 1, 1, 0]
+    let plan = SegmentViews.plan(have: have, next: next)
+    XCTAssertEqual(plan.take, [1, 3, nil, 0])
+    XCTAssertEqual(plan.left, [2])
+    for (kind, index) in zip(next, plan.take) {
+      if let index { XCTAssertEqual(have[index], kind) }
+    }
+    XCTAssertEqual(SegmentViews.plan(have: [0, 1], next: []).left, [0, 1])
+  }
+
   /// Prose of exactly `bytes` UTF-8 bytes, ending in a blank line.
   static func paragraph(bytes: Int) -> String {
     let words = String(repeating: "word ", count: (bytes - 2) / 5)
