@@ -422,7 +422,7 @@
     }
 
     private func undo(_ draftId: String) {
-      Task { [queue] in _ = await queue.restore(draftId) }
+      run(draftId) { await $0.restore(draftId) }
     }
 
     private func sendNow(_ draftId: String) {
@@ -511,16 +511,29 @@
       field.becomeFirstResponder()
     }
 
+    /// A save is out: the words it took are the words saved, so nothing is
+    /// typed or saved again until it answers.
+    private var saving = false
+
     func textViewDidChange(_ textView: UITextView) {
       navigationItem.rightBarButtonItem?.isEnabled =
-        !textView.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !saving && !textView.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func saveTapped() {
-      navigationItem.rightBarButtonItem?.isEnabled = false
+      guard !saving else { return }
+      saving = true
+      field.isEditable = false
+      textViewDidChange(field)
       save(field.text) { [weak self] closes in
         guard let self else { return }
-        if closes { self.dismiss(animated: true) } else { self.textViewDidChange(self.field) }
+        self.saving = false
+        if closes {
+          self.dismiss(animated: true)
+        } else {
+          self.field.isEditable = true
+          self.textViewDidChange(self.field)
+        }
       }
     }
   }

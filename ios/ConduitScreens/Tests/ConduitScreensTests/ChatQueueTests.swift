@@ -21,6 +21,17 @@ final class ChatQueueTests: XCTestCase {
     for _ in 0..<50 { await Task.yield() }
   }
 
+  /// Waits for a call of `method` to be held, and fails (letting a late one
+  /// through) when none comes.
+  private func untilHeld<M: ConduitMethod>(
+    _ method: M.Type, file: StaticString = #filePath, line: UInt = #line
+  ) async {
+    guard await host.untilHeld(method) else {
+      host.unhold(method)
+      return XCTFail("\(M.name) was never called", file: file, line: line)
+    }
+  }
+
   private func changed(_ state: QueueState) {
     host.send(.queueChanged(state), named: "queue.changed")
   }
@@ -48,7 +59,7 @@ final class ChatQueueTests: XCTestCase {
     let queue = ChatQueueModel(client: host) { (transcript.chatId, transcript.conversation) }
     transcript.onSubscribed = { Task { await queue.refresh() } }
     let starting = Task { await transcript.start() }
-    _ = await host.untilHeld(Methods.EventsSubscribe.self)
+    await untilHeld(Methods.EventsSubscribe.self)
     XCTAssertEqual(host.count(Methods.QueueGet.self), 0, "nothing is read before the chat is subscribed")
     host.release(Methods.EventsSubscribe.self)
     await starting.value
@@ -85,7 +96,7 @@ final class ChatQueueTests: XCTestCase {
     host.answer(Methods.QueueGet.self, QueueState(chatId: "c1"))
     host.hold(Methods.QueueGet.self)
     let reading = Task { await queue.refresh() }
-    _ = await host.untilHeld(Methods.QueueGet.self)
+    await untilHeld(Methods.QueueGet.self)
     changed(queued)
     host.release(Methods.QueueGet.self)
     await reading.value
@@ -131,7 +142,7 @@ final class ChatQueueTests: XCTestCase {
     XCTAssertEqual(changedTray, .refused(.trayChanged))
     host.hold(Methods.QueueAdd.self)
     let ended = Task { await queue.add("Also rivers", tray: []) }
-    _ = await host.untilHeld(Methods.QueueAdd.self)
+    await untilHeld(Methods.QueueAdd.self)
     shown = ("c2", 2)
     host.release(Methods.QueueAdd.self)
     let outcome = await ended.value
@@ -146,7 +157,7 @@ final class ChatQueueTests: XCTestCase {
     host.answer(Methods.TurnsSteer.self, SteerResult(accepted: true))
     host.hold(Methods.QueueAdd.self)
     let first = Task { await queue.add("Also rivers", tray: []) }
-    _ = await host.untilHeld(Methods.QueueAdd.self)
+    await untilHeld(Methods.QueueAdd.self)
     XCTAssertTrue(queue.isBusy("words"))
     let again = await queue.add("Also rivers", tray: [])
     let steer = await queue.steer("Also rivers", steer: true)
@@ -182,7 +193,7 @@ final class ChatQueueTests: XCTestCase {
     host.answer(Methods.TurnsSteer.self, SteerResult(accepted: false, uncertain: true))
     host.hold(Methods.TurnsSteer.self)
     let steering = Task { await queue.steer("Use metric", steer: true) }
-    _ = await host.untilHeld(Methods.TurnsSteer.self)
+    await untilHeld(Methods.TurnsSteer.self)
     accountChanged()
     host.release(Methods.TurnsSteer.self)
     let outcome = await steering.value
@@ -274,7 +285,7 @@ final class ChatQueueTests: XCTestCase {
     host.answer(Methods.QueueRemove.self, QueueState(chatId: "c1"))
     host.hold(Methods.QueueRemove.self)
     let removing = Task { await queue.remove(self.draft) }
-    _ = await host.untilHeld(Methods.QueueRemove.self)
+    await untilHeld(Methods.QueueRemove.self)
     changed(QueueState(chatId: "c1"))
     host.release(Methods.QueueRemove.self)
     _ = await removing.value
@@ -297,6 +308,63 @@ final class ChatQueueTests: XCTestCase {
     await settle()
     XCTAssertEqual(host.params(Methods.QueueGet.self), [ChatRef(id: "c1")])
     XCTAssertEqual(queue.state, queued)
+  }
+
+
+  /// Words go to the chat they were typed in: a press whose chat is no
+  /// longer the one shown sends nothing.
+  func testWordsPressedInAChatNoLongerShownAreNotSent() async {
+    let queue = model()
+    host.answer(Methods.QueueAdd.self, queued)
+    host.answer(Methods.TurnsSteer.self, SteerResult(accepted: true))
+    let pressed = shown
+    shown = ("c2", 2)
+    let added = await queue.add("Also rivers", tray: [], shown: pressed)
+    let steered = await queue.steer("use metric units", steer: true, shown: pressed)
+    XCTAssertEqual(added, .ignored)
+    XCTAssertEqual(steered, .ignored)
+    XCTAssertEqual(host.count(Methods.QueueAdd.self) + host.count(Methods.TurnsSteer.self), 0)
+  }
+
+  /// A read begun under a chat's old id, answered after the id changed, is
+  /// not the shown chat's.
+  func testAReadForAnIdTheChatNoLongerHasIsDropped() async {
+    let queue = model()
+    host.answer(Methods.QueueGet.self, queued)
+    host.hold(Methods.QueueGet.self)
+    let reading = Task { await queue.refresh() }
+    await untilHeld(Methods.QueueGet.self)
+    shown = ("c9", 1)
+    changed(QueueState(chatId: "c9", drafts: [draft], offer: true))
+    host.release(Methods.QueueGet.self)
+    await reading.value
+    XCTAssertEqual(queue.state?.chatId, "c9")
+  }
+
+  /// A message removed, put back and removed again has its own five
+  /// seconds: the first removal's time does not end the second's Undo. Undo
+  /// that did not reach the services stays, to press again.
+  func testEachRemovalHasItsOwnUndo() async {
+    let clock = TestClock()
+    let queue = model(clock: clock)
+    changed(queued)
+    host.answer(Methods.QueueRemove.self, QueueState(chatId: "c1"))
+    host.answer(Methods.QueueRestore.self, queued)
+    _ = await queue.remove(draft)
+    _ = await queue.restore("d1")
+    _ = await queue.remove(draft)
+    await settle()
+    XCTAssertEqual(clock.sleeping, 2)
+    clock.advanceOldest()
+    await settle()
+    XCTAssertEqual(queue.removed.map(\.draft.id), ["d1"], "the first removal's time is not the second's")
+    host.fail(Methods.QueueRestore.self, .timeout)
+    let failed = await queue.restore("d1")
+    XCTAssertEqual(failed, .failed)
+    XCTAssertEqual(queue.removed.map(\.draft.id), ["d1"], "Undo stays after a call that failed")
+    clock.advanceOldest()
+    await settle()
+    XCTAssertEqual(queue.removed.map(\.draft.id), [])
   }
 
 
@@ -326,7 +394,7 @@ final class ChatQueueTests: XCTestCase {
     host.answer(Methods.QueueRetry.self, QueueState(chatId: "c1", held: false))
     host.hold(Methods.QueueRetry.self)
     let retrying = Task { await queue.retry() }
-    _ = await host.untilHeld(Methods.QueueRetry.self)
+    await untilHeld(Methods.QueueRetry.self)
     let again = await queue.retry()
     XCTAssertEqual(again, .ignored, "a second Send while one is out")
     shown = ("c2", 2)
@@ -360,6 +428,12 @@ final class TestClock {
 
   func sleep() async {
     await withCheckedContinuation { sleepers.append($0) }
+  }
+
+  var sleeping: Int { sleepers.count }
+
+  func advanceOldest() {
+    if !sleepers.isEmpty { sleepers.removeFirst().resume() }
   }
 
   func advance() {

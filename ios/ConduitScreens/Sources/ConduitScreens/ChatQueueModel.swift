@@ -61,6 +61,8 @@ public final class ChatQueueModel {
     /// Where it stood.
     public var index: Int
     var owner: Owner
+    /// This removal's own: a message removed again has another.
+    var token: Int
   }
 
   /// How long Undo is offered: the services keep a removed message as long.
@@ -79,6 +81,10 @@ public final class ChatQueueModel {
   private var events = 0
   private var busy: Set<String> = []
   private var removals: [Removed] = []
+  /// Removals asked for whose Undo time is not up: it runs from the asking,
+  /// as the services' does, not from the answer.
+  private var undoable: Set<Int> = []
+  private var removalsAsked = 0
   /// Something shown changed: the state, Undo, or a call going out or ending.
   public var onChange: (() -> Void)?
 
@@ -130,17 +136,28 @@ public final class ChatQueueModel {
     }
     let seen = events
     guard let state = try? await client.call(Methods.QueueGet.self, ChatRef(id: chatId)),
-      self.owner == owner, events == seen
+      self.owner == owner, current().chatId == chatId, events == seen
     else { return }
     take(state, owner)
   }
 
   // MARK: Words
 
+  /// What the page showed when words were sent off.
+  public typealias Shown = (chatId: String?, conversation: Int)
+
+  /// Whether `shown` (nil: now) is still the chat on the page: words go to
+  /// the chat they were typed in, or nowhere.
+  private func still(_ shown: Shown?) -> Bool {
+    guard let shown else { return true }
+    return shown.chatId == current().chatId && shown.conversation == current().conversation
+  }
+
   /// Queues `text` with the app composer's whole `tray` (each item's key, as
-  /// the page showed it: files still uploading too).
-  public func add(_ text: String, tray: [String]) async -> AddOutcome {
-    guard let chatId = current().chatId, claim("words") else { return .ignored }
+  /// the page showed it: files still uploading too), for the chat `shown`
+  /// when the button was pressed.
+  public func add(_ text: String, tray: [String], shown: Shown? = nil) async -> AddOutcome {
+    guard still(shown), let chatId = current().chatId, claim("words") else { return .ignored }
     defer { release("words") }
     let owner = owner
     let seen = events
@@ -157,8 +174,8 @@ public final class ChatQueueModel {
 
   /// Hands `text` to the Hermes Desktop turn: Steer, or after it (`steer`
   /// false: Send Next).
-  public func steer(_ text: String, steer: Bool) async -> SteerOutcome {
-    guard let chatId = current().chatId, claim("words") else { return .ignored }
+  public func steer(_ text: String, steer: Bool, shown: Shown? = nil) async -> SteerOutcome {
+    guard still(shown), let chatId = current().chatId, claim("words") else { return .ignored }
     defer { release("words") }
     let owner = owner
     do {
@@ -187,17 +204,22 @@ public final class ChatQueueModel {
     let index = state?.drafts.firstIndex { $0.id == draft.id } ?? 0
     let owner = owner
     let seen = events
+    removalsAsked += 1
+    let token = removalsAsked
+    if draft.attachments.allSatisfy({ $0.status == .ready }) {
+      undoable.insert(token)
+      Task { [weak self, sleep] in
+        await sleep(Self.undoWindow)
+        self?.expire(token)
+      }
+    }
     do {
       let state = try await client.call(Methods.QueueRemove.self, QueueDraftRef(chatId: chatId, draftId: draft.id))
       guard self.owner == owner else { return .ignored }
       // Undo is there before the queue without the message is shown: the
       // sheet of a queue's last message stays for it.
-      if draft.attachments.allSatisfy({ $0.status == .ready }) {
-        removals.append(Removed(draft: draft, index: index, owner: owner))
-        Task { [weak self, sleep] in
-          await sleep(Self.undoWindow)
-          self?.forget(draft.id)
-        }
+      if undoable.contains(token) {
+        removals.append(Removed(draft: draft, index: index, owner: owner, token: token))
       }
       if events == seen { take(state, owner) }
       return .done
@@ -206,14 +228,16 @@ public final class ChatQueueModel {
     }
   }
 
-  /// Puts back a removed message. Undo goes at once, whatever the answer:
-  /// one that can no longer come back says nothing.
+  /// Puts back a removed message. Undo goes once the services answered,
+  /// whatever they said; a call that did not reach them leaves it, to press
+  /// again while its time lasts.
   public func restore(_ draftId: String) async -> Outcome {
-    guard removed.contains(where: { $0.draft.id == draftId }) else { return .ignored }
-    forget(draftId)
-    return await change(draftId) { chatId in
+    guard removed.contains(where: { $0.draft.id == draftId }), !isBusy(draftId) else { return .ignored }
+    let outcome = await change(draftId) { chatId in
       try await self.client.call(Methods.QueueRestore.self, QueueDraftRef(chatId: chatId, draftId: draftId))
     }
+    if outcome != .failed { forget(draftId) }
+    return outcome
   }
 
   public func removeFile(_ draftId: String, key: String) async -> Outcome {
@@ -293,6 +317,14 @@ public final class ChatQueueModel {
     case .notFound, .sessionExpired: .ignored
     default: .failed
     }
+  }
+
+  /// A removal's Undo time is up.
+  private func expire(_ token: Int) {
+    undoable.remove(token)
+    let before = removals.count
+    removals.removeAll { $0.token == token }
+    if removals.count != before { onChange?() }
   }
 
   private func forget(_ draftId: String) {

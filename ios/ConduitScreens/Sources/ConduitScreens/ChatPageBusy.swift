@@ -233,6 +233,7 @@ extension ComposerRules {
       let typed = composer.text
       let tray = facts.tray.map(\.key)
       let conversation = model.conversation
+      let shown = (chatId: model.chatId, conversation: conversation)
       composer.text = ""
       edited("")
       Task { [weak self] in
@@ -240,15 +241,18 @@ extension ComposerRules {
         var notice: String?
         switch tap {
         case .queue(let words):
-          switch await queue.add(words, tray: tray) {
+          switch await queue.add(words, tray: tray, shown: shown) {
           case .queued(let first): if first { notice = self?.strings.queuedDraftsSessionNote }
           case .refused(let reason):
             back = SendRecovery.textBack(reason, typed: typed, words: words, sameConversation: true)
+            // The files changed under the press: they are to be looked at
+            // before the words go again.
+            if case .trayChanged = reason { notice = self?.strings.nativeChatPageTrayChanged }
           case .ignored: break
           }
         case .steer(let words), .sendNext(let words):
           let steers = if case .steer = tap { true } else { false }
-          switch await queue.steer(words, steer: steers) {
+          switch await queue.steer(words, steer: steers, shown: shown) {
           case .done, .ignored: break
           case .uncertain:
             back = typed

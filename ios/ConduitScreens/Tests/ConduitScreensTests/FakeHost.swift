@@ -74,6 +74,10 @@ final class FakeHost: ScreenHostClient {
     return holding(method)
   }
 
+  /// Stops holding `method`: for a test whose call never came, so one that
+  /// comes late does not block it.
+  func unhold<M: ConduitMethod>(_ method: M.Type) { held.remove(M.name) }
+
   /// Whether a call of `method` is held.
   func holding<M: ConduitMethod>(_ method: M.Type) -> Bool { !(waiting[M.name] ?? []).isEmpty }
 
