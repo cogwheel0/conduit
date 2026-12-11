@@ -454,7 +454,7 @@ void main() {
   });
 
   test('a try arriving while 1,024 other files are on their way keeps its '
-      'own fence', () async {
+      'own fence, and the fences go back to the limit once they end', () async {
     final reached = Completer<void>();
     final open = Completer<void>();
     final service = serviceAt(
@@ -482,47 +482,30 @@ void main() {
     await refused(older, ConduitErrorCodes.conflict, reason: 'superseded');
     final kept = await newer;
     final rest = await Future.wait(others);
-    await service.release(<String>[kept.id, for (final file in rest) file.id]);
-  });
-
-  test('a burst of more files than the fences keep goes back to the limit '
-      'once its tries end', () async {
-    final reached = Completer<void>();
-    final open = Completer<void>();
-    final service = serviceAt(
-      'burst-fences',
-      beforeOwned: () {
-        if (!reached.isCompleted) reached.complete();
-        return open.future;
-      },
-    );
-    addTearDown(() {
-      if (!open.isCompleted) open.complete();
-    });
-    // 1,025 keys on their way at once: all their fences stay meanwhile.
-    final burst = <Future<UploadedFile>>[
-      for (var i = 0; i <= 1024; i++)
-        holdAt(service, 'n$i.txt', 'note $i', key: 'burst-$i', sequence: 1),
-    ];
-    await reached.future;
-    await pumpEventQueue();
-    open.complete();
-    final held = await Future.wait(burst);
-    // Back to 1,024 once they end: one key's fence is forgotten, whichever
-    // ended first, so an older try of it is kept. Probed until the first
-    // kept: a kept try's own fence would make the next trim forget another.
-    UploadedFile? older;
-    for (var i = 0; i <= 1024 && older == null; i++) {
+    // 1,025 keys were on their way: once they end, one key's fence is
+    // forgotten, whichever ended first, so an older try of it is kept.
+    // Probed until the first kept: a kept try's own fence would make the
+    // next trim forget another.
+    UploadedFile? probed;
+    final keys = <String>['c', for (var i = 0; i < 1024; i++) 'other-$i'];
+    for (var i = 0; i < keys.length && probed == null; i++) {
       try {
-        older = await holdAt(service, 'n$i.txt', 'older', key: 'burst-$i');
+        probed = await holdAt(
+          service,
+          'probe.txt',
+          'older',
+          key: keys[i],
+          sequence: -1,
+        );
       } on RpcError catch (error) {
         check(error.args['reason']).equals('superseded');
       }
     }
-    check(older).isNotNull();
+    check(probed).isNotNull();
     await service.release(<String>[
-      ?older?.id,
-      for (final file in held) file.id,
+      kept.id,
+      ?probed?.id,
+      for (final file in rest) file.id,
     ]);
   });
 
