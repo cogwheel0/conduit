@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
+import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -222,6 +224,72 @@ void main() {
             .contains('No API service or model selected'),
       );
       check(container.read(chatMessagesProvider)).isEmpty();
+    });
+
+    // A Direct (or Apple) model on the device reads no Open WebUI context:
+    // refused before the turn shows, as the other backends' are, not as an
+    // error answer under a message that was never sent.
+    test('context goes nowhere a device Direct model would refuse it', () async {
+      final registry = DirectModelRegistry();
+      final profile = DirectConnectionProfile(
+        id: 'tide-profile',
+        name: 'Tide provider',
+        adapterKey: kOllamaAdapterKey,
+        baseUrl: 'http://localhost:11434',
+      );
+      final model = registry.replaceProfileModels(profile, [
+        DirectRemoteModel(id: 'tide-model'),
+      ]).single;
+      final container = ProviderContainer(
+        overrides: [
+          activeConversationProvider.overrideWith(() => _NoChat()),
+          apiServiceProvider.overrideWithValue(api),
+          selectedModelProvider.overrideWithValue(model),
+          directModelRegistryProvider.overrideWithValue(registry),
+          effectiveDirectConnectionProfilesFutureProvider.overrideWith(
+            (ref) async => [profile],
+          ),
+          reviewerModeProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+      const note = ChatContextAttachment(
+        id: 'note-1',
+        type: ChatContextAttachmentType.note,
+        displayName: 'Pond survey',
+      );
+      container.read(contextAttachmentsProvider.notifier).add(note);
+      await check(
+        sendMessageWithContainer(container, 'Heron count at dawn?', null),
+      ).throws<ChatContextNotTakenException>();
+      check(container.read(chatMessagesProvider)).isEmpty();
+      check(container.read(contextAttachmentsProvider)).deepEquals([note]);
+    });
+
+    // LibreChat cannot read Open WebUI's notes or knowledge: the send used
+    // to go without them, saying nothing.
+    test('context goes nowhere a LibreChat model would leave it out', () async {
+      final model = libreChatCatalog(
+        startupConfig: const <String, dynamic>{},
+        endpoints: const <String, dynamic>{
+          'Sample': <String, dynamic>{'order': 0},
+        },
+        models: const <String, List<String>>{
+          'Sample': <String>['sample-model'],
+        },
+      ).single;
+      final container = stateWith(model, DirectModelRegistry());
+      const note = ChatContextAttachment(
+        id: 'note-1',
+        type: ChatContextAttachmentType.note,
+        displayName: 'Pond survey',
+      );
+      container.read(contextAttachmentsProvider.notifier).add(note);
+      await check(
+        sendMessageWithContainer(container, 'Heron count at dawn?', null),
+      ).throws<ChatContextNotTakenException>();
+      check(container.read(chatMessagesProvider)).isEmpty();
+      check(container.read(contextAttachmentsProvider)).deepEquals([note]);
     });
   });
 

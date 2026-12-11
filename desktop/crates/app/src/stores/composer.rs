@@ -751,6 +751,13 @@ pub enum ComposerEvent {
     /// A comparison was chosen beside a file held on this computer
     /// ([`ComposerStore::compares_held_files`]): nothing was sent.
     HeldFilesNotCompared,
+    /// `#` context (`names`: knowledge bases, then notes, files and pages)
+    /// stays out of the next message, whose model takes none
+    /// ([`ComposerStore::context_left_out`]): Send waits for its removal.
+    ContextLeftOut { names: Vec<String> },
+    /// The context left out goes with the message again, or is gone: what
+    /// [`Self::ContextLeftOut`] said goes too.
+    ContextBack,
     /// A file's chip left the composer (removed, sent, tried again, or its
     /// draft gone): what was said about it goes too.
     FileGone { id: u64 },
@@ -811,15 +818,22 @@ pub struct ComposerStore {
     /// The core's verdict on an `@` model's files ([`Self::route`]), and for
     /// which chat, model and folder: the options are the shown model's, so
     /// a model named for one message is asked of its own.
+    /// Whether that model takes `#` context ([`Self::takes_context`]).
     mention_route: Option<(
         OptionsKey,
         Option<AttachmentRouteDto>,
         Option<DirectAttachmentLimitsDto>,
+        bool,
     )>,
-    _mention_route: Option<Task<()>>,
+    /// The `@` model's question out now, and for which chat, model and
+    /// folder: asked once while it is out.
+    _mention_route: Option<(OptionsKey, Task<()>)>,
     /// The selected model's options are being asked again: its verdict is
     /// not known until they answer.
     route_pending: bool,
+    /// The names [`ComposerEvent::ContextLeftOut`] last said, while it
+    /// stands.
+    context_said: Option<Vec<String>>,
     /// Failed reads of a verdict in a row, and the wait before the next:
     /// the selected model's ([`VERDICT_SELECTED`]) and the `@` model's
     /// ([`VERDICT_MENTION`]), each its own.
@@ -1114,6 +1128,7 @@ impl ComposerStore {
             selecting: None,
             _options: None,
             route_pending: false,
+            context_said: None,
             verdict_failures: [0, 0],
             _verdict_retry: [None, None],
             _searches: [None, None, None, None, None],
@@ -1401,6 +1416,7 @@ impl ComposerStore {
         self.followed_chat = chat_id;
         if self.channel.is_none() {
             self.refresh_models(cx);
+            self.ask_mention_route(cx);
         }
     }
 
@@ -2244,7 +2260,12 @@ impl ComposerStore {
             self._verdict_retry[which] = None;
             return;
         }
-        if self.verdict_failures.iter().all(|n| *n == 0) && !self.attachments.is_empty() {
+        // Said only when the next message waits on it: files, or context
+        // whose model has not said it takes it (an `@` model may have).
+        let waiting = !self.attachments.is_empty()
+            || ((!self.knowledge.is_empty() || !self.context.is_empty())
+                && self.takes_context().is_none());
+        if self.verdict_failures.iter().all(|n| *n == 0) && waiting {
             cx.emit(ComposerEvent::VerdictUnavailable);
         }
         self.verdict_failures[which] = (self.verdict_failures[which] + 1).min(6);
@@ -2353,7 +2374,8 @@ impl ComposerStore {
         if self
             .mention_route
             .as_ref()
-            .is_some_and(|(k, _, _)| *k == key)
+            .is_some_and(|(k, _, _, _)| *k == key)
+            || self._mention_route.as_ref().is_some_and(|(k, _)| *k == key)
         {
             return;
         }
@@ -2366,8 +2388,10 @@ impl ComposerStore {
                     folder_id: folder,
                 });
         let (scope, session, round) = (self.scope, self.session, self.gateway_round);
-        self._mention_route = Some(cx.spawn(
-            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        let asked = key.clone();
+        self._mention_route = Some((
+            asked,
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let options = call.await;
                 let _ = this.update(cx, |s, cx| {
                     // Another account, daemon session or Hermes connection, or
@@ -2382,7 +2406,8 @@ impl ComposerStore {
                     match options {
                         Ok(o) => {
                             let placed = o.attachment_route.is_some();
-                            s.mention_route = Some((key, o.attachment_route, o.direct_limits));
+                            s.mention_route =
+                                Some((key, o.attachment_route, o.direct_limits, o.context));
                             s.release_held(cx);
                             s.verdict_read(VERDICT_MENTION, placed, cx);
                         }
@@ -2392,7 +2417,7 @@ impl ComposerStore {
                         }
                     }
                 });
-            },
+            }),
         ));
     }
 
@@ -2404,7 +2429,7 @@ impl ComposerStore {
         if self.mention.is_some() {
             let key = self.mention_key()?;
             return match &self.mention_route {
-                Some((k, route, _)) if *k == key => route.as_ref(),
+                Some((k, route, _, _)) if *k == key => route.as_ref(),
                 _ => None,
             };
         }
@@ -2443,7 +2468,7 @@ impl ComposerStore {
         if self.mention.is_some() {
             let key = self.mention_key()?;
             return match &self.mention_route {
-                Some((k, _, limits)) if *k == key => limits.as_ref(),
+                Some((k, _, limits, _)) if *k == key => limits.as_ref(),
                 _ => None,
             };
         }
@@ -2451,6 +2476,65 @@ impl ComposerStore {
             return None;
         }
         self.answered_options()?.direct_limits.as_ref()
+    }
+
+    /// Whether the next message's model takes `#` context: the core's
+    /// answer for it (`composer.options`, an `@` model's own), None until
+    /// it has answered, as for [`Self::route`].
+    pub fn takes_context(&self) -> Option<bool> {
+        if self.mention.is_some() {
+            let key = self.mention_key()?;
+            return match &self.mention_route {
+                Some((k, _, _, takes)) if *k == key => Some(*takes),
+                _ => None,
+            };
+        }
+        if !self.models_settled() || self.route_pending {
+            return None;
+        }
+        Some(self.answered_options()?.context)
+    }
+
+    /// Whether `#` lists context for the next message.
+    pub fn context_offered(&self) -> bool {
+        self.takes_context() == Some(true)
+    }
+
+    /// `#` context chosen that the next message's model takes none of: it
+    /// stays, shown, and goes again once the message goes to a model that
+    /// takes it. Send waits for its removal ([`Self::send_blocked`]).
+    pub fn context_left_out(&self) -> bool {
+        (!self.knowledge.is_empty() || !self.context.is_empty())
+            && self.takes_context() == Some(false)
+    }
+
+    /// Says which context the next message leaves out, once for the same
+    /// items, anew when they change; takes it back once the model takes
+    /// context or none is left. While the model's verdict is out, what was
+    /// said stands.
+    fn say_context_left_out(&mut self, cx: &mut Context<Self>) {
+        let names: Vec<String> = self
+            .knowledge
+            .iter()
+            .map(|k| k.name.clone())
+            .chain(self.context.iter().map(|c| c.name.clone()))
+            .collect();
+        match self.takes_context() {
+            None if !names.is_empty() => {}
+            Some(false) if !names.is_empty() => {
+                if self.context_said.as_ref() != Some(&names) {
+                    cx.emit(ComposerEvent::ContextLeftOut {
+                        names: names.clone(),
+                    });
+                }
+                self.context_said = Some(names);
+            }
+            _ => {
+                if self.context_said.take().is_some() {
+                    cx.emit(ComposerEvent::ContextBack);
+                }
+            }
+        }
     }
 
     // ── Prompts and knowledge ───────────────────────────────────────────
@@ -2714,11 +2798,13 @@ impl ComposerStore {
         if !self.context.iter().any(same) {
             self.context.push(item);
         }
+        self.say_context_left_out(cx);
         cx.notify();
     }
 
     pub fn remove_context(&mut self, id: &str, cx: &mut Context<Self>) {
         self.context.retain(|c| c.id != id);
+        self.say_context_left_out(cx);
         cx.notify();
     }
 
@@ -2726,11 +2812,13 @@ impl ComposerStore {
         if !self.knowledge.iter().any(|k| k.id == item.id) {
             self.knowledge.push(item);
         }
+        self.say_context_left_out(cx);
         cx.notify();
     }
 
     pub fn remove_knowledge(&mut self, id: &str, cx: &mut Context<Self>) {
         self.knowledge.retain(|k| k.id != id);
+        self.say_context_left_out(cx);
         cx.notify();
     }
 
@@ -2980,6 +3068,10 @@ impl ComposerStore {
     /// once the models say where the message goes. Only the files shown:
     /// a parked one is another chat's, decided when its draft is back.
     fn release_held(&mut self, cx: &mut Context<Self>) {
+        // Whatever moved the `@` model's question (the chat's id, its
+        // folder), it is asked as it stands now; once while it is out.
+        self.ask_mention_route(cx);
+        self.say_context_left_out(cx);
         self.ask_hermes_files(cx);
         let files = self.files();
         if files == Files::Unknown {
@@ -3970,8 +4062,14 @@ impl ComposerStore {
     /// Some file is still being read or uploaded, or where the next message
     /// goes is not known yet (the core's verdict still out, a pick on its
     /// way): Send waits rather than carry a file somewhere the core has not
-    /// said it goes.
+    /// said it goes, or context to a model that has not said it takes it.
     pub fn uploading(&self) -> bool {
+        // Context chosen waits for the model's word that it takes it.
+        if (!self.knowledge.is_empty() || !self.context.is_empty())
+            && self.takes_context().is_none()
+        {
+            return true;
+        }
         let placing = self.files() == Files::Unknown;
         self.attachments.iter().any(|a| {
             matches!(
@@ -3988,7 +4086,7 @@ impl ComposerStore {
     /// Queue wait until it is removed or tried again, so no message goes
     /// without a file the person still sees attached.
     pub fn send_blocked(&self) -> bool {
-        self.attachments.iter().any(Attachment::failed)
+        self.attachments.iter().any(Attachment::failed) || self.context_left_out()
     }
 
     /// A comparison chosen beside a file held on this computer, which goes
@@ -4247,6 +4345,7 @@ impl ComposerStore {
         self.draft_model = None;
         self._draft_model = None;
         self.draft_model_out = false;
+        self.ask_mention_route(cx);
         cx.notify();
     }
 
@@ -4289,6 +4388,7 @@ impl ComposerStore {
         self.compare_with.clear();
         self.knowledge.clear();
         self.context.clear();
+        self.say_context_left_out(cx);
         let gone = std::mem::take(&mut self.attachments);
         self.files_gone(&gone, cx);
         cx.notify();
@@ -4361,6 +4461,8 @@ impl ComposerStore {
         self.draft_saved = text.to_string();
         self.draft_unknown = false;
         self.draft = Some(key);
+        // The `@` model's question was New Chat's.
+        self.ask_mention_route(cx);
     }
 
     /// A chat's id moved (`route.remap`, open or not): the draft shown
@@ -4742,8 +4844,10 @@ impl ComposerStore {
         if self.context.is_empty() {
             self.context = used.context;
         }
-        if self.mention.is_none() {
+        if self.mention.is_none() && used.mention.is_some() {
             self.mention = used.mention;
+            // Its answer may have gone with another `@` chosen meanwhile.
+            self.ask_mention_route(cx);
         }
         if self.compare_with.is_empty() {
             self.compare_with = used.compare_with;
@@ -4916,6 +5020,7 @@ impl ComposerStore {
         self.compare_with.clear();
         self.knowledge.clear();
         self.context.clear();
+        self.say_context_left_out(cx);
         self.tool_ids.clear();
         self.filter_ids.clear();
         self.filters_touched = false;
@@ -8020,6 +8125,7 @@ mod tests {
             ..Default::default()
         });
         daemon.on::<methods::ComposerOptions>(verdicts_with(ComposerOptions {
+            context: true,
             web_search: true,
             image_generation: false,
             tools: vec![ToolSummary {
@@ -8052,6 +8158,10 @@ mod tests {
                 },
                 cx,
             );
+        });
+        // The `@` model says it takes the knowledge before the turn goes.
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
             assert_eq!(s.next_model().map(|m| m.id.as_str()), Some("b"));
             let turn = s.take_turn(vec![], cx).unwrap();
             assert_eq!(turn.model.as_deref(), Some("b"));

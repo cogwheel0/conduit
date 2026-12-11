@@ -27,6 +27,7 @@ Future<void> _sendMessageInternal(
         ref.read(isLoadingConversationProvider) == true) {
       throw StateError('Conversation is still loading');
     }
+    refuseContextNotTaken(ref, chat: libreChatActive);
     return _sendLibreChatMessage(
       ref,
       message,
@@ -212,9 +213,11 @@ Future<void> _sendMessageInternal(
     );
   }
 
-  // Get context attachments synchronously (no API calls)
   final contextAttachments = ref.read(contextAttachmentsProvider);
   onContextTaken?.call(contextAttachments);
+  if (directRoute != null && contextAttachments.isNotEmpty) {
+    throw const ChatContextNotTakenException();
+  }
   final contextFiles = _contextAttachmentsToFiles(contextAttachments);
   final _PreparedHermesTurn? preparedHermesTurn = usesHermes
       ? await _prepareHermesTurn(
@@ -673,12 +676,6 @@ Future<void> _sendMessageInternal(
     final preflightCancelToken = directPreflightCancelToken!;
     _DirectConversationOwner? owner;
     try {
-      if (contextAttachments.isNotEmpty) {
-        throw const DirectChatInputException(
-          'Direct chats cannot use OpenWebUI context attachments.',
-        );
-      }
-
       // Commit the optimistic turn before attachment/network preflight. Once
       // this returns, navigation may hide the turn but cannot silently discard
       // it: the captured conversation and database remain its durable owner.
@@ -1288,7 +1285,6 @@ Future<void> _sendMessageInternal(
       ref.read(imageGenerationEnabledProvider) &&
       ref.read(imageGenerationAvailableProvider);
 
-  // Get selected toggle filter IDs
   final selectedFilterIds = selectedFilterIdsForModel(ref, selectedModel);
   final List<String>? filterIdsForApi = selectedFilterIds.isNotEmpty
       ? selectedFilterIds
@@ -1804,6 +1800,7 @@ String chatErrorContentForException(Object e) {
   if (e is HermesChatInputException) return e.message;
   if (e is HermesLocalDocumentException) return e.message;
   if (e is DirectChatInputException) return e.message;
+  if (e is ChatContextNotTakenException) return e.message;
   if (e is DirectProviderException) return e.message;
   if (e is CodeInterpreterUnavailableException) {
     return '${e.message} Send the message again without it.';

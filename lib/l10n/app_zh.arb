@@ -5492,5 +5492,6 @@
   "chatShareUnavailableOnDevice": "此聊天保存在此设备上，因此没有可分享的链接。",
   "chatShareUnavailableTemporary": "临时聊天不会被保存，因此没有可分享的链接。",
   "chatShareUnavailableHermes": "Hermes 聊天没有可分享的链接。",
-  "chatShareUnavailableReadOnly": "此聊天属于其他人，因此你无法分享。"
+  "chatShareUnavailableReadOnly": "此聊天属于其他人，因此你无法分享。",
+  "chatContextNotTaken": "此模型无法使用笔记、知识或网页。请将其移除后再发送。"
 }

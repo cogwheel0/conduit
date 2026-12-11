@@ -486,7 +486,7 @@
   "desktopDirectFileTooManyImages": "{count, plural, =1{Tento model přijme 1 obrázek na zprávu. Odeberte ho, chcete-li přidat jiný.} few{Tento model přijme nejvýše {count} obrázky na zprávu. Odeberte jeden, chcete-li přidat další.} other{Tento model přijme nejvýše {count} obrázků na zprávu. Odeberte jeden, chcete-li přidat další.}}",
   "desktopDirectFileImagesTooLarge": "Obrázky v této zprávě mají dohromady přes 20 MB. Odeberte jeden, nebo přiložte menší obrázky.",
   "desktopAttachmentLeftOut": "Soubor {name} byl přiložen pro jiný model, takže v této zprávě nebude. Odeberte ho, nebo zvolte Zkusit znovu a přiložte ho pro tento model.",
-  "desktopFilesVerdictUnavailable": "Conduit nemohl ověřit, kam soubory této zprávy půjdou, takže je zatím neodešle. Zkusí to znovu.",
+  "desktopFilesVerdictUnavailable": "Conduit nemohl ověřit, co tento model přijímá, a proto zpráva čeká. Zkusí to znovu.",
   "desktopAttachmentHeldUntilSent": "Zde do odeslání",
   "desktopAttachmentHeldFor": "Uloženo na tomto Macu. S vaší zprávou půjde do {connection}.",
   "desktopAttachmentHeldForModel": "Uloženo na tomto Macu. S vaší zprávou půjde k poskytovateli modelu.",
@@ -2702,5 +2702,8 @@
   "desktopAdminGroupDefaultModelsHelp": "Členové bez vlastního výchozího modelu začínají nové chaty s těmito. U člena více skupin s výchozími modely, včetně nadřazených, platí modely nejhlubší skupiny; bez nich modely serveru. Uložení změny odpojí otevřené aplikace všech členů.",
   "desktopAdminGroupChangeUnassignsTasks": "Lidé, kteří kvůli této změně už nemohou upravovat složku, přestanou být přiřazeni k jejím úkolům a nedozví se o tom.",
   "desktopSidebarHistory": "Historie",
-  "desktopKeyboardSwitchHistory": "Přepnout historii"
+  "desktopKeyboardSwitchHistory": "Přepnout historii",
+  "desktopContextLeftOut": "Tento model nemůže použít {names}. Zpráva počká, dokud neodeberete, co použít nemůže, nebo nezvolíte jiný model.",
+  "desktopSendBlockedByContext": "Odeberte poznámky, znalosti nebo webové stránky, které tento model nemůže použít, nebo zvolte jiný model.",
+  "desktopContextChipLeftOut": "{name}, vynecháno: tento model to nemůže použít"
 }

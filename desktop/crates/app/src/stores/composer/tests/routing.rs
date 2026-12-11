@@ -4,6 +4,7 @@
 
 use super::*;
 
+mod context;
 mod librechat;
 mod limits;
 

@@ -486,7 +486,7 @@
   "desktopDirectFileTooManyImages": "{count, plural, =1{Dieses Modell nimmt 1 Bild pro Nachricht an. Entferne es, um ein anderes hinzuzufügen.} other{Dieses Modell nimmt bis zu {count} Bilder pro Nachricht an. Entferne eines, um ein weiteres hinzuzufügen.}}",
   "desktopDirectFileImagesTooLarge": "Die Bilder dieser Nachricht sind zusammen größer als 20 MB. Entferne eines oder hänge kleinere Bilder an.",
   "desktopAttachmentLeftOut": "{name} wurde für ein anderes Modell angehängt und bleibt daher aus dieser Nachricht heraus. Entferne die Datei oder wähle „Erneut versuchen“, um sie für dieses Modell anzuhängen.",
-  "desktopFilesVerdictUnavailable": "Conduit konnte nicht prüfen, wohin die Dateien dieser Nachricht gehen, und sendet sie daher noch nicht. Es wird erneut versucht.",
+  "desktopFilesVerdictUnavailable": "Conduit konnte nicht prüfen, was dieses Modell annimmt, daher wartet die Nachricht. Es wird erneut versucht.",
   "desktopAttachmentHeldUntilSent": "Bis zum Senden hier",
   "desktopAttachmentHeldFor": "Auf diesem Mac gehalten. Geht mit deiner Nachricht an {connection}.",
   "desktopAttachmentHeldForModel": "Auf diesem Mac gehalten. Geht mit deiner Nachricht an den Anbieter des Modells.",
@@ -2702,5 +2702,8 @@
   "desktopAdminGroupDefaultModelsHelp": "Mitglieder ohne eigenes Standardmodell beginnen neue Chats mit diesen. Ist ein Mitglied in mehreren Gruppen mit Standardmodellen, übergeordnete eingeschlossen, gelten die der tiefsten Gruppe; ohne solche die des Servers. Das Sichern einer Änderung trennt die geöffneten Apps aller Mitglieder.",
   "desktopAdminGroupChangeUnassignsTasks": "Wer durch diese Änderung einen Ordner nicht mehr bearbeiten kann, wird von dessen Aufgaben abgezogen und nicht benachrichtigt.",
   "desktopSidebarHistory": "Verlauf",
-  "desktopKeyboardSwitchHistory": "Verlauf wechseln"
+  "desktopKeyboardSwitchHistory": "Verlauf wechseln",
+  "desktopContextLeftOut": "Dieses Modell kann {names} nicht verwenden. Die Nachricht wartet, bis du entfernst, was es nicht verwenden kann, oder ein anderes Modell wählst.",
+  "desktopSendBlockedByContext": "Entferne die Notizen, das Wissen oder die Webseiten, die dieses Modell nicht verwenden kann, oder wähle ein anderes Modell.",
+  "desktopContextChipLeftOut": "{name}, ausgelassen: Dieses Modell kann es nicht verwenden"
 }
