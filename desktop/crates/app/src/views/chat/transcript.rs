@@ -1086,10 +1086,7 @@ impl Transcript {
         // The end as last laid out: the rows, the list's insets above and
         // below them (the end stays clear of the fade over the composer),
         // the viewport.
-        let mut end = (f32::from(self.list.max_offset_for_scrollbar().y)
-            + self.top_inset
-            + self.bottom_inset())
-        .max(0.);
+        let mut end = self.reachable_end().unwrap_or(0.);
         // A pinned tall answer's own end, when that comes first.
         let stop = self.chase_stop(cx).filter(|(at, ..)| *at < end);
         if let Some((at, ..)) = stop {
@@ -1150,29 +1147,31 @@ impl Transcript {
         if self.list.is_following_tail() {
             return false;
         }
-        // The scrollbar's extent leaves the list's paddings out (and is
-        // clamped at 0) while the position runs through them: the end is
-        // the rows and both paddings less the view, clamped only then.
+        self.reachable_end()
+            .is_some_and(|end| end - self.scroll_offset() > SCROLL_BUTTON_AFTER)
+    }
+
+    /// The furthest the list scrolls (points from its top, as last laid
+    /// out): the rows and both paddings (the header's room above, the
+    /// composer's below) less the view. The scrollbar's extent leaves the
+    /// paddings out and is clamped at 0, so rows no taller than the view
+    /// are measured from the last one's place.
+    fn reachable_end(&self) -> Option<f32> {
         let viewport = self.list.viewport_bounds();
         let at = -self.list.scroll_px_offset_for_scrollbar().y;
         let extent = self.list.max_offset_for_scrollbar().y;
         let rows = if extent > px(0.) {
             extent + viewport.size.height
         } else {
-            // Rows no taller than the view are all laid out: the last one's
-            // place gives their height.
-            match self
+            let last = self
                 .keys
                 .len()
                 .checked_sub(1)
-                .and_then(|ix| self.list.bounds_for_item(ix))
-            {
-                Some(last) => last.bottom() - viewport.top() - px(TOP_INSET) + at,
-                None => return false,
-            }
+                .and_then(|ix| self.list.bounds_for_item(ix))?;
+            last.bottom() - viewport.top() - px(self.top_inset) + at
         };
-        let end = (rows + px(TOP_INSET + self.bottom_inset()) - viewport.size.height).max(px(0.));
-        end - at > px(SCROLL_BUTTON_AFTER)
+        let end = rows + px(self.top_inset + self.bottom_inset()) - viewport.size.height;
+        Some(f32::from(end.max(px(0.))))
     }
 
     /// The scroll-to-bottom button (SPEC: a 32 glass button with an arrow,
@@ -2714,6 +2713,36 @@ mod tests {
         assert!(
             cx.debug_bounds("scroll-to-bottom").is_some(),
             "not shown 180 above the end"
+        );
+    }
+
+    /// The header's room above the first row counts too (the floating
+    /// header sets it, not a fixed 12 pt): 150 above the end shows the
+    /// button under a 48 pt header.
+    #[gpui_kit::test]
+    fn the_buttons_distance_counts_the_headers_inset(cx: &mut TestAppContext) {
+        let mut messages = vec![];
+        for i in 0..12 {
+            messages.push(message(&format!("u{i}"), "user", "Which glaze?"));
+            messages.push(answer(&format!("a{i}"), 4, &[]));
+        }
+        let (_, transcript, cx, _) = open_with(messages, cx);
+        transcript.update(cx, |t, cx| t.set_top_inset(48., cx));
+        draw(&transcript, cx);
+        transcript.update(cx, |t, cx| t.scroll_to_end(cx));
+        for _ in 0..20 {
+            frame(&transcript, 16, cx);
+        }
+        transcript.update(cx, |t, _| {
+            t.stop_following();
+            t.list.scroll_by(px(-150.));
+        });
+        for _ in 0..20 {
+            frame(&transcript, 16, cx);
+        }
+        assert!(
+            cx.debug_bounds("scroll-to-bottom").is_some(),
+            "not shown 150 above the end under a 48 pt header"
         );
     }
 
