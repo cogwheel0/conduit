@@ -529,7 +529,49 @@ mod tests {
     use gpui_kit::{Context, TestAppContext, VisualTestContext, WeakEntity, size};
 
     use super::*;
-    use crate::capture::drive::{self, Node};
+
+    /// A node of the window's AccessKit tree: role, label and its bounds
+    /// (left, right) in logical pixels.
+    #[derive(Debug)]
+    struct Node {
+        role: String,
+        label: String,
+        x: Option<(f32, f32)>,
+    }
+
+    /// The nodes of GPUI's debug dump of the tree.
+    fn parse(json: &str) -> Vec<Node> {
+        let tree: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+        let scale = tree
+            .pointer("/frame/scale_factor")
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(1.)
+            .max(1.);
+        let Some(nodes) = tree.get("nodes").and_then(|n| n.as_object()) else {
+            return vec![];
+        };
+        nodes
+            .values()
+            .map(|node| {
+                let text = |k: &str| {
+                    node.pointer(&format!("/aria/{k}"))
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string()
+                };
+                let x = node.get("bounds").and_then(|b| b.as_array()).and_then(|b| {
+                    let v: Vec<f64> = b.iter().filter_map(serde_json::Value::as_f64).collect();
+                    (v.len() == 4).then(|| ((v[0] / scale) as f32, (v[2] / scale) as f32))
+                });
+                Node {
+                    role: text("role"),
+                    label: text("label"),
+                    x,
+                }
+            })
+            .collect()
+    }
 
     struct Card(QueueState);
 
@@ -586,7 +628,7 @@ mod tests {
             vcx.update(|window, _| window.debug_a11y_tree_json())
         };
         read(vcx);
-        read(vcx).map(|t| drive::parse(&t)).unwrap_or_default()
+        read(vcx).map(|t| parse(&t)).unwrap_or_default()
     }
 
     /// VoiceOver hears why a held queue waits, not only how many wait.
@@ -596,8 +638,7 @@ mod tests {
         let why = cx.update(|cx| cx.l10n().queued_drafts_held_after_failure());
         assert!(
             nodes.iter().any(|n| n.label == why),
-            "no node says {why:?}: {:?}",
-            nodes.iter().map(Node::describe).collect::<Vec<_>>()
+            "no node says {why:?}: {nodes:?}"
         );
     }
 
@@ -609,8 +650,7 @@ mod tests {
             let name = cx.update(|cx| cx.l10n().desktop_edit_queued_message(text));
             assert!(
                 nodes.iter().any(|n| n.role == "Button" && n.label == name),
-                "no button named {name:?}: {:?}",
-                nodes.iter().map(Node::describe).collect::<Vec<_>>()
+                "no button named {name:?}: {nodes:?}"
             );
         }
     }
@@ -622,15 +662,14 @@ mod tests {
         let width = 380.;
         let nodes = nodes(cx, held(&["And the glaze firing?"]), width);
         let send = cx.update(|cx| cx.l10n().send());
-        let bounds = nodes
+        let (left, right) = nodes
             .iter()
             .find(|n| n.role == "Button" && n.label == send)
-            .and_then(|n| n.bounds)
+            .and_then(|n| n.x)
             .expect("Send has a node with bounds");
-        let right = f32::from(bounds.origin.x + bounds.size.width);
         assert!(
-            f32::from(bounds.origin.x) >= 0. && right <= width,
-            "Send runs past the window: {bounds:?} in {width}"
+            left >= 0. && right <= width,
+            "Send runs past the window: {left}..{right} in {width}"
         );
     }
 }
