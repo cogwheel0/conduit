@@ -169,7 +169,10 @@ pub fn hidden_pane(stores: &Stores, t: &ConduitTheme, l: &L10n, cx: &App) -> Any
                     .px(px(12.))
                     .text_size(px(t.metrics.small))
                     .text_color(r.text_subtle)
-                    .child(SharedString::from(l.desktop_hermes_hidden_chats_footer()))
+                    .child(SharedString::from(crate::l10n::mac_or_pc(
+                        l.desktop_hermes_hidden_chats_footer(),
+                        l.desktop_hermes_hidden_chats_footer_pc(),
+                    )))
                     .into_any_element(),
             ]
         }

@@ -522,7 +522,10 @@ impl McpServerSheet {
         let l10n = cx.l10n().clone();
         let spec = SheetSpec::new(
             l10n.desktop_mcp_delete_title(&s.name),
-            l10n.desktop_mcp_delete_message(),
+            crate::l10n::mac_or_pc(
+                l10n.desktop_mcp_delete_message(),
+                l10n.desktop_mcp_delete_message_pc(),
+            ),
             l10n.delete(),
             l10n.cancel(),
         )
