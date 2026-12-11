@@ -413,3 +413,102 @@ fn an_unread_answer_says_nothing_when_nothing_waits_for_it(cx: &mut TestAppConte
         "said the message waits when it does not"
     );
 }
+
+/// #1630: an `@` model's answer that comes after the message moved to
+/// another `@` model is dropped, and its question is no longer counted as
+/// out: chosen again, that model is asked again, and Send goes.
+#[gpui_kit::test]
+fn a_dropped_at_answer_leaves_no_question_out(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel", "osprey", "heron"])];
+    let (daemon, store) = context_store(LISTS, cx);
+    open_chat(&store, "c-owui", cx);
+    choose_context(&store, cx);
+    store.update(cx, |s, cx| {
+        s.set_mention(Some(model("osprey", "Osprey")), cx)
+    });
+    cx.run_until_parked();
+    let heron = daemon.hold::<methods::ComposerOptions>();
+    store.update(cx, |s, cx| s.set_mention(Some(model("heron", "Heron")), cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| {
+        s.set_mention(Some(model("osprey", "Osprey")), cx)
+    });
+    cx.run_until_parked();
+    drop(heron);
+    cx.run_until_parked();
+    store.update(cx, |s, cx| s.set_mention(Some(model("heron", "Heron")), cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| {
+        assert_eq!(s.takes_context(), Some(true), "never asked again");
+        assert!(s.take_turn(vec![], cx).is_some(), "Send waits");
+    });
+}
+
+/// #1630: a read that failed while nothing waited on it (an `@` model had
+/// said it takes the context) does not keep the next one quiet: when the
+/// message then waits on an answer that cannot be read, it is said.
+#[gpui_kit::test]
+fn an_unread_answer_is_said_once_the_message_waits_on_it(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel", "osprey", "heron"])];
+    let daemon = FakeDaemon::new();
+    daemon.on::<methods::ComposerOptions>(|params| {
+        if params.get("modelId").and_then(|m| m.as_str()) == Some("osprey") {
+            return Ok(json!({ "context": true }));
+        }
+        Err(conduit_daemon::protocol::error(
+            "rpc.daemonUnavailable",
+            "busy",
+        ))
+    });
+    daemon.returns::<methods::DraftsGet>(Draft::default());
+    models_by_chat(&daemon, LISTS);
+    let rpc = daemon.rpc();
+    let store = cx.new(|_| ComposerStore::new(rpc, None).with_converter(None));
+    let seen = events(&store, cx);
+    let selected = daemon.hold_one::<methods::ComposerOptions>(0);
+    open_chat(&store, "c-owui", cx);
+    store.update(cx, |s, cx| {
+        s.set_mention(Some(model("osprey", "Osprey")), cx)
+    });
+    choose_context(&store, cx);
+    cx.run_until_parked();
+    drop(selected);
+    cx.run_until_parked();
+    assert!(
+        !seen
+            .lock()
+            .unwrap()
+            .contains(&ComposerEvent::VerdictUnavailable),
+        "said while the @ model's answer was enough"
+    );
+    store.update(cx, |s, cx| s.set_mention(Some(model("heron", "Heron")), cx));
+    cx.run_until_parked();
+    assert!(
+        seen.lock()
+            .unwrap()
+            .contains(&ComposerEvent::VerdictUnavailable),
+        "Send waits and nothing says why"
+    );
+}
+
+/// #1630 sweep: a draft that becomes a new chat's (its first send landed)
+/// keeps a verdict for context without an `@` model: its own options are
+/// the chat's now, asked again, never waited on without being asked.
+#[gpui_kit::test]
+fn a_new_chats_id_keeps_context_answered_without_an_at_model(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("", &["kestrel"]), ("c-new", &["kestrel"])];
+    let (_daemon, store) = context_store(LISTS, cx);
+    store.update(cx, |s, cx| {
+        s.switch_draft(Some(key(None)), "", cx);
+        s.refresh_models(cx);
+    });
+    cx.run_until_parked();
+    choose_context(&store, cx);
+    store.read_with(cx, |s, _| assert_eq!(s.takes_context(), Some(true)));
+    store.update(cx, |s, cx| s.adopt_draft(key(Some("c-new")), "", cx));
+    cx.run_until_parked();
+    store.update(cx, |s, cx| {
+        assert!(!s.uploading(), "waits for options nobody asked for");
+        assert!(s.take_turn(vec![], cx).is_some());
+    });
+}

@@ -838,6 +838,9 @@ pub struct ComposerStore {
     /// the selected model's ([`VERDICT_SELECTED`]) and the `@` model's
     /// ([`VERDICT_MENTION`]), each its own.
     verdict_failures: [u32; 2],
+    /// [`ComposerEvent::VerdictUnavailable`] was said for the wait now: said
+    /// again only once a verdict is read or nothing waits any more.
+    verdict_said: bool,
     _verdict_retry: [Option<Task<()>>; 2],
     /// Whether the Hermes gateway takes files, and what it was asked for:
     /// the gateway round and the Hermes model the message goes to. Any
@@ -1130,6 +1133,7 @@ impl ComposerStore {
             route_pending: false,
             context_said: None,
             verdict_failures: [0, 0],
+            verdict_said: false,
             _verdict_retry: [None, None],
             _searches: [None, None, None, None, None],
             _draft: None,
@@ -1332,6 +1336,7 @@ impl ComposerStore {
         self._mention_route = None;
         self.ask_mention_route(cx);
         self.verdict_failures = [0, 0];
+        self.verdict_said = false;
         self._verdict_retry = [None, None];
     }
 
@@ -2258,6 +2263,7 @@ impl ComposerStore {
         if placed {
             self.verdict_failures[which] = 0;
             self._verdict_retry[which] = None;
+            self.verdict_said = false;
             return;
         }
         // Said only when the next message waits on it: files, or context
@@ -2265,9 +2271,11 @@ impl ComposerStore {
         let waiting = !self.attachments.is_empty()
             || ((!self.knowledge.is_empty() || !self.context.is_empty())
                 && self.takes_context().is_none());
-        if self.verdict_failures.iter().all(|n| *n == 0) && waiting {
+        // Said once per wait, whatever failed before while nothing waited.
+        if waiting && !self.verdict_said {
             cx.emit(ComposerEvent::VerdictUnavailable);
         }
+        self.verdict_said = waiting;
         self.verdict_failures[which] = (self.verdict_failures[which] + 1).min(6);
         let wait = HERMES_FILES_RETRY * self.verdict_failures[which];
         let (scope, session) = (self.scope, self.session);
@@ -2394,6 +2402,16 @@ impl ComposerStore {
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let options = call.await;
                 let _ = this.update(cx, |s, cx| {
+                    // Answered: this question is no longer out once its answer
+                    // is dropped or kept. A failed one stays out until its
+                    // retry asks it again ([`Self::verdict_read`]).
+                    let settle = |s: &mut Self| {
+                        if s._mention_route.as_ref().is_some_and(|(k, _)| *k == key)
+                            && let Some((_, task)) = s._mention_route.take()
+                        {
+                            task.detach();
+                        }
+                    };
                     // Another account, daemon session or Hermes connection, or
                     // another `@` model: not this message's verdict.
                     if s.scope != scope
@@ -2401,7 +2419,11 @@ impl ComposerStore {
                         || s.gateway_round != round
                         || s.mention_key() != Some(key.clone())
                     {
+                        settle(s);
                         return;
+                    }
+                    if options.is_ok() {
+                        settle(s);
                     }
                     match options {
                         Ok(o) => {
@@ -4461,7 +4483,11 @@ impl ComposerStore {
         self.draft_saved = text.to_string();
         self.draft_unknown = false;
         self.draft = Some(key);
-        // The `@` model's question was New Chat's.
+        // The list, the options and the `@` model's question were New
+        // Chat's: the chat's own are asked (opening it finds its key taken).
+        if self.channel.is_none() {
+            self.refresh_models(cx);
+        }
         self.ask_mention_route(cx);
     }
 
@@ -4990,6 +5016,7 @@ impl ComposerStore {
         self._mention_route = None;
         self.route_pending = false;
         self.verdict_failures = [0, 0];
+        self.verdict_said = false;
         self._verdict_retry = [None, None];
         self.scope += 1;
         self.followed_chat = None;
