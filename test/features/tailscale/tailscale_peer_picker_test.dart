@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:conduit/core/services/native_sheet_bridge.dart';
-import 'package:conduit/features/tailscale/views/tailscale_settings_page.dart';
 import 'package:conduit/features/tailscale/widgets/tailscale_peer_picker.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
@@ -12,7 +11,6 @@ import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
-import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
@@ -57,13 +55,6 @@ final class _FakeTailscaleRuntime implements TailscaleRuntimePort {
 
   @override
   void dispose() => unawaited(_events.close());
-}
-
-/// Preferences that refuse to save whether Tailscale is on.
-final class _RefusesEnabledWrites extends InMemoryKeyValueStore {
-  @override
-  Future<bool> setBool(String key, bool value) async =>
-      key == 'tailscale_enabled_v1' ? false : super.setBool(key, value);
 }
 
 /// Secure storage that can hold reads, or hold or refuse writes.
@@ -121,38 +112,6 @@ TailscaleStatus _connected(List<TailscalePeer> peers) => TailscaleStatus(
   proxyPassword: 'p',
   peers: peers,
 );
-
-final _authKeyField = find.byWidgetPredicate(
-  (widget) => widget is EditableText && widget.obscureText,
-);
-
-String _authKeyText(WidgetTester tester) =>
-    tester.widget<EditableText>(_authKeyField).controller.text;
-
-/// The Tailscale settings page over [secrets] and the settings stored in
-/// [preferences]; with none, Tailscale is off.
-Future<void> _pumpPage(
-  WidgetTester tester,
-  _Secrets secrets, {
-  Map<String, Object?> preferences = const {},
-  bool settle = true,
-}) async {
-  PreferencesStore.debugOverride(InMemoryKeyValueStore({...preferences}));
-  addTearDown(PreferencesStore.debugReset);
-  tester.view.physicalSize = const Size(1200, 3000);
-  tester.view.devicePixelRatio = 1;
-  addTearDown(tester.view.reset);
-  final runtime = _FakeTailscaleRuntime();
-  addTearDown(runtime.dispose);
-  await tester.pumpWidget(
-    _wrap(const TailscaleSettingsPage(), [
-      secureStorageProvider.overrideWithValue(secrets),
-      tailscaleRuntimePortProvider.overrideWithValue(runtime),
-      tailscaleRouterProvider.overrideWithValue(TailscaleRouter()),
-    ]),
-  );
-  if (settle) await tester.pumpAndSettle();
-}
 
 /// A form holding the device picker, while [shown] and taking a pick while
 /// [enabled], with a route standing in for the Tailscale settings page.
@@ -264,40 +223,6 @@ Widget _wrap(Widget child, List<Override> overrides) {
 }
 
 void main() {
-  testWidgets('TailscaleSettingsPage renders controls and connects node', (
-    tester,
-  ) async {
-    PreferencesStore.debugOverride(InMemoryKeyValueStore());
-    addTearDown(PreferencesStore.debugReset);
-    final runtime = _FakeTailscaleRuntime();
-    addTearDown(runtime.dispose);
-
-    await tester.pumpWidget(
-      _wrap(const TailscaleSettingsPage(), [
-        secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
-        tailscaleRuntimePortProvider.overrideWithValue(runtime),
-        tailscaleRouterProvider.overrideWithValue(TailscaleRouter()),
-      ]),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Tailscale'), findsOneWidget);
-    expect(find.text('Inbuilt Tailscale'), findsOneWidget);
-    expect(find.text('Off'), findsOneWidget);
-
-    await tester.tap(find.byType(Switch));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Connected'), findsOneWidget);
-    expect(find.text('demo.ts.net'), findsOneWidget);
-
-    await tester.scrollUntilVisible(
-      find.text('homelab'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('homelab'), findsOneWidget);
-  });
 
   testWidgets('TailscaleServerRoutingSelector updates routing override', (
     tester,
@@ -321,139 +246,6 @@ void main() {
     await tester.tap(find.text('Always'));
     await tester.pumpAndSettle();
     expect(selected, ServerTailscaleRouting.always);
-  });
-
-  group('saving the settings', () {
-    testWidgets('a save the device cannot store says so and keeps the key', (
-      tester,
-    ) async {
-      final secrets = _Secrets();
-      await _pumpPage(tester, secrets);
-      secrets.refuseWrites = true;
-
-      await tester.enterText(_authKeyField, 'tskey-auth-1');
-      await tester.tap(find.text('Save settings'));
-      await tester.pumpAndSettle();
-
-      expect(
-        find.text(lookupAppLocalizations(const Locale('en')).errorMessage),
-        findsOneWidget,
-      );
-      expect(_authKeyText(tester), 'tskey-auth-1');
-    });
-
-    testWidgets('turning on that the device cannot store says so', (
-      tester,
-    ) async {
-      await _pumpPage(tester, _Secrets());
-      PreferencesStore.debugOverride(_RefusesEnabledWrites());
-
-      await tester.tap(find.byType(Switch));
-      await tester.pumpAndSettle();
-
-      expect(
-        find.text(lookupAppLocalizations(const Locale('en')).errorMessage),
-        findsOneWidget,
-      );
-      expect(find.text('Off'), findsOneWidget);
-    });
-
-    testWidgets('a key typed while a save is under way is kept', (
-      tester,
-    ) async {
-      final secrets = _Secrets();
-      await _pumpPage(tester, secrets);
-      final write = secrets.holdWrites = Completer<void>();
-
-      await tester.enterText(_authKeyField, 'tskey-auth-1');
-      await tester.tap(find.text('Save settings'));
-      await tester.pump();
-      await tester.enterText(_authKeyField, 'tskey-auth-2');
-      write.complete();
-      await tester.pumpAndSettle();
-
-      expect(_authKeyText(tester), 'tskey-auth-2');
-    });
-
-    testWidgets('nothing is saved before the stored settings fill the form', (
-      tester,
-    ) async {
-      const headscale = 'https://headscale.example';
-      final secrets = _Secrets()..holdReads = Completer<void>();
-      await _pumpPage(
-        tester,
-        secrets,
-        preferences: {PreferenceKeys.tailscaleControlUrl: headscale},
-        settle: false,
-      );
-      await tester.pump();
-
-      await tester.tap(find.text('Save settings'));
-      secrets.holdReads!.complete();
-      await tester.pumpAndSettle();
-      expect(
-        PreferencesStore.getString(PreferenceKeys.tailscaleControlUrl),
-        headscale,
-      );
-
-      // Filled in, an address cleared on purpose is saved cleared.
-      await tester.enterText(
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is EditableText && widget.controller.text == headscale,
-        ),
-        '',
-      );
-      await tester.tap(find.text('Save settings'));
-      await tester.pumpAndSettle();
-      expect(
-        PreferencesStore.getString(PreferenceKeys.tailscaleControlUrl),
-        '',
-      );
-    });
-
-    testWidgets('signing out drops a key typed since, unless it fails', (
-      tester,
-    ) async {
-      final secrets = _Secrets();
-      // Still stored after the reset that fails, it keeps Sign out there.
-      await secrets.write(key: 'tailscale_auth_key_v1', value: 'tskey-saved');
-      await _pumpPage(
-        tester,
-        secrets,
-        preferences: {PreferenceKeys.tailscaleEnabled: true},
-      );
-      Future<void> signOut() async {
-        await tester.tap(find.text('Sign out & reset node'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Sign out & reset node').last);
-        await tester.pumpAndSettle();
-      }
-
-      await tester.enterText(_authKeyField, 'tskey-auth-1');
-      secrets.refuseWrites = true;
-      await signOut();
-      expect(_authKeyText(tester), 'tskey-auth-1');
-
-      secrets.refuseWrites = false;
-      await signOut();
-      expect(_authKeyText(tester), '');
-    });
-
-    testWidgets('leaving while a save is under way is quiet', (tester) async {
-      final secrets = _Secrets();
-      await _pumpPage(tester, secrets);
-      final write = secrets.holdWrites = Completer<void>();
-
-      await tester.enterText(_authKeyField, 'tskey-auth-1');
-      await tester.tap(find.text('Save settings'));
-      await tester.pump();
-      await tester.pumpWidget(const SizedBox.shrink());
-      write.complete();
-      await tester.pumpAndSettle();
-
-      expect(tester.takeException(), isNull);
-    });
   });
 
   group('the device picker', () {

@@ -104,6 +104,12 @@ NativeSheetItemConfig _item(core.SettingsRow row) => NativeSheetItemConfig(
   accent: row.accent,
   checked: row.checked,
   disabled: row.disabled,
+  pending: row.pending,
+  symbolColor: switch (row.symbolTint) {
+    null => null,
+    // The green both renderers have drawn an online device in.
+    core.SettingsSymbolTint.positive => 0xFF34C759,
+  },
   confirmMessage: row.confirmMessage,
 );
 
@@ -225,6 +231,7 @@ class CoreSettingsPages extends SettingsPageModule {
     core.settingsDefaultModelPageId,
     core.settingsImageGenerationModelPageId,
     core.settingsPromptOverridesPageId,
+    core.settingsTailscalePageId,
   };
 
   /// The fixed pages and every page a row of one of these pages opens.
@@ -423,7 +430,10 @@ class CoreSettingsPages extends SettingsPageModule {
         .act(act.pageId, id, sent);
     if (_drawn[act.pageId] case final page?) {
       final drawn = settingsPageAsDrawn(page, id, sent);
-      if (_textKinds.contains(kind)) {
+      if (kind == core.SettingsRowKind.secureTextField) {
+        // A secret is never held here nor sent back: the core's next page
+        // says one is held, and the renderer draws that.
+      } else if (_textKinds.contains(kind)) {
         // Committed text is sent back at once: a renderer keeps text typed
         // after it only while the page it is sent next holds the same value
         // as the one it holds, so its page must hold what was committed.

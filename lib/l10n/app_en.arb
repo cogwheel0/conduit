@@ -12404,17 +12404,9 @@
   "@tailscaleCopySignInUrl": {
     "description": "Button label to copy the Tailscale login URL."
   },
-  "tailscaleSignInUrlCopied": "Sign-in link copied",
-  "@tailscaleSignInUrlCopied": {
-    "description": "Toast message when the Tailscale login URL is copied."
-  },
   "tailscaleSignOutButton": "Sign out & reset node",
   "@tailscaleSignOutButton": {
     "description": "Destructive button label to log out of Tailscale and wipe local node keys."
-  },
-  "tailscaleSignOutConfirmTitle": "Sign out of Tailscale?",
-  "@tailscaleSignOutConfirmTitle": {
-    "description": "Confirmation dialog title before signing out of Tailscale."
   },
   "tailscaleSignOutConfirmMessage": "This disconnects this device from your tailnet and removes its saved Tailscale keys.",
   "@tailscaleSignOutConfirmMessage": {
