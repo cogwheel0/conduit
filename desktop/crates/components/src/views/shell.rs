@@ -22,7 +22,12 @@ pub const CHAT_COLUMN: f32 = 720.;
 /// The sidebar's place in Tab order: first. The content's own header can
 /// then float over the content (drawn after it, for its clicks and paint)
 /// and still come before it in Tab order, in a group after this one.
-pub const SIDEBAR_TAB_GROUP: isize = -2;
+pub const SIDEBAR_TAB_GROUP: isize = -3;
+/// A question's or an approval's card: before the content's own stops (from
+/// the composer, Tab goes on to its buttons), after the header.
+pub const CARD_TAB_GROUP: isize = -1;
+/// The content's header, floating over it: after the sidebar.
+pub const HEADER_TAB_GROUP: isize = SIDEBAR_TAB_GROUP + 1;
 
 /// The window frame: an optional sidebar beside a content column. Overlays
 /// (palette, menus, toasts) are drawn above both.
