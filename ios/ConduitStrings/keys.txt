@@ -198,6 +198,11 @@ hermesContextCompactSection
 chatQueuedOfflineTitle
 chatQueuedPendingTitle
 chatQueuedFailedTitle
+chatQueuedPendingMessage
+chatQueuedOfflineMessage
+chatQueuedFailedMessage
+retryWithoutReasoningEffort
+reasoningEffortClearIncomplete
 chatHeldMessageWaiting
 directModelToolsUnsupported
 heldReplyStillRunning

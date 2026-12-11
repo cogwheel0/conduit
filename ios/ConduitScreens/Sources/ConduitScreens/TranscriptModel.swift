@@ -22,6 +22,8 @@ public struct TranscriptRow: Equatable, Sendable, Identifiable {
     case aside(Aside)
     /// A running answer with nothing else on screen yet (the core's rule).
     case thinking
+    /// An answer waiting in the offline queue, with Retry and Cancel.
+    case queued(QueuedCompletionDto)
   }
 
   /// What a step-aside row names.
@@ -32,8 +34,6 @@ public struct TranscriptRow: Equatable, Sendable, Identifiable {
     /// A Hermes reply's changed files, by count.
     case changedFiles(Int)
     case compaction
-    /// An answer waiting in the offline queue.
-    case queued(QueuedCompletionDto)
   }
 
   /// Where the shown answer stands among its versions (`n / m`).
@@ -965,9 +965,9 @@ public final class TranscriptModel {
         if $0.text == nil { $0.text = e.partialText }
       }
     // Unscoped: a fallback for a lost end. A held answer is gone; the
-    // stored copy shows the question waiting.
+    // stored copy shows the question waiting, or a queued answer waiting.
     case .turnFinished(let e) where e.chatId == chatId:
-      if e.held {
+      if e.held || e.queued {
         live[e.messageId] = nil
         rebuild()
         read(.turnEnd)
@@ -1247,7 +1247,7 @@ public final class TranscriptModel {
       built[index].followUps =
         TranscriptRules.followUps(
           rowShowsFollowUps: true,
-          footerShown: finished && !built[index].parts.contains { if case .aside(.queued) = $0 { true } else { false } },
+          footerShown: finished && !built[index].parts.contains { if case .queued = $0 { true } else { false } },
           responseCompleted: finished, readOnly: readOnly, followUps: suggestions[index]
         ).offered
     }
@@ -1321,7 +1321,7 @@ public final class TranscriptModel {
           default: counts.other += 1
           }
         case .aside(.embeds): counts.embeds += 1
-        case .aside, .thinking: counts.other += 1
+        case .aside, .thinking, .queued: counts.other += 1
         }
       }
       if TranscriptRules.collapsesGroupedRow(
@@ -1422,11 +1422,11 @@ public final class TranscriptModel {
     return row
   }
 
-  /// What the page names but does not draw, from the message as a whole.
+  /// From the message as a whole: its comparison, named; its wait in the queue.
   static func asides(_ message: ChatMessageDto) -> [TranscriptRow.Part] {
     var parts: [TranscriptRow.Part] = []
     if !message.comparison.isEmpty { parts.append(.aside(.comparison)) }
-    if let queued = message.queued { parts.append(.aside(.queued(queued))) }
+    if let queued = message.queued { parts.append(.queued(queued)) }
     return parts
   }
 

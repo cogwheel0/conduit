@@ -85,6 +85,10 @@ enum ChatPageMoreItem {
   unarchive,
   share,
   rename,
+
+  /// A Hermes session's read mark: Mark as Read, or Mark as Unread.
+  markRead,
+  markUnread,
   generateTitle,
   duplicate,
   move,
@@ -101,14 +105,19 @@ enum ChatPageMoreItem {
 
 /// The chat page's More menu, in order, for the chat it shows: [chat] a
 /// chat is open, [temporary] it is never stored, [hermes] it is a Hermes
-/// session's, [readOnly] it is another user's. [share], [generateTitle],
-/// [duplicate], [move] and [export] are what the core's menu rules offer it
+/// session's, [readOnly] it is another user's (for a Hermes chat, a session
+/// another Hermes app owns). [share], [generateTitle], [duplicate], [move]
+/// and [export] are what the core's menu rules offer it
 /// (`chatMenuAvailability`, `ChatAbilities`); [chatSettings] the Chat
-/// Settings entry the core gives; [hermesContext] its Context & Usage.
+/// Settings entry the core gives; [hermesContext] its Context & Usage;
+/// [unread] a Hermes session's read state (null: its server does not track
+/// reading).
 ///
 /// The chat's own actions, then its settings, its context, Export, and
-/// Delete last. A temporary, Hermes or another user's chat has none of its
-/// own actions. Mark as Unread is never offered on the chat being read.
+/// Delete last. A temporary chat, or another user's Open WebUI chat, has
+/// none of its own actions. A Hermes chat's own actions are its session's:
+/// Pin (not while archived), Archive, its read mark and Rename. An Open
+/// WebUI chat's Mark as Unread is never offered on the chat being read.
 List<ChatPageMoreItem> chatPageMoreItems({
   required bool chat,
   bool temporary = false,
@@ -124,12 +133,24 @@ List<ChatPageMoreItem> chatPageMoreItems({
   OpenWebUiChatSettingsMenuEntry chatSettings =
       OpenWebUiChatSettingsMenuEntry.none,
   bool hermesContext = false,
+  bool? unread,
 }) {
-  final own = chat && !temporary && !hermes && !readOnly;
+  // `readOnly` means something else for each: another user's Open WebUI
+  // chat takes no changes (only Export), while a Hermes session another
+  // Hermes app owns keeps every session command, as Hermes Desktop offers.
+  final own = chat && !temporary && (hermes || !readOnly);
   return [
     if (own) ...[
-      pinned ? ChatPageMoreItem.unpin : ChatPageMoreItem.pin,
+      // An archived Hermes session is pinned again only once unarchived.
+      if (!(hermes && archived))
+        pinned ? ChatPageMoreItem.unpin : ChatPageMoreItem.pin,
       archived ? ChatPageMoreItem.unarchive : ChatPageMoreItem.archive,
+      if (hermes)
+        ?switch (unread) {
+          true => ChatPageMoreItem.markRead,
+          false => ChatPageMoreItem.markUnread,
+          null => null,
+        },
       if (share) ChatPageMoreItem.share,
       ChatPageMoreItem.rename,
       if (generateTitle) ChatPageMoreItem.generateTitle,
