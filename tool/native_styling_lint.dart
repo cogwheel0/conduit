@@ -64,7 +64,9 @@ List<String> rawStyling(String source) {
     if (close < 0) continue;
     final before = code.substring(0, match.start).trimRight();
     if (before.endsWith('func') || before.endsWith('init')) continue;
-    // `UIFont.init(…)` is `UIFont(…)`.
+    // `UIFont.init(…)` is `UIFont(…)`. The owner may be an alias of a colour
+    // type, so a `.init(` keeps its colour check whatever it is called.
+    final dotInit = name == 'init' && before.endsWith('.');
     if (name == 'init') {
       name = _owner.firstMatch(before)?[1] ?? name;
     }
@@ -83,8 +85,7 @@ List<String> rawStyling(String source) {
       found.add(text());
       continue;
     }
-    if (_colourTypes.contains(name) ||
-        (name == 'init' && before.endsWith('.'))) {
+    if (_colourTypes.contains(name) || dotInit) {
       final parts = args.where((a) => _components.contains(a.label)).toList();
       if (parts.isNotEmpty && parts.every((a) => _literal(a.code))) {
         found.add(text());
@@ -102,16 +103,20 @@ List<String> rawStyling(String source) {
       found.add(text());
       continue;
     }
-    if ((name == 'font' || name == 'withSize') &&
-        args.isNotEmpty &&
-        _literal(args.first.code)) {
+    if (name == 'font' && args.isNotEmpty && _literal(args.first.code)) {
       found.add(text());
       continue;
     }
     final descriptor =
         name == 'UIFont' && args.any((a) => a.label == 'descriptor');
-    if (_fontsBySize.contains(name) || name == 'custom' || descriptor) {
-      final size = args.where((a) => _sizeLabels.contains(a.label));
+    final withSize = name == 'withSize' && before.endsWith('.');
+    if (_fontsBySize.contains(name) ||
+        name == 'custom' ||
+        descriptor ||
+        withSize) {
+      final size = withSize
+          ? args.take(1).where((a) => a.label == null)
+          : args.where((a) => _sizeLabels.contains(a.label));
       if (size.isEmpty) continue;
       // Size 0 keeps the descriptor's size, which its text style set.
       if (descriptor && _zero.hasMatch(size.first.code)) continue;
