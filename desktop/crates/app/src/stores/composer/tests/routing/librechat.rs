@@ -278,3 +278,79 @@ fn a_librechat_copy_nobody_takes_is_let_go(cx: &mut TestAppContext) {
         );
     }
 }
+
+/// Review (4884567017): a LibreChat copy is the account's that sent it.
+/// An upload answering once another account is in use, or a release tried
+/// again after the switch, never sends its id; under the same account a
+/// failed release is tried again.
+#[gpui_kit::test]
+fn a_librechat_copy_is_never_let_go_under_another_account(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT])];
+    for way in ["late answer", "tried again", "tried again, same account"] {
+        let (daemon, store, _asked, gates) = gated_routed_store(LISTS, cx);
+        open_chat(&store, "c-librechat", cx);
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        let first = gates.lock().unwrap().remove(0);
+        if way == "late answer" {
+            store.update(cx, |s, cx| s.reset(cx));
+            cx.run_until_parked();
+            let _ = first.send(uploaded("librechat-last-account"));
+            cx.run_until_parked();
+            assert!(released(&daemon).is_empty(), "{way}");
+            continue;
+        }
+        let _ = first.send(uploaded("librechat-this-account"));
+        cx.run_until_parked();
+        daemon.once::<methods::FilesReleaseHeld>(Err(conduit_daemon::protocol::error(
+            "rpc.daemonUnavailable",
+            "busy",
+        )));
+        let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+        store.update(cx, |s, cx| s.remove_attachment(id, cx));
+        cx.run_until_parked();
+        if way == "tried again" {
+            store.update(cx, |s, cx| s.reset(cx));
+        }
+        cx.executor().advance_clock(HERMES_FILES_RETRY);
+        cx.run_until_parked();
+        let tries = released(&daemon).len();
+        assert_eq!(tries, if way == "tried again" { 1 } else { 2 }, "{way}");
+    }
+}
+
+/// Review 6294738278 ("Retain the LibreChat ID when a model change
+/// precedes upload completion"): an upload to LibreChat that answers after
+/// the message moved to a Direct model is left out with its id kept, so
+/// Remove, emptying the message and Try Again let the copy go.
+#[gpui_kit::test]
+fn a_librechat_copy_answering_after_a_model_change_is_let_go_later(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-librechat", &[LIBRECHAT, DIRECT])];
+    for way in ["remove", "discard", "Try Again"] {
+        let (daemon, store, _asked, gates) = gated_routed_store(LISTS, cx);
+        open_chat(&store, "c-librechat", cx);
+        let notes = a_file("Tide table.txt");
+        store.update(cx, |s, cx| s.add_paths(std::slice::from_ref(&notes), cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.set_mention(Some(model(DIRECT, "Direct")), cx));
+        cx.run_until_parked();
+        let first = gates.lock().unwrap().remove(0);
+        let _ = first.send(uploaded("librechat-late-copy"));
+        cx.run_until_parked();
+        let id = store.read_with(cx, |s, _| {
+            assert!(s.attachments[0].failed(), "{way}: not left out");
+            s.attachments[0].local_id
+        });
+        store.update(cx, |s, cx| match way {
+            "remove" => s.remove_attachment(id, cx),
+            "discard" => s.discard_message(cx),
+            _ => s.retry_attachment(id, cx),
+        });
+        cx.run_until_parked();
+        assert!(
+            released(&daemon).contains(&"librechat-late-copy".to_string()),
+            "{way}: kept on the server"
+        );
+    }
+}

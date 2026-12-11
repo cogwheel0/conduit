@@ -3453,6 +3453,7 @@ impl ComposerStore {
             Vec::new()
         };
         let session = self.session;
+        let scope = self.scope;
         let Some(a) = self.get(id) else {
             return;
         };
@@ -3514,6 +3515,12 @@ impl ComposerStore {
                 // or under the last daemon session: what was answered is not
                 // this one's. An Open WebUI id is the server's own and is
                 // taken as it is.
+                // A LibreChat copy is the account's that asked for it: once
+                // another account is in use, its id is never sent (the chip
+                // went with the last account).
+                if to == UploadTo::LibreChat && scope != s.scope {
+                    return;
+                }
                 let gateway_moved = to == UploadTo::HermesGateway && round != s.gateway_round;
                 if gateway_moved || (session != s.session && to != UploadTo::OpenWebUi) {
                     // A copy the daemon holds for an answer no chip takes (a
@@ -3524,7 +3531,7 @@ impl ComposerStore {
                             UploadTo::Device | UploadTo::HermesGateway | UploadTo::LibreChat
                         )
                     {
-                        s.release_held_ids(vec![file.id.clone()], cx);
+                        s.release_copy(to, file.id.clone(), cx);
                     }
                     if gateway_moved {
                         return;
@@ -3584,7 +3591,7 @@ impl ComposerStore {
                 to,
                 UploadTo::Device | UploadTo::HermesGateway | UploadTo::LibreChat
             ) {
-                self.release_held_ids(vec![file_id], cx);
+                self.release_copy(to, file_id, cx);
             }
             return;
         };
@@ -3644,6 +3651,11 @@ impl ComposerStore {
                 retry: false,
             };
         } else {
+            // A copy on a LibreChat server is kept, so whatever takes the
+            // chip away lets it go ([`Attachment::released_id`]).
+            if to == UploadTo::LibreChat {
+                a.kept_file_id = Some(file_id);
+            }
             a.state = UploadState::Failed {
                 error: "accepted for another destination".into(),
                 retry: a.bytes.is_some(),
@@ -3765,7 +3777,7 @@ impl ComposerStore {
         // What was said about it no longer holds.
         cx.emit(ComposerEvent::FileGone { id: local_id });
         if let Some(left) = left {
-            self.release_held_ids(vec![left], cx);
+            self.release_librechat_ids(vec![left], cx);
         }
         let Some(a) = self.get(local_id) else {
             return;
@@ -3794,15 +3806,12 @@ impl ComposerStore {
 
     pub fn remove_attachment(&mut self, local_id: u64, cx: &mut Context<Self>) {
         // A file the daemon holds for this message is let go at once.
-        let held: Vec<String> = self
-            .attachments
-            .iter()
-            .filter(|a| a.local_id == local_id)
-            .filter_map(Attachment::released_id)
-            .collect();
+        self.release_unsent(
+            self.attachments.iter().filter(|a| a.local_id == local_id),
+            cx,
+        );
         self.attachments.retain(|a| a.local_id != local_id);
         cx.emit(ComposerEvent::FileGone { id: local_id });
-        self.release_held_ids(held, cx);
         self.make_room(cx);
         cx.notify();
     }
@@ -3835,13 +3844,50 @@ impl ComposerStore {
     /// `files.releaseHeld`: the daemon lets go of files it holds for a
     /// message that will not take them (Remove, a model change).
     fn release_held_ids(&self, ids: Vec<String>, cx: &mut Context<Self>) {
-        self.release_held_try(ids, 1, cx);
+        self.release_held_try(ids, 1, None, cx);
+    }
+
+    /// Copies on the LibreChat server of the account in use (the daemon
+    /// deletes them there): never sent, nor tried again, once another
+    /// account is in use.
+    fn release_librechat_ids(&self, ids: Vec<String>, cx: &mut Context<Self>) {
+        self.release_held_try(ids, 1, Some(self.scope), cx);
+    }
+
+    /// The copy an upload to `to` made, which no chip takes.
+    fn release_copy(&self, to: UploadTo, id: String, cx: &mut Context<Self>) {
+        if to == UploadTo::LibreChat {
+            self.release_librechat_ids(vec![id], cx);
+        } else {
+            self.release_held_ids(vec![id], cx);
+        }
+    }
+
+    /// What `files` leave behind as they leave the message unsent.
+    fn release_unsent<'a>(
+        &self,
+        files: impl IntoIterator<Item = &'a Attachment>,
+        cx: &mut Context<Self>,
+    ) {
+        let (librechat, held): (Vec<_>, Vec<_>) = files
+            .into_iter()
+            .filter_map(|a| Some((a.to == Some(UploadTo::LibreChat), a.released_id()?)))
+            .partition(|(librechat, _)| *librechat);
+        self.release_held_ids(held.into_iter().map(|(_, id)| id).collect(), cx);
+        self.release_librechat_ids(librechat.into_iter().map(|(_, id)| id).collect(), cx);
     }
 
     /// One try of `files.releaseHeld`. One that fails is tried again, with a
     /// growing wait, while the daemon session that holds the files lives
-    /// (a new one holds none of them), up to [`RELEASE_TRIES`].
-    fn release_held_try(&self, ids: Vec<String>, try_: u32, cx: &mut Context<Self>) {
+    /// (a new one holds none of them), and the account `scope` names, if
+    /// any, is in use, up to [`RELEASE_TRIES`].
+    fn release_held_try(
+        &self,
+        ids: Vec<String>,
+        try_: u32,
+        scope: Option<u64>,
+        cx: &mut Context<Self>,
+    ) {
         if ids.is_empty() {
             return;
         }
@@ -3860,8 +3906,8 @@ impl ComposerStore {
             let wait = HERMES_FILES_RETRY * try_.min(6);
             cx.background_executor().timer(wait).await;
             let _ = this.update(cx, |s, cx| {
-                if s.session == session {
-                    s.release_held_try(ids, try_ + 1, cx);
+                if s.session == session && scope.is_none_or(|scope| scope == s.scope) {
+                    s.release_held_try(ids, try_ + 1, scope, cx);
                 }
             });
         })
@@ -4743,12 +4789,7 @@ impl ComposerStore {
     /// The daemon lets go of the files it holds for this draft: they leave
     /// it unsent.
     fn let_go_held(&mut self, cx: &mut Context<Self>) {
-        let held = self
-            .attachments
-            .iter()
-            .filter_map(Attachment::released_id)
-            .collect();
-        self.release_held_ids(held, cx);
+        self.release_unsent(self.attachments.iter(), cx);
     }
 
     /// A fresh request came in, its content on its way. The composition is
