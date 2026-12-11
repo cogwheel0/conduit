@@ -5477,5 +5477,9 @@
   "tailscaleIpLabel": "IP Tailscale",
   "tailscaleAddressCopied": "Adresse copiée",
   "tailscalePrivacyNote": "Lorsqu'il est activé, Conduit se connecte au plan de contrôle et aux relais DERP de Tailscale (ou à votre serveur Headscale personnalisé). La journalisation télémétrique Tailscale est désactivée et les clés du nœud restent dans le stockage sécurisé de votre appareil.",
-  "settingsRowNotAvailable": "Non disponible dans cette version"
+  "settingsRowNotAvailable": "Non disponible dans cette version",
+  "chatShareUnavailableOnDevice": "Cette conversation est conservée sur cet appareil, elle n'a donc pas de lien à partager.",
+  "chatShareUnavailableTemporary": "Une conversation temporaire n'est pas enregistrée, elle n'a donc pas de lien à partager.",
+  "chatShareUnavailableHermes": "Les conversations Hermes n'ont pas de liens à partager.",
+  "chatShareUnavailableReadOnly": "Cette conversation appartient à quelqu'un d'autre, vous ne pouvez donc pas la partager."
 }

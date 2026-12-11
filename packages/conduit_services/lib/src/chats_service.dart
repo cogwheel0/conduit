@@ -28,6 +28,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         markAllConversationsReadOffered,
         markAllConversationsReadRetryable,
         markConversationUnread,
+        isChatStreamingProvider,
         openWebUiChatActionAllowedProvider,
         selectChatBranch,
         shareConversationLink,
@@ -146,6 +147,8 @@ import 'settled.dart';
 import 'shared_link_chats.dart';
 import 'temporary_chats.dart';
 import 'hermes_service.dart';
+
+part 'chats_service_share.dart';
 
 /// [conversation] as the windows list it, for the account whose signed-in
 /// user is [currentUserId].
@@ -1398,7 +1401,9 @@ final class ChatsService {
     } else if (_isLibreChat(id)) {
       await pinConversation(_container, _libreChatScoped(id), value);
     } else {
+      final account = AccountScope.capture(_container);
       await _onServer(id, (api) => api.pinConversation(id, value));
+      _onOpenChat(id, account, (open) => open.copyWith(pinned: value));
     }
     return _refresh();
   }
@@ -1420,13 +1425,17 @@ final class ChatsService {
       return archiveConversation(_container, _libreChatScoped(id), value);
     }
     // The chat the app shows leaves the screen by the core's rule, as the
-    // sidebar's archive leaves it.
+    // sidebar's archive leaves it; brought back, it stays, unarchived.
+    final account = AccountScope.capture(_container);
     await archiveOpenWebUiConversation(
       _container,
       id,
       value,
       () => _onServer(id, (api) => api.archiveConversation(id, value)),
     );
+    if (!value) {
+      _onOpenChat(id, account, (open) => open.copyWith(archived: false));
+    }
   }
 
   /// Makes [change], a pin or archive of Open WebUI chat [id] that this
@@ -1948,7 +1957,13 @@ final class ChatsService {
     final account = AccountScope.capture(_container);
     if (_moved(chatId) case final moved?) chatId = await moved;
     if (_isLibreChat(chatId)) {
-      _refuseWhileAnswering(chatId);
+      if (_answersNow(await _loadFor(account, chatId))) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          args: <String, String>{'reason': 'responseRunning'},
+          debugMessage: 'that chat is still answering',
+        );
+      }
       try {
         final copy = await copyLibreChatConversation(_container, chatId);
         // The copy is the asking account's: another in charge since hears
@@ -1971,7 +1986,7 @@ final class ChatsService {
       copyId = await cloneChatOnServer(
         _container,
         conversation: conversation,
-        answering: () => turns?.isRunning(chatId) ?? false,
+        answering: () => _answersNow(conversation),
       );
     } on ChatBranchException catch (error) {
       throw branchError(error);
@@ -2903,7 +2918,13 @@ final class ChatsService {
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
+    final account = AccountScope.capture(_container);
     await _api.moveConversationToFolder(request.chatId, request.folderId);
+    _onOpenChat(
+      request.chatId,
+      account,
+      (open) => open.copyWith(folderId: request.folderId),
+    );
     await _afterEnvelopeChange(request.chatId);
     return _refresh();
   }
@@ -3022,54 +3043,6 @@ final class ChatsService {
       audienceOffered: state.audienceOffered,
     );
   }
-
-  /// What [id]'s share sheet starts from ([lookUpChatShareLink]), its
-  /// link asked of its server unless [askServer] is false.
-  Future<ChatShareLinkState> _shareState(
-    String id, {
-    required bool askServer,
-  }) async {
-    // Neither is loaded here: a Hermes session's chat is its gateway's, and
-    // a temporary one lives in this service alone.
-    if (hermesSessionOf(id) != null) {
-      return _notShared(ShareLinkUnavailable.hermes);
-    }
-    // The app's own open temporary chat is its page's alone: no server has
-    // it to load.
-    if (_temporary.contains(id) || (turns?.appChatTemporary(id) ?? false)) {
-      return _notShared(ShareLinkUnavailable.temporary);
-    }
-    final conversation = await _load(id);
-    try {
-      return await lookUpChatShareLink(
-        _container,
-        conversation,
-        askServer: askServer,
-      );
-    } on OpenWebUiConversationOwnershipException {
-      throw const RpcError(
-        code: ConduitErrorCodes.sessionExpired,
-        args: <String, String>{'reason': 'account'},
-        debugMessage: 'the account changed while the link was read',
-      );
-    }
-  }
-
-  static ChatShareLinkState _notShared(ShareLinkUnavailable why) => (
-    unavailable: why,
-    shareId: '',
-    confirmed: false,
-    canPublish: false,
-    audienceOffered: false,
-  );
-
-  static ChatShareUnavailable _shareUnavailable(ShareLinkUnavailable why) =>
-      switch (why) {
-        ShareLinkUnavailable.onDevice => ChatShareUnavailable.onDevice,
-        ShareLinkUnavailable.temporary => ChatShareUnavailable.temporary,
-        ShareLinkUnavailable.hermes => ChatShareUnavailable.hermes,
-        ShareLinkUnavailable.readOnly => ChatShareUnavailable.readOnly,
-      };
 
   /// The link for [shareId] on the account's server, as the core builds it.
   String? _shareUrl(String shareId) {

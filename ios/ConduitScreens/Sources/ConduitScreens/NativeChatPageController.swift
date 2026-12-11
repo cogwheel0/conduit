@@ -27,7 +27,18 @@
       case pickModel
       case newChat
       case openSettings
-      case moreItem(index: Int, revision: Int)
+      /// Turn the temporary chat switch on or off, as the top bar's does.
+      case setTemporary(Bool)
+      /// Open Computer: Flutter's page over the chat, which the page leaves
+      /// the screen to while it is up.
+      case openComputer
+      /// Open the chat with this id (a copy the page made), as the sidebar
+      /// does.
+      case openChat(String)
+      /// Flutter's Chat Settings sheet, and a Hermes chat's Context & Usage,
+      /// which the page leaves the screen to while they are up.
+      case chatSettings
+      case hermesContext
       case stepAside
       /// The composer now holds `text` for the chat `chatId` (nil: a new
       /// chat); `revision` counts the page's edits.
@@ -128,15 +139,16 @@
     private func handOff(_ request: HandOff) {
       switch request {
       case .draft, .readAloud, .stopReadAloud, .stopDictation, .cancelDictation, .sendStarted,
-        .sendSettled, .attachAction, .attachFiles, .removeAttachment, .composerNoticeAction:
+        .sendSettled, .attachAction, .attachFiles, .removeAttachment, .composerNoticeAction,
+        .setTemporary:
         break
       case .dictate:
         // The field takes no typing while dictation writes the draft.
         view.endEditing(true)
-      case .stepAside, .attach, .moreItem:
+      case .stepAside, .attach, .openComputer, .chatSettings, .hermesContext:
         page.cancelEdit()
         view.endEditing(true)
-      case .sidebar, .pickModel, .newChat, .openSettings:
+      case .sidebar, .pickModel, .newChat, .openSettings, .openChat:
         view.endEditing(true)
       }
       onHandOff?(request)
@@ -428,7 +440,7 @@
   /// The page's content under its bar: the transcript, and under it one
   /// floating stack of the chat's state (a capsule) and the composer, which
   /// rides the keyboard. The transcript's end follows the stack.
-  private final class ChatPageContentController: UIViewController {
+  final class ChatPageContentController: UIViewController {
     var handOff: ((NativeChatPageController.HandOff) -> Void)? {
       didSet { transcript?.handOff = handOff }
     }
@@ -439,9 +451,9 @@
     var onAttachWebPage: ((String, Int, @escaping (Result<WebPageRefusal?, Error>) -> Void) -> Void)?
     private let picks = NativePicks()
 
-    private let model: TranscriptModel?
+    let model: TranscriptModel?
     /// The app's client of the in-app host, for the page's own sheets.
-    private let client: ScreenHostClient?
+    let client: ScreenHostClient?
     /// The sheets the page opened over itself, which close with it.
     private weak var toolSettings: ToolSettingsSheet?
     private weak var mcpContent: McpContentSheet?
@@ -464,8 +476,8 @@
     private let composer = ChatComposerView()
     private let stack = UIStackView()
     private let titleButton = UIButton(type: .system)
-    private var facts = ChatPageFacts()
-    private var strings: ConduitStrings
+    var facts = ChatPageFacts()
+    var strings: ConduitStrings
     private var draft = SharedDraft()
     private var ink: UIColor = .label
     private var paper: UIColor = .systemBackground
@@ -669,6 +681,8 @@
       pageStyle = content.dark ? .dark : .light
       // `showDraft` takes the facts: it compares them with the last ones.
       strings = Self.strings(facts)
+      // Rename, Delete and Move's prompts in the app's language.
+      rowMenus?.strings = strings
       view.backgroundColor = page
       ink = text
       paper = page
@@ -690,6 +704,7 @@
       showReading()
       view.setNeedsLayout()
       transcript?.show(strings: strings)
+      lastBar = (content, strings, text)
       showBar(content, strings: strings, text: text)
       dressOwnSheets()
     }
@@ -701,6 +716,8 @@
         refusedAsRunning = false
         if !facts.answering { model?.appIsIdle() }
       }
+      // Another chat: what More opened was the last one's.
+      if facts.chatId != self.facts.chatId { chatOpened.close(from: self) }
       self.facts = facts
       // Another chat: an edit of the last one's question ends.
       if let editingQuestion, editingQuestion.conversation != model?.conversation || draft.chatId != facts.chatId {
@@ -890,7 +907,7 @@
 
     /// Presents `alert` over what is presented over the window now, or over
     /// the page.
-    private func presentOnTop(_ alert: UIViewController) {
+    func presentOnTop(_ alert: UIViewController) {
       var top: UIViewController = self
       while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
       recordOpened(alert)
@@ -898,7 +915,7 @@
     }
 
     /// Says `message` in an alert with OK, once it can be seen.
-    private func say(_ message: String) {
+    func say(_ message: String) {
       notices.page(message)
       sayWaiting()
     }
@@ -1169,7 +1186,7 @@
 
     /// A reply runs: the app says so (its own transcript, by the core's
     /// rule), or the services refused a send for one the app does not show.
-    private var answering: Bool {
+    var answering: Bool {
       facts.answering || refusedAsRunning
     }
 
@@ -1283,7 +1300,7 @@
       }
     }
 
-    private func showBar(_ content: ChatPageContent, strings: ConduitStrings, text: UIColor) {
+    func showBar(_ content: ChatPageContent, strings: ConduitStrings, text: UIColor) {
       // The title, and under it the model, which picks another.
       var configuration = UIButton.Configuration.plain()
       configuration.titleAlignment = .center
@@ -1326,31 +1343,89 @@
       sidebar.accessibilityLabel = strings.sidebarButtonLabel
       navigationItem.leftBarButtonItem = sidebar
 
-      let newChat = UIBarButtonItem(
-        title: nil, image: UIImage(systemName: "square.and.pencil"),
-        primaryAction: UIAction { [weak self] _ in self?.handOff?(.newChat) }, menu: nil)
-      newChat.accessibilityLabel = strings.newChat
-      let revision = content.moreRevision
-      let actions = content.moreItems.enumerated().map { index, item in
-        let action = UIAction(
-          title: item.label, image: item.symbol.flatMap { UIImage(systemName: $0) }
-        ) { [weak self] _ in self?.handOff?(.moreItem(index: index, revision: revision)) }
-        if item.destructive { action.attributes.insert(.destructive) }
-        if !item.enabled { action.attributes.insert(.disabled) }
-        return action
+      var trailing: [UIBarButtonItem] = []
+      if facts.showsNewChat {
+        let newChat = UIBarButtonItem(
+          title: nil, image: UIImage(systemName: "square.and.pencil"),
+          primaryAction: UIAction { [weak self] _ in self?.handOff?(.newChat) }, menu: nil)
+        newChat.accessibilityLabel = strings.newChat
+        trailing.append(newChat)
       }
-      // The standard chat page, for everything this page has not got yet.
-      let stepAside = UIAction(
-        title: content.stepAside, image: UIImage(systemName: "arrow.up.forward.app")
-      ) { [weak self] _ in self?.handOff?(.stepAside) }
+      // Computer, then the temporary switch (or Save Chat) nearest the
+      // title, as Flutter's bar reads from the title out; folded into More
+      // when the title would run out of room.
+      let extras = barExtras(strings)
+      lastBarWidth = Double(navigationController?.navigationBar.bounds.width ?? view.bounds.width)
+      let folds =
+        !extras.isEmpty
+        && ChatBarLayout.collapses(
+          barWidth: lastBarWidth, buttons: 2 + trailing.count + extras.count,
+          accessibilityText: traitCollection.preferredContentSizeCategory.isAccessibilityCategory)
+      if !folds { trailing += extras.map(\.button) }
       let more = UIBarButtonItem(
         title: nil, image: UIImage(systemName: "ellipsis.circle"), primaryAction: nil,
-        menu: UIMenu(children: [
-          UIMenu(options: .displayInline, children: actions),
-          UIMenu(options: .displayInline, children: [stepAside]),
-        ]))
+        menu: moreMenu(content, extras: folds ? extras.map(\.action) : []))
       more.accessibilityLabel = strings.more
-      navigationItem.rightBarButtonItems = [more, newChat]
+      moreButton = more
+      navigationItem.rightBarButtonItems = [more] + trailing
     }
+
+    // MARK: Bar buttons
+
+    /// The bar's width the buttons were last laid out for.
+    var lastBarWidth = 0.0
+    /// What the bar last showed, to show again when its room changes.
+    var lastBar: (content: ChatPageContent, strings: ConduitStrings, text: UIColor)?
+    /// Save Chat is on its way.
+    var saving = false
+    /// The bar's More button, where what its menu opens comes from.
+    weak var moreButton: UIBarButtonItem?
+    /// What More opened for the chat (Share Chat's sheets, the chat
+    /// actions' prompts), which closes when the page's chat changes.
+    let chatOpened = OpenedPresentations()
+
+    override func viewWillLayoutSubviews() {
+      super.viewWillLayoutSubviews()
+      let width = Double(navigationController?.navigationBar.bounds.width ?? view.bounds.width)
+      if width != lastBarWidth, let lastBar {
+        showBar(lastBar.content, strings: lastBar.strings, text: lastBar.text)
+      }
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      if previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory,
+        let lastBar
+      {
+        showBar(lastBar.content, strings: lastBar.strings, text: lastBar.text)
+      }
+    }
+
+    // MARK: More
+
+    lazy var pageActions: ChatPageActions? = client.map { client in
+      let actions = ChatPageActions(client: client) { [weak self] in
+        (self?.model?.chatId, self?.model?.conversation ?? -1)
+      }
+      actions.onFailure = { [weak self] failure in
+        guard let self else { return }
+        self.say(ChatRowMenus.message(failure, self.strings))
+      }
+      actions.onOpenChat = { [weak self] chatId in self?.handOff?(.openChat(chatId)) }
+      actions.onShare = { [weak self] chatId in self?.share(chatId) }
+      return actions
+    }
+
+    lazy var rowMenus: ChatRowMenus? = pageActions.map { actions in
+      let menus = ChatRowMenus(target: actions, presenter: self)
+      menus.strings = strings
+      menus.presentOnTop = { [weak self] in
+        self?.chatOpened.add($0)
+        self?.anchorToMore($0)
+        self?.presentOnTop($0)
+      }
+      return menus
+    }
+
   }
 #endif

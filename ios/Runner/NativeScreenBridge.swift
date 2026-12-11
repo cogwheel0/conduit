@@ -560,9 +560,11 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         case .pickModel: PlatformNativeChatPageHandOff(kind: .pickModel)
         case .newChat: PlatformNativeChatPageHandOff(kind: .newChat)
         case .openSettings: PlatformNativeChatPageHandOff(kind: .openSettings)
-        case .moreItem(let index, let revision):
-          PlatformNativeChatPageHandOff(
-            kind: .moreItem, index: Int64(index), revision: Int64(revision))
+        case .setTemporary(let on): PlatformNativeChatPageHandOff(kind: .setTemporary, accepted: on)
+        case .openComputer: PlatformNativeChatPageHandOff(kind: .openComputer)
+        case .openChat(let chatId): PlatformNativeChatPageHandOff(kind: .openChat, chatId: chatId)
+        case .chatSettings: PlatformNativeChatPageHandOff(kind: .chatSettings)
+        case .hermesContext: PlatformNativeChatPageHandOff(kind: .hermesContext)
         case .stepAside: PlatformNativeChatPageHandOff(kind: .stepAside)
         case .draft(let text, let chatId, let revision):
           PlatformNativeChatPageHandOff(
@@ -591,7 +593,7 @@ extension NativeScreenBridge: NativeChatPageHostApi {
       // Whatever shows Flutter's page shows it where the person was reading.
       // An attach action may step aside too (one Flutter's page draws).
       switch request {
-      case .stepAside, .attach, .moreItem, .attachAction:
+      case .stepAside, .attach, .attachAction:
         switch chatPage?.readingPlace() {
         case .end:
           platform.anchorAtEnd = true
@@ -677,17 +679,25 @@ extension NativeScreenBridge: NativeChatPageHostApi {
     }
   }
 
+  extension ChatPageFacts.TemporaryAction {
+    fileprivate init(_ action: PlatformNativeChatTemporaryAction) {
+      switch action {
+      case .none: self = .none
+      case .toggle: self = .toggle
+      case .save: self = .save
+      }
+    }
+  }
+
   extension ChatPageFacts {
     fileprivate init(_ state: PlatformNativeChatPageState) {
       self.init(
         chatId: state.chatId, title: state.title, model: state.model,
         showsModel: state.showsModel, readOnly: state.readOnly, temporary: state.temporary,
         hermes: state.hermes, answering: state.answering,
-        moreItems: state.moreItems.map {
-          ChatPageFacts.MoreItem(
-            label: $0.label, symbol: $0.symbol, destructive: $0.destructive, enabled: $0.enabled)
-        },
-        moreRevision: Int(state.moreRevision), rightToLeft: state.rightToLeft,
+        temporaryAction: ChatPageFacts.TemporaryAction(state.temporaryAction),
+        temporaryActionEnabled: state.temporaryActionEnabled, computer: state.computer,
+        showsNewChat: state.showsNewChat, rightToLeft: state.rightToLeft,
         languageTag: state.languageTag,
         pageColor: UInt32(truncatingIfNeeded: state.pageColor),
         pageTextColor: UInt32(truncatingIfNeeded: state.pageTextColor),

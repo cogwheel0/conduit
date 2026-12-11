@@ -28,5 +28,7 @@
   "accent": true,
   "checked": true,
   "disabled": true,
+  "pending": true,
+  "symbolTint": "positive",
   "confirmMessage": "Change the sample speed?"
 }

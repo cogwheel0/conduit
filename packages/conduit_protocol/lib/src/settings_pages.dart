@@ -71,6 +71,13 @@ enum SettingsKeyboard { url, email, number, decimal }
 enum SettingsPasswordRole { current, newPassword }
 
 /// Where a client draws Settings: some rows are one platform's alone.
+/// A colour a row's symbol is drawn in, by what it means; each client draws
+/// its own platform's colour for it.
+enum SettingsSymbolTint {
+  /// On, working, reachable: an online device.
+  positive,
+}
+
 enum SettingsPlatform { ios, android }
 
 /// What a row holds, and what a client sends back for it: exactly one
@@ -161,6 +168,12 @@ abstract class SettingsRow with _$SettingsRow {
     /// Marked as the one in use.
     @Default(false) bool checked,
     @Default(false) bool disabled,
+
+    /// Working on what it does: a spinner beside it.
+    @Default(false) bool pending,
+
+    /// The colour of its symbol; absent is the page's.
+    SettingsSymbolTint? symbolTint,
 
     /// Asked before the row acts; the title is the answer that goes ahead.
     String? confirmMessage,
