@@ -54,6 +54,7 @@ pub fn empty_queue(chat_id: String) -> QueueState {
         admission_failed: false,
         refusal: None,
         held: false,
+        send_now_offered: false,
         offer: false,
         answering: false,
         stop: false,

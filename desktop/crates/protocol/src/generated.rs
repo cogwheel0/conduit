@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-f8f9b2503c50";
+pub const PROTOCOL_VERSION: &str = "wire-5ff13ae971f8";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -14883,6 +14883,13 @@ pub struct QueueState {
     /// finished answer sends them at once.
     #[serde(default)]
     pub held: bool,
+    /// Each message's Send Now (`queue.sendNow`: stop the running answer,
+    /// then send that message) is offered: while an answer runs in the chat,
+    /// or while a Stop the queue asked for is refused and owed (the core's
+    /// `chatDraftSendNowOffered`). Not while `held`, nor after a refused
+    /// batch with nothing to stop: `queue.retry` is the way then.
+    #[serde(default)]
+    pub send_now_offered: bool,
     /// A message typed now would be queued rather than sent: an answer is
     /// running in a chat that takes queued turns, on every backend but a
     /// Hermes Desktop Gateway (`hermes`).

@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-f8f9b2503c50"
+public let protocolVersion = "wire-5ff13ae971f8"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -35892,6 +35892,12 @@ public struct QueueState: Codable, Equatable, Sendable {
   /// well, instead of following it into the same failure. A stopped or
   /// finished answer sends them at once.
   public var held: Bool
+  /// Each message's Send Now (`queue.sendNow`: stop the running answer,
+  /// then send that message) is offered: while an answer runs in the chat,
+  /// or while a Stop the queue asked for is refused and owed (the core's
+  /// `chatDraftSendNowOffered`). Not while [held], nor after a refused
+  /// batch with nothing to stop: `queue.retry` is the way then.
+  public var sendNowOffered: Bool
   /// A message typed now would be queued rather than sent: an answer is
   /// running in a chat that takes queued turns, on every backend but a
   /// Hermes Desktop Gateway ([hermes]).
@@ -35918,6 +35924,7 @@ public struct QueueState: Codable, Equatable, Sendable {
     admissionFailed: Bool = false,
     refusal: String? = nil,
     held: Bool = false,
+    sendNowOffered: Bool = false,
     offer: Bool = false,
     answering: Bool = false,
     stop: Bool = false,
@@ -35930,6 +35937,7 @@ public struct QueueState: Codable, Equatable, Sendable {
     self.admissionFailed = admissionFailed
     self.refusal = refusal
     self.held = held
+    self.sendNowOffered = sendNowOffered
     self.offer = offer
     self.answering = answering
     self.stop = stop
@@ -35944,6 +35952,7 @@ public struct QueueState: Codable, Equatable, Sendable {
     case admissionFailed
     case refusal
     case held
+    case sendNowOffered
     case offer
     case answering
     case stop
@@ -35959,6 +35968,7 @@ public struct QueueState: Codable, Equatable, Sendable {
     self.admissionFailed = try container.decodeIfPresent(Bool.self, forKey: .admissionFailed) ?? false
     self.refusal = try container.decodeIfPresent(String.self, forKey: .refusal)
     self.held = try container.decodeIfPresent(Bool.self, forKey: .held) ?? false
+    self.sendNowOffered = try container.decodeIfPresent(Bool.self, forKey: .sendNowOffered) ?? false
     self.offer = try container.decodeIfPresent(Bool.self, forKey: .offer) ?? false
     self.answering = try container.decodeIfPresent(Bool.self, forKey: .answering) ?? false
     self.stop = try container.decodeIfPresent(Bool.self, forKey: .stop) ?? false
@@ -35974,6 +35984,7 @@ public struct QueueState: Codable, Equatable, Sendable {
     try container.encode(self.admissionFailed, forKey: .admissionFailed)
     try container.encodeIfPresent(self.refusal, forKey: .refusal)
     try container.encode(self.held, forKey: .held)
+    try container.encode(self.sendNowOffered, forKey: .sendNowOffered)
     try container.encode(self.offer, forKey: .offer)
     try container.encode(self.answering, forKey: .answering)
     try container.encode(self.stop, forKey: .stop)

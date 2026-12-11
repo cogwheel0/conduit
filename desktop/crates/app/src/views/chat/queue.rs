@@ -179,6 +179,12 @@ pub fn queue_panel(
                         let _ = remove.update(cx, |p, cx| p.remove_queued(&remove_id, cx));
                     }))
                     .into_any_element(),
+                ]
+                .into_iter()
+                // Stop & Send only while there is an answer to stop (or a
+                // refused Stop to ask again): held or refused, the card's own
+                // Send or Try Again is the way.
+                .chain(queue.send_now_offered.then(|| {
                     Button::new(
                         ElementId::NamedInteger("queue-send-now".into(), i as u64),
                         l10n.queued_draft_send_now(),
@@ -187,8 +193,9 @@ pub fn queue_panel(
                     .on_click(Rc::new(move |_, _, cx| {
                         let _ = now.update(cx, |p, cx| p.send_queued_now(&now_id, cx));
                     }))
-                    .into_any_element(),
-                ]
+                    .into_any_element()
+                }))
+                .collect()
             };
             div()
                 .id(ElementId::NamedInteger("queued-draft".into(), i as u64))

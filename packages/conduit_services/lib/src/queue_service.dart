@@ -372,6 +372,10 @@ extension TurnsQueue on TurnsService {
       admissionFailed: queue.admissionFailed,
       refusal: queue.admissionFailed ? queue.refusal : null,
       held: queue.held,
+      sendNowOffered: chatDraftSendNowOffered(
+        queue,
+        answering: scope.read(chatMainAnswerActiveProvider),
+      ),
     );
   }
 

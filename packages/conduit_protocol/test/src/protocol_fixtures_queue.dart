@@ -17,6 +17,7 @@ final Map<String, Object> queueFixtures = <String, Object>{
     phase: QueuePhase.admitting,
     admissionFailed: true,
     offer: true,
+    sendNowOffered: true,
   ),
   'queueStateHeld': const QueueState(
     chatId: 'direct-local:5d2e',

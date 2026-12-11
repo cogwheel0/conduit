@@ -156,6 +156,13 @@ abstract class QueueState with _$QueueState {
     /// finished answer sends them at once.
     @Default(false) bool held,
 
+    /// Each message's Send Now (`queue.sendNow`: stop the running answer,
+    /// then send that message) is offered: while an answer runs in the chat,
+    /// or while a Stop the queue asked for is refused and owed (the core's
+    /// `chatDraftSendNowOffered`). Not while [held], nor after a refused
+    /// batch with nothing to stop: `queue.retry` is the way then.
+    @Default(false) bool sendNowOffered,
+
     /// A message typed now would be queued rather than sent: an answer is
     /// running in a chat that takes queued turns, on every backend but a
     /// Hermes Desktop Gateway ([hermes]).

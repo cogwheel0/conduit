@@ -184,6 +184,41 @@ void main() {
       check(q.sent).deepEquals(['Then the glaze']);
     });
 
+    test('a held queue offers no Send Now: with no answer running there is '
+        'nothing to stop, and its own Send is the way', () async {
+      final q = _Queue.start(routes['LibreChat']!.chat);
+      final draft = q.queue.enqueue('Then the glaze')!;
+      check(
+        chatDraftSendNowOffered(q.active!, answering: true),
+      ).isTrue();
+      q.finishAnswer(failed: true);
+
+      check(
+        chatDraftSendNowOffered(
+          q.active!,
+          answering: q.read(chatMainAnswerActiveProvider),
+        ),
+      ).isFalse();
+      check(
+        await q.queue.sendNow(draft.id),
+      ).equals(ChatDraftSendNowOutcome.unavailable);
+      check(q.sent).isEmpty();
+      check(q.stops).equals(0);
+    });
+
+    test('a refused batch offers no Send Now: Try Again is the way', () async {
+      final q = _Queue.start(
+        routes['a Direct connection, kept on the device']!.chat,
+      )..refuseWith = DirectChatInputException('Attach at most 4 pictures.');
+      q.queue.enqueue('Compare these');
+      q.finishAnswer();
+      await q.refused;
+
+      check(
+        chatDraftSendNowOffered(q.active!, answering: false),
+      ).isFalse();
+    });
+
     test('a stopped answer sends the queue at once', () async {
       final q = _Queue.start(routes['LibreChat']!.chat);
       q.queue.enqueue('Then the glaze');

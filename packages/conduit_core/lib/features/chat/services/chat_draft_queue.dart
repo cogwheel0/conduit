@@ -164,6 +164,7 @@ final class ChatDraftQueue {
     this.admissionFailed = false,
     this.refusal,
     this.held = false,
+    this.stopRefused = false,
   });
 
   final String id;
@@ -208,6 +209,11 @@ final class ChatDraftQueue {
   /// ends well, rather than following it into the same failure.
   final bool held;
 
+  /// A Stop the queue asked for (Send Now's, or one a batch was owed) was
+  /// refused by the server, whose task may still be running: Send Now
+  /// stays offered, to ask it again.
+  final bool stopRefused;
+
   ChatDraftQueue _copyWith({
     String? chatId,
     List<QueuedChatDraft>? drafts,
@@ -216,6 +222,7 @@ final class ChatDraftQueue {
     bool? admissionFailed,
     String? Function()? refusal,
     bool? held,
+    bool? stopRefused,
   }) => ChatDraftQueue._(
     id: id,
     chatId: chatId ?? this.chatId,
@@ -232,6 +239,7 @@ final class ChatDraftQueue {
     admissionFailed: admissionFailed ?? this.admissionFailed,
     refusal: refusal == null ? this.refusal : refusal(),
     held: held ?? this.held,
+    stopRefused: stopRefused ?? this.stopRefused,
   );
 
   QueuedChatDraft? draftById(String draftId) =>
@@ -239,6 +247,18 @@ final class ChatDraftQueue {
 
   bool isFrozen(String draftId) => frozenDraftIds.contains(draftId);
 }
+
+/// Whether [queue]'s Send Now (stop the running answer, then send one
+/// draft) is offered: while an answer runs in its chat ([answering], the
+/// chat's [chatMainAnswerActiveProvider]), or while a Stop it asked for is
+/// refused and owed. Held after a failed answer, or refused with nothing
+/// to stop, the queue's own Send (or Try Again) is the way.
+bool chatDraftSendNowOffered(
+  ChatDraftQueue queue, {
+  required bool answering,
+}) =>
+    queue.phase == ChatDraftQueuePhase.idle &&
+    (answering || queue.stopRefused);
 
 /// What became of a send-now request.
 enum ChatDraftSendNowOutcome {
@@ -863,7 +883,10 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     final draft = queue?.draftById(draftId);
     if (queue == null ||
         draft == null ||
-        queue.phase != ChatDraftQueuePhase.idle ||
+        !chatDraftSendNowOffered(
+          queue,
+          answering: ref.read(chatMainAnswerActiveProvider),
+        ) ||
         !_canDrainRoute(ref.read)) {
       return ChatDraftSendNowOutcome.unavailable;
     }
@@ -895,7 +918,10 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         // The response has stopped on screen, so the queue would otherwise send
         // the draft on its own as soon as it is idle, with the server's task
         // possibly still running. It waits for the user to retry instead.
-        _replace(queueId, (queue) => queue._copyWith(admissionFailed: true));
+        _replace(
+          queueId,
+          (queue) => queue._copyWith(admissionFailed: true, stopRefused: true),
+        );
         return ChatDraftSendNowOutcome.stopFailed;
       }
       if (!chatMutationTokenStillActive(ref, owner) ||
@@ -1098,7 +1124,12 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       if (cancelling == null && owed == null) return null;
       return () async {
         if (cancelling != null) {
-          final refused = await _settleOwedWork(queueId, draftIds, cancelling);
+          final refused = await _settleOwedWork(
+            queueId,
+            draftIds,
+            cancelling,
+            stop: true,
+          );
           if (refused != null) return refused;
         }
         final stopped = owed ?? _owedStoppedAnswers(queueId);
@@ -1307,8 +1338,9 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   Future<ChatDraftSendNowOutcome?> _settleOwedWork(
     String queueId,
     List<String> draftIds,
-    Future<bool> owed,
-  ) async {
+    Future<bool> owed, {
+    bool stop = false,
+  }) async {
     final owner = captureChatMutationOwner(
       ref,
       ref.read(activeConversationProvider),
@@ -1334,6 +1366,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         phase: ChatDraftQueuePhase.idle,
         frozenDraftIds: const <String>[],
         admissionFailed: here ? true : queue.admissionFailed,
+        stopRefused: here && stop && !stored ? true : queue.stopRefused,
       ),
     );
     return here
@@ -1359,6 +1392,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         phase: ChatDraftQueuePhase.idle,
         frozenDraftIds: const <String>[],
         admissionFailed: false,
+        stopRefused: false,
       ),
     );
     _releaseAttachments(queueId, [

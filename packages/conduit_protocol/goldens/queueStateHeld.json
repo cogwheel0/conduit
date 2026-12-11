@@ -15,6 +15,7 @@
   "admissionFailed": true,
   "refusal": "This model takes at most 4 pictures in one message.",
   "held": true,
+  "sendNowOffered": false,
   "offer": false,
   "answering": false,
   "stop": false,

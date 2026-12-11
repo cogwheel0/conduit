@@ -640,16 +640,23 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet> {
                           ? null
                           : () => _removeDraft(queue, draft),
                     ),
-                    const SizedBox(width: Spacing.xs),
-                    ConduitButton(
-                      key: Key('chat-draft-send-now-${draft.id}'),
-                      text: l10n.queuedDraftSendNow,
-                      isCompact: true,
-                      onPressed:
-                          busy || readiness != ChatDraftReadiness.ready
-                          ? null
-                          : () => _sendNow(draft),
-                    ),
+                    // Only while there is an answer to stop, or a refused
+                    // Stop to ask again (the core's rule): held or refused,
+                    // the sheet's Send or Try Again is the way.
+                    if (chatDraftSendNowOffered(
+                      queue,
+                      answering: ref.watch(chatMainAnswerActiveProvider),
+                    )) ...[
+                      const SizedBox(width: Spacing.xs),
+                      ConduitButton(
+                        key: Key('chat-draft-send-now-${draft.id}'),
+                        text: l10n.queuedDraftSendNow,
+                        isCompact: true,
+                        onPressed: readiness != ChatDraftReadiness.ready
+                            ? null
+                            : () => _sendNow(draft),
+                      ),
+                    ],
                   ],
           ),
         ],
