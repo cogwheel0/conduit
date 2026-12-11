@@ -137,3 +137,16 @@ fn return_in_the_list_column_goes_into_the_note(cx: &mut gpui_kit::TestAppContex
     });
     assert!(in_note, "the keyboard stayed in the list");
 }
+
+/// Back to All Notes (no note open): the list selects nothing, as the note
+/// area beside it says.
+#[gpui_kit::test]
+fn no_note_open_no_row_selected(cx: &mut gpui_kit::TestAppContext) {
+    let (stores, area, vcx) = listed(cx, 1000.);
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.open_item(AreaItem::AllNotes, cx));
+    vcx.run_until_parked();
+    let selected = area.read_with(vcx, |a, cx| a.list.read(cx).selected().map(str::to_string));
+    assert_eq!(selected, None, "a row stayed selected beside no note");
+}

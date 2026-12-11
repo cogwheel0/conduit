@@ -312,6 +312,13 @@ impl NotesList {
         cx.notify();
     }
 
+    /// Nothing selected (the note area beside the list is empty).
+    pub fn clear_selection(&mut self, cx: &mut Context<Self>) {
+        if self.cursor.take().is_some() {
+            cx.notify();
+        }
+    }
+
     /// Whether the list is the column beside the note open.
     fn beside_note(&self, window: &Window, cx: &App) -> bool {
         let open = matches!(

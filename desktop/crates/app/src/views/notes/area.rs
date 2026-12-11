@@ -154,7 +154,15 @@ impl NotesArea {
             }
             Some(AreaItem::AllNotes) => {
                 self.leave_current(window, cx);
-                self.list.update(cx, |l, cx| l.shown(window, cx));
+                // Beside an empty note area, no row is selected.
+                let beside = shown(crate::views::main_window::PaneWidth::of(window, cx), false)
+                    == Shown::Both;
+                self.list.update(cx, |l, cx| {
+                    if beside {
+                        l.clear_selection(cx);
+                    }
+                    l.shown(window, cx)
+                });
             }
             _ => self.leave_current(window, cx),
         }
