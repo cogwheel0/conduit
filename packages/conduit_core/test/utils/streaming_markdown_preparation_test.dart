@@ -407,6 +407,17 @@ result
       '-```\n    ```\n\n10 **a** b',
       '    ```\n>\n\n```` x **a**',
       '    ``` ```\n\n *a* b',
+      '- ```\n  x\n  ```\n\nfoo **a**',
+      '*\n\n```',
+      '**a**\n\n---',
+      '#\n\n1.x',
+      '# 1.\n\n  1. word',
+      'x```\n\n```y',
+      't```\n1. y```\n    ~~~\n\n `y',
+      'Run the tests with ```npm test```\n\n'
+          'Then read the output.\n\nIt lists **failures** first.\n\n'
+          '```sh\nnpm test\n```\n\nDone.',
+      '- Run ```npm test```\n\n  Then read it.\n\n```sh\nnpm test\n```\n\nDone.',
     ];
 
     for (

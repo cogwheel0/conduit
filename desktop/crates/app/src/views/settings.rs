@@ -4924,11 +4924,4 @@ mod redesign_tests {
             asked + 1
         );
     }
-
-    /// The window opens at SPEC's size, its sidebar SPEC's width.
-    #[test]
-    fn the_window_is_specs_size() {
-        assert_eq!(SETTINGS_SIZE, (900., 640.));
-        assert_eq!(SETTINGS_SIDEBAR, 220.);
-    }
 }

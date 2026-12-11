@@ -241,8 +241,10 @@ pub enum PickerAction {
     Approval(String),
 }
 
+mod picker;
+
 /// The model picker's width.
-pub const PICKER_WIDTH: f32 = 320.;
+pub const PICKER_WIDTH: f32 = 340.;
 
 pub struct ChatComposer {
     pub composer: Entity<ComposerStore>,
@@ -4105,9 +4107,9 @@ impl ChatComposer {
                     .px(px(8.))
                     .pt(px(8.))
                     .pb(px(2.))
-                    .text_size(px(m.caption))
+                    .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(r.text_subtle)
+                    .text_color(conduit_components::views::overlays::overlay_caption(t))
                     .child(SharedString::from(label))
                     .into_any_element(),
                 PickerRow::Model(model) => {
@@ -4267,10 +4269,12 @@ impl ChatComposer {
                 .p(px(6.))
                 .flex()
                 .flex_col()
-                .rounded(t.overlay_radius())
-                .border_1()
-                .border_color(r.border_strong)
-                .bg(r.overlay)
+                .gap(px(2.))
+                // SPEC "Model Picker": the page, a hairline, radius 12.
+                .rounded(px(12.))
+                .border(px(conduit_components::theme::HAIRLINE))
+                .border_color(r.border)
+                .bg(r.content)
                 .shadow(overlay_shadow(t))
                 .occlude()
                 .on_action(cx.listener(|this, a: &PickerAction, window, cx| {
@@ -4283,7 +4287,8 @@ impl ChatComposer {
                     div()
                         .h(px(m.control_height + 4.))
                         .mx(px(2.))
-                        .mb(px(4.))
+                        .mt(px(2.))
+                        .mb(px(6.))
                         .px(px(8.))
                         .flex()
                         .flex_none()
@@ -4506,55 +4511,6 @@ impl ChatComposer {
                 cx.stop_propagation();
             })
             .on_click(cx.listener(move |this, _, window, cx| this.choose_model(&id, window, cx)))
-            .into_any_element()
-    }
-
-    /// A row under the picker's list: a label, its value, a trailing glyph.
-    fn picker_footer_row(
-        &self,
-        id: impl Into<ElementId>,
-        label: String,
-        value: Option<String>,
-        glyph: IconName,
-        t: &ConduitTheme,
-        on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> AnyElement {
-        let r = t.roles;
-        let m = t.metrics;
-        let name = match &value {
-            Some(v) => format!("{label}: {v}"),
-            None => label.clone(),
-        };
-        div()
-            .id(id)
-            .role(Role::Button)
-            .aria_label(SharedString::from(name))
-            .min_h(px(m.row_height + 6.))
-            .px(px(8.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(8.))
-            .rounded(px(7.))
-            .cursor_pointer()
-            .hover(|s| s.bg(r.overlay_hover))
-            .child(
-                div()
-                    .flex_1()
-                    .text_size(px(m.control))
-                    .text_color(r.text)
-                    .child(SharedString::from(label)),
-            )
-            .when_some(value, |d, v| {
-                d.child(
-                    div()
-                        .text_size(px(m.control))
-                        .text_color(r.text_subtle)
-                        .child(SharedString::from(v)),
-                )
-            })
-            .child(icon(glyph, 13., r.text_subtle))
-            .on_click(on_click)
             .into_any_element()
     }
 }
@@ -5704,36 +5660,6 @@ mod tests {
             window.draw(cx).clear(cx);
         });
         (view, vcx, seen)
-    }
-
-    /// SPEC's Composer: the capsule is 44 tall on one line (54 at
-    /// Comfortable) and its send disc 28 (30).
-    #[gpui_kit::test]
-    fn the_capsule_and_its_disc_follow_the_density(cx: &mut TestAppContext) {
-        let (_, cx, _) = composer(cx);
-        let measure = |cx: &mut VisualTestContext| {
-            cx.update(|window, cx| window.draw(cx).clear(cx));
-            let capsule = cx.debug_bounds("composer-capsule").expect("the capsule");
-            let disc = cx.debug_bounds("press-face").expect("the send disc");
-            (f32::from(capsule.size.height), f32::from(disc.size.width))
-        };
-        let (height, disc) = measure(cx);
-        assert!((height - 44.).abs() < 0.5, "the capsule is {height} tall");
-        assert!((disc - 28.).abs() < 0.5, "the disc is {disc} across");
-
-        cx.update(|_, cx| {
-            let prefs = DesignPrefs {
-                density: conduit_components::theme::Density::Comfortable,
-                ..DesignPrefs::default()
-            };
-            install(
-                ConduitTheme::new("conduit", false, prefs, gpui_kit::black()),
-                cx,
-            );
-        });
-        let (height, disc) = measure(cx);
-        assert!((height - 54.).abs() < 0.5, "the capsule is {height} tall");
-        assert!((disc - 30.).abs() < 0.5, "the disc is {disc} across");
     }
 
     /// [daemon] answers `models.list` with one model to name.

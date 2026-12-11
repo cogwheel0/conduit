@@ -3685,6 +3685,38 @@ const Map<String, String> protocolGoldens = <String, String>{
   "hiddenScheduledRuns": 4
 }''',
 
+  'hermesMarkedAllRead': r'''
+{
+  "sessions": {
+    "sessions": [
+      {
+        "id": "s2",
+        "chatId": "local:hermes_s2",
+        "title": "",
+        "pinned": false,
+        "archived": false,
+        "hidden": false,
+        "running": false,
+        "unread": false
+      },
+      {
+        "id": "s6",
+        "chatId": "local:hermes_s6",
+        "title": "",
+        "pinned": false,
+        "archived": false,
+        "hidden": false,
+        "running": false,
+        "unread": true
+      }
+    ],
+    "archived": [],
+    "archivedFailed": false,
+    "hiddenScheduledRuns": 0
+  },
+  "notMarked": 1
+}''',
+
   'hermesSessionsSetAside': r'''
 {
   "sessions": [

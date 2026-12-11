@@ -31,9 +31,11 @@ use std::time::Duration;
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::announce::{Priority, live_text};
 use conduit_components::assets::{IconName, icon};
+use conduit_components::strings::ActiveStrings as _;
 use conduit_components::theme::with_alpha;
 use conduit_components::views::focus::{ControlExt as _, Ring};
-use conduit_components::views::kit::{IconButton, Switch, bare_input, field_frame};
+use conduit_components::views::kit::{IconButton, Switch, bare_input};
+use conduit_components::views::sidebar::search_pill;
 use conduit_protocol::{
     AccessResourceKind, Event, NoticeLevel, WorkspaceAccess, WorkspaceDuplicate, WorkspaceItem,
     WorkspaceKind, WorkspaceQuery, WorkspaceRef, WorkspaceSectionAccess, events, methods,
@@ -1318,22 +1320,19 @@ pub fn deleted_text(section: WorkspaceSection, l: &L10n) -> String {
 impl WorkspacePane {
     fn header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.conduit().clone();
-        let r = t.roles;
         let l = cx.l10n().clone();
         let section = self.section;
         let access = self.allows(section);
         let list = self.list(section).clone();
-        let field = field_frame(
+        let field = search_pill(
+            Some(
+                bare_input(&self.search, l.desktop_search(), t.metrics.control).into_any_element(),
+            ),
             self.search.read(cx).focus_handle(cx).is_focused(window),
-            t.metrics.control_height,
-            cx,
-        )
-        .child(icon(IconName::Search, 13., r.text_subtle))
-        .child(div().flex_1().min_w_0().child(bare_input(
-            &self.search,
-            l.desktop_search(),
-            t.metrics.control,
-        )));
+            &t,
+            cx.strings(),
+            None,
+        );
         let mut views = vec![
             Choice::new("all", l.desktop_workspace_knowledge_view_all()),
             Choice::new("created", l.workspace_knowledge_view_created()),

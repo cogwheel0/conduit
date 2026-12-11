@@ -20,8 +20,10 @@ use chrono::Local;
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::announce::{Priority, live_text};
 use conduit_components::assets::{IconName, icon};
+use conduit_components::strings::ActiveStrings as _;
 use conduit_components::theme::ConduitTheme;
-use conduit_components::views::kit::{Button, ClickHandler, IconButton, bare_input, field_frame};
+use conduit_components::views::kit::{Button, ClickHandler, IconButton, bare_input};
+use conduit_components::views::sidebar::search_pill;
 use conduit_protocol::{NoteQuery, NoteSection, NoteSummary, methods};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -641,35 +643,20 @@ fn heading_row(
         .aria_expanded(open)
         .aria_label(SharedString::from(format!("{label}, {count}")))
         .w_full()
-        .px(px(28.))
-        .pt(px(14.))
-        .pb(px(4.))
-        .flex()
-        .items_center()
-        .gap(px(6.))
+        .px(px(22.))
+        .pt(px(10.))
         .cursor_pointer()
         .child(
-            div()
-                .text_size(px(t.metrics.small + 0.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(r.text_subtle)
-                .child(label),
+            conduit_components::views::primitives::heading_face(
+                label.into(),
+                Some(if open { 1. } else { 0. }),
+                Some(count.to_string().into()),
+                t,
+            )
+            .id("face")
+            .hover(move |s| s.bg(r.hover))
+            .active(move |s| s.bg(r.pressed)),
         )
-        .child(
-            div()
-                .text_size(px(t.metrics.small))
-                .text_color(r.text_faint)
-                .child(count.to_string()),
-        )
-        .child(icon(
-            if open {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            },
-            11.,
-            r.text_faint,
-        ))
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_group(group, cx)))
 }
 
@@ -727,29 +714,28 @@ impl Render for NotesList {
             .pb(px(10.))
             .child(
                 div().flex_1().min_w_0().child(
-                    field_frame(focused, t.metrics.control_height, cx)
-                        .child(icon(IconName::Search, 14., r.text_subtle))
-                        .child(
-                            div().flex_1().min_w_0().child(
-                                bare_input(
-                                    &self.search,
-                                    l.desktop_search_notes(),
-                                    t.metrics.control,
-                                )
-                                .accessibility_id("notes-search-field"),
-                            ),
-                        )
-                        .when_some(clear, |d, clear| {
-                            d.child(
-                                IconButton::new(
-                                    "notes-search-clear",
-                                    IconName::CircleX,
-                                    l.desktop_clear_search(),
-                                )
-                                .size(20., 13.)
-                                .on_click(clear),
+                    search_pill(
+                        Some(
+                            bare_input(&self.search, l.desktop_search_notes(), t.metrics.control)
+                                .accessibility_id("notes-search-field")
+                                .into_any_element(),
+                        ),
+                        focused,
+                        &t,
+                        cx.strings(),
+                        None,
+                    )
+                    .when_some(clear, |d, clear| {
+                        d.child(
+                            IconButton::new(
+                                "notes-search-clear",
+                                IconName::CircleX,
+                                l.desktop_clear_search(),
                             )
-                        }),
+                            .size(20., 13.)
+                            .on_click(clear),
+                        )
+                    }),
                 ),
             )
             .child(

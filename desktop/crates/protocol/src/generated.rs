@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-661dc8294b51";
+pub const PROTOCOL_VERSION: &str = "wire-bbf9ad850f6e";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -8913,6 +8913,18 @@ pub struct HermesSessionDto {
     /// Mark as Unread are not offered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unread: Option<bool>,
+}
+
+/// Reply to `hermes.markAllRead`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesMarkedAllRead {
+    /// The sessions as they are after it.
+    pub sessions: HermesSessions,
+    /// Sessions with news the gateway would not mark read: they keep their
+    /// mark.
+    #[serde(default)]
+    pub not_marked: i64,
 }
 
 /// Reply to `hermes.sessions`.
@@ -24737,6 +24749,23 @@ pub mod methods {
         type Result = super::HermesSessions;
     }
 
+    /// Mark All as Read on Hermes's side: every listed session with news
+    /// (conversations and bot chats, archived ones too) marked read on the
+    /// gateway, and every room read up to what was last said. A session the
+    /// gateway refuses keeps its mark and is counted; the rest go on. Answers
+    /// with the sessions as they are after it; the rooms' list follows as
+    /// `hermes.rooms.listChanged`.
+    ///
+    /// `hermes.markAllRead`: no params -> HermesMarkedAllRead.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesMarkAllRead;
+
+    impl RpcMethod for HermesMarkAllRead {
+        const NAME: &'static str = "hermes.markAllRead";
+        type Params = NoParams;
+        type Result = super::HermesMarkedAllRead;
+    }
+
     /// Continues a read-only session's chat in a session this app owns:
     /// Hermes's fork (Continue Here) or a copy; answers with the session to
     /// open.
@@ -28172,6 +28201,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("HermesSessions"),
     },
     MethodSpec {
+        name: "hermes.markAllRead",
+        params: None,
+        result: Some("HermesMarkedAllRead"),
+    },
+    MethodSpec {
         name: "hermes.sessions.continue",
         params: Some("HermesContinue"),
         result: Some("HermesSessionDto"),
@@ -30143,6 +30177,7 @@ pub mod conformance {
         "HermesJobRef",
         "HermesJobToggle",
         "HermesJobs",
+        "HermesMarkedAllRead",
         "HermesMcpAdd",
         "HermesMcpApiKey",
         "HermesMcpCatalog",
@@ -30984,6 +31019,7 @@ pub mod conformance {
             "HermesJobRef" => roundtrip::<super::HermesJobRef>(json),
             "HermesJobToggle" => roundtrip::<super::HermesJobToggle>(json),
             "HermesJobs" => roundtrip::<super::HermesJobs>(json),
+            "HermesMarkedAllRead" => roundtrip::<super::HermesMarkedAllRead>(json),
             "HermesMcpAdd" => roundtrip::<super::HermesMcpAdd>(json),
             "HermesMcpApiKey" => roundtrip::<super::HermesMcpApiKey>(json),
             "HermesMcpCatalog" => roundtrip::<super::HermesMcpCatalog>(json),

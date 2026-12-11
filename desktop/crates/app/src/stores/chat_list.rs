@@ -1278,12 +1278,15 @@ impl ChatListStore {
     }
 
     /// `chats.share`: makes or updates the link (`publish`), or reads it,
-    /// and sets who may open it when `audience` is given.
+    /// and sets who may open it when `audience` is given. A publish after a
+    /// read the server did not confirm sends that read's share id
+    /// (`unconfirmed_share_id`). Share Chat says why one failed, in place.
     pub fn share(
         &mut self,
         id: &str,
         publish: bool,
         audience: Option<conduit_protocol::ShareAudience>,
+        unconfirmed_share_id: Option<String>,
         cx: &mut Context<Self>,
     ) -> Task<Result<ChatShare, RpcError>> {
         let call = self
@@ -1292,22 +1295,9 @@ impl ChatListStore {
                 id: id.into(),
                 publish,
                 audience,
-                unconfirmed_share_id: None,
+                unconfirmed_share_id,
             });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            if let Err(error) = &result {
-                this.update(cx, |_, cx| {
-                    cx.emit(ChatListEvent::Failed {
-                        action: ChatAction::Share,
-                        error: error.clone(),
-                        retry: None,
-                    })
-                })
-                .ok();
-            }
-            result
-        })
+        cx.spawn(async move |_, _| call.await)
     }
 
     /// `id`'s answer is running in a window. The list holds its dot back
@@ -1395,10 +1385,12 @@ impl ChatListStore {
         Box::pin(async move { call.await.map(|_| ()) })
     }
 
-    /// `chats.unshare`: deletes the chat's link.
+    /// `chats.unshare`: deletes the chat's link; a failure is said as the
+    /// list's other changes are (`report`), or by the caller.
     pub fn unshare(
         &mut self,
         id: &str,
+        report: bool,
         cx: &mut Context<Self>,
     ) -> Task<Result<ChatShare, RpcError>> {
         let call = self
@@ -1406,7 +1398,7 @@ impl ChatListStore {
             .call::<methods::ChatsUnshare>(&ChatRef { id: id.into() });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
-            if let Err(error) = &result {
+            if report && let Err(error) = &result {
                 this.update(cx, |_, cx| {
                     cx.emit(ChatListEvent::Failed {
                         action: ChatAction::Share,

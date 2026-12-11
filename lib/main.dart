@@ -54,6 +54,7 @@ import 'platform/ios_share_staging.dart';
 import 'platform/just_audio_playback.dart';
 import 'platform/read_aloud_host.dart';
 import 'platform/record_audio_capture.dart';
+import 'platform/screen_dump.dart';
 import 'platform/flutter_secure_key_value_store.dart';
 import 'platform/flutter_system_languages.dart';
 import 'platform/flutter_key_value_store.dart';
@@ -691,6 +692,7 @@ void main() {
       }
 
       installConduitErrorWidgetBuilder();
+      installScreenDump();
 
       runApp(
         UncontrolledProviderScope(

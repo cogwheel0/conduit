@@ -9,7 +9,7 @@ use std::rc::Rc;
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::IconName;
 use conduit_components::strings::ActiveStrings as _;
-use conduit_components::views::kit::{Button, Segment, Segmented, Switch, bare_input};
+use conduit_components::views::kit::{Button, IconButton, Segment, Segmented, Switch, bare_input};
 use conduit_components::views::primitives::{
     CardRow, ConnectionRow, Trailing, group_card, settings_heading,
 };
@@ -289,11 +289,12 @@ impl Render for CapabilitiesPane {
         )
         .accessibility_id("capabilities-search-field")
         .into_any_element();
+        // Too narrow for the list and the detail side by side: one column,
+        // and the search field on its own row under the tabs.
+        let one_column = stacked(crate::views::main_window::PaneWidth::of(window, cx));
         let search = search_pill(Some(field), search_focused, &t, cx.strings(), None)
-            // Narrow, it gives way to the tabs.
-            .flex_1()
-            .min_w(px(96.))
-            .max_w(px(260.));
+            .w(px(260.))
+            .max_w_full();
         let list = entries(self.tab, ready_catalog, ready_mcp, &query);
         let chosen = self
             .chosen
@@ -587,7 +588,6 @@ impl Render for CapabilitiesPane {
         });
         // Too narrow for both: one column, the chosen entry's detail pushed
         // over the list with a way back (as Settings' deep pages).
-        let one_column = stacked(crate::views::main_window::PaneWidth::of(window, cx));
         let tab_name = tab_label(self.tab, &l);
         let body = if !one_column {
             div()
@@ -627,15 +627,34 @@ impl Render for CapabilitiesPane {
                     .flex()
                     .flex_col()
                     .gap(px(10.))
+                    // The redesign's back control: a chevron named for where
+                    // it goes, beside the list's name.
                     .child(
-                        div().flex().child(tagged(
-                            "capabilities-back",
-                            Button::new("capabilities-back", format!("{} {}", l.back(), tab_name))
-                                .icon(IconName::ChevronLeft)
-                                .on_click(Rc::new(move |_, _, cx| {
-                                    this.update(cx, |p, cx| p.back(cx)).ok();
-                                })),
-                        )),
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(tagged(
+                                "capabilities-back",
+                                IconButton::new(
+                                    "capabilities-back",
+                                    IconName::ChevronLeft,
+                                    back_label(self.tab, &l),
+                                )
+                                .size(28., 15.)
+                                .on_click(Rc::new(
+                                    move |_, _, cx| {
+                                        this.update(cx, |p, cx| p.back(cx)).ok();
+                                    },
+                                )),
+                            ))
+                            .child(
+                                div()
+                                    .text_size(px(15.))
+                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                    .text_color(t.roles.text)
+                                    .child(tab_name.clone()),
+                            ),
                     )
                     .children(detail),
             )
@@ -660,13 +679,14 @@ impl Render for CapabilitiesPane {
             .child(
                 div()
                     .flex_none()
-                    .px(px(28.))
+                    .px(px(if one_column { 20. } else { 28. }))
                     .pt(px(8.))
                     .pb(px(12.))
                     .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(12.))
+                    .when(one_column, |d| d.flex_col().items_start().gap(px(8.)))
+                    .when(!one_column, |d| {
+                        d.items_center().justify_between().gap(px(12.))
+                    })
                     .child(tabs_control)
                     .child(search),
             )
@@ -698,13 +718,22 @@ pub fn mcp_action(
     )
 }
 
+/// The pushed detail's back control's name: back to the tab's list.
+pub fn back_label(tab: CapTab, l: &L10n) -> String {
+    l.desktop_back_to(&tab_label(tab, l))
+}
+
 /// The label for where a server is: its address, or what Hermes runs.
 pub fn address_label(description: &str, l: &L10n) -> String {
+    // Hermes says an address, else a command, else only the transport,
+    // and not which: a word with no path or argument claims nothing.
     let d = description.trim();
     if d.starts_with("http://") || d.starts_with("https://") {
         l.server_url()
-    } else {
+    } else if d.contains(char::is_whitespace) || d.contains('/') {
         l.desktop_hermes_mcp_by_command()
+    } else {
+        l.desktop_details()
     }
 }
 
@@ -1009,6 +1038,13 @@ mod tests {
         .expect("synthetic servers")
     }
 
+    /// The back control says where it goes.
+    #[test]
+    fn the_back_control_names_the_list() {
+        let l = L10n::new("en");
+        assert_eq!(back_label(CapTab::Mcp, &l), "Back to MCP Servers");
+    }
+
     /// A command is not called an address.
     #[test]
     fn a_command_is_not_called_an_address() {
@@ -1017,7 +1053,17 @@ mod tests {
             address_label("https://notes.example.test/mcp", &l),
             l.server_url()
         );
-        assert_ne!(address_label("npx tide-feed", &l), l.server_url());
+        assert_eq!(
+            address_label("npx tide-feed", &l),
+            l.desktop_hermes_mcp_by_command()
+        );
+        assert_eq!(
+            address_label("/usr/bin/python3", &l),
+            l.desktop_hermes_mcp_by_command()
+        );
+        // Neither an address nor a command (the transport, when Hermes says
+        // nothing else): no claim about what it is.
+        assert_eq!(address_label("stdio", &l), l.desktop_details());
     }
 
     /// Side by side while the list, the gap, the padding and a usable

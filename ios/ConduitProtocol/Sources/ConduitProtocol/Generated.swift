@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-661dc8294b51"
+public let protocolVersion = "wire-bbf9ad850f6e"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -21039,6 +21039,40 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.source, forKey: .source)
     try container.encode(self.running, forKey: .running)
     try container.encodeIfPresent(self.unread, forKey: .unread)
+  }
+}
+
+/// Reply to `hermes.markAllRead`.
+public struct HermesMarkedAllRead: Codable, Equatable, Sendable {
+  /// The sessions as they are after it.
+  public var sessions: HermesSessions
+  /// Sessions with news the gateway would not mark read: they keep their
+  /// mark.
+  public var notMarked: Int
+
+  public init(
+    sessions: HermesSessions,
+    notMarked: Int = 0
+  ) {
+    self.sessions = sessions
+    self.notMarked = notMarked
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case sessions
+    case notMarked
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.sessions = try container.decode(HermesSessions.self, forKey: .sessions)
+    self.notMarked = try container.decodeIfPresent(Int.self, forKey: .notMarked) ?? 0
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.sessions, forKey: .sessions)
+    try container.encode(self.notMarked, forKey: .notMarked)
   }
 }
 
@@ -51187,6 +51221,20 @@ public enum Methods {
     public typealias Result = ConduitProtocol.HermesSessions
   }
 
+  /// Mark All as Read on Hermes's side: every listed session with news
+  /// (conversations and bot chats, archived ones too) marked read on the
+  /// gateway, and every room read up to what was last said. A session the
+  /// gateway refuses keeps its mark and is counted; the rest go on. Answers
+  /// with the sessions as they are after it; the rooms' list follows as
+  /// `hermes.rooms.listChanged`.
+  ///
+  /// `hermes.markAllRead`: no params -> HermesMarkedAllRead.
+  public enum HermesMarkAllRead: ConduitMethod {
+    public static let name = "hermes.markAllRead"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.HermesMarkedAllRead
+  }
+
   /// Continues a read-only session's chat in a session this app owns:
   /// Hermes's fork (Continue Here) or a copy; answers with the session to
   /// open.
@@ -52682,6 +52730,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "hermes.deleteSession", params: "HermesRef", result: "HermesSessions"),
   MethodSpec(name: "hermes.forkSession", params: "HermesRef", result: "HermesSessionDto"),
   MethodSpec(name: "hermes.sessions.update", params: "HermesSessionUpdate", result: "HermesSessions"),
+  MethodSpec(name: "hermes.markAllRead", params: nil, result: "HermesMarkedAllRead"),
   MethodSpec(name: "hermes.sessions.continue", params: "HermesContinue", result: "HermesSessionDto"),
   MethodSpec(name: "hermes.hidden.list", params: nil, result: "HermesSessions"),
   MethodSpec(name: "hermes.history.branch", params: "HermesBranch", result: "HermesSessionDto"),
@@ -53910,6 +53959,7 @@ public enum Conformance {
     "HermesJobRef",
     "HermesJobToggle",
     "HermesJobs",
+    "HermesMarkedAllRead",
     "HermesMcpAdd",
     "HermesMcpApiKey",
     "HermesMcpCatalog",
@@ -54735,6 +54785,7 @@ public enum Conformance {
     case "HermesJobRef": return try json.roundTrip(HermesJobRef.self)
     case "HermesJobToggle": return try json.roundTrip(HermesJobToggle.self)
     case "HermesJobs": return try json.roundTrip(HermesJobs.self)
+    case "HermesMarkedAllRead": return try json.roundTrip(HermesMarkedAllRead.self)
     case "HermesMcpAdd": return try json.roundTrip(HermesMcpAdd.self)
     case "HermesMcpApiKey": return try json.roundTrip(HermesMcpApiKey.self)
     case "HermesMcpCatalog": return try json.roundTrip(HermesMcpCatalog.self)

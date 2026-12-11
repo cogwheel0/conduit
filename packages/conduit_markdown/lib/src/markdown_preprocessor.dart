@@ -19,21 +19,20 @@ class ConduitMarkdownPreprocessor {
   // ============================================================
 
   static final _bulletFenceRegex = RegExp(
-    r'^(\s*(?:[*+-]|\d+\.)\s+)```([^\s`]*)\s*$',
+    r'^([ \t]*(?:[*+-]|\d+\.)[ \t]+)```([^\s`]*)[ \t]*$',
     multiLine: true,
   );
   static final _dedentOpenRegex = RegExp(
-    r'^[ \t]+```([^\n`]*)\s*$',
+    r'^[ \t]+```([^\n`]*)$',
     multiLine: true,
   );
-  static final _dedentCloseRegex = RegExp(r'^[ \t]+```\s*$', multiLine: true);
   static final _inlineClosingRegex = RegExp(r'([^\r\n`])```(?=\s*(?:\r?\n|$))');
   static final _labelThenDashRegex = RegExp(
-    r'^(\*\*[^\n*]+\*\*.*)\n(\s*-{3,}\s*$)',
+    r'^(\*\*[^\n*]+\*\*.*)\n([ \t]*-{3,}[ \t]*$)',
     multiLine: true,
   );
   static final _atxEnumRegex = RegExp(
-    r'^(\s{0,3}#{1,6}\s+\d+)\.(\s*)(\S)',
+    r'^(\s{0,3}#{1,6}[ \t]+\d+)\.([ \t]*)(\S)',
     multiLine: true,
   );
   static final _fenceAtBolRegex = RegExp(r'^\s*```', multiLine: true);
@@ -393,19 +392,18 @@ class ConduitMarkdownPreprocessor {
       (match) => '${match[1]}\n```${match[2]}',
     );
 
-    // Dedent opening fences
+    // Dedent fences; a closing fence is one with an empty info string
     output = output.replaceAllMapped(
       _dedentOpenRegex,
       (match) => '```${match[1]}',
     );
 
-    // Dedent closing fences
-    output = output.replaceAllMapped(_dedentCloseRegex, (_) => '```');
-
     // Ensure closing fences stand alone
     output = output.replaceAllMapped(
       _inlineClosingRegex,
-      (match) => '${match[1]}\n```',
+      (match) => _closesInlineSpan(output, match.start + 1)
+          ? match[0]!
+          : '${match[1]}\n```',
     );
 
     // Auto-close unmatched fence
@@ -416,6 +414,32 @@ class ConduitMarkdownPreprocessor {
     }
 
     return output;
+  }
+
+  /// Whether the triple-backtick run at [runStart], which ends its line,
+  /// closes an inline span: an odd number of runs of exactly three backticks
+  /// come before it on the line, and the line is not itself a fence line.
+  /// The rule ignores whether a fence is open, so it stays local to the line.
+  static bool _closesInlineSpan(String text, int runStart) {
+    var index = text.lastIndexOf('\n', runStart - 1) + 1;
+    while (index < runStart &&
+        (text.codeUnitAt(index) == 0x20 || text.codeUnitAt(index) == 0x09)) {
+      index += 1;
+    }
+    if (text.startsWith('```', index)) return false;
+    var runs = 0;
+    while (index < runStart) {
+      if (text.codeUnitAt(index) != 0x60) {
+        index += 1;
+        continue;
+      }
+      final start = index;
+      while (index < runStart && text.codeUnitAt(index) == 0x60) {
+        index += 1;
+      }
+      if (index - start == 3) runs += 1;
+    }
+    return runs.isOdd;
   }
 
   /// Models often write a numbered step followed directly by its details as

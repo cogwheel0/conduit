@@ -473,6 +473,22 @@ impl ControlExt for Stateful<Div> {
     }
 }
 
+/// A tooltip's fill and edge: SPEC's `menu` and `menu-line` (the
+/// system's tooltip card).
+pub fn tip_colors(t: &ConduitTheme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
+    if t.dark {
+        (
+            gpui_kit::rgba(0x2A2A2CEB).into(),
+            gpui_kit::rgba(0xFFFFFF26).into(),
+        )
+    } else {
+        (
+            gpui_kit::rgba(0xF4F4F4EB).into(),
+            gpui_kit::rgba(0x00000026).into(),
+        )
+    }
+}
+
 /// A tooltip: the name and, after it in the secondary tone, the shortcut,
 /// on the menu surface (the system draws its tooltips on a pale card).
 pub struct Tip {
@@ -499,9 +515,9 @@ impl Render for Tip {
                 .px(px(7.))
                 .py(px(3.))
                 .rounded(px(5.))
-                .bg(r.overlay)
-                .border_1()
-                .border_color(with_alpha(r.text, if t.dark { 0.18 } else { 0.12 }))
+                .bg(tip_colors(&t).0)
+                .border(px(crate::theme::HAIRLINE))
+                .border_color(tip_colors(&t).1)
                 .shadow(vec![BoxShadow {
                     color: with_alpha(gpui_kit::black(), if t.dark { 0.45 } else { 0.14 }),
                     offset: point(px(0.), px(2.)),
@@ -510,7 +526,7 @@ impl Render for Tip {
                     inset: false,
                 }])
                 .font_family(ui_font())
-                .text_size(px(11.5))
+                .text_size(px(11.))
                 .text_color(r.text)
                 .whitespace_nowrap()
                 .child(self.label.clone())

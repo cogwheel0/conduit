@@ -364,6 +364,13 @@
   "desktopShareChat": "Zdieľať chat",
   "desktopShareLinkCopied": "Odkaz na zdieľanie bol skopírovaný do schránky.",
   "desktopShareFailed": "Chat sa nepodarilo zdieľať.",
+  "desktopShareChatCopyOnly": "Tento odkaz zobrazuje chat tak, ako vyzeral pri zdieľaní. Môžete ho skopírovať, ale váš účet ho nemôže aktualizovať.",
+  "desktopShareChatOnDevice": "Tento chat je uložený na tomto Macu, takže neexistuje server, na ktorom by sa dal vytvoriť odkaz.",
+  "desktopShareChatTemporary": "Dočasné chaty sa neukladajú, takže nemôžu mať odkaz.",
+  "desktopShareChatHermes": "Chaty Hermes nie je možné zdieľať odkazom.",
+  "desktopShareChatReadOnly": "Tento chat s vami niekto zdieľal. Odkaz naň môže vytvoriť len jeho vlastník.",
+  "desktopShareChatUnsupported": "Tento chat tu nie je možné zdieľať.",
+  "desktopShareChatAccountChanged": "Počas zdieľania sa zmenil účet. Otvorte Zdieľať chat znova.",
   "desktopLoadMore": "Načítať ďalšie",
   "desktopTestConnection": "Otestovať pripojenie",
   "desktopSaving": "Ukladá sa…",
@@ -1579,6 +1586,7 @@
   "desktopHermesMcpToolsOnTitle": "Nástroje zapnuté",
   "desktopHermesCapabilitiesLink": "Zručnosti, sady nástrojov a servery MCP",
   "desktopHermesCapabilitiesSearch": "Hľadať schopnosti",
+  "desktopBackTo": "Späť na {page}",
   "desktopChatChangeFailed": "Zmenu sa nepodarilo vykonať.",
   "@desktopChatChangeFailed": {
     "placeholders": {
@@ -1588,6 +1596,7 @@
     }
   },
   "desktopBulkPartlyFailed": "{count, plural, one{{count} chat sa nepodarilo zmeniť.} few{{count} chaty sa nepodarilo zmeniť.} other{{count} chatov sa nepodarilo zmeniť.}}",
+  "desktopHermesMarkAllReadPartly": "{count, plural, one{{count} chat sa nepodarilo označiť ako prečítaný.} few{{count} chaty sa nepodarilo označiť ako prečítané.} other{{count} chatov sa nepodarilo označiť ako prečítané.}}",
   "@desktopBulkPartlyFailed": {
     "placeholders": {
       "count": {
