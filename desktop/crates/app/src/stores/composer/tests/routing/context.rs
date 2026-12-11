@@ -512,3 +512,47 @@ fn a_new_chats_id_keeps_context_answered_without_an_at_model(cx: &mut TestAppCon
         assert!(s.take_turn(vec![], cx).is_some());
     });
 }
+
+/// Review (4889524631): what was said about one wait is not the next
+/// one's. Context removed and chosen again before another read is a new
+/// wait: its failed read is said again. Failures within one wait stay
+/// quiet.
+#[gpui_kit::test]
+fn a_new_wait_after_the_context_went_is_said_again(cx: &mut TestAppContext) {
+    const LISTS: &[(&str, &[&str])] = &[("c-owui", &["kestrel"])];
+    let daemon = FakeDaemon::new();
+    daemon.on::<methods::ComposerOptions>(|_| {
+        Err(conduit_daemon::protocol::error(
+            "rpc.daemonUnavailable",
+            "busy",
+        ))
+    });
+    daemon.returns::<methods::DraftsGet>(Draft::default());
+    models_by_chat(&daemon, LISTS);
+    let rpc = daemon.rpc();
+    let store = cx.new(|_| ComposerStore::new(rpc, None).with_converter(None));
+    let seen = events(&store, cx);
+    open_chat(&store, "c-owui", cx);
+    let said = |seen: &Mutex<Vec<ComposerEvent>>| {
+        seen.lock()
+            .unwrap()
+            .iter()
+            .filter(|e| **e == ComposerEvent::VerdictUnavailable)
+            .count()
+    };
+    choose_context(&store, cx);
+    store.update(cx, |s, cx| s.refresh_options(cx));
+    cx.run_until_parked();
+    assert_eq!(said(&seen), 1, "the first wait");
+    store.update(cx, |s, cx| s.refresh_options(cx));
+    cx.run_until_parked();
+    assert_eq!(said(&seen), 1, "said twice within one wait");
+    store.update(cx, |s, cx| {
+        s.remove_knowledge("kb-tides", cx);
+        s.remove_context("note-pond", cx);
+    });
+    choose_context(&store, cx);
+    store.update(cx, |s, cx| s.refresh_options(cx));
+    cx.run_until_parked();
+    assert_eq!(said(&seen), 2, "the new wait said nothing");
+}
