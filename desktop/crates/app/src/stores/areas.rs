@@ -25,8 +25,8 @@
 use std::collections::{BTreeSet, HashMap};
 
 use conduit_protocol::{
-    Capabilities, ChannelSummary, Event, HermesSessionDto, HermesSessions, NoParams, NoteQuery,
-    NoteSummary, TerminalScope, TerminalServerDto, events, methods,
+    Capabilities, ChannelSummary, Event, HermesMarkedAllRead, HermesSessionDto, HermesSessions,
+    NoParams, NoteQuery, NoteSummary, RpcError, TerminalScope, TerminalServerDto, events, methods,
 };
 use gpui_kit::{App, AsyncApp, Context, Task, WeakEntity};
 
@@ -79,6 +79,16 @@ pub fn is_hermes_chat(chat_id: &str) -> bool {
 /// The areas whose lists come from the daemon.
 const LISTED: [Area; 4] = [Area::Notes, Area::Channels, Area::Hermes, Area::Terminal];
 
+/// Mark All as Read on Hermes's side while it runs.
+struct HermesMarkAll {
+    /// The sessions unread when it began: they show as read until it
+    /// answers.
+    held: std::collections::HashSet<String>,
+    /// The sessions marked unread here when it began (their dot shows while
+    /// open): kept for those it could not mark.
+    unread_here: std::collections::HashSet<String>,
+}
+
 #[derive(Default)]
 pub struct AreasStore {
     rpc: Option<Rpc>,
@@ -97,6 +107,8 @@ pub struct AreasStore {
     /// Hermes sessions marked unread here: their dot shows even while they
     /// are open, until they are opened again.
     hermes_unread_here: std::collections::HashSet<String>,
+    /// Mark All as Read on Hermes's side while it runs (one at a time).
+    hermes_mark_all: Option<HermesMarkAll>,
     pub terminals: Option<Vec<TerminalServerDto>>,
     /// The areas whose list could not be read (and none is held): the
     /// sidebar offers Try Again instead of a loading line.
@@ -175,10 +187,104 @@ impl AreasStore {
     }
 
     /// The Hermes list as an action on a session answered it.
-    pub fn adopt_hermes(&mut self, sessions: HermesSessions, cx: &mut Context<Self>) {
+    pub fn adopt_hermes(&mut self, mut sessions: HermesSessions, cx: &mut Context<Self>) {
+        self.hold_marking(&mut sessions);
         self.hermes = Some(sessions);
         self.failed.remove(&Area::Hermes);
         self.changed(cx);
+    }
+
+    fn hold_marking(&self, sessions: &mut HermesSessions) {
+        let Some(mark) = &self.hermes_mark_all else {
+            return;
+        };
+        for session in sessions
+            .sessions
+            .iter_mut()
+            .chain(sessions.archived.iter_mut())
+        {
+            if mark.held.contains(&session.id) && session.unread == Some(true) {
+                session.unread = Some(false);
+            }
+        }
+    }
+
+    /// Whether Mark All as Read on Hermes's side is out.
+    pub fn marking_all_hermes(&self) -> bool {
+        self.hermes_mark_all.is_some()
+    }
+
+    /// Mark All as Read on Hermes's side (`hermes.markAllRead`), one at a
+    /// time (none while one is out). Every listed session's dot goes at once
+    /// and stays gone through a list read meanwhile; the answer is the list
+    /// then, where one the gateway would not mark has its dot again, and
+    /// its mark of unread made here when it had one. Refused, every mark of
+    /// unread made here comes back and the list is read again.
+    pub fn mark_all_hermes_read(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Result<HermesMarkedAllRead, RpcError>>> {
+        if self.hermes_mark_all.is_some() {
+            return None;
+        }
+        let rpc = self.rpc.clone()?;
+        self.hermes_mark_all = Some(HermesMarkAll {
+            held: self
+                .hermes
+                .iter()
+                .flat_map(|h| h.sessions.iter().chain(h.archived.iter()))
+                .filter(|s| s.unread == Some(true))
+                .map(|s| s.id.clone())
+                .collect(),
+            unread_here: std::mem::take(&mut self.hermes_unread_here),
+        });
+        if let Some(mut sessions) = self.hermes.take() {
+            self.hold_marking(&mut sessions);
+            self.hermes = Some(sessions);
+        }
+        self.changed(cx);
+        let generation = self.generation;
+        let call = rpc.call::<methods::HermesMarkAllRead>(&NoParams);
+        Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                this.update(cx, |s, cx| {
+                    if s.generation != generation {
+                        return;
+                    }
+                    let Some(mark) = s.hermes_mark_all.take() else {
+                        return;
+                    };
+                    match &result {
+                        Ok(marked) => {
+                            let still: Vec<&str> = marked
+                                .sessions
+                                .sessions
+                                .iter()
+                                .chain(marked.sessions.archived.iter())
+                                .filter(|s| s.unread == Some(true))
+                                .map(|s| s.id.as_str())
+                                .collect();
+                            for id in mark
+                                .unread_here
+                                .iter()
+                                .filter(|id| still.contains(&id.as_str()))
+                            {
+                                s.hermes_unread_here.insert(id.clone());
+                            }
+                            s.adopt_hermes(marked.sessions.clone(), cx);
+                        }
+                        Err(e) => {
+                            log::warn!("hermes.markAllRead: {e}");
+                            s.hermes_unread_here.extend(mark.unread_here);
+                            s.refresh(Area::Hermes, cx);
+                        }
+                    }
+                })
+                .ok();
+                result
+            }),
+        )
     }
 
     /// Reads Hermes's Hidden Chats again (`hermes.hidden.list`).
@@ -268,6 +374,7 @@ impl AreasStore {
     /// Another account (or none): every list goes.
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
+        self.hermes_mark_all = None;
         self.fetches.clear();
         self.wanted.clear();
         for area in LISTED {
@@ -373,7 +480,10 @@ impl AreasStore {
                         if s.generation == generation {
                             s.hermes_answers = (super::answered_now(), result.is_ok());
                             match result {
-                                Ok(sessions) => s.hermes = Some(sessions),
+                                Ok(mut sessions) => {
+                                    s.hold_marking(&mut sessions);
+                                    s.hermes = Some(sessions);
+                                }
                                 Err(e) => {
                                     log::warn!("hermes.sessions: {e}");
                                     s.failed.insert(Area::Hermes);
@@ -520,7 +630,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{AppContext as _, TestAppContext};
+    use gpui_kit::{AppContext as _, Entity, TestAppContext};
 
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
@@ -869,6 +979,119 @@ mod tests {
                 .collect(),
             ..Default::default()
         }
+    }
+
+    fn unread_list(unread: [bool; 2]) -> HermesSessions {
+        let mut list = sessions(&["Kite repairs", "Tide tables"]);
+        for (session, unread) in list.sessions.iter_mut().zip(unread) {
+            session.unread = Some(unread);
+        }
+        list
+    }
+
+    fn dots(store: &Entity<AreasStore>, cx: &mut TestAppContext) -> Vec<Option<bool>> {
+        store.read_with(cx, |a, _| {
+            a.hermes
+                .iter()
+                .flat_map(|h| h.sessions.iter())
+                .map(|s| s.unread)
+                .collect()
+        })
+    }
+
+    /// Mark All as Read: the dots go at once, a list read while the daemon
+    /// marks them does not bring them back, and the answer is the list then
+    /// (a session the gateway would not mark keeps its dot).
+    #[gpui_kit::test]
+    fn mark_all_hermes_read_clears_the_dots_at_once_and_keeps_them_cleared(
+        cx: &mut TestAppContext,
+    ) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::HermesMarkAllRead>(HermesMarkedAllRead {
+            sessions: unread_list([false, true]),
+            not_marked: 1,
+        });
+        let store = cx.new(|_| AreasStore::new(daemon.rpc()));
+        store.update(cx, |a, cx| a.adopt_hermes(unread_list([true, true]), cx));
+        let held = daemon.hold::<methods::HermesMarkAllRead>();
+        let task = store
+            .update(cx, |a, cx| a.mark_all_hermes_read(cx))
+            .expect("a call");
+        cx.run_until_parked();
+        assert_eq!(dots(&store, cx), [Some(false), Some(false)], "at once");
+
+        store.update(cx, |a, cx| a.adopt_hermes(unread_list([true, true]), cx));
+        assert_eq!(
+            dots(&store, cx),
+            [Some(false), Some(false)],
+            "a read meanwhile"
+        );
+
+        held.release();
+        let marked = cx.foreground_executor().block_test(task).expect("answered");
+        assert_eq!(marked.not_marked, 1);
+        assert_eq!(dots(&store, cx), [Some(false), Some(true)], "the answer");
+        assert_eq!(daemon.calls::<methods::HermesMarkAllRead>().len(), 1);
+    }
+
+    /// A session marked unread here (its dot shows while it is open) that
+    /// the gateway would not mark read keeps that mark after Mark All as
+    /// Read, and so does every one when the whole call is refused.
+    #[gpui_kit::test]
+    fn a_session_marked_unread_here_and_refused_keeps_its_dot_while_open(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::HermesMarkAllRead>(Ok(HermesMarkedAllRead {
+            sessions: unread_list([false, true]),
+            not_marked: 1,
+        }));
+        daemon.once::<methods::HermesMarkAllRead>(Err(unreachable()));
+        daemon.returns::<methods::HermesSessions>(unread_list([true, true]));
+        let store = cx.new(|_| AreasStore::new(daemon.rpc()));
+        store.update(cx, |a, cx| {
+            a.adopt_hermes(unread_list([true, true]), cx);
+            a.hermes_marked_unread_here("s0", true);
+            a.hermes_marked_unread_here("s1", true);
+        });
+        for refused in ["s1 refused", "the call refused"] {
+            let task = store
+                .update(cx, |a, cx| a.mark_all_hermes_read(cx))
+                .expect("a call");
+            cx.run_until_parked();
+            let _ = cx.foreground_executor().block_test(task);
+            cx.run_until_parked();
+            store.read_with(cx, |a, _| {
+                assert!(a.hermes_unread_while_open("s1"), "{refused}: s1");
+            });
+        }
+        store.read_with(cx, |a, _| {
+            assert!(!a.hermes_unread_while_open("s0"), "s0 was marked read");
+        });
+    }
+
+    /// One Mark All as Read at a time: a second press while one is out
+    /// sends nothing, and the first one's holds stand until it answers.
+    #[gpui_kit::test]
+    fn a_second_mark_all_while_one_is_out_sends_nothing(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::HermesMarkAllRead>(HermesMarkedAllRead {
+            sessions: unread_list([false, false]),
+            not_marked: 0,
+        });
+        let store = cx.new(|_| AreasStore::new(daemon.rpc()));
+        store.update(cx, |a, cx| a.adopt_hermes(unread_list([true, false]), cx));
+        let held = daemon.hold::<methods::HermesMarkAllRead>();
+        let first = store
+            .update(cx, |a, cx| a.mark_all_hermes_read(cx))
+            .expect("a call");
+        store.update(cx, |a, cx| a.adopt_hermes(unread_list([true, true]), cx));
+        let second = store.update(cx, |a, cx| a.mark_all_hermes_read(cx));
+        assert!(second.is_none(), "a second call");
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesMarkAllRead>().len(), 1);
+        assert_eq!(dots(&store, cx)[0], Some(false), "the first one's hold");
+        held.release();
+        let _ = cx.foreground_executor().block_test(first);
+        assert_eq!(dots(&store, cx), [Some(false), Some(false)]);
     }
 
     /// The Hermes list could not be read (the gateway was out of reach):

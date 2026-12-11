@@ -297,6 +297,88 @@ void main() {
     });
 
     test(
+      'Mark All as Read marks each session with news read on the '
+      'gateway; one the gateway refuses keeps its mark and is counted',
+      () async {
+        final unread = {'stored-1': true, 'stored-2': false, 'stored-3': true};
+        listing([
+          for (final MapEntry(:key, :value) in unread.entries)
+            {'id': key, 'title': 'Session $key', 'unread': value},
+        ]);
+        await hermes.sessions();
+        for (final id in unread.keys) {
+          gateway.rest['GET /api/sessions/$id/mutation-snapshot'] = (_, _) =>
+              (200, {'exists': true, 'runtime_revision': 3});
+          gateway.rest['PATCH /api/sessions/$id'] = (_, body) {
+            if (id == 'stored-3') return (500, {'detail': 'no'});
+            unread[id] = (body as Map)['unread'] as bool;
+            listing([
+              for (final MapEntry(:key, :value) in unread.entries)
+                {'id': key, 'title': 'Session $key', 'unread': value},
+            ]);
+            return (200, {'ok': true});
+          };
+        }
+
+        final done = await hermes.markAllRead();
+
+        expect(patches('stored-1').single['unread'], isFalse);
+        expect(patches('stored-2'), isEmpty);
+        expect(done.notMarked, 1);
+        expect(
+          {for (final s in done.sessions.sessions) s.id: s.unread},
+          {'stored-1': false, 'stored-2': false, 'stored-3': true},
+        );
+      },
+    );
+
+    test(
+      'Mark All as Read begun under another connection asks nothing',
+      () async {
+        listing([
+          {'id': 'stored-1', 'title': 'Ferry times', 'unread': true},
+        ]);
+        await hermes.sessions();
+        gateway.restCalls.clear();
+
+        await expectLater(
+          hermes.markAllRead(began: 'another-connection'),
+          throwsA(isA<RpcError>()),
+        );
+        expect(gateway.restCalls, isEmpty);
+      },
+    );
+
+    test(
+      'Mark All as Read whose last list read lands after another connection '
+      'came into use is refused',
+      () async {
+        var reads = 0;
+        gateway.rest['GET /api/sessions'] = (uri, _) {
+          if (uri.queryParameters['archived'] != 'only' && ++reads == 3) {
+            current = connect('another-token');
+            container.invalidate(hermesApiServiceProvider);
+          }
+          return (
+            200,
+            {
+              'sessions': uri.queryParameters['archived'] == 'only'
+                  ? <Object?>[]
+                  : [
+                      {'id': 'stored-1', 'title': 'Ferry times', 'unread': true},
+                    ],
+            },
+          );
+        };
+        gateway.rest['GET /api/sessions/stored-1/mutation-snapshot'] =
+            (_, _) => (200, {'exists': true, 'runtime_revision': 3});
+        await hermes.sessions();
+
+        await expectLater(hermes.markAllRead(), throwsA(isA<RpcError>()));
+      },
+    );
+
+    test(
       'Mark as Read is refused where the gateway keeps no read state',
       () async {
         listing([

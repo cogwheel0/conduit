@@ -1596,6 +1596,7 @@
     }
   },
   "desktopBulkPartlyFailed": "{count, plural, one{{count} chat n'a pas pu être modifié.} other{{count} chats n'ont pas pu être modifiés.}}",
+  "desktopHermesMarkAllReadPartly": "{count, plural, one{{count} chat n'a pas pu être marqué comme lu.} other{{count} chats n'ont pas pu être marqués comme lus.}}",
   "@desktopBulkPartlyFailed": {
     "placeholders": {
       "count": {

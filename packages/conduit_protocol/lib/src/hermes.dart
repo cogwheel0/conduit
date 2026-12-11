@@ -180,6 +180,22 @@ abstract class HermesSessionDto with _$HermesSessionDto {
       _$HermesSessionDtoFromJson(json);
 }
 
+/// Reply to `hermes.markAllRead`.
+@freezed
+abstract class HermesMarkedAllRead with _$HermesMarkedAllRead {
+  const factory HermesMarkedAllRead({
+    /// The sessions as they are after it.
+    required HermesSessions sessions,
+
+    /// Sessions with news the gateway would not mark read: they keep their
+    /// mark.
+    @Default(0) int notMarked,
+  }) = _HermesMarkedAllRead;
+
+  factory HermesMarkedAllRead.fromJson(Map<String, dynamic> json) =>
+      _$HermesMarkedAllReadFromJson(json);
+}
+
 /// Reply to `hermes.sessions`.
 @freezed
 abstract class HermesSessions with _$HermesSessions {
