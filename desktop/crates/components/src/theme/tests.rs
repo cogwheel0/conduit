@@ -358,6 +358,26 @@ fn accent_policy_only_moves_selection_and_focus() {
     assert_eq!(mono.roles.content, system.roles.content);
 }
 
+/// Native controls (switches, checkboxes, radios, the slider's fill) wear
+/// the system accent on every OS (the maintainer's answer 1; SPEC "Native
+/// controls"), with a white mark at 3:1.
+#[test]
+fn native_controls_take_the_system_accent_on_every_os() {
+    for mac in [true, false] {
+        let t = ConduitTheme::new_on("conduit", false, DesignPrefs::default(), accent(), mac);
+        assert_eq!(
+            t.roles.control_accent,
+            legible_fill(accent(), rgb(0xffffff).into(), 3.0),
+            "mac: {mac}"
+        );
+        assert_eq!(
+            t.roles.control_accent_foreground,
+            rgb(0xffffff).into(),
+            "mac: {mac}"
+        );
+    }
+}
+
 #[test]
 fn sidebar_style_controls_the_sidebar_fill() {
     let material = ConduitTheme::new_on("conduit", true, DesignPrefs::default(), accent(), true);
