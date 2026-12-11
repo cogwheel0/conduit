@@ -153,6 +153,12 @@ impl ChatPane {
         inputs.r#move = summary.menu.r#move;
         inputs.export = detail.abilities.export;
         inputs.hermes_context = detail.abilities.hermes_context;
+        // Another user's chat has no Chat Settings of its own (the core's
+        // entry rule gives none there): an offer still held from the last
+        // chat is not this one's.
+        if inputs.read_only {
+            inputs.chat_settings = ChatSettingsEntry::None;
+        }
         inputs
     }
 

@@ -229,12 +229,16 @@ impl ShareSheet {
         if self.can_publish() {
             return self.call(true, None, true, cx);
         }
-        if let Some(url) = self.url() {
-            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(url));
-            self.copied = true;
-            self.failure = None;
-            cx.notify();
+        match self.url() {
+            Some(url) => {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(url));
+                self.copied = true;
+                self.failure = None;
+            }
+            // A link the daemon could not spell out: said, not ignored.
+            None => self.failure = Some(cx.l10n().desktop_share_failed()),
         }
+        cx.notify();
     }
 
     /// Who Has Access › Edit…: this sheet goes and the access sheet for the
@@ -313,7 +317,10 @@ impl ShareSheet {
                 })
                 .detach();
             }
-            None => {}
+            None => {
+                self.failure = Some(cx.l10n().desktop_share_failed());
+                cx.notify();
+            }
         }
     }
 
@@ -787,6 +794,27 @@ mod tests {
             vcx.read_from_clipboard().and_then(|c| c.text()).as_deref(),
             Some(URL)
         );
+    }
+
+    /// A link the server keeps but the daemon could not spell out (no URL),
+    /// on an account that may not publish: Copy and Share say so rather
+    /// than doing nothing.
+    #[gpui_kit::test]
+    fn a_link_with_no_address_says_it_could_not_be_shared(cx: &mut gpui_kit::TestAppContext) {
+        let no_url = ChatShare {
+            url: None,
+            ..read(true, false, false, true)
+        };
+        let failed = || Some(L10n::new("en").desktop_share_failed());
+        let (_, sheet, vcx) = opened(cx, Ok(no_url.clone()));
+        sheet.update(vcx, |s, cx| s.copy_link(cx));
+        assert_eq!(sheet.read_with(vcx, |s, _| s.failure.clone()), failed());
+        assert_eq!(vcx.read_from_clipboard().and_then(|c| c.text()), None);
+        let (_, sheet, vcx) = opened(cx, Ok(no_url));
+        sheet.update_in(vcx, |s, window, cx| {
+            s.share_link(gpui_kit::point(px(0.), px(0.)), window, cx)
+        });
+        assert_eq!(sheet.read_with(vcx, |s, _| s.failure.clone()), failed());
     }
 
     /// A publish after a read the server did not confirm sends that read's
