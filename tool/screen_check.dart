@@ -99,6 +99,8 @@ bool _sameFrame(ScreenRect a, ScreenRect b) =>
     (a.right - b.right).abs() <= 1 &&
     (a.bottom - b.bottom).abs() <= 1;
 
+final _breaks = RegExp(r'\s*[\r\n\u2028\u2029]+\s*');
+
 /// One defect: its rule, the node's name and frame, and what is wrong.
 class Finding {
   const Finding(this.rule, this.name, this.frame, this.detail);
@@ -109,7 +111,8 @@ class Finding {
   final String detail;
 
   @override
-  String toString() => '${rule.padRight(14)} "$name" $frame: $detail';
+  String toString() =>
+      '${rule.padRight(14)} "$name" $frame: $detail'.replaceAll(_breaks, ' ');
 }
 
 class _Node {
@@ -148,7 +151,10 @@ class _Node {
 }
 
 /// The dump's defects, in the order the rules run.
-List<Finding> judgeScreen(Map dump) {
+List<Finding> judgeScreen(Map dump) => inspectScreen(dump).found;
+
+/// The dump's defects, and how many texts and controls the rules read.
+({List<Finding> found, int judged}) inspectScreen(Map dump) {
   final nodes = [
     for (final (i, n) in ((dump['nodes'] as List?) ?? const []).indexed)
       if (n is Map) _Node(n, i),
@@ -210,6 +216,7 @@ List<Finding> judgeScreen(Map dump) {
   final keyboard = ScreenRect.read(dump['keyboard']);
   final minimum = minimumTarget[platform] ?? 44;
   final found = <Finding>[];
+  var judged = 0;
   void add(String rule, _Node n, String detail) =>
       found.add(Finding(rule, n.name, n.frame!, detail));
 
@@ -217,10 +224,17 @@ List<Finding> judgeScreen(Map dump) {
     final frame = n.frame;
     if (frame == null || hiddenAt(n)) continue;
     // Wholly off the screen: a page slid aside, which nobody sees.
-    if (screen != null && frame.w >= 1 && frame.h >= 1) {
-      final seen = frame.meet(screen);
-      if (seen.w <= 0 || seen.h <= 0) continue;
+    // A box squeezed to nothing has no area to meet, so it goes by where
+    // it lies.
+    if (screen != null) {
+      bool off(double from, double to, double low, double high) =>
+          to - from >= 1 ? to <= low || from >= high : to < low || from > high;
+      if (off(frame.x, frame.right, screen.x, screen.right) ||
+          off(frame.y, frame.bottom, screen.y, screen.bottom)) {
+        continue;
+      }
     }
+    if (n.control || n.text.trim().isNotEmpty) judged++;
 
     // Text that does not fit.
     if (n.text.trim().isNotEmpty) {
@@ -232,11 +246,20 @@ List<Finding> judgeScreen(Map dump) {
         );
       } else if (n.json['truncated'] == true) {
         add('text-truncated', n, 'its text is cut short');
-      } else if (n.clip != null && !scrolledOut(n)) {
-        final need = ScreenRect.read(n.json['textRect']) ?? frame;
+      } else if (n.clip != null) {
+        // What a scroller or the screen's edge cuts comes back with a
+        // scroll; what the clip cuts of the rest does not.
+        var need = ScreenRect.read(n.json['textRect']) ?? frame;
+        final ports = [
+          for (final a in ancestors(n))
+            if (a.kind == 'scroll' && a.frame != null) a.frame!,
+        ];
+        for (final port in [...ports, if (ports.isNotEmpty) ?screen]) {
+          need = need.meet(port);
+        }
         final seen = need.meet(n.clip!);
         final dw = need.w - seen.w, dh = need.h - seen.h;
-        if (dw >= 2 || dh >= 2) {
+        if (need.w > 0 && need.h > 0 && (dw >= 2 || dh >= 2)) {
           add(
             'text-clipped',
             n,
@@ -261,7 +284,14 @@ List<Finding> judgeScreen(Map dump) {
         if (keyboard != null && keyboard.holdsPoint(at.cx, at.cy)) {
           add('under-keyboard', n, 'its middle is under the keyboard');
         }
-        if (safe != null && !inSystemBar(n)) {
+        // A control over the whole safe area, a scrim for one, has room in it.
+        final spansSafe =
+            safe != null &&
+            at.x <= safe.x &&
+            at.y <= safe.y &&
+            at.right >= safe.right &&
+            at.bottom >= safe.bottom;
+        if (safe != null && !inSystemBar(n) && !spansSafe) {
           final out = [
             safe.x - at.x,
             safe.y - at.y,
@@ -291,7 +321,8 @@ List<Finding> judgeScreen(Map dump) {
       }
 
       // A control on the very frame of a named control is the same tap
-      // target, read with it (Flutter can give a merged one two nodes).
+      // target, read with it (Flutter can give a merged one two nodes); so
+      // is one that only wraps a named control, with a little padding.
       if (n.a11y['exposed'] != false &&
           n.label.isEmpty &&
           !inSystemBar(n) &&
@@ -301,6 +332,17 @@ List<Finding> judgeScreen(Map dump) {
                 a.label.isNotEmpty &&
                 a.frame != null &&
                 _sameFrame(a.frame!, frame),
+          ) &&
+          !nodes.any(
+            (c) =>
+                c.control &&
+                c.label.isNotEmpty &&
+                c.frame != null &&
+                !hiddenAt(c) &&
+                c.a11y['exposed'] != false &&
+                ancestors(c).contains(n) &&
+                c.frame!.meet(frame).w >= frame.w * 0.9 &&
+                c.frame!.meet(frame).h >= frame.h * 0.9,
           )) {
         add('unnamed', n, 'an interactive control with no accessibility name');
       }
@@ -322,9 +364,8 @@ List<Finding> judgeScreen(Map dump) {
               c.parent == n.id &&
               c.json['paints'] == true &&
               !c.hidden &&
-              c.frame != null &&
-              (c.frame!.w - frame.w).abs() < 1 &&
-              (c.frame!.h - frame.h).abs() < 1,
+              c.shown != null &&
+              _sameFrame(c.shown!, n.shown ?? frame),
         )) {
       final under = _flatten(backdrop, scheme);
       if (_near(_over(fill, under), under, 2)) {
@@ -380,7 +421,7 @@ List<Finding> judgeScreen(Map dump) {
       );
     }
   }
-  return found;
+  return (found: found, judged: judged);
 }
 
 /// WCAG's contrast ratio of two opaque sRGB colours (0–255 channels).
@@ -439,6 +480,17 @@ Usage:
       Asks a Flutter debug run for a dump (its VM service URL, as `flutter
       run` prints it) and writes it to <dump.json>.
 
+Taking a dump, from a debug build only:
+  Flutter       the flutter-dump command above.
+  Native iPhone launch the app with `-ConduitScreenDump <dump.json>`, open
+                the screen, then post the Darwin notification
+                `app.cogwheel.conduit.screen-dump` (on a simulator:
+                `xcrun simctl spawn <udid> notifyutil -p <that name>`).
+  Mac           run the app with `--probe <file>`, open the window, then
+                append the line `screen-dump <dump.json>` to <file> with its
+                extension replaced by `.cmd` (/tmp/state.json reads
+                /tmp/state.cmd).
+
 Dumps and reports hold the screen's own words and layout, which on a real
 account are private: keep them as scratch, outside the repository, and never
 commit, paste or attach them.''';
@@ -461,33 +513,28 @@ Future<void> main(List<String> args) async {
     return;
   }
   final Map dump;
+  final List<Finding> found;
+  final int judged;
   try {
     final read = jsonDecode(File(args.first).readAsStringSync());
     if (read is! Map || read['nodes'] is! List) {
       throw const FormatException('not a screen dump (no "nodes" list)');
     }
     dump = read;
+    (:found, :judged) = inspectScreen(dump);
   } on Object catch (e) {
     stderr.writeln('screen_check: ${args.first}: $e');
     exitCode = 65;
     return;
   }
-  final found = judgeScreen(dump);
   final head =
       '${dump['source'] ?? '?'} on ${dump['platform'] ?? '?'} · '
       '${dump['scheme'] ?? '?'} · ${(dump['nodes'] as List).length} nodes';
   // A Flutter screen dumped through UIKit is one such: views, and nothing
   // the rules read.
-  final judged = (dump['nodes'] as List).any(
-    (n) =>
-        n is Map &&
-        (n['kind'] == 'text' || n['kind'] == 'control') &&
-        n['frame'] is Map &&
-        n['hidden'] != true,
-  );
-  if (!judged) {
+  if (judged == 0 && found.isEmpty) {
     stdout.writeln(
-      '$head: no text or controls with a frame, so nothing was judged',
+      '$head: no text or controls on the screen, so nothing was judged',
     );
     exitCode = 1;
     return;

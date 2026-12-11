@@ -585,13 +585,15 @@ List<ChatFileDto> chatFileDtos(List<Map<String, dynamic>>? files) =>
 
 /// One file of [chatFileDtos], or null when there is nothing to load it by.
 /// A file sent to a Hermes agent, or kept on the device, is held by no
-/// server: it is its name alone, a chip with nothing to load.
+/// server, and one sent to LibreChat by a server the window does not load
+/// from: it is its name alone, a chip with nothing to load.
 ChatFileDto? chatFileDto(Map<String, dynamic> file) {
-  if (const {
-    'hermes_local',
-    'hermes_desktop_file',
-    'hermes_responses_file',
-  }.contains(file['source'])) {
+  if (file.containsKey('libreChatFileId') ||
+      const {
+        'hermes_local',
+        'hermes_desktop_file',
+        'hermes_responses_file',
+      }.contains(file['source'])) {
     final name = (file['name'] ?? file['filename'])?.toString() ?? '';
     return ChatFileDto(
       name: name.isEmpty ? 'file' : name,

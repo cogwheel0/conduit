@@ -10073,7 +10073,6 @@
   "tailscaleCopySignInUrl": "Kopiuj link logowania",
   "tailscaleSignInUrlCopied": "Skopiowano link logowania",
   "tailscaleSignOutButton": "Wyloguj i zresetuj węzeł",
-  "tailscaleSignOutConfirmTitle": "Wylogować z Tailscale?",
   "tailscaleSignOutConfirmMessage": "Odłączy to urządzenie od Twojego tailnetu i usunie zapisane klucze Tailscale.",
   "tailscaleRoutingDescription": "Automatycznie kieruje *.ts.net, 100.64.0.0/10 i urządzenia tailnetu przez Tailscale.",
   "tailscaleAuthSectionTitle": "Węzeł i uwierzytelnianie",
