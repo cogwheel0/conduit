@@ -226,12 +226,24 @@ pub struct ChatPane {
     _subscriptions: Vec<Subscription>,
 }
 
+pub mod more_items;
+
 /// What [`ChatPane::settings_offer`] holds.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SettingsOffer {
-    pub chat_settings: bool,
+    /// Chat Settings: the editor, the applied summary, or nothing.
+    pub chat_settings: conduit_protocol::ChatSettingsEntry,
     /// Offered with Settings › Chat › Advanced on, as on the phone.
     pub tool_targets: Vec<conduit_protocol::ValveTarget>,
+}
+
+impl Default for SettingsOffer {
+    fn default() -> Self {
+        Self {
+            chat_settings: conduit_protocol::ChatSettingsEntry::None,
+            tool_targets: vec![],
+        }
+    }
 }
 
 /// What the offer depends on: asked again when it changes.
@@ -3557,8 +3569,8 @@ impl ChatPane {
                 }
                 let offer = SettingsOffer {
                     chat_settings: settings
-                        .map(|s| s.entry != conduit_protocol::ChatSettingsEntry::None)
-                        .unwrap_or(false),
+                        .map(|s| s.entry)
+                        .unwrap_or(conduit_protocol::ChatSettingsEntry::None),
                     tool_targets: targets
                         .ok()
                         .filter(|t| t.advanced)
@@ -3580,8 +3592,12 @@ impl ChatPane {
     /// for: not a new chat whose first message is on its way (its settings
     /// went with it, and the chat it makes is not open yet).
     pub fn can_open_chat_settings(&self, cx: &App) -> bool {
-        self.settings_offer.chat_settings
-            && !(self.first_send_pending(cx) && self.open_chat_id(cx).is_none())
+        self.more_items(cx).iter().any(|i| {
+            matches!(
+                i,
+                more_items::MoreItem::ChatSettings | more_items::MoreItem::ChatSettingsApplied
+            )
+        }) && !(self.first_send_pending(cx) && self.open_chat_id(cx).is_none())
     }
 
     /// Chat › Chat Settings… (⌘I): the open chat's settings, or the new
@@ -3808,13 +3824,8 @@ impl ChatPane {
 
     /// The open chat is a Hermes session whose context window can be read.
     pub fn hermes_context(&self, cx: &App) -> bool {
-        self.chat.as_ref().is_some_and(|chat| {
-            chat.store
-                .read(cx)
-                .detail
-                .as_ref()
-                .is_some_and(|d| d.abilities.hermes_context)
-        })
+        self.more_items(cx)
+            .contains(&more_items::MoreItem::HermesContext)
     }
 
     /// Chat › Context & Usage…: the open Hermes chat's context window,
@@ -8169,6 +8180,39 @@ mod tests {
             vcx.run_until_parked();
             assert!(attachment_names(&pane, vcx).is_empty());
             assert_eq!(composer_text(&pane, vcx), "");
+        }
+
+        /// The rule's inputs come from what the chat's detail says: a
+        /// temporary chat has none of its own items; a Hermes chat whose
+        /// detail offers its context lists Context & Usage and its export.
+        #[gpui_kit::test]
+        fn the_open_chats_more_items_follow_its_detail(cx: &mut TestAppContext) {
+            use super::super::more_items::MoreItem;
+            let (daemon, stores, pane, vcx) = bench(cx);
+            let mut temporary = chat_a(serde_json::json!([]));
+            let mut hermes = chat_a(serde_json::json!([]));
+            if let Some(d) = temporary.chat.as_mut() {
+                d.temporary = true;
+            }
+            if let Some(d) = hermes.chat.as_mut() {
+                d.hermes = Some(serde_json::from_value(serde_json::json!({
+                    "sessionId": "s1", "readOnly": false, "owner": ""
+                }))
+                .unwrap());
+                d.abilities.hermes_context = true;
+                d.abilities.export = true;
+            }
+            for (chat, want) in [
+                (temporary, vec![]),
+                (hermes, vec![MoreItem::HermesContext, MoreItem::Export]),
+            ] {
+                daemon.returns::<methods::ChatsGet>(chat);
+                stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+                vcx.run_until_parked();
+                assert_eq!(pane.read_with(vcx, |p, cx| p.more_items(cx)), want);
+                stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+                vcx.run_until_parked();
+            }
         }
 
         /// Generate Message Pair takes the text at once: a chat opened
