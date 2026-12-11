@@ -298,8 +298,20 @@ pub mod header {
 
     /// The toggle's and the pair's distance from the pane's edges.
     pub const EDGE: f32 = 14.;
-    /// The glass buttons' top.
+    /// The top of the band the glass buttons sit in (SPEC: y 12): it sets
+    /// the header's height. The buttons themselves are centred on the
+    /// traffic lights' line ([`glass_top`]).
     pub const GLASS_TOP: f32 = 12.;
+    /// The centre of the window's 52 pt top row: the traffic lights', and
+    /// the sidebar's monogram and search button.
+    pub const ROW_CENTRE: f32 = 26.;
+
+    /// The glass buttons' top: centred on [`ROW_CENTRE`], level with the
+    /// sidebar's top row across the divider (10 for 32 pt buttons, 8 for
+    /// Comfortable's 36).
+    pub fn glass_top(m: &Metrics) -> f32 {
+        ROW_CENTRE - m.glass_button / 2.
+    }
     /// Between the toggle and the title block, and the least drag room
     /// between the title block and the trailing controls.
     pub const TITLE_GAP: f32 = 8.;
@@ -544,7 +556,7 @@ impl RenderOnce for MainHeader {
                 d.child(
                     div()
                         .debug_selector(|| "header-leading".into())
-                        .mt(px(header::GLASS_TOP))
+                        .mt(px(header::glass_top(&m)))
                         .flex_none()
                         .opacity(self.leading_opacity)
                         .occlude()
@@ -574,7 +586,7 @@ impl RenderOnce for MainHeader {
                 d.child(
                     div()
                         .debug_selector(|| "header-trailing".into())
-                        .mt(px(header::GLASS_TOP))
+                        .mt(px(header::glass_top(&m)))
                         .flex_none()
                         .flex()
                         .items_center()
