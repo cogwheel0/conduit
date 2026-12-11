@@ -242,6 +242,38 @@ impl Rooms {
     }
 }
 
+impl Rooms {
+    /// A window with no ☰ of its own (Settings): its controls' room alone.
+    pub fn window(style: ChromeStyle, buttons: &ButtonLayout, decorated: bool) -> Self {
+        if !decorated && style == ChromeStyle::Gnome {
+            return Self::default();
+        }
+        match style {
+            ChromeStyle::Windows => Self {
+                start: 0.,
+                end: if decorated {
+                    buttons.end.len() as f32 * CAPTION_BUTTON_WIDTH
+                } else {
+                    0.
+                },
+            },
+            ChromeStyle::Gnome => {
+                let row = |n: usize| {
+                    if n == 0 {
+                        0.
+                    } else {
+                        CHROME_EDGE + n as f32 * GNOME_CONTROL_STEP
+                    }
+                };
+                Self {
+                    start: row(buttons.start.len()),
+                    end: row(buttons.end.len()),
+                }
+            }
+        }
+    }
+}
+
 /// libadwaita's window corner radius.
 pub const GNOME_CORNER_RADIUS: f32 = 12.;
 
@@ -280,6 +312,34 @@ mod tests {
     use super::*;
     use WindowButton::*;
     use gpui_kit::Tiling;
+
+    /// A window without ☰ (Settings) leaves room for its controls only:
+    /// Windows' caption buttons at the end, GNOME's controls where the
+    /// layout puts them, and nothing under a window manager's frame.
+    #[test]
+    fn a_window_without_the_menu_leaves_room_for_its_controls_only() {
+        let windows = Rooms::window(ChromeStyle::Windows, &ButtonLayout::windows(), true);
+        assert_eq!(windows.start, 0., "Windows: no ☰ at the start");
+        assert_eq!(
+            windows.end,
+            3. * CAPTION_BUTTON_WIDTH,
+            "Windows: the caption buttons"
+        );
+        let start = ButtonLayout::parse("close,minimize:");
+        let gnome = Rooms::window(ChromeStyle::Gnome, &start, true);
+        assert_eq!(
+            gnome.start,
+            CHROME_EDGE + 2. * GNOME_CONTROL_STEP,
+            "GNOME: two at the start"
+        );
+        assert_eq!(gnome.end, 0., "GNOME: no ☰ at the end");
+        let framed = Rooms::window(ChromeStyle::Gnome, &start, false);
+        assert_eq!(
+            framed,
+            Rooms::default(),
+            "under a window manager's frame: none"
+        );
+    }
 
     #[test]
     fn button_layout_reads_both_ends_as_gtk_does() {

@@ -15,7 +15,7 @@ use crate::theme::{ActiveConduitTheme, ui_font, with_alpha};
 use crate::views::focus::{ControlExt as _, RadioGroupExt as _, radio_option_id};
 use crate::views::kit::{Button, IconButton, SelectHandler, avatar, grouped, heading};
 use crate::views::model::{Account, Backend};
-use crate::window::{TRAFFIC_LIGHTS_WIDTH, drag_region};
+use crate::window::TRAFFIC_LIGHTS_WIDTH;
 use gpui_kit::relative;
 
 /// A Settings category in the window's sidebar.
@@ -96,6 +96,19 @@ pub struct SettingsWindow {
     /// The window's name in the sidebar's top row, where the OS draws no
     /// traffic lights there (Windows, GNOME).
     window_title: Option<SharedString>,
+    /// The window's own controls off the Mac, and the headers' drag.
+    chrome: Option<WindowChrome>,
+}
+
+/// A Settings-style window's own controls off the Mac (SPEC "Settings
+/// window"): Windows' caption buttons, GNOME's window controls where the
+/// desktop's layout puts them; the headers leave them `rooms` and drag the
+/// window as the OS's title bar would.
+pub struct WindowChrome {
+    pub style: crate::chrome::ChromeStyle,
+    pub start: Option<AnyElement>,
+    pub end: Option<AnyElement>,
+    pub rooms: crate::chrome::Rooms,
 }
 
 impl SettingsWindow {
@@ -118,6 +131,7 @@ impl SettingsWindow {
             empty: None,
             back: None,
             window_title: None,
+            chrome: None,
         }
     }
     /// The account item over the categories (System Settings' account).
@@ -161,6 +175,11 @@ impl SettingsWindow {
     /// The window's name in the sidebar's top row (off the Mac).
     pub fn window_title(mut self, title: Option<SharedString>) -> Self {
         self.window_title = title;
+        self
+    }
+    /// The window's own controls off the Mac ([`WindowChrome`]).
+    pub fn window_chrome(mut self, chrome: Option<WindowChrome>) -> Self {
+        self.chrome = chrome;
         self
     }
     /// Called with the index of the category the user picked.
@@ -297,7 +316,9 @@ impl RenderOnce for SettingsWindow {
         } else {
             r.sidebar
         };
-        let top_row = drag_region("settings-sidebar-titlebar")
+        let style = self.chrome.as_ref().map(|c| c.style);
+        let rooms = self.chrome.as_ref().map(|c| c.rooms).unwrap_or_default();
+        let top_row = crate::chrome::header_drag("settings-sidebar-titlebar", style, window, cx)
             .h(px(PAGE_HEADER_HEIGHT))
             .flex_none()
             .flex()
@@ -305,13 +326,20 @@ impl RenderOnce for SettingsWindow {
             .map(|d| match self.window_title.clone() {
                 // Off the Mac: the window's name where the traffic lights
                 // would be, as Windows Settings and libadwaita draw it.
-                Some(name) => d.px(px(10.)).child(
-                    div()
-                        .text_size(px(15.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(r.sidebar_text)
-                        .child(name),
-                ),
+                Some(name) => d
+                    .pl(px(if rooms.start > 0. {
+                        rooms.start + 8.
+                    } else {
+                        20.
+                    }))
+                    .pr(px(10.))
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(r.sidebar_text)
+                            .child(name),
+                    ),
                 None => d.pl(px(TRAFFIC_LIGHTS_WIDTH)),
             });
         let categories = div()
@@ -423,18 +451,23 @@ impl RenderOnce for SettingsWindow {
                         }
                     })
             }));
-        let header = drag_region("settings-toolbar")
+        let header = crate::chrome::header_drag("settings-toolbar", style, window, cx)
             .h(px(PAGE_HEADER_HEIGHT))
             .flex_none()
-            .px(px(20.))
+            .pl(px(20.))
+            .pr(px(20. + rooms.end))
             .flex()
             .items_center()
             .gap(px(6.))
+            // On Windows the header is the caption's drag area: Back takes
+            // its own clicks (`chrome::header_drag`).
             .when_some(self.back, |d, (label, on_back)| {
                 d.child(
-                    IconButton::new("settings-back", IconName::ChevronLeft, label)
-                        .size(28., 15.)
-                        .on_click(on_back),
+                    div().flex_none().occlude().child(
+                        IconButton::new("settings-back", IconName::ChevronLeft, label)
+                            .size(28., 15.)
+                            .on_click(on_back),
+                    ),
                 )
             })
             .child(
@@ -449,7 +482,22 @@ impl RenderOnce for SettingsWindow {
                 .min_w_0()
                 .truncate(),
             );
+        // The window's controls at its top corners, over the headers.
+        let (controls_start, controls_end) = match self.chrome {
+            Some(c) => (c.start, c.end),
+            None => (None, None),
+        };
+        let gnome = style == Some(crate::chrome::ChromeStyle::Gnome);
+        let corner = |d: gpui_kit::Div| {
+            d.absolute()
+                .top_0()
+                .h(px(PAGE_HEADER_HEIGHT))
+                .flex()
+                .items_center()
+                .when(gnome, |d| d.gap(px(4.)))
+        };
         div()
+            .relative()
             .size_full()
             .flex()
             .font_family(ui_font())
@@ -540,6 +588,22 @@ impl RenderOnce for SettingsWindow {
                             }),
                     ),
             )
+            .when_some(controls_start, |d, c| {
+                d.child(
+                    corner(div())
+                        .left_0()
+                        .pl(px(crate::chrome::layout::CHROME_EDGE))
+                        .child(c),
+                )
+            })
+            .when_some(controls_end, |d, c| {
+                d.child(
+                    corner(div())
+                        .right_0()
+                        .when(gnome, |d| d.pr(px(crate::chrome::layout::CHROME_EDGE)))
+                        .child(c),
+                )
+            })
     }
 }
 
