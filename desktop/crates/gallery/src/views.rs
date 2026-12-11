@@ -15,7 +15,7 @@ pub fn build(screen: Screen, window: &mut Window, cx: &mut App) -> gpui_kit::Ent
         Screen::OnboardingBackend | Screen::OnboardingServer | Screen::SignIn => {
             cx.new(|cx| FirstRunScreen::new(screen, window, cx)).into()
         }
-        Screen::Accounts | Screen::SettingsAppearance => {
+        Screen::Accounts | Screen::SettingsAppearance | Screen::SettingsChrome(_) => {
             cx.new(|_| SettingsScreen::new(screen)).into()
         }
         Screen::QuickAsk | Screen::QuickAskEmpty => {
