@@ -592,6 +592,8 @@
       let first = SegmentKey(chunk: chunk, segment: 0, width: Double(width), textSize: textSize)
       guard !preparing.contains(first) else { return }
       let known = cache.object(forKey: chunk as NSString)?.segments
+      // Too many texts for the cache: laid out when shown, never ahead.
+      if let known, !ChunkPreparing.fits(known, limit: layouts.limit) { return }
       if let known, known.indices.allSatisfy({ index in
         guard case .text = known[index] else { return true }
         return layouts.contains(SegmentKey(chunk: chunk, segment: index, width: first.width, textSize: textSize))
@@ -601,6 +603,9 @@
       preparing.insert(first)
       let job = PreparedChunk(chunk: chunk, style: style, segments: known)
       Self.queue.async { [weak self] in
+        // A renderer that has gone (another text size, the page closed)
+        // wants nothing more: its queued chunks are skipped.
+        guard self != nil else { return }
         job.run(width: width)
         Task { @MainActor [weak self] in self?.prepared(job, first) }
       }
@@ -611,6 +616,7 @@
       if cache.object(forKey: job.chunk as NSString) == nil {
         cache.setObject(Box(job.segments ?? []), forKey: job.chunk as NSString)
       }
+      guard ChunkPreparing.fits(job.segments ?? [], limit: layouts.limit) else { return }
       for (index, layout) in job.layouts {
         var key = first
         key.segment = index

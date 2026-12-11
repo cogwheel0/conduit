@@ -1,4 +1,5 @@
 import ConduitProtocol
+import Foundation
 
 extension TranscriptItem.Content {
   /// The view an item is drawn with. The list keeps a cell kind for each, so
@@ -86,6 +87,14 @@ struct SegmentKey: Hashable {
   var segment: Int
   var width: Double
   var textSize: String
+
+  /// The chunk by its bytes: Swift strings that differ only in how an accent
+  /// is written are equal, and their links may not be. The hash stays the
+  /// string's, which equal bytes always share.
+  static func == (a: SegmentKey, b: SegmentKey) -> Bool {
+    a.segment == b.segment && a.width == b.width && a.textSize == b.textSize
+      && a.chunk.utf8.elementsEqual(b.chunk.utf8)
+  }
 }
 
 /// At most `limit` values, the least recently used going first: what is kept
@@ -114,5 +123,23 @@ struct BoundedCache<Key: Hashable, Value> {
     values[key] = (value, clock)
     guard values.count > limit, let oldest = values.min(by: { $0.value.used < $1.value.used })?.key else { return }
     values[oldest] = nil
+  }
+}
+
+enum ChunkSelection {
+  /// Whether a selection made in segment `segment`, of `text`, stays when
+  /// its chunk is shown again as `segments`: only while that segment is
+  /// still text and unchanged (the answer may grow in a later one).
+  static func stays(segment: Int, text: NSAttributedString, in segments: [TranscriptMarkdown.Segment]) -> Bool {
+    guard segments.indices.contains(segment), case .text(let now) = segments[segment] else { return false }
+    return now.isEqual(to: text)
+  }
+}
+
+enum ChunkPreparing {
+  /// Whether a chunk's text segments fit the layout cache: one that does not
+  /// would be laid out again, whole, on every prefetch.
+  static func fits(_ segments: [TranscriptMarkdown.Segment], limit: Int) -> Bool {
+    segments.lazy.filter { if case .text = $0 { true } else { false } }.count <= limit
   }
 }

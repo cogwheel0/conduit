@@ -22,14 +22,28 @@
     /// What was worked out for what is shown, by segment and width.
     private var layouts: [SegmentKey: ChunkTextLayout] = [:]
     private var boxHeights: [SegmentKey: CGFloat] = [:]
-    private var selecting: (text: UITextView, piece: ChunkTextView)?
+    private var selecting: (text: UITextView, piece: ChunkTextView, segment: NSAttributedString)?
 
     func show(
       _ segments: [TranscriptMarkdown.Segment], chunk: String, settled: Bool, renderer: ChunkRenderer
     ) {
-      endSelection()
+      // A selection stays while its segment is shown unchanged: the answer
+      // may be growing in a later one.
+      let kept = selecting.flatMap { selecting in
+        pieces.firstIndex { $0 === selecting.piece }.flatMap {
+          ChunkSelection.stays(segment: $0, text: selecting.segment, in: segments) ? $0 : nil
+        }
+      }
+      if kept == nil { endSelection() }
       let next = segments.map(Self.kind)
       if next != kinds { arrange(next) }
+      if let kept, let selecting {
+        if pieces.indices.contains(kept), pieces[kept] === selecting.piece {
+          selecting.piece.isHidden = true
+        } else {
+          endSelection()
+        }
+      }
       released = false
       shown = (chunk, settled, renderer, segments)
       layouts = [:]
@@ -94,6 +108,9 @@
       released = true
       endSelection()
       pieces.forEach(Self.empty)
+      // The renderer keeps settled layouts it has room for; a cell waiting
+      // for reuse keeps none, and none of a streaming chunk's.
+      layouts = [:]
     }
 
     private func place() {
@@ -195,7 +212,7 @@
       textView.frame = piece.frame
       addSubview(textView)
       piece.isHidden = true
-      selecting = (textView, piece)
+      selecting = (textView, piece, layout.text)
       textView.layoutIfNeeded()
       guard textView.becomeFirstResponder(), let position = textView.closestPosition(to: point) else { return }
       textView.selectedTextRange =
@@ -220,7 +237,7 @@
       guard let selecting else { return }
       self.selecting = nil
       selecting.text.removeFromSuperview()
-      selecting.piece.isHidden = false
+      if pieces.contains(where: { $0 === selecting.piece }) { selecting.piece.isHidden = false }
     }
 
     // MARK: VoiceOver

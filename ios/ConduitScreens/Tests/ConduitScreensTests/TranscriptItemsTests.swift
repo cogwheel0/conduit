@@ -340,6 +340,42 @@ final class TranscriptItemsTests: XCTestCase {
     XCTAssertFalse(cache.contains(second))
   }
 
+  /// Two chunks that differ only in how an accent is written (one character
+  /// or a letter and a combining mark) are equal as Swift strings, but their
+  /// links can differ: each keeps its own layout.
+  func testCanonicallyEquivalentChunksDoNotShareALayout() {
+    let composed = "[caf\u{E9}](https://example.org/caf\u{E9})"
+    let decomposed = "[cafe\u{301}](https://example.org/cafe\u{301})"
+    XCTAssertEqual(composed, decomposed)
+    var cache = BoundedCache<SegmentKey, String>(limit: 4)
+    cache.put("composed", SegmentKey(chunk: composed, segment: 0, width: 370, textSize: "large 0"))
+    XCTAssertNil(cache.get(SegmentKey(chunk: decomposed, segment: 0, width: 370, textSize: "large 0")))
+  }
+
+  /// A selection stays while its segment is shown unchanged (the answer grows
+  /// in a later one) and goes when that segment changes or is gone.
+  func testASelectionStaysOnlyWhileItsSegmentIsUnchanged() {
+    let style = TranscriptMarkdown.Style.standard
+    let before = TranscriptMarkdown.segments("Tides rise.\n\n```\nlet a = 1\n```\n\nThen", style: style)
+    let grown = TranscriptMarkdown.segments("Tides rise.\n\n```\nlet a = 1\n```\n\nThen they fall.", style: style)
+    guard case .text(let selected) = before[0] else { return XCTFail("text first") }
+    XCTAssertTrue(ChunkSelection.stays(segment: 0, text: selected, in: grown))
+    let changed = TranscriptMarkdown.segments("Tides rose.\n\nThen", style: style)
+    XCTAssertFalse(ChunkSelection.stays(segment: 0, text: selected, in: changed))
+    XCTAssertFalse(ChunkSelection.stays(segment: 1, text: selected, in: grown))
+    XCTAssertFalse(ChunkSelection.stays(segment: 5, text: selected, in: grown))
+  }
+
+  /// A chunk with more text segments than the layout cache holds is not laid
+  /// out ahead: it would be laid out again on every prefetch.
+  func testAChunkWithMoreTextThanTheCacheHoldsIsNotPreparedAhead() {
+    let style = TranscriptMarkdown.Style.standard
+    let many = TranscriptMarkdown.segments(String(repeating: "a\n$$x$$\n", count: 241), style: style)
+    XCTAssertFalse(ChunkPreparing.fits(many, limit: 240))
+    let few = TranscriptMarkdown.segments("Tides rise.\n\n$$x$$\n\nThen they fall.", style: style)
+    XCTAssertTrue(ChunkPreparing.fits(few, limit: 240))
+  }
+
   /// A chunk of another shape takes views of the same kind, each once, and
   /// sets the rest aside; one of the same shape keeps its views in place.
   func testAChunkOfAnotherShapeTakesEachViewOfItsKindOnce() {
