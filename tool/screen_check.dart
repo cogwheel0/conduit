@@ -330,8 +330,8 @@ List<Finding> judgeScreen(Map dump) => inspectScreen(dump).found;
           !inSystemBar(n) &&
           n.json['system'] != true &&
           hit != null &&
-          !cutShort(n) &&
-          math.min(hit.w, hit.h) < minimum - 0.5) {
+          // A cut row's height is not its own; its width still is.
+          (cutShort(n) ? hit.w : math.min(hit.w, hit.h)) < minimum - 0.5) {
         add(
           'small-target',
           n,
@@ -359,6 +359,7 @@ List<Finding> judgeScreen(Map dump) => inspectScreen(dump).found;
                 c.label.isNotEmpty &&
                 c.frame != null &&
                 !hiddenAt(c) &&
+                c.a11y['exposed'] != false &&
                 ancestors(c).contains(n) &&
                 c.frame!.meet(frame).w >= frame.w * 0.9 &&
                 c.frame!.meet(frame).h >= frame.h * 0.9,

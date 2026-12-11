@@ -527,6 +527,17 @@ void main() {
           rules: [],
         ),
         (
+          name: 'a tap area around a named control VoiceOver cannot reach',
+          dump: screen([
+            button('row', label: '', frame: rect(0, 386, 393, 50)),
+            {
+              ...button('inner', parent: 'row', frame: rect(8, 387, 377, 48)),
+              'a11y': {'label': 'Send', 'role': 'button', 'exposed': false},
+            },
+          ]),
+          rules: ['unnamed'],
+        ),
+        (
           name: 'a tap area with a small named control in it has no name',
           dump: screen([
             button('row', label: '', frame: rect(0, 386, 393, 50)),
@@ -544,10 +555,11 @@ void main() {
               button('cut', parent: 'list', frame: rect(0, 832, 393, 20)),
               button('short', parent: 'list', frame: rect(0, 400, 393, 20)),
               button('corner', parent: 'list', frame: rect(0, 500, 20, 20)),
+              button('narrow', parent: 'list', frame: rect(8, 59, 20, 44)),
             ]),
             'source': 'flutter',
           },
-          rules: ['small-target', 'small-target'],
+          rules: ['small-target', 'small-target', 'small-target'],
         ),
         (
           name: 'UIKit gives a whole frame, so a short row at the edge is one',

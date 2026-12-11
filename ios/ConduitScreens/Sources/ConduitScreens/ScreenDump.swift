@@ -126,8 +126,12 @@
       /// it is in. Not drawn, yet VoiceOver still reaches it.
       func paintedOver(_ v: UIView) -> Bool {
         // What `v` draws outside itself may still show beside the panel.
-        guard v.clipsToBounds || v.subviews.allSatisfy({ v.bounds.contains($0.frame) })
-        else { return false }
+        func holds(_ inner: UIView) -> Bool {
+          inner.subviews.allSatisfy { sub in
+            v.bounds.contains(sub.convert(sub.bounds, to: v)) && (sub.clipsToBounds || holds(sub))
+          }
+        }
+        guard v.clipsToBounds || holds(v) else { return false }
         var inside: UIView? = v
         while let view = inside, let parent = view.superview,
           let at = parent.subviews.firstIndex(of: view)
