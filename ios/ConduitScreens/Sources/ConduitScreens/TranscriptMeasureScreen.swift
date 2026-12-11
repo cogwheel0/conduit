@@ -552,13 +552,20 @@
   // MARK: Rows
 
   /// Renders chunks of markdown into segments, keeping settled chunks' by
-  /// their text.
+  /// their text, and their text laid out for the chunks near the screen.
+  /// A new renderer (another text size or appearance) starts all of it again.
   @MainActor
   final class ChunkRenderer {
     let style = TranscriptMarkdown.Style.standard
     private let cache = NSCache<NSString, Box>()
-    /// The heights settled chunks measured at, in this renderer's style.
+    /// The heights settled chunks' boxes measured at, in this renderer's style.
     var sizes = ChunkSizes()
+    private var layouts = BoundedCache<SegmentKey, ChunkTextLayout>(limit: 240)
+    /// Chunks being laid out ahead, by their first segment's key.
+    private var preparing: Set<SegmentKey> = []
+    /// The width chunks were last laid out at, to lay others out ahead at.
+    var width: CGFloat?
+    private static let queue = DispatchQueue(label: "chunk-layout", qos: .userInitiated)
 
     final class Box {
       let segments: [TranscriptMarkdown.Segment]
@@ -572,6 +579,66 @@
       let segments = TranscriptMarkdown.segments(chunk, style: style)
       if settled { cache.setObject(Box(segments), forKey: chunk as NSString) }
       return segments
+    }
+
+    func layout(_ key: SegmentKey) -> ChunkTextLayout? { layouts.get(key) }
+
+    func store(_ layout: ChunkTextLayout, _ key: SegmentKey) { layouts.put(layout, key) }
+
+    /// Parses a settled chunk and lays its text out at `width`, off the main
+    /// thread, before it shows. What comes back for a key that is no longer
+    /// asked for is never drawn: a layout is found only by its own key.
+    func prepare(_ chunk: String, width: CGFloat, textSize: String) {
+      let first = SegmentKey(chunk: chunk, segment: 0, width: Double(width), textSize: textSize)
+      guard !preparing.contains(first) else { return }
+      let known = cache.object(forKey: chunk as NSString)?.segments
+      if let known, known.indices.allSatisfy({ index in
+        guard case .text = known[index] else { return true }
+        return layouts.contains(SegmentKey(chunk: chunk, segment: index, width: first.width, textSize: textSize))
+      }) {
+        return
+      }
+      preparing.insert(first)
+      let job = PreparedChunk(chunk: chunk, style: style, segments: known)
+      Self.queue.async { [weak self] in
+        job.run(width: width)
+        Task { @MainActor [weak self] in self?.prepared(job, first) }
+      }
+    }
+
+    private func prepared(_ job: PreparedChunk, _ first: SegmentKey) {
+      preparing.remove(first)
+      if cache.object(forKey: job.chunk as NSString) == nil {
+        cache.setObject(Box(job.segments ?? []), forKey: job.chunk as NSString)
+      }
+      for (index, layout) in job.layouts {
+        var key = first
+        key.segment = index
+        if !layouts.contains(key) { layouts.put(layout, key) }
+      }
+    }
+  }
+
+  /// A chunk parsed and laid out on the layout queue, handed back once.
+  private final class PreparedChunk: @unchecked Sendable {
+    let chunk: String
+    let style: TranscriptMarkdown.Style
+    var segments: [TranscriptMarkdown.Segment]?
+    var layouts: [(Int, ChunkTextLayout)] = []
+
+    init(chunk: String, style: TranscriptMarkdown.Style, segments: [TranscriptMarkdown.Segment]?) {
+      self.chunk = chunk
+      self.style = style
+      self.segments = segments
+    }
+
+    func run(width: CGFloat) {
+      let segments = self.segments ?? TranscriptMarkdown.segments(chunk, style: style)
+      self.segments = segments
+      for (index, segment) in segments.enumerated() {
+        guard case .text(let text) = segment else { continue }
+        layouts.append((index, ChunkTextLayout(text, width: width)))
+      }
     }
   }
 
@@ -600,7 +667,7 @@
         let view = chunk ?? ChunkView()
         chunk = view
         install(view)
-        view.show(renderer.segments(text, settled: settled))
+        view.show(renderer.segments(text, settled: settled), chunk: text, settled: settled, renderer: renderer)
       case .question(let text):
         top = 14
         install(Self.bubble(text))
@@ -621,6 +688,19 @@
     func release() {
       chunk?.release()
       released = true
+    }
+
+    /// A chunk is as tall as its pieces at the width it gets.
+    override func preferredLayoutAttributesFitting(
+      _ attributes: UICollectionViewLayoutAttributes
+    ) -> UICollectionViewLayoutAttributes {
+      guard case .chunk? = item?.content, let chunk, body === chunk,
+        let fitted = attributes.copy() as? UICollectionViewLayoutAttributes
+      else { return super.preferredLayoutAttributesFitting(attributes) }
+      let margins = contentView.directionalLayoutMargins
+      fitted.size.height =
+        margins.top + margins.bottom + chunk.height(for: attributes.size.width - margins.leading - margins.trailing)
+      return fitted
     }
 
     private func install(_ view: UIView) {
@@ -696,205 +776,6 @@
     /// A link tapped in the text; true when it was handled.
     var openLink: (URL) -> Bool
     var stepAside: () -> Void
-  }
-
-  /// One chunk: its text segments in TextKit 2 text views, its code and
-  /// tables in boxes that scroll sideways. A chunk of another shape reuses
-  /// the views it has of each kind (`SegmentViews`) and makes only what it
-  /// lacks.
-  final class ChunkView: UIStackView, UITextViewDelegate {
-    private var kinds: [Int] = []
-    private var released = false
-    /// Views a smaller chunk left over: empty, hidden, out of the stack.
-    private var spares: [UIView] = []
-    static let maxSpares = 6
-    var context: ChunkContext?
-
-    override init(frame: CGRect) {
-      super.init(frame: frame)
-      axis = .vertical
-      spacing = 8
-    }
-
-    @available(*, unavailable)
-    required init(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    func show(_ segments: [TranscriptMarkdown.Segment]) {
-      let next = segments.map(Self.kind)
-      if next != kinds { arrange(next) }
-      released = false
-      for (view, segment) in zip(arrangedSubviews, segments) {
-        switch segment {
-        case .text(let text):
-          if let textView = view as? UITextView, textView.attributedText != text {
-            textView.attributedText = text
-          }
-        case .code(let language, let code):
-          guard let box = view as? CodeBox else { continue }
-          guard let context else {
-            box.show(title: language ?? "code", text: code)
-            continue
-          }
-          let diagram = language?.lowercased() == "mermaid"
-          box.show(
-            title: diagram ? context.strings.nativeChatPageDiagram : language ?? context.strings.code,
-            text: code, copy: context.strings.copy,
-            aside: diagram ? context.strings.nativeChatPageStepAside : nil,
-            onAside: context.stepAside)
-        case .table(let rows):
-          guard let box = view as? CodeBox else { continue }
-          if context == nil {
-            box.show(title: "table (grid not in M1)", text: Self.grid(rows))
-          } else {
-            box.show(title: nil, text: Self.grid(rows))
-          }
-        case .math(let formula):
-          guard let box = view as? CodeBox else { continue }
-          let strings = context?.strings
-          box.show(
-            title: strings?.nativeChatPageFormula ?? "formula", text: formula, copy: strings?.copy,
-            aside: strings?.nativeChatPageStepAside, onAside: context?.stepAside)
-        }
-      }
-    }
-
-    /// Lets go of every text, so nothing of it stays drawn; `show` sets it
-    /// again.
-    func release() {
-      guard !released else { return }
-      released = true
-      arrangedSubviews.forEach(Self.empty)
-    }
-
-    /// The views for `next` in order, kept where they are when they are
-    /// already, without leaving the window.
-    private func arrange(_ next: [Int]) {
-      let have = arrangedSubviews + spares
-      let plan = SegmentViews.plan(have: have.map(Self.kind(of:)), next: next)
-      let wanted = zip(next, plan.take).map { kind, index in index.map { have[$0] } ?? make(kind) }
-      for view in arrangedSubviews where !wanted.contains(where: { $0 === view }) {
-        removeArrangedSubview(view)
-      }
-      for (index, view) in wanted.enumerated() {
-        view.isHidden = false
-        if index < arrangedSubviews.count, arrangedSubviews[index] === view { continue }
-        removeArrangedSubview(view)
-        insertArrangedSubview(view, at: index)
-      }
-      let left = plan.left.map { have[$0] }
-      spares = Array(left.prefix(Self.maxSpares))
-      for view in spares {
-        view.isHidden = true
-        Self.empty(view)
-      }
-      for view in left.dropFirst(Self.maxSpares) { view.removeFromSuperview() }
-      kinds = next
-    }
-
-    private func make(_ kind: Int) -> UIView {
-      guard kind == 0 else { return CodeBox() }
-      let textView = Self.textView()
-      textView.delegate = self
-      return textView
-    }
-
-    private static func kind(of view: UIView) -> Int { view is UITextView ? 0 : 1 }
-
-    private static func empty(_ view: UIView) {
-      if let textView = view as? UITextView, textView.attributedText.length > 0 {
-        textView.attributedText = NSAttributedString()
-      }
-      (view as? CodeBox)?.show(title: "", text: "")
-    }
-
-    /// Whether a code, table or formula box is among its pieces.
-    var hasBoxes: Bool { arrangedSubviews.contains { $0 is CodeBox } }
-
-    /// Its prose is said by the message it belongs to: hidden from
-    /// VoiceOver. Its boxes say only their buttons.
-    func hideProse() {
-      for view in arrangedSubviews {
-        if let box = view as? CodeBox {
-          box.speaksBody = false
-        } else {
-          view.accessibilityElementsHidden = true
-        }
-      }
-    }
-
-    /// When the chunk speaks for its message but holds boxes, the message's
-    /// words and actions sit on an element over its first text, before the
-    /// boxes; nil takes it away.
-    func speak(_ message: (words: () -> String, actions: () -> [UIAccessibilityCustomAction], header: Bool)?) {
-      guard let message, let first = arrangedSubviews.first else {
-        accessibilityElements = nil
-        return
-      }
-      let element = MessageElement(accessibilityContainer: self)
-      element.words = message.words
-      element.actions = message.actions
-      element.accessibilityTraits = message.header ? .header : .staticText
-      element.frameView = first
-      var elements: [Any] = [element]
-      for case let box as CodeBox in arrangedSubviews { elements.append(box) }
-      accessibilityElements = elements
-    }
-
-    /// Every text of the chunk, for VoiceOver and the whole-answer sheet.
-    static func plainText(_ segments: [TranscriptMarkdown.Segment]) -> String {
-      TranscriptMarkdown.plainText(segments)
-    }
-
-    // A tapped link goes to the page, which opens only what the app's rule
-    // allows; without a page nothing opens. iOS 17 asks for an action.
-    @available(iOS 17.0, *)
-    func textView(
-      _ textView: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction
-    ) -> UIAction? {
-      guard case .link(let url) = textItem.content else { return nil }
-      return UIAction { [weak self] _ in _ = self?.context?.openLink(url) }
-    }
-
-    /// No long-press menu on a link: its Open would go round the app's rule.
-    @available(iOS 17.0, *)
-    func textView(
-      _ textView: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu
-    ) -> UITextItem.MenuConfiguration? {
-      guard case .link = textItem.content else { return .init(menu: defaultMenu) }
-      return nil
-    }
-
-    func textView(
-      _ textView: UITextView, shouldInteractWith url: URL, in range: NSRange,
-      interaction: UITextItemInteraction
-    ) -> Bool {
-      if interaction == .invokeDefaultAction { _ = context?.openLink(url) }
-      return false
-    }
-
-    static func kind(_ segment: TranscriptMarkdown.Segment) -> Int {
-      if case .text = segment { return 0 }
-      return 1
-    }
-
-    static func textView() -> UITextView {
-      let view = UITextView(usingTextLayoutManager: true)
-      view.isEditable = false
-      view.isScrollEnabled = false
-      view.scrollsToTop = false
-      view.backgroundColor = .clear
-      view.textContainerInset = .zero
-      view.textContainer.lineFragmentPadding = 0
-      view.adjustsFontForContentSizeCategory = false
-      // Links in the system's link colour, whatever tint the page sets for
-      // its bar (T3 Code colours them; it does not underline them).
-      view.linkTextAttributes = [.foregroundColor: UIColor.link]
-      view.setContentCompressionResistancePriority(.required, for: .vertical)
-      TextViewCensus.all.add(view)
-      return view
-    }
-
-    static func grid(_ rows: [[String]]) -> String { TranscriptMarkdown.grid(rows) }
   }
 
   /// Code or a table: a monospace block that scrolls sideways, under a

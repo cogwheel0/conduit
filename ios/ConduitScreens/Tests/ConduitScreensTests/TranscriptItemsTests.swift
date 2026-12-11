@@ -309,6 +309,37 @@ final class TranscriptItemsTests: XCTestCase {
     XCTAssertNil(sizes.height(key))
   }
 
+  /// A segment laid out ahead is found only for its chunk, its place in it,
+  /// the width and the text size it was laid out for; the cache keeps the
+  /// most recently used and stays bounded.
+  func testALaidOutSegmentIsFoundOnlyUnderItsOwnKeyAndTheCacheStaysBounded() {
+    var cache = BoundedCache<SegmentKey, String>(limit: 2)
+    let key = SegmentKey(chunk: "High tide at noon.", segment: 0, width: 370, textSize: "large 0")
+    cache.put("laid out", key)
+    XCTAssertEqual(cache.get(key), "laid out")
+    for change in [
+      { (k: inout SegmentKey) in k.chunk = "High tide at one." },
+      { (k: inout SegmentKey) in k.segment = 2 },
+      { (k: inout SegmentKey) in k.width = 402 },
+      { (k: inout SegmentKey) in k.textSize = "extraLarge 0" },
+      { (k: inout SegmentKey) in k.textSize = "large 1" },
+    ] {
+      var other = key
+      change(&other)
+      XCTAssertNil(cache.get(other))
+    }
+    var second = key
+    second.segment = 1
+    cache.put("second", second)
+    _ = cache.get(key)
+    var third = key
+    third.segment = 2
+    cache.put("third", third)
+    XCTAssertEqual(cache.count, 2)
+    XCTAssertTrue(cache.contains(key))
+    XCTAssertFalse(cache.contains(second))
+  }
+
   /// A chunk of another shape takes views of the same kind, each once, and
   /// sets the rest aside; one of the same shape keeps its views in place.
   func testAChunkOfAnotherShapeTakesEachViewOfItsKindOnce() {

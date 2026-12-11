@@ -33,10 +33,10 @@ extension TranscriptItem.Content {
   ]
 }
 
-/// The heights settled chunks measured at, so a chunk shown again is not
-/// measured again. A height holds for the chunk's text at one width and one
-/// text size; anything else that changes a chunk's look makes a new renderer,
-/// and with it a new cache.
+/// The heights a settled chunk's code and table boxes measured at, so a box
+/// shown again is not measured again. A height holds for its chunk's text at
+/// one width and one text size; anything else that changes a box's look makes
+/// a new renderer, and with it a new cache, or clears this one.
 struct ChunkSizes {
   struct Key: Hashable {
     var text: String
@@ -75,5 +75,44 @@ enum SegmentViews {
     }
     let taken = Set(take.compactMap { $0 })
     return (take, have.indices.filter { !taken.contains($0) })
+  }
+}
+
+/// One text segment of a chunk laid out at one width and one text size (the
+/// size category and Bold Text's weight). A layout made for one key is never
+/// drawn for another: another text, width or size is another key.
+struct SegmentKey: Hashable {
+  var chunk: String
+  var segment: Int
+  var width: Double
+  var textSize: String
+}
+
+/// At most `limit` values, the least recently used going first: what is kept
+/// is bounded whatever the length of the chat.
+struct BoundedCache<Key: Hashable, Value> {
+  let limit: Int
+  private var values: [Key: (value: Value, used: Int)] = [:]
+  private var clock = 0
+
+  init(limit: Int) { self.limit = limit }
+
+  var count: Int { values.count }
+
+  /// The value, marked as just used.
+  mutating func get(_ key: Key) -> Value? {
+    guard let entry = values[key] else { return nil }
+    clock += 1
+    values[key] = (entry.value, clock)
+    return entry.value
+  }
+
+  func contains(_ key: Key) -> Bool { values[key] != nil }
+
+  mutating func put(_ value: Value, _ key: Key) {
+    clock += 1
+    values[key] = (value, clock)
+    guard values.count > limit, let oldest = values.min(by: { $0.value.used < $1.value.used })?.key else { return }
+    values[oldest] = nil
   }
 }

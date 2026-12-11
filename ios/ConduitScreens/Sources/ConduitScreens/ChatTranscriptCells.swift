@@ -36,10 +36,8 @@
     var rightToLeft = false
     private var body: UIView?
     private var views: [String: UIView] = [:]
-    /// The settled chunk shown, and whether UIKit has sized the cell since:
-    /// its first sizing after `show` takes a height the chunk measured at
-    /// before; any later one (the cell asking again) measures.
-    private var sizing: (renderer: ChunkRenderer, text: String, fresh: Bool)?
+    /// The height a chunk's layout last asked its cell for, asked once.
+    private var askedHeight: CGFloat?
 
     override init(frame: CGRect) {
       super.init(frame: frame)
@@ -62,7 +60,7 @@
     ) {
       released = false
       self.item = item
-      sizing = nil
+      askedHeight = nil
       let words = TranscriptWords(context.strings)
       // T3 Code's gaps: 7 after a question, more before a new turn, little
       // inside one.
@@ -73,8 +71,8 @@
         let chunk = view("chunk", ChunkView.init)
         chunk.context = context
         install(chunk)
-        chunk.show(renderer.segments(text, settled: settled))
-        if settled { sizing = (renderer, text, true) }
+        chunk.onLaidOut = { [weak self] needed in self?.chunkLaidOut(needing: needed) }
+        chunk.show(renderer.segments(text, settled: settled), chunk: text, settled: settled, renderer: renderer)
       case .question(let text):
         top = Self.questionGap
         bottom = 5
@@ -158,7 +156,6 @@
     func showOlder(title: String, loading: Bool, tap: @escaping () -> Void) {
       released = false
       item = nil
-      sizing = nil
       let button = view("older", UIButton.init)
       var configuration = UIButton.Configuration.plain()
       configuration.title = title
@@ -172,27 +169,38 @@
       speakControlsOnly()
     }
 
-    /// UIKit sizes a cell each time it is configured, though the layout
-    /// holds the height a settled chunk measured at: that height is given
-    /// back, and the chunk's text views are not measured again.
+    /// A chunk is as tall as its pieces at the width it gets: worked out
+    /// from its layouts, never by Auto Layout.
     override func preferredLayoutAttributesFitting(
       _ attributes: UICollectionViewLayoutAttributes
     ) -> UICollectionViewLayoutAttributes {
-      guard let sizing else { return super.preferredLayoutAttributesFitting(attributes) }
-      self.sizing?.fresh = false
-      let traits = traitCollection
-      let key = ChunkSizes.Key(
-        text: sizing.text, width: Double(attributes.size.width),
-        textSize: "\(traits.preferredContentSizeCategory.rawValue) \(traits.legibilityWeight.rawValue)")
-      if sizing.fresh, let height = sizing.renderer.sizes.height(key),
-        let known = attributes.copy() as? UICollectionViewLayoutAttributes
-      {
-        known.size.height = CGFloat(height)
-        return known
-      }
-      let fitted = super.preferredLayoutAttributesFitting(attributes)
-      sizing.renderer.sizes.store(Double(fitted.size.height), key)
+      guard case .chunk? = item?.content, let chunk = body as? ChunkView,
+        let fitted = attributes.copy() as? UICollectionViewLayoutAttributes
+      else { return super.preferredLayoutAttributesFitting(attributes) }
+      let width = attributes.size.width
+      let margins = contentView.directionalLayoutMargins
+      let sides = Self.sides[width] ?? margins.leading + margins.trailing
+      fitted.size.height = margins.top + margins.bottom + chunk.height(for: width - sides)
       return fitted
+    }
+
+    /// How much narrower a chunk was than its cell, by the cell's width, as
+    /// layout found it: the safe area can widen the margins.
+    private static var sides: [CGFloat: CGFloat] = [:]
+
+    /// A layout found the chunk needs another height (its text grew, or it
+    /// got another width than it was sized for): the cell asks to be sized
+    /// again, once for each height.
+    private func chunkLaidOut(needing height: CGFloat) {
+      guard let chunk = body as? ChunkView, bounds.width > 0 else { return }
+      let sides = bounds.width - chunk.bounds.width
+      if Self.sides[bounds.width] != sides {
+        if Self.sides.count > 16 { Self.sides = [:] }
+        Self.sides[bounds.width] = sides
+      }
+      guard abs(height - chunk.bounds.height) > 0.5, askedHeight != height else { return }
+      askedHeight = height
+      invalidateIntrinsicContentSize()
     }
 
     /// What the cell says when it speaks for its message, worked out when

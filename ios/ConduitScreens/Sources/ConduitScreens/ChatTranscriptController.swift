@@ -15,7 +15,9 @@
   /// under a finished answer. What it does not draw is named in a row that
   /// steps aside to the standard chat page.
   @MainActor
-  final class ChatTranscriptController: UIViewController, UICollectionViewDelegate {
+  final class ChatTranscriptController: UIViewController, UICollectionViewDelegate,
+    UICollectionViewDataSourcePrefetching
+  {
     var handOff: ((NativeChatPageController.HandOff) -> Void)?
     /// A follow-up tapped: sent as the page's composer sends.
     var onFollowUp: ((String) -> Void)?
@@ -149,6 +151,7 @@
       collectionView.backgroundColor = .clear
       collectionView.selfSizingInvalidation = .enabledIncludingConstraints
       collectionView.delegate = self
+      collectionView.prefetchDataSource = self
       collectionView.alpha = 0
       // The list scrolls under the bar and the toolbar; T3 Code's 12 points
       // under the bar.
@@ -171,6 +174,18 @@
         let kind = self?.reuseKind(id) ?? Self.olderItem
         return collectionView.dequeueConfiguredReusableCell(
           using: registrations[kind] ?? registrations[Self.olderItem]!, for: indexPath, item: id)
+      }
+    }
+
+    /// Rows about to show: their settled chunks are parsed and laid out off
+    /// the main thread, so the frame that shows one only draws it.
+    func collectionView(_ collectionView: UICollectionView, prefetchItemsAt paths: [IndexPath]) {
+      let width = renderer.width ?? collectionView.bounds.width - 32
+      let textSize = ChunkView.textSize(collectionView.traitCollection)
+      for path in paths {
+        guard let id = dataSource.itemIdentifier(for: path), case .chunk(let text, true)? = items[id]?.content
+        else { continue }
+        renderer.prepare(text, width: width, textSize: textSize)
       }
     }
 
