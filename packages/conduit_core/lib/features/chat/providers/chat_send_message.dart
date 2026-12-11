@@ -215,6 +215,9 @@ Future<void> _sendMessageInternal(
 
   final contextAttachments = ref.read(contextAttachmentsProvider);
   onContextTaken?.call(contextAttachments);
+  if (directRoute != null && contextAttachments.isNotEmpty) {
+    throw const ChatContextNotTakenException();
+  }
   final contextFiles = _contextAttachmentsToFiles(contextAttachments);
   final _PreparedHermesTurn? preparedHermesTurn = usesHermes
       ? await _prepareHermesTurn(
@@ -673,12 +676,6 @@ Future<void> _sendMessageInternal(
     final preflightCancelToken = directPreflightCancelToken!;
     _DirectConversationOwner? owner;
     try {
-      if (contextAttachments.isNotEmpty) {
-        throw const DirectChatInputException(
-          'Direct chats cannot use OpenWebUI context attachments.',
-        );
-      }
-
       // Commit the optimistic turn before attachment/network preflight. Once
       // this returns, navigation may hide the turn but cannot silently discard
       // it: the captured conversation and database remain its durable owner.

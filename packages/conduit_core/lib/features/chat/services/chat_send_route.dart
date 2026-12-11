@@ -71,11 +71,10 @@ ChatSendRoute chatSendRoute(ChatSendRouteFacts facts) {
 bool chatSendSignalsTurnStart(ChatSendRouteFacts facts) =>
     facts.hermesModel || facts.directBinding == DirectModelSource.device;
 
-/// Whether the send takes the composer's context attachments. A LibreChat
-/// send never reads them; a Hermes send refuses them
-/// (`HermesAttachmentsUnsupportedException`), and so does a Direct
-/// connection's on the device (`DirectChatInputException`); every other send
-/// puts them in the message.
+/// Whether the send takes the composer's context attachments. A LibreChat,
+/// Hermes or device Direct send refuses them before the turn shows
+/// ([ChatContextNotTakenException]); every other send puts them in the
+/// message.
 bool chatSendTakesContext(ChatSendRouteFacts facts) =>
     !facts.hermesModel &&
     !facts.libreChatModel &&
