@@ -5446,7 +5446,6 @@
   "tailscaleCopySignInUrl": "複製登入連結",
   "tailscaleSignInUrlCopied": "已複製登入連結",
   "tailscaleSignOutButton": "登出並重設節點",
-  "tailscaleSignOutConfirmTitle": "登出 Tailscale？",
   "tailscaleSignOutConfirmMessage": "這會將此裝置從你的 tailnet 中斷並移除已儲存的 Tailscale 金鑰。",
   "tailscaleRoutingDescription": "自動將 *.ts.net、100.64.0.0/10 與 tailnet 裝置透過 Tailscale 路由。",
   "tailscaleAuthSectionTitle": "節點與驗證",

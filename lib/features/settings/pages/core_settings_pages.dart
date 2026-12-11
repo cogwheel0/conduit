@@ -17,6 +17,7 @@ import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/services/native_sheet_hydration_service.dart';
 import '../../../core/utils/native_sheet_utils.dart'
     show buildNativeLoadingDetail;
+import '../settings_controller.dart';
 import '../settings_page_module.dart';
 import '../settings_pages.dart';
 
@@ -104,6 +105,12 @@ NativeSheetItemConfig _item(core.SettingsRow row) => NativeSheetItemConfig(
   accent: row.accent,
   checked: row.checked,
   disabled: row.disabled,
+  pending: row.pending,
+  symbolColor: switch (row.symbolTint) {
+    null => null,
+    // The green both renderers have drawn an online device in.
+    core.SettingsSymbolTint.positive => 0xFF34C759,
+  },
   confirmMessage: row.confirmMessage,
 );
 
@@ -225,6 +232,7 @@ class CoreSettingsPages extends SettingsPageModule {
     core.settingsDefaultModelPageId,
     core.settingsImageGenerationModelPageId,
     core.settingsPromptOverridesPageId,
+    core.settingsTailscalePageId,
   };
 
   /// The fixed pages and every page a row of one of these pages opens.
@@ -248,6 +256,11 @@ class CoreSettingsPages extends SettingsPageModule {
   /// described on, and the row's kind (null for a section). Kept past the
   /// page's watch: text committed as a page is popped arrives after it.
   final Map<String, ({String pageId, core.SettingsRowKind? kind})> _acts = {};
+
+  /// Where each page's visit started in the Settings controller's queue,
+  /// and the core's number for it: a change that joined the queue before
+  /// then was made on an earlier visit.
+  final Map<String, ({int queuedBefore, int visit})> _visits = {};
 
   ProviderSubscription<bool>? _advanced;
   ProviderSubscription<String?>? _user;
@@ -274,7 +287,10 @@ class CoreSettingsPages extends SettingsPageModule {
     // again would take the field, and the text typed in it, off the page.
     var watch = _watched[detailId];
     if (watch == null) {
-      _ref.read(core.settingsPagesProvider).opened(detailId);
+      _visits[detailId] = (
+        queuedBefore: _ref.read(settingsControllerProvider).controlsQueued,
+        visit: _ref.read(core.settingsPagesProvider).opened(detailId),
+      );
       watch = _watched[detailId] = _ref.container.listen(
         core.settingsPageProvider(_request(detailId)),
         (_, next) {
@@ -416,14 +432,32 @@ class CoreSettingsPages extends SettingsPageModule {
     final sent = kind == null
         ? settingsOrderFrom(value)
         : settingsValueFrom(kind, value);
+    // A change waits in the Settings controller's queue before it reaches
+    // here: one that joined it before this visit began was made on an
+    // earlier one, and the core is told so.
+    final handled = _ref.read(settingsControllerProvider).controlHandled;
+    final visit = _visits[act.pageId];
+    final sentOn =
+        visit != null && handled != null && handled <= visit.queuedBefore
+        ? visit.visit - 1
+        : null;
     // Asked of the core first, which takes the account signed in now: one
     // taking over while the page is sent back gets nothing of this.
     final acting = _ref
         .read(core.settingsPagesProvider)
-        .act(act.pageId, id, sent);
+        .act(act.pageId, id, sent, sentOn);
+    // Made on an earlier visit: not drawn on this one. Where the core does
+    // not keep it either, nothing would take it off the page again.
+    if (sentOn != null) {
+      await acting;
+      return true;
+    }
     if (_drawn[act.pageId] case final page?) {
       final drawn = settingsPageAsDrawn(page, id, sent);
-      if (_textKinds.contains(kind)) {
+      if (kind == core.SettingsRowKind.secureTextField) {
+        // A secret is never held here nor sent back: the core's next page
+        // says one is held, and the renderer draws that.
+      } else if (_textKinds.contains(kind)) {
         // Committed text is sent back at once: a renderer keeps text typed
         // after it only while the page it is sent next holds the same value
         // as the one it holds, so its page must hold what was committed.

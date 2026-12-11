@@ -5446,7 +5446,6 @@
   "tailscaleCopySignInUrl": "Anmeldelink kopieren",
   "tailscaleSignInUrlCopied": "Anmeldelink kopiert",
   "tailscaleSignOutButton": "Abmelden & Knoten zurücksetzen",
-  "tailscaleSignOutConfirmTitle": "Von Tailscale abmelden?",
   "tailscaleSignOutConfirmMessage": "Dadurch wird dieses Gerät von deinem Tailnet getrennt und die gespeicherten Tailscale-Schlüssel werden entfernt.",
   "tailscaleRoutingDescription": "Leitet *.ts.net, 100.64.0.0/10 und Tailnet-Geräte automatisch über Tailscale.",
   "tailscaleAuthSectionTitle": "Knoten & Authentifizierung",
