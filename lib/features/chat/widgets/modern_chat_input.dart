@@ -1288,7 +1288,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         _queueDraft();
         return;
       case ComposerBusyReturn.sendNext:
-        unawaited(_sendDesktopBusyMessage(steer: false));
+        unawaited(_sendDesktopBusyMessage(HermesBusyTurnAction.sendNext));
         return;
       case ComposerBusyReturn.nothing:
         return;
@@ -5051,7 +5051,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                   return null;
                 }
                 if (desktopTurnRunning) {
-                  unawaited(_sendDesktopBusyMessage(steer: false));
+                  unawaited(
+                    _sendDesktopBusyMessage(HermesBusyTurnAction.sendNext),
+                  );
                 } else {
                   _sendMessage();
                 }

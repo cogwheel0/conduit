@@ -4,6 +4,9 @@ library;
 import 'dart:async';
 
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_queued_turn.dart'
+    as core;
+import 'package:conduit_core/features/hermes/providers/hermes_chat_queue_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
@@ -321,4 +324,135 @@ void main() {
       expect((await back).queue, hasLength(2));
     },
   );
+
+  group("the core's chat queue (Flutter's page)", () {
+    /// The next queue [test] accepts, of the provider for `stored-1`.
+    Future<List<core.HermesQueuedTurn>?> queueWhere(
+      bool Function(List<core.HermesQueuedTurn>? turns) test,
+    ) {
+      final found = Completer<List<core.HermesQueuedTurn>?>();
+      final subscription = container.listen(
+        hermesChatQueueProvider('stored-1'),
+        (_, next) {
+          if (test(next) && !found.isCompleted) found.complete(next);
+        },
+        fireImmediately: true,
+      );
+      addTearDown(subscription.close);
+      return found.future;
+    }
+
+    test('lists what the gateway queued, and follows the gateway', () async {
+      final listed = await queueWhere((turns) => turns != null);
+      expect(listed, const [
+        core.HermesQueuedTurn(
+          id: 'adm-2',
+          text: 'Then list the ferry times',
+          submissionId: 'sub-adm-2',
+          editable: true,
+        ),
+        core.HermesQueuedTurn(
+          id: 'adm-3',
+          text: 'And the parking',
+          submissionId: 'sub-adm-3',
+        ),
+      ]);
+
+      final followed = queueWhere((turns) => turns?.length == 1);
+      gateway.event('rt-stored-1', 'session.info', {
+        'running': true,
+        'pending': [_row('adm-3', 3, 'And the parking', controls: const [])],
+      });
+      expect((await followed)!.single.id, 'adm-3');
+    });
+
+    test('is read again on the next socket', () async {
+      await queueWhere((turns) => turns?.length == 2);
+
+      final back = queueWhere((turns) => turns?.length == 1);
+      pending = [_row('adm-3', 3, 'And the parking', controls: const [])];
+      await gateway.dropSockets();
+
+      expect((await back)!.single.id, 'adm-3');
+    });
+
+    test('lists nothing on a gateway without a session authority', () async {
+      gateway.ready = <String, Object?>{};
+      final subscription = container.listen(
+        hermesChatQueueProvider('stored-1'),
+        (_, _) {},
+      );
+      addTearDown(subscription.close);
+      // The provider's own read went out first, on the same socket.
+      await (current as HermesDesktopApiService).readQueue('stored-1');
+
+      expect(subscription.read(), isNull);
+      expect(gateway.paramsOf('session.resume'), hasLength(2));
+    });
+
+    test('an edit that fails without saying how answers unknown, under the '
+        'id it went out with, and saving again reuses it', () async {
+      await queueWhere((turns) => turns != null);
+      gateway.answers['prompt.replace_queued'] = (_) =>
+          const FakeRpcRefusal(4009, 'queue_full', {'reason': 'queue_full'});
+      final queue = container.read(
+        hermesChatQueueProvider('stored-1').notifier,
+      );
+
+      final first = await queue.edit('adm-2', ' Evening ferry times ');
+      expect(first?.outcome, core.HermesQueueOutcome.unknown);
+      final sent = gateway.paramsOf('prompt.replace_queued').single;
+      expect(sent['submission_id'], first!.submissionId);
+      expect(sent['text'], 'Evening ferry times');
+
+      gateway.answers['prompt.replace_queued'] = (_) => {
+        'admission_id': 'adm-4',
+        'status': 'queued',
+      };
+      final again = await queue.edit(
+        'adm-2',
+        'Evening ferry times',
+        submissionId: first.submissionId,
+      );
+      expect(again?.outcome, core.HermesQueueOutcome.done);
+      expect(
+        gateway.paramsOf('prompt.replace_queued').last['submission_id'],
+        first.submissionId,
+      );
+    });
+
+    test('an edit or a removal answered once another connection is in use '
+        'answers nothing', () async {
+      await queueWhere((turns) => turns != null);
+      final queue = container.read(
+        hermesChatQueueProvider('stored-1').notifier,
+      );
+      final answer = Completer<Object?>();
+      final arrived = Completer<void>();
+      gateway.answers['prompt.replace_queued'] = (_) {
+        arrived.complete();
+        return answer.future;
+      };
+      final edit = queue.edit('adm-2', 'Evening ferry times');
+      await arrived.future;
+
+      switchConnection();
+      answer.complete({'admission_id': 'adm-4', 'status': 'queued'});
+      expect(await edit, isNull);
+
+      // The new connection's list, then a removal it loses the same way.
+      await queueWhere((turns) => turns != null);
+      final cancelled = Completer<Object?>();
+      final asked = Completer<void>();
+      gateway.answers['prompt.cancel'] = (_) {
+        asked.complete();
+        return cancelled.future;
+      };
+      final removal = queue.remove('adm-3');
+      await asked.future;
+      switchConnection();
+      cancelled.complete({'status': 'terminal', 'outcome': 'cancelled'});
+      expect(await removal, isNull);
+    });
+  });
 }

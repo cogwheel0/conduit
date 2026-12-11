@@ -3,6 +3,8 @@ import 'dart:ui' show SemanticsAction;
 
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/features/chat/composer/composer_busy.dart'
+    show composerRedirectOfferedProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit/features/chat/widgets/composer_overflow_menu.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
@@ -224,6 +226,29 @@ void main() {
       isTrue,
     );
   });
+
+  for (final offered in [true, false]) {
+    testWidgets('Redirect stands beside Steer and Send Next only where the '
+        'gateway serves it (offered: $offered)', (tester) async {
+      await _pumpComposer(
+        tester,
+        capabilities: const HermesCapabilities(),
+        desktopGateway: true,
+        turnState: HermesDesktopTurnState.running,
+        redirectOffered: offered,
+      );
+      await tester.enterText(find.byType(TextField), 'Plan two days instead');
+      await tester.pump();
+
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(find.text(en.hermesTurnSteer), findsOneWidget);
+      expect(find.text(en.hermesTurnSendNext), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('composer-hermes-redirect')),
+        offered ? findsOneWidget : findsNothing,
+      );
+    });
+  }
 }
 
 class _DesktopHermesConfigController extends HermesConfigController {
@@ -245,6 +270,8 @@ Future<void> _pumpComposer(
   VoidCallback? onCameraCapture,
   VoidCallback? onWebAttachment,
   bool desktopGateway = false,
+  HermesDesktopTurnState turnState = HermesDesktopTurnState.unsupportedGateway,
+  bool redirectOffered = false,
   bool isStreaming = false,
   bool notesEnabled = false,
 }) async {
@@ -257,9 +284,10 @@ Future<void> _pumpComposer(
         if (desktopGateway) ...[
           hermesConfigProvider.overrideWith(_DesktopHermesConfigController.new),
           hermesDesktopTurnStateProvider.overrideWith(
-            (_) => Stream.value(HermesDesktopTurnState.unsupportedGateway),
+            (_) => Stream.value(turnState),
           ),
         ],
+        composerRedirectOfferedProvider.overrideWithValue(redirectOffered),
         isChatStreamingProvider.overrideWithValue(isStreaming),
         hermesCapabilitiesProvider.overrideWith(
           (ref) => pendingCapabilities ?? Future.value(capabilities!),

@@ -1,8 +1,9 @@
 part of 'modern_chat_input.dart';
 
 /// The message box's controls while an answer runs: Queue, and a Hermes
-/// Desktop turn's Steer and Send Next, as the core's busy rule offers them
-/// ([composerBusyActions]), and what they do.
+/// Desktop turn's Steer, Send Next and Redirect, as the core offers them
+/// ([composerBusyActions], [composerRedirectOfferedProvider]), and what they
+/// do.
 extension _ComposerBusyControls on _ModernChatInputState {
   List<Widget> _buildBusyControls(
     AppLocalizations l10n,
@@ -14,8 +15,10 @@ extension _ComposerBusyControls on _ModernChatInputState {
         label: l10n.hermesTurnSteer,
         isActive: true,
         dense: true,
-        onTap: widget.enabled && !_isRecording && !_desktopQueueActionBusy
-            ? () => unawaited(_sendDesktopBusyMessage(steer: true))
+        semanticsHint: l10n.hermesTurnSteerDetail,
+        onTap: _busyTurnActionEnabled
+            ? () =>
+                  unawaited(_sendDesktopBusyMessage(HermesBusyTurnAction.steer))
             : null,
       ),
       const SizedBox(width: Spacing.xs),
@@ -24,10 +27,28 @@ extension _ComposerBusyControls on _ModernChatInputState {
         label: l10n.hermesTurnSendNext,
         isActive: false,
         dense: true,
-        onTap: widget.enabled && !_isRecording && !_desktopQueueActionBusy
-            ? () => unawaited(_sendDesktopBusyMessage(steer: false))
+        onTap: _busyTurnActionEnabled
+            ? () => unawaited(
+                _sendDesktopBusyMessage(HermesBusyTurnAction.sendNext),
+              )
             : null,
       ),
+      if (ref.watch(composerRedirectOfferedProvider)) ...[
+        const SizedBox(width: Spacing.xs),
+        _buildPillButton(
+          key: const ValueKey('composer-hermes-redirect'),
+          icon: Icons.alt_route_rounded,
+          label: l10n.hermesTurnRedirect,
+          isActive: false,
+          dense: true,
+          semanticsHint: l10n.hermesTurnRedirectDetail,
+          onTap: _busyTurnActionEnabled
+              ? () => unawaited(
+                  _sendDesktopBusyMessage(HermesBusyTurnAction.redirect),
+                )
+              : null,
+        ),
+      ],
     ],
     if (actions.queue) ...[
       _buildPillButton(
@@ -42,6 +63,9 @@ extension _ComposerBusyControls on _ModernChatInputState {
       const SizedBox(width: Spacing.xs),
     ],
   ];
+
+  bool get _busyTurnActionEnabled =>
+      widget.enabled && !_isRecording && !_desktopQueueActionBusy;
 
   /// Queues what is typed, with the composer's files, and clears the composer.
   /// A draft the queue refuses (the response just ended) leaves it untouched.
@@ -70,7 +94,7 @@ extension _ComposerBusyControls on _ModernChatInputState {
     }
   }
 
-  Future<void> _sendDesktopBusyMessage({required bool steer}) async {
+  Future<void> _sendDesktopBusyMessage(HermesBusyTurnAction action) async {
     if (!widget.enabled || _isRecording || _desktopQueueActionBusy) return;
     final text = _controller.toWireFormat().trim();
     if (text.isEmpty) return;
@@ -79,9 +103,7 @@ extension _ComposerBusyControls on _ModernChatInputState {
       final accepted = await ref
           .read(hermesBusyTurnControllerProvider)
           .submit(
-            action: steer
-                ? HermesBusyTurnAction.steer
-                : HermesBusyTurnAction.sendNext,
+            action: action,
             text: text,
             localStreaming: ref.read(isChatStreamingProvider),
           );

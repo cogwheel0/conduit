@@ -7463,6 +7463,50 @@
   "@hermesSteerUncertain": {
     "description": "Warning when Hermes rejected a steer without saying whether the running turn already received it; the draft is kept."
   },
+  "hermesTurnRedirect": "Redirect",
+  "@hermesTurnRedirect": {
+    "description": "Chat-input action beside Steer and Send Next while a Hermes turn runs on a Desktop Gateway that supports it: the running turn changes course to the typed text, keeping the work it has done so far."
+  },
+  "hermesTurnRedirectDetail": "Change the running turn's course now, keeping its work so far",
+  "@hermesTurnRedirectDetail": {
+    "description": "Accessibility hint of the Redirect action while Hermes works: the turn drops its current plan for the typed text but keeps what it has already done."
+  },
+  "hermesTurnSteerDetail": "After its next step",
+  "@hermesTurnSteerDetail": {
+    "description": "Accessibility hint of the Steer action while Hermes works: the running turn takes the typed text after its next step."
+  },
+  "hermesQueueEditMovesLast": "An edited message moves to the end of the queue.",
+  "@hermesQueueEditMovesLast": {
+    "description": "Note at the bottom of the sheet listing the messages queued on a Hermes Desktop Gateway: Hermes queues an edited message again at the end."
+  },
+  "hermesQueueEditStarted": "That message started before your edit was saved. Your words are in the message box.",
+  "@hermesQueueEditStarted": {
+    "description": "Notice when an edit of a message queued in a Hermes chat could not be saved because the message started running first. The edited words are put in the message box, so nothing is lost."
+  },
+  "hermesQueueEditGone": "That message was no longer queued, so your edit wasn't saved. Your words are in the message box.",
+  "@hermesQueueEditGone": {
+    "description": "Notice when an edit of a message queued in a Hermes chat could not be saved because the message was no longer queued (removed or edited from another device or Hermes client). The edited words are put in the message box."
+  },
+  "hermesQueueEditUnsupported": "Hermes can't change that message, so your edit wasn't saved. Your words are in the message box.",
+  "@hermesQueueEditUnsupported": {
+    "description": "Notice when Hermes does not take new words for a queued message. The edited words are put in the message box."
+  },
+  "hermesQueueEditUnknown": "Hermes didn't answer, so your edit may not have been saved. Save again to make sure; it won't be made twice.",
+  "@hermesQueueEditUnknown": {
+    "description": "Notice when Hermes did not answer an edit of a queued message, so it may or may not have been saved. The editor stays open; saving again is applied once by Hermes, never twice."
+  },
+  "hermesQueueRemoveStarted": "That message had already started, so Hermes stopped it.",
+  "@hermesQueueRemoveStarted": {
+    "description": "Notice after deleting a message queued in a Hermes chat when it had started running before Hermes took the removal; Hermes stopped it instead."
+  },
+  "hermesQueueRemoveGone": "That message was no longer queued.",
+  "@hermesQueueRemoveGone": {
+    "description": "Notice after deleting a message queued in a Hermes chat when it was no longer queued (it had already run, or was removed elsewhere)."
+  },
+  "hermesQueueRemoveUnknown": "Hermes didn't answer, so the message may not have been removed. The queue shows what the gateway has.",
+  "@hermesQueueRemoveUnknown": {
+    "description": "Notice after deleting a message queued in a Hermes chat when Hermes did not answer, so the message may or may not have been removed; the queue shows what the gateway lists."
+  },
   "hermesTurnControlsUnsupported": "Upgrade Hermes to enable safe turn controls.",
   "@hermesTurnControlsUnsupported": {
     "description": "Notice that the connected Hermes server cannot use turn controls."
