@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "wire-bbf9ad850f6e",
+  "protocolVersion": "wire-a2099aeddd2f",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -939,6 +939,16 @@
     {
       "name": "queue.retry",
       "params": "ChatRef",
+      "result": "QueueState"
+    },
+    {
+      "name": "queue.restore",
+      "params": "QueueDraftRef",
+      "result": "QueueState"
+    },
+    {
+      "name": "queue.removeFile",
+      "params": "QueueFileRef",
       "result": "QueueState"
     },
     {

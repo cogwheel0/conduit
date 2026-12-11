@@ -1,0 +1,451 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/database/database_provider.dart'
+    show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show durableSend;
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart'
+    show contextAttachmentsProvider;
+import 'package:conduit_core/providers/app_providers.dart'
+    show
+        activeChatIdsProvider,
+        activeConversationProvider,
+        loadConversationProvider,
+        modelsProvider,
+        selectedModelProvider;
+import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/fake_owui_auth_server.dart';
+import 'support/window.dart';
+
+/// The queue of the chat the phone app has open, as its native page reads
+/// and changes it over the protocol: the app's own queue and composer tray,
+/// what the message box may offer while the answer runs, and Undo.
+void main() {
+  late Directory temporary;
+  late CoreRuntime runtime;
+  late EventBus events;
+  late TurnsService turns;
+  late FakeOwuiAuthServer owui;
+  late List<EventEnvelope> heard;
+  late List<(bool Function(EventEnvelope), Completer<EventEnvelope>)> waiting;
+  late DateTime now;
+
+  setUp(() async {
+    heard = <EventEnvelope>[];
+    waiting = <(bool Function(EventEnvelope), Completer<EventEnvelope>)>[];
+    now = DateTime.utc(2026, 12, 11, 9);
+    temporary = Directory.systemTemp.createTempSync('queue-open-chat');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    runtime = await startTestCore(temporary);
+    addTearDown(runtime.dispose);
+    // The app watches which chats are answering while it runs: kept so an
+    // answer's end, which marks its chat twice, finds it still there.
+    final answeringChats = runtime.container.listen<Set<String>>(
+      activeChatIdsProvider,
+      (_, _) {},
+    );
+    addTearDown(answeringChats.close);
+    events = EventBus();
+    events.attach('window', (envelope) {
+      heard.add(envelope);
+      waiting.removeWhere((waiter) {
+        final (test, done) = waiter;
+        if (!test(envelope)) return false;
+        done.complete(envelope);
+        return true;
+      });
+    });
+    turns = TurnsService(
+      runtime.container,
+      events,
+      followsAppChat: true,
+      now: () => now,
+    );
+    addTearDown(turns.dispose);
+    owui = await FakeOwuiAuthServer.start(
+      users: const {
+        'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+      },
+    );
+    addTearDown(owui.close);
+    owui.models = const <String>['harbor-model'];
+    final accounts = AccountsService(
+      runtime.container,
+      events: events,
+      turns: turns,
+    );
+    addTearDown(accounts.dispose);
+    final auth = AuthService(runtime.container);
+    addTearDown(auth.dispose);
+    await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Lab', url: owui.url),
+        force: true,
+      ),
+    );
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    final id = (await accounts.list()).activeAccountId!;
+    final certified = Completer<void>();
+    final watch = runtime.container.listen<String?>(
+      openWebUiCertifiedDatabaseServerProvider,
+      (_, next) {
+        if (next == id && !certified.isCompleted) certified.complete();
+      },
+      fireImmediately: true,
+    );
+    await certified.future;
+    watch.close();
+  });
+
+  /// The first event the window heard, or hears next, that [test] takes.
+  Future<EventEnvelope> hears(bool Function(EventEnvelope) test) {
+    final already = heard.where(test).firstOrNull;
+    if (already != null) return Future<EventEnvelope>.value(already);
+    final done = Completer<EventEnvelope>();
+    waiting.add((test, done));
+    return done.future.timeout(
+      const Duration(seconds: 20),
+      onTimeout: () => throw StateError(
+        'not heard; heard: ${[for (final e in heard) e.event]}',
+      ),
+    );
+  }
+
+  /// A stored chat the app opens and a window shows, with the app's
+  /// composer on its model.
+  Future<String> chatOpenInApp() async {
+    const chatId = 'chat-kiln';
+    owui.chats.seed(chatId, userId: 'user-ada', title: 'Kiln schedule');
+    await runtime.container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(chatId);
+    final models = await readSettled(runtime.container, modelsProvider.future);
+    runtime.container
+        .read(selectedModelProvider.notifier)
+        .set(models.firstWhere((m) => m.id == 'harbor-model'));
+    runtime.container
+        .read(activeConversationProvider.notifier)
+        .set(
+          await readSettled(
+            runtime.container,
+            loadConversationProvider(chatId).future,
+          ),
+        );
+    subscribeWindow(events, turns, 'window', <String>[chatId]);
+    return chatId;
+  }
+
+  /// The app's answers in [chatId] have ended, and the pull their end asks
+  /// for is done.
+  Future<void> appIdle(String chatId) async {
+    final idle = Completer<void>();
+    final watch = runtime.container.listen<Set<String>>(activeChatIdsProvider, (
+      _,
+      next,
+    ) {
+      if (!next.contains(chatId) && !idle.isCompleted) idle.complete();
+    }, fireImmediately: true);
+    await idle.future;
+    watch.close();
+    await runtime.container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(chatId);
+  }
+
+  /// An answer of the app's own running in [chatId], held until the test
+  /// ends it (or tears down).
+  Future<Completer<void>> answering(String chatId) async {
+    final stream = owui.chats.holdStream = Completer<void>();
+    // Ended before the core goes, so nothing of it outlives the test.
+    addTearDown(() async {
+      if (stream.isCompleted) return;
+      stream.complete();
+      await appIdle(chatId);
+    });
+    // Marked answering once its stream is under way, so [appIdle] can tell
+    // when it has ended.
+    final active = Completer<void>();
+    final watch = runtime.container.listen<Set<String>>(activeChatIdsProvider, (
+      _,
+      next,
+    ) {
+      if (next.contains(chatId) && !active.isCompleted) active.complete();
+    }, fireImmediately: true);
+    unawaited(durableSend(runtime.container, 'How hot for bisque?', null));
+    await hears((e) => e.event == ConduitEvents.turnStarted);
+    await active.future;
+    watch.close();
+    return stream;
+  }
+
+  /// Takes every draft back out, so nothing is sent when the answer ends.
+  void emptyQueue(String chatId) {
+    for (final draft in turns.queueGet(chatId).drafts) {
+      turns.queueRemove(QueueDraftRef(chatId: chatId, draftId: draft.id));
+    }
+  }
+
+  /// A file in the app composer's tray, its upload still running.
+  FileUploadState uploading(String name) {
+    final file = File('${temporary.path}/$name')..writeAsStringSync(name);
+    runtime.container.read(attachedFilesProvider.notifier).addFiles([
+      LocalAttachment(file: file, displayName: name),
+    ]);
+    return runtime.container.read(attachedFilesProvider).last;
+  }
+
+  void refused(Object? Function() call, String code, [String? reason]) {
+    check(call).throws<RpcError>()
+      ..has((e) => e.code, 'code').equals(code)
+      ..has((e) => e.args['reason'], 'reason').equals(reason);
+  }
+
+  test('while the app answers, the queue says so, Stop is this account\'s, '
+      'and the window is told when that ends', () async {
+    final chatId = await chatOpenInApp();
+    final stream = await answering(chatId);
+
+    final running = turns.queueGet(chatId);
+    check(running)
+      ..has((q) => q.answering, 'answering').isTrue()
+      ..has((q) => q.stop, 'stop').isTrue()
+      ..has((q) => q.offer, 'offer').isTrue()
+      ..has((q) => q.hermes, 'hermes').equals(QueueHermes.none);
+    await hears(
+      (e) =>
+          e.event == ConduitEvents.queueChanged &&
+          QueueState.fromJson(e.payload).answering,
+    );
+
+    stream.complete();
+    await appIdle(chatId);
+    await hears(
+      (e) =>
+          e.event == ConduitEvents.queueChanged &&
+          !QueueState.fromJson(e.payload).answering &&
+          heard.any(
+            (before) =>
+                before.event == ConduitEvents.queueChanged &&
+                QueueState.fromJson(before.payload).answering,
+          ),
+    );
+    check(turns.queueGet(chatId).answering).isFalse();
+  });
+
+  test('the page queues what the app composer\'s tray holds as it showed it, '
+      'a file still uploading included, and the tray empties', () async {
+    final chatId = await chatOpenInApp();
+    await answering(chatId);
+    final kiln = uploading('kiln-log.txt');
+
+    final queue = turns.queueAdd(
+      QueueAdd(
+        chatId: chatId,
+        text: 'And the glaze firing?',
+        openChat: true,
+        shownTray: <String>[composerTrayFileKey(kiln)],
+      ),
+    );
+
+    final draft = queue.drafts.single;
+    check(draft.text).equals('And the glaze firing?');
+    check(draft.attachments.single)
+      ..has((a) => a.name, 'name').equals('kiln-log.txt')
+      ..has((a) => a.status, 'status').equals(QueuedAttachmentStatus.uploading);
+    check(draft.readiness).equals(QueueDraftReadiness.uploading);
+    check(runtime.container.read(attachedFilesProvider)).isEmpty();
+    emptyQueue(chatId);
+  });
+
+  test('the page\'s queue is refused, the tray untouched, when the tray holds '
+      'what it did not show, or lacks what it showed', () async {
+    final chatId = await chatOpenInApp();
+    await answering(chatId);
+    final kiln = uploading('kiln-log.txt');
+    uploading('cone-chart.txt');
+
+    refused(
+      () => turns.queueAdd(
+        QueueAdd(
+          chatId: chatId,
+          text: 'And the glaze firing?',
+          openChat: true,
+          shownTray: <String>[composerTrayFileKey(kiln)],
+        ),
+      ),
+      ConduitErrorCodes.conflict,
+      'trayChanged',
+    );
+    refused(
+      () => turns.queueAdd(
+        QueueAdd(
+          chatId: chatId,
+          text: 'And the glaze firing?',
+          openChat: true,
+          shownTray: <String>[
+            composerTrayFileKey(kiln),
+            'file:${temporary.path}/gone.txt',
+          ],
+        ),
+      ),
+      ConduitErrorCodes.conflict,
+      'trayChanged',
+    );
+    check(runtime.container.read(attachedFilesProvider).map((f) => f.fileName))
+        .deepEquals(<String>['kiln-log.txt', 'cone-chart.txt']);
+    check(turns.queueGet(chatId).drafts).isEmpty();
+  });
+
+  test('a queue that names no tray leaves the app composer\'s files alone, '
+      'refused while it holds any', () async {
+    final chatId = await chatOpenInApp();
+    await answering(chatId);
+    uploading('kiln-log.txt');
+    runtime.container
+        .read(contextAttachmentsProvider.notifier)
+        .add(
+          const ChatContextAttachment(
+            id: 'note-1',
+            type: ChatContextAttachmentType.note,
+            displayName: 'Firing notes',
+          ),
+        );
+
+    refused(
+      () => turns.queueAdd(
+        QueueAdd(chatId: chatId, text: 'And the glaze firing?'),
+      ),
+      ConduitErrorCodes.conflict,
+      'composerHolds',
+    );
+    check(runtime.container.read(attachedFilesProvider).map((f) => f.fileName))
+        .deepEquals(<String>['kiln-log.txt']);
+    check(runtime.container.read(contextAttachmentsProvider)).length.equals(1);
+  });
+
+  test('the first message queued says so once', () async {
+    final chatId = await chatOpenInApp();
+    await answering(chatId);
+
+    final first = turns.queueAdd(
+      QueueAdd(
+        chatId: chatId,
+        text: 'First',
+        openChat: true,
+        shownTray: const <String>[],
+      ),
+    );
+    final second = turns.queueAdd(
+      QueueAdd(
+        chatId: chatId,
+        text: 'Second',
+        openChat: true,
+        shownTray: const <String>[],
+      ),
+    );
+
+    check(first.firstInSession).isTrue();
+    check(second.firstInSession).isFalse();
+    emptyQueue(chatId);
+  });
+
+  test('a removed message comes back between its neighbours within five '
+      'seconds, and not after', () async {
+    final chatId = await chatOpenInApp();
+    await answering(chatId);
+    for (final text in ['Cone 6?', 'Cone 10?', 'Reduction?']) {
+      turns.queueAdd(
+        QueueAdd(
+          chatId: chatId,
+          text: text,
+          openChat: true,
+          shownTray: const <String>[],
+        ),
+      );
+    }
+    final middle = turns.queueGet(chatId).drafts[1];
+
+    turns.queueRemove(QueueDraftRef(chatId: chatId, draftId: middle.id));
+    now = now.add(const Duration(seconds: 4));
+    final back = turns.queueRestore(
+      QueueDraftRef(chatId: chatId, draftId: middle.id),
+    );
+    check(back.drafts.map((d) => d.text))
+        .deepEquals(<String>['Cone 6?', 'Cone 10?', 'Reduction?']);
+
+    turns.queueRemove(QueueDraftRef(chatId: chatId, draftId: middle.id));
+    now = now.add(const Duration(seconds: 6));
+    refused(
+      () =>
+          turns.queueRestore(QueueDraftRef(chatId: chatId, draftId: middle.id)),
+      ConduitErrorCodes.conflict,
+    );
+    check(turns.queueGet(chatId).drafts.map((d) => d.text))
+        .deepEquals(<String>['Cone 6?', 'Reduction?']);
+    emptyQueue(chatId);
+  });
+
+  test('one file comes out of a queued message; a message of files alone '
+      'goes with its last', () async {
+    final chatId = await chatOpenInApp();
+    await answering(chatId);
+    final kiln = uploading('kiln-log.txt');
+    final cone = uploading('cone-chart.txt');
+    turns.queueAdd(
+      QueueAdd(
+        chatId: chatId,
+        text: 'Read these',
+        openChat: true,
+        shownTray: <String>[
+          composerTrayFileKey(kiln),
+          composerTrayFileKey(cone),
+        ],
+      ),
+    );
+    final draft = turns.queueGet(chatId).drafts.single;
+
+    final after = turns.queueRemoveFile(
+      QueueFileRef(
+        chatId: chatId,
+        draftId: draft.id,
+        key: draft.attachments.first.key,
+      ),
+    );
+    check(after.drafts.single.attachments.map((a) => a.name))
+        .deepEquals(<String>['cone-chart.txt']);
+
+    final photo = uploading('photo.txt');
+    turns.queueAdd(
+      QueueAdd(
+        chatId: chatId,
+        text: '',
+        openChat: true,
+        shownTray: <String>[composerTrayFileKey(photo)],
+      ),
+    );
+    final alone = turns.queueGet(chatId).drafts.last;
+    final left = turns.queueRemoveFile(
+      QueueFileRef(
+        chatId: chatId,
+        draftId: alone.id,
+        key: alone.attachments.single.key,
+      ),
+    );
+    check(left.drafts.map((d) => d.id)).not((it) => it.contains(alone.id));
+    emptyQueue(chatId);
+  });
+}

@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-bbf9ad850f6e";
+pub const PROTOCOL_VERSION: &str = "wire-a2099aeddd2f";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -14751,6 +14751,92 @@ pub struct QueuedDraftDto {
     /// Being stopped for, or being sent: it cannot be edited or removed.
     #[serde(default)]
     pub frozen: bool,
+    /// Every file the draft holds, in order, `files`' and any gone since:
+    /// each one's key (`queue.removeFile`) and upload state.
+    #[serde(default)]
+    pub attachments: Vec<QueuedAttachmentDto>,
+    /// Whether its files let it go (the core's `ChatDraftReadiness`): one
+    /// still uploading holds the whole queue; one failed or gone holds it
+    /// until removed. Send Now waits for `ready`.
+    #[serde(default = "default_queued_draft_dto_readiness")]
+    pub readiness: QueueDraftReadiness,
+}
+
+fn default_queued_draft_dto_readiness() -> QueueDraftReadiness {
+    QueueDraftReadiness::Ready
+}
+
+/// Whether a queued draft's files let it go (the core's
+/// `ChatDraftReadiness`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum QueueDraftReadiness {
+    #[serde(rename = "ready")]
+    Ready,
+    #[serde(rename = "uploading")]
+    Uploading,
+    #[serde(rename = "failed")]
+    Failed,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Where one of a queued draft's files is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum QueuedAttachmentStatus {
+    /// Uploaded: it goes with the draft.
+    #[serde(rename = "ready")]
+    Ready,
+    #[serde(rename = "uploading")]
+    Uploading,
+    /// Its upload failed, or the file is no longer held.
+    #[serde(rename = "failed")]
+    Failed,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// One file a queued draft holds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueuedAttachmentDto {
+    /// The queue's own id for it: `queue.removeFile` names it.
+    pub key: String,
+    /// Null once the file is no longer held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub image: bool,
+    #[serde(default = "default_queued_attachment_dto_status")]
+    pub status: QueuedAttachmentStatus,
+}
+
+fn default_queued_attachment_dto_status() -> QueuedAttachmentStatus {
+    QueuedAttachmentStatus::Ready
+}
+
+/// What a Hermes Desktop Gateway takes from the message box while it works
+/// (the core's `ComposerBusyHermes`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum QueueHermes {
+    /// Not a Hermes Desktop chat, or no turn runs there.
+    #[serde(rename = "none")]
+    None,
+    /// A turn the gateway reports running: Steer and Send Next
+    /// (`turns.steer`).
+    #[serde(rename = "steer")]
+    Steer,
+    /// A turn streaming that the gateway has not reported running: words go
+    /// next (`turns.steer` with `steer: false`), and nothing else.
+    #[serde(rename = "nextOnly")]
+    NextOnly,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
 }
 
 /// Where a queue is in handing its drafts over (the core's
@@ -14791,10 +14877,32 @@ pub struct QueueState {
     /// running in an Open WebUI chat that takes queued turns.
     #[serde(default)]
     pub offer: bool,
+    /// A reply is being written in the chat: one streaming, or a Hermes
+    /// Desktop turn the gateway runs (a recovered one too). With `stop`,
+    /// `offer` and `hermes`, what the message box offers is the core's
+    /// `composerBusyActions` (`busy_composer.json`).
+    #[serde(default)]
+    pub answering: bool,
+    /// That reply is this account's to stop (`turns.stop`): not another
+    /// person's in a shared chat.
+    #[serde(default)]
+    pub stop: bool,
+    /// What a Hermes Desktop Gateway takes while it works.
+    #[serde(default = "default_queue_state_hermes")]
+    pub hermes: QueueHermes,
+    /// Only on `queue.add`'s reply: the first message queued in the queue
+    /// controller's life (the app's on a phone, each chat's on a daemon).
+    /// Queued messages are not kept across a restart, which is said once.
+    #[serde(default)]
+    pub first_in_session: bool,
 }
 
 fn default_queue_state_phase() -> QueuePhase {
     QueuePhase::Idle
+}
+
+fn default_queue_state_hermes() -> QueueHermes {
+    QueueHermes::None
 }
 
 /// Params for `queue.add`: what the composer holds, queued behind the
@@ -14812,14 +14920,41 @@ pub struct QueueAdd {
     pub file_ids: Vec<String>,
     #[serde(default)]
     pub context: Vec<ContextAttachmentDto>,
+    /// Queue in the app's open chat (`chats.open`), as `turns.send`'s
+    /// `openChat`: `chatId` is that chat's. Refused (`rpc.unsupported`) by a
+    /// host with no such chat; refused (`conflict`) once another is open.
+    #[serde(default)]
+    pub open_chat: bool,
+    /// With `openChat`: the app composer's tray as the page showed it, the
+    /// key of every file (uploading ones too: the queue waits for them) and
+    /// every context attachment (the core's `composerTrayFileKey` and
+    /// `composerTrayContextKey`). The draft takes the whole tray, which
+    /// empties. Refused (`conflict`, `trayChanged`), writing nothing, when
+    /// the tray holds anything else, or lacks a named item. Not with
+    /// `fileIds` or `context`, nor without `openChat` (`invalidParams`).
+    /// Null with `openChat`: refused (`composerHolds`) while the tray holds
+    /// anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_tray: Option<Vec<String>>,
 }
 
-/// Params naming one queued draft: `queue.remove` and `queue.sendNow`.
+/// Params naming one queued draft: `queue.remove`, `queue.sendNow` and
+/// `queue.restore`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueueDraftRef {
     pub chat_id: String,
     pub draft_id: String,
+}
+
+/// Params for `queue.removeFile`: one file of a queued draft, by its
+/// `QueuedAttachmentDto.key`. A draft of files alone goes with its last.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueFileRef {
+    pub chat_id: String,
+    pub draft_id: String,
+    pub key: String,
 }
 
 /// Params for `queue.edit`.
@@ -22227,6 +22362,32 @@ pub mod methods {
         type Result = super::QueueState;
     }
 
+    /// Puts back a message `queue.remove` took out in the last five seconds,
+    /// between the neighbours it had; one with a file not uploaded then
+    /// cannot come back.
+    ///
+    /// `queue.restore`: QueueDraftRef -> QueueState.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct QueueRestore;
+
+    impl RpcMethod for QueueRestore {
+        const NAME: &'static str = "queue.restore";
+        type Params = super::QueueDraftRef;
+        type Result = super::QueueState;
+    }
+
+    /// Takes one file out of a queued message.
+    ///
+    /// `queue.removeFile`: QueueFileRef -> QueueState.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct QueueRemoveFile;
+
+    impl RpcMethod for QueueRemoveFile {
+        const NAME: &'static str = "queue.removeFile";
+        type Params = super::QueueFileRef;
+        type Result = super::QueueState;
+    }
+
     /// The server's users and channels matching what follows an `@`.
     ///
     /// `mentions.search`: ComposerSearch -> MentionList.
@@ -27161,6 +27322,16 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("QueueState"),
     },
     MethodSpec {
+        name: "queue.restore",
+        params: Some("QueueDraftRef"),
+        result: Some("QueueState"),
+    },
+    MethodSpec {
+        name: "queue.removeFile",
+        params: Some("QueueFileRef"),
+        result: Some("QueueState"),
+    },
+    MethodSpec {
         name: "mentions.search",
         params: Some("ComposerSearch"),
         result: Some("MentionList"),
@@ -30398,8 +30569,10 @@ pub mod conformance {
         "QueueAdd",
         "QueueDraftRef",
         "QueueEdit",
+        "QueueFileRef",
         "QueueSendNowResult",
         "QueueState",
+        "QueuedAttachmentDto",
         "QueuedCompletionDto",
         "QueuedDraftDto",
         "QueuedTurnRef",
@@ -31244,8 +31417,10 @@ pub mod conformance {
             "QueueAdd" => roundtrip::<super::QueueAdd>(json),
             "QueueDraftRef" => roundtrip::<super::QueueDraftRef>(json),
             "QueueEdit" => roundtrip::<super::QueueEdit>(json),
+            "QueueFileRef" => roundtrip::<super::QueueFileRef>(json),
             "QueueSendNowResult" => roundtrip::<super::QueueSendNowResult>(json),
             "QueueState" => roundtrip::<super::QueueState>(json),
+            "QueuedAttachmentDto" => roundtrip::<super::QueuedAttachmentDto>(json),
             "QueuedCompletionDto" => roundtrip::<super::QueuedCompletionDto>(json),
             "QueuedDraftDto" => roundtrip::<super::QueuedDraftDto>(json),
             "QueuedTurnRef" => roundtrip::<super::QueuedTurnRef>(json),

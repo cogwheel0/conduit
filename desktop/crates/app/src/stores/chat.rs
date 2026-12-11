@@ -4546,6 +4546,10 @@ pub fn empty_queue(chat_id: String) -> QueueState {
         phase: conduit_protocol::QueuePhase::Idle,
         admission_failed: false,
         offer: false,
+        answering: false,
+        stop: false,
+        hermes: conduit_protocol::QueueHermes::None,
+        first_in_session: false,
     }
 }
 
@@ -4601,6 +4605,8 @@ impl TurnOptions {
             mentions: self.mentions,
             file_ids: self.file_ids,
             context,
+            open_chat: false,
+            shown_tray: None,
         }
     }
 }

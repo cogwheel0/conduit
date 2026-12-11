@@ -175,7 +175,7 @@ files:
   packages/conduit_services/lib/src/hermes_service.dart: 1908
   packages/conduit_services/lib/src/models_service.dart: 1565
   packages/conduit_services/lib/src/rpc_session.dart: 2423
-  packages/conduit_services/lib/src/turns_service.dart: 7599
+  packages/conduit_services/lib/src/turns_service.dart: 7275
   packages/conduit_services/lib/src/workspace_service.dart: 1693
   packages/conduit_services/test/admin_service_test.dart: 3106
   packages/conduit_services/test/hermes_test.dart: 1618
