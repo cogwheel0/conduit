@@ -1044,7 +1044,13 @@ impl ChatComposer {
     /// answer that waits in the outbox, Queue would queue as Enter does,
     /// which needs no model list.
     fn send_offered(&self, cx: &App) -> bool {
-        self.can_send(cx) || (self.queue_offer && self.busy_action(cx).is_some())
+        self.can_send(cx) || (self.queues(cx) && self.busy_action(cx).is_some())
+    }
+
+    /// Queue is offered, and the message may be queued (not with a file held
+    /// on this computer for an `@` model).
+    fn queues(&self, cx: &App) -> bool {
+        self.queue_offer && self.composer.read(cx).queueable()
     }
 
     /// Why Send waits though there is something to send: a file shown
@@ -1061,13 +1067,11 @@ impl ChatComposer {
     fn busy_action(&self, cx: &App) -> Option<bool> {
         // The queue is offered behind a running answer, and behind one that
         // waits in the outbox (nothing streams, Send shows).
-        if !(self.streaming || self.queue_offer)
-            || !self.has_message(cx)
-            || self.text(cx).trim().is_empty()
-        {
+        let queues = self.queues(cx);
+        if !(self.streaming || queues) || !self.has_message(cx) || self.text(cx).trim().is_empty() {
             return None;
         }
-        if self.queue_offer && self.follow_ups {
+        if queues && self.follow_ups {
             Some(true)
         } else if self.steers(cx) {
             Some(false)
@@ -1205,6 +1209,23 @@ impl ChatComposer {
         if self.composer.update(cx, |c, cx| c.give_back(used, cx)) {
             self.restore_with(text, &mentions, window, cx);
         }
+    }
+
+    /// A turn's send that failed with `error`: [`Self::give_back`], and a
+    /// refusal naming one of its files ([`ComposerStore::refused_at_send`])
+    /// marks that file's chip with its sentence. Every turn send's failure
+    /// comes here. True when a chip took the refusal: it says so itself.
+    pub fn send_failed(
+        &mut self,
+        text: &str,
+        used: crate::stores::composer::OneShot,
+        error: &conduit_daemon::RpcError,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.give_back(text, used, window, cx);
+        self.composer
+            .update(cx, |c, cx| c.refused_at_send(error, cx))
     }
 
     /// The recordings the last message took from the draft, held until its
@@ -3421,53 +3442,7 @@ fn context_chip(
         .into_any_element()
 }
 
-/// What a composer notice is about, when it is about one file: a newer
-/// notice about that file replaces it.
-pub(crate) fn composer_notice_about(event: &ComposerEvent) -> Option<String> {
-    match event {
-        ComposerEvent::AttachmentFailed { name }
-        | ComposerEvent::LeftOutForAnotherModel { name }
-        | ComposerEvent::DirectFileRefused { name, .. } => Some(format!("attachment:{name}")),
-        _ => None,
-    }
-}
-
-/// The sentence a composer notice shows, or None for an event the
-/// composer shows itself (its drafts).
-pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -> Option<String> {
-    let count = |limit: &Option<u64>| limit.unwrap_or(0) as i64;
-    Some(match event {
-        ComposerEvent::AttachmentFailed { name } => l10n.desktop_attachment_failed(name),
-        ComposerEvent::LeftOutForAnotherModel { name } => l10n.desktop_attachment_left_out(name),
-        ComposerEvent::VerdictUnavailable => l10n.desktop_files_verdict_unavailable(),
-        ComposerEvent::HermesFilesRefused => l10n.desktop_hermes_files_unavailable(),
-        ComposerEvent::HermesFilesOnlyInHermesChats => {
-            l10n.desktop_hermes_files_only_in_hermes_chats()
-        }
-        ComposerEvent::FilesRefusedForMessage => l10n.desktop_files_refused_for_message(),
-        // The core's reason (`DirectAttachmentRefusal`) and the limit it met.
-        ComposerEvent::DirectFileRefused {
-            name,
-            reason,
-            limit,
-        } => match reason.as_str() {
-            "unsupportedDocument" => l10n.desktop_direct_file_unsupported(name),
-            "tooManyDocuments" => l10n.desktop_direct_file_too_many_documents(count(limit)),
-            "documentTooLarge" => l10n.desktop_direct_file_document_too_large(name),
-            "pdfsTooLarge" => l10n.desktop_direct_file_pdfs_too_large(),
-            "noImages" => l10n.desktop_direct_file_no_images(),
-            "tooManyImages" => l10n.desktop_direct_file_too_many_images(count(limit)),
-            "imagesTooLarge" => l10n.desktop_direct_file_images_too_large(),
-            _ => l10n.desktop_attachment_failed(name),
-        },
-        ComposerEvent::LibreChatFilesRefused => l10n.desktop_libre_chat_files_unavailable(),
-        ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
-        ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
-        ComposerEvent::DraftSwitched
-        | ComposerEvent::DraftLoaded { .. }
-        | ComposerEvent::DraftReadEnded => return None,
-    })
-}
+pub(crate) use super::composer_notices::{composer_notice, composer_notice_about};
 
 /// Where a held file goes, as its chip's tooltip and accessible label say.
 pub(crate) fn held_destination_text(
@@ -4764,7 +4739,7 @@ impl Render for ChatComposer {
                 .or_else(|| self.send_blocked_reason(cx));
             // Behind an answer that waits in the outbox, Send queues, which
             // needs no model list (as Enter does).
-            let label = if self.queue_offer {
+            let label = if self.queues(cx) {
                 l10n.desktop_queue_message()
             } else {
                 l10n.send()

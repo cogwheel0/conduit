@@ -50,8 +50,11 @@ pub(super) async fn write(path: PathBuf, cx: &mut AsyncApp) {
         return;
     };
     let dump = dump(&tree, dark);
-    write_whole(&path, &serde_json::to_vec(&dump).unwrap_or_default());
-    log::info!("probe: screen-dump written");
+    if write_whole(&path, &serde_json::to_vec(&dump).unwrap_or_default()) {
+        log::info!("probe: screen-dump written");
+    } else {
+        log::warn!("probe: screen-dump: could not write {}", path.display());
+    }
 }
 
 /// The dump of GPUI's debug tree (`Window::debug_a11y_tree_json`): its

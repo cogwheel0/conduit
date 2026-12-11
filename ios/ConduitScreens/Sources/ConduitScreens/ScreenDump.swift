@@ -115,10 +115,33 @@
       init(window: UIWindow) { self.window = window }
 
       func covered(_ v: UIView) -> Bool {
-        guard let modal, v !== modal, let siblings = modal.superview?.subviews,
-          let mine = siblings.firstIndex(of: v), let its = siblings.firstIndex(of: modal)
+        guard let siblings = v.superview?.subviews, let mine = siblings.firstIndex(of: v)
         else { return false }
-        return mine < its
+        if let modal, v !== modal, let its = siblings.firstIndex(of: modal), mine < its {
+          return true
+        }
+        // A panel with a fill of its own, laid over it or over a view it is
+        // in. What `v` draws outside itself may still show beside the panel.
+        guard v.clipsToBounds || v.subviews.isEmpty else { return false }
+        let frame = v.convert(v.bounds, to: window)
+        var inside: UIView? = v
+        while let view = inside, let parent = view.superview,
+          let at = parent.subviews.firstIndex(of: view)
+        {
+          let over = parent.subviews[(at + 1)...].contains { over in
+            !over.isHidden && over.alpha > 0.99
+              && (over.backgroundColor?.resolvedColor(with: over.traitCollection).cgColor.alpha
+                ?? 0) > 0.99
+              // Rounded corners, a mask or a turn leave part of what is
+              // under showing.
+              && over.layer.cornerRadius == 0 && over.layer.mask == nil
+              && over.transform.isIdentity
+              && over.convert(over.bounds, to: window).contains(frame)
+          }
+          if over { return true }
+          inside = parent
+        }
+        return false
       }
 
       mutating func id() -> String {
@@ -345,46 +368,69 @@
       /// opaque; past the window, the scheme's page.
       func backdrop(under v: UIView, skippingSelf: Bool = false) -> UIColor {
         let p = v.convert(CGPoint(x: v.bounds.midX, y: v.bounds.midY), to: window)
-        var layers: [UIColor] = []
+        // Premultiplied, the nearest first.
+        typealias Paint = (r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat)
+        var layers: [Paint] = []
         var opaque = false
-        func take(_ view: UIView) {
-          guard let c = view.backgroundColor?.resolvedColor(with: view.traitCollection),
-            c.cgColor.alpha > 0.01, !view.isHidden, view.alpha > 0.01
-          else { return }
-          layers.append(c.withAlphaComponent(c.cgColor.alpha * view.alpha))
-          opaque = c.cgColor.alpha * view.alpha > 0.99
+        func over(_ top: Paint, _ under: Paint) -> Paint {
+          let rest = 1 - top.a
+          return (
+            top.r + under.r * rest, top.g + under.g * rest, top.b + under.b * rest,
+            top.a + under.a * rest
+          )
         }
-        /// The front-most fill holding `p` in `view`'s subtree.
-        func front(_ view: UIView) -> UIColor? {
+        /// Whether `view`'s fill reaches `p`: not in a rounded corner.
+        func paints(_ view: UIView) -> Bool {
+          let r = view.layer.cornerRadius
+          guard r > 0 else { return true }
+          let q = view.convert(p, from: window), b = view.bounds
+          let dx = max(b.minX + r - q.x, q.x - (b.maxX - r), 0)
+          let dy = max(b.minY + r - q.y, q.y - (b.maxY - r), 0)
+          return dx * dx + dy * dy <= r * r
+        }
+        func fill(_ view: UIView) -> Paint? {
+          guard let c = view.backgroundColor?.resolvedColor(with: view.traitCollection),
+            c.cgColor.alpha > 0.01, paints(view)
+          else { return nil }
+          var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+          c.getRed(&r, green: &g, blue: &b, alpha: &a)
+          return (r * a, g * a, b * a, a)
+        }
+        func add(_ paint: Paint) {
+          layers.append(paint)
+          opaque = paint.a > 0.99
+        }
+        /// What `view` and all in it draw at `p`: its fill, its subviews
+        /// over that, and its own opacity over the whole.
+        func drawn(_ view: UIView) -> Paint? {
           guard !view.isHidden, view.alpha > 0.01,
             view.convert(view.bounds, to: window).contains(p)
           else { return nil }
-          for sub in view.subviews.reversed() { if let c = front(sub) { return c } }
-          guard let c = view.backgroundColor?.resolvedColor(with: view.traitCollection),
-            c.cgColor.alpha > 0.99
-          else { return nil }
-          return c
+          var all: Paint = fill(view) ?? (0, 0, 0, 0)
+          for sub in view.subviews { if let top = drawn(sub) { all = over(top, all) } }
+          let a = view.alpha
+          return all.a > 0.01 ? (all.r * a, all.g * a, all.b * a, all.a * a) : nil
+        }
+        func take(_ view: UIView) {
+          guard !view.isHidden, view.alpha > 0.01, let c = fill(view) else { return }
+          let a = view.alpha
+          add((c.r * a, c.g * a, c.b * a, c.a * a))
         }
         if !skippingSelf { take(v) }
         var child = v
         while !opaque, let parent = child.superview {
           let index = parent.subviews.firstIndex(of: child) ?? 0
-          if let behind = parent.subviews[..<index].reversed().lazy.compactMap(front).first {
-            layers.append(behind)
-            opaque = true
-            break
+          for sibling in parent.subviews[..<index].reversed() where !opaque {
+            if let paint = drawn(sibling) { add(paint) }
           }
+          if opaque { break }
           take(parent)
           child = parent
         }
         let dark = window.traitCollection.userInterfaceStyle == .dark
-        var rgb: (CGFloat, CGFloat, CGFloat) = dark ? (0, 0, 0) : (1, 1, 1)
-        for c in layers.reversed() {
-          var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-          c.getRed(&r, green: &g, blue: &b, alpha: &a)
-          rgb = (r * a + rgb.0 * (1 - a), g * a + rgb.1 * (1 - a), b * a + rgb.2 * (1 - a))
-        }
-        return UIColor(red: rgb.0, green: rgb.1, blue: rgb.2, alpha: 1)
+        var rgb: Paint = dark ? (0, 0, 0, 1) : (1, 1, 1, 1)
+        for paint in layers.reversed() { rgb = over(paint, rgb) }
+        return UIColor(red: rgb.r, green: rgb.g, blue: rgb.b, alpha: 1)
       }
     }
 

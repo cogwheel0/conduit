@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:ui' as ui;
@@ -11,15 +12,26 @@ import 'package:flutter/widgets.dart';
 /// `tool/screen_check.dart` judges (its header describes the shape).
 /// `dart run tool/screen_check.dart flutter-dump <vm-service-url> <path>`
 /// calls it and writes the answer to `<path>`; the app writes nothing.
-void installScreenDump() {
+///
+/// [brightness] is the app's own choice of light or dark, null while it
+/// follows the device.
+void installScreenDump({Brightness? Function()? brightness}) {
   if (!kDebugMode) return;
   developer.registerExtension('ext.conduit.screenDump', (_, _) async {
     final handle = SemanticsBinding.instance.ensureSemantics();
     try {
       WidgetsBinding.instance.scheduleFrame();
-      await WidgetsBinding.instance.endOfFrame;
+      // No frame comes while the screen is off.
+      await WidgetsBinding.instance.endOfFrame.timeout(
+        const Duration(seconds: 5),
+      );
       return developer.ServiceExtensionResponse.result(
-        jsonEncode(buildScreenDump()),
+        jsonEncode(buildScreenDump(brightness: brightness?.call())),
+      );
+    } on TimeoutException {
+      return developer.ServiceExtensionResponse.error(
+        developer.ServiceExtensionResponse.extensionError,
+        'no frame was drawn in 5 seconds; is the screen on?',
       );
     } finally {
       handle.dispose();
@@ -46,14 +58,15 @@ const _bars = {
 /// The dump of the first view's element, render and semantics trees as
 /// they were last laid out and painted. Semantics must be on for controls
 /// to be found.
-Map<String, Object?> buildScreenDump() {
+Map<String, Object?> buildScreenDump({Brightness? brightness}) {
   final view = WidgetsBinding.instance.platformDispatcher.views.first;
   final dpr = view.devicePixelRatio;
   final size = view.physicalSize / dpr;
   final padding = view.padding;
   final keyboard = view.viewInsets.bottom / dpr;
   final dark =
-      WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+      (brightness ??
+          WidgetsBinding.instance.platformDispatcher.platformBrightness) ==
       Brightness.dark;
   final walk = _Walk(dark: dark);
   final root = WidgetsBinding.instance.rootElement;
@@ -154,7 +167,11 @@ class _Walk {
         'backdrop': _hex(_backdrop(frame.center)),
         'edge': fill.$2,
       });
-      _fills.add((frame, fill.$1));
+      // Only the part a clip leaves is painted.
+      final painted = clip == null ? frame : frame.intersect(clip);
+      if (painted.width > 0 && painted.height > 0) {
+        _fills.add((painted, fill.$1));
+      }
     }
 
     final semantics = r.debugSemantics;
@@ -222,13 +239,11 @@ class _Walk {
     if (!interactive) return null;
     final rect = MatrixUtils.transformRect(_toView(owner), s.rect);
     final clipped = at.clip != null && at.clip!.intersect(rect).isEmpty;
-    final label = data.label.trim().isNotEmpty
+    // A field's placeholder is read as its name while it is empty; a hint
+    // on anything else, and what was typed, name nothing.
+    final label = data.label.trim().isNotEmpty || !f.isTextField
         ? data.label
-        : data.hint.trim().isNotEmpty
-        ? data.hint
-        : f.isObscured
-        ? ''
-        : data.value;
+        : data.hint;
     return {
       'kind': 'control',
       'frame': _rect(rect),
@@ -241,7 +256,9 @@ class _Walk {
             : f.isLink
             ? 'link'
             : 'button',
-        'exposed': !at.hidden,
+        // Whether the semantics tree holds it, which paint does not decide
+        // (`Opacity.alwaysIncludeSemantics`).
+        'exposed': s.attached,
       },
     };
   }
