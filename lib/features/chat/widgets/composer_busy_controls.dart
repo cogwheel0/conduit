@@ -102,6 +102,10 @@ extension _ComposerBusyControls on _ModernChatInputState {
     AppLocalizations l10n,
   ) async {
     ConduitHaptics.selectionClick();
+    // The chat and Hermes session the menu opens for: a pick made after
+    // another chat came on screen is not that chat's.
+    final chat = ref.read(activeConversationProvider)?.id;
+    final session = ref.read(hermesActiveSessionProvider);
     HermesBusyTurnAction? picked;
     if (AdaptiveAnchoredMenu.canShow(anchor)) {
       final id = await AdaptiveAnchoredMenu.show(
@@ -143,7 +147,12 @@ extension _ComposerBusyControls on _ModernChatInputState {
       );
     }
     final action = picked;
-    if (action == null || !mounted) return;
+    if (action == null ||
+        !mounted ||
+        ref.read(activeConversationProvider)?.id != chat ||
+        ref.read(hermesActiveSessionProvider) != session) {
+      return;
+    }
     await _sendDesktopBusyMessage(action);
   }
 

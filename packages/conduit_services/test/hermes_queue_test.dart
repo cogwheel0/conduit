@@ -376,6 +376,46 @@ void main() {
       expect((await back)!.single.id, 'adm-3');
     });
 
+    test('a read that fails after the gateway listed the queue on the new '
+        'socket keeps that listing', () async {
+      await queueWhere((turns) => turns?.length == 2);
+      final normal = gateway.answers['session.resume']!;
+      final answer = Completer<Object?>();
+      final arrived = Completer<void>();
+      gateway.answers['session.resume'] = (params) {
+        gateway.answers['session.resume'] = normal;
+        arrived.complete();
+        return answer.future;
+      };
+
+      // The socket drops: the provider reads the queue again on the next
+      // one, and the gateway lists it there before the read answers.
+      await gateway.dropSockets();
+      await arrived.future;
+      final listed = queueWhere((turns) => turns?.length == 1);
+      gateway.event('rt-stored-1', 'session.info', {
+        'running': true,
+        'pending': [_row('adm-3', 3, 'And the parking', controls: const [])],
+      });
+      await listed;
+
+      answer.complete(
+        const FakeRpcRefusal(4001, 'storage_unavailable', {
+          'reason': 'storage_unavailable',
+        }),
+      );
+      // A later round trip on the same socket: by its answer, the failed
+      // read has been answered and handled.
+      await (current as HermesDesktopApiService).readQueue('stored-2');
+
+      expect(
+        container
+            .read(hermesChatQueueProvider('stored-1'))
+            ?.map((turn) => turn.id),
+        ['adm-3'],
+      );
+    });
+
     test('lists nothing on a gateway without a session authority', () async {
       gateway.ready = <String, Object?>{};
       final subscription = container.listen(

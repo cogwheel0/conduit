@@ -12,6 +12,11 @@ import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -275,6 +280,64 @@ void main() {
     });
   }
 
+  for (final switched in [false, true]) {
+    testWidgets("a pick in Steer's menu acts only for the chat that opened "
+        'it (another chat on screen meanwhile: $switched)', (tester) async {
+      final service = HermesDesktopApiService(
+        config: HermesConfig(
+          enabled: true,
+          baseUrl: 'https://hermes.example',
+          mode: HermesBackendMode.desktopGateway,
+          desktopAuthKind: HermesDesktopAuthKind.legacyToken,
+          desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
+        ),
+        dio: Dio()..httpClientAdapter = _Unanswered(),
+      );
+      addTearDown(service.close);
+      await _pumpComposer(
+        tester,
+        capabilities: const HermesCapabilities(),
+        desktopGateway: true,
+        turnState: HermesDesktopTurnState.running,
+        redirectOffered: true,
+        isStreaming: true,
+        overrides: [hermesApiServiceProvider.overrideWithValue(service)],
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ModernChatInput)),
+      );
+      void show(String session) {
+        container
+            .read(activeConversationProvider.notifier)
+            .set(_hermesChat(session));
+        container.read(hermesActiveSessionProvider.notifier).set(session);
+      }
+
+      show('stored-1');
+      await tester.enterText(find.byType(TextField), 'Plan two days instead');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('composer-hermes-steer')));
+      await tester.pumpAndSettle();
+      if (switched) {
+        // Another chat comes on screen with a draft of its own.
+        show('stored-2');
+        await tester.pump();
+        await tester.enterText(find.byType(TextField), 'Book a table');
+        await tester.pump();
+      }
+      final en = lookupAppLocalizations(const Locale('en'));
+      await tester.tap(find.text(en.hermesTurnRedirect));
+      await tester.pumpAndSettle();
+
+      // A Redirect that went out waits on Hermes, which never answers here:
+      // the turn's controls stay off until it does.
+      final sendNext = tester.widget<Semantics>(
+        find.byKey(const ValueKey('composer-hermes-send-next')),
+      );
+      expect(sendNext.properties.enabled, switched);
+    });
+  }
+
   // The narrowest phone (320 points) at the largest accessibility text size,
   // in every language: Steer and Send Next stay clear of Stop, with or
   // without Steer's menu arrow, and nothing overflows.
@@ -340,6 +403,7 @@ Future<void> _pumpComposer(
   Locale? locale,
   bool isStreaming = false,
   bool notesEnabled = false,
+  List<Override> overrides = const [],
 }) async {
   assert((capabilities == null) != (pendingCapabilities == null));
 
@@ -361,6 +425,7 @@ Future<void> _pumpComposer(
         apiServiceProvider.overrideWithValue(null),
         webSearchAvailableProvider.overrideWithValue(true),
         imageGenerationAvailableProvider.overrideWithValue(true),
+        ...overrides,
         if (notesEnabled) ...[
           notesFeatureEnabledProvider.overrideWith(
             _EnabledNotesFeatureNotifier.new,
@@ -396,4 +461,28 @@ Future<void> _pumpComposer(
 final class _EnabledNotesFeatureNotifier extends NotesFeatureEnabledNotifier {
   @override
   bool build() => true;
+}
+
+/// A Hermes session's own chat.
+Conversation _hermesChat(String session) => markNativeHermesConversation(
+  Conversation(
+    id: 'local:hermes_$session',
+    title: 'Weekend plan',
+    createdAt: DateTime.utc(2026, 12, 1),
+    updatedAt: DateTime.utc(2026, 12, 1),
+    metadata: {'hermesSessionId': session},
+  ),
+);
+
+/// An HTTP client whose requests Hermes never answers.
+final class _Unanswered implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) => Completer<ResponseBody>().future;
+
+  @override
+  void close({bool force = false}) {}
 }

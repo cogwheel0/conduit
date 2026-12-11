@@ -8,7 +8,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatComposerTextInsertionTargetId, composerTextInsertionProvider;
+    show
+        ComposerTextInsertionNotifier,
+        chatComposerTextInsertionTargetId,
+        composerTextInsertionProvider;
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/hermes/models/hermes_queued_turn.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_chat_queue_providers.dart';

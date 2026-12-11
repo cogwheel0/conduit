@@ -1033,62 +1033,49 @@ void main() {
       expect(find.text(en.hermesQueueEditMovesLast), findsOneWidget);
     });
 
-    testWidgets('an edit Hermes did not answer stays open, and saving again '
-        'goes under the same id', (tester) async {
-      final queue = await _pumpHermesQueue(tester);
-      await _openHermesSheet(tester);
-      await tester.tap(find.byKey(const Key('hermes-queued-edit-adm-2')));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const Key('hermes-queued-editor-adm-2')),
-        'Evening ferry times',
-      );
+    // The same words saved again are the same edit, under its id; other
+    // words are a new edit, or Hermes would answer for the first.
+    for (final (words, id) in [
+      ('Evening ferry times', 'edit-1'),
+      ('Morning ferry times', null),
+    ]) {
+      testWidgets('an edit Hermes did not answer stays open, and saving '
+          '"$words" again goes under ${id ?? 'a new id'}', (tester) async {
+        final queue = await _pumpHermesQueue(tester);
+        await _openHermesSheet(tester);
+        await tester.tap(find.byKey(const Key('hermes-queued-edit-adm-2')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('hermes-queued-editor-adm-2')),
+          'Evening ferry times',
+        );
 
-      queue.editAnswer = HermesQueueOutcome.unknown;
-      await tester.tap(find.byKey(const Key('hermes-queued-save-adm-2')));
-      await tester.pumpAndSettle();
-      expect(find.text(en.hermesQueueEditUnknown), findsOneWidget);
-      expect(
-        find.byKey(const Key('hermes-queued-editor-adm-2')),
-        findsOneWidget,
-      );
+        queue.editAnswer = HermesQueueOutcome.unknown;
+        await tester.tap(find.byKey(const Key('hermes-queued-save-adm-2')));
+        await tester.pumpAndSettle();
+        expect(find.text(en.hermesQueueEditUnknown), findsOneWidget);
+        expect(
+          find.byKey(const Key('hermes-queued-editor-adm-2')),
+          findsOneWidget,
+        );
 
-      queue.editAnswer = HermesQueueOutcome.done;
-      await tester.tap(find.byKey(const Key('hermes-queued-save-adm-2')));
-      await tester.pumpAndSettle();
-      expect(queue.edits, [
-        ('adm-2', 'Evening ferry times', null),
-        ('adm-2', 'Evening ferry times', 'edit-1'),
-      ]);
-      expect(find.byKey(const Key('hermes-queued-editor-adm-2')), findsNothing);
-    });
-
-    testWidgets('words changed after an edit Hermes did not answer are a new '
-        'edit, not a retry of the first', (tester) async {
-      final queue = await _pumpHermesQueue(tester);
-      await _openHermesSheet(tester);
-      await tester.tap(find.byKey(const Key('hermes-queued-edit-adm-2')));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const Key('hermes-queued-editor-adm-2')),
-        'Evening ferry times',
-      );
-      queue.editAnswer = HermesQueueOutcome.unknown;
-      await tester.tap(find.byKey(const Key('hermes-queued-save-adm-2')));
-      await tester.pumpAndSettle();
-
-      await tester.enterText(
-        find.byKey(const Key('hermes-queued-editor-adm-2')),
-        'Morning ferry times',
-      );
-      queue.editAnswer = HermesQueueOutcome.done;
-      await tester.tap(find.byKey(const Key('hermes-queued-save-adm-2')));
-      await tester.pumpAndSettle();
-      expect(queue.edits, [
-        ('adm-2', 'Evening ferry times', null),
-        ('adm-2', 'Morning ferry times', null),
-      ]);
-    });
+        await tester.enterText(
+          find.byKey(const Key('hermes-queued-editor-adm-2')),
+          words,
+        );
+        queue.editAnswer = HermesQueueOutcome.done;
+        await tester.tap(find.byKey(const Key('hermes-queued-save-adm-2')));
+        await tester.pumpAndSettle();
+        expect(queue.edits, [
+          ('adm-2', 'Evening ferry times', null),
+          ('adm-2', words, id),
+        ]);
+        expect(
+          find.byKey(const Key('hermes-queued-editor-adm-2')),
+          findsNothing,
+        );
+      });
+    }
 
     for (final (outcome, notice) in [
       (HermesQueueOutcome.started, en.hermesQueueEditStarted),
@@ -1140,10 +1127,76 @@ void main() {
           en.hermesQueueRemoveGone,
           en.hermesQueueRemoveUnknown,
         ]) {
-          expect(find.text(text), text == notice ? findsOneWidget : findsNothing);
+          expect(
+            find.text(text),
+            text == notice ? findsOneWidget : findsNothing,
+          );
         }
       });
     }
+
+    for (final (way, dismiss)
+        in <(String, Future<void> Function(WidgetTester))>[
+          ('a tap outside it', (tester) => tester.tapAt(const Offset(20, 20))),
+          ('Back', (tester) => tester.binding.handlePopRoute()),
+        ]) {
+      testWidgets('dismissing the sheet with $way gives words being edited '
+          'back to an empty message box', (tester) async {
+        await _pumpHermesQueue(tester);
+        await _openHermesSheet(tester);
+        await tester.tap(find.byKey(const Key('hermes-queued-edit-adm-2')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('hermes-queued-editor-adm-2')),
+          'Evening ferry times',
+        );
+
+        await dismiss(tester);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('hermes-queue-sheet')), findsNothing);
+        final given = _container(tester).read(composerTextInsertionProvider);
+        expect(given?.text, 'Evening ferry times');
+        expect(given?.onlyIntoEmpty, isTrue);
+      });
+    }
+
+    testWidgets('an edit Hermes did not use, answered after the sheet was '
+        'dismissed, still puts the words in the message box and says why', (
+      tester,
+    ) async {
+      final queue = await _pumpHermesQueue(tester);
+      final given = <ComposerTextInsertion>[];
+      _container(tester).listen(composerTextInsertionProvider, (_, next) {
+        if (next != null) given.add(next);
+      });
+      await _openHermesSheet(tester);
+      await tester.tap(find.byKey(const Key('hermes-queued-edit-adm-2')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('hermes-queued-editor-adm-2')),
+        'Evening ferry times',
+      );
+      final held = queue.editHeld = Completer<HermesQueueEditResult?>();
+      await tester.tap(find.byKey(const Key('hermes-queued-save-adm-2')));
+      await tester.pump();
+
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('hermes-queue-sheet')), findsNothing);
+      held.complete((
+        outcome: HermesQueueOutcome.started,
+        submissionId: 'edit-1',
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text(en.hermesQueueEditStarted), findsOneWidget);
+      expect(
+        [for (final insertion in given) insertion.text],
+        ['Evening ferry times'],
+      );
+      expect(given.single.onlyIntoEmpty, isFalse);
+    });
 
     testWidgets('another chat on screen closes the sheet, and words being '
         'edited go back to an empty message box', (tester) async {
@@ -1184,6 +1237,9 @@ final class _FakeHermesQueue extends HermesChatQueueController {
   _FakeHermesQueue(super.storedId);
 
   HermesQueueOutcome editAnswer = HermesQueueOutcome.done;
+
+  /// When set, an edit answers only once the test completes it.
+  Completer<HermesQueueEditResult?>? editHeld;
   HermesQueueOutcome removeAnswer = HermesQueueOutcome.done;
   final edits = <(String, String, String?)>[];
   final removals = <String>[];
@@ -1205,6 +1261,7 @@ final class _FakeHermesQueue extends HermesChatQueueController {
     String? submissionId,
   }) async {
     edits.add((turnId, text, submissionId));
+    if (editHeld case final held?) return held.future;
     return (outcome: editAnswer, submissionId: submissionId ?? 'edit-1');
   }
 
@@ -1227,9 +1284,8 @@ final class _OpenHermesChat extends Notifier<String?> {
   void open(String? storedId) => state = storedId;
 }
 
-ProviderContainer _container(WidgetTester tester) => ProviderScope.containerOf(
-  tester.element(find.byType(ChatDraftQueueRow)),
-);
+ProviderContainer _container(WidgetTester tester) =>
+    ProviderScope.containerOf(tester.element(find.byType(ChatDraftQueueRow)));
 
 /// The Queued row of a Hermes Desktop chat whose gateway queued two
 /// messages, the first editable.

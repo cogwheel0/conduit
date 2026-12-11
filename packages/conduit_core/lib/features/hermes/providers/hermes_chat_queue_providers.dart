@@ -97,7 +97,8 @@ class HermesChatQueueController extends Notifier<List<HermesQueuedTurn>?> {
       if (!stale()) state = turns;
     } on Object {
       DebugLogger.warning('queue-read-failed', scope: 'hermes/queue');
-      if (!stale()) state = null;
+      // An event may have listed it on this socket while the read was out.
+      if (!stale()) state = service.queuedTurnsFor(storedId);
     } finally {
       if (!stale()) {
         _reading = false;

@@ -53,10 +53,15 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
   Object? _connection;
   bool _closing = false;
 
+  /// Where words go back to the message box: read once, so a save that
+  /// answers after the sheet is gone can still give them back.
+  late final ComposerTextInsertionNotifier _insertion;
+
   @override
   void initState() {
     super.initState();
     _connection = ref.read(hermesApiServiceProvider);
+    _insertion = ref.read(composerTextInsertionProvider.notifier);
   }
 
   @override
@@ -68,24 +73,31 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
   HermesChatQueueController get _queue =>
       ref.read(hermesChatQueueProvider(widget.storedId).notifier);
 
-  /// Closes the sheet. Words being edited go back to the message box when
-  /// it is empty.
   void _close() {
     if (_closing || !mounted) return;
     _closing = true;
-    final words = _editing == null ? '' : _editController.text.trim();
-    if (words.isNotEmpty) _giveBack(words, onlyIntoEmpty: true);
     Navigator.of(context).maybePop();
   }
 
+  /// The sheet is going, however it was closed: words being edited go back
+  /// to the message box when it is empty. A save still out gives them back
+  /// itself, once it is answered.
+  void _keepEditedWords() {
+    final words = _editing == null ? '' : _editController.text.trim();
+    _editing = null;
+    if (words.isNotEmpty && !_saving) _giveBack(words, onlyIntoEmpty: true);
+  }
+
+  void _onPop(bool didPop, Object? _) {
+    if (didPop) _keepEditedWords();
+  }
+
   void _giveBack(String words, {bool onlyIntoEmpty = false}) {
-    ref
-        .read(composerTextInsertionProvider.notifier)
-        .insert(
-          targetId: chatComposerTextInsertionTargetId,
-          text: words,
-          onlyIntoEmpty: onlyIntoEmpty,
-        );
+    _insertion.insert(
+      targetId: chatComposerTextInsertionTargetId,
+      text: words,
+      onlyIntoEmpty: onlyIntoEmpty,
+    );
   }
 
   void _startEdit(HermesQueuedTurn turn) {
@@ -112,17 +124,33 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
     if (words != _editWords) _editId = null;
     _editWords = words;
     final result = await _queue.edit(turn.id, words, submissionId: _editId);
-    if (!mounted) return;
+    if (!mounted) {
+      // The sheet went while the save was out: the words go back unless
+      // Hermes took them, and the reason shows below.
+      _saving = false;
+      switch (result?.outcome) {
+        case HermesQueueOutcome.done:
+          break;
+        case null || HermesQueueOutcome.unknown:
+          _giveBack(words, onlyIntoEmpty: true);
+        case HermesQueueOutcome.started ||
+            HermesQueueOutcome.gone ||
+            HermesQueueOutcome.unsupported:
+          _giveBack(words);
+          if (report.mounted) {
+            AdaptiveSnackBar.show(
+              report,
+              message: _editNotice(l10n, result!.outcome)!,
+              type: AdaptiveSnackBarType.warning,
+            );
+          }
+      }
+      return;
+    }
     setState(() => _saving = false);
     // Another connection: the sheet closes on it, giving the words back.
     if (result == null || _editing?.id != turn.id) return;
-    final notice = switch (result.outcome) {
-      HermesQueueOutcome.done => null,
-      HermesQueueOutcome.unknown => null,
-      HermesQueueOutcome.started => l10n.hermesQueueEditStarted,
-      HermesQueueOutcome.gone => l10n.hermesQueueEditGone,
-      HermesQueueOutcome.unsupported => l10n.hermesQueueEditUnsupported,
-    };
+    final notice = _editNotice(l10n, result.outcome);
     switch (result.outcome) {
       case HermesQueueOutcome.done:
         ConduitHaptics.success();
@@ -146,6 +174,16 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
         );
     }
   }
+
+  static String? _editNotice(
+    AppLocalizations l10n,
+    HermesQueueOutcome outcome,
+  ) => switch (outcome) {
+    HermesQueueOutcome.done || HermesQueueOutcome.unknown => null,
+    HermesQueueOutcome.started => l10n.hermesQueueEditStarted,
+    HermesQueueOutcome.gone => l10n.hermesQueueEditGone,
+    HermesQueueOutcome.unsupported => l10n.hermesQueueEditUnsupported,
+  };
 
   Future<void> _remove(HermesQueuedTurn turn) async {
     final l10n = AppLocalizations.of(context)!;
@@ -192,51 +230,59 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet> {
       // Everything ran or was removed, another chat is on screen, or another
       // Hermes connection is in use.
       WidgetsBinding.instance.addPostFrameCallback((_) => _close());
-      return const SizedBox.shrink();
+      return PopScope<void>(
+        onPopInvokedWithResult: _onPop,
+        child: const SizedBox.shrink(),
+      );
     }
 
-    return AnimatedPadding(
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOutCubic,
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: ConduitModalSheetSurface(
-        child: Column(
-          key: const Key('hermes-queue-sheet'),
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    l10n.queuedDraftsTitle,
-                    style: theme.headingSmall,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+    return PopScope<void>(
+      onPopInvokedWithResult: _onPop,
+      child: AnimatedPadding(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: ConduitModalSheetSurface(
+          child: Column(
+            key: const Key('hermes-queue-sheet'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      l10n.queuedDraftsTitle,
+                      style: theme.headingSmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  SheetCloseButton(tooltip: l10n.close, onPressed: _close),
+                ],
+              ),
+              const SizedBox(height: Spacing.xs),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final turn in turns) _turnCard(context, l10n, turn),
+                    ],
                   ),
                 ),
-                SheetCloseButton(tooltip: l10n.close, onPressed: _close),
-              ],
-            ),
-            const SizedBox(height: Spacing.xs),
-            Flexible(
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final turn in turns) _turnCard(context, l10n, turn),
-                  ],
+              ),
+              if (turns.any((turn) => turn.editable)) ...[
+                const SizedBox(height: Spacing.sm),
+                Text(
+                  l10n.hermesQueueEditMovesLast,
+                  style: theme.bodySmall?.copyWith(color: theme.textSecondary),
                 ),
-              ),
-            ),
-            if (turns.any((turn) => turn.editable)) ...[
-              const SizedBox(height: Spacing.sm),
-              Text(
-                l10n.hermesQueueEditMovesLast,
-                style: theme.bodySmall?.copyWith(color: theme.textSecondary),
-              ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
