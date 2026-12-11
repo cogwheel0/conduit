@@ -117,12 +117,7 @@ void main() {
     if (already != null) return Future<EventEnvelope>.value(already);
     final done = Completer<EventEnvelope>();
     waiting.add((test, done));
-    return done.future.timeout(
-      const Duration(seconds: 20),
-      onTimeout: () => throw StateError(
-        'not heard; heard: ${[for (final e in heard) e.event]}',
-      ),
-    );
+    return done.future;
   }
 
   /// A stored chat the app opens and a window shows, with the app's

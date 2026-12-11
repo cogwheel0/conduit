@@ -195,7 +195,9 @@ extension TurnsQueue on TurnsService {
   /// one that cannot come back, and in another chat or account.
   QueueState queueRestore(QueueDraftRef request) {
     final session = _queueSession(request.chatId);
-    final kept = _removedDrafts.remove(request.draftId);
+    // Kept until it is back: a refused ask (another chat's, say) leaves it
+    // for its own chat to put back.
+    final kept = _removedDrafts[request.draftId];
     if (kept == null ||
         kept.chatId != request.chatId ||
         !kept.restorable(_now()) ||
@@ -213,6 +215,7 @@ extension TurnsQueue on TurnsService {
         debugMessage: 'that message can no longer be put back',
       );
     }
+    _removedDrafts.remove(request.draftId);
     return _publishQueue(session, force: true);
   }
 
