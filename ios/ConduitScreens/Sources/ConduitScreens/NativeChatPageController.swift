@@ -507,6 +507,10 @@
     lazy var queue: ChatQueueModel? = client.map { client in
       ChatQueueModel(client: client) { [weak self] in (self?.model?.chatId, self?.model?.conversation ?? -1) }
     }
+    /// A Hermes Desktop Gateway's queue, in the same line and sheet.
+    lazy var hermesQueue: HermesQueueModel? = client.map { client in
+      HermesQueueModel(client: client) { [weak self] in (self?.model?.chatId, self?.model?.conversation ?? -1) }
+    }
     let queueRow = ChatQueueRow()
     weak var queueSheet: ChatQueueSheet?
 
@@ -669,6 +673,7 @@
 
     func stop() {
       cancelEdit()
+      hermesQueue?.stop()
       transcript?.stop()
       recordingClock?.invalidate()
       recordingClock = nil
@@ -1212,7 +1217,7 @@
       composer.show(
         face: editingQuestion != nil
           ? ComposerFace(disc: .send(enabled: editSendable))
-          : ComposerRules.face(busyActions, callOut: wordsOut),
+          : busyFace,
         strings: strings, ink: ink, paper: paper)
     }
 
