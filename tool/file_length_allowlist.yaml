@@ -168,7 +168,7 @@ files:
   packages/conduit_protocol/lib/src/chats.dart: 1754
   packages/conduit_protocol/lib/src/methods.dart: 2120
   packages/conduit_protocol/lib/src/specs.dart: 3916
-  packages/conduit_protocol/test/src/protocol_fixtures.dart: 7608
+  packages/conduit_protocol/test/src/protocol_fixtures.dart: 6434
   packages/conduit_services/lib/src/admin_service.dart: 2308
   packages/conduit_services/lib/src/chats_service.dart: 3592
   packages/conduit_services/lib/src/hermes_admin_service.dart: 2111
@@ -184,7 +184,7 @@ files:
   packages/conduit_services/test/server_addresses_test.dart: 1596
   packages/conduit_services/test/support/fake_owui_auth_server.dart: 1947
   packages/conduit_services/test/turns_open_chat_test.dart: 2262
-  pigeons/conduit_platform_apis.dart: 2397
+  pigeons/conduit_platform_apis.dart: 2415
   relay/tests/relay.rs: 2043
   test/core/auth/auth_state_manager_browser_session_test.dart: 2229
   test/core/auth/auth_state_manager_prevalidated_proxy_test.dart: 3936

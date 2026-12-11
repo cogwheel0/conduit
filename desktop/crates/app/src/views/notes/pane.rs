@@ -439,6 +439,11 @@ impl NotePane {
         window.focus(&focus, cx);
     }
 
+    /// Whether the note was read and its text is shown.
+    pub fn loaded(&self) -> bool {
+        self.load == Load::Ready
+    }
+
     /// The note's title as shown (its region's name for VoiceOver).
     pub fn shown_title(&self, cx: &App) -> String {
         self.resolved_title(cx)
@@ -1119,6 +1124,8 @@ impl Render for NotePane {
             Load::Ready => {
                 let editable = self.editable();
                 let title_size = t.metrics.body + 12.;
+                let hint = cx.l10n().desktop_note_title_placeholder();
+                crate::views::forms::follow_placeholder(&self.title, hint, window, cx);
                 let title_input = Input::new(&self.title)
                     .appearance(false)
                     .bordered(false)

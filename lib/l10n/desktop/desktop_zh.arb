@@ -1598,6 +1598,7 @@
     }
   },
   "desktopBulkPartlyFailed": "有 {count} 个聊天未能更改。",
+  "desktopHermesMarkAllReadPartly": "有 {count} 个聊天未能标记为已读。",
   "@desktopBulkPartlyFailed": {
     "placeholders": {
       "count": {

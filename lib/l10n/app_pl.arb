@@ -10104,5 +10104,9 @@
   "tailscaleIpLabel": "IP Tailscale",
   "tailscaleAddressCopied": "Skopiowano adres",
   "tailscalePrivacyNote": "Po włączeniu Conduit łączy się z płaszczyzną sterowania i przekaźnikami DERP Tailscale (lub własnym serwerem Headscale). Logowanie telemetryczne Tailscale jest wyłączone, a klucze węzła pozostają w bezpiecznej pamięci urządzenia.",
-  "settingsRowNotAvailable": "Niedostępne w tej wersji"
+  "settingsRowNotAvailable": "Niedostępne w tej wersji",
+  "chatShareUnavailableOnDevice": "Ten czat jest przechowywany na tym urządzeniu, więc nie ma linku do udostępnienia.",
+  "chatShareUnavailableTemporary": "Czat tymczasowy nie jest zapisywany, więc nie ma linku do udostępnienia.",
+  "chatShareUnavailableHermes": "Czaty Hermes nie mają linków do udostępnienia.",
+  "chatShareUnavailableReadOnly": "Ten czat należy do kogoś innego, więc nie możesz go udostępnić."
 }

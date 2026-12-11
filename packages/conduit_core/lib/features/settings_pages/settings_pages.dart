@@ -16,7 +16,9 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'chat_model_settings_pages.dart';
 import 'chats_settings_pages.dart';
 import 'models/settings_page.dart';
+import 'settings_page_parts.dart';
 import 'settings_row_fallback.dart';
+import 'tailscale_settings_pages.dart';
 
 export 'chat_model_settings_pages.dart'
     show
@@ -31,6 +33,7 @@ export 'chats_settings_pages.dart'
         settingsMessageActionsPageId,
         settingsQuickPillsPageId;
 export 'models/settings_page.dart';
+export 'tailscale_settings_pages.dart' show settingsTailscalePageId;
 
 /// One Settings page as it is now, or null for a page the core does not
 /// describe.
@@ -43,7 +46,8 @@ final settingsPageProvider = Provider.autoDispose
       final strings = ref.watch(coreStringsProvider);
       final page =
           chatsSettingsPage(ref, request.pageId, request.client, strings) ??
-          chatModelSettingsPage(ref, request.pageId, strings);
+          chatModelSettingsPage(ref, request.pageId, strings) ??
+          tailscaleSettingsPage(ref, request.pageId, strings);
       return page == null
           ? null
           : settingsPageFor(page, request.client, strings);
@@ -69,7 +73,11 @@ final class SettingsPages {
   /// watches it. A page that shows a record kept on the server reads it
   /// again, so a record read earlier, which a listener elsewhere has kept,
   /// is not shown as the server's now.
-  void opened(String pageId) => openedChatModelSettingsPage(_ref, pageId);
+  void opened(String pageId) {
+    _ref.read(settingsPageOpensProvider(pageId).notifier).opened();
+    openedChatModelSettingsPage(_ref, pageId);
+    openedTailscaleSettingsPage(_ref, pageId);
+  }
 
   /// Does what the row [rowId] of [pageId] does, with the [value] the
   /// client holds for it. Completes when it is done.
@@ -81,6 +89,8 @@ final class SettingsPages {
   /// and the page, read again, says what was kept.
   Future<void> act(String pageId, String rowId, [SettingsValue? value]) {
     final owner = _owner();
+    // The visit it was sent on, for a page whose rows belong to one.
+    final visit = _ref.read(settingsPageOpensProvider(pageId));
     return _queue = _queue.then((_) async {
       if (!_ref.mounted || owner != _owner()) return;
       try {
@@ -89,6 +99,8 @@ final class SettingsPages {
         // is the one that asked.
         if (isChatsSettingsPage(pageId)) {
           await actOnChatsSettingsPage(_ref, pageId, rowId, value);
+        } else if (isTailscaleSettingsPage(pageId)) {
+          await actOnTailscaleSettingsPage(_ref, rowId, value, visit: visit);
         } else {
           await actOnChatModelSettingsPage(_ref, pageId, rowId, value);
         }

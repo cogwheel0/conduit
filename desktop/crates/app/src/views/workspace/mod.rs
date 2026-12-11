@@ -1324,6 +1324,7 @@ impl WorkspacePane {
         let section = self.section;
         let access = self.allows(section);
         let list = self.list(section).clone();
+        crate::views::forms::follow_placeholder(&self.search, l.desktop_search(), window, cx);
         let field = search_pill(
             Some(
                 bare_input(&self.search, l.desktop_search(), t.metrics.control).into_any_element(),

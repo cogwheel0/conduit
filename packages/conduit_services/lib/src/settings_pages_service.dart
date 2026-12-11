@@ -241,5 +241,10 @@ SettingsRow _row(core.SettingsRow row) => SettingsRow(
   accent: row.accent,
   checked: row.checked,
   disabled: row.disabled,
+  pending: row.pending,
+  symbolTint: switch (row.symbolTint) {
+    null => null,
+    core.SettingsSymbolTint.positive => SettingsSymbolTint.positive,
+  },
   confirmMessage: row.confirmMessage,
 );

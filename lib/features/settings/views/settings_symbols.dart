@@ -28,6 +28,8 @@ String _withoutVariant(String symbol) {
 const Map<String, IconData> settingsMaterialIcons = {
   // A row with no glyph of its own.
   'circle': Icons.circle_outlined,
+  // As `circle`, which it was drawn as before it had an entry.
+  'circle.fill': Icons.circle_outlined,
   // Accounts and people.
   'person': Icons.person_outline,
   'person.crop.circle': Icons.account_circle_outlined,

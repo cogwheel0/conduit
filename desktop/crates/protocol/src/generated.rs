@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-81f9ba96c2fe";
+pub const PROTOCOL_VERSION: &str = "wire-bbf9ad850f6e";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -8915,6 +8915,18 @@ pub struct HermesSessionDto {
     pub unread: Option<bool>,
 }
 
+/// Reply to `hermes.markAllRead`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesMarkedAllRead {
+    /// The sessions as they are after it.
+    pub sessions: HermesSessions,
+    /// Sessions with news the gateway would not mark read: they keep their
+    /// mark.
+    #[serde(default)]
+    pub not_marked: i64,
+}
+
 /// Reply to `hermes.sessions`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -16415,6 +16427,19 @@ pub enum SettingsPasswordRole {
 }
 
 /// Where a client draws Settings: some rows are one platform's alone.
+/// A colour a row's symbol is drawn in, by what it means; each client draws
+/// its own platform's colour for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SettingsSymbolTint {
+    /// On, working, reachable: an online device.
+    #[serde(rename = "positive")]
+    Positive,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SettingsPlatform {
     #[serde(rename = "ios")]
@@ -16524,6 +16549,12 @@ pub struct SettingsRow {
     pub checked: bool,
     #[serde(default)]
     pub disabled: bool,
+    /// Working on what it does: a spinner beside it.
+    #[serde(default)]
+    pub pending: bool,
+    /// The colour of its symbol; absent is the page's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol_tint: Option<SettingsSymbolTint>,
     /// Asked before the row acts; the title is the answer that goes ahead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirm_message: Option<String>,
@@ -24718,6 +24749,23 @@ pub mod methods {
         type Result = super::HermesSessions;
     }
 
+    /// Mark All as Read on Hermes's side: every listed session with news
+    /// (conversations and bot chats, archived ones too) marked read on the
+    /// gateway, and every room read up to what was last said. A session the
+    /// gateway refuses keeps its mark and is counted; the rest go on. Answers
+    /// with the sessions as they are after it; the rooms' list follows as
+    /// `hermes.rooms.listChanged`.
+    ///
+    /// `hermes.markAllRead`: no params -> HermesMarkedAllRead.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct HermesMarkAllRead;
+
+    impl RpcMethod for HermesMarkAllRead {
+        const NAME: &'static str = "hermes.markAllRead";
+        type Params = NoParams;
+        type Result = super::HermesMarkedAllRead;
+    }
+
     /// Continues a read-only session's chat in a session this app owns:
     /// Hermes's fork (Continue Here) or a copy; answers with the session to
     /// open.
@@ -28153,6 +28201,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("HermesSessions"),
     },
     MethodSpec {
+        name: "hermes.markAllRead",
+        params: None,
+        result: Some("HermesMarkedAllRead"),
+    },
+    MethodSpec {
         name: "hermes.sessions.continue",
         params: Some("HermesContinue"),
         result: Some("HermesSessionDto"),
@@ -30124,6 +30177,7 @@ pub mod conformance {
         "HermesJobRef",
         "HermesJobToggle",
         "HermesJobs",
+        "HermesMarkedAllRead",
         "HermesMcpAdd",
         "HermesMcpApiKey",
         "HermesMcpCatalog",
@@ -30965,6 +31019,7 @@ pub mod conformance {
             "HermesJobRef" => roundtrip::<super::HermesJobRef>(json),
             "HermesJobToggle" => roundtrip::<super::HermesJobToggle>(json),
             "HermesJobs" => roundtrip::<super::HermesJobs>(json),
+            "HermesMarkedAllRead" => roundtrip::<super::HermesMarkedAllRead>(json),
             "HermesMcpAdd" => roundtrip::<super::HermesMcpAdd>(json),
             "HermesMcpApiKey" => roundtrip::<super::HermesMcpApiKey>(json),
             "HermesMcpCatalog" => roundtrip::<super::HermesMcpCatalog>(json),

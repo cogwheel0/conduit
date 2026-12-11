@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-81f9ba96c2fe"
+public let protocolVersion = "wire-bbf9ad850f6e"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -21042,6 +21042,40 @@ public struct HermesSessionDto: Codable, Equatable, Sendable {
   }
 }
 
+/// Reply to `hermes.markAllRead`.
+public struct HermesMarkedAllRead: Codable, Equatable, Sendable {
+  /// The sessions as they are after it.
+  public var sessions: HermesSessions
+  /// Sessions with news the gateway would not mark read: they keep their
+  /// mark.
+  public var notMarked: Int
+
+  public init(
+    sessions: HermesSessions,
+    notMarked: Int = 0
+  ) {
+    self.sessions = sessions
+    self.notMarked = notMarked
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case sessions
+    case notMarked
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.sessions = try container.decode(HermesSessions.self, forKey: .sessions)
+    self.notMarked = try container.decodeIfPresent(Int.self, forKey: .notMarked) ?? 0
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.sessions, forKey: .sessions)
+    try container.encode(self.notMarked, forKey: .notMarked)
+  }
+}
+
 /// Reply to `hermes.sessions`.
 public struct HermesSessions: Codable, Equatable, Sendable {
   /// Pinned first, then the rest, newest first.
@@ -39189,6 +39223,39 @@ public enum SettingsPasswordRole: Codable, Hashable, Sendable {
 }
 
 /// Where a client draws Settings: some rows are one platform's alone.
+/// A colour a row's symbol is drawn in, by what it means; each client draws
+/// its own platform's colour for it.
+public enum SettingsSymbolTint: Codable, Hashable, Sendable {
+  /// On, working, reachable: an online device.
+  case positive
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "positive": self = .positive
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .positive: return "positive"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
 public enum SettingsPlatform: Codable, Hashable, Sendable {
   case ios
   case android
@@ -39377,6 +39444,10 @@ public struct SettingsRow: Codable, Equatable, Sendable {
   /// Marked as the one in use.
   public var checked: Bool
   public var disabled: Bool
+  /// Working on what it does: a spinner beside it.
+  public var pending: Bool
+  /// The colour of its symbol; absent is the page's.
+  public var symbolTint: SettingsSymbolTint?
   /// Asked before the row acts; the title is the answer that goes ahead.
   public var confirmMessage: String?
 
@@ -39401,6 +39472,8 @@ public struct SettingsRow: Codable, Equatable, Sendable {
     accent: Bool = false,
     checked: Bool = false,
     disabled: Bool = false,
+    pending: Bool = false,
+    symbolTint: SettingsSymbolTint? = nil,
     confirmMessage: String? = nil
   ) {
     self.id = id
@@ -39423,6 +39496,8 @@ public struct SettingsRow: Codable, Equatable, Sendable {
     self.accent = accent
     self.checked = checked
     self.disabled = disabled
+    self.pending = pending
+    self.symbolTint = symbolTint
     self.confirmMessage = confirmMessage
   }
 
@@ -39447,6 +39522,8 @@ public struct SettingsRow: Codable, Equatable, Sendable {
     case accent
     case checked
     case disabled
+    case pending
+    case symbolTint
     case confirmMessage
   }
 
@@ -39472,6 +39549,8 @@ public struct SettingsRow: Codable, Equatable, Sendable {
     self.accent = try container.decodeIfPresent(Bool.self, forKey: .accent) ?? false
     self.checked = try container.decodeIfPresent(Bool.self, forKey: .checked) ?? false
     self.disabled = try container.decodeIfPresent(Bool.self, forKey: .disabled) ?? false
+    self.pending = try container.decodeIfPresent(Bool.self, forKey: .pending) ?? false
+    self.symbolTint = try container.decodeIfPresent(SettingsSymbolTint.self, forKey: .symbolTint)
     self.confirmMessage = try container.decodeIfPresent(String.self, forKey: .confirmMessage)
   }
 
@@ -39497,6 +39576,8 @@ public struct SettingsRow: Codable, Equatable, Sendable {
     try container.encode(self.accent, forKey: .accent)
     try container.encode(self.checked, forKey: .checked)
     try container.encode(self.disabled, forKey: .disabled)
+    try container.encode(self.pending, forKey: .pending)
+    try container.encodeIfPresent(self.symbolTint, forKey: .symbolTint)
     try container.encodeIfPresent(self.confirmMessage, forKey: .confirmMessage)
   }
 }
@@ -51140,6 +51221,20 @@ public enum Methods {
     public typealias Result = ConduitProtocol.HermesSessions
   }
 
+  /// Mark All as Read on Hermes's side: every listed session with news
+  /// (conversations and bot chats, archived ones too) marked read on the
+  /// gateway, and every room read up to what was last said. A session the
+  /// gateway refuses keeps its mark and is counted; the rest go on. Answers
+  /// with the sessions as they are after it; the rooms' list follows as
+  /// `hermes.rooms.listChanged`.
+  ///
+  /// `hermes.markAllRead`: no params -> HermesMarkedAllRead.
+  public enum HermesMarkAllRead: ConduitMethod {
+    public static let name = "hermes.markAllRead"
+    public typealias Params = EmptyParams
+    public typealias Result = ConduitProtocol.HermesMarkedAllRead
+  }
+
   /// Continues a read-only session's chat in a session this app owns:
   /// Hermes's fork (Continue Here) or a copy; answers with the session to
   /// open.
@@ -52635,6 +52730,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "hermes.deleteSession", params: "HermesRef", result: "HermesSessions"),
   MethodSpec(name: "hermes.forkSession", params: "HermesRef", result: "HermesSessionDto"),
   MethodSpec(name: "hermes.sessions.update", params: "HermesSessionUpdate", result: "HermesSessions"),
+  MethodSpec(name: "hermes.markAllRead", params: nil, result: "HermesMarkedAllRead"),
   MethodSpec(name: "hermes.sessions.continue", params: "HermesContinue", result: "HermesSessionDto"),
   MethodSpec(name: "hermes.hidden.list", params: nil, result: "HermesSessions"),
   MethodSpec(name: "hermes.history.branch", params: "HermesBranch", result: "HermesSessionDto"),
@@ -53863,6 +53959,7 @@ public enum Conformance {
     "HermesJobRef",
     "HermesJobToggle",
     "HermesJobs",
+    "HermesMarkedAllRead",
     "HermesMcpAdd",
     "HermesMcpApiKey",
     "HermesMcpCatalog",
@@ -54688,6 +54785,7 @@ public enum Conformance {
     case "HermesJobRef": return try json.roundTrip(HermesJobRef.self)
     case "HermesJobToggle": return try json.roundTrip(HermesJobToggle.self)
     case "HermesJobs": return try json.roundTrip(HermesJobs.self)
+    case "HermesMarkedAllRead": return try json.roundTrip(HermesMarkedAllRead.self)
     case "HermesMcpAdd": return try json.roundTrip(HermesMcpAdd.self)
     case "HermesMcpApiKey": return try json.roundTrip(HermesMcpApiKey.self)
     case "HermesMcpCatalog": return try json.roundTrip(HermesMcpCatalog.self)

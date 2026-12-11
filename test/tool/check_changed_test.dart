@@ -232,11 +232,12 @@ void main() {
       'Screens Swift (swift test)',
     ]);
 
-    // A screen's own code needs only the length cap and its package's tests.
+    // A screen's own code needs only the length cap, its styling check and
+    // its package's tests.
     final screens = _plan([
       'ios/ConduitScreens/Sources/ConduitScreens/ArchivedChatsModel.swift',
     ]);
-    check(_names(screens)).deepEquals(['File length']);
+    check(_names(screens)).deepEquals(['File length', 'Native screen styling']);
     check(screens.leftToCi).deepEquals(['Screens Swift (swift test)']);
 
     final docs = _plan(['README.md', 'docs/BUILDING.md']);

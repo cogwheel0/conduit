@@ -945,6 +945,9 @@ impl Render for TerminalPane {
         let r = t.roles;
         // Focus that came into the console from the keyboard (not a click)
         // shows the way out until it leaves.
+        // Find's placeholder in the language shown now.
+        let hint = cx.l10n().desktop_terminal_find();
+        crate::views::forms::follow_placeholder(&self.find_input, hint, window, cx);
         let focused = self.console.read(cx).is_focused(window);
         if focused && !self.console_focused {
             self.keyboard_entry = window.last_input_was_keyboard();

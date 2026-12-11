@@ -12539,5 +12539,21 @@
   "settingsRowNotAvailable": "Not available in this version",
   "@settingsRowNotAvailable": {
     "description": "Shown under a Settings row's title when this version of the app cannot draw that row."
+  },
+  "chatShareUnavailableOnDevice": "This chat is kept on this device, so it has no link to share.",
+  "@chatShareUnavailableOnDevice": {
+    "description": "Shown on the native iPhone chat page when Share Chat is asked for a Direct or Apple chat kept on this device: no server holds it, so there is no link."
+  },
+  "chatShareUnavailableTemporary": "A temporary chat is not saved, so it has no link to share.",
+  "@chatShareUnavailableTemporary": {
+    "description": "Shown on the native iPhone chat page when Share Chat is asked for a temporary chat, which is never stored."
+  },
+  "chatShareUnavailableHermes": "Hermes chats have no links to share.",
+  "@chatShareUnavailableHermes": {
+    "description": "Shown on the native iPhone chat page when Share Chat is asked for a Hermes chat: Hermes makes no share links."
+  },
+  "chatShareUnavailableReadOnly": "This chat belongs to someone else, so you can't share it.",
+  "@chatShareUnavailableReadOnly": {
+    "description": "Shown on the native iPhone chat page when Share Chat is asked for another user's chat reached through a shared folder: its server refuses any change."
   }
 }

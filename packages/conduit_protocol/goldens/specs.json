@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "wire-81f9ba96c2fe",
+  "protocolVersion": "wire-bbf9ad850f6e",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -1980,6 +1980,11 @@
       "name": "hermes.sessions.update",
       "params": "HermesSessionUpdate",
       "result": "HermesSessions"
+    },
+    {
+      "name": "hermes.markAllRead",
+      "params": null,
+      "result": "HermesMarkedAllRead"
     },
     {
       "name": "hermes.sessions.continue",

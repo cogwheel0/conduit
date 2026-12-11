@@ -9,6 +9,8 @@ import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     as chat;
+import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
+    show ChatShareSheetRow, chatShareSheetRows;
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
@@ -126,44 +128,31 @@ Future<void> _showNativeChatShareSheet({
   final container = ProviderScope.containerOf(context, listen: false);
   final l10n = AppLocalizations.of(context)!;
   final conversationId = conversationScopedId(conversation);
-  var hasExistingShare = conversation.shareId?.isNotEmpty == true;
+  // The native sheet cannot change once shown: the core asks the chat's
+  // server first whether it has a link made elsewhere, so the sheet offers
+  // to update or delete it, and whether this account may make one.
+  final askedFor = container.read(activeLibreChatAccountProvider)?.id;
+  final chat.ChatShareLinkState state;
+  try {
+    state = await chat.lookUpChatShareLink(container, conversation);
+  } catch (_) {
+    // Another Open WebUI account is in use by now.
+    return;
+  }
+  if (!context.mounted) return;
+  // Another LibreChat account in use now would share or delete through its
+  // own server, which can hold a chat with the same id: no sheet.
+  if (isLibreChatConversation(conversation) &&
+      container.read(activeLibreChatAccountProvider)?.id != askedFor) {
+    return;
+  }
+  if (state.unavailable != null) return;
+  var linkShareId = state.shareId;
+  var hasExistingShare = linkShareId.isNotEmpty;
   // The link shown, when the server could not confirm it: copying then asks
   // again rather than snapshot a link the sheet did not show.
-  String? unconfirmedShareId;
-  if (isLibreChatConversation(conversation)) {
-    // The native sheet cannot change once shown: find out first whether the
-    // chat has a link made elsewhere, so it offers to update or delete it.
-    final askedFor = container.read(activeLibreChatAccountProvider)?.id;
-    final found = await _lookUpLibreChatLink(container, conversationId);
-    if (found != null) hasExistingShare = found.isNotEmpty;
-    if (!context.mounted) return;
-    // Another account in use now would share or delete through its own
-    // server, which can hold a chat with the same id: no sheet.
-    if (container.read(activeLibreChatAccountProvider)?.id != askedFor) {
-      return;
-    }
-  } else if (_looksUpOpenWebUiLink(conversation)) {
-    // As above: Open WebUI updates a link the chat has when asked to share.
-    final found = await _lookUpOpenWebUiLink(container, conversationId);
-    if (!context.mounted || found == null) return;
-    final shown = found.confirmed || found.shareId.isNotEmpty
-        ? found.shareId
-        : conversation.shareId ?? '';
-    hasExistingShare = shown.isNotEmpty;
-    if (!found.confirmed) unconfirmedShareId = shown;
-  }
-  // LibreChat asks its role's permission to make or update a link, not to
-  // delete one: a chat with a link and no permission offers only the delete.
-  // Read once the link is looked up, which gives permissions still loading
-  // as long to arrive: the sheet cannot change once shown.
-  final canPublish =
-      !isLibreChatConversation(conversation) ||
-      (container
-              .read(libreChatCapabilitiesProvider)
-              .asData
-              ?.value
-              .sharedLinks ??
-          false);
+  String? unconfirmedShareId = state.confirmed ? null : linkShareId;
+  final canPublish = state.canPublish;
 
   void showMessage(
     String message, {
@@ -188,15 +177,20 @@ Future<void> _showNativeChatShareSheet({
       unconfirmedShareId: unconfirmedShareId,
     );
     hasExistingShare = true;
+    linkShareId = link.shareId;
     unconfirmedShareId = null;
     return link.url;
   }
 
+  /// The link there is, as it is: this account may not update it.
+  String linkAsIs() =>
+      chat.chatShareLinkUrl(container, conversation, linkShareId);
+
   /// Copies the link; [announce] is false when the sheet comes straight back
   /// and says so itself, since a toast would sit behind it.
-  Future<void> copyLink({required bool announce}) async {
+  Future<void> copyLink({required bool announce, bool asIs = false}) async {
     try {
-      final url = await ensureShareUrl();
+      final url = asIs ? linkAsIs() : await ensureShareUrl();
       await Clipboard.setData(ClipboardData(text: url));
       ConduitHaptics.success();
       if (announce) {
@@ -210,9 +204,9 @@ Future<void> _showNativeChatShareSheet({
     }
   }
 
-  Future<void> shareLink() async {
+  Future<void> shareLink({bool asIs = false}) async {
     try {
-      final url = await ensureShareUrl();
+      final url = asIs ? linkAsIs() : await ensureShareUrl();
       await SharePlus.instance.share(
         ShareParams(text: url, sharePositionOrigin: shareOriginForContext()),
       );
@@ -227,6 +221,7 @@ Future<void> _showNativeChatShareSheet({
       // and checks for its client itself.
       await chat.deleteConversationShareLink(container, conversationId);
       hasExistingShare = false;
+      linkShareId = '';
       unconfirmedShareId = null;
       ConduitHaptics.success();
       showMessage(l10n.sharedLinkDeleted, type: AdaptiveSnackBarType.success);
@@ -257,49 +252,15 @@ Future<void> _showNativeChatShareSheet({
             : hasExistingShare
             ? l10n.shareChatExisting
             : l10n.shareChatDescription,
-        sections: [
-          if (canPublish)
-            NativeSheetSectionConfig(
-              items: [
-                NativeSheetItemConfig(
-                  id: 'copy-link',
-                  title: hasExistingShare
-                      ? l10n.updateAndCopyLink
-                      : l10n.copyLink,
-                  sfSymbol: 'square.on.square',
-                ),
-                NativeSheetItemConfig(
-                  id: 'share-link',
-                  title: l10n.shareSystemSheet,
-                  sfSymbol: 'square.and.arrow.up',
-                ),
-              ],
-            ),
-          if (hasExistingShare && audience != null)
-            NativeSheetSectionConfig(
-              items: [
-                NativeSheetItemConfig(
-                  id: 'audience',
-                  title: l10n.chatShareAudience,
-                  subtitle: l10n.chatShareAudienceDescription,
-                  sfSymbol: 'person.2',
-                  showsDisclosure: true,
-                ),
-              ],
-            ),
-          if (hasExistingShare)
-            NativeSheetSectionConfig(
-              items: [
-                NativeSheetItemConfig(
-                  id: 'delete-link',
-                  title: l10n.shareChatDeleteLink,
-                  subtitle: l10n.shareChatDeleteAndCreate,
-                  sfSymbol: 'trash',
-                  destructive: true,
-                ),
-              ],
-            ),
-        ],
+        sections: _nativeShareSections(
+          l10n,
+          chatShareSheetRows(
+            unavailable: false,
+            linked: hasExistingShare,
+            canPublish: canPublish,
+            audienceOffered: state.audienceOffered && audience != null,
+          ),
+        ),
       ),
       // The first presentation falls back to the Flutter sheet on failure;
       // a failed return trip just ends the flow.
@@ -317,8 +278,14 @@ Future<void> _showNativeChatShareSheet({
         await copyLink(announce: !reopenAfterLink);
         linkJustCopied = hasExistingShare;
         break;
+      case 'copy-link-as-is':
+        await copyLink(announce: true, asIs: true);
+        break;
       case 'share-link':
         await shareLink();
+        break;
+      case 'share-link-as-is':
+        await shareLink(asIs: true);
         break;
       case 'delete-link':
         await deleteLink();
@@ -336,6 +303,64 @@ Future<void> _showNativeChatShareSheet({
 
     if (!reopenAfterLink || !hasExistingShare || !context.mounted) break;
   }
+}
+
+/// The native share sheet's sections for [rows] (the core's
+/// `chatShareSheetRows`): copying and sharing, who has access, and deleting.
+List<NativeSheetSectionConfig> _nativeShareSections(
+  AppLocalizations l10n,
+  List<ChatShareSheetRow> rows,
+) {
+  NativeSheetItemConfig item(ChatShareSheetRow row) => switch (row) {
+    ChatShareSheetRow.copyLink ||
+    ChatShareSheetRow.updateAndCopyLink => NativeSheetItemConfig(
+      id: 'copy-link',
+      title: row == ChatShareSheetRow.copyLink
+          ? l10n.copyLink
+          : l10n.updateAndCopyLink,
+      sfSymbol: 'square.on.square',
+    ),
+    ChatShareSheetRow.copyLinkAsIs => NativeSheetItemConfig(
+      id: 'copy-link-as-is',
+      title: l10n.copyLink,
+      sfSymbol: 'square.on.square',
+    ),
+    ChatShareSheetRow.shareLink ||
+    ChatShareSheetRow.shareLinkAsIs => NativeSheetItemConfig(
+      id: row == ChatShareSheetRow.shareLink
+          ? 'share-link'
+          : 'share-link-as-is',
+      title: l10n.shareSystemSheet,
+      sfSymbol: 'square.and.arrow.up',
+    ),
+    ChatShareSheetRow.audience => NativeSheetItemConfig(
+      id: 'audience',
+      title: l10n.chatShareAudience,
+      subtitle: l10n.chatShareAudienceDescription,
+      sfSymbol: 'person.2',
+      showsDisclosure: true,
+    ),
+    ChatShareSheetRow.deleteLink => NativeSheetItemConfig(
+      id: 'delete-link',
+      title: l10n.shareChatDeleteLink,
+      subtitle: l10n.shareChatDeleteAndCreate,
+      sfSymbol: 'trash',
+      destructive: true,
+    ),
+  };
+  final link = [
+    for (final row in rows)
+      if (row != ChatShareSheetRow.audience &&
+          row != ChatShareSheetRow.deleteLink)
+        item(row),
+  ];
+  return [
+    if (link.isNotEmpty) NativeSheetSectionConfig(items: link),
+    if (rows.contains(ChatShareSheetRow.audience))
+      NativeSheetSectionConfig(items: [item(ChatShareSheetRow.audience)]),
+    if (rows.contains(ChatShareSheetRow.deleteLink))
+      NativeSheetSectionConfig(items: [item(ChatShareSheetRow.deleteLink)]),
+  ];
 }
 
 class ChatShareSheet extends ConsumerStatefulWidget {
@@ -442,12 +467,16 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
     return link.url;
   }
 
-  Future<void> _copyLink() async {
+  /// The link there is, as it is: this account may not update it.
+  String _linkAsIs() =>
+      chat.chatShareLinkUrl(_container, widget.conversation, _shareId ?? '');
+
+  Future<void> _copyLink({bool asIs = false}) async {
     if (_isSharing || _isDeleting || _isLookingUp) return;
     final l10n = AppLocalizations.of(context)!;
     setState(() => _isSharing = true);
     try {
-      final url = await _ensureShareUrl();
+      final url = asIs ? _linkAsIs() : await _ensureShareUrl();
       await Clipboard.setData(ClipboardData(text: url));
       ConduitHaptics.success();
       _showSnack(
@@ -463,12 +492,12 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
     }
   }
 
-  Future<void> _shareLink() async {
+  Future<void> _shareLink({bool asIs = false}) async {
     if (_isSharing || _isDeleting || _isLookingUp) return;
     final l10n = AppLocalizations.of(context)!;
     setState(() => _isSharing = true);
     try {
-      final url = await _ensureShareUrl();
+      final url = asIs ? _linkAsIs() : await _ensureShareUrl();
       await widget.share(ShareParams(text: url));
     } catch (_) {
       _showSnack(l10n.chatShareFailed, type: AdaptiveSnackBarType.error);
@@ -523,16 +552,27 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
     final theme = context.conduitTheme;
     final shareId = _shareId;
     final hasExistingShare = shareId != null && shareId.isNotEmpty;
-    // LibreChat asks its role's permission to make or update a link, not to
-    // delete one: a chat with a link and no permission offers only the
-    // delete.
-    final canPublish =
-        !isLibreChatConversation(widget.conversation) ||
-        ref.watch(
-          libreChatCapabilitiesProvider.select(
-            (capabilities) => capabilities.asData?.value.sharedLinks ?? false,
-          ),
-        );
+    // Making or updating a link takes the server's permission (LibreChat's
+    // role, Open WebUI's `chat.share`, an admin always), deleting one does
+    // not: a chat with a link and no permission copies it as it is.
+    final canPublish = isLibreChatConversation(widget.conversation)
+        ? ref.watch(
+            libreChatCapabilitiesProvider.select(
+              (capabilities) => capabilities.asData?.value.sharedLinks ?? false,
+            ),
+          )
+        : ref
+                  .watch(chat.openWebUiChatActionAllowedProvider('share'))
+                  .asData
+                  ?.value ??
+              false;
+    final rows = chatShareSheetRows(
+      unavailable: false,
+      linked: hasExistingShare,
+      canPublish: canPublish,
+      audienceOffered: _audience != null,
+    );
+    final asIs = rows.contains(ChatShareSheetRow.copyLinkAsIs);
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -587,14 +627,16 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
                 height: 1.35,
               ),
             ),
-            if (canPublish) ...[
+            if (canPublish || asIs) ...[
               const SizedBox(height: Spacing.lg),
               ConduitButton(
                 key: const Key('chat-share-copy'),
-                text: hasExistingShare
+                text: hasExistingShare && !asIs
                     ? l10n.updateAndCopyLink
                     : l10n.copyLink,
-                onPressed: _isDeleting || _isLookingUp ? null : _copyLink,
+                onPressed: _isDeleting || _isLookingUp
+                    ? null
+                    : () => _copyLink(asIs: asIs),
                 isLoading: _isSharing || _isLookingUp,
                 icon: CupertinoIcons.square_on_square,
                 isFullWidth: true,
@@ -603,13 +645,15 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
               ConduitButton(
                 key: const Key('chat-share-system'),
                 text: l10n.shareSystemSheet,
-                onPressed: _isDeleting || _isLookingUp ? null : _shareLink,
+                onPressed: _isDeleting || _isLookingUp
+                    ? null
+                    : () => _shareLink(asIs: asIs),
                 isSecondary: true,
                 icon: CupertinoIcons.share,
                 isFullWidth: true,
               ),
             ],
-            if (hasExistingShare && _audience != null) ...[
+            if (rows.contains(ChatShareSheetRow.audience)) ...[
               const SizedBox(height: Spacing.lg),
               InsetGroupedList(
                 children: [
