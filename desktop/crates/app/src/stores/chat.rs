@@ -1275,6 +1275,7 @@ impl ChatStore {
             message_id: message_id.to_string(),
             without_reasoning_effort,
         });
+        let call = async move { call.await.map(|_| conduit_protocol::OkResult { ok: true }) };
         self.queued_call(message_id, call, true, cx);
     }
 
@@ -8676,7 +8677,9 @@ mod tests {
             failed: true,
             ..Default::default()
         };
-        daemon.returns::<methods::TurnsRetryQueued>(conduit_protocol::OkResult { ok: true });
+        daemon.returns::<methods::TurnsRetryQueued>(conduit_protocol::RetryQueuedResult {
+            effort_cleared: true,
+        });
         daemon.returns::<methods::ChatsGet>(queued_in(failed.clone()));
         let subscribe: Subscribe = Rc::new(|_, _| {});
         let rpc = daemon.rpc();
@@ -8745,7 +8748,9 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let daemon = FakeDaemon::new();
-        daemon.returns::<methods::TurnsRetryQueued>(conduit_protocol::OkResult { ok: true });
+        daemon.returns::<methods::TurnsRetryQueued>(conduit_protocol::RetryQueuedResult {
+            effort_cleared: true,
+        });
         daemon.returns::<methods::ChatsGet>(queued_in(failed()));
         let (store, told) = queued_store(&daemon, cx);
         // Read while the retry is still out: the old failure.
@@ -8776,7 +8781,9 @@ mod tests {
     #[gpui_kit::test]
     fn a_retry_that_fails_again_at_once_is_heard(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        daemon.returns::<methods::TurnsRetryQueued>(conduit_protocol::OkResult { ok: true });
+        daemon.returns::<methods::TurnsRetryQueued>(conduit_protocol::RetryQueuedResult {
+            effort_cleared: true,
+        });
         daemon.returns::<methods::ChatsGet>(queued_in(failed()));
         let (store, told) = queued_store(&daemon, cx);
         let reread = daemon.hold::<methods::ChatsGet>();

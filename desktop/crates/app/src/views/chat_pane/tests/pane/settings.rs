@@ -29,14 +29,20 @@ fn the_settings_offer_is_asked_again_after_a_failure_and_per_account(cx: &mut Te
         p.composer_store.update(cx, |c, cx| c.refresh_models(cx))
     });
     vcx.run_until_parked();
-    assert!(!pane.read_with(vcx, |p, _| p.settings_offer.chat_settings));
+    assert_eq!(
+        pane.read_with(vcx, |p, _| p.settings_offer.chat_settings),
+        conduit_protocol::ChatSettingsEntry::None
+    );
     // The composer changes again (a reconnect lists the models): the
     // failed question is asked again.
     pane.update(vcx, |p, cx| {
         p.composer_store.update(cx, |_, cx| cx.notify())
     });
     vcx.run_until_parked();
-    assert!(pane.read_with(vcx, |p, _| p.settings_offer.chat_settings));
+    assert_eq!(
+        pane.read_with(vcx, |p, _| p.settings_offer.chat_settings),
+        conduit_protocol::ChatSettingsEntry::Editor
+    );
     let asked = daemon.calls::<methods::ChatSettingsGet>().len();
     // Another account with the same model id: asked again, for it.
     switch_account(&stores, vcx);

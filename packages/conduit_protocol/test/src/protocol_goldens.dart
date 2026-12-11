@@ -1153,6 +1153,11 @@ const Map<String, String> protocolGoldens = <String, String>{
   "uncertain": true
 }''',
 
+  'retryQueuedResult': r'''
+{
+  "effortCleared": false
+}''',
+
   'sendTurnAccepted': r'''
 {
   "chatId": "chat-7c1f0b2a",

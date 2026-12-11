@@ -35,9 +35,9 @@ use gpui_kit::{
 
 use crate::theme::{ActiveConduitTheme, ConduitTheme, composite, ui_font, with_alpha};
 
-/// How long the pointer rests on a control before its tooltip shows (AppKit
-/// waits about a second).
-pub const TOOLTIP_DELAY: Duration = Duration::from_millis(800);
+/// How long the pointer rests on a control before its first tooltip shows
+/// (MOTION.md); a neighbour's then shows at once.
+pub const TOOLTIP_DELAY: Duration = Duration::from_millis(600);
 
 /// The ring's width and its gap from the control's edge.
 pub const RING_WIDTH: f32 = 2.;
@@ -623,6 +623,62 @@ mod tests {
         vcx.simulate_mouse_move(on, None, Modifiers::none());
         wait(vcx);
         assert_eq!(shown.get(), 2, "left and back: the tooltip shows again");
+    }
+
+    /// The first tooltip waits [`TOOLTIP_DELAY`] (600 ms, MOTION.md); while
+    /// one shows, or just after, the next control's shows at once.
+    #[gpui_kit::test]
+    fn a_neighbouring_tooltip_shows_at_once(cx: &mut gpui_kit::TestAppContext) {
+        use std::cell::Cell;
+        use std::rc::Rc;
+        use std::time::Duration;
+
+        use gpui_kit::{Modifiers, point};
+
+        struct Blank;
+        impl Render for Blank {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+        struct Bench(Rc<Cell<usize>>, Rc<Cell<usize>>);
+        impl Render for Bench {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let control = |id: &'static str, left: f32, shown: Rc<Cell<usize>>| {
+                    div()
+                        .id(id)
+                        .absolute()
+                        .top(px(10.))
+                        .left(px(left))
+                        .size(px(40.))
+                        .tooltip(move |_, cx| {
+                            shown.set(shown.get() + 1);
+                            cx.new(|_| Blank).into()
+                        })
+                        .tooltip_show_delay(TOOLTIP_DELAY)
+                };
+                div()
+                    .size_full()
+                    .child(control("a", 10., self.0.clone()))
+                    .child(control("b", 54., self.1.clone()))
+            }
+        }
+        let (a, b) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let (sa, sb) = (a.clone(), b.clone());
+        let (_view, vcx) = cx.add_window_view(move |_, _| Bench(sa, sb));
+        let advance = |vcx: &mut gpui_kit::VisualTestContext, ms: u64| {
+            vcx.executor().advance_clock(Duration::from_millis(ms));
+            vcx.run_until_parked();
+        };
+        vcx.simulate_mouse_move(point(px(30.), px(30.)), None, Modifiers::none());
+        advance(vcx, 500);
+        assert_eq!(a.get(), 0, "the first tooltip came early");
+        advance(vcx, 150);
+        assert_eq!(a.get(), 1, "the first tooltip waits 600 ms, not longer");
+        vcx.simulate_mouse_move(point(px(52.), px(30.)), None, Modifiers::none());
+        vcx.simulate_mouse_move(point(px(74.), px(30.)), None, Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(b.get(), 1, "the neighbour's tooltip waited");
     }
 
     #[test]

@@ -738,7 +738,8 @@ abstract final class ConduitMethods {
 
   /// Sends a queued answer again now ([QueuedTurnRef]): one waiting for
   /// the connection, or one that stopped retrying. Optionally without the
-  /// reasoning effort the provider refused.
+  /// reasoning effort the provider refused, which the picker and the chat
+  /// then drop too ([RetryQueuedResult]).
   static const String turnsRetryQueued = 'turns.retryQueued';
 
   /// Removes a queued answer before it goes out: its request, and the

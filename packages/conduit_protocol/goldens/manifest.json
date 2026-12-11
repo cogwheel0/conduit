@@ -805,6 +805,7 @@
   "renameFolder": "RenameFolder",
   "renderPrompt": "RenderPrompt",
   "renderedPrompt": "RenderedPrompt",
+  "retryQueuedResult": "RetryQueuedResult",
   "reviewerMode": "ReviewerMode",
   "routeRemap": "RouteRemap",
   "rpcErrorFull": "RpcError",

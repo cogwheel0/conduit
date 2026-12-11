@@ -325,9 +325,9 @@ impl RenderOnce for Toast {
         let r = t.roles;
         let m = t.metrics;
         let (ic, color) = match self.tone {
-            ToastTone::Success => (IconName::CircleCheck, r.success),
+            ToastTone::Success => (IconName::CircleCheck, r.text_subtle),
             ToastTone::Info => (IconName::Info, r.text_subtle),
-            ToastTone::Warning => (IconName::CircleAlert, r.warning),
+            ToastTone::Warning => (IconName::CircleAlert, r.text_subtle),
             ToastTone::Error => (IconName::CircleAlert, r.danger),
         };
         let id = self.id.to_string();
