@@ -4645,7 +4645,7 @@ impl Render for ChatComposer {
                         label.into(),
                         keys.map(SharedString::from),
                     ))
-                    .tooltip_show_delay(std::time::Duration::from_millis(800))
+                    .tooltip_show_delay(conduit_components::views::focus::TOOLTIP_DELAY)
                     .child(button)
                     .into_any_element()
             };

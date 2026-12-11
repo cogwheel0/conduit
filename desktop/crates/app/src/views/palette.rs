@@ -6,12 +6,8 @@
 //! gives focus back to where it was. Rows: recent chats or search hits, then
 //! the commands that match (see [`crate::stores::palette`]).
 //!
-//! It fades in over 120 ms, dropping 6 pt into place, and out over an even
-//! 90 ms, scrim and panel together, the panel a step ahead so no faint
-//! panel outlasts the scrim (`motion::specs::PALETTE_*`). So it is drawn for
-//! a moment after it closes: then it takes no clicks or keys, and its rows
-//! stay as they were.
-//! Focus moves at once both ways, so typing never waits for the fade.
+//! It appears and leaves at once, with no fade: it is opened hundreds of
+//! times a day, mostly from the keyboard (MOTION.md).
 //!
 //! [`PaletteStore`]: crate::stores::palette::PaletteStore
 
@@ -19,7 +15,6 @@ use std::rc::Rc;
 
 use chrono::Local;
 use conduit_components::assets::IconName;
-use conduit_components::motion::{self, specs};
 use conduit_components::views::palette::{
     CommandPalette, PaletteItem, PaletteSection, RowHandler, palette_overlay,
 };
@@ -27,7 +22,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Context, Entity, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, SharedString,
-    Subscription, Window, div, px,
+    Subscription, Window, div,
 };
 
 use super::dates;
@@ -332,45 +327,19 @@ impl PaletteView {
 }
 
 impl Render for PaletteView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let open = self.is_open(cx);
-        let shown = motion::appear(
-            "palette",
-            open,
-            specs::PALETTE_IN,
-            specs::PALETTE_OUT,
-            window,
-            cx,
-        );
-        if !shown.visible {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Opened and closed hundreds of times a day, mostly from the
+        // keyboard: it appears and leaves at once (MOTION.md).
+        if !self.is_open(cx) {
             return div().absolute().into_any_element();
-        }
-        if !open {
-            // Fading out: drawn as it was, taking nothing. The panel's dark
-            // text outlasts the pale scrim at the same opacity, so it fades
-            // on the square of the same curve (its opacity times the
-            // overlay's) and is gone a frame before the scrim's last trace.
-            let panel = div()
-                .relative()
-                .top(px(shown.offset(-6.)))
-                .opacity(shown.opacity)
-                .child(self.palette.clone());
-            return palette_overlay(panel, cx)
-                .opacity(shown.opacity)
-                // Over the sidebar too: its list's faded ends would show
-                // through the scrim as stripes.
-                .child(conduit_components::views::overlays::overlay_marker())
-                .into_any_element();
         }
         self.sync_component(cx);
         let panel = div()
             .id("palette-panel")
             .relative()
-            .top(px(shown.offset(-6.)))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(self.palette.clone());
         palette_overlay(panel, cx)
-            .opacity(shown.opacity)
             // Over the sidebar too: its list's faded ends would show
             // through the scrim as stripes.
             .child(conduit_components::views::overlays::overlay_marker())

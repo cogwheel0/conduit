@@ -128,11 +128,6 @@ pub mod specs {
     /// The sidebar sliding in and out, the content beside it reflowing, as
     /// NSSplitView collapses a pane (220 ms, even at both ends).
     pub const SIDEBAR: Spec = Spec::new(220, Curve::Standard);
-    /// ⌘K: in quickly, out quicker (typing never waits for it). Scrim and
-    /// panel leave together on one even fade, so no faint panel outlasts
-    /// the scrim.
-    pub const PALETTE_IN: Spec = Spec::new(120, Curve::EaseOut);
-    pub const PALETTE_OUT: Spec = Spec::new(90, Curve::Linear);
     /// The model picker and the citation popover, from their trigger: in
     /// with a short tail (no last step landing late), out evenly.
     pub const POPOVER_IN: Spec = Spec::new(120, Curve::Decelerate);
@@ -1027,17 +1022,14 @@ mod tests {
     #[test]
     fn fades_leave_without_a_faint_tail() {
         // Out: every frame takes a visible step, the last one included.
-        for spec in [specs::PALETTE_OUT, specs::POPOVER_OUT] {
-            let p = frames(spec);
-            assert!(p.windows(2).all(|w| w[1] - w[0] > 0.05), "{spec:?} {p:?}");
-        }
+        let p = frames(specs::POPOVER_OUT);
+        assert!(p.windows(2).all(|w| w[1] - w[0] > 0.05), "{p:?}");
         // In: the popover and a Settings pane are nearly there with a
         // quarter of their time left (a strong ease-out still creeps).
         for spec in [specs::POPOVER_IN, specs::CROSSFADE, specs::REVEAL] {
             assert!(spec.curve.sample(0.75) > 0.97, "{spec:?}");
         }
         assert!(specs::CROSSFADE.duration <= Duration::from_millis(100));
-        assert!(specs::PALETTE_OUT.duration <= Duration::from_millis(90));
     }
 
     #[test]
