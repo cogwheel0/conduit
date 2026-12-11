@@ -790,6 +790,7 @@
   "desktopQueuedMessageField": "Eingereihte Nachricht",
   "desktopReadingPage": "Seite wird gelesen …",
   "desktopRemoveFromQueue": "Aus Warteschlange entfernen",
+  "desktopEditQueuedMessage": "{message} bearbeiten",
   "desktopSavedAsNote": "Als Notiz gesichert.",
   "desktopSearchFiles": "Dateien suchen",
   "desktopServerFilesFailed": "Die Dateien des Servers konnten nicht aufgelistet werden.",

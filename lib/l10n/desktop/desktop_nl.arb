@@ -790,6 +790,7 @@
   "desktopQueuedMessageField": "Bericht in wachtrij",
   "desktopReadingPage": "Pagina lezen…",
   "desktopRemoveFromQueue": "Uit wachtrij verwijderen",
+  "desktopEditQueuedMessage": "{message} bewerken",
   "desktopSavedAsNote": "Bewaard als notitie.",
   "desktopSearchFiles": "Bestanden zoeken",
   "desktopServerFilesFailed": "De bestanden van de server konden niet worden getoond.",

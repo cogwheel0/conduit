@@ -790,6 +790,7 @@
   "desktopQueuedMessageField": "Správa vo fronte",
   "desktopReadingPage": "Číta sa stránka…",
   "desktopRemoveFromQueue": "Odstrániť z frontu",
+  "desktopEditQueuedMessage": "Upraviť {message}",
   "desktopSavedAsNote": "Uložené ako poznámka.",
   "desktopSearchFiles": "Hľadať súbory",
   "desktopServerFilesFailed": "Súbory na serveri nie je možné zobraziť.",
