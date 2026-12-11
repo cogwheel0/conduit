@@ -52,6 +52,16 @@ type StackSafe<T> = T;
 const DRAG_THRESHOLD: f64 = 2.;
 const DEFAULT_TOOLTIP_SHOW_DELAY: Duration = Duration::from_millis(500);
 const HOVERABLE_TOOLTIP_HIDE_DELAY: Duration = Duration::from_millis(500);
+/// Conduit patch 11: how soon after the pointer leaves a shown tooltip's
+/// element another element's tooltip shows at once, without its delay.
+const TOOLTIP_NEIGHBOUR_GRACE: Duration = Duration::from_millis(300);
+
+thread_local! {
+    /// Conduit patch 11: when the pointer last left an element whose tooltip
+    /// was showing.
+    static TOOLTIP_LEFT_AT: std::cell::Cell<Option<std::time::Instant>> =
+        const { std::cell::Cell::new(None) };
+}
 
 /// The styling information for a given group.
 pub struct GroupStyle {
@@ -3968,6 +3978,8 @@ fn handle_tooltip_mouse_move(
                 && (!*is_hoverable
                     || !tooltip_id.is_some_and(|tooltip_id| tooltip_id.is_hovered(window)))
             {
+                // Conduit patch 11: a neighbour hovered next shows at once.
+                TOOLTIP_LEFT_AT.with(|t| t.set(Some(std::time::Instant::now())));
                 Action::CheckVisible
             } else {
                 Action::None
@@ -3990,6 +4002,21 @@ fn handle_tooltip_mouse_move(
         Action::CancelShow => {
             // Cancel waiting to show tooltip when it is no longer hovered.
             active_tooltip.borrow_mut().take();
+        }
+        // Conduit patch 11: just after another tooltip showed, at once.
+        Action::ScheduleShow
+            if TOOLTIP_LEFT_AT
+                .with(|t| t.get())
+                .is_some_and(|at| at.elapsed() <= TOOLTIP_NEIGHBOUR_GRACE) =>
+        {
+            show_tooltip(
+                active_tooltip,
+                build_tooltip,
+                check_is_hovered_during_prepaint,
+                None,
+                window,
+                cx,
+            );
         }
         Action::ScheduleShow => {
             let delayed_show_task = window.spawn(cx, {
