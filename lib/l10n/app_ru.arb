@@ -5481,6 +5481,7 @@
   "tailscaleUnavailableDescription": "Встроенная библиотека Tailscale не включена в эту сборку.",
   "tailscaleSignInButton": "Войти в Tailscale",
   "tailscaleCopySignInUrl": "Копировать ссылку для входа",
+  "tailscaleSignInUrlCopied": "Ссылка для входа скопирована",
   "tailscaleSignOutButton": "Выйти и сбросить узел",
   "tailscaleSignOutConfirmMessage": "Устройство будет отключено от вашего tailnet, а сохранённые ключи Tailscale будут удалены.",
   "tailscaleRoutingDescription": "Автоматически направляет *.ts.net, 100.64.0.0/10 и устройства tailnet через Tailscale.",

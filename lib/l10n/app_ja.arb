@@ -7266,6 +7266,7 @@
   "tailscaleUnavailableDescription": "内蔵 Tailscale ライブラリはこのビルドに含まれていません。",
   "tailscaleSignInButton": "Tailscale にサインイン",
   "tailscaleCopySignInUrl": "サインインリンクをコピー",
+  "tailscaleSignInUrlCopied": "サインインリンクをコピーしました",
   "tailscaleSignOutButton": "サインアウトしてノードをリセット",
   "tailscaleSignOutConfirmMessage": "このデバイスを Tailnet から切断し、保存されている Tailscale キーを削除します。",
   "tailscaleRoutingDescription": "*.ts.net、100.64.0.0/10、および Tailnet デバイスを自動的に Tailscale 経由にします。",

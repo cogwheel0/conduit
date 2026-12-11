@@ -10071,6 +10071,7 @@
   "tailscaleUnavailableDescription": "Wbudowana biblioteka Tailscale nie jest dołączona do tej kompilacji.",
   "tailscaleSignInButton": "Zaloguj się do Tailscale",
   "tailscaleCopySignInUrl": "Kopiuj link logowania",
+  "tailscaleSignInUrlCopied": "Skopiowano link logowania",
   "tailscaleSignOutButton": "Wyloguj i zresetuj węzeł",
   "tailscaleSignOutConfirmMessage": "Odłączy to urządzenie od Twojego tailnetu i usunie zapisane klucze Tailscale.",
   "tailscaleRoutingDescription": "Automatycznie kieruje *.ts.net, 100.64.0.0/10 i urządzenia tailnetu przez Tailscale.",

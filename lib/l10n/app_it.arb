@@ -5444,6 +5444,7 @@
   "tailscaleUnavailableDescription": "La libreria Tailscale integrata non è inclusa in questa build.",
   "tailscaleSignInButton": "Accedi a Tailscale",
   "tailscaleCopySignInUrl": "Copia link di accesso",
+  "tailscaleSignInUrlCopied": "Link di accesso copiato",
   "tailscaleSignOutButton": "Esci e reimposta nodo",
   "tailscaleSignOutConfirmMessage": "Disconnette questo dispositivo dalla tua tailnet e rimuove le chiavi Tailscale salvate.",
   "tailscaleRoutingDescription": "Instrada automaticamente *.ts.net, 100.64.0.0/10 e i dispositivi tailnet tramite Tailscale.",
