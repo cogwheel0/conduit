@@ -1,0 +1,315 @@
+import ConduitProtocol
+import Foundation
+
+/// What the open chat's answer allows, before anything is typed (the core's
+/// `ComposerBusyFacts`, carried by `QueueState`).
+public struct BusyFacts: Equatable, Sendable {
+  /// A reply is being written: one streaming, or a Hermes Desktop turn the
+  /// gateway runs.
+  public var answering: Bool
+  /// That reply is this account's to stop.
+  public var stop: Bool
+  /// A message typed now is queued behind it.
+  public var queue: Bool
+  public var hermes: QueueHermes
+
+  public init(answering: Bool = false, stop: Bool = false, queue: Bool = false, hermes: QueueHermes = .none) {
+    self.answering = answering
+    self.stop = stop
+    self.queue = queue
+    self.hermes = hermes
+  }
+
+  /// The core's facts for the chat shown (nil until read), with a reply the
+  /// page knows of first (`pageAnswering`: the app says one runs, or the
+  /// services refused a send for one). Such a reply is the page's to stop,
+  /// as before the core's facts came, until the core says whose it is.
+  public init(_ state: QueueState?, pageAnswering: Bool) {
+    let core = state?.answering ?? false
+    self.init(
+      answering: core || pageAnswering,
+      stop: core ? state?.stop ?? false : pageAnswering,
+      queue: state?.offer ?? false,
+      hermes: state?.hermes ?? .none)
+  }
+}
+
+/// What Return does with the message box (the core's `ComposerBusyReturn`).
+public enum BusyReturn: String, Equatable, Sendable {
+  case send
+  case queue
+  case sendNext
+  case nothing
+}
+
+/// What the message box offers now (the core's `ComposerBusyActions`).
+public struct BusyActions: Equatable, Sendable {
+  public var stop: Bool
+  /// A Queue control.
+  public var queue: Bool
+  /// Steer (and Send Next) for a Hermes Desktop turn.
+  public var steer: Bool
+  public var returnKey: BusyReturn
+
+  public init(stop: Bool, queue: Bool, steer: Bool, returnKey: BusyReturn) {
+    self.stop = stop
+    self.queue = queue
+    self.steer = steer
+    self.returnKey = returnKey
+  }
+}
+
+/// The composer as the busy rule draws it: the round button does what
+/// Return does, Stop stands in the microphone's place while it does
+/// something else, and Steer in plus's.
+public struct ComposerFace: Equatable, Sendable {
+  public enum Disc: Equatable, Sendable {
+    case send(enabled: Bool)
+    case stop
+    case queue(enabled: Bool)
+    case sendNext(enabled: Bool)
+  }
+
+  public var disc: Disc
+  public var stopAside: Bool
+  public var steer: Bool
+  /// Steer waits while a call for the words is out.
+  public var steerEnabled: Bool
+
+  public init(disc: Disc, stopAside: Bool = false, steer: Bool = false, steerEnabled: Bool = true) {
+    self.disc = disc
+    self.stopAside = stopAside
+    self.steer = steer
+    self.steerEnabled = steer && steerEnabled
+  }
+}
+
+extension ComposerRules {
+  /// What a press on the round button, Return, or Steer does.
+  public enum Tap: Equatable, Sendable {
+    case none
+    /// The text as it goes out: trimmed.
+    case send(String)
+    case stop
+    case queue(String)
+    case sendNext(String)
+    case steer(String)
+  }
+
+  /// The core's `composerBusyActions`, held to its shared cases
+  /// (`busy_composer.json`): `typed` words, `files` in the tray, one of them
+  /// `uploading` (or failed), and `sendingDraft`, the words on screen being
+  /// sent themselves.
+  public static func busyActions(
+    _ facts: BusyFacts, typed: Bool, files: Bool = false, uploading: Bool = false, sendingDraft: Bool = false
+  ) -> BusyActions {
+    let draft = typed || files
+    let returnKey: BusyReturn =
+      if facts.queue && draft {
+        .queue
+      } else if !draft || uploading {
+        .nothing
+      } else if facts.hermes != .none {
+        typed ? .sendNext : .nothing
+      } else if facts.answering {
+        .nothing
+      } else {
+        .send
+      }
+    return BusyActions(
+      stop: facts.answering && facts.stop,
+      queue: draft && facts.answering && !sendingDraft && facts.queue,
+      steer: typed && facts.hermes == .steer,
+      returnKey: returnKey)
+  }
+
+  /// `busyActions` for the field's `text` and the app composer's `tray`:
+  /// context alone is no message.
+  public static func busyActions(_ facts: BusyFacts, text: String, tray: [ChatPageFacts.TrayItem]) -> BusyActions {
+    let files = tray.filter { !$0.context }
+    return busyActions(
+      facts, typed: !trimmed(text).isEmpty, files: !files.isEmpty,
+      uploading: files.contains { $0.status != .completed })
+  }
+
+  /// The composer for `actions`. `callOut`: a queue or steer call for the
+  /// last words is out, so nothing that takes words goes until it answers.
+  public static func face(_ actions: BusyActions, callOut: Bool = false) -> ComposerFace {
+    let disc: ComposerFace.Disc =
+      switch actions.returnKey {
+      case .send: .send(enabled: !callOut)
+      case .queue: .queue(enabled: !callOut)
+      case .sendNext: .sendNext(enabled: !callOut)
+      case .nothing: actions.stop ? .stop : .send(enabled: false)
+      }
+    let aside = actions.stop && disc != .stop
+    return ComposerFace(disc: disc, stopAside: aside, steer: actions.steer, steerEnabled: !callOut)
+  }
+
+  /// What the round button does.
+  public static func tap(_ actions: BusyActions, text: String, callOut: Bool = false) -> Tap {
+    switch face(actions, callOut: callOut).disc {
+    case .stop: .stop
+    case .send(false), .queue(false), .sendNext(false): .none
+    case .send(true): .send(trimmed(text))
+    case .queue(true): .queue(trimmed(text))
+    case .sendNext(true): .sendNext(trimmed(text))
+    }
+  }
+
+  /// What a Return that sends does: what the round button does, but never
+  /// Stop.
+  public static func returnTap(_ actions: BusyActions, text: String, callOut: Bool = false) -> Tap {
+    let tap = tap(actions, text: text, callOut: callOut)
+    return tap == .stop ? .none : tap
+  }
+
+  /// What Steer does: only where the gateway takes it.
+  public static func steerTap(_ actions: BusyActions, text: String, callOut: Bool = false) -> Tap {
+    actions.steer && !callOut ? .steer(trimmed(text)) : .none
+  }
+}
+
+#if os(iOS)
+  import UIKit
+
+  /// The page's composer while an answer runs, and its queue: what the busy
+  /// rule offers is done here, and the queue's line and sheet are shown.
+  extension ChatPageContentController {
+    /// What the busy rule offers for the field and the tray now.
+    var busyActions: BusyActions {
+      ComposerRules.busyActions(
+        BusyFacts(queue?.state, pageAnswering: answering), text: composer.text, tray: facts.tray)
+    }
+
+    /// Words queued or handed to Hermes are on their way.
+    var wordsOut: Bool { queue?.isBusy("words") ?? false }
+
+    func wireQueue() {
+      queueRow.isHidden = true
+      queueRow.addAction(UIAction { [weak self] _ in self?.openQueue() }, for: .primaryActionTriggered)
+      queueRow.onRetry = { [weak self] in self?.retryQueue() }
+      queue?.onChange = { [weak self] in
+        self?.showButton()
+        self?.showQueue()
+      }
+      // The queue is read once the page's subscription names the chat, so
+      // no `queue.changed` after the read is missed.
+      model?.onSubscribed = { [weak self] in
+        guard let queue = self?.queue else { return }
+        Task { await queue.refresh() }
+      }
+    }
+
+    func act(_ tap: ComposerRules.Tap) {
+      switch tap {
+      case .none:
+        break
+      case .stop:
+        Task { [weak self, model] in
+          try? await model?.stopAnswering()
+          self?.refusedAsRunning = false
+          self?.showButton()
+        }
+      case .send(let words):
+        send(words, typed: composer.text)
+      case .queue, .sendNext, .steer:
+        handOver(tap)
+      }
+    }
+
+    func steerTapped() {
+      guard ComposerRules.sends(dictation: facts.dictation), editingQuestion == nil else { return }
+      act(ComposerRules.steerTap(busyActions, text: composer.text, callOut: wordsOut))
+    }
+
+    /// Queues the words, or hands them to the Hermes turn. The field clears
+    /// at once and the keyboard stays, as the standard page's; refused, the
+    /// words come back into the field of the conversation they were typed
+    /// in, with why when there is something to say. Queued after the answer
+    /// ended, they come back and nothing is said: the button is Send again.
+    private func handOver(_ tap: ComposerRules.Tap) {
+      guard let queue, let model else { return }
+      let typed = composer.text
+      let tray = facts.tray.map(\.key)
+      let conversation = model.conversation
+      composer.text = ""
+      edited("")
+      Task { [weak self] in
+        var back: String?
+        var notice: String?
+        switch tap {
+        case .queue(let words):
+          switch await queue.add(words, tray: tray) {
+          case .queued(let first): if first { notice = self?.strings.queuedDraftsSessionNote }
+          case .refused(let reason):
+            back = SendRecovery.textBack(reason, typed: typed, words: words, sameConversation: true)
+          case .ignored: break
+          }
+        case .steer(let words), .sendNext(let words):
+          let steers = if case .steer = tap { true } else { false }
+          switch await queue.steer(words, steer: steers) {
+          case .done, .ignored: break
+          case .uncertain:
+            back = typed
+            notice = self?.strings.hermesSteerUncertain
+          case .refused:
+            back = typed
+            notice = self?.strings.errorMessage
+          }
+        default:
+          return
+        }
+        guard let self else { return }
+        if let back, model.conversation == conversation, self.composer.text.isEmpty {
+          self.putBack(back, chatId: model.chatId)
+        }
+        if let notice { self.say(notice) }
+        self.showButton()
+      }
+    }
+
+    /// The queue's line above the composer, while anything is queued; the
+    /// sheet follows the queue too.
+    func showQueue() {
+      let state = queue?.state
+      queueSheet?.show()
+      let shown = !(state?.drafts.isEmpty ?? true)
+      if let state, shown {
+        queueRow.show(state, strings: strings)
+        queueRow.waiting(queue?.isBusy("retry") ?? false)
+      }
+      guard queueRow.isHidden == shown else { return }
+      let change = {
+        self.queueRow.isHidden = !shown
+        self.queueRow.alpha = shown ? 1 : 0
+        self.view.layoutIfNeeded()
+      }
+      if UIAccessibility.isReduceMotionEnabled || view.window == nil {
+        change()
+      } else {
+        UIView.animate(
+          withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState], animations: change)
+      }
+      view.setNeedsLayout()
+    }
+
+    private func openQueue() {
+      guard let queue, queue.state?.drafts.isEmpty == false, presentedViewController == nil else { return }
+      let sheet = ChatQueueSheet(queue: queue, strings: strings) { [weak self] in self?.say($0) }
+      dress(sheet)
+      // It is the chat's: it closes when another chat shows.
+      chatOpened.add(sheet)
+      queueSheet = sheet
+      present(sheet, animated: true)
+    }
+
+    private func retryQueue() {
+      guard let queue else { return }
+      Task { [weak self] in
+        guard await queue.retry() == .failed, let self else { return }
+        self.say(self.strings.errorMessage)
+      }
+    }
+  }
+#endif

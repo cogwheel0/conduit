@@ -1,0 +1,515 @@
+#if os(iOS)
+  import ConduitProtocol
+  import ConduitStrings
+  import UIKit
+
+  /// The queue's line above the composer: "2 queued messages", then the
+  /// first one's words, or that they are sending, were refused or wait for
+  /// Send. One plain line, no card; one button for VoiceOver, which opens
+  /// the sheet.
+  final class ChatQueueRow: UIControl {
+    private let symbol = UIImageView(image: UIImage(systemName: "list.bullet"))
+    private let title = UILabel()
+    private let detail = UILabel()
+    private let chevron = UIImageView(image: UIImage(systemName: "chevron.forward"))
+    /// Send for messages held after a failed answer, Try Again after a
+    /// refused batch.
+    private let retry = UIButton(configuration: .plain())
+    var onRetry: (() -> Void)?
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      symbol.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .footnote)
+      symbol.tintColor = .secondaryLabel
+      chevron.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .caption2)
+      chevron.tintColor = .tertiaryLabel
+      title.font = .preferredFont(forTextStyle: .footnote).semibold()
+      detail.font = .preferredFont(forTextStyle: .footnote)
+      for label in [title, detail] {
+        label.adjustsFontForContentSizeCategory = true
+        label.numberOfLines = 1
+      }
+      retry.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 0)
+      retry.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+        var attributes = $0
+        attributes.font = .preferredFont(forTextStyle: .footnote).semibold()
+        return attributes
+      }
+      retry.addAction(UIAction { [weak self] _ in self?.onRetry?() }, for: .primaryActionTriggered)
+      retry.isHidden = true
+      for view in [symbol, title, retry, chevron] as [UIView] {
+        view.setContentHuggingPriority(.required, for: .horizontal)
+        view.setContentCompressionResistancePriority(.required, for: .horizontal)
+      }
+      let line = UIStackView(arrangedSubviews: [symbol, title, detail, retry, chevron])
+      line.spacing = 6
+      line.alignment = .center
+      for view in [symbol, title, detail, chevron] { view.isUserInteractionEnabled = false }
+      line.translatesAutoresizingMaskIntoConstraints = false
+      addSubview(line)
+      NSLayoutConstraint.activate([
+        line.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
+        line.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+        line.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+        line.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+        heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+      ])
+      isAccessibilityElement = true
+      accessibilityTraits = .button
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    func show(_ state: QueueState, strings: ConduitStrings) {
+      let line = QueueLine(state)
+      title.text = strings.queuedDraftsCount(count: state.drafts.count)
+      // The batch refused is the one red line; held is not an error: the
+      // error is on the answer above.
+      detail.textColor = if case .refused = line { .systemRed } else { .secondaryLabel }
+      detail.text =
+        switch line {
+        case .sending: strings.queuedDraftsSending
+        case .refused(let words): words ?? strings.queuedDraftsSendFailed
+        case .held: strings.queuedDraftsHeldAfterFailure
+        case .preview(let words): words
+        }
+      accessibilityLabel = title.text
+      accessibilityValue = detail.text
+      accessibilityHint = strings.queuedDraftsTitle
+      let waits = state.phase == .idle && (state.admissionFailed || state.held)
+      let word = state.admissionFailed ? strings.retry : strings.send
+      retry.configuration?.title = word
+      retry.isHidden = !waits
+      accessibilityCustomActions =
+        waits
+        ? [
+          UIAccessibilityCustomAction(name: word) { [weak self] _ in
+            self?.onRetry?()
+            return true
+          }
+        ] : nil
+    }
+
+    func waiting(_ out: Bool) { retry.isEnabled = !out }
+
+    override var isHighlighted: Bool {
+      didSet { alpha = isHighlighted ? 0.5 : 1 }
+    }
+  }
+
+  /// The queued messages, in a sheet over the page: each one's words and
+  /// files, Edit, Stop & Send, Remove File and Delete; Undo in a removed
+  /// one's place; and Send or Try Again when the queue waits. It closes once
+  /// nothing is queued or can be put back, and when the page's chat or
+  /// account changes (the page's `chatOpened`).
+  final class ChatQueueSheet: UINavigationController {
+    private let list: ChatQueueList
+
+    init(queue: ChatQueueModel, strings: ConduitStrings, say: @escaping (String) -> Void) {
+      list = ChatQueueList(queue: queue, strings: strings, say: say)
+      super.init(rootViewController: list)
+      modalPresentationStyle = .pageSheet
+      if let sheet = sheetPresentationController {
+        sheet.detents = [.medium(), .large()]
+        sheet.prefersGrabberVisible = true
+      }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    /// The queue changed: drawn again, or closed when nothing is left.
+    func show() {
+      guard list.show() else {
+        if !isBeingDismissed { dismiss(animated: true) }
+        return
+      }
+    }
+  }
+
+  private final class ChatQueueList: UITableViewController {
+    private enum Row {
+      case draft(QueuedDraftDto)
+      case removed(QueuedDraftDto)
+    }
+
+    private let queue: ChatQueueModel
+    private let strings: ConduitStrings
+    private let say: (String) -> Void
+    private var state = QueueState(chatId: "")
+    private var rows: [Row] = []
+    /// Send or Try Again: the queue waits for the person.
+    private var waits: Bool { state.phase == .idle && (state.admissionFailed || state.held) }
+
+    init(queue: ChatQueueModel, strings: ConduitStrings, say: @escaping (String) -> Void) {
+      self.queue = queue
+      self.strings = strings
+      self.say = say
+      super.init(style: .insetGrouped)
+      title = strings.queuedDraftsTitle
+      navigationItem.rightBarButtonItem = UIBarButtonItem(
+        systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+      super.viewDidLoad()
+      tableView.register(UITableViewCell.self, forCellReuseIdentifier: "row")
+      _ = show()
+    }
+
+    /// False once nothing is queued or can be put back.
+    func show() -> Bool {
+      guard let state = queue.state else { return false }
+      self.state = state
+      var shown = state.drafts.map(Row.draft)
+      for removed in queue.removed where !state.drafts.contains(where: { $0.id == removed.draft.id }) {
+        shown.insert(.removed(removed.draft), at: min(removed.index, shown.count))
+      }
+      guard !shown.isEmpty else { return false }
+      rows = shown
+      if isViewLoaded { tableView.reloadData() }
+      return true
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int { waits ? 2 : 1 }
+
+    private func isStatus(_ section: Int) -> Bool { waits && section == 0 }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+      isStatus(section) ? 2 : rows.count
+    }
+
+    override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+      // "Sent when the response finishes" is not so while they wait.
+      isStatus(section) || waits ? nil : strings.queuedDraftsSessionNote
+    }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+      let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
+      cell.accessoryView = nil
+      cell.accessibilityCustomActions = nil
+      cell.selectionStyle = .none
+      if isStatus(indexPath.section) {
+        statusCell(cell, row: indexPath.row)
+        return cell
+      }
+      switch rows[indexPath.row] {
+      case .draft(let draft): draftCell(cell, draft)
+      case .removed(let draft): removedCell(cell, draft)
+      }
+      return cell
+    }
+
+    /// Why the queue waits (the send's own words for a refused batch), then
+    /// Send or Try Again.
+    private func statusCell(_ cell: UITableViewCell, row: Int) {
+      var content = UIListContentConfiguration.subtitleCell()
+      if row == 0 {
+        content.text = state.admissionFailed ? strings.queuedDraftsSendFailed : strings.queuedDraftsHeldAfterFailure
+        content.textProperties.font = .preferredFont(forTextStyle: .subheadline)
+        content.textProperties.color = state.admissionFailed ? .systemRed : .secondaryLabel
+        content.secondaryText = state.admissionFailed ? state.refusal : nil
+        content.secondaryTextProperties.color = .secondaryLabel
+      } else {
+        content.text = state.admissionFailed ? strings.retry : strings.send
+        content.textProperties.color = queue.isBusy("retry") ? .secondaryLabel : .tintColor
+        cell.selectionStyle = .default
+        cell.accessibilityTraits = .button
+      }
+      cell.contentConfiguration = content
+    }
+
+    private func draftCell(_ cell: UITableViewCell, _ draft: QueuedDraftDto) {
+      let frozen = draft.frozen || state.phase != .idle
+      var content = UIListContentConfiguration.subtitleCell()
+      content.text = draft.text.isEmpty ? nil : draft.text
+      content.textProperties.numberOfLines = 4
+      content.textProperties.color = frozen ? .secondaryLabel : .label
+      content.secondaryAttributedText = files(draft)
+      content.secondaryTextProperties.numberOfLines = 0
+      cell.contentConfiguration = content
+      cell.accessibilityLabel = draft.text.isEmpty ? nil : draft.text
+      cell.accessibilityValue = content.secondaryAttributedText?.string
+      guard !frozen, !queue.isBusy(draft.id) else { return }
+      cell.selectionStyle = .default
+      let more = UIButton(type: .system)
+      more.setImage(UIImage(systemName: "ellipsis.circle"), for: .normal)
+      more.accessibilityLabel = strings.more
+      more.menu = menu(draft)
+      more.showsMenuAsPrimaryAction = true
+      more.frame = CGRect(x: 0, y: 0, width: 44, height: 44)
+      cell.accessoryView = more
+      cell.accessibilityCustomActions = actions(draft).map { action in
+        UIAccessibilityCustomAction(name: action.title) { _ in
+          action.run()
+          return true
+        }
+      }
+    }
+
+    /// Each file's name, with where its upload is, and what holds the
+    /// message.
+    private func files(_ draft: QueuedDraftDto) -> NSAttributedString? {
+      var lines: [NSAttributedString] = draft.attachments.map { file in
+        let name = file.name ?? strings.fileRemoved
+        switch file.status {
+        case .failed:
+          let failed = NSMutableAttributedString(
+            attachment: NSTextAttachment(image: UIImage(systemName: "exclamationmark.circle") ?? UIImage()))
+          failed.append(NSAttributedString(string: " \(name)"))
+          failed.addAttribute(.foregroundColor, value: UIColor.systemRed, range: NSRange(location: 0, length: failed.length))
+          return failed
+        case .uploading:
+          return NSAttributedString(string: "\(name) · \(strings.nativeChatPageAttachmentUploading)")
+        default:
+          return NSAttributedString(string: name)
+        }
+      }
+      lines += draft.context.map { NSAttributedString(string: $0.name) }
+      switch draft.readiness {
+      case .uploading: lines.append(NSAttributedString(string: strings.queuedDraftUploading))
+      case .failed:
+        lines.append(
+          NSAttributedString(string: strings.queuedDraftFileFailed, attributes: [.foregroundColor: UIColor.systemRed]))
+      default: break
+      }
+      guard !lines.isEmpty else { return nil }
+      let text = NSMutableAttributedString()
+      for (index, line) in lines.enumerated() {
+        if index > 0 { text.append(NSAttributedString(string: "\n")) }
+        text.append(line)
+      }
+      return text
+    }
+
+    private func removedCell(_ cell: UITableViewCell, _ draft: QueuedDraftDto) {
+      var content = UIListContentConfiguration.cell()
+      content.text = strings.queuedDraftRemoved
+      content.textProperties.color = .secondaryLabel
+      cell.contentConfiguration = content
+      let undo = UIButton(configuration: .plain())
+      undo.configuration?.title = strings.queuedDraftUndo
+      undo.addAction(UIAction { [weak self] _ in self?.undo(draft.id) }, for: .primaryActionTriggered)
+      undo.sizeToFit()
+      cell.accessoryView = undo
+      cell.accessibilityLabel = strings.queuedDraftRemoved
+      cell.accessibilityCustomActions = [
+        UIAccessibilityCustomAction(name: strings.queuedDraftUndo) { [weak self] _ in
+          self?.undo(draft.id)
+          return true
+        }
+      ]
+    }
+
+    // MARK: Actions
+
+    private struct Action {
+      var title: String
+      var image: String
+      var destructive = false
+      var run: () -> Void
+    }
+
+    /// Edit, Stop & Send (only where the core offers it, and once its files
+    /// are uploaded), Remove File for each file, then Delete.
+    private func actions(_ draft: QueuedDraftDto) -> [Action] {
+      var actions = [Action(title: strings.edit, image: "pencil") { [weak self] in self?.edit(draft) }]
+      if state.sendNowOffered, draft.readiness == .ready {
+        actions.append(
+          Action(title: strings.queuedDraftSendNow, image: "arrow.up.circle") { [weak self] in
+            self?.sendNow(draft.id)
+          })
+      }
+      for file in draft.attachments {
+        actions.append(
+          Action(title: "\(strings.removeFile): \(file.name ?? strings.fileRemoved)", image: "paperclip") {
+            [weak self] in self?.run(draft.id) { await $0.removeFile(draft.id, key: file.key) }
+          })
+      }
+      actions.append(
+        Action(title: strings.delete, image: "trash", destructive: true) { [weak self] in
+          self?.run(draft.id) { await $0.remove(draft) }
+        })
+      return actions
+    }
+
+    private func menu(_ draft: QueuedDraftDto) -> UIMenu {
+      UIMenu(
+        children: actions(draft).map { action in
+          UIAction(
+            title: action.title, image: UIImage(systemName: action.image),
+            attributes: action.destructive ? .destructive : []
+          ) { _ in action.run() }
+        })
+    }
+
+    private func draft(at indexPath: IndexPath) -> QueuedDraftDto? {
+      guard !isStatus(indexPath.section), indexPath.row < rows.count, case .draft(let draft) = rows[indexPath.row],
+        !draft.frozen, state.phase == .idle, !queue.isBusy(draft.id)
+      else { return nil }
+      return draft
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+      tableView.deselectRow(at: indexPath, animated: true)
+      if isStatus(indexPath.section) {
+        if indexPath.row == 1 { run("retry") { await $0.retry() } }
+        return
+      }
+      if let draft = draft(at: indexPath) { edit(draft) }
+    }
+
+    override func tableView(
+      _ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath
+    ) -> UISwipeActionsConfiguration? {
+      guard let draft = draft(at: indexPath) else { return nil }
+      let delete = UIContextualAction(style: .destructive, title: strings.delete) { [weak self] _, _, done in
+        self?.run(draft.id) { await $0.remove(draft) }
+        done(true)
+      }
+      return UISwipeActionsConfiguration(actions: [delete])
+    }
+
+    override func tableView(
+      _ tableView: UITableView, leadingSwipeActionsConfigurationForRowAt indexPath: IndexPath
+    ) -> UISwipeActionsConfiguration? {
+      guard let draft = draft(at: indexPath), state.sendNowOffered, draft.readiness == .ready else { return nil }
+      let now = UIContextualAction(style: .normal, title: strings.queuedDraftSendNow) { [weak self] _, _, done in
+        self?.sendNow(draft.id)
+        done(true)
+      }
+      now.backgroundColor = .systemBlue
+      return UISwipeActionsConfiguration(actions: [now])
+    }
+
+    override func tableView(
+      _ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint
+    ) -> UIContextMenuConfiguration? {
+      guard let draft = draft(at: indexPath) else { return nil }
+      return UIContextMenuConfiguration(actionProvider: { [weak self] _ in self?.menu(draft) })
+    }
+
+    /// Runs a call; a refusal the person should hear of is said.
+    private func run(_ key: String, _ call: @escaping (ChatQueueModel) async -> ChatQueueModel.Outcome) {
+      Task { [weak self, queue] in
+        let outcome = await call(queue)
+        guard let self, outcome == .failed else { return }
+        self.say(self.strings.errorMessage)
+      }
+    }
+
+    private func undo(_ draftId: String) {
+      Task { [queue] in _ = await queue.restore(draftId) }
+    }
+
+    private func sendNow(_ draftId: String) {
+      Task { [weak self, queue] in
+        let outcome = await queue.sendNow(draftId)
+        guard let self else { return }
+        switch outcome {
+        case .admitted: self.dismiss(animated: true)
+        case .waitingForUpload: self.say(self.strings.queuedDraftUploading)
+        case .stopFailed: self.say(self.strings.queuedDraftStopFailed)
+        case .sendFailed: self.say(self.strings.queuedDraftsSendFailed)
+        case .failed: self.say(self.strings.errorMessage)
+        case .nothing, .ignored: break
+        }
+      }
+    }
+
+    private func edit(_ draft: QueuedDraftDto) {
+      let editor = QueueEditController(text: draft.text, strings: strings) { [weak self, queue] text, done in
+        Task {
+          let outcome = await queue.edit(draft.id, text: text)
+          done(outcome != .failed)
+          guard let self else { return }
+          switch outcome {
+          case .done, .ignored: break
+          // It started sending meanwhile: the editor closes, and says why.
+          case .conflict: self.say(self.strings.queuedDraftsSending)
+          case .failed: self.say(self.strings.errorMessage)
+          }
+        }
+      }
+      let sheet = UINavigationController(rootViewController: editor)
+      sheet.overrideUserInterfaceStyle = navigationController?.overrideUserInterfaceStyle ?? .unspecified
+      if let presentation = sheet.sheetPresentationController {
+        presentation.detents = [.medium()]
+        presentation.prefersGrabberVisible = true
+      }
+      present(sheet, animated: true)
+    }
+  }
+
+  /// A queued message's words, edited: Cancel and Save, Save off while empty.
+  private final class QueueEditController: UIViewController, UITextViewDelegate {
+    private let field = UITextView()
+    /// Saves the words; told whether the editor closes (else Save comes
+    /// back).
+    private let save: (String, @escaping (Bool) -> Void) -> Void
+    private let strings: ConduitStrings
+
+    init(text: String, strings: ConduitStrings, save: @escaping (String, @escaping (Bool) -> Void) -> Void) {
+      self.save = save
+      self.strings = strings
+      super.init(nibName: nil, bundle: nil)
+      field.text = text
+      title = strings.edit
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+      super.viewDidLoad()
+      view.backgroundColor = .systemBackground
+      field.font = .preferredFont(forTextStyle: .body)
+      field.adjustsFontForContentSizeCategory = true
+      field.accessibilityLabel = strings.edit
+      field.delegate = self
+      field.translatesAutoresizingMaskIntoConstraints = false
+      view.addSubview(field)
+      NSLayoutConstraint.activate([
+        field.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor),
+        field.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor),
+        field.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+        field.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -8),
+      ])
+      navigationItem.leftBarButtonItem = UIBarButtonItem(
+        systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+      navigationItem.rightBarButtonItem = UIBarButtonItem(
+        title: strings.save, primaryAction: UIAction { [weak self] _ in self?.saveTapped() })
+      navigationItem.rightBarButtonItem?.style = .done
+      textViewDidChange(field)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+      super.viewDidAppear(animated)
+      field.becomeFirstResponder()
+    }
+
+    func textViewDidChange(_ textView: UITextView) {
+      navigationItem.rightBarButtonItem?.isEnabled =
+        !textView.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func saveTapped() {
+      navigationItem.rightBarButtonItem?.isEnabled = false
+      save(field.text) { [weak self] closes in
+        guard let self else { return }
+        if closes { self.dismiss(animated: true) } else { self.textViewDidChange(self.field) }
+      }
+    }
+  }
+
+  extension UIFont {
+    /// This text style's font, semibold, following the text size.
+    fileprivate func semibold() -> UIFont {
+      fontDescriptor.withSymbolicTraits(.traitBold).map { UIFont(descriptor: $0, size: 0) } ?? self
+    }
+  }
+#endif

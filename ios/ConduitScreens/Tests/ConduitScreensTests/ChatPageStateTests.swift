@@ -128,20 +128,107 @@ final class ChatPagePanGateTests: XCTestCase {
 /// with Flutter's composer, and Regenerate by the core's footer rule.
 final class ChatComposerRulesTests: XCTestCase {
 
-  func testTheButtonIsStopOnlyWhileAnAnswerRunsAndNothingIsTyped() {
-    XCTAssertEqual(ComposerRules.button(text: "  ", answering: false), .send(enabled: false))
-    XCTAssertEqual(ComposerRules.button(text: "Tides?", answering: false), .send(enabled: true))
-    XCTAssertEqual(ComposerRules.button(text: " \n", answering: true), .stop)
-    XCTAssertEqual(ComposerRules.button(text: "Tides?", answering: true), .send(enabled: true))
+  /// The core's shared cases for what the message box offers while an
+  /// answer runs (`packages/conduit_core/test/fixtures/chat_page/busy_composer.json`),
+  /// the file the core's own test reads.
+  func testTheBusyRulesSharedCases() throws {
+    let cases = try ChatPageMenuFixtureTests.cases("busy_composer")
+    XCTAssertGreaterThan(cases.count, 10, "only \(cases.count) cases")
+    for testCase in cases {
+      let name = testCase["name"] as? String ?? "?"
+      let given = testCase["facts"] as? [String: Any] ?? [:]
+      let inputs = testCase["inputs"] as? [String: Any] ?? [:]
+      let expected = try XCTUnwrap(testCase["expected"] as? [String: Any], name)
+      func flag(_ map: [String: Any], _ key: String) -> Bool { map[key] as? Bool ?? false }
+      let facts = BusyFacts(
+        answering: flag(given, "answering"), stop: flag(given, "stop"), queue: flag(given, "queue"),
+        hermes: QueueHermes(rawValue: given["hermes"] as? String ?? "none"))
+      let actions = ComposerRules.busyActions(
+        facts, typed: flag(inputs, "typed"), files: flag(inputs, "files"),
+        uploading: flag(inputs, "uploading"), sendingDraft: flag(inputs, "sendingDraft"))
+      XCTAssertEqual(
+        actions,
+        BusyActions(
+          stop: flag(expected, "stop"), queue: flag(expected, "queue"), steer: flag(expected, "steer"),
+          returnKey: try XCTUnwrap(BusyReturn(rawValue: expected["returnKey"] as? String ?? ""), name)),
+        name)
+    }
   }
 
-  func testATapSendsTheTrimmedTextStopsOrStepsAsideWithItWhileAnAnswerRuns() {
-    XCTAssertEqual(ComposerRules.tap(text: "  Tides?\n", answering: false), .send("Tides?"))
-    XCTAssertEqual(ComposerRules.tap(text: " ", answering: false), .none)
-    XCTAssertEqual(ComposerRules.tap(text: "", answering: true), .stop)
+  private let idle = BusyFacts()
+  private let openWebUi = BusyFacts(answering: true, stop: true, queue: true)
+  private let hermes = BusyFacts(answering: true, stop: true, hermes: .steer)
+  private let held = BusyFacts(answering: true, stop: true)
+
+  /// The round button does what Return does; Stop moves aside while words
+  /// are typed, and Steer takes plus's place.
+  func testTheFaceFollowsTheBusyRule() {
+    func face(_ facts: BusyFacts, _ text: String, callOut: Bool = false) -> ComposerFace {
+      ComposerRules.face(ComposerRules.busyActions(facts, text: text, tray: []), callOut: callOut)
+    }
+    XCTAssertEqual(face(idle, "  "), ComposerFace(disc: .send(enabled: false)))
+    XCTAssertEqual(face(idle, "Tides?"), ComposerFace(disc: .send(enabled: true)))
+    XCTAssertEqual(face(openWebUi, " \n"), ComposerFace(disc: .stop))
+    XCTAssertEqual(face(openWebUi, "Tides?"), ComposerFace(disc: .queue(enabled: true), stopAside: true))
     XCTAssertEqual(
-      ComposerRules.tap(text: "Next one", answering: true), .stepAside,
-      "queue, send next or steer: the standard page's")
+      face(hermes, "Tides?"), ComposerFace(disc: .sendNext(enabled: true), stopAside: true, steer: true))
+    XCTAssertEqual(
+      face(BusyFacts(answering: true, stop: true, hermes: .nextOnly), "Tides?"),
+      ComposerFace(disc: .sendNext(enabled: true), stopAside: true))
+    XCTAssertEqual(face(held, "Tides?"), ComposerFace(disc: .stop), "nothing offered: the words wait behind Stop")
+    XCTAssertEqual(
+      face(BusyFacts(answering: true, queue: true), "Tides?"), ComposerFace(disc: .queue(enabled: true)),
+      "another person's reply: no Stop, the words are queued")
+    XCTAssertEqual(
+      face(BusyFacts(answering: true, queue: true), ""), ComposerFace(disc: .send(enabled: false)),
+      "another person's reply with nothing typed")
+    XCTAssertEqual(
+      face(openWebUi, "", callOut: true), ComposerFace(disc: .stop), "Stop stays while a queue call is out")
+    XCTAssertEqual(
+      face(openWebUi, "Next", callOut: true), ComposerFace(disc: .queue(enabled: false), stopAside: true))
+    XCTAssertEqual(
+      face(hermes, "Next", callOut: true),
+      ComposerFace(disc: .sendNext(enabled: false), stopAside: true, steer: true, steerEnabled: false))
+  }
+
+  /// A tap on the round button and a Return that sends do what the face
+  /// says; Return never stops.
+  func testTheButtonAndReturnDoWhatTheFaceSays() {
+    func both(_ facts: BusyFacts, _ text: String, callOut: Bool = false) -> [ComposerRules.Tap] {
+      let actions = ComposerRules.busyActions(facts, text: text, tray: [])
+      return [
+        ComposerRules.tap(actions, text: text, callOut: callOut),
+        ComposerRules.returnTap(actions, text: text, callOut: callOut),
+      ]
+    }
+    XCTAssertEqual(both(idle, "  Tides?\n"), [.send("Tides?"), .send("Tides?")])
+    XCTAssertEqual(both(idle, " "), [.none, .none])
+    XCTAssertEqual(both(openWebUi, ""), [.stop, .none], "Return does nothing while an answer runs")
+    XCTAssertEqual(both(openWebUi, " Next one "), [.queue("Next one"), .queue("Next one")])
+    XCTAssertEqual(both(hermes, "Use metric"), [.sendNext("Use metric"), .sendNext("Use metric")])
+    XCTAssertEqual(both(held, "Next one"), [.stop, .none])
+    XCTAssertEqual(both(openWebUi, "Next one", callOut: true), [.none, .none], "a second press waits for the reply")
+    XCTAssertEqual(
+      ComposerRules.steerTap(ComposerRules.busyActions(hermes, text: " Use metric", tray: []), text: " Use metric"),
+      .steer("Use metric"))
+    XCTAssertEqual(
+      ComposerRules.steerTap(ComposerRules.busyActions(openWebUi, text: "Use metric", tray: []), text: "Use metric"),
+      .none, "Steer only where the gateway takes it")
+  }
+
+  /// The facts the busy rule reads: the core's queue state for the chat
+  /// shown, and a reply the page knows of before the core's state says so.
+  func testTheFactsAreTheCoresWithThePagesReplyAdded() {
+    XCTAssertEqual(BusyFacts(nil, pageAnswering: false), BusyFacts())
+    XCTAssertEqual(
+      BusyFacts(nil, pageAnswering: true), BusyFacts(answering: true, stop: true),
+      "not read yet: Stop, as before the core's state came")
+    let other = QueueState(chatId: "c1", offer: true, answering: true, stop: false)
+    XCTAssertEqual(
+      BusyFacts(other, pageAnswering: true), BusyFacts(answering: true, stop: false, queue: true),
+      "the core says whose reply it is")
+    let desktop = QueueState(chatId: "c1", answering: true, stop: true, hermes: .steer)
+    XCTAssertEqual(BusyFacts(desktop, pageAnswering: false), BusyFacts(answering: true, stop: true, hermes: .steer))
   }
 
   func testReturnSendsByTheSettingCommandReturnAlwaysShiftReturnNever() {
@@ -450,16 +537,22 @@ final class ChatComposerRulesTests: XCTestCase {
       "Send waits for every file, as the standard page's")
     XCTAssertFalse(ComposerRules.sendable(text: "Tides?", tray: [file(.failed)]), "a failed file is removed first")
     XCTAssertFalse(ComposerRules.sendable(text: " ", tray: []))
-    XCTAssertEqual(ComposerRules.button(text: "", tray: [file(.completed)], answering: false), .send(enabled: true))
-    XCTAssertEqual(ComposerRules.button(text: "", tray: [file(.completed)], answering: true), .stop)
-    XCTAssertEqual(ComposerRules.tap(text: " ", tray: [file(.completed)], answering: false), .send(""))
-    XCTAssertEqual(ComposerRules.tap(text: "Tides?", tray: [file(.pending)], answering: false), .none)
-    // While an answer runs, typed words go to the standard page's queue,
-    // which takes a file still uploading.
+    func actions(_ facts: BusyFacts, _ text: String, _ tray: [ChatPageFacts.TrayItem]) -> BusyActions {
+      ComposerRules.busyActions(facts, text: text, tray: tray)
+    }
+    let idle = BusyFacts()
+    let answering = BusyFacts(answering: true, stop: true, queue: true)
+    XCTAssertEqual(ComposerRules.face(actions(idle, "", [file(.completed)])).disc, .send(enabled: true))
+    XCTAssertEqual(ComposerRules.face(actions(idle, "", [page])).disc, .send(enabled: false), "context alone is not")
+    XCTAssertEqual(ComposerRules.face(actions(idle, "Tides?", [file(.failed)])).disc, .send(enabled: false))
+    XCTAssertEqual(ComposerRules.tap(actions(idle, " ", [file(.completed)]), text: " "), .send(""))
+    XCTAssertEqual(ComposerRules.tap(actions(idle, "Tides?", [file(.pending)]), text: "Tides?"), .none)
+    // While an answer runs the queue takes a file still uploading, and
+    // files alone.
     XCTAssertEqual(
-      ComposerRules.button(text: "Tides?", tray: [file(.uploading)], answering: true), .send(enabled: true))
-    XCTAssertEqual(ComposerRules.tap(text: "Tides?", tray: [file(.uploading)], answering: true), .stepAside)
-    XCTAssertEqual(ComposerRules.tap(text: "", tray: [file(.uploading)], answering: true), .stop)
+      ComposerRules.tap(actions(answering, "Tides?", [file(.uploading)]), text: "Tides?"), .queue("Tides?"))
+    XCTAssertEqual(ComposerRules.tap(actions(answering, "", [file(.uploading)]), text: ""), .queue(""))
+    XCTAssertEqual(ComposerRules.tap(actions(answering, "", [page]), text: ""), .stop, "context alone is not")
   }
 
   func testASendNamesEveryReadyFileAndAllContextNeverAFileOnItsWay() {
