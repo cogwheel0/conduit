@@ -212,6 +212,26 @@ void main() {
           rules: [],
         ),
         (
+          name: 'a picture over half the box leaves the other half bare',
+          dump: screen([
+            {
+              'id': 'frame',
+              'kind': 'container',
+              'frame': rect(32, 161, 56, 56),
+              'fill': '#FFFFFFFF',
+              'backdrop': '#FFFFFFFF',
+            },
+            {
+              'id': 'picture',
+              'parent': 'frame',
+              'kind': 'container',
+              'frame': rect(60, 161, 56, 56),
+              'paints': true,
+            },
+          ]),
+          rules: ['card-invisible'],
+        ),
+        (
           name: 'a clear wrapper over the whole box covers nothing',
           dump: screen([
             {
@@ -467,6 +487,11 @@ void main() {
             button('b', label: '', frame: rect(420, 200, 20, 20)),
             text('t', 'Figs', frame: rect(420, 100, 0, 22)),
           ]),
+          rules: [],
+        ),
+        (
+          name: 'text squeezed to nothing at the screen\'s own edge',
+          dump: screen([text('t', 'Figs', frame: rect(0, 100, 0, 22))]),
           rules: ['text-zero'],
         ),
         (
@@ -564,6 +589,29 @@ void main() {
     expect(
       found.single.toString(),
       'small-target   "Send" [16,200 30×30]: 30×30 target, under the 44×44 minimum',
+    );
+  });
+
+  test('a finding stays on one line', () {
+    final found = judgeScreen(
+      screen([
+        button('b', label: 'First\nSecond', frame: rect(16, 200, 30, 30)),
+      ]),
+    );
+    expect(found.single.toString(), isNot(contains('\n')));
+    expect(found.single.toString(), contains('"First Second"'));
+  });
+
+  test('only what shows counts as judged', () {
+    int judged(List<Map<String, Object?>> nodes) =>
+        inspectScreen(screen(nodes)).judged;
+    expect(judged([button('b')]), 1);
+    expect(
+      judged([
+        {'id': 'box', 'kind': 'container', 'hidden': true},
+        text('t', 'Figs', parent: 'box'),
+      ]),
+      0,
     );
   });
 

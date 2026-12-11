@@ -692,7 +692,14 @@ void main() {
       }
 
       installConduitErrorWidgetBuilder();
-      installScreenDump();
+      installScreenDump(
+        brightness: () =>
+            switch (providerContainer.read(appThemeModeProvider)) {
+              ThemeMode.dark => Brightness.dark,
+              ThemeMode.light => Brightness.light,
+              ThemeMode.system => null,
+            },
+      );
 
       runApp(
         UncontrolledProviderScope(

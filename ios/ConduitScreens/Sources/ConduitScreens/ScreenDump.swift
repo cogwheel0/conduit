@@ -115,10 +115,18 @@
       init(window: UIWindow) { self.window = window }
 
       func covered(_ v: UIView) -> Bool {
-        guard let modal, v !== modal, let siblings = modal.superview?.subviews,
-          let mine = siblings.firstIndex(of: v), let its = siblings.firstIndex(of: modal)
+        guard let siblings = v.superview?.subviews, let mine = siblings.firstIndex(of: v)
         else { return false }
-        return mine < its
+        if let modal, v !== modal, let its = siblings.firstIndex(of: modal), mine < its {
+          return true
+        }
+        // A panel laid over it as a later sibling, with a fill of its own.
+        return siblings[(mine + 1)...].contains { over in
+          !over.isHidden && over.alpha > 0.99
+            && (over.backgroundColor?.resolvedColor(with: over.traitCollection).cgColor.alpha ?? 0)
+              > 0.99
+            && over.frame.contains(v.frame)
+        }
       }
 
       mutating func id() -> String {
@@ -354,26 +362,20 @@
           layers.append(c.withAlphaComponent(c.cgColor.alpha * view.alpha))
           opaque = c.cgColor.alpha * view.alpha > 0.99
         }
-        /// The front-most fill holding `p` in `view`'s subtree.
-        func front(_ view: UIView) -> UIColor? {
-          guard !view.isHidden, view.alpha > 0.01,
+        /// The fills holding `p` in `view`'s subtree, from the front one.
+        func behind(_ view: UIView) {
+          guard !opaque, !view.isHidden, view.alpha > 0.01,
             view.convert(view.bounds, to: window).contains(p)
-          else { return nil }
-          for sub in view.subviews.reversed() { if let c = front(sub) { return c } }
-          guard let c = view.backgroundColor?.resolvedColor(with: view.traitCollection),
-            c.cgColor.alpha > 0.99
-          else { return nil }
-          return c
+          else { return }
+          for sub in view.subviews.reversed() { behind(sub) }
+          if !opaque { take(view) }
         }
         if !skippingSelf { take(v) }
         var child = v
         while !opaque, let parent = child.superview {
           let index = parent.subviews.firstIndex(of: child) ?? 0
-          if let behind = parent.subviews[..<index].reversed().lazy.compactMap(front).first {
-            layers.append(behind)
-            opaque = true
-            break
-          }
+          for sibling in parent.subviews[..<index].reversed() { behind(sibling) }
+          if opaque { break }
           take(parent)
           child = parent
         }
