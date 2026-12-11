@@ -463,8 +463,9 @@ impl RenderOnce for ClientFrame {
         };
         let insets = content_insets(self.style, self.decorations, self.maximized, reach);
         // The platform keeps the full shadow as the surface's inset even
-        // while tiled, or the first resize after tiling grows the window.
-        window.set_client_inset(px(reach));
+        // while tiled or flat (GPUI Kit's own border keeps its margin), or
+        // the first resize after tiling grows the window.
+        window.set_client_inset(px(SHADOW));
         let edge_color: Hsla = if t.dark {
             with_alpha(gpui_kit::white(), 0.10)
         } else {
