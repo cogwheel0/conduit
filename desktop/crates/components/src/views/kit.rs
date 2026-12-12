@@ -13,11 +13,12 @@ use gpui_kit::{
     Stateful, Toggled, Window, div, point, px, relative,
 };
 
+use crate::a11y::A11yDisabledExt as _;
 use crate::assets::{IconName, icon};
 use crate::theme::{ActiveConduitTheme, ConduitTheme, with_alpha};
 use crate::views::focus::{
-    ControlExt as _, Ring, control_focus_handle, full_keyboard_access, pressed_fill, radio_keys,
-    ring_overlay, ring_shadow,
+    ControlExt as _, Ring, control_focus_handle, full_keyboard_access, pressed_fill,
+    radio_keys_past, ring_overlay, ring_shadow,
 };
 
 /// A click callback a view model can hand to a view.
@@ -610,6 +611,11 @@ pub struct Segment {
     /// A dot after the label, and what it says, spoken after the label
     /// (a hidden history with something unread).
     pub dot: Option<SharedString>,
+    /// Shown dimmed and announced as unavailable: a click or an arrow
+    /// never chooses it.
+    pub disabled: bool,
+    /// Why it is disabled: its tooltip, and its description to VoiceOver.
+    pub reason: Option<SharedString>,
 }
 
 impl Segment {
@@ -618,6 +624,8 @@ impl Segment {
             label: label.into(),
             icon: None,
             dot: None,
+            disabled: false,
+            reason: None,
         }
     }
     pub fn icon(mut self, icon: IconName) -> Self {
@@ -627,6 +635,15 @@ impl Segment {
     /// The dot, and the words VoiceOver hears for it.
     pub fn dot(mut self, spoken: Option<impl Into<SharedString>>) -> Self {
         self.dot = spoken.map(Into::into);
+        self
+    }
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+    /// Why it is disabled (shown only while it is).
+    pub fn reason(mut self, reason: Option<impl Into<SharedString>>) -> Self {
+        self.reason = reason.map(Into::into);
         self
     }
 }
@@ -685,12 +702,15 @@ impl RenderOnce for Segmented {
         let focus = (full_keyboard_access(cx))
             .then(|| control_focus_handle(&group_id, window, cx).tab_stop(true));
         let focused = focus.as_ref().is_some_and(|f| f.is_focused(window));
+        let off: Vec<bool> = self.segments.iter().map(|s| s.disabled).collect();
         let segments: Vec<_> = self
             .segments
             .into_iter()
             .enumerate()
             .map(|(i, seg)| {
                 let on = i == self.selected;
+                let disabled = seg.disabled;
+                let why = seg.reason.clone().filter(|_| disabled);
                 let spoken: SharedString = match &seg.dot {
                     Some(dot) => format!("{}, {dot}", seg.label).into(),
                     None => seg.label.clone(),
@@ -722,10 +742,12 @@ impl RenderOnce for Segmented {
                     })
                     .text_color(if on { r.text } else { r.text_subtle })
                     .when(on, |d| d.bg(pill).shadow(control_shadow(&t)))
-                    .when(!on, |d| {
+                    .when(!on && !disabled, |d| {
                         d.hover(|s| s.bg(seg_hover)).active(|s| s.bg(seg_pressed))
                     })
-                    .cursor_pointer()
+                    .when(!disabled, |d| d.cursor_pointer())
+                    .when(disabled, |d| d.opacity(0.45))
+                    .when_some(why, |d, why| d.aria_description(why.clone()).tip(why, None))
                     .when_some(seg.icon, |d, ic| {
                         d.child(icon(ic, 14., if on { r.text } else { r.text_subtle }))
                     })
@@ -745,14 +767,17 @@ impl RenderOnce for Segmented {
                     })
                     // A click chooses without taking focus, as AppKit's.
                     .on_any_mouse_down(|_, window, _| window.prevent_default())
-                    .on_click({
-                        let handler = self.on_select.clone();
-                        move |_, window, cx| {
-                            if let Some(h) = &handler {
-                                h(i, window, cx)
+                    .when(!disabled, |d| {
+                        d.on_click({
+                            let handler = self.on_select.clone();
+                            move |_, window, cx| {
+                                if let Some(h) = &handler {
+                                    h(i, window, cx)
+                                }
                             }
-                        }
+                        })
                     })
+                    .a11y_disabled(disabled)
             })
             .collect();
         let selected = self.selected;
@@ -764,7 +789,7 @@ impl RenderOnce for Segmented {
             .when_some(focus, |d, focus| {
                 d.track_focus(&focus)
                     .on_any_mouse_down(|_, window, _| window.prevent_default())
-                    .on_key_down(radio_keys(selected, count, on_select))
+                    .on_key_down(radio_keys_past(selected, off, on_select))
             })
             .h(px(t.metrics.control_height))
             .p(px(2.))
