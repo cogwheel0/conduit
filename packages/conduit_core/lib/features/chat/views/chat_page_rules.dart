@@ -33,24 +33,46 @@ enum ChatBarTemporaryAction {
   save,
 }
 
+/// Whether [conversation] is the chat's own: a server chat, or a local one
+/// the user chose to keep temporary ([temporary]). A local placeholder for a
+/// chat that is being stored is not settled yet, nor is no chat at all.
+bool chatConversationSettled({
+  required Conversation? conversation,
+  required bool temporary,
+}) => conversation != null && (temporary || !isTemporaryChat(conversation.id));
+
+/// Whether the temporary chat switch is locked: the chat shows messages
+/// whose chat is not settled ([chatConversationSettled]), so the first
+/// send has read the switch already and it no longer changes that chat.
+bool chatTemporarySwitchLocked({
+  required Conversation? chat,
+  required bool hasMessages,
+  required bool temporary,
+}) =>
+    hasMessages &&
+    !chatConversationSettled(conversation: chat, temporary: temporary);
+
 /// The chat page's top bar beyond the sidebar, the title and More, as every
-/// phone page shows it.
+/// phone page shows it, and whether its temporary switch is locked
+/// ([chatTemporarySwitchLocked]).
 typedef ChatBarActions = ({
   ChatBarTemporaryAction temporary,
   bool computer,
   bool newChat,
+  bool temporaryLocked,
 });
 
 /// [ChatBarActions] for the chat the bar shows: [chat] is open (null for a
-/// new chat, or one held as new through its first send), [hasMessages] it
-/// has any, [temporary] the switch is on, [temporaryChatEnforced] the server
-/// keeps every chat temporary, [hermes] a Hermes model or chat, [libreChat]
-/// a LibreChat model or chat, [reservedDirect] a Direct model whose identity
-/// is reserved, and [computerAvailable] the chosen terminal offers a desktop
-/// or browser.
+/// new chat), [hasMessages] it shows any, [held] the bar keeps a new chat's
+/// actions through its first send until that chat is settled, [temporary]
+/// the switch is on, [temporaryChatEnforced] the server keeps every chat
+/// temporary, [hermes] a Hermes model or chat, [libreChat] a LibreChat model
+/// or chat, [reservedDirect] a Direct model whose identity is reserved, and
+/// [computerAvailable] the chosen terminal offers a desktop or browser.
 ChatBarActions chatBarActions({
   required Conversation? chat,
   required bool hasMessages,
+  bool held = false,
   required bool temporary,
   required bool temporaryChatEnforced,
   required bool hermes,
@@ -58,9 +80,17 @@ ChatBarActions chatBarActions({
   required bool reservedDirect,
   required bool computerAvailable,
 }) {
+  final locked = chatTemporarySwitchLocked(
+    chat: chat,
+    hasMessages: hasMessages,
+    temporary: temporary,
+  );
+  // While held, the actions are a new chat's: no chat, no messages.
+  final holds = held && locked;
+  final shown = holds ? null : chat;
   final offersSwitch = shouldShowTemporaryChatAction(
     isHermes: hermes,
-    activeConversation: chat,
+    activeConversation: shown,
     temporaryChatEnforced: temporaryChatEnforced,
     isLibreChat: libreChat,
     isTemporary: temporary,
@@ -68,12 +98,13 @@ ChatBarActions chatBarActions({
   return (
     temporary: !offersSwitch
         ? ChatBarTemporaryAction.none
-        : temporary && hasMessages && chat != null
+        : temporary && hasMessages && shown != null
         ? ChatBarTemporaryAction.save
         : ChatBarTemporaryAction.toggle,
     // Discovering whether the terminal offers one never starts it.
     computer: computerAvailable && !hermes && !libreChat && !reservedDirect,
-    newChat: chat != null || hasMessages,
+    newChat: shown != null || (hasMessages && !holds),
+    temporaryLocked: locked,
   );
 }
 
