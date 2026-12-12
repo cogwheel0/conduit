@@ -4282,6 +4282,7 @@ impl ChatComposer {
                 .id("model-menu")
                 .debug_selector(|| "model-menu".into())
                 .role(Role::Dialog)
+                .aria_modal()
                 .aria_label(SharedString::from(l10n.desktop_model_menu()))
                 .w(px(PICKER_WIDTH))
                 .max_h(px(460.))

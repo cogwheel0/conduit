@@ -347,6 +347,7 @@ impl Render for CommandPalette {
         div()
             .id("command-palette")
             .role(Role::Dialog)
+            .aria_modal()
             .aria_label(st.palette.clone())
             // The count VoiceOver hears (no hint bar in the redesign).
             .aria_description(results)

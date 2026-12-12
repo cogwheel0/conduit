@@ -75,6 +75,7 @@ pub fn card(
     div()
         .id("live-updates-popover")
         .role(Role::Dialog)
+        .aria_modal()
         .aria_label(SharedString::from(l10n.live_connection_details_title()))
         .occlude()
         .w(px(CARD_WIDTH))

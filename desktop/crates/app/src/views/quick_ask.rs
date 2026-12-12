@@ -978,6 +978,7 @@ impl Render for QuickAskView {
         div()
             .id("quick-ask")
             .role(Role::Dialog)
+            .aria_modal()
             .aria_label(SharedString::from(l10n.desktop_quick_ask_title()))
             .key_context("ConduitQuickAsk")
             .track_focus(&self.focus)

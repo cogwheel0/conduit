@@ -59,3 +59,40 @@ fn the_headers_toolbar_is_read_before_the_messages(cx: &mut TestAppContext) {
         "the toolbar comes after the transcript: {order:?}"
     );
 }
+
+/// The model picker is modal to VoiceOver while it is open, and leaves no
+/// modal dialog behind once it closes.
+#[gpui_kit::test]
+fn the_model_picker_is_modal_only_while_open(cx: &mut TestAppContext) {
+    let (_, _, pane, vcx) = bench(cx);
+    vcx.update(|window, _| window.simulate_a11y_activation());
+    let modal_dialogs = |vcx: &mut VisualTestContext| -> Vec<bool> {
+        vcx.update(|window, _| window.refresh());
+        vcx.run_until_parked();
+        let tree = vcx
+            .update(|window, _| window.debug_a11y_tree_json())
+            .expect("no tree");
+        let tree: Value = serde_json::from_str(&tree).unwrap();
+        tree["nodes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .filter(|n| n["aria"]["role"] == "Dialog")
+            .map(|n| n["aria"]["modal"] == true)
+            .collect()
+    };
+    let toggle = |vcx: &mut VisualTestContext| {
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer.update(cx, |c, cx| c.toggle_picker(window, cx))
+        });
+        vcx.run_until_parked();
+    };
+    toggle(vcx);
+    assert_eq!(modal_dialogs(vcx), [true], "the open picker is not modal");
+    toggle(vcx);
+    assert_eq!(
+        modal_dialogs(vcx),
+        Vec::<bool>::new(),
+        "a dialog stayed after the picker closed"
+    );
+}

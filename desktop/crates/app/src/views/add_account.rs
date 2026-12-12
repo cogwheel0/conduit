@@ -353,6 +353,7 @@ impl Render for AddAccountSheet {
         div()
             .id("add-account-sheet")
             .role(Role::Dialog)
+            .aria_modal()
             .aria_label(SharedString::from(cx.l10n().desktop_add_account()))
             .key_context("ConduitSheet")
             .track_focus(&self.focus)

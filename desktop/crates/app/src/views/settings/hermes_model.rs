@@ -572,6 +572,7 @@ impl Render for ModelPicker {
         div()
             .id("hermes-model-picker")
             .role(Role::Dialog)
+            .aria_modal()
             .aria_label(SheetBody::label(self, cx))
             .key_context(PICKER_CONTEXT)
             .on_action(
