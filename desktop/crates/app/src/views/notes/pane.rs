@@ -1127,6 +1127,7 @@ impl Render for NotePane {
                         .update(cx, |i, cx| i.set_placeholder(hint, window, cx));
                 }
                 let paste_into = self.title.downgrade();
+                let pane = cx.weak_entity();
                 let title_input = Textarea::new(&self.title)
                     // Pasted lines become one, in a single edit Undo takes
                     // back whole.
@@ -1134,6 +1135,9 @@ impl Render for NotePane {
                         let Some(text) = item.text().filter(|t| t.contains(['\n', '\r'])) else {
                             return false;
                         };
+                        if !pane.upgrade().is_some_and(|p| p.read(cx).editable()) {
+                            return true;
+                        }
                         let one = text.replace("\r\n", " ").replace(['\n', '\r'], " ");
                         paste_into
                             .update(cx, |t, cx| t.replace(one, window, cx))
@@ -1185,6 +1189,11 @@ impl Render for NotePane {
                             .capture_action(cx.listener(|this, e: &Enter, window, cx| {
                                 cx.stop_propagation();
                                 if e.shift {
+                                    // Not while the note can't be edited
+                                    // (`replace` ignores the field's own lock).
+                                    if !this.editable() {
+                                        return;
+                                    }
                                     let title = this.title.clone();
                                     title.update(cx, |t, cx| t.replace(" ", window, cx));
                                 } else {

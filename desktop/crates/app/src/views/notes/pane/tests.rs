@@ -216,6 +216,58 @@ fn a_title_keeps_its_undo_when_a_line_break_is_kept_out(cx: &mut gpui_kit::TestA
     assert_eq!(title(vcx), "😀 rab");
 }
 
+/// When the note stops being editable while its title has focus (another
+/// user's share turned read-only), Shift-Return and a pasted line break
+/// leave the title as it is, and the note is not left unsaved.
+#[gpui_kit::test]
+fn a_title_that_turns_read_only_takes_no_space_or_paste(cx: &mut gpui_kit::TestAppContext) {
+    let m = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    let (daemon, _stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    pane.update_in(vcx, |p, window, cx| {
+        let focus = p.title.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+    });
+    vcx.run_until_parked();
+    daemon.on::<methods::NotesGet>(|p| {
+        let page = p["pageId"].as_str().unwrap_or("main");
+        let mut note = bench::detail("n1", page, bench::page_text(page));
+        note.summary.can_edit = false;
+        Ok(serde_json::to_value(conduit_protocol::NoteResult { note: Some(note) }).unwrap())
+    });
+    pane.update(vcx, |p, cx| p.changed_elsewhere(cx));
+    vcx.run_until_parked();
+    let state = |vcx: &mut gpui_kit::VisualTestContext| {
+        pane.read_with(vcx, |p, cx| {
+            (
+                p.editable(),
+                p.title.read(cx).value().to_string(),
+                p.dirty(cx),
+            )
+        })
+    };
+    assert_eq!(state(vcx), (false, "Trail log".to_string(), false));
+    vcx.simulate_keystrokes("end shift-enter");
+    vcx.run_until_parked();
+    assert_eq!(
+        state(vcx),
+        (false, "Trail log".to_string(), false),
+        "Shift-Return"
+    );
+    vcx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("Ridge\nwalk".into()));
+    vcx.simulate_keystrokes(&format!("{m}-v"));
+    vcx.run_until_parked();
+    assert_eq!(
+        state(vcx),
+        (false, "Trail log".to_string(), false),
+        "a pasted break"
+    );
+}
+
 /// New Note answered after another account signed in: the note made
 /// under the first account opens in nobody's window.
 #[gpui_kit::test]
