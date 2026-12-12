@@ -49,6 +49,7 @@ final class InProcessProtocolHost {
     LocalTranscriber? localTranscriber,
     MediaService? media,
     bool holdsDirectFiles = false,
+    bool offersAppleModels = false,
     this.maxUnacknowledged = 64,
   }) : _container = container,
        _sendBytes = sendBytes,
@@ -62,6 +63,7 @@ final class InProcessProtocolHost {
         paths: paths,
         localTranscriber: localTranscriber,
         sharesAppContainer: true,
+        offersAppleModels: offersAppleModels,
         // The app's container follows the app's language.
         offersSettingsPages: true,
         // As the app's own embeds do.

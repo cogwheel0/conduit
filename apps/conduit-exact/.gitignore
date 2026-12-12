@@ -9,3 +9,5 @@
 /ios/modules/*.xcframework/
 /sidecar/
 /macos/modules/ConduitAppleModels.swift
+/ios/modules/ConduitAppleModels.swift
+/ios/modules/AppleSession.swift

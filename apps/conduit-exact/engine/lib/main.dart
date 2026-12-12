@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/services.dart';
@@ -54,5 +55,14 @@ Future<EngineClient> _start(Future<String?> scratch) async {
     master: master,
     sessionToken: _randomKey(),
     changed: (topic) => _channel.invokeMethod<void>('changed', topic),
+    apple: Platform.isIOS
+        ? (
+            ready: () async => (await _channel.invokeMapMethod<String, dynamic>(
+              'appleReady',
+            ))!,
+            command: (payload) =>
+                _channel.invokeMethod<void>('appleCommand', payload),
+          )
+        : null,
   );
 }

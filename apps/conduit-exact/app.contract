@@ -357,7 +357,8 @@ component App
   state targetId = ""
   state targetKind = ""
   state targetName = ""
-  derive appleVisible = top(nav).name == "accounts" and windowState.platform == "macos"
+  derive appleMobile = windowState.platform == "ios"
+  derive appleVisible = top(nav).name == "accounts" and (windowState.platform == "macos" or appleMobile)
   resource apple = appleStatus(appleVisible) as shape AppleStatus else empty()
   resource people = accounts() as shape Accounts else empty()
   mutation signed as shape Reply refreshes people, catalog, history, prefs then signedIn
@@ -1757,20 +1758,20 @@ component App
                     else if failed(apple)
                       text t("desktopAppleUnavailableNow")
                     else if apple.available
-                      text (apple.setup ? t("desktopAppleOnThisMac") : t("desktopAppleFooter"))
+                      text (appleMobile ? t("backendChooserAppleOnDeviceSubtitle") : apple.setup ? t("desktopAppleOnThisMac") : t("desktopAppleFooter"))
                     else if apple.reason == "systemTooOld"
-                      text t("desktopAppleNeedsMacos26")
+                      text (appleMobile ? t("appleOnDeviceUnavailable") : t("desktopAppleNeedsMacos26"))
                     else if apple.reason == "appleIntelligenceNotEnabled"
-                      text t("desktopAppleIntelligenceOff")
+                      text (appleMobile ? t("desktopAppleErrorIntelligenceOff") : t("desktopAppleIntelligenceOff"))
                     else if apple.reason == "deviceNotEligible"
-                      text t("desktopAppleMacNotEligible")
+                      text (appleMobile ? t("appleOnDeviceUnavailable") : t("desktopAppleMacNotEligible"))
                     else if apple.reason == "modelNotReady"
                       text t("desktopAppleModelNotReady")
                     else
                       text t("desktopAppleUnavailableNow")
                   if apple.unsupportedLanguage
                     row
-                      text t("desktopAppleLanguageUnsupported")
+                      text (appleMobile ? t("applePccCurrentLanguageUnsupported") : t("desktopAppleLanguageUnsupported"))
                   button min-height=48 press=checkApple disabled=(working or pending(apple)) testId="apple-check"
                     text t("desktopAppleCheckAgain")
                 else

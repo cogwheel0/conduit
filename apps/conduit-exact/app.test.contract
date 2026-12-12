@@ -786,3 +786,23 @@ test "a pin can be undone without changing the chosen model"
   clock settle
   expect tree missing "pin-model-elm"
   expect tree has "selected-elm"
+
+test "an Apple model needs a successful recheck before selection" on ios, macos
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
+  answer source appleStatus with {"setup":true,"available":false,"reason":"modelNotReady","unsupportedLanguage":false}
+  clock data
+  tap "accounts"
+  clock settle
+  clock data
+  expect disabled "apple-choose"
+  answer source appleStatus with {"setup":true,"available":true,"reason":"","unsupportedLanguage":false}
+  tap "apple-check"
+  clock data
+  clock settle
+  expect enabled "apple-choose"
+  answer source appleStatus with {"setup":true,"available":false,"reason":"deviceNotEligible","unsupportedLanguage":false}
+  tap "apple-check"
+  clock data
+  clock settle
+  expect disabled "apple-choose"

@@ -24,5 +24,13 @@ await Bun.write(join(import.meta.dir,'version.ts'), 'export const protocolVersio
 
 // Exact packages modules from inside the app directory and rejects source symlinks.
 const engine = await Bun.file(join(root,'desktop/crates/app/apple/ConduitAppleModels.swift')).text()
-const local = Bun.file(join(import.meta.dir,'macos/modules/ConduitAppleModels.swift'))
-if (!await local.exists() || await local.text() !== engine) await Bun.write(local,engine)
+async function stage(path:string,source:string) {
+  const local = Bun.file(join(import.meta.dir,path))
+  if (!await local.exists() || await local.text() !== source) await Bun.write(local,source)
+}
+await stage('macos/modules/ConduitAppleModels.swift',engine)
+// A macOS-only #available condition would be unconditionally true on iOS.
+const mobile = engine.replace(/available\(macOS (\d+\.\d+), \*\)/g,'available(macOS $1, iOS $1, *)')
+if (mobile === engine || /available\(macOS [^,)]+, \*\)/.test(mobile)) throw Error('Check Apple availability guards')
+await stage('ios/modules/ConduitAppleModels.swift',mobile)
+await stage('ios/modules/AppleSession.swift',await Bun.file(join(import.meta.dir,'macos/modules/AppleSession.swift')).text())

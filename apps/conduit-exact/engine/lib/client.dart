@@ -8,6 +8,11 @@ import 'package:conduitd/conduitd.dart';
 
 import 'uploads.dart';
 
+typedef AppleWindow = ({
+  Future<Map<String, dynamic>> Function() ready,
+  Future<void> Function(Map<String, dynamic> payload) command,
+});
+
 final class EngineClient {
   final _uploads = Uploads();
   late final InProcessSession _session;
@@ -17,13 +22,16 @@ final class EngineClient {
 
   final CoreRuntime _runtime;
   final Future<void> Function(String topic) _changed;
-  EngineClient._(this._runtime, this._changed);
+  final AppleWindow? _apple;
+  Future<void>? _registration;
+  EngineClient._(this._runtime, this._changed, this._apple);
 
   static Future<EngineClient> start({
     required String path,
     required String master,
     required String sessionToken,
     required Future<void> Function(String topic) changed,
+    AppleWindow? apple,
   }) async {
     final dirs = DaemonDirectories.create(path);
     final runtime = await CoreRuntime.start(
@@ -40,11 +48,12 @@ final class EngineClient {
         readAloudLiveDeviceSpeech: false,
       ),
     );
-    final client = EngineClient._(runtime, changed);
+    final client = EngineClient._(runtime, changed, apple);
     final host = client._uploads.host = InProcessProtocolHost(
       container: runtime.container,
       paths: dirs,
-      window: await WindowPorts.open(),
+      window: apple == null ? await WindowPorts.open() : runtime.window,
+      offersAppleModels: apple != null,
       system: SystemService(
         paths: dirs.paths,
         platform: Platform.operatingSystem,
@@ -81,9 +90,28 @@ final class EngineClient {
           'params': request['params'],
         }),
       );
-      return await result.future.timeout(const Duration(seconds: 60));
+      final frame = await result.future.timeout(const Duration(seconds: 60));
+      if (_apple != null &&
+          request['method'] == ConduitMethods.systemHandshake &&
+          jsonDecode(frame)['error'] == null) {
+        await (_registration ??= _registerApple(_apple));
+      }
+      return frame;
     } finally {
       _pending.remove(id);
+    }
+  }
+
+  Future<void> _registerApple(AppleWindow apple) async {
+    try {
+      final report = await request({
+        'method': ConduitMethods.appleReport,
+        'params': await apple.ready(),
+      });
+      if (jsonDecode(report)['error'] != null) _registration = null;
+    } on Object {
+      // A missing window must not prevent sign-in to other backends.
+      _registration = null;
     }
   }
 
@@ -97,6 +125,8 @@ final class EngineClient {
       message['params'] as Map<String, dynamic>,
     );
     switch (event.event) {
+      case ConduitEvents.appleCommand:
+        await _apple?.command(event.payload);
       case ConduitEvents.turnBlocks:
       case ConduitEvents.turnDelta:
       case ConduitEvents.turnCompleted:

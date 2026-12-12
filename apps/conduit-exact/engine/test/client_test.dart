@@ -43,13 +43,14 @@ void main() {
         return response['result'] as Map<String, dynamic>;
       }
 
-      await call('system.handshake', {
+      final handshake = await call('system.handshake', {
         'protocolVersion': kConduitProtocolVersion,
         'clientName': 'conduit-exact',
         'clientVersion': '1',
         'windowKind': 'main',
         'locale': 'en',
       });
+      expect(handshake['capabilities']['notOffered'], contains('apple'));
       await call('direct.save', {
         'kind': 'openai',
         'name': 'Garden',

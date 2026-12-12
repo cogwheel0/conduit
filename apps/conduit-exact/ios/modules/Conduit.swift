@@ -9,6 +9,7 @@ private final class Core {
     private var channel: FlutterMethodChannel?
     private var waiting: [(String, ExactReply)] = []
     private var ready = false
+    private var apple = AppleSession()
     weak var context: ExactModuleContext?
 
     func send(_ frame: String, reply: ExactReply) {
@@ -37,6 +38,22 @@ private final class Core {
         bridge.setMethodCallHandler { [weak self] call, result in
             guard let self else { return result(FlutterMethodNotImplemented) }
             switch call.method {
+            case "appleReady":
+                let scripted = context?.agent == true &&
+                    ProcessInfo.processInfo.environment["CONDUIT_EXACT_TEST_APPLE"] == "scripted"
+                apple.open(scripted: scripted) { [weak self] data in
+                    await self?.reportApple(data)
+                }
+                return result(apple.ready())
+            case "appleCommand":
+                guard let payload = call.arguments as? [String: Any] else {
+                    return result(FlutterMethodNotImplemented)
+                }
+                do {
+                    try apple.command(payload)
+                } catch {
+                    return result(FlutterError(code: "invalid-command", message: nil, details: nil))
+                }
             case "ready":
                 guard let context else { return result(nil) }
                 result(context.agent ? context.data.appendingPathComponent("conduitd").path : "")
@@ -52,6 +69,14 @@ private final class Core {
             }
             result(nil)
         }
+    }
+
+    private func reportApple(_ data: Data) {
+        guard let report = try? apple.number(data),
+              let bytes = try? JSONSerialization.data(withJSONObject: [
+                  "method": "apple.report", "params": report,
+              ]) else { return }
+        channel?.invokeMethod("rpc", arguments: String(decoding: bytes, as: UTF8.self))
     }
 }
 
