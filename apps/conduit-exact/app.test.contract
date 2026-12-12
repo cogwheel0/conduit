@@ -963,6 +963,30 @@ test "a failed move after creating a folder leaves the destination available"
   expect disabled "create-folder"
   expect enabled "folder-b"
 
+test "refreshing folders keeps the previous destinations visible for this account" on macos, ios, linux, android, windows
+  answer source accounts with {"adding":false,"rows":[{"id":"garden","kind":"openWebUi","name":"Garden","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
+  answer source chats with {"rows":[{"id":"fern","title":"Fern","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true,"move":true,"folder":"a"}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"","folderWritable":false}
+  answer source folderOptions with [{"id":"a","name":"Garden","path":"Garden","parent":"","ancestors":[],"shared":false,"owner":"","writable":true},{"id":"b","name":"Seeds","path":"Garden / Seeds","parent":"a","ancestors":["a"],"shared":false,"owner":"","writable":true},{"id":"c","name":"Maple","path":"Maple","parent":"","ancestors":[],"shared":true,"owner":"Robin","writable":false}]
+  clock data
+  answer source changeFolder with {"id":"b","moveFailed":true}
+  tap "actions-fern"
+  clock settle
+  tap "move-chat"
+  clock data
+  clock settle
+  tap "folder-name"
+  type "folder-name" "Seeds"
+  hold source folderOptions
+  tap "create-folder"
+  clock data
+  clock settle
+  expect tree has "folder-b"
+  release source folderOptions
+  clock data
+  clock settle
+  expect enabled "folder-b"
+
 test "a folder draft cannot use a model from another connection"
   answer source preferences with {"advanced":false,"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
   answer source accounts with {"adding":false,"rows":[{"id":"garden","kind":"openWebUi","name":"Garden","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}

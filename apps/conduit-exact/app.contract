@@ -1723,7 +1723,7 @@ component App
                     text t("unableToLoadFolders") role="alert"
                   button press=retryFolders
                     text t("retry")
-              else if pending(directory) or folderBusy
+              else if not current(directory) or folderBusy
                 section
                   row
                     progress aria-label=t("loadingShort")
