@@ -52,7 +52,7 @@ files:
   desktop/crates/app/src/views/sheet.rs: 1530
   desktop/crates/app/src/views/sidebar.rs: 10805
   desktop/crates/app/src/views/sidebar_keys.rs: 1595
-  desktop/crates/app/src/views/sidebar_model.rs: 3483
+  desktop/crates/app/src/views/sidebar_model.rs: 3503
   desktop/crates/app/src/views/tasks/editor.rs: 2169
   desktop/crates/app/src/views/tasks/mod.rs: 1932
   desktop/crates/app/src/views/terminal/console.rs: 1608

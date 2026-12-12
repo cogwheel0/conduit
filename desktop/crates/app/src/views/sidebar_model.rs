@@ -909,6 +909,12 @@ pub enum SidebarItem {
         chat: ChatSummary,
         depth: usize,
     },
+    /// Under the open folder `folder` with nothing in it: says so (no
+    /// action).
+    FolderEmpty {
+        folder: String,
+        depth: usize,
+    },
     LoadMore,
     /// The next page of archived chats, while they show.
     LoadMoreArchived,
@@ -1422,6 +1428,7 @@ pub fn tree_places(rows: &[SidebarItem]) -> Vec<Option<TreePlace>> {
     let depth_of = |item: &SidebarItem| match item {
         SidebarItem::Folder { depth, .. }
         | SidebarItem::Chat { depth, .. }
+        | SidebarItem::FolderEmpty { depth, .. }
         | SidebarItem::NewFolder { depth, .. } => Some(*depth),
         _ => None,
     };
@@ -1455,11 +1462,18 @@ pub fn model_rows(models: &[ModelSummary]) -> Vec<SidebarItem> {
 
 /// The folder tree's rows, folders opened as `expanded` says. Within an
 /// open folder its subfolders come first, then its chats.
-pub fn folder_rows(sections: &SidebarSections, expanded: &BTreeSet<String>) -> Vec<SidebarItem> {
+/// `loaded` says whether a folder's own contents have come (`chats.folder`):
+/// only then does an open, empty one say it is empty.
+pub fn folder_rows(
+    sections: &SidebarSections,
+    expanded: &BTreeSet<String>,
+    loaded: impl Fn(&str) -> bool,
+) -> Vec<SidebarItem> {
     fn walk(
         nodes: &[FolderNode],
         depth: usize,
         expanded: &BTreeSet<String>,
+        loaded: &dyn Fn(&str) -> bool,
         out: &mut Vec<SidebarItem>,
     ) {
         for node in nodes {
@@ -1471,16 +1485,22 @@ pub fn folder_rows(sections: &SidebarSections, expanded: &BTreeSet<String>) -> V
                 count: node.total_chats(),
             });
             if open {
-                walk(&node.children, depth + 1, expanded, out);
+                walk(&node.children, depth + 1, expanded, loaded, out);
                 out.extend(node.chats.iter().map(|c| SidebarItem::Chat {
                     chat: c.clone(),
                     depth: depth + 1,
                 }));
+                if node.children.is_empty() && node.chats.is_empty() && loaded(&node.folder.id) {
+                    out.push(SidebarItem::FolderEmpty {
+                        folder: node.folder.id.clone(),
+                        depth: depth + 1,
+                    });
+                }
             }
         }
     }
     let mut out = vec![];
-    walk(&sections.folders, 0, expanded, &mut out);
+    walk(&sections.folders, 0, expanded, &loaded, &mut out);
     out
 }
 
@@ -1966,7 +1986,7 @@ mod tests {
 
         // The folders are a section of their own: closed, the top level.
         let folder_ids = |open: &BTreeSet<String>| -> Vec<String> {
-            folder_rows(&sections, open)
+            folder_rows(&sections, open, |_| false)
                 .iter()
                 .filter_map(|i| match i {
                     SidebarItem::Folder {

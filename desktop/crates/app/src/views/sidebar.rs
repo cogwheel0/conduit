@@ -179,6 +179,7 @@ use crate::views::forms::host_of;
 use crate::views::privacy;
 use conduit_components::views::focus::ControlExt as _;
 
+mod folder_empty;
 mod hermes_footer;
 pub use hermes_footer::hermes_caption;
 
@@ -2328,6 +2329,9 @@ impl SidebarView {
                 count,
             } => self.folder(folder, *depth, place, *expanded, *count, t, cx),
             SidebarItem::Chat { chat, depth } => self.chat(chat, *depth, place, now, t, cx),
+            SidebarItem::FolderEmpty { folder, depth } => {
+                folder_empty::folder_empty_row(folder, *depth, place, &l, t)
+            }
             SidebarItem::SearchHit(hit) => self.search_hit(hit, now, t, cx),
             SidebarItem::LoadMore => {
                 let (loading, reach) = {
@@ -6679,7 +6683,9 @@ fn build_rows(
         return (vec![], vec![SidebarItem::Hint(hint)]);
     };
     let sections = build_sidebar(&list, now);
-    let folders = folder_rows(&sections, &store.expanded());
+    let folders = folder_rows(&sections, &store.expanded(), |id| {
+        store.has_folder_contents(id)
+    });
     let chats = flatten(&sections, &list, chats_shown);
     if chats.is_empty() && folders.is_empty() {
         // "No conversations yet" is only true once a sync has finished, or

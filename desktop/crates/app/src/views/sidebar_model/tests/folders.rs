@@ -143,7 +143,7 @@ fn a_shared_folder_holds_its_owners_chats_read_only() {
     let merged = with_folder_contents(&l, &contents);
     let sections = build_sidebar(&merged, &now());
     let open = BTreeSet::from(["s".to_string()]);
-    let rows = folder_rows(&sections, &open);
+    let rows = folder_rows(&sections, &open, |_| false);
     let in_folder: Vec<(&str, usize, bool)> = rows
         .iter()
         .filter_map(|r| match r {
@@ -174,7 +174,7 @@ fn a_new_folder_row_goes_where_the_folder_will_be() {
     let l = list(vec![chat("a")], vec![garden]);
     let now = chrono::Local::now();
     let open: BTreeSet<String> = ["garden".to_string()].into();
-    let rows = folder_rows(&build_sidebar(&l, &now), &open);
+    let rows = folder_rows(&build_sidebar(&l, &now), &open, |_| false);
     // At the top level: first of the folders.
     let top = with_new_folder(rows.clone(), None).unwrap();
     assert_eq!(
@@ -208,4 +208,34 @@ fn a_new_folder_row_goes_where_the_folder_will_be() {
         let rows = vec![SidebarItem::Hint(kept)];
         assert_eq!(beside_new_folder(rows.clone()), rows);
     }
+}
+
+/// An open folder with nothing in it says so, once its contents have
+/// come; the row is quiet (the keyboard passes it).
+#[test]
+fn an_open_empty_folder_says_so_once_its_contents_have_come() {
+    let l = list(vec![chat("a")], vec![folder("e", "Seeds", None)]);
+    let sections = build_sidebar(&l, &now());
+    let open = BTreeSet::from(["e".to_string()]);
+    let rows = folder_rows(&sections, &open, |id| id == "e");
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert_eq!(
+        rows[1],
+        SidebarItem::FolderEmpty {
+            folder: "e".into(),
+            depth: 1
+        }
+    );
+    assert_eq!(crate::views::sidebar_keys::KeyRow::of(&rows[1]), None);
+    // Not answered yet, or closed: nothing under it.
+    assert_eq!(folder_rows(&sections, &open, |_| false).len(), 1);
+    assert_eq!(folder_rows(&sections, &BTreeSet::new(), |_| true).len(), 1);
+    // A chat in it: no placeholder.
+    let l = list(vec![filed("x", "e")], vec![folder("e", "Seeds", None)]);
+    let rows = folder_rows(&build_sidebar(&l, &now()), &open, |_| true);
+    assert!(
+        !rows
+            .iter()
+            .any(|r| matches!(r, SidebarItem::FolderEmpty { .. }))
+    );
 }
