@@ -173,6 +173,11 @@ void main() {
           ],
         );
       }
+      final roots = await db.messagesDao.rootQuestionVersions('root-window');
+      check(roots.map((row) => row.id).toList())
+          .deepEquals(['m0', 'root-window-user']);
+      await seedChain(chatId: 'linear', count: 5);
+      check(await db.messagesDao.rootQuestionVersions('linear')).isEmpty();
       final page = await db.messagesDao.getActiveBranchPage('root-window');
       check(page.primaryRows.map((row) => row.id).toList())
           .deepEquals(['m0', 'm1']);

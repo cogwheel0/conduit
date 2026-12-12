@@ -132,6 +132,68 @@ void main() {
       ((owui.chats.stored[chatId]!['chat'] as Map)['history']
           as Map)['currentId'];
 
+  test(
+    'edited first questions keep stored order and their own replies',
+    () async {
+      await signIn();
+      await answeredChat(pull: false);
+      final messages = serverMessages();
+      messages['alternate'] = <String, dynamic>{
+        'id': 'alternate',
+        'parentId': '',
+        'childrenIds': ['reply'],
+        'role': 'user',
+        'content': 'How long should the clay dry?',
+        // Stored after glaze-q, despite the earlier timestamp.
+        'timestamp': 1763000000,
+      };
+      messages['reply'] = <String, dynamic>{
+        'id': 'reply',
+        'parentId': 'alternate',
+        'childrenIds': <String>[],
+        'role': 'assistant',
+        'content': 'Two days.',
+        'model': 'kiln-model',
+        'done': true,
+        'timestamp': 1763000001,
+      };
+      messages['timer'] = <String, dynamic>{
+        'id': 'timer',
+        'role': 'user',
+        'content': 'Scheduled report',
+        'meta': {'internal': true, 'type': 'timer'},
+        'timestamp': 1763000002,
+      };
+      messages['system'] = <String, dynamic>{
+        'id': 'system',
+        'role': 'system',
+        'content': 'Short answers.',
+        'timestamp': 1763000002,
+      };
+      await runtime.container
+          .read(syncEngineProvider.notifier)
+          .pullChatNow(chatId);
+
+      final initial = (await chats.get(chatId))!;
+      expect(initial.abilities.branch, isTrue);
+      final question = initial.messages.first;
+      expect(question.siblingIds, ['glaze-q', 'alternate']);
+      expect(question.versions.single.id, 'alternate');
+      expect(question.versions.single.content, 'How long should the clay dry?');
+      expect(initial.messages.last.versions, isEmpty);
+      final selected = (await chats.setCurrent(
+        const ChatCurrent(
+          chatId: chatId,
+          alternativeTo: 'glaze-q',
+          messageId: 'alternate',
+        ),
+      ))!;
+      expect(selected.messages.map((m) => m.id), ['alternate', 'reply']);
+      expect(selected.messages.first.versions.single.id, 'glaze-q');
+      expect(serverCurrentId(), 'reply');
+    },
+  );
+
   test('Save puts the edited text on the server, the old text kept', () async {
     await signIn();
     await answeredChat();

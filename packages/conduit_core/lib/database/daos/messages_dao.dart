@@ -59,6 +59,25 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
     return _messageById(chatId, messageId);
   }
 
+  /// Root questions in history order. Avoid fetching a potentially large
+  /// first attachment when the chat has no other root question.
+  Future<List<MessageRow>> rootQuestionVersions(String chatId) async {
+    // An OR across the two root spellings scans the entire chat on SQLite.
+    // Drive the parent/role index from the two values instead.
+    final rows = await customSelect(
+      "WITH root(parent) AS (VALUES (NULL), ('')), ids AS ("
+      'SELECT m.id FROM root CROSS JOIN messages m '
+      'WHERE m.chat_id = ? AND m.parent_id IS root.parent '
+      "AND m.role = 'user') "
+      'SELECT * FROM messages WHERE chat_id = ? AND id IN (SELECT id FROM ids) '
+      'AND EXISTS (SELECT 1 FROM ids LIMIT 1 OFFSET 1) '
+      'ORDER BY order_index, id',
+      variables: [Variable.withString(chatId), Variable.withString(chatId)],
+      readsFrom: {messages},
+    ).get();
+    return [for (final row in rows) messages.map(row.data)];
+  }
+
   /// The stored answers under question [questionId] of [chatId].
   Future<List<MessageRow>> getAnswersTo(String chatId, String questionId) {
     return (select(messages)..where(
