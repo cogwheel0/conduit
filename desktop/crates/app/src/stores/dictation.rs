@@ -20,7 +20,7 @@
 //!   each can be transcribed on the server or on this Mac, exported, or
 //!   discarded. A temporary chat keeps none.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -182,9 +182,9 @@ pub struct DictationStore {
     /// The draft's saved recordings, oldest first.
     pub recordings: Vec<RecordingDto>,
     /// The recording whose failure the daemon keeps that [`Self::notice`]
-    /// says, and one the user dismissed ([`failures`]).
+    /// says, and those the user dismissed ([`failures`]).
     daemon_failure: Option<String>,
-    dismissed_failure: Option<String>,
+    dismissed_failures: HashSet<String>,
     /// The recording being transcribed or exported.
     pub busy: Option<String>,
     /// Recordings a message took with it ([`Self::sent`]), by hold, with
@@ -226,7 +226,7 @@ impl DictationStore {
             generation: 0,
             recordings: vec![],
             daemon_failure: None,
-            dismissed_failure: None,
+            dismissed_failures: HashSet::new(),
             busy: None,
             held: vec![],
             next_held: 0,
@@ -403,7 +403,7 @@ impl DictationStore {
 
     pub fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
         if let Some(Notice::TranscriptionFailed(Some(id))) = &self.notice {
-            self.dismissed_failure = Some(id.clone());
+            self.dismissed_failures.insert(id.clone());
         }
         self.notice = None;
         cx.notify();
@@ -907,6 +907,8 @@ impl DictationStore {
         }
         self.busy = Some(id.to_string());
         self.notice = None;
+        // What is said of this transcription is the window's own.
+        self.daemon_failure = None;
         cx.notify();
         let id = id.to_string();
         let status = self.rpc.call::<methods::DictationStatus>(&DictationTarget {
@@ -953,9 +955,7 @@ impl DictationStore {
                         Err(e) => {
                             log::warn!("transcribing a recording: {e}");
                             // A new failure, whatever was dismissed before.
-                            if s.dismissed_failure.as_deref() == Some(id.as_str()) {
-                                s.dismissed_failure = None;
-                            }
+                            s.dismissed_failures.remove(&id);
                             s.notice = Some(Notice::TranscriptionFailed(Some(id)));
                         }
                     }
