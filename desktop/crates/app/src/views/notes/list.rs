@@ -240,6 +240,10 @@ pub struct NotesList {
     query: String,
     /// The search's matches (None: not searching, or not answered yet).
     results: Option<Vec<NoteSummary>>,
+    /// The query `results` answers, and how many searches have answered:
+    /// "No Notes Found" is said once per answer, when it comes.
+    answered: Option<String>,
+    answers: u64,
     closed: HashSet<Group>,
     rows: Vec<Row>,
     list: ListState,
@@ -290,6 +294,8 @@ impl NotesList {
             search,
             query: String::new(),
             results: None,
+            answered: None,
+            answers: 0,
             closed: HashSet::new(),
             rows: vec![],
             list: ListState::new(0, ListAlignment::Top, px(600.)),
@@ -427,7 +433,11 @@ impl NotesList {
                     return;
                 }
                 match result {
-                    Ok(list) => this.results = Some(list.notes),
+                    Ok(list) => {
+                        this.results = Some(list.notes);
+                        this.answered = Some(query);
+                        this.answers += 1;
+                    }
                     Err(e) => log::warn!("notes.list (search): {e}"),
                 }
                 this.rebuild(cx);
@@ -1046,11 +1056,14 @@ impl Render for NotesList {
                         )
                         .child(div().text_color(r.text_subtle).child(hint))
                         .when(searching, |d| {
-                            d.child(live_text(
-                                "notes-empty-live",
-                                Some(spoken),
-                                Priority::Medium,
-                            ))
+                            // Only this query's own answer speaks: quiet
+                            // while it is still out (typing).
+                            let heard = (self.answered.as_deref() == Some(self.query.as_str()))
+                                .then_some(spoken);
+                            d.child(
+                                live_text("notes-empty-live", heard, Priority::Medium)
+                                    .attempt(self.answers),
+                            )
                         })
                 })
                 .when(!searching, |d| {

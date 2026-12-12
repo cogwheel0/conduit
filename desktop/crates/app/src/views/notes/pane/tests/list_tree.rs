@@ -132,3 +132,76 @@ fn the_notes_list_holds_only_its_notes(cx: &mut gpui_kit::TestAppContext) {
         "the search field is gone"
     );
 }
+
+/// How many times "No Notes Found" has been announced.
+fn heard_none_found(vcx: &mut VisualTestContext) -> usize {
+    vcx.update(|window, _| window.refresh());
+    vcx.run_until_parked();
+    vcx.update(|_, cx| conduit_components::announce::AnnouncementLog::texts(cx))
+        .iter()
+        .filter(|t| t.starts_with("No Notes Found"))
+        .count()
+}
+
+/// "No Notes Found" is said once per search that answers with nothing,
+/// when its answer comes: a second such search in a row is heard too,
+/// nothing is said while one is still out (typing), a search that finds
+/// notes says nothing, and neither does clearing the field.
+#[gpui_kit::test]
+fn each_search_that_finds_nothing_is_heard_once_when_it_answers(cx: &mut gpui_kit::TestAppContext) {
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    daemon.on::<methods::NotesList>(|p| {
+        let found = p["query"].as_str().is_some_and(|q| q.contains("trail"));
+        Ok(serde_json::to_value(NoteList {
+            notes: if found {
+                vec![summary("n1", "Trail log")]
+            } else {
+                vec![]
+            },
+        })
+        .unwrap())
+    });
+    vcx.update(|_, cx| conduit_components::announce::AnnouncementLog::install(cx));
+    stores
+        .areas
+        .update(vcx, |a, cx| a.set_wanted(&[Area::Notes], cx));
+    vcx.run_until_parked();
+    let list = area.read_with(vcx, |a, _| a.list.clone());
+    let search = |q: &str, vcx: &mut VisualTestContext| {
+        list.update(vcx, |l, cx| l.set_query(q.into(), cx));
+    };
+    let answer = |vcx: &mut VisualTestContext| {
+        vcx.executor()
+            .advance_clock(std::time::Duration::from_millis(200));
+        vcx.run_until_parked();
+    };
+
+    search("zz", vcx);
+    assert_eq!(heard_none_found(vcx), 0, "said before the search answered");
+    answer(vcx);
+    assert_eq!(heard_none_found(vcx), 1);
+    // Typed on: nothing while it is out, then the second answer is heard.
+    search("zzq", vcx);
+    assert_eq!(heard_none_found(vcx), 1, "said while typing");
+    answer(vcx);
+    assert_eq!(
+        heard_none_found(vcx),
+        2,
+        "a second search with no match went unheard"
+    );
+    // Typed on again with no frame between the key and the answer (the
+    // list itself need not redraw while a search is out).
+    search("zzqq", vcx);
+    answer(vcx);
+    assert_eq!(
+        heard_none_found(vcx),
+        3,
+        "a third search with no match went unheard"
+    );
+    // A search that finds a note, then clearing the field: quiet.
+    search("trail", vcx);
+    answer(vcx);
+    search("", vcx);
+    answer(vcx);
+    assert_eq!(heard_none_found(vcx), 3);
+}
