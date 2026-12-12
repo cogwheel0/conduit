@@ -43,6 +43,11 @@
     /// A temporary chat: its answers are regenerated in the standard page
     /// (the services keep its transcript, and refuse to cut it).
     var temporaryChat: () -> Bool = { false }
+    /// The directory a Hermes chat runs its tools in, when Hermes said:
+    /// changed files inside it are listed by their path from there.
+    var workingDirectory: () -> String? = { nil }
+    /// The diff sheet open, which closes when another chat shows.
+    private weak var diffSheet: UIViewController?
 
     private let model: TranscriptModel
     private var strings: ConduitStrings
@@ -230,6 +235,7 @@
         linksCache = [:]
         olderFailed = false
         collectionView.alpha = 0
+        if let diffSheet, !diffSheet.isBeingDismissed { diffSheet.presentingViewController?.dismiss(animated: false) }
       }
       var next: [String: TranscriptRow] = [:]
       for row in model.rows {
@@ -806,7 +812,25 @@
         stopReadAloud: { [weak self] in self?.handOff?(.stopReadAloud) },
         usage: { [weak self] view in self?.showUsage(rowId, from: view) },
         queued: { [weak self] action in self?.runQueued(action, rowId) },
-        queuedBusy: { [weak self] in self?.queuedActions?.isBusy(rowId) ?? false })
+        queuedBusy: { [weak self] in self?.queuedActions?.isBusy(rowId) ?? false },
+        openDiff: { [weak self] files, index in self?.openDiff(files, at: index) },
+        workingDirectory: { [weak self] in self?.workingDirectory() })
+    }
+
+    /// The working directory changed: changed files are listed again.
+    func workingDirectoryChanged() {
+      guard isViewLoaded else { return }
+      reconfigure(
+        items.values.filter { if case .block(let b, _) = $0.content { b.kind == .changedFiles } else { false } }.map(\.id))
+    }
+
+    private func openDiff(_ files: [ChangedFileDto], at index: Int) {
+      guard presentedViewController == nil, files.indices.contains(index) else { return }
+      let sheet = ChatDiffSheet.presented(
+        files: files, index: index, workingDirectory: workingDirectory(), strings: strings)
+      sheet.overrideUserInterfaceStyle = overrideUserInterfaceStyle
+      diffSheet = sheet
+      present(sheet, animated: true)
     }
 
     /// A queued answer's Retry or Cancel. The answer is read again on
@@ -1256,7 +1280,7 @@
   }
 
   /// A whole answer in one text view, to select any part of it.
-  private final class SelectTextController: UIViewController {
+  final class SelectTextController: UIViewController {
     private let text: NSAttributedString
     private let done: String
 

@@ -1,0 +1,113 @@
+{
+  "about": "Shared cases for the path a Hermes reply's changed file is listed under (the core's hermesDiffDisplayPath): relative to the chat's working directory when the file is inside it, else as Hermes sent it. `.` and `..` are resolved first; Windows drive paths compare without case. A null workingDirectory is one Hermes has not said. The core's hermes_inline_diff_test.dart and the native iPhone page's ChangedFilesTests run them.",
+  "cases": [
+    {
+      "name": "a file inside the directory is listed from there",
+      "path": "/home/dev/projects/sample-app/lib/src/widgets/card.dart",
+      "workingDirectory": "/home/dev/projects/sample-app",
+      "expected": "lib/src/widgets/card.dart"
+    },
+    {
+      "name": "a directory with a trailing slash",
+      "path": "/home/dev/projects/sample-app/lib/main.dart",
+      "workingDirectory": "/home/dev/projects/sample-app/",
+      "expected": "lib/main.dart"
+    },
+    {
+      "name": "Windows paths with backslashes",
+      "path": "C:\\dev\\sample-app\\lib\\main.dart",
+      "workingDirectory": "C:\\dev\\sample-app",
+      "expected": "lib/main.dart"
+    },
+    {
+      "name": "a file outside the directory stays as sent",
+      "path": "/home/dev/notes/todo.md",
+      "workingDirectory": "/home/dev/projects/sample-app",
+      "expected": "/home/dev/notes/todo.md"
+    },
+    {
+      "name": "a sibling that only shares the start of the directory's name stays",
+      "path": "/home/dev/projects/sample-app-old/lib/main.dart",
+      "workingDirectory": "/home/dev/projects/sample-app",
+      "expected": "/home/dev/projects/sample-app-old/lib/main.dart"
+    },
+    {
+      "name": "the directory itself stays",
+      "path": "/home/dev/projects/sample-app",
+      "workingDirectory": "/home/dev/projects/sample-app",
+      "expected": "/home/dev/projects/sample-app"
+    },
+    {
+      "name": "a relative path stays",
+      "path": "src/tide.py",
+      "workingDirectory": "/home/dev/projects/sample-app",
+      "expected": "src/tide.py"
+    },
+    {
+      "name": "no directory changes nothing",
+      "path": "/home/dev/projects/sample-app/lib/main.dart",
+      "workingDirectory": null,
+      "expected": "/home/dev/projects/sample-app/lib/main.dart"
+    },
+    {
+      "name": "a blank directory changes nothing",
+      "path": "/home/dev/projects/sample-app/lib/main.dart",
+      "workingDirectory": " ",
+      "expected": "/home/dev/projects/sample-app/lib/main.dart"
+    },
+    {
+      "name": "the root as the directory changes nothing",
+      "path": "/etc/hosts",
+      "workingDirectory": "/",
+      "expected": "/etc/hosts"
+    },
+    {
+      "name": "a drive's root as the directory changes nothing",
+      "path": "C:\\src\\main.dart",
+      "workingDirectory": "C:\\",
+      "expected": "C:\\src\\main.dart"
+    },
+    {
+      "name": "an unnamed file stays unnamed",
+      "path": "",
+      "workingDirectory": "/home/dev/app",
+      "expected": ""
+    },
+    {
+      "name": "a path that climbs out of the directory stays as sent (a textual prefix took it for inside)",
+      "path": "/home/dev/app/../secrets/key.txt",
+      "workingDirectory": "/home/dev/app",
+      "expected": "/home/dev/app/../secrets/key.txt"
+    },
+    {
+      "name": "dot segments inside the directory are resolved",
+      "path": "/home/dev/app/lib/../src/./a.dart",
+      "workingDirectory": "/home/dev/app",
+      "expected": "src/a.dart"
+    },
+    {
+      "name": "empty and dot segments in both are resolved",
+      "path": "/home/dev/app//lib/a.dart",
+      "workingDirectory": "/home/dev/app/./",
+      "expected": "lib/a.dart"
+    },
+    {
+      "name": "a path that climbs past its root stays as sent",
+      "path": "/../etc/hosts",
+      "workingDirectory": "/home",
+      "expected": "/../etc/hosts"
+    },
+    {
+      "name": "a Windows drive path compares without case (a textual prefix took it for outside)",
+      "path": "C:\\Dev\\App\\lib\\a.dart",
+      "workingDirectory": "c:\\dev\\app",
+      "expected": "lib/a.dart"
+    },
+    {
+      "name": "case still counts outside Windows",
+      "path": "/Home/Dev/App/a.dart",
+      "workingDirectory": "/home/dev/app",
+      "expected": "/Home/Dev/App/a.dart"
+    }
+  ]
+}
