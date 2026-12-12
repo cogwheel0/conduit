@@ -33,6 +33,8 @@ use conduit_protocol::{
 use futures::StreamExt as _;
 use gpui_kit::{App, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 
+mod failures;
+
 use super::connection::ConnectionStore;
 use super::rpc::Rpc;
 use crate::voice::{self, EndReason, InputError, InputOverride, SessionError, SessionEvent};
@@ -178,6 +180,10 @@ pub struct DictationStore {
     generation: u64,
     /// The draft's saved recordings, oldest first.
     pub recordings: Vec<RecordingDto>,
+    /// The recording whose failure the daemon keeps that [`Self::notice`]
+    /// says, and one the user dismissed ([`failures`]).
+    daemon_failure: Option<String>,
+    dismissed_failure: Option<String>,
     /// The recording being transcribed or exported.
     pub busy: Option<String>,
     /// Recordings a message took with it ([`Self::sent`]), by hold, with
@@ -218,6 +224,8 @@ impl DictationStore {
             active: None,
             generation: 0,
             recordings: vec![],
+            daemon_failure: None,
+            dismissed_failure: None,
             busy: None,
             held: vec![],
             next_held: 0,
@@ -328,7 +336,7 @@ impl DictationStore {
                         return;
                     }
                     match result {
-                        Ok(list) => s.recordings = list.recordings,
+                        Ok(list) => s.adopt_recordings(list.recordings),
                         Err(e) => log::warn!("recordings.list: {e}"),
                     }
                     cx.notify();
@@ -393,6 +401,9 @@ impl DictationStore {
     }
 
     pub fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
+        if let Some(Notice::TranscriptionFailed(Some(id))) = &self.notice {
+            self.dismissed_failure = Some(id.clone());
+        }
         self.notice = None;
         cx.notify();
     }
@@ -998,7 +1009,7 @@ impl DictationStore {
                 }
                 match result {
                     Ok(list) => {
-                        s.recordings = list.recordings;
+                        s.adopt_recordings(list.recordings);
                         if matches!(
                             s.notice,
                             Some(Notice::TranscriptionFailed(_)) | Some(Notice::DiscardFailed)
@@ -1270,7 +1281,7 @@ mod tests {
     use conduit_protocol::{DictationStatus, RecordingList};
     use gpui_kit::{AppContext as _, TestAppContext};
 
-    fn recording(id: &str) -> RecordingDto {
+    pub(super) fn recording(id: &str) -> RecordingDto {
         RecordingDto {
             id: id.into(),
             created_at: 0,
@@ -1280,7 +1291,7 @@ mod tests {
         }
     }
 
-    fn chat(id: &str) -> Target {
+    pub(super) fn chat(id: &str) -> Target {
         Target {
             chat_id: Some(id.into()),
             folder_id: None,
