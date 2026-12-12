@@ -1,3 +1,5 @@
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
+    show composerDraftContextProvider;
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
     show WebEmbedNetwork;
 import 'package:conduit_core/ports/paths_port.dart';
@@ -296,7 +298,14 @@ final class ProtocolServices {
       local: ports.localTranscriber,
     );
     _dictation = DictationService(container, voice: voice);
-    _recordings = RecordingsService(drafts: drafts, dictation: dictation);
+    _recordings = RecordingsService(
+      drafts: drafts,
+      dictation: dictation,
+      // The app's composer's own draft, folder and all.
+      appDraft: shared
+          ? () => container.read(composerDraftContextProvider)
+          : null,
+    );
     _coreSettings = CoreSettingsService(container, events: events);
     _profile = ProfileService(container, accounts: accounts, auth: _auth);
     _admin = AdminService(container);

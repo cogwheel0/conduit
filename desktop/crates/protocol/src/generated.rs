@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-97e4495538a6";
+pub const PROTOCOL_VERSION: &str = "wire-e5e4a0908a1b";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -15095,6 +15095,15 @@ pub struct RecordingTarget {
     /// A new chat's folder; ignored with a `chatId`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_id: Option<String>,
+    /// The draft of the chat the app's own interface has open, resolved as
+    /// the app's composer resolves it (its folder, and its temporary and
+    /// read-only rules), on a host that follows the app's chat (the
+    /// phone's); `rpc.unsupported` elsewhere. `chatId` then names the chat
+    /// the caller sees open (null: a new chat), refused `resource.conflict`
+    /// (`reason: closed`) when the app has another; `folderId` is
+    /// `rpc.invalidParams`, since the app knows its new chat's folder.
+    #[serde(default)]
+    pub open_chat: bool,
 }
 
 /// What went wrong with a saved recording: its capture was cut short
@@ -15130,6 +15139,10 @@ pub struct RecordingDto {
     /// null when nothing went wrong or it has been transcribed since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<RecordingFailure>,
+    /// When `failure` was noted, as a count that only grows: of a draft's
+    /// recordings, the one with the largest is the failure to show.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_noted: Option<i64>,
 }
 
 /// Reply to `recordings.list` and `recordings.discard`: the draft's
@@ -15204,7 +15217,8 @@ pub struct RecordingSaved {
 }
 
 /// Params for `recordings.close` and `recordings.discard`, and for
-/// `GET /recordings/{id}` (as its query): a recording of a draft.
+/// `GET /recordings/{id}` (as its query, `openChat=1`): a recording of a
+/// draft.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordingRef {
@@ -15213,6 +15227,9 @@ pub struct RecordingRef {
     pub chat_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_id: Option<String>,
+    /// As `RecordingTarget.openChat`.
+    #[serde(default)]
+    pub open_chat: bool,
 }
 
 /// Params for `recordings.transcribe`: a saved recording, as text.
@@ -15232,6 +15249,9 @@ pub struct RecordingTranscribe {
     /// The chat's model, whose backend transcribes on the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
+    /// As `RecordingTarget.openChat`.
+    #[serde(default)]
+    pub open_chat: bool,
 }
 
 fn default_recording_transcribe_engine() -> String {

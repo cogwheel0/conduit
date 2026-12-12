@@ -897,6 +897,7 @@ final class ProtocolByteRoutes {
           id: id,
           chatId: _nonEmpty(query['chatId']),
           folderId: _nonEmpty(query['folderId']),
+          openChat: query['openChat'] == '1',
         ),
       );
       return ByteResponse(

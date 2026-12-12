@@ -52,6 +52,7 @@ impl Target {
         RecordingTarget {
             chat_id: self.chat_id.clone(),
             folder_id: self.folder_id.clone(),
+            open_chat: false,
         }
     }
 
@@ -915,6 +916,7 @@ impl DictationStore {
                         folder_id: reference.folder_id.clone(),
                         engine: if on_this_mac { "local" } else { "server" }.into(),
                         model_id: model,
+                        open_chat: false,
                     })
                     .await
                     .map(|t| t.text)
@@ -1032,6 +1034,7 @@ fn reference(target: &Target, id: &str) -> RecordingRef {
         id: id.to_string(),
         chat_id: target.chat_id.clone(),
         folder_id: target.folder_id.clone(),
+        open_chat: false,
     }
 }
 
@@ -1215,6 +1218,7 @@ mod tests {
                 byte_count: 96_000,
                 duration_ms: 3_000,
                 failure: None,
+                failure_noted: None,
             }),
             Duration::from_secs(3)
         );
@@ -1277,6 +1281,7 @@ mod tests {
             byte_count: 64_000,
             duration_ms: 2_000,
             failure: None,
+            failure_noted: None,
         }
     }
 

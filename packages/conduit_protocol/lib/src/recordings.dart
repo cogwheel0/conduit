@@ -19,6 +19,15 @@ abstract class RecordingTarget with _$RecordingTarget {
 
     /// A new chat's folder; ignored with a [chatId].
     String? folderId,
+
+    /// The draft of the chat the app's own interface has open, resolved as
+    /// the app's composer resolves it (its folder, and its temporary and
+    /// read-only rules), on a host that follows the app's chat (the
+    /// phone's); `rpc.unsupported` elsewhere. [chatId] then names the chat
+    /// the caller sees open (null: a new chat), refused `resource.conflict`
+    /// (`reason: closed`) when the app has another; [folderId] is
+    /// `rpc.invalidParams`, since the app knows its new chat's folder.
+    @Default(false) bool openChat,
   }) = _RecordingTarget;
 
   factory RecordingTarget.fromJson(Map<String, dynamic> json) =>
@@ -48,6 +57,10 @@ abstract class RecordingDto with _$RecordingDto {
     /// Its newest failure, from a dictation or a `recordings.transcribe`;
     /// null when nothing went wrong or it has been transcribed since.
     RecordingFailure? failure,
+
+    /// When [failure] was noted, as a count that only grows: of a draft's
+    /// recordings, the one with the largest is the failure to show.
+    int? failureNoted,
   }) = _RecordingDto;
 
   factory RecordingDto.fromJson(Map<String, dynamic> json) =>
@@ -110,13 +123,17 @@ abstract class RecordingSaved with _$RecordingSaved {
 }
 
 /// Params for `recordings.close` and `recordings.discard`, and for
-/// `GET /recordings/{id}` (as its query): a recording of a draft.
+/// `GET /recordings/{id}` (as its query, `openChat=1`): a recording of a
+/// draft.
 @freezed
 abstract class RecordingRef with _$RecordingRef {
   const factory RecordingRef({
     required String id,
     String? chatId,
     String? folderId,
+
+    /// As [RecordingTarget.openChat].
+    @Default(false) bool openChat,
   }) = _RecordingRef;
 
   factory RecordingRef.fromJson(Map<String, dynamic> json) =>
@@ -138,6 +155,9 @@ abstract class RecordingTranscribe with _$RecordingTranscribe {
 
     /// The chat's model, whose backend transcribes on the server.
     String? modelId,
+
+    /// As [RecordingTarget.openChat].
+    @Default(false) bool openChat,
   }) = _RecordingTranscribe;
 
   factory RecordingTranscribe.fromJson(Map<String, dynamic> json) =>

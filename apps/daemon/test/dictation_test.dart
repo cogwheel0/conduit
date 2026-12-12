@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart';
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -492,6 +493,16 @@ void main() {
         ComposerRecordingFailure.capture,
       );
       expect(await listed(), RecordingFailure.capture);
+      final first = (await saved.list(ref)).recordings.single.failureNoted!;
+      context.store!.recordings.noteFailure(
+        id,
+        ComposerRecordingFailure.transcription,
+      );
+      // A count that only grows: the newer failure has the larger one.
+      expect(
+        (await saved.list(ref)).recordings.single.failureNoted,
+        greaterThan(first),
+      );
 
       await saved.discard(RecordingRef(id: id, folderId: 'failing-folder'));
       expect(context.store!.recordings.failureOf(id), isNull);
@@ -511,6 +522,188 @@ void main() {
       await expectLater(failing, throwsA(isA<RpcError>()));
       final context = await drafts.contextFor(null, 'gone-folder');
       expect(context.store!.recordings.failureOf(id), isNull);
+    });
+  });
+
+  group("the app's open chat", () {
+    late ProtocolServices phone;
+    late RecordingsService open;
+
+    /// A host over the app's own container, as the phone's is.
+    ProtocolServices services({required bool sharesAppContainer}) {
+      final built = ProtocolServices(
+        events: EventBus(),
+        system: SystemService(
+          paths: testDaemonPaths,
+          platform: 'ios',
+          daemonVersion: '0.0.0-test',
+          requestStop: (_) {},
+        ),
+        ports: ProtocolHostPorts(
+          window: runtime.window,
+          sharesAppContainer: sharesAppContainer,
+        ),
+      );
+      addTearDown(built.dispose);
+      addTearDown(built.closeTransports);
+      built.attach(runtime.container);
+      return built;
+    }
+
+    setUp(() async {
+      phone = services(sharesAppContainer: true);
+      open = phone.recordings;
+      final app = runtime.container;
+      final before = (
+        folder: app.read(pendingFolderIdProvider),
+        chat: app.read(activeConversationProvider),
+        temporary: app.read(temporaryChatEnabledProvider),
+        provider: app.read(appSettingsProvider).directVoiceProvider,
+      );
+      addTearDown(() async {
+        app.read(pendingFolderIdProvider.notifier).set(before.folder);
+        app.read(activeConversationProvider.notifier).set(before.chat);
+        app.read(temporaryChatEnabledProvider.notifier).set(before.temporary);
+        await settings().setDirectVoiceProvider(before.provider);
+      });
+      app.read(activeConversationProvider.notifier).set(null);
+      app.read(temporaryChatEnabledProvider.notifier).set(false);
+      // The app's new chat, started in the folder "trips".
+      app.read(pendingFolderIdProvider.notifier).set('trips');
+      await settings().setDirectVoiceProvider(
+        DirectVoiceProviderSettings(
+          profileId: connectionId,
+          transcriptionModel: 'whisper-1',
+        ),
+      );
+    });
+
+    Future<String> record(String? folder) async {
+      final target = RecordingTarget(folderId: folder);
+      final id = (await recordings.begin(target, sessionId: 'w')).id!;
+      await recordings.append(
+        RecordingChunk(id: id, pcm: base64Encode(pcm(0.5))),
+      );
+      await recordings.close(RecordingRef(id: id));
+      addTearDown(
+        () => recordings.discard(RecordingRef(id: id, folderId: folder)),
+      );
+      return id;
+    }
+
+    test("lists, reads, transcribes and discards the open new chat's "
+        "draft in its folder, and no other's", () async {
+      final trip = await record('trips');
+      final elsewhere = await record(null);
+
+      final listed = await open.list(const RecordingTarget(openChat: true));
+      expect(listed.recordings.map((r) => r.id), [trip]);
+
+      final routes = ProtocolByteRoutes(
+        services: () => phone,
+        media: MediaService(ownServer: () async => null),
+      );
+      Future<ByteResponse> fetch(String id) async => (await routes.handle(
+        ByteRequest(
+          method: 'GET',
+          url: Uri(path: 'recordings/$id', query: 'openChat=1'),
+          headers: const <String, String>{},
+          read: () => const Stream<List<int>>.empty(),
+        ),
+      ))!;
+      final wav = await fetch(trip);
+      expect(wav.status, 200);
+      expect((wav.body! as Uint8List).length, 44 + 16000);
+      expect((await fetch(elsewhere)).status, 404);
+
+      final transcript = await open.transcribe(
+        RecordingTranscribe(id: trip, openChat: true, modelId: modelId),
+      );
+      expect(transcript.text, 'A fake transcript.');
+      await expectLater(
+        open.transcribe(
+          RecordingTranscribe(id: elsewhere, openChat: true, modelId: modelId),
+        ),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.notFound,
+          ),
+        ),
+      );
+
+      final after = await open.discard(RecordingRef(id: trip, openChat: true));
+      expect(after.recordings, isEmpty);
+      // The no-folder draft's recording is still there.
+      expect(
+        (await recordings.list(const RecordingTarget())).recordings
+            .map((r) => r.id),
+        contains(elsewhere),
+      );
+    });
+
+    test('a temporary or read-only open chat keeps none', () async {
+      final app = runtime.container;
+      app.read(temporaryChatEnabledProvider.notifier).set(true);
+      expect(
+        (await open.list(const RecordingTarget(openChat: true))).stored,
+        isFalse,
+      );
+      app.read(temporaryChatEnabledProvider.notifier).set(false);
+      // Another user's chat, shared with this one.
+      final shared = Conversation(
+        id: 'shared-sunset',
+        title: 'Sunset',
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+        userId: 'someone-else',
+      );
+      app.read(activeConversationProvider.notifier).set(shared);
+      expect(
+        (await open.list(
+          const RecordingTarget(chatId: 'shared-sunset', openChat: true),
+        )).stored,
+        isFalse,
+      );
+    });
+
+    test(
+      'names only the chat the app has open, and no folder of its own',
+      () async {
+        await expectLater(
+          open.list(const RecordingTarget(chatId: 'another', openChat: true)),
+          throwsA(
+            isA<RpcError>()
+                .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+                .having((e) => e.args['reason'], 'reason', 'closed'),
+          ),
+        );
+        await expectLater(
+          open.list(const RecordingTarget(folderId: 'trips', openChat: true)),
+          throwsA(
+            isA<RpcError>().having(
+              (e) => e.code,
+              'code',
+              ConduitErrorCodes.invalidParams,
+            ),
+          ),
+        );
+      },
+    );
+
+    test("a host that follows no app's chat refuses it", () async {
+      final desk = services(sharesAppContainer: false).recordings;
+      await expectLater(
+        desk.list(const RecordingTarget(openChat: true)),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.unsupported,
+          ),
+        ),
+      );
     });
   });
 }
