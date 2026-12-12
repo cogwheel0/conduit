@@ -353,14 +353,6 @@ enum PlatformNativeChatPageHandOffKind {
   /// does.
   openChat,
 
-  /// Open the chat's settings in Flutter's sheet (the editor, or what
-  /// applies), which the native page leaves the screen to while it is up.
-  chatSettings,
-
-  /// Open the Hermes chat's Context & Usage in Flutter's sheet, which the
-  /// native page leaves the screen to while it is up.
-  hermesContext,
-
   /// Show Flutter's chat page for the same chat until the next chat opens.
   stepAside,
 

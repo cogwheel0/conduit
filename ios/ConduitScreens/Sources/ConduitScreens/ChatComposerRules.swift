@@ -712,11 +712,14 @@ public struct PageNotices: Equatable, Sendable {
     /// notice it comes back with.
     public var action: String?
     public var revision: Int?
+    /// The page's conversation it is about (an edit's refusal); nil: any.
+    public var conversation: Int?
 
-    public init(text: String, action: String? = nil, revision: Int? = nil) {
+    public init(text: String, action: String? = nil, revision: Int? = nil, conversation: Int? = nil) {
       self.text = text
       self.action = action
       self.revision = revision
+      self.conversation = conversation
     }
   }
 
@@ -736,15 +739,21 @@ public struct PageNotices: Equatable, Sendable {
     waiting.append(Notice(text: text, action: action, revision: revision))
   }
 
-  /// One of the page's own.
-  public mutating func page(_ text: String) {
-    waiting.append(Notice(text: text))
+  /// One of the page's own, about `conversation` when it is one's only.
+  public mutating func page(_ text: String, conversation: Int? = nil) {
+    waiting.append(Notice(text: text, conversation: conversation))
   }
 
-  /// The next to say, once nothing is coming or going over the page.
-  public mutating func next(canPresent: Bool) -> Notice? {
-    guard canPresent, !waiting.isEmpty else { return nil }
-    return waiting.removeFirst()
+  /// The next to say, once nothing is coming or going over the page. One
+  /// about a conversation the page no longer shows is dropped unsaid.
+  public mutating func next(canPresent: Bool, conversation: Int? = nil) -> Notice? {
+    guard canPresent else { return nil }
+    while !waiting.isEmpty {
+      let notice = waiting.removeFirst()
+      if let about = notice.conversation, about != conversation { continue }
+      return notice
+    }
+    return nil
   }
 }
 

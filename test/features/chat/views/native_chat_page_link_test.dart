@@ -116,8 +116,6 @@ void main() {
       openComputer: () {},
       resolveChat: (_) => null,
       openChat: (_) async {},
-      openChatSettings: () {},
-      openHermesContext: () {},
       applyDraft: (_, _) => false,
       openAttachments: () {},
       startDictation: () {},

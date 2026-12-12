@@ -563,8 +563,6 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         case .setTemporary(let on): PlatformNativeChatPageHandOff(kind: .setTemporary, accepted: on)
         case .openComputer: PlatformNativeChatPageHandOff(kind: .openComputer)
         case .openChat(let chatId): PlatformNativeChatPageHandOff(kind: .openChat, chatId: chatId)
-        case .chatSettings: PlatformNativeChatPageHandOff(kind: .chatSettings)
-        case .hermesContext: PlatformNativeChatPageHandOff(kind: .hermesContext)
         case .stepAside: PlatformNativeChatPageHandOff(kind: .stepAside)
         case .draft(let text, let chatId, let revision):
           PlatformNativeChatPageHandOff(

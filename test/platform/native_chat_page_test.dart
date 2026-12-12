@@ -78,8 +78,6 @@ void main() {
     resolveChat: resolveChat ?? _chat,
     openChat: (chat) async => did.add('open ${chat.id}'),
     whereShown: whereShown,
-    openChatSettings: () => did.add('chat settings'),
-    openHermesContext: () => did.add('context'),
     applyDraft: (chatId, text) {
       if (chatId != composerChat) return false;
       did.add('draft $text');
@@ -1120,8 +1118,8 @@ void main() {
       });
     });
 
-    test('the bar\'s switch, Computer, a copy and the chat\'s sheets run at '
-        'once, the page staying up until what Flutter draws covers it', () {
+    test('the bar\'s switch, Computer and a copy run at once, the page '
+        'staying up until what Flutter draws covers it', () {
       fakeAsync((async) {
         shownOn(page);
         async.flushMicrotasks();
@@ -1134,8 +1132,6 @@ void main() {
           ),
           PlatformNativeChatPageHandOff(kind: _Kind.openComputer),
           PlatformNativeChatPageHandOff(kind: _Kind.openChat, chatId: 'c2'),
-          PlatformNativeChatPageHandOff(kind: _Kind.chatSettings),
-          PlatformNativeChatPageHandOff(kind: _Kind.hermesContext),
           // Nothing to act on: refused, nothing run.
           PlatformNativeChatPageHandOff(kind: _Kind.setTemporary),
           PlatformNativeChatPageHandOff(kind: _Kind.openChat),
@@ -1143,14 +1139,8 @@ void main() {
           page.handOff(request).then(answers.add);
           async.flushMicrotasks();
         }
-        check(answers).deepEquals([true, true, true, true, true, false, false]);
-        check(did).deepEquals([
-          'temporary on',
-          'computer',
-          'open c2',
-          'chat settings',
-          'context',
-        ]);
+        check(answers).deepEquals([true, true, true, false, false]);
+        check(did).deepEquals(['temporary on', 'computer', 'open c2']);
         verifyNever(() => api.dismiss(any()));
       });
     });
