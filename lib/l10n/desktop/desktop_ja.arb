@@ -1433,6 +1433,11 @@
       }
     }
   },
+  "desktopCopyAnswer": "回答をコピー",
+  "desktopCopyMessage": "メッセージをコピー",
+  "desktopEditMessage": "メッセージを編集",
+  "desktopMoreActionsForAnswer": "回答のその他の操作",
+  "desktopMoreActionsForMessage": "メッセージのその他の操作",
   "desktopNewFolder": "新しいフォルダ",
   "desktopNoAccountInUse": "使用中の Open WebUI アカウントはありません。",
   "desktopOr": "または",

@@ -1433,6 +1433,11 @@
       }
     }
   },
+  "desktopCopyAnswer": "Kopírovat odpověď",
+  "desktopCopyMessage": "Kopírovat zprávu",
+  "desktopEditMessage": "Upravit zprávu",
+  "desktopMoreActionsForAnswer": "Další akce pro odpověď",
+  "desktopMoreActionsForMessage": "Další akce pro zprávu",
   "desktopNewFolder": "Nová složka",
   "desktopNoAccountInUse": "Nepoužívá se žádný účet Open WebUI.",
   "desktopOr": "nebo",
