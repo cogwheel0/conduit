@@ -172,6 +172,8 @@
   "desktopHermesChatHidden": "채팅을 숨겼습니다. Hermes 섹션의 숨긴 채팅에서 찾을 수 있습니다.",
   "desktopHermesHiddenChatsFooter": "이 Mac에서 Hermes 목록에서 숨긴 채팅입니다. 클릭하여 열거나 숨기기를 해제해 목록에 다시 표시하세요.",
   "desktopHermesHiddenChatsFooterPc": "이 컴퓨터에서 Hermes 목록에서 숨긴 채팅입니다. 클릭하여 열거나 숨기기를 해제해 목록에 다시 표시하세요.",
+  "desktopHermesHiddenChatsEmpty": "이 Mac에서 숨긴 채팅이 없습니다.",
+  "desktopHermesHiddenChatsEmptyPc": "이 컴퓨터에서 숨긴 채팅이 없습니다.",
   "desktopHermesSessionsFailed": "Hermes 채팅을 불러올 수 없습니다.",
   "desktopLibreChatSignInSubtitle": "LibreChat 계정으로 로그인하세요.",
   "desktopHermesConnectionsFooter": "연결을 클릭하면 사용합니다. Hermes의 채팅, 예약된 에이전트, MCP 서버는 사용 중인 연결을 따릅니다.",

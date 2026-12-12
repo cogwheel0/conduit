@@ -172,6 +172,8 @@
   "desktopHermesChatHidden": "Chat je skrytý. Nájdete ho v časti Skryté chaty v sekcii Hermes.",
   "desktopHermesHiddenChatsFooter": "Chaty skryté v zozname Hermes na tomto Macu. Kliknutím chat otvoríte, alebo ho zobrazte, aby sa v zozname znova objavil.",
   "desktopHermesHiddenChatsFooterPc": "Chaty skryté v zozname Hermes na tomto počítači. Kliknutím chat otvoríte, alebo ho zobrazte, aby sa v zozname znova objavil.",
+  "desktopHermesHiddenChatsEmpty": "Na tomto Macu nie sú žiadne skryté chaty.",
+  "desktopHermesHiddenChatsEmptyPc": "Na tomto počítači nie sú žiadne skryté chaty.",
   "desktopHermesSessionsFailed": "Chaty Hermes sa nepodarilo načítať.",
   "desktopLibreChatSignInSubtitle": "Prihláste sa účtom LibreChat.",
   "desktopHermesConnectionsFooter": "Kliknutím na pripojenie ho začnete používať. Chaty Hermes, naplánovaní agenti a servery MCP sa riadia tým, ktoré práve používate.",

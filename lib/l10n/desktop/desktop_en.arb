@@ -6234,6 +6234,14 @@
   "@desktopHermesHiddenChatsFooterPc": {
     "description": "The Mac's desktopHermesHiddenChatsFooter on Windows and Linux (\"this computer\" for \"this Mac\")."
   },
+  "desktopHermesHiddenChatsEmpty": "No chats hidden on this Mac.",
+  "@desktopHermesHiddenChatsEmpty": {
+    "description": "Hidden Chats pane (Hermes) when no chats are hidden: on the Mac, \"this Mac\", as the pane's footer says (the phone's hermesHiddenChatsEmpty says \"this device\")."
+  },
+  "desktopHermesHiddenChatsEmptyPc": "No chats hidden on this computer.",
+  "@desktopHermesHiddenChatsEmptyPc": {
+    "description": "The Mac's desktopHermesHiddenChatsEmpty on Windows and Linux (\"this computer\" for \"this Mac\")."
+  },
   "desktopHermesSessionsFailed": "Couldn't load Hermes chats.",
   "@desktopHermesSessionsFailed": {
     "description": "Sidebar hint in the Hermes section when the session list could not be read; a Try Again button follows."

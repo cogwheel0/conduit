@@ -172,6 +172,8 @@
   "desktopHermesChatHidden": "Chat nascosta. La trovi in Chat nascoste nella sezione Hermes.",
   "desktopHermesHiddenChatsFooter": "Chat nascoste dall’elenco di Hermes su questo Mac. Fai clic su una per aprirla, oppure mostrala di nuovo per rivederla nell’elenco.",
   "desktopHermesHiddenChatsFooterPc": "Chat nascoste dall’elenco di Hermes su questo computer. Fai clic su una per aprirla, oppure mostrala di nuovo per rivederla nell’elenco.",
+  "desktopHermesHiddenChatsEmpty": "Nessuna chat nascosta su questo Mac.",
+  "desktopHermesHiddenChatsEmptyPc": "Nessuna chat nascosta su questo computer.",
   "desktopHermesSessionsFailed": "Impossibile caricare le chat di Hermes.",
   "desktopLibreChatSignInSubtitle": "Accedi con il tuo account LibreChat.",
   "desktopHermesConnectionsFooter": "Fai clic su una connessione per usarla. Chat, agenti pianificati e server MCP di Hermes seguono quella in uso.",

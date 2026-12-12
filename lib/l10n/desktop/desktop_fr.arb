@@ -172,6 +172,8 @@
   "desktopHermesChatHidden": "Conversation masquée. Retrouvez-la dans Conversations masquées, dans la section Hermes.",
   "desktopHermesHiddenChatsFooter": "Conversations masquées de la liste Hermes sur ce Mac. Cliquez sur l’une d’elles pour l’ouvrir, ou affichez-la pour qu’elle revienne dans la liste.",
   "desktopHermesHiddenChatsFooterPc": "Conversations masquées de la liste Hermes sur cet ordinateur. Cliquez sur l’une d’elles pour l’ouvrir, ou affichez-la pour qu’elle revienne dans la liste.",
+  "desktopHermesHiddenChatsEmpty": "Aucune conversation masquée sur ce Mac.",
+  "desktopHermesHiddenChatsEmptyPc": "Aucune conversation masquée sur cet ordinateur.",
   "desktopHermesSessionsFailed": "Impossible de charger les conversations Hermes.",
   "desktopLibreChatSignInSubtitle": "Connectez-vous avec votre compte LibreChat.",
   "desktopHermesConnectionsFooter": "Cliquez sur une connexion pour l’utiliser. Les conversations, agents planifiés et serveurs MCP de Hermes suivent la connexion utilisée.",
