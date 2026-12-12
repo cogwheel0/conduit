@@ -443,6 +443,19 @@ void main() {
       ).error,
       'The model is unavailable',
     );
+    // A refusal with no words leaves nothing to show.
+    expect(
+      queuedCompletionDto(
+        const QueuedCompletionDisplay(
+          assistantMessageId: 'a',
+          phase: QueuedCompletionPhase.failed,
+          isOffline: false,
+          lastError:
+              'SyncTerminalException(400): Chat completion failed (400): ',
+        ),
+      ).error,
+      isNull,
+    );
     // A server whose refusal is the word the outbox uses for itself.
     expect(
       queuedCompletionDto(

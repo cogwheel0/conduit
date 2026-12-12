@@ -247,9 +247,11 @@ QueuedCompletionDto queuedCompletionDto(
 }) {
   // `offline` alone is the outbox's own mark, not a server's words.
   final raw = display.lastError?.trim();
+  // Stripped before trimming: a refusal with no words ends in a prefix's
+  // own space.
   final error = raw == 'offline'
       ? null
-      : raw?.replaceFirst(_refusalPrefix, '').trim();
+      : display.lastError?.trimLeft().replaceFirst(_refusalPrefix, '').trim();
   return QueuedCompletionDto(
     failed: display.showsFailed,
     offline: display.isOffline,
