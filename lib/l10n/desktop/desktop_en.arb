@@ -4287,6 +4287,16 @@
       }
     }
   },
+  "desktopCopyAnswer": "Copy Answer",
+  "@desktopCopyAnswer": {"description": "Accessible name of the Copy button under an answer (its tooltip stays \"Copy\")."},
+  "desktopCopyMessage": "Copy Message",
+  "@desktopCopyMessage": {"description": "Accessible name of the Copy button beside a message you sent (its tooltip stays \"Copy\")."},
+  "desktopEditMessage": "Edit Message",
+  "@desktopEditMessage": {"description": "Accessible name of the Edit button beside a message you sent (its tooltip stays \"Edit\")."},
+  "desktopMoreActionsForAnswer": "More Actions for Answer",
+  "@desktopMoreActionsForAnswer": {"description": "Accessible name of the … button under an answer (its tooltip stays \"More\")."},
+  "desktopMoreActionsForMessage": "More Actions for Message",
+  "@desktopMoreActionsForMessage": {"description": "Accessible name of the … button beside a message you sent (its tooltip stays \"More\")."},
   "desktopNewFolder": "New Folder",
   "@desktopNewFolder": {
     "description": "Sidebar button that creates a folder."

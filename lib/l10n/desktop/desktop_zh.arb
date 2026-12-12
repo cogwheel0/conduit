@@ -1433,6 +1433,11 @@
       }
     }
   },
+  "desktopCopyAnswer": "复制回答",
+  "desktopCopyMessage": "复制消息",
+  "desktopEditMessage": "编辑消息",
+  "desktopMoreActionsForAnswer": "回答的更多操作",
+  "desktopMoreActionsForMessage": "消息的更多操作",
   "desktopNewFolder": "新建文件夹",
   "desktopNoAccountInUse": "当前没有使用 Open WebUI 账户。",
   "desktopOr": "或",
