@@ -227,6 +227,7 @@ pub struct ChatPane {
 }
 
 pub mod more_items;
+pub mod send_refusal;
 
 /// What [`ChatPane::settings_offer`] holds.
 #[derive(Clone, Debug, PartialEq)]
@@ -1581,12 +1582,22 @@ impl ChatPane {
                         } => {}
                         // The side pane's (the main window binds it).
                         ChatStoreEvent::ArtifactCompleted { .. } => {}
-                        ChatStoreEvent::Failed { action, reason, .. } => {
+                        ChatStoreEvent::Failed {
+                            action,
+                            reason,
+                            args,
+                            ..
+                        } => {
                             // Not read again: a held command stays in the draft.
                             if *action == ChatAction::Load {
                                 this.held_command = None;
                             }
-                            let text = failure_text(*action, reason.as_deref(), &l10n);
+                            let text = if *action == ChatAction::Send {
+                                let models = this.composer_store.read(cx).models.clone();
+                                send_refusal::send_failure_text(args, models.as_ref(), &l10n)
+                            } else {
+                                failure_text(*action, reason.as_deref(), &l10n)
+                            };
                             this.toast(NoticeLevel::Warning, text, cx);
                         }
                         // Gone (deleted elsewhere): the files its message
@@ -1871,9 +1882,10 @@ impl ChatPane {
                         .unwrap_or(false);
                     if !marked && e.args.contains_key("fileId") {
                         let _ = this.update(cx, |p, cx| {
-                            let text = failure_text(
-                                ChatAction::Send,
-                                e.args.get("reason").map(String::as_str),
+                            let models = p.composer_store.read(cx).models.clone();
+                            let text = send_refusal::send_failure_text(
+                                &e.args,
+                                models.as_ref(),
                                 cx.l10n(),
                             );
                             p.toast(NoticeLevel::Warning, text, cx);
@@ -1987,7 +1999,12 @@ impl ChatPane {
                             .composer
                             .update(cx, |c, cx| c.send_failed(&text, used, &e, window, cx))
                         {
-                            let msg = cx.l10n().desktop_action_failed();
+                            let models = this.composer_store.read(cx).models.clone();
+                            let msg = send_refusal::send_failure_text(
+                                &e.args,
+                                models.as_ref(),
+                                cx.l10n(),
+                            );
                             this.toast(NoticeLevel::Warning, msg, cx);
                         }
                     }
@@ -7947,6 +7964,7 @@ mod tests {
             assert_eq!(daemon.calls::<methods::PromptsRender>().len(), renders);
         }
 
+        mod compare_refusals;
         mod files;
         mod settings;
 
