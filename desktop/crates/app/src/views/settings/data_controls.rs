@@ -361,9 +361,9 @@ impl DataControlsPane {
             Some("emptyImport") => l10n.chat_data_controls_import_empty(),
             Some("fileTooLarge") => l10n.chat_data_controls_import_too_large(),
             Some("forbidden") => l10n.chat_data_controls_forbidden(),
-            Some("pendingWork") => l10n.chat_data_controls_work_changed(),
+            Some("pendingWork") => l10n.chat_data_controls_work_changed_here(),
             Some("responseRunning") => l10n.chat_data_controls_response_running(),
-            Some("localWorkChanged") => l10n.chat_data_controls_local_changed(),
+            Some("localWorkChanged") => l10n.chat_data_controls_local_changed_here(),
             Some("serverRefused") => l10n.chat_data_controls_refused(),
             Some("outcomeUnknown") if importing => l10n.chat_data_controls_import_unknown(),
             Some("outcomeUnknown") => l10n.chat_data_controls_unknown(),
@@ -384,7 +384,7 @@ impl DataControlsPane {
         let (account, server) = self.owner(cx);
         let spec = SheetSpec::new(
             l10n.chat_data_controls_export_confirm_title(),
-            l10n.chat_data_controls_export_confirm_message(&account, &server),
+            l10n.chat_data_controls_export_confirm_message_here(&account, &server),
             l10n.chat_data_controls_export_action(),
             l10n.cancel(),
         );
@@ -604,7 +604,8 @@ impl DataControlsPane {
             )
             .destructive(),
             Bulk::Delete => {
-                let mut message = l10n.chat_data_controls_delete_all_message(&account, &server);
+                let mut message =
+                    l10n.chat_data_controls_delete_all_message_here(&account, &server);
                 if unsent > 0 {
                     message = format!(
                         "{message}\n\n{}",
@@ -749,7 +750,7 @@ impl Render for DataControlsPane {
                 rows.push(
                     settings_row(
                         Some(IconName::Smartphone),
-                        l10n.chat_data_controls_local_only(summary.local_only),
+                        l10n.chat_data_controls_local_only_here(summary.local_only),
                         None,
                         div(),
                         cx,
@@ -866,7 +867,7 @@ impl Render for DataControlsPane {
             settings_section(
                 l10n.chat_data_controls_manage_section(),
                 Some(
-                    l10n.chat_data_controls_delete_footer(&account, &server)
+                    l10n.chat_data_controls_delete_footer_here(&account, &server)
                         .into(),
                 ),
                 manage,
