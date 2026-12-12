@@ -550,7 +550,7 @@ extension NativeScreenBridge: NativeChatPageHostApi {
       // Picks the app does not take are not left in the staging folder.
       let staged: [String] =
         switch request {
-        case .attachFiles(let paths, _, _, _), .pasteImages(let paths, _): paths
+        case .attachFiles(let paths, _, _, _), .pasteImages(let paths, _, _): paths
         default: []
         }
       guard let messenger = host?.messenger else {
@@ -583,8 +583,9 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         case .attachFiles(let paths, let names, let images, let token):
           PlatformNativeChatPageHandOff(
             kind: .attachFiles, revision: Int64(token), paths: paths, names: names, images: images)
-        case .pasteImages(let paths, let names):
-          PlatformNativeChatPageHandOff(kind: .pasteImages, paths: paths, names: names, images: true)
+        case .pasteImages(let paths, let names, let owner):
+          PlatformNativeChatPageHandOff(
+            kind: .pasteImages, revision: Int64(owner), paths: paths, names: names, images: true)
         case .removeAttachment(let key): PlatformNativeChatPageHandOff(kind: .removeAttachment, text: key)
         case .readAloud(let messageIds, let version):
           PlatformNativeChatPageHandOff(
@@ -723,7 +724,7 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         activeSwitches: (state.attachActions ?? []).filter { $0.kind == .toggle && $0.selected }.map {
           ChatPageFacts.ActiveSwitch(id: $0.id, label: $0.label, symbol: $0.sfSymbol)
         },
-        pastesImages: state.pastesImages)
+        pasteOwner: state.pasteOwner.map { Int($0) })
     }
   }
 

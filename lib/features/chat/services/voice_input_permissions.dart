@@ -25,8 +25,11 @@ Future<VoiceInputRefusal?> readVoiceInputRefusal({
   required bool deviceRecognizer,
 }) async {
   try {
+    final microphone = await Permission.microphone.status;
     return voiceInputRefusalOf(
-      microphone: await Permission.microphone.status,
+      microphone: microphone.isGranted
+          ? microphone
+          : _microphoneAnswer ?? microphone,
       speechRecognition: deviceRecognizer
           ? await Permission.speech.status
           : PermissionStatus.granted,
@@ -36,17 +39,27 @@ Future<VoiceInputRefusal?> readVoiceInputRefusal({
   }
 }
 
+/// The last answer to a request for the microphone. Android's status reads
+/// a microphone refused for good as only denied; the request it answers
+/// without asking says permanently denied.
+PermissionStatus? _microphoneAnswer;
+
 /// Whether the microphone may be used, asking for it when it has not been
 /// granted.
 Future<bool> ensureMicrophonePermission() async {
   try {
     final status = await Permission.microphone.status;
-    if (status.isGranted) return true;
+    if (status.isGranted) {
+      _microphoneAnswer = null;
+      return true;
+    }
     // On a fresh install iOS reports the "not determined" state as denied.
     // Actively request so the system permission dialog is surfaced instead
     // of silently failing the voice flow. A permanently denied permission
     // simply returns its current status without re-prompting.
-    return (await Permission.microphone.request()).isGranted;
+    final answer = await Permission.microphone.request();
+    _microphoneAnswer = answer;
+    return answer.isGranted;
   } catch (_) {
     return false;
   }

@@ -2319,16 +2319,34 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
-  /// Images pasted into the native page's field: as its Photos picks, for
-  /// what shows now (the page drops a paste whose chat changed while it
-  /// was copied). Where the model reads no images any more, they go
+  /// Images pasted into the native page's field in the attach generation
+  /// [pastedIn] ([_pasteOwner]): as its Photos picks, while that generation
+  /// still shows. A chat, model or New Chat since then drops them, as a
+  /// pick is dropped. Where the model reads no images any more, they go
   /// unsaid, as this page's own paste.
-  Future<void> _attachNativePaste(List<String> paths, List<String> names) {
+  Future<void> _attachNativePaste(
+    List<String> paths,
+    List<String> names,
+    int pastedIn,
+  ) {
     if (composerAcceptsImageInput(ref.read)) {
       final owner = _captureAttachOwner();
-      return _attachNativePicks(paths, names, images: true, owner: owner);
+      return _attachNativePicks(
+        paths,
+        names,
+        images: true,
+        owner: owner.generation == pastedIn ? owner : null,
+      );
     }
     return Future.wait(paths.map(cleanupTerminalAttachmentFile));
+  }
+
+  /// The attach generation a paste on the native page is taken for, where
+  /// the model reads images; watched from the page's build.
+  int? _pasteOwner() {
+    if (!composerAcceptsImageInput(ref.watch)) return null;
+    _observeAttachOwner();
+    return _attachGenerations.current;
   }
 
   void _handleFileAttachment() async {
@@ -5334,7 +5352,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         TtsPlaybackStatus.error => PlatformNativeChatReadAloud.failed,
       },
       readAloudUsable: !speech.initialized || speech.available,
-      pastesImages: composerAcceptsImageInput(ref.watch),
+      pasteOwner: _pasteOwner(),
     );
   }
 
@@ -5397,8 +5415,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             _attachNativePicks(paths, names, images: images, owner: owner),
           );
         },
-        pasteImages: (paths, names) {
-          if (mounted) unawaited(_attachNativePaste(paths, names));
+        pasteImages: (paths, names, owner) {
+          if (mounted) unawaited(_attachNativePaste(paths, names, owner));
         },
         removeAttachment: (key) {
           if (mounted) _removeTrayItem(key);

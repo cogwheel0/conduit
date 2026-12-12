@@ -1708,7 +1708,7 @@ class PlatformNativeChatPageState {
     this.composerNoticeAction,
     this.attachActions,
     required this.tray,
-    required this.pastesImages,
+    this.pasteOwner,
   });
 
   /// The app's open chat, as the protocol's `chats.list` names it; null on
@@ -1811,10 +1811,10 @@ class PlatformNativeChatPageState {
   /// yet (plus shows, with the last list the page had).
   List<PlatformKeyboardAttachmentActionConfig>? attachActions;
 
-  /// The composer's tray: its files and context; [pastesImages]: it takes
-  /// a pasted image (the model reads images).
+  /// The composer's tray: its files and context; [pasteOwner]: the attach
+  /// generation a pasted image is taken for, null where none is taken.
   List<PlatformNativeChatTrayItem> tray;
-  bool pastesImages;
+  int? pasteOwner;
 }
 
 /// What the native chat page asks Flutter to do.
@@ -1897,7 +1897,7 @@ enum PlatformNativeChatPageHandOffKind {
   /// offered ([PlatformNativeChatPageState.composerNoticeAction]).
   composerNoticeAction,
 
-  /// Attach the images pasted into the field (`paths`, shown as `names`).
+  /// Attach images pasted (`paths`, shown as `names`) for `revision`'s owner.
   pasteImages,
 
   /// Start a voice call; its screen is Flutter's page's, which shows it.

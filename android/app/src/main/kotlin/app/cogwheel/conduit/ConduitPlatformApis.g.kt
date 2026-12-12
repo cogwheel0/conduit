@@ -651,7 +651,7 @@ enum class PlatformNativeChatPageHandOffKind(val raw: Int) {
    * offered ([PlatformNativeChatPageState.composerNoticeAction]).
    */
   COMPOSER_NOTICE_ACTION(21),
-  /** Attach the images pasted into the field (`paths`, shown as `names`). */
+  /** Attach images pasted (`paths`, shown as `names`) for `revision`'s owner. */
   PASTE_IMAGES(22),
   /** Start a voice call; its screen is Flutter's page's, which shows it. */
   VOICE_CALL(23);
@@ -4679,11 +4679,11 @@ data class PlatformNativeChatPageState (
    */
   val attachActions: List<PlatformKeyboardAttachmentActionConfig>? = null,
   /**
-   * The composer's tray: its files and context; [pastesImages]: it takes
-   * a pasted image (the model reads images).
+   * The composer's tray: its files and context; [pasteOwner]: the attach
+   * generation a pasted image is taken for, null where none is taken.
    */
   val tray: List<PlatformNativeChatTrayItem>,
-  val pastesImages: Boolean
+  val pasteOwner: Long? = null
 )
  {
   companion object {
@@ -4721,8 +4721,8 @@ data class PlatformNativeChatPageState (
       val composerNoticeAction = pigeonVar_list[30] as String?
       val attachActions = pigeonVar_list[31] as List<PlatformKeyboardAttachmentActionConfig>?
       val tray = pigeonVar_list[32] as List<PlatformNativeChatTrayItem>
-      val pastesImages = pigeonVar_list[33] as Boolean
-      return PlatformNativeChatPageState(chatId, title, model, showsModel, readOnly, temporary, hermes, answering, temporaryAction, temporaryActionEnabled, computer, showsNewChat, rightToLeft, languageTag, pageColor, pageTextColor, draft, draftChatId, draftRead, draftRevision, sendOnEnter, regenerates, deletes, inlineActions, readAloudMessageId, readAloud, readAloudUsable, dictation, composerNotice, composerNoticeRevision, composerNoticeAction, attachActions, tray, pastesImages)
+      val pasteOwner = pigeonVar_list[33] as Long?
+      return PlatformNativeChatPageState(chatId, title, model, showsModel, readOnly, temporary, hermes, answering, temporaryAction, temporaryActionEnabled, computer, showsNewChat, rightToLeft, languageTag, pageColor, pageTextColor, draft, draftChatId, draftRead, draftRevision, sendOnEnter, regenerates, deletes, inlineActions, readAloudMessageId, readAloud, readAloudUsable, dictation, composerNotice, composerNoticeRevision, composerNoticeAction, attachActions, tray, pasteOwner)
     }
   }
   fun toList(): List<Any?> {
@@ -4760,7 +4760,7 @@ data class PlatformNativeChatPageState (
       composerNoticeAction,
       attachActions,
       tray,
-      pastesImages,
+      pasteOwner,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -4771,7 +4771,7 @@ data class PlatformNativeChatPageState (
       return true
     }
     val other = other as PlatformNativeChatPageState
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.model, other.model) && ConduitPlatformApisPigeonUtils.deepEquals(this.showsModel, other.showsModel) && ConduitPlatformApisPigeonUtils.deepEquals(this.readOnly, other.readOnly) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporary, other.temporary) && ConduitPlatformApisPigeonUtils.deepEquals(this.hermes, other.hermes) && ConduitPlatformApisPigeonUtils.deepEquals(this.answering, other.answering) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporaryAction, other.temporaryAction) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporaryActionEnabled, other.temporaryActionEnabled) && ConduitPlatformApisPigeonUtils.deepEquals(this.computer, other.computer) && ConduitPlatformApisPigeonUtils.deepEquals(this.showsNewChat, other.showsNewChat) && ConduitPlatformApisPigeonUtils.deepEquals(this.rightToLeft, other.rightToLeft) && ConduitPlatformApisPigeonUtils.deepEquals(this.languageTag, other.languageTag) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageColor, other.pageColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageTextColor, other.pageTextColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.draft, other.draft) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftChatId, other.draftChatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftRead, other.draftRead) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftRevision, other.draftRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.sendOnEnter, other.sendOnEnter) && ConduitPlatformApisPigeonUtils.deepEquals(this.regenerates, other.regenerates) && ConduitPlatformApisPigeonUtils.deepEquals(this.deletes, other.deletes) && ConduitPlatformApisPigeonUtils.deepEquals(this.inlineActions, other.inlineActions) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloudMessageId, other.readAloudMessageId) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloud, other.readAloud) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloudUsable, other.readAloudUsable) && ConduitPlatformApisPigeonUtils.deepEquals(this.dictation, other.dictation) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNotice, other.composerNotice) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNoticeRevision, other.composerNoticeRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNoticeAction, other.composerNoticeAction) && ConduitPlatformApisPigeonUtils.deepEquals(this.attachActions, other.attachActions) && ConduitPlatformApisPigeonUtils.deepEquals(this.tray, other.tray) && ConduitPlatformApisPigeonUtils.deepEquals(this.pastesImages, other.pastesImages)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.model, other.model) && ConduitPlatformApisPigeonUtils.deepEquals(this.showsModel, other.showsModel) && ConduitPlatformApisPigeonUtils.deepEquals(this.readOnly, other.readOnly) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporary, other.temporary) && ConduitPlatformApisPigeonUtils.deepEquals(this.hermes, other.hermes) && ConduitPlatformApisPigeonUtils.deepEquals(this.answering, other.answering) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporaryAction, other.temporaryAction) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporaryActionEnabled, other.temporaryActionEnabled) && ConduitPlatformApisPigeonUtils.deepEquals(this.computer, other.computer) && ConduitPlatformApisPigeonUtils.deepEquals(this.showsNewChat, other.showsNewChat) && ConduitPlatformApisPigeonUtils.deepEquals(this.rightToLeft, other.rightToLeft) && ConduitPlatformApisPigeonUtils.deepEquals(this.languageTag, other.languageTag) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageColor, other.pageColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageTextColor, other.pageTextColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.draft, other.draft) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftChatId, other.draftChatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftRead, other.draftRead) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftRevision, other.draftRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.sendOnEnter, other.sendOnEnter) && ConduitPlatformApisPigeonUtils.deepEquals(this.regenerates, other.regenerates) && ConduitPlatformApisPigeonUtils.deepEquals(this.deletes, other.deletes) && ConduitPlatformApisPigeonUtils.deepEquals(this.inlineActions, other.inlineActions) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloudMessageId, other.readAloudMessageId) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloud, other.readAloud) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloudUsable, other.readAloudUsable) && ConduitPlatformApisPigeonUtils.deepEquals(this.dictation, other.dictation) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNotice, other.composerNotice) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNoticeRevision, other.composerNoticeRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNoticeAction, other.composerNoticeAction) && ConduitPlatformApisPigeonUtils.deepEquals(this.attachActions, other.attachActions) && ConduitPlatformApisPigeonUtils.deepEquals(this.tray, other.tray) && ConduitPlatformApisPigeonUtils.deepEquals(this.pasteOwner, other.pasteOwner)
   }
 
   override fun hashCode(): Int {
@@ -4809,11 +4809,11 @@ data class PlatformNativeChatPageState (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.composerNoticeAction)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.attachActions)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.tray)
-    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pastesImages)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pasteOwner)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeChatPageState(chatId=$chatId, title=$title, model=$model, showsModel=$showsModel, readOnly=$readOnly, temporary=$temporary, hermes=$hermes, answering=$answering, temporaryAction=$temporaryAction, temporaryActionEnabled=$temporaryActionEnabled, computer=$computer, showsNewChat=$showsNewChat, rightToLeft=$rightToLeft, languageTag=$languageTag, pageColor=$pageColor, pageTextColor=$pageTextColor, draft=$draft, draftChatId=$draftChatId, draftRead=$draftRead, draftRevision=$draftRevision, sendOnEnter=$sendOnEnter, regenerates=$regenerates, deletes=$deletes, inlineActions=$inlineActions, readAloudMessageId=$readAloudMessageId, readAloud=$readAloud, readAloudUsable=$readAloudUsable, dictation=$dictation, composerNotice=$composerNotice, composerNoticeRevision=$composerNoticeRevision, composerNoticeAction=$composerNoticeAction, attachActions=$attachActions, tray=$tray, pastesImages=$pastesImages)"
+    return "PlatformNativeChatPageState(chatId=$chatId, title=$title, model=$model, showsModel=$showsModel, readOnly=$readOnly, temporary=$temporary, hermes=$hermes, answering=$answering, temporaryAction=$temporaryAction, temporaryActionEnabled=$temporaryActionEnabled, computer=$computer, showsNewChat=$showsNewChat, rightToLeft=$rightToLeft, languageTag=$languageTag, pageColor=$pageColor, pageTextColor=$pageTextColor, draft=$draft, draftChatId=$draftChatId, draftRead=$draftRead, draftRevision=$draftRevision, sendOnEnter=$sendOnEnter, regenerates=$regenerates, deletes=$deletes, inlineActions=$inlineActions, readAloudMessageId=$readAloudMessageId, readAloud=$readAloud, readAloudUsable=$readAloudUsable, dictation=$dictation, composerNotice=$composerNotice, composerNoticeRevision=$composerNoticeRevision, composerNoticeAction=$composerNoticeAction, attachActions=$attachActions, tray=$tray, pasteOwner=$pasteOwner)"
   }
 }
 

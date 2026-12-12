@@ -408,7 +408,7 @@ enum PlatformNativeChatPageHandOffKind {
   /// offered ([PlatformNativeChatPageState.composerNoticeAction]).
   composerNoticeAction,
 
-  /// Attach the images pasted into the field (`paths`, shown as `names`).
+  /// Attach images pasted (`paths`, shown as `names`) for `revision`'s owner.
   pasteImages,
 
   /// Start a voice call; its screen is Flutter's page's, which shows it.
@@ -5369,7 +5369,7 @@ class PlatformNativeChatPageState {
     this.composerNoticeAction,
     this.attachActions,
     required this.tray,
-    required this.pastesImages,
+    this.pasteOwner,
   });
 
   /// The app's open chat, as the protocol's `chats.list` names it; null on
@@ -5479,11 +5479,11 @@ class PlatformNativeChatPageState {
   /// yet (plus shows, with the last list the page had).
   List<PlatformKeyboardAttachmentActionConfig>? attachActions;
 
-  /// The composer's tray: its files and context; [pastesImages]: it takes
-  /// a pasted image (the model reads images).
+  /// The composer's tray: its files and context; [pasteOwner]: the attach
+  /// generation a pasted image is taken for, null where none is taken.
   List<PlatformNativeChatTrayItem> tray;
 
-  bool pastesImages;
+  int? pasteOwner;
 
   List<Object?> _toList() {
     return <Object?>[
@@ -5520,7 +5520,7 @@ class PlatformNativeChatPageState {
       composerNoticeAction,
       attachActions,
       tray,
-      pastesImages,
+      pasteOwner,
     ];
   }
 
@@ -5565,7 +5565,7 @@ class PlatformNativeChatPageState {
       attachActions: (result[31] as List<Object?>?)
           ?.cast<PlatformKeyboardAttachmentActionConfig>(),
       tray: (result[32]! as List<Object?>).cast<PlatformNativeChatTrayItem>(),
-      pastesImages: result[33]! as bool,
+      pasteOwner: result[33] as int?,
     );
   }
 
@@ -5612,7 +5612,7 @@ class PlatformNativeChatPageState {
         _deepEquals(composerNoticeAction, other.composerNoticeAction) &&
         _deepEquals(attachActions, other.attachActions) &&
         _deepEquals(tray, other.tray) &&
-        _deepEquals(pastesImages, other.pastesImages);
+        _deepEquals(pasteOwner, other.pasteOwner);
   }
 
   @override
@@ -5621,7 +5621,7 @@ class PlatformNativeChatPageState {
 
   @override
   String toString() {
-    return 'PlatformNativeChatPageState(chatId: $chatId, title: $title, model: $model, showsModel: $showsModel, readOnly: $readOnly, temporary: $temporary, hermes: $hermes, answering: $answering, temporaryAction: $temporaryAction, temporaryActionEnabled: $temporaryActionEnabled, computer: $computer, showsNewChat: $showsNewChat, rightToLeft: $rightToLeft, languageTag: $languageTag, pageColor: $pageColor, pageTextColor: $pageTextColor, draft: $draft, draftChatId: $draftChatId, draftRead: $draftRead, draftRevision: $draftRevision, sendOnEnter: $sendOnEnter, regenerates: $regenerates, deletes: $deletes, inlineActions: $inlineActions, readAloudMessageId: $readAloudMessageId, readAloud: $readAloud, readAloudUsable: $readAloudUsable, dictation: $dictation, composerNotice: $composerNotice, composerNoticeRevision: $composerNoticeRevision, composerNoticeAction: $composerNoticeAction, attachActions: $attachActions, tray: $tray, pastesImages: $pastesImages)';
+    return 'PlatformNativeChatPageState(chatId: $chatId, title: $title, model: $model, showsModel: $showsModel, readOnly: $readOnly, temporary: $temporary, hermes: $hermes, answering: $answering, temporaryAction: $temporaryAction, temporaryActionEnabled: $temporaryActionEnabled, computer: $computer, showsNewChat: $showsNewChat, rightToLeft: $rightToLeft, languageTag: $languageTag, pageColor: $pageColor, pageTextColor: $pageTextColor, draft: $draft, draftChatId: $draftChatId, draftRead: $draftRead, draftRevision: $draftRevision, sendOnEnter: $sendOnEnter, regenerates: $regenerates, deletes: $deletes, inlineActions: $inlineActions, readAloudMessageId: $readAloudMessageId, readAloud: $readAloud, readAloudUsable: $readAloudUsable, dictation: $dictation, composerNotice: $composerNotice, composerNoticeRevision: $composerNoticeRevision, composerNoticeAction: $composerNoticeAction, attachActions: $attachActions, tray: $tray, pasteOwner: $pasteOwner)';
   }
 }
 

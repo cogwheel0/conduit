@@ -95,8 +95,10 @@ public struct ChatPageFacts: Equatable, Sendable {
   public var attachOffered: Bool?
   /// The composer's tray: its files and context, as the chips show them.
   public var tray: [TrayItem]
-  /// The composer takes a pasted image (the chat's model reads images).
-  public var pastesImages: Bool
+  /// The app's attach generation a pasted image is taken for: it moves on
+  /// with each chat, model and New Chat. Nil where no pasted image is
+  /// taken (the chat's model reads none).
+  public var pasteOwner: Int?
   public struct TrayItem: Equatable, Sendable {
     public enum Status: Equatable, Sendable {
       case pending
@@ -164,7 +166,7 @@ public struct ChatPageFacts: Equatable, Sendable {
     readAloud: MessageFacts.ReadAloud = .idle, readAloudUsable: Bool = true,
     dictation: Dictation = .idle, composerNotice: String? = nil, composerNoticeRevision: Int = 0,
     composerNoticeAction: String? = nil, attachOffered: Bool? = nil, tray: [TrayItem] = [], activeSwitches: [ActiveSwitch] = [],
-    pastesImages: Bool = false
+    pasteOwner: Int? = nil
   ) {
     self.chatId = chatId
     self.title = title
@@ -200,7 +202,7 @@ public struct ChatPageFacts: Equatable, Sendable {
     self.attachOffered = attachOffered
     self.tray = tray
     self.activeSwitches = activeSwitches
-    self.pastesImages = pastesImages
+    self.pasteOwner = pasteOwner
   }
 }
 
@@ -220,7 +222,7 @@ extension ChatPageFacts {
     facts.attachOffered = nil
     facts.tray = []
     facts.activeSwitches = []
-    facts.pastesImages = false
+    facts.pasteOwner = nil
     return facts
   }
 }

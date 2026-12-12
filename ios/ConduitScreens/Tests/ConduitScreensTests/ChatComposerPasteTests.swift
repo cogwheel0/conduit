@@ -62,18 +62,42 @@ final class ChatComposerPasteTests: XCTestCase {
   /// Another chat shows, or the page went, while the images were copied:
   /// nothing is handed on, and the copies go.
   func testAPasteForAChatNoLongerShownIsDroppedWithItsCopies() {
-    let owner = PastedImages.Owner(chatId: "chat-ebb", conversation: 3)
+    let owner = PastedImages.Owner(chatId: "chat-ebb", conversation: 3, generation: 7)
     let copies = staged([image(.png)])
     XCTAssertTrue(PastedImages.keeps(copies, pastedFor: owner, shown: owner, folder: folder))
     XCTAssertTrue(FileManager.default.fileExists(atPath: copies[0].0.path))
 
     XCTAssertFalse(
       PastedImages.keeps(
-        copies, pastedFor: owner, shown: PastedImages.Owner(chatId: "chat-ebb", conversation: 4), folder: folder))
+        copies, pastedFor: owner, shown: PastedImages.Owner(chatId: "chat-ebb", conversation: 4, generation: 7),
+        folder: folder))
     XCTAssertFalse(FileManager.default.fileExists(atPath: copies[0].0.path))
 
     let more = staged([image(.png)])
     XCTAssertFalse(PastedImages.keeps(more, pastedFor: owner, shown: nil, folder: folder), "the page has gone")
     XCTAssertFalse(FileManager.default.fileExists(atPath: more[0].0.path))
+  }
+
+  /// New Chat from a new chat keeps the chat (none) and the transcript's
+  /// conversation: the app's attach generation tells the drafts apart.
+  func testAPasteForADraftLeftByNewChatIsDroppedWithItsCopies() {
+    let owner = PastedImages.Owner(chatId: nil, conversation: 0, generation: 2)
+    let copies = staged([image(.png)])
+    XCTAssertFalse(
+      PastedImages.keeps(
+        copies, pastedFor: owner, shown: PastedImages.Owner(chatId: nil, conversation: 0, generation: 3),
+        folder: folder))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: copies[0].0.path))
+  }
+
+  /// A question edit began while the images were copied: the edit takes no
+  /// attachments, and one added under it could not be seen or removed.
+  func testAPasteThatArrivesWhileAQuestionIsEditedIsDroppedWithItsCopies() {
+    let owner = PastedImages.Owner(chatId: "chat-ebb", conversation: 3, generation: 7)
+    let copies = staged([image(.png)])
+    var editing = owner
+    editing.editing = true
+    XCTAssertFalse(PastedImages.keeps(copies, pastedFor: owner, shown: editing, folder: folder))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: copies[0].0.path))
   }
 }

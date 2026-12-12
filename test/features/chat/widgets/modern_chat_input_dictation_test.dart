@@ -708,7 +708,7 @@ final _noHandOffs = NativeChatPageHandOffs(
   runAttachAction: (_) {},
   attachActionNeedsStandardPage: (_) => false,
   attachFiles: (_, _, _, _) {},
-  pasteImages: (_, _) {},
+  pasteImages: (_, _, _) {},
   removeAttachment: (_) {},
   attachWebPage: (_, _) async => null,
   readAloud: (_, _) => false,

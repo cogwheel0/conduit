@@ -177,7 +177,7 @@ class NativeChatPageLink {
         dictation: PlatformNativeChatDictation.idle,
         composerNoticeRevision: 0,
         tray: const [],
-        pastesImages: facts.pastesImages,
+        pasteOwner: facts.pasteOwner,
       ),
     );
   }
@@ -224,7 +224,7 @@ final class NativeChatFacts {
     required this.readAloudMessageId,
     required this.readAloud,
     required this.readAloudUsable,
-    required this.pastesImages,
+    required this.pasteOwner,
   });
 
   final String? chatId;
@@ -269,9 +269,10 @@ final class NativeChatFacts {
   /// The app's speech can read (or has not been asked to yet).
   final bool readAloudUsable;
 
-  /// The composer takes a pasted image: the model reads images, by the
-  /// rule Flutter's own field pastes by.
-  final bool pastesImages;
+  /// The attach generation a pasted image is taken for (it moves on with
+  /// each chat, model and New Chat); null where the model reads no images,
+  /// by the rule Flutter's own field pastes by.
+  final int? pasteOwner;
 }
 
 /// Flutter's chat composer as the native chat page reaches it: the draft

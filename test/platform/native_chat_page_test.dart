@@ -95,7 +95,8 @@ void main() {
     attachFiles: (paths, names, images, token) => did.add(
       'attach ${names.join(',')}${images ? ' as photos' : ''} for $token',
     ),
-    pasteImages: (paths, names) => did.add('paste ${names.join(',')}'),
+    pasteImages: (paths, names, owner) =>
+        did.add('paste ${names.join(',')} for $owner'),
     startVoiceCall: () => did.add('call'),
     removeAttachment: (key) => did.add('remove $key'),
     attachWebPage: (url, token) async => url.startsWith('https:') && token == 7
@@ -927,8 +928,9 @@ void main() {
       ]);
     });
 
-    test('pasted images reach the composer with no picker token; a paste '
-        'with a name missing is refused', () async {
+    test('pasted images reach the composer with the attach generation they '
+        'were pasted in; a paste with a name or its generation missing is '
+        'refused', () async {
       page.handOffs = handOffs();
       check(
         await page.handOff(
@@ -937,6 +939,7 @@ void main() {
             paths: ['/tmp/a', '/tmp/b'],
             names: ['pasted_1.png', 'pasted_2.png'],
             images: true,
+            revision: 4,
           ),
         ),
       ).isTrue();
@@ -946,10 +949,20 @@ void main() {
             kind: _Kind.pasteImages,
             paths: ['/tmp/a'],
             names: [],
+            revision: 4,
           ),
         ),
       ).isFalse();
-      check(did).deepEquals(['paste pasted_1.png,pasted_2.png']);
+      check(
+        await page.handOff(
+          PlatformNativeChatPageHandOff(
+            kind: _Kind.pasteImages,
+            paths: ['/tmp/a'],
+            names: ['pasted_1.png'],
+          ),
+        ),
+      ).isFalse();
+      check(did).deepEquals(['paste pasted_1.png,pasted_2.png for 4']);
     });
 
     test('the composer\'s panel and tray reach the page, the same again '
@@ -1312,7 +1325,7 @@ PlatformNativeChatPageState _state({
   String? composerNoticeAction,
   List<PlatformKeyboardAttachmentActionConfig>? attachActions,
   List<PlatformNativeChatTrayItem> tray = const [],
-  bool pastesImages = false,
+  int? pasteOwner,
 }) => PlatformNativeChatPageState(
   chatId: chatId,
   title: title,
@@ -1351,7 +1364,7 @@ PlatformNativeChatPageState _state({
   composerNoticeAction: composerNoticeAction,
   attachActions: attachActions,
   tray: tray,
-  pastesImages: pastesImages,
+  pasteOwner: pasteOwner,
 );
 
 PlatformKeyboardAttachmentActionConfig _action(String id) =>

@@ -168,8 +168,10 @@ class NativeChatPageHandOffs {
   attachFiles;
 
   /// Attaches the images pasted into the page's field and copied ([paths],
-  /// shown as [names]), as photos picked for the chat that shows now.
-  final void Function(List<String> paths, List<String> names) pasteImages;
+  /// shown as [names]) in the attach generation [owner], as photos picked
+  /// while it still shows.
+  final void Function(List<String> paths, List<String> names, int owner)
+  pasteImages;
 
   /// Takes the tray item [key] out of the composer's tray.
   final void Function(String key) removeAttachment;
@@ -495,7 +497,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
       composerNoticeAction: _noticeActions[_noticeRevision]?.label,
       attachActions: _attachActions,
       tray: _tray,
-      pastesImages: state.pastesImages,
+      pasteOwner: state.pasteOwner,
     );
   }
 
@@ -801,8 +803,11 @@ class NativeChatPage implements NativeChatPageFlutterApi {
         case PlatformNativeChatPageHandOffKind.pasteImages:
           final paths = [...?request.paths];
           final names = [...?request.names];
-          if (paths.isEmpty || paths.length != names.length) return false;
-          handOffs.pasteImages(paths, names);
+          final owner = request.revision;
+          if (paths.isEmpty || paths.length != names.length || owner == null) {
+            return false;
+          }
+          handOffs.pasteImages(paths, names, owner);
         case PlatformNativeChatPageHandOffKind.removeAttachment:
           final key = request.text;
           if (key == null) return false;

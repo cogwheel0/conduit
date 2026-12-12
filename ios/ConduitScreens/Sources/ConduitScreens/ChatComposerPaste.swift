@@ -15,10 +15,14 @@ enum PastedImages {
 
   private static let log = Logger(subsystem: "app.cogwheel.conduit", category: "native-chat-page")
 
-  /// The chat a paste is for: the one shown, and which showing of it.
+  /// What a paste is for: the chat shown, which showing of it, and the
+  /// app's attach generation, which also moves on with New Chat from one
+  /// new chat to the next. A question being edited takes no paste.
   struct Owner: Equatable {
     var chatId: String?
     var conversation: Int
+    var generation: Int
+    var editing = false
   }
 
   /// The images among `providers` the app takes, each with the type it is
@@ -92,21 +96,26 @@ enum PastedImages {
     /// paste is the page's; false leaves it to the field (its text).
     func pasteImages(_ providers: [NSItemProvider]) -> Bool {
       let images = PastedImages.taken(providers)
-      guard !images.isEmpty else { return false }
-      let owner = pasteOwner
+      guard !images.isEmpty, let owner = pasteOwner else { return false }
       PastedImages.stage(images) { [weak self] staged in
         DispatchQueue.main.async {
           MainActor.assumeIsolated {
             guard PastedImages.keeps(staged, pastedFor: owner, shown: self?.pasteOwner), let self else { return }
-            self.handOff?(.pasteImages(paths: staged.map(\.0.path), names: staged.map(\.1)))
+            self.handOff?(
+              .pasteImages(paths: staged.map(\.0.path), names: staged.map(\.1), owner: owner.generation))
           }
         }
       }
       return true
     }
 
-    private var pasteOwner: PastedImages.Owner {
-      PastedImages.Owner(chatId: facts.chatId, conversation: model?.conversation ?? -1)
+    /// What a paste now is for; nil where the app takes none.
+    private var pasteOwner: PastedImages.Owner? {
+      facts.pasteOwner.map {
+        PastedImages.Owner(
+          chatId: facts.chatId, conversation: model?.conversation ?? -1, generation: $0,
+          editing: editingQuestion != nil)
+      }
     }
   }
 #endif

@@ -59,8 +59,9 @@
       /// `names`; photos when `images`.
       /// `token` is the one the app opened the picker with.
       case attachFiles(paths: [String], names: [String], images: Bool, token: Int)
-      /// Attach the images pasted into the field, copied and shown as `names`.
-      case pasteImages(paths: [String], names: [String])
+      /// Attach the images pasted into the field, copied and shown as `names`,
+      /// for the app's attach generation `owner` they were pasted in.
+      case pasteImages(paths: [String], names: [String], owner: Int)
       /// Take the tray item `key` out of the composer's tray.
       case removeAttachment(String)
       /// Read the answer `messageIds` names aloud (a response's in order),
@@ -776,7 +777,7 @@
     private func showTray() {
       let editing = editingQuestion != nil
       composer.attachOffered = ComposerRules.plusShown(attachOffered: facts.attachOffered) && !editing
-      composer.pastesImages = facts.pastesImages && !editing
+      composer.pastesImages = facts.pasteOwner != nil && !editing
       composer.show(
         tray: editing ? [] : facts.tray, switches: editing ? [] : facts.activeSwitches, strings: strings)
       if editing, composer.panelShown { composer.showPanel(nil) }

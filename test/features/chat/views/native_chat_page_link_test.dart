@@ -88,7 +88,6 @@ void main() {
         composerNoticeRevision: 0,
         attachActions: const [],
         tray: const [],
-        pastesImages: false,
       ),
     ),
   );
@@ -127,7 +126,7 @@ void main() {
       runAttachAction: (_) {},
       attachActionNeedsStandardPage: (_) => false,
       attachFiles: (_, _, _, _) {},
-      pasteImages: (_, _) {},
+      pasteImages: (_, _, _) {},
       removeAttachment: (_) {},
       attachWebPage: (_, _) async => null,
       readAloud: (_, _) => false,
@@ -161,7 +160,7 @@ void main() {
     readAloudMessageId: null,
     readAloud: PlatformNativeChatReadAloud.idle,
     readAloudUsable: true,
-    pastesImages: true,
+    pasteOwner: 3,
   );
 
   PlatformNativeChatPageState told() =>
@@ -182,7 +181,7 @@ void main() {
       check(first.temporaryActionEnabled).isTrue();
       check(first.computer).isTrue();
       check(first.showsNewChat).isTrue();
-      check(first.pastesImages).isTrue();
+      check(first.pasteOwner).equals(3);
 
       linked.update(chosen: true, facts: facts);
       async.flushMicrotasks();
