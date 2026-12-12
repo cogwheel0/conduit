@@ -93,6 +93,32 @@ final class ChatRecordingsModelTests: XCTestCase {
     XCTAssertNil(words, "the words never reach another conversation's field")
   }
 
+  /// A send meanwhile discarded the draft's recordings (the app's
+  /// `NativeSendRecordings`): the conversation and chat are the same, but a
+  /// result for a recording no longer listed does nothing, as Flutter's row
+  /// retires it.
+  func testAResultForARecordingSentMeanwhileDoesNothing() async {
+    listing(recording("red"))
+    await model.refresh()
+    host.answer(Methods.RecordingsTranscribe.self, VoiceTranscript(text: "Words said here."))
+    host.hold(Methods.RecordingsTranscribe.self)
+    defer { host.unhold(Methods.RecordingsTranscribe.self) }
+    let transcribing = Task { await model.transcribe("red", onDevice: false) }
+    let held = await host.untilHeld(Methods.RecordingsTranscribe.self)
+    XCTAssertTrue(held)
+    listing()
+    host.release(Methods.RecordingsTranscribe.self)
+    let words = await transcribing.value
+    XCTAssertNil(words, "the words of a recording sent with the last message reach no field")
+
+    listing(recording("blue"))
+    await model.refresh()
+    host.fetchAnswers["/recordings/blue"] = [.success(FetchedBytes(body: Data([1]), contentType: "audio/wav"))]
+    listing()
+    let bytes = await model.export("blue")
+    XCTAssertNil(bytes, "no share sheet for a recording that is gone")
+  }
+
   func testTheNewestFailureShowsAndThePagesOwnErrorUntilANewerOne() async {
     listing(
       recording("red", .capture, noted: 1), recording("blue", .transcription, noted: 3),

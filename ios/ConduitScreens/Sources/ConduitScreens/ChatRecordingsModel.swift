@@ -123,7 +123,10 @@ public final class ChatRecordingsModel {
       RecordingTranscribe(id: id, chatId: ready.chatId, engine: onDevice ? "local" : "server", openChat: true))
     guard still(ready) else { return nil }
     await refresh()
-    guard still(ready), let words = text?.text.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty
+    // A send meanwhile discarded it with the draft: its words are not the
+    // next draft's, as Flutter's row retires them.
+    guard still(ready), listed(id), let words = text?.text.trimmingCharacters(in: .whitespacesAndNewlines),
+      !words.isEmpty
     else { return nil }
     return words
   }
@@ -138,7 +141,9 @@ public final class ChatRecordingsModel {
     if let chatId = ready.chatId { query["chatId"] = chatId }
     do {
       let bytes = try await client.fetch(Routes.recording(id: id), query: query)
-      return still(ready) ? bytes : nil
+      guard still(ready) else { return nil }
+      await refresh()
+      return still(ready) && listed(id) ? bytes : nil
     } catch {
       if still(ready) { fail(.export, id) }
       return nil
@@ -181,6 +186,8 @@ public final class ChatRecordingsModel {
   }
 
   private func still(_ ready: Ready) -> Bool { ready.owner == owner && ready.chatId == current().chatId }
+
+  private func listed(_ id: String) -> Bool { recordings.contains { $0.id == id } }
 
   private func fail(_ problem: Problem, _ id: String) {
     local = (problem, id, seenNoted, owner)

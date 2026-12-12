@@ -178,7 +178,11 @@
       recordingsRow.onTranscribe = { [weak self] id, onDevice in self?.transcribeRecording(id, onDevice: onDevice) }
       recordingsRow.onExport = { [weak self] id, source in self?.exportRecording(id, from: source) }
       recordingsRow.onDiscard = { [weak self] id in self?.confirmDiscard(id) }
-      recordings?.onChange = { [weak self] in self?.showRecordings(rebuilt: true) }
+      recordings?.onChange = { [weak self] in
+        self?.showRecordings(rebuilt: true)
+        // A transcription running holds Send (`wordsOut`).
+        self?.showButton()
+      }
       refreshRecordings()
     }
 
