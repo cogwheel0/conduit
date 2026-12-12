@@ -1618,76 +1618,74 @@ final class TurnsService implements ChatTurns, AddressReplies {
       for (final id in request.compareModels) await _resolveModel(id),
     ];
     var first = true;
-    try {
-      return await _run(
-        session,
-        account: account,
-        refuseIfBusy: true,
-        modelId: models.first.id,
-        userMessageId: null,
-        compare: true,
-        start: (onPlaceholder) {
-          if (tray == null) {
-            // The core reads the knowledge and context from the scope's
-            // tray, which choosing the model emptied: both answers get them,
-            // as a normal send does.
-            final shown = scope.read(contextAttachmentsProvider.notifier)
-              ..clear();
-            for (final attachment in context) {
-              shown.add(attachment);
-            }
-          } else if (!const SetEquality<String>().equals(
-            _shownContextKeys(scope).toSet(),
-            namedContext,
-          )) {
-            // The core reads the app's context as it starts, with no wait
-            // before: it must be what the page showed.
-            throw const RpcError(
-              code: ConduitErrorCodes.conflict,
-              args: <String, String>{'reason': 'trayChanged'},
-              debugMessage: 'the context changed before the send took it',
-            );
+    return _run(
+      session,
+      account: account,
+      refuseIfBusy: true,
+      modelId: models.first.id,
+      userMessageId: null,
+      compare: true,
+      start: (onPlaceholder) {
+        if (tray == null) {
+          // The core reads the knowledge and context from the scope's
+          // tray, which choosing the model emptied: both answers get them,
+          // as a normal send does.
+          final shown = scope.read(contextAttachmentsProvider.notifier)
+            ..clear();
+          for (final attachment in context) {
+            shown.add(attachment);
           }
-          final fileIds = tray == null
-              ? request.fileIds
-              : <String>[for (final file in tray.files) file.fileId!];
-          return durableCompareSend(
-            scope,
-            text,
-            fileIds.isEmpty ? null : fileIds,
-            models: models,
-            toolIds: request.toolIds.isEmpty ? null : request.toolIds,
-            attachmentStates: tray?.files,
-            onAssistantPlaceholderCreated: (handle) {
-              // The first slot is the turn the windows follow.
-              if (first) onPlaceholder(handle);
-              first = false;
-            },
-          ).then(
-            (_) {
-              // Stored with the turn: the files leave the tray.
-              if (tray != null) unawaited(tray.retire());
-            },
-            onError: (Object error, StackTrace stackTrace) =>
-                Error.throwWithStackTrace(
-                  error is HermesFilesRefusedException
-                      ? OpenChatSend._hermesFilesRefused(error)
-                      : error,
-                  stackTrace,
-                ),
+        } else if (!const SetEquality<String>().equals(
+          _shownContextKeys(scope).toSet(),
+          namedContext,
+        )) {
+          // The core reads the app's context as it starts, with no wait
+          // before: it must be what the page showed.
+          throw const RpcError(
+            code: ConduitErrorCodes.conflict,
+            args: <String, String>{'reason': 'trayChanged'},
+            debugMessage: 'the context changed before the send took it',
           );
-        },
-      );
-    } on ComparisonAdmissionException catch (error) {
-      throw RpcError(
-        code: ConduitErrorCodes.invalidParams,
-        args: <String, String>{
-          'reason': error.reason.name,
-          if (error.modelIds.isNotEmpty) 'models': error.modelIds.join(','),
-        },
-        debugMessage: 'the comparison was refused: ${error.reason.name}',
-      );
-    }
+        }
+        final fileIds = tray == null
+            ? request.fileIds
+            : <String>[for (final file in tray.files) file.fileId!];
+        return durableCompareSend(
+          scope,
+          text,
+          fileIds.isEmpty ? null : fileIds,
+          models: models,
+          toolIds: request.toolIds.isEmpty ? null : request.toolIds,
+          attachmentStates: tray?.files,
+          onAssistantPlaceholderCreated: (handle) {
+            // The first slot is the turn the windows follow.
+            if (first) onPlaceholder(handle);
+            first = false;
+          },
+        ).then(
+          (_) {
+            // Stored with the turn: the files leave the tray.
+            if (tray != null) unawaited(tray.retire());
+          },
+          onError: (Object error, StackTrace stackTrace) =>
+              Error.throwWithStackTrace(switch (error) {
+                HermesFilesRefusedException() =>
+                  OpenChatSend._hermesFilesRefused(error),
+                ComparisonAdmissionException() => RpcError(
+                  code: ConduitErrorCodes.invalidParams,
+                  args: <String, String>{
+                    'reason': error.reason.name,
+                    if (error.modelIds.isNotEmpty)
+                      'models': error.modelIds.join(','),
+                  },
+                  debugMessage:
+                      'the comparison was refused: ${error.reason.name}',
+                ),
+                _ => error,
+              }, stackTrace),
+        );
+      },
+    );
   }
 
   /// Runs a turn again, replacing one assistant answer.

@@ -465,4 +465,39 @@ void main() {
     check(trayLog)
         .deepEquals(<String>['take kiln-log.pdf', 'release kiln-log.pdf']);
   });
+
+  test('a comparison whose models cannot see the tray\'s picture is refused '
+      'with the core\'s reason, writing nothing and keeping it', () async {
+    final chatId = await glazeChatOpenInApp();
+    final before = runtime.container.read(chatMessagesProvider).length;
+    final picture = attachUploaded(
+      'glaze.png',
+      'data:image/png;base64,${base64Encode(utf8.encode('glaze'))}',
+    );
+
+    await check(
+      turns.send(
+        SendTurn(
+          chatId: chatId,
+          text: 'Which glaze is this?',
+          openChat: true,
+          compareModels: const <String>['harbor-model', 'kiln-model'],
+          shownTray: <String>[composerTrayFileKey(picture)],
+        ),
+      ),
+    ).throws<RpcError>(
+      (it) => it
+        ..has((e) => e.code, 'code').equals(ConduitErrorCodes.invalidParams)
+        ..has((e) => e.args['reason'], 'reason').equals('visionUnsupported')
+        ..has(
+          (e) => e.args['models'],
+          'models',
+        ).equals('harbor-model,kiln-model'),
+    );
+
+    check(runtime.container.read(chatMessagesProvider)).length.equals(before);
+    check(owui.chats.completions).isEmpty();
+    check(trayNames()).deepEquals(<String>['glaze.png']);
+    check(trayLog).deepEquals(<String>['take glaze.png', 'release glaze.png']);
+  });
 }
