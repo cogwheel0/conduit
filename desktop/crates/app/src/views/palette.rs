@@ -575,6 +575,80 @@ mod tests {
         );
     }
 
+    /// The palette is modal to VoiceOver while it is open (its cursor
+    /// stays inside), and no modal dialog stays in the tree once it closes.
+    #[gpui_kit::test]
+    fn the_palette_is_modal_only_while_open(cx: &mut gpui_kit::TestAppContext) {
+        use serde_json::Value;
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| PaletteView::new(s, window, cx));
+        vcx.update(|window, _| window.simulate_a11y_activation());
+        let dialogs = |vcx: &mut gpui_kit::VisualTestContext| -> Vec<bool> {
+            vcx.update(|window, _| window.refresh());
+            vcx.run_until_parked();
+            let json = vcx
+                .update(|window, _| window.debug_a11y_tree_json())
+                .expect("no tree");
+            let tree: Value = serde_json::from_str(&json).unwrap();
+            tree["nodes"]
+                .as_object()
+                .unwrap()
+                .values()
+                .filter(|n| n["aria"]["role"] == "Dialog")
+                .map(|n| n["aria"]["modal"] == true)
+                .collect()
+        };
+        view.update_in(vcx, |v, window, cx| v.open(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(dialogs(vcx), [true], "the open palette is not modal");
+        // Every way to act or leave (the field, each row) is inside it.
+        let json = vcx
+            .update(|window, _| window.debug_a11y_tree_json())
+            .expect("no tree");
+        let tree: Value = serde_json::from_str(&json).unwrap();
+        let nodes = tree["nodes"].as_object().unwrap();
+        let (modal, _) = nodes
+            .iter()
+            .find(|(_, n)| n["aria"]["modal"] == true)
+            .unwrap();
+        let mut inside = std::collections::HashSet::new();
+        let mut next = vec![modal.clone()];
+        while let Some(id) = next.pop() {
+            for c in nodes[&id]["children"].as_array().into_iter().flatten() {
+                let c = c.as_str().unwrap().to_string();
+                inside.insert(c.clone());
+                next.push(c);
+            }
+        }
+        let outside: Vec<&Value> = nodes
+            .iter()
+            .filter(|(k, n)| {
+                ["TextInput", "ListBoxOption", "Button"]
+                    .contains(&n["aria"]["role"].as_str().unwrap_or(""))
+                    && !inside.contains(*k)
+            })
+            .map(|(_, n)| &n["aria"])
+            .collect();
+        assert!(
+            outside.is_empty(),
+            "outside the palette's modal dialog: {outside:?}"
+        );
+        view.update_in(vcx, |v, window, cx| v.close(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            dialogs(vcx),
+            Vec::<bool>::new(),
+            "a dialog stayed after it closed"
+        );
+    }
+
     #[gpui_kit::test]
     fn enter_opens_the_row_drawn_when_the_rows_shrink(cx: &mut gpui_kit::TestAppContext) {
         let daemon = crate::stores::rpc::fake::FakeDaemon::new();

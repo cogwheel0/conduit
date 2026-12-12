@@ -4282,6 +4282,7 @@ impl ChatComposer {
                 .id("model-menu")
                 .debug_selector(|| "model-menu".into())
                 .role(Role::Dialog)
+                .aria_modal()
                 .aria_label(SharedString::from(l10n.desktop_model_menu()))
                 .w(px(PICKER_WIDTH))
                 .max_h(px(460.))
@@ -5542,6 +5543,8 @@ fn hermes_identity(cx: &App) -> Option<(Option<String>, u64)> {
 
 #[cfg(test)]
 mod tests {
+    mod menu_keys;
+
     use std::cell::RefCell;
 
     use conduit_components::theme::{ConduitTheme, DesignPrefs, install};
@@ -6617,17 +6620,6 @@ mod tests {
         assert_eq!(view.read_with(cx, |c, cx| c.send_blocked_reason(cx)), None);
         cx.simulate_keystrokes("enter");
         assert_eq!(seen.borrow().len(), 1);
-    }
-
-    #[test]
-    fn the_arrows_wrap_a_menu_from_its_last_row_to_its_first() {
-        assert_eq!(menu_step("down", 0, 3), 1);
-        assert_eq!(menu_step("down", 2, 3), 0, "↓ on the last wraps");
-        assert_eq!(menu_step("up", 0, 3), 2, "↑ on the first wraps");
-        assert_eq!(menu_step("up", 2, 3), 1);
-        assert_eq!(menu_step("down", 0, 1), 0);
-        assert_eq!(menu_step("down", 0, 0), 0, "nothing to move through");
-        assert_eq!(menu_step("down", 7, 3), 0, "a list that shrank");
     }
 
     #[gpui_kit::test]

@@ -31,7 +31,7 @@ files:
   desktop/crates/app/src/views/channels/mod.rs: 1569
   desktop/crates/app/src/views/channels/timeline.rs: 1531
   desktop/crates/app/src/views/chat/blocks.rs: 2261
-  desktop/crates/app/src/views/chat/composer.rs: 7577
+  desktop/crates/app/src/views/chat/composer.rs: 7569
   desktop/crates/app/src/views/chat/diagrams.rs: 1623
   desktop/crates/app/src/views/chat/rows.rs: 4904
   desktop/crates/app/src/views/chat/transcript.rs: 5359

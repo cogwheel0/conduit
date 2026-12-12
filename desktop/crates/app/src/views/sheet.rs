@@ -987,6 +987,8 @@ impl<V: SheetBody> Render for SheetHost<V> {
         div()
             .id("sheet")
             .role(Role::Dialog)
+            // The body and its footer (Cancel) both inside.
+            .aria_modal()
             .aria_label(label)
             .key_context("ConduitSheet")
             .track_focus(&self.focus)
@@ -1068,6 +1070,8 @@ impl<V: SheetBody> Render for SheetHost<V> {
 
 #[cfg(test)]
 mod tests {
+    mod modal;
+
     use super::*;
 
     /// The main window a sheet is about, on screen.
@@ -1488,33 +1492,6 @@ mod tests {
         fn label(&self, _: &App) -> SharedString {
             self.0.borrow().clone().into()
         }
-    }
-
-    /// Off the Mac the dialog's title (its name to screen readers) follows
-    /// the sheet's label as it changes.
-    #[gpui_kit::test]
-    fn a_dialogs_title_follows_its_label(cx: &mut gpui_kit::TestAppContext) {
-        let (_daemon, _stores, vcx) = bench::bench(cx);
-        let label = Rc::new(std::cell::RefCell::new("Synthetic Settings…".to_string()));
-        let named = label.clone();
-        let body = vcx
-            .update(|window, cx| {
-                open_on(Hang::Dialog, window, 400., cx, move |_, _| Renamer(named))
-            })
-            .expect("the sheet opens");
-        vcx.run_until_parked();
-        let sheet = vcx.update(|_, cx| current_window(cx)).unwrap();
-        let mut sheet_cx = gpui_kit::VisualTestContext::from_window(sheet, &vcx.cx);
-        sheet_cx.update(|window, cx| window.draw(cx).clear(cx));
-        assert_eq!(
-            sheet_cx.window_title().as_deref(),
-            Some("Synthetic Settings…")
-        );
-        *label.borrow_mut() = "Synthetic Server".into();
-        body.update(&mut sheet_cx, |_, cx| cx.notify());
-        sheet_cx.update(|window, cx| window.draw(cx).clear(cx));
-        sheet_cx.run_until_parked();
-        assert_eq!(sheet_cx.window_title().as_deref(), Some("Synthetic Server"));
     }
 
     #[test]
