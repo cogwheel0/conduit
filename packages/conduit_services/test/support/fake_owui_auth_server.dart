@@ -195,6 +195,8 @@ final class FakeOwuiAuthServer {
 
   /// `features.enable_context_compaction` in `/api/config`.
   bool contextCompaction = false;
+  /// `audio.tts.engine` in `/api/config` (`''`: the browser's voices).
+  String? ttsEngine;
 
   Future<void> close() {
     chats._close();
@@ -317,6 +319,7 @@ final class FakeOwuiAuthServer {
           'enable_context_compaction': contextCompaction,
         },
         if (codeEngine != null) 'code': <String, dynamic>{'engine': codeEngine},
+        if (ttsEngine != null) 'audio': {'tts': {'engine': ttsEngine}},
       });
     }
     if (path == '/api/v1/auths/signin' && request.method == 'POST') {
