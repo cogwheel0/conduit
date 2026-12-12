@@ -2009,6 +2009,7 @@
   "desktopSpeechEngine": "Речевой движок",
   "desktopServerSpeechUnavailable": "Этот сервер не озвучивает текст. Выберите «На этом Mac», чтобы слышать ответы.",
   "desktopServerSpeechUnavailablePc": "Этот сервер не озвучивает текст, а Conduit пока не умеет говорить на этом компьютере.",
+  "desktopServerDoesNotSpeak": "Этот сервер не озвучивает текст.",
   "desktopRealtimeVoice": "Голос реального времени",
   "desktopImportEllipsis": "Импортировать…",
   "desktopArchiveEllipsis": "Архивировать…",

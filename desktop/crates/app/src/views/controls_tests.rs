@@ -185,15 +185,18 @@ fn the_settings_list_moves_with_the_arrows(cx: &mut TestAppContext) {
     assert_eq!(selected.get(), 12);
 }
 
-/// A disabled button between two others, and a segmented control.
+/// A disabled button between two others, and a segmented control (with
+/// one segment disabled when `disabled` says so).
 struct Loop {
     chosen: Rc<Cell<usize>>,
+    disabled: Option<usize>,
 }
 
 impl Render for Loop {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         use conduit_components::views::kit::{Segment, Segmented};
         let chosen = self.chosen.clone();
+        let off = self.disabled;
         div().size_full().child(
             div()
                 .absolute()
@@ -212,11 +215,15 @@ impl Render for Loop {
                     Segmented::new(
                         "layout",
                         "Layout",
-                        vec![
-                            Segment::new("Compact"),
-                            Segment::new("Regular"),
-                            Segment::new("Roomy"),
-                        ],
+                        ["Compact", "Regular", "Roomy"]
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, l)| {
+                                Segment::new(l)
+                                    .disabled(off == Some(i))
+                                    .reason((off == Some(i)).then_some("Not in this layout"))
+                            })
+                            .collect(),
                         self.chosen.get(),
                     )
                     .on_select(Rc::new(move |i, _, _| chosen.set(i))),
@@ -232,6 +239,18 @@ fn loop_bench(
     &mut VisualTestContext,
     Rc<Cell<usize>>,
 ) {
+    loop_bench_with(cx, 1, None)
+}
+
+fn loop_bench_with(
+    cx: &mut TestAppContext,
+    first: usize,
+    disabled: Option<usize>,
+) -> (
+    gpui_kit::Entity<Loop>,
+    &mut VisualTestContext,
+    Rc<Cell<usize>>,
+) {
     cx.update(|cx| {
         gpui_kit::init(cx);
         install(
@@ -241,9 +260,12 @@ fn loop_bench(
         cx.set_global(conduit_components::Strings::default());
         cx.set_global(KeyboardAccess { all_controls: true });
     });
-    let chosen = Rc::new(Cell::new(1));
+    let chosen = Rc::new(Cell::new(first));
     let shared = chosen.clone();
-    let (view, vcx) = cx.add_window_view(move |_, _| Loop { chosen: shared });
+    let (view, vcx) = cx.add_window_view(move |_, _| Loop {
+        chosen: shared,
+        disabled,
+    });
     draw(vcx);
     (view, vcx, chosen)
 }
@@ -291,6 +313,85 @@ fn the_arrows_choose_inside_a_segmented_control(cx: &mut TestAppContext) {
     assert_eq!(chosen.get(), 0);
     press("end", vcx);
     assert_eq!(chosen.get(), 2);
+}
+
+/// A disabled segment says so to VoiceOver, with its reason, takes no
+/// click, and the arrows pass over it.
+#[gpui_kit::test]
+fn a_disabled_segment_is_announced_and_passed_over(cx: &mut TestAppContext) {
+    let (view, vcx, chosen) = loop_bench_with(cx, 0, Some(1));
+    vcx.update(|window, _| window.simulate_a11y_activation());
+    draw(vcx);
+    vcx.update(|window, _| window.refresh());
+    draw(vcx);
+    let json = vcx.update(|window, _| window.debug_a11y_tree_json());
+    let tree: serde_json::Value =
+        serde_json::from_str(&json.unwrap_or_default()).expect("an accessibility tree");
+    let scale = tree
+        .pointer("/frame/scale_factor")
+        .and_then(serde_json::Value::as_f64)
+        .unwrap_or(1.);
+    #[derive(Debug)]
+    struct Seg {
+        label: String,
+        disabled: bool,
+        centre: Option<gpui_kit::Point<gpui_kit::Pixels>>,
+        why: Option<String>,
+    }
+    let segments: Vec<Seg> = tree["nodes"]
+        .as_object()
+        .expect("nodes")
+        .values()
+        .filter(|n| n["aria"]["role"] == "RadioButton")
+        .map(|n| {
+            let b: Vec<f64> = n["bounds"]
+                .as_array()
+                .map(|b| b.iter().filter_map(serde_json::Value::as_f64).collect())
+                .unwrap_or_default();
+            let centre = (b.len() == 4).then(|| {
+                point(
+                    px(((b[0] + b[2]) / 2. / scale) as f32),
+                    px(((b[1] + b[3]) / 2. / scale) as f32),
+                )
+            });
+            Seg {
+                label: n["aria"]["label"].as_str().unwrap_or_default().to_string(),
+                disabled: n["aria"]["disabled"] == true,
+                centre,
+                why: n["aria"]["description"].as_str().map(str::to_string),
+            }
+        })
+        .collect();
+    let regular = segments
+        .iter()
+        .find(|s| s.label == "Regular")
+        .expect("a Regular segment");
+    assert!(
+        regular.disabled,
+        "Regular is announced as disabled: {segments:?}"
+    );
+    assert_eq!(
+        regular.why.as_deref(),
+        Some("Not in this layout"),
+        "and says why"
+    );
+    assert!(
+        segments
+            .iter()
+            .filter(|s| s.label != "Regular")
+            .all(|s| !s.disabled && s.why.is_none()),
+        "only Regular: {segments:?}"
+    );
+    let at = regular.centre.expect("Regular's bounds");
+    vcx.simulate_click(at, Modifiers::none());
+    draw(vcx);
+    assert_eq!(chosen.get(), 0, "a click on Regular chooses nothing");
+    tab(vcx);
+    tab(vcx);
+    vcx.simulate_keystrokes("right");
+    vcx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
+    draw(vcx);
+    assert_eq!(chosen.get(), 2, "→ passes over Regular to Roomy");
 }
 
 /// The sidebar's backend switcher between two buttons.

@@ -6095,6 +6095,10 @@
   "@desktopServerSpeechUnavailablePc": {
     "description": "Settings › Audio, under Text to Speech on Windows and Linux when the server does not speak. It names no engine to choose: off the Mac, Conduit's on-device speech can't speak yet, so the Mac's \"Choose On This Mac\" would send people to an engine that stays silent."
   },
+  "desktopServerDoesNotSpeak": "This server doesn’t speak text.",
+  "@desktopServerDoesNotSpeak": {
+    "description": "Settings › Voice › Text to Speech: the reason the Server speech engine is unavailable (it is drawn disabled), as its tooltip and what VoiceOver reads with it, when the server cannot speak text. Same words on every OS."
+  },
   "desktopRealtimeVoice": "Realtime Voice",
   "@desktopRealtimeVoice": {
     "description": "Settings › Audio › Voice Provider: the field for the voice the realtime model speaks with. Title Case."
