@@ -205,6 +205,8 @@ pub struct ChatPane {
     /// Chat › Context & Usage… or Compact Chat was last offered (the menus
     /// refresh when it changes).
     context_offered: std::cell::Cell<bool>,
+    /// Whether the detail offered Export for another user's chat.
+    export_offered: std::cell::Cell<bool>,
     /// A command kept in the draft until the chat's details are read
     /// (`/rollback`), with the window it was given in: run once they are,
     /// unless the draft changed meanwhile.
@@ -704,6 +706,7 @@ impl ChatPane {
             temporary_hand_chosen: false,
             settings_offer: SettingsOffer::default(),
             context_offered: std::cell::Cell::new(false),
+            export_offered: std::cell::Cell::new(false),
             held_command: None,
             settings_key: None,
             _offer: None,
@@ -1368,7 +1371,7 @@ impl ChatPane {
     /// The chat shown goes: Chat › Context & Usage… with it, and the next
     /// chat's detail offers it again (or not).
     fn forget_context_offer(&mut self, cx: &mut Context<Self>) {
-        if self.context_offered.replace(false) {
+        if self.context_offered.replace(false) | self.export_offered.replace(false) {
             cx.defer(crate::menus::refresh_menus);
         }
     }
@@ -1537,7 +1540,11 @@ impl ChatPane {
                     .detail
                     .as_ref()
                     .is_some_and(|d| d.abilities.hermes_context || d.abilities.compact);
-                if this.context_offered.replace(context) != context {
+                // Chat › Export Chat for another user's chat, too.
+                let export = this.read_only_export(cx).is_some();
+                if this.context_offered.replace(context) != context
+                    || this.export_offered.replace(export) != export
+                {
                     cx.defer(crate::menus::refresh_menus);
                 }
                 let streaming = store.read(cx).is_streaming();

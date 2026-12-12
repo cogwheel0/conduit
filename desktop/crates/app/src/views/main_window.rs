@@ -2764,6 +2764,35 @@ mod chat_menu_tests {
         assert_eq!(asked[0]["chatId"], "chat-e");
     }
 
+    /// Another user's chat whose details arrive after the menu bar was
+    /// installed for it: the installed Chat menu offers Export Chat once
+    /// they are in.
+    #[gpui_kit::test]
+    fn export_is_in_the_installed_menu_once_the_details_arrive(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = chats();
+        let (stores, main, vcx) = bench(&daemon, cx);
+        vcx.update(|_, cx| {
+            crate::install_state_for_test(stores.clone(), cx);
+            cx.global_mut::<crate::AppState>().main_view = Some(main.clone());
+        });
+        let held = daemon.hold::<methods::ChatsGet>();
+        stores.navigation.update(vcx, |n, cx| n.open("chat-e", cx));
+        vcx.run_until_parked();
+        vcx.update(|_, cx| crate::menus::refresh_menus(cx));
+        let installed = |vcx: &mut VisualTestContext| {
+            vcx.update(|_, cx| crate::menus::tests::installed_read_only_export(cx))
+        };
+        assert_eq!(installed(vcx), Some(false), "offered before the details");
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(
+            installed(vcx),
+            Some(true),
+            "the menu bar was not installed again"
+        );
+    }
+
     /// Another user's chat whose row is not listed (its shared folder
     /// closed): Chat › Export Chat is still on, and asks for its file.
     #[gpui_kit::test]

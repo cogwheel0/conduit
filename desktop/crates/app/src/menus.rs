@@ -1657,4 +1657,4 @@ pub(crate) fn appkit_enables(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
