@@ -258,7 +258,11 @@ pub fn settings_account_item(
                         .h(px(14.))
                         .truncate()
                         .text_size(px(11.))
-                        .text_color(r.sidebar_text_subtle)
+                        .text_color(if selected {
+                            r.selected_text_subtle
+                        } else {
+                            r.sidebar_text_subtle
+                        })
                         .child(subtitle),
                 ),
         )

@@ -199,7 +199,7 @@ pub struct Roles {
     pub sidebar_text: Hsla,
     pub sidebar_text_subtle: Hsla,
     /// Secondary text on a selected row (a date, a badge): AA on the
-    /// selection fill.
+    /// selection fill, on every layer a list draws it on.
     pub selected_text_subtle: Hsla,
     /// Raised content inside a frame: code blocks, disclosures, cards.
     pub raised: Hsla,
@@ -587,7 +587,26 @@ impl ConduitTheme {
             .iter()
             .map(|bg| composite(selected, *bg))
             .collect();
-        let selected_text_subtle = legible_lightness(sidebar_text_subtle, &on_selection, dark, 4.5);
+        let selected_material = if system {
+            selected
+        } else {
+            with_alpha(c.foreground, if dark { 0.14 } else { 0.10 })
+        };
+        // A selected row's secondary text, judged on the selection wherever
+        // a list draws one (the sidebar, Settings' sidebar on its own fill,
+        // the Notes list on the page, the palette): a pale or warm accent
+        // lightens the wash, so its date moves toward the row's text.
+        let list_layers = [s.panel, if dark { s.panel } else { s.window }, overlay];
+        let every_selection: Vec<Hsla> = (on_selection.iter().copied())
+            .chain(list_layers.iter().map(|bg| composite(selected, *bg)))
+            .chain(
+                sidebar_layers
+                    .iter()
+                    .map(|bg| composite(selected_material, *bg)),
+            )
+            .collect();
+        let selected_text_subtle =
+            legible_lightness(sidebar_text_subtle, &every_selection, dark, 4.5);
         let all_sidebar: Vec<Hsla> = sidebar_layers
             .iter()
             .chain(on_selection.iter())
@@ -626,11 +645,7 @@ impl ConduitTheme {
             overlay_hover,
             hover,
             selected,
-            selected_material: if system {
-                selected
-            } else {
-                with_alpha(c.foreground, if dark { 0.14 } else { 0.10 })
-            },
+            selected_material,
             pressed: with_alpha(c.foreground, if dark { 0.19 } else { 0.13 }),
             selected_icon,
             focus,
