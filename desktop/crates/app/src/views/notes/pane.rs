@@ -1186,6 +1186,10 @@ impl Render for NotePane {
                     .child(
                         div()
                             .pb(px(10.))
+                            // A wrapping field insets its text by its size's
+                            // padding: undo it, so the title lines up with
+                            // the date and the text.
+                            .mx(-gpui_kit::component::Size::Medium.input_px())
                             // The Return the field passes on (it submits)
                             // would still arrive as typed text: stop it.
                             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
