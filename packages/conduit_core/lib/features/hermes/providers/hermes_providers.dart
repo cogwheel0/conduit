@@ -3144,6 +3144,9 @@ class HermesSessionsController
         !identical(ref.read(hermesApiServiceProvider), service)) {
       return;
     }
+    // An archived or hidden session is in another list: read it again.
+    ref.invalidate(hermesArchivedSessionsProvider);
+    ref.invalidate(hermesHiddenSessionsProvider);
     final current = state.asData?.value;
     if (current == null) return;
     state = AsyncData(
@@ -3779,6 +3782,9 @@ class HermesSessionsController
     if (configController.sessionActionAdmissionIsCurrent(admission) &&
         identical(ref.read(hermesApiServiceProvider), service)) {
       adoptHermesSessionTitle(ref, id, title);
+      // An archived or hidden session's title is in another list.
+      ref.invalidate(hermesArchivedSessionsProvider);
+      ref.invalidate(hermesHiddenSessionsProvider);
       ref.invalidateSelf();
     }
   }
