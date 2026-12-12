@@ -29,6 +29,18 @@ final class ChangedFilesTests: XCTestCase {
     XCTAssertEqual(ChangedFiles.folder("notes.md"), "", "a file at the directory's top has no folder")
   }
 
+  /// Two files of one name are told apart by the folders seen beside them.
+  func testAListedFileIsSpokenWithItsFolder() {
+    let counts = "Lines added: 1, removed: 0"
+    func spoken(_ path: String) -> String {
+      ChangedFiles.spoken(path, workingDirectory: "/home/dev/app", unnamed: "Changed file", counts: counts)
+    }
+    XCTAssertEqual(spoken("/home/dev/app/src/a.py"), "a.py, src/, \(counts)")
+    XCTAssertEqual(spoken("/home/dev/app/tests/a.py"), "a.py, tests/, \(counts)")
+    XCTAssertEqual(spoken("/home/dev/app/a.py"), "a.py, \(counts)", "no folder: none said")
+    XCTAssertEqual(spoken(""), "Changed file, \(counts)")
+  }
+
   private let file = ChangedFileDto(
     path: "src/tide.py", added: 2, removed: 1,
     lines: [

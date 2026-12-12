@@ -22,10 +22,21 @@ enum ChangedFiles {
     let root = directory + "/"
     let inside =
       startsWithDrive(directory)
-      ? file.lowercased().utf16.starts(with: root.lowercased().utf16)
+      ? lowered(file).utf16.starts(with: lowered(root).utf16)
       : file.utf16.starts(with: root.utf16)
     guard inside, let shown = String(file.utf16.dropFirst(root.utf16.count)) else { return path }
     return shown
+  }
+
+  /// `value` lowercased as Dart's `toLowerCase` does it: one scalar for one
+  /// (the simple mapping), so its length stays and the prefix cut stays in
+  /// place. Swift's `lowercased()` makes U+0130 two (`i` and U+0307).
+  private static func lowered(_ value: String) -> String {
+    var scalars = String.UnicodeScalarView()
+    for scalar in value.unicodeScalars {
+      scalars.append(scalar.properties.lowercaseMapping.unicodeScalars.first ?? scalar)
+    }
+    return String(scalars)
   }
 
   /// `value` with `\` as `/` and its empty, `.` and `..` segments resolved;
@@ -73,6 +84,14 @@ enum ChangedFiles {
   static func folder(_ shown: String) -> String {
     guard let slash = shown.lastIndex(where: { $0 == "/" || $0 == "\\" }) else { return "" }
     return String(shown[...slash])
+  }
+
+  /// What VoiceOver says for a listed file: its name, the folders shown
+  /// beside it (two files of one name differ there), and its counts.
+  static func spoken(_ path: String, workingDirectory: String?, unnamed: String, counts: String) -> String {
+    let named = path.isEmpty ? unnamed : name(path)
+    let shown = folder(shownPath(path, workingDirectory: workingDirectory))
+    return shown.isEmpty ? "\(named), \(counts)" : "\(named), \(shown), \(counts)"
   }
 
   /// The lines every file added and removed.

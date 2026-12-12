@@ -133,7 +133,9 @@
       folder.text = ChangedFiles.folder(ChangedFiles.shownPath(file.path, workingDirectory: workingDirectory))
       folder.isHidden = folder.text?.isEmpty ?? true
       counts.attributedText = LineCounts.text(added: file.added, removed: file.removed)
-      accessibilityLabel = "\(named), \(strings.hermesDiffLineCounts(added: file.added, removed: file.removed))"
+      accessibilityLabel = ChangedFiles.spoken(
+        file.path, workingDirectory: workingDirectory, unnamed: strings.hermesDiffUnnamedFile,
+        counts: strings.hermesDiffLineCounts(added: file.added, removed: file.removed))
     }
   }
 

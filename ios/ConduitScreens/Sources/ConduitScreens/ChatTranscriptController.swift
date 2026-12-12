@@ -46,8 +46,11 @@
     /// The directory a Hermes chat runs its tools in, when Hermes said:
     /// changed files inside it are listed by their path from there.
     var workingDirectory: () -> String? = { nil }
-    /// The diff sheet open, which closes when another chat shows.
-    private weak var diffSheet: UIViewController?
+    /// Gives a sheet the page's own look (its light or dark, its direction).
+    var dressSheet: ((UINavigationController) -> Void)?
+    /// The diff sheet open, which closes when another chat shows and follows
+    /// the page's look while it is up.
+    private(set) weak var diffSheet: UINavigationController?
 
     private let model: TranscriptModel
     private var strings: ConduitStrings
@@ -828,7 +831,7 @@
       guard presentedViewController == nil, files.indices.contains(index) else { return }
       let sheet = ChatDiffSheet.presented(
         files: files, index: index, workingDirectory: workingDirectory(), strings: strings)
-      sheet.overrideUserInterfaceStyle = overrideUserInterfaceStyle
+      dressSheet?(sheet)
       diffSheet = sheet
       present(sheet, animated: true)
     }

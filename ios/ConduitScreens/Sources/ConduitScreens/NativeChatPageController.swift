@@ -554,6 +554,7 @@
         }
         transcript.say = { [weak self] in self?.say($0) }
         transcript.workingDirectory = { [weak self] in self?.hermesQueue?.workingDirectory }
+        transcript.dressSheet = { [weak self] in self?.dress($0) }
       }
       model?.onTextBack = { [weak self] text, chatId in self?.putBack(text, chatId: chatId) }
       notice.numberOfLines = 0
@@ -928,6 +929,7 @@
       if let toolSettings { dress(toolSettings) }
       if let mcpContent { dress(mcpContent) }
       if let queueSheet { dress(queueSheet) }
+      if let diffSheet = transcript?.diffSheet { dress(diffSheet) }
     }
 
     /// Presents `alert` over what is presented over the window now, or over

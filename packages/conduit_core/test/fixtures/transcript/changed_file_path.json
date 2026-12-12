@@ -104,6 +104,30 @@
       "expected": "lib/a.dart"
     },
     {
+      "name": "on a drive, a dotted capital I folds to a plain i, as Dart lowercases it",
+      "path": "C:\\i\\x.txt",
+      "workingDirectory": "C:\\\u0130",
+      "expected": "x.txt"
+    },
+    {
+      "name": "on a drive, a plain i matches a dotted capital I in the file's path",
+      "path": "C:\\\u0130\\x.txt",
+      "workingDirectory": "C:\\i",
+      "expected": "x.txt"
+    },
+    {
+      "name": "on a drive, a dotted capital I is not i with a combining dot, which would cut the shown path short",
+      "path": "C:\\i\u0307\\x.txt",
+      "workingDirectory": "C:\\\u0130",
+      "expected": "C:\\i\u0307\\x.txt"
+    },
+    {
+      "name": "on a drive, i with a combining dot is not a dotted capital I, which would cut the name short",
+      "path": "C:\\\u0130\\x.txt",
+      "workingDirectory": "C:\\i\u0307",
+      "expected": "C:\\\u0130\\x.txt"
+    },
+    {
       "name": "case still counts outside Windows",
       "path": "/Home/Dev/App/a.dart",
       "workingDirectory": "/home/dev/app",
