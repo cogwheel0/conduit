@@ -129,7 +129,7 @@ final class HermesService {
     _unreadHere.clear();
     _opened.clear();
     _onPage.clear();
-    _archivedFailed = false;
+    _archivedFailed = null;
     _paging.clear();
     _pagingMoved.clear();
   }
@@ -633,8 +633,9 @@ final class HermesService {
   /// from [_known], whose rows outlive the page.
   final Set<String> _onPage = <String>{};
 
-  /// Whether the last list read could not read the archived sessions.
-  var _archivedFailed = false;
+  /// Whether the last list read could not read the archived sessions;
+  /// null before a list was read from the connection in use.
+  bool? _archivedFailed;
 
   /// Reads the row of session [sessionId], opened though no list holds it,
   /// from the connection in use; dropped if the server changes meanwhile.

@@ -902,15 +902,41 @@ void main() {
         gateway.rest['GET /api/sessions'] = (_, _) =>
             (503, {'detail': 'Gateway away'});
 
+    /// What a window that takes [answer] as its whole list shows: the
+    /// conversations' ids and the archived ones'.
+    List<List<String>> halves(HermesSessions answer) {
+      expect(answer.archivedFailed, isFalse);
+      return [ids(answer.sessions).toList(), ids(answer.archived).toList()];
+    }
+
     for (final phone in [false, true]) {
-      test("rename, pin, archive, hide, delete and fork, in the "
+      test("rename, pin, archive, hide, read marks, delete and fork, in the "
           "${phone ? "phone's" : "daemon's"} shape", () async {
-        listing([
-          {'id': 'stored-1', 'title': 'Ferry times'},
-          {'id': 'stored-2', 'title': 'Tide tables'},
-          {'id': 'stored-3', 'title': 'Harbour notes'},
-          {'id': 'stored-4', 'title': 'Lighthouse hours'},
-        ]);
+        gateway.rest['GET /api/sessions'] = (uri, _) => (
+          200,
+          {
+            'sessions': uri.queryParameters['archived'] == 'only'
+                ? [
+                    {
+                      'id': 'stored-6',
+                      'title': 'Old regatta',
+                      'archived': true,
+                      'unread': false,
+                    },
+                  ]
+                : [
+                    for (final (id, title) in [
+                      ('stored-1', 'Ferry times'),
+                      ('stored-2', 'Tide tables'),
+                      ('stored-3', 'Harbour notes'),
+                      ('stored-4', 'Lighthouse hours'),
+                    ])
+                      {'id': id, 'title': title, 'unread': false},
+                  ],
+          },
+        );
+        gateway.rest['GET /api/sessions/stored-2/mutation-snapshot'] = (_, _) =>
+            (200, {'exists': true, 'runtime_revision': 3});
         gateway.answers['session.branch'] = (_) => {
           'session_id': 'rt-stored-5',
           'stored_session_id': 'stored-5',
@@ -921,31 +947,49 @@ void main() {
         final renamed = await hermes.rename(
           const HermesRename(id: 'stored-1', title: 'Ferry timetable'),
         );
-        expect(
-          renamed.sessions.firstWhere((s) => s.id == 'stored-1').title,
-          'Ferry timetable',
-        );
+        expect(halves(renamed), [
+          ['stored-1', 'stored-2', 'stored-3', 'stored-4'],
+          ['stored-6'],
+        ]);
+        expect(renamed.sessions.first.title, 'Ferry timetable');
 
         final pinned = await hermes.update(
           const HermesSessionUpdate(id: 'stored-2', pinned: true),
         );
-        expect(pinned.sessions.first.id, 'stored-2');
+        expect(halves(pinned), [
+          ['stored-2', 'stored-1', 'stored-3', 'stored-4'],
+          ['stored-6'],
+        ]);
         expect(pinned.sessions.first.pinned, isTrue);
+
+        final marked = await hermes.update(
+          const HermesSessionUpdate(id: 'stored-2', unread: true),
+        );
+        expect(patches('stored-2').last['unread'], isTrue);
+        expect(marked.sessions.first.unread, isTrue);
 
         final archived = await hermes.update(
           const HermesSessionUpdate(id: 'stored-3', archived: true),
         );
-        expect(ids(archived.sessions), isNot(contains('stored-3')));
-        expect(ids(archived.archived), ['stored-3']);
+        expect(halves(archived), [
+          ['stored-2', 'stored-1', 'stored-4'],
+          ['stored-3', 'stored-6'],
+        ]);
 
         final hidden = await hermes.update(
           const HermesSessionUpdate(id: 'stored-4', hidden: true),
         );
-        expect(ids(hidden.sessions), ['stored-2', 'stored-1']);
+        expect(halves(hidden), [
+          ['stored-2', 'stored-1'],
+          ['stored-3', 'stored-6'],
+        ]);
 
         final deleted = await hermes.delete('stored-1');
-        expect(ids(deleted.sessions), ['stored-2']);
-        expect(ids(deleted.archived), ['stored-3']);
+        expect(halves(deleted), [
+          ['stored-2'],
+          ['stored-3', 'stored-6'],
+        ]);
+        expect(deleted.sessions.single.unread, isTrue);
 
         final forked = await hermes.fork('stored-2');
         expect(forked.id, 'stored-5');
@@ -1003,6 +1047,29 @@ void main() {
       expect(
         {for (final s in marked.sessions.sessions) s.id: s.unread},
         {'stored-1': false, 'stored-2': false},
+      );
+    });
+
+    test('with no list read yet, there is no list to answer with: the '
+        "read's failure stands", () async {
+      listFails();
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [hermesApiServiceProvider.overrideWith((ref) => current)],
+      );
+      addTearDown(container.dispose);
+      final hermes = HermesService(container, events: EventBus());
+      addTearDown(hermes.dispose);
+
+      await expectLater(
+        hermes.rename(
+          const HermesRename(id: 'stored-1', title: 'Ferry timetable'),
+        ),
+        throwsA(anything),
+      );
+      expect(
+        gateway.calls.where((call) => call.$1 == 'session.title'),
+        hasLength(1),
       );
     });
 
