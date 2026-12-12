@@ -49,11 +49,11 @@ final class EmbedPolicyTests: XCTestCase {
   func testAFragmentOfTheFramesPageStays() {
     let page = "https://tides.example/harbour"
     XCTAssertEqual(
-      EmbedPolicy.navigation("\(page)#pier", frameUrl: page, linkActivated: true), .allowAndRemember)
+      EmbedPolicy.navigation("\(page)#pier", frameUrl: page, linkActivated: true), .allow)
     XCTAssertEqual(
       EmbedPolicy.navigation("https://tides.example/quay", frameUrl: page, linkActivated: true), .openOutside)
     XCTAssertEqual(EmbedPolicy.navigation("about:srcdoc#pier", frameUrl: "about:srcdoc", linkActivated: true), .allow)
-    XCTAssertEqual(EmbedPolicy.navigation(page, frameUrl: nil, linkActivated: false), .allowAndRemember)
+    XCTAssertEqual(EmbedPolicy.navigation(page, frameUrl: nil, linkActivated: false), .allow)
     XCTAssertEqual(EmbedPolicy.navigation("tidesapp://open", frameUrl: page, linkActivated: true), .cancel)
     XCTAssertEqual(EmbedPolicy.navigation("", frameUrl: page, linkActivated: false), .cancel)
   }
@@ -84,7 +84,7 @@ final class EmbedPolicyTests: XCTestCase {
     XCTAssertEqual(page.shown, .failed(.offline))
 
     var shown = started()
-    shown.frameAnswered(url: "https://tides.example/harbour", status: 200, pageDocument: true)
+    shown.frameAnswered(url: "https://tides.example/harbour", status: 200, canShow: true)
     shown.wrapperFinished()
     _ = shown.pathChanged(online: false)
     XCTAssertEqual(shown.shown, .page)
@@ -95,7 +95,7 @@ final class EmbedPolicyTests: XCTestCase {
   /// address it blocks): a web page that never answered by then failed.
   func testAWebPageIsShownOnlyOnceItsDocumentAnswered() {
     var answered = started()
-    answered.frameAnswered(url: "https://tides.example/harbour", status: 200, pageDocument: true)
+    answered.frameAnswered(url: "https://tides.example/harbour", status: 200, canShow: true)
     XCTAssertEqual(answered.shown, .loading, "the core's page has not finished")
     answered.wrapperFinished()
     XCTAssertEqual(answered.shown, .page)
@@ -105,7 +105,7 @@ final class EmbedPolicyTests: XCTestCase {
     XCTAssertEqual(silent.shown, .failed(.notAnswered))
 
     var missing = started()
-    missing.frameAnswered(url: "https://tides.example/harbour", status: 404, pageDocument: true)
+    missing.frameAnswered(url: "https://tides.example/harbour", status: 404, canShow: true)
     XCTAssertEqual(missing.shown, .failed(.status(404)))
     missing.wrapperFinished()
     XCTAssertEqual(missing.shown, .failed(.status(404)))
@@ -119,40 +119,69 @@ final class EmbedPolicyTests: XCTestCase {
   /// WebKit names no frame for a response, and follows a frame's redirects
   /// without asking. The first web response from a frame is the web page's
   /// own, whatever address its redirects ended at: the page's own frames
-  /// load only after it. Later frames count only as the page's remembered
-  /// documents failing.
+  /// load only after it. Nothing later fails the preview: a frame inside
+  /// the page, at whatever address, is the page's own affair.
   func testThePagesOwnAnswerIsTheFirstWhereverItsRedirectsWent() {
     var redirected = started()
-    redirected.frameAnswered(url: "https://tides.example/harbour/", status: 200, pageDocument: false)
+    redirected.frameAnswered(url: "https://tides.example/harbour/", status: 200, canShow: true)
     redirected.wrapperFinished()
     XCTAssertEqual(redirected.shown, .page, "a page that redirected and loaded is shown")
 
     var nested = started()
-    nested.frameAnswered(url: "https://tides.example/harbour/", status: 200, pageDocument: false)
-    nested.frameAnswered(url: "https://ads.example/slot", status: 404, pageDocument: false)
+    nested.frameAnswered(url: "https://tides.example/harbour/", status: 200, canShow: true)
+    nested.frameAnswered(url: "https://ads.example/slot", status: 404, canShow: true)
+    nested.frameAnswered(url: "https://tides.example/harbour", status: 500, canShow: true)
+    nested.frameAnswered(url: "https://tides.example/chart.pdf", status: 200, canShow: false)
     nested.wrapperFinished()
     XCTAssertEqual(nested.shown, .page, "a frame inside the page failing is the page's own affair")
 
     var movedAway = started()
-    movedAway.frameAnswered(url: "https://tides.example/gone", status: 404, pageDocument: false)
+    movedAway.frameAnswered(url: "https://tides.example/gone", status: 404, canShow: true)
     XCTAssertEqual(movedAway.shown, .failed(.status(404)), "redirected to an error")
 
     var later = started()
-    later.frameAnswered(url: "https://tides.example/harbour", status: 200, pageDocument: true)
+    later.frameAnswered(url: "https://tides.example/harbour", status: 200, canShow: true)
     later.wrapperFinished()
-    later.frameAnswered(url: "https://tides.example/harbour?day=2", status: 500, pageDocument: true)
-    XCTAssertEqual(later.shown, .failed(.status(500)), "the page's own document, loaded again, failing")
+    later.frameAnswered(url: "https://tides.example/harbour?day=2", status: 500, canShow: true)
+    XCTAssertEqual(later.shown, .page, "a later document's error page shows in its frame")
+
+    var unshowable = started()
+    unshowable.frameAnswered(url: "https://tides.example/harbour.zip", status: 200, canShow: false)
+    XCTAssertEqual(unshowable.shown, .failed(.cannotShow), "a page the web view cannot show is not saved either")
 
     var blank = started()
-    blank.frameAnswered(url: "about:blank", status: 200, pageDocument: false)
+    blank.frameAnswered(url: "about:blank", status: 200, canShow: true)
     blank.wrapperFinished()
     XCTAssertEqual(blank.shown, .failed(.notAnswered), "an empty frame is not the page")
 
     var html = EmbedLoad(webPage: false)
     _ = html.documentArrived()
-    html.frameAnswered(url: "https://tides.example/widget", status: 404, pageDocument: false)
+    html.frameAnswered(url: "https://tides.example/widget", status: 404, canShow: true)
     html.wrapperFinished()
     XCTAssertEqual(html.shown, .page, "a frame the HTML loads is the HTML's own affair")
+  }
+
+  /// The events the sheet's web view delegate hears, in order, through the
+  /// two decisions it makes of them (`EmbedPolicy.navigation` for each
+  /// navigation, `EmbedLoad` for each frame's answer and the page around
+  /// it finishing): a frame inside the web page, navigating on its own and
+  /// failing, leaves the loaded page shown.
+  func testAFrameInsideTheLoadedPageFailingLeavesItShown() {
+    var load = started()
+    let page = "https://tides.example/harbour"
+    // The core's page loads, then its one frame, the web page.
+    XCTAssertEqual(EmbedPolicy.navigation("https://embed.conduit.local/", frameUrl: nil, linkActivated: false), .allow)
+    XCTAssertEqual(EmbedPolicy.navigation(page, frameUrl: "about:blank", linkActivated: false), .allow)
+    load.frameAnswered(url: page, status: 200, canShow: true)
+    // A frame the page holds navigates by itself, to the page's own
+    // address even, and fails.
+    XCTAssertEqual(EmbedPolicy.navigation(page, frameUrl: "about:blank", linkActivated: false), .allow)
+    load.frameAnswered(url: page, status: 404, canShow: true)
+    XCTAssertEqual(
+      EmbedPolicy.navigation("https://ads.example/slot", frameUrl: "about:blank", linkActivated: false), .allow)
+    load.frameAnswered(url: "https://ads.example/slot", status: 500, canShow: true)
+    load.wrapperFinished()
+    XCTAssertEqual(load.shown, .page)
   }
 
   /// Retry starts the page again, or asks the core again when it refused.

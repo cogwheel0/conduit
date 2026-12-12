@@ -52,9 +52,6 @@ public enum EmbedPolicy {
 
   public enum Navigation: Equatable, Sendable {
     case allow
-    /// Allowed; in a web page's frame, a document of that page, whose
-    /// failure the sheet says.
-    case allowAndRemember
     case cancel
     /// Cancelled here, and opened outside the app.
     case openOutside
@@ -66,11 +63,11 @@ public enum EmbedPolicy {
   public static func navigation(_ target: String, frameUrl: String?, linkActivated: Bool) -> Navigation {
     guard !target.isEmpty else { return .cancel }
     guard hasUserActivation(hasGesture: nil, linkActivated: linkActivated) else {
-      return allowsAutomaticNavigation(target) ? .allowAndRemember : .cancel
+      return allowsAutomaticNavigation(target) ? .allow : .cancel
     }
     if allowsInlineFragmentNavigation(target) { return .allow }
     guard allowedExternalLink(target) != nil else { return .cancel }
-    return opensExternally(targetUrl: target, currentUrl: frameUrl, userActivated: true) ? .openOutside : .allowAndRemember
+    return opensExternally(targetUrl: target, currentUrl: frameUrl, userActivated: true) ? .openOutside : .allow
   }
 
   /// `parseAllowedExternalLink`: http, https and mailto only.
