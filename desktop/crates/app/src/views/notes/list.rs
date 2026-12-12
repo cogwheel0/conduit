@@ -1129,7 +1129,13 @@ impl Render for NotesList {
             .child(
                 div()
                     .id("notes-rows")
-                    .track_focus(&self.focus)
+                    // A Tab stop with Full Keyboard Access on, as the
+                    // sidebar's list is, while it has notes to stand on.
+                    .track_focus(&self.focus.clone().tab_stop(
+                        shown == Shown::Notes
+                            && !empty
+                            && conduit_components::views::focus::full_keyboard_access(cx),
+                    ))
                     .role(if shown == Shown::Notes && !empty {
                         Role::ListBox
                     } else {
