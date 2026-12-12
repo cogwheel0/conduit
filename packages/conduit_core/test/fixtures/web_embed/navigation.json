@@ -1,0 +1,50 @@
+{
+  "about": "Shared cases for what a web embed's page may do when it navigates (the core's web_embed_policy.dart), which every UI that shows an embed runs. The page is model or tool content, so this is a trust boundary. `rule` names the decision: `userActivation` (whether a navigation carries a tap: `hasGesture` is null where the platform does not report it), `automatic` (an untapped navigation may load in the frame), `inlineFragment` (a jump inside the inline document), `openExternally` (a tapped link leaves the frame for the system, which opens only http, https and mailto), `createWindow` (a popup opens outside the app) and `surfaceLoadFailure` (a failed load replaces the embed with its error: the page's own, or a web page embed's document, never a subresource).",
+  "cases": [
+    { "rule": "userActivation", "name": "a reported gesture counts", "input": { "hasGesture": true, "linkActivated": false }, "expected": true },
+    { "rule": "userActivation", "name": "a reported lack of gesture wins over a link type", "input": { "hasGesture": false, "linkActivated": true }, "expected": false },
+    { "rule": "userActivation", "name": "unreported, a link tap counts", "input": { "hasGesture": null, "linkActivated": true }, "expected": true },
+    { "rule": "userActivation", "name": "unreported and no link tap", "input": { "hasGesture": null, "linkActivated": false }, "expected": false },
+
+    { "rule": "automatic", "name": "https loads", "input": { "targetUrl": "https://example.com/tides" }, "expected": true },
+    { "rule": "automatic", "name": "http loads", "input": { "targetUrl": "http://example.com" }, "expected": true },
+    { "rule": "automatic", "name": "a scheme in capitals loads", "input": { "targetUrl": "HTTPS://example.com/" }, "expected": true },
+    { "rule": "automatic", "name": "about:blank loads", "input": { "targetUrl": "about:blank" }, "expected": true },
+    { "rule": "automatic", "name": "about:srcdoc loads", "input": { "targetUrl": "about:srcdoc" }, "expected": true },
+    { "rule": "automatic", "name": "another about page does not", "input": { "targetUrl": "about:config" }, "expected": false },
+    { "rule": "automatic", "name": "javascript does not", "input": { "targetUrl": "javascript:alert(1)" }, "expected": false },
+    { "rule": "automatic", "name": "data does not", "input": { "targetUrl": "data:text/html,<p>x</p>" }, "expected": false },
+    { "rule": "automatic", "name": "file does not", "input": { "targetUrl": "file:///etc/hosts" }, "expected": false },
+    { "rule": "automatic", "name": "mailto does not", "input": { "targetUrl": "mailto:harbour@example.com" }, "expected": false },
+    { "rule": "automatic", "name": "another app's scheme does not", "input": { "targetUrl": "tidesapp://open" }, "expected": false },
+
+    { "rule": "inlineFragment", "name": "a fragment of the srcdoc", "input": { "targetUrl": "about:srcdoc#pier" }, "expected": true },
+    { "rule": "inlineFragment", "name": "a fragment of about:blank", "input": { "targetUrl": "about:blank#pier" }, "expected": true },
+    { "rule": "inlineFragment", "name": "the srcdoc without a fragment", "input": { "targetUrl": "about:srcdoc" }, "expected": false },
+    { "rule": "inlineFragment", "name": "a web page's fragment", "input": { "targetUrl": "https://example.com/#pier" }, "expected": false },
+
+    { "rule": "openExternally", "name": "an untapped link stays", "input": { "targetUrl": "https://example.com/tides", "currentUrl": "about:srcdoc", "userActivated": false }, "expected": false },
+    { "rule": "openExternally", "name": "a tapped web link leaves", "input": { "targetUrl": "https://example.com/tides", "currentUrl": "about:srcdoc", "userActivated": true }, "expected": true },
+    { "rule": "openExternally", "name": "a tapped mailto leaves", "input": { "targetUrl": "mailto:harbour@example.com", "currentUrl": "about:srcdoc", "userActivated": true }, "expected": true },
+    { "rule": "openExternally", "name": "a tapped link with no current page leaves", "input": { "targetUrl": "https://example.com/tides", "currentUrl": null, "userActivated": true }, "expected": true },
+    { "rule": "openExternally", "name": "a fragment of the same page stays", "input": { "targetUrl": "https://example.com/tides#pier", "currentUrl": "https://example.com/tides", "userActivated": true }, "expected": false },
+    { "rule": "openExternally", "name": "the same page with another query leaves", "input": { "targetUrl": "https://example.com/tides?day=2", "currentUrl": "https://example.com/tides", "userActivated": true }, "expected": true },
+    { "rule": "openExternally", "name": "a tapped javascript link stays", "input": { "targetUrl": "javascript:alert(1)", "currentUrl": "about:srcdoc", "userActivated": true }, "expected": false },
+    { "rule": "openExternally", "name": "a tapped file link stays", "input": { "targetUrl": "file:///etc/hosts", "currentUrl": "about:srcdoc", "userActivated": true }, "expected": false },
+    { "rule": "openExternally", "name": "a tapped link to another app's scheme stays", "input": { "targetUrl": "tidesapp://open", "currentUrl": "about:srcdoc", "userActivated": true }, "expected": false },
+
+    { "rule": "createWindow", "name": "a popup to a web page opens outside", "input": { "requestIsCurrent": true, "targetUrl": "https://example.com/tides" }, "expected": true },
+    { "rule": "createWindow", "name": "a stale popup does not", "input": { "requestIsCurrent": false, "targetUrl": "https://example.com/tides" }, "expected": false },
+    { "rule": "createWindow", "name": "a popup with no address does not", "input": { "requestIsCurrent": true, "targetUrl": null }, "expected": false },
+    { "rule": "createWindow", "name": "a popup with an empty address does not", "input": { "requestIsCurrent": true, "targetUrl": "" }, "expected": false },
+    { "rule": "createWindow", "name": "a javascript popup does not", "input": { "requestIsCurrent": true, "targetUrl": "javascript:alert(1)" }, "expected": false },
+
+    { "rule": "surfaceLoadFailure", "name": "the page's own document", "input": { "isForMainFrame": true, "remoteEmbedUrls": [], "requestUrl": "https://embed.conduit.local/" }, "expected": true },
+    { "rule": "surfaceLoadFailure", "name": "a subresource", "input": { "isForMainFrame": false, "remoteEmbedUrls": ["https://example.com/cam"], "requestUrl": "https://cdn.example.com/chart.js" }, "expected": false },
+    { "rule": "surfaceLoadFailure", "name": "the web page's document, its host in capitals and a fragment", "input": { "isForMainFrame": false, "remoteEmbedUrls": ["https://Example.com/cam"], "requestUrl": "https://example.com/cam#live" }, "expected": true },
+    { "rule": "surfaceLoadFailure", "name": "the default port is the same page", "input": { "isForMainFrame": false, "remoteEmbedUrls": ["https://example.com/cam"], "requestUrl": "https://example.com:443/cam" }, "expected": true },
+    { "rule": "surfaceLoadFailure", "name": "an empty path is the root", "input": { "isForMainFrame": false, "remoteEmbedUrls": ["https://example.com"], "requestUrl": "https://example.com/" }, "expected": true },
+    { "rule": "surfaceLoadFailure", "name": "another query is another document", "input": { "isForMainFrame": false, "remoteEmbedUrls": ["https://example.com/cam?view=pier"], "requestUrl": "https://example.com/cam?view=quay" }, "expected": false },
+    { "rule": "surfaceLoadFailure", "name": "a non-web request", "input": { "isForMainFrame": false, "remoteEmbedUrls": ["https://example.com/cam"], "requestUrl": "about:blank" }, "expected": false }
+  ]
+}

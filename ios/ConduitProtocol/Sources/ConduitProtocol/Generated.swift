@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-c6c05d0e2597"
+public let protocolVersion = "wire-133a99066aa6"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -19996,6 +19996,68 @@ public struct DirectContextLimit: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.modelId, forKey: .modelId)
     try container.encode(self.tokens, forKey: .tokens)
+  }
+}
+
+/// Params for `embeds.document`: an HTML or web page embed, as a block or a
+/// tool call carried it.
+public struct EmbedDocumentQuery: Codable, Equatable, Sendable {
+  public var embed: EmbedDto
+
+  public init(
+    embed: EmbedDto
+  ) {
+    self.embed = embed
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case embed
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.embed = try container.decode(EmbedDto.self, forKey: .embed)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.embed, forKey: .embed)
+  }
+}
+
+/// Reply to `embeds.document`: the page an embed is shown as, made by the
+/// core's one rule under the host's network setting. The embed runs in a
+/// sandboxed frame inside it (scripts and forms, no same-origin access, no
+/// top-level navigation), filling the view it is loaded into.
+public struct EmbedDocument: Codable, Equatable, Sendable {
+  /// The page, to load as a string.
+  public var html: String
+  /// The address to load [html] at.
+  public var baseUrl: String
+
+  public init(
+    html: String,
+    baseUrl: String
+  ) {
+    self.html = html
+    self.baseUrl = baseUrl
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case html
+    case baseUrl
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.html = try container.decode(String.self, forKey: .html)
+    self.baseUrl = try container.decode(String.self, forKey: .baseUrl)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.html, forKey: .html)
+    try container.encode(self.baseUrl, forKey: .baseUrl)
   }
 }
 
@@ -50319,6 +50381,17 @@ public enum Methods {
     public typealias Result = ConduitProtocol.OkResult
   }
 
+  /// The page an embed is shown as ([EmbedDocument]). Refused
+  /// `rpc.invalidParams` for an MCP App, or for an embed with nothing to
+  /// show.
+  ///
+  /// `embeds.document`: EmbedDocumentQuery -> EmbedDocument.
+  public enum EmbedsDocument: ConduitMethod {
+    public static let name = "embeds.document"
+    public typealias Params = ConduitProtocol.EmbedDocumentQuery
+    public typealias Result = ConduitProtocol.EmbedDocument
+  }
+
   /// The reading now, with its sentences.
   ///
   /// `speech.get`: no params -> SpeechState.
@@ -52956,6 +53029,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "mcpApps.message", params: "McpAppMessage", result: "OkResult"),
   MethodSpec(name: "mcpApps.context", params: "McpAppContext", result: "OkResult"),
   MethodSpec(name: "mcpApps.close", params: "McpAppRef", result: "OkResult"),
+  MethodSpec(name: "embeds.document", params: "EmbedDocumentQuery", result: "EmbedDocument"),
   MethodSpec(name: "speech.get", params: nil, result: "SpeechState"),
   MethodSpec(name: "speech.toggle", params: "SpeechToggle", result: "SpeechState"),
   MethodSpec(name: "speech.pause", params: nil, result: "SpeechState"),
@@ -54230,6 +54304,8 @@ public enum Conformance {
     "DraftSave",
     "EditAnswer",
     "EditTurn",
+    "EmbedDocument",
+    "EmbedDocumentQuery",
     "EmbedDto",
     "EventEnvelope",
     "EventSubscription",
@@ -55059,6 +55135,8 @@ public enum Conformance {
     case "DraftSave": return try json.roundTrip(DraftSave.self)
     case "EditAnswer": return try json.roundTrip(EditAnswer.self)
     case "EditTurn": return try json.roundTrip(EditTurn.self)
+    case "EmbedDocument": return try json.roundTrip(EmbedDocument.self)
+    case "EmbedDocumentQuery": return try json.roundTrip(EmbedDocumentQuery.self)
     case "EmbedDto": return try json.roundTrip(EmbedDto.self)
     case "EventEnvelope": return try json.roundTrip(EventEnvelope.self)
     case "EventSubscription": return try json.roundTrip(EventSubscription.self)

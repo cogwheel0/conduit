@@ -363,6 +363,8 @@
   "editTurn": "EditTurn",
   "editTurnWithComposer": "EditTurn",
   "embed": "EmbedDto",
+  "embedDocument": "EmbedDocument",
+  "embedDocumentQuery": "EmbedDocumentQuery",
   "eventEnvelope": "EventEnvelope",
   "eventSubscription": "EventSubscription",
   "exportChat": "ExportChat",

@@ -15,6 +15,7 @@ import 'computer.dart';
 import 'data.dart';
 import 'dictation.dart';
 import 'direct.dart';
+import 'embeds.dart';
 import 'events.dart';
 import 'handoff.dart';
 import 'handshake.dart';
@@ -1440,6 +1441,15 @@ abstract final class ConduitMethodSpecs {
     params: McpAppRef.fromJson,
     result: OkResult.fromJson,
   );
+
+  // embeds.*
+
+  static const embedsDocument =
+      ConduitMethodSpec<EmbedDocumentQuery, EmbedDocument>(
+        ConduitMethods.embedsDocument,
+        params: EmbedDocumentQuery.fromJson,
+        result: EmbedDocument.fromJson,
+      );
 
   // speech.*
 
@@ -3236,6 +3246,7 @@ abstract final class ConduitMethodSpecs {
         mcpAppsMessage,
         mcpAppsContext,
         mcpAppsClose,
+        embedsDocument,
         speechGet,
         speechToggle,
         speechPause,
