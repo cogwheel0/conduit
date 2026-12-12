@@ -4,6 +4,7 @@ routes nav
     branches "/branches"
     revision "/revise"
     settings "/settings"
+      defaults "/defaults"
     actions "/actions"
     notes "/notes"
       editor "/note"
@@ -39,6 +40,7 @@ shape Queued
 
 shape Preferences
   mode: string
+  defaultId: string
   enter: bool
   temporary: bool
   notesButton: bool
@@ -137,10 +139,25 @@ shape Choice
   id: string
   name: string
 
+shape ModelRow
+  id: string
+  name: string
+  subtitle: string
+  pinned: bool
+
+shape ModelGroup
+  index: number
+  label: string
+  items: ModelRow[]
+
+fn matchesModel(m: ModelRow, q: string): bool = q == "" or m.name.toLowerCase().includes(q) or m.subtitle.toLowerCase().includes(q) or m.id.toLowerCase().includes(q)
+
 shape Catalog
   models: Choice[]
   selected: string
   connections: Choice[]
+  groups: ModelGroup[]
+  canPin: bool
 
 shape FooterAction
   id: string
@@ -435,6 +452,14 @@ component App
   mutation sent as shape Reply refreshes history, thread then accepted
   mutation stopped as shape Reply refreshes thread
   mutation picked as shape Reply refreshes catalog then pickedModel
+  mutation pinnedModel as shape Reply refreshes catalog
+  mutation preferred as shape Reply refreshes prefs, catalog
+  state modelQuery = ""
+  derive modelTerm = modelQuery.trim().toLowerCase()
+  derive modelGroups = catalog.groups.filter(g => g.items.filter(m => matchesModel(m, modelTerm)).length > 0)
+  derive choosingDefault = top(nav).name == "defaults"
+  derive modelBusy = pending(picked) or pending(pinnedModel) or pending(preferred)
+  derive defaultName = match catalog.models.filter(m => m.id == prefs.defaultId).at(0) { case some(m) => m.name, case none => prefs.defaultId == "" ? t("autoSelect") : prefs.defaultId }
   mutation saved as shape Reply refreshes catalog, history then clearForm
   mutation removed as shape Reply refreshes catalog, history
   derive shown = gateway ? sessions.rows : history.rows
@@ -832,8 +857,15 @@ component App
   action connections
     nav = push(nav, "/connections")
   action models
+    modelQuery = ""
     refresh catalog
     nav = push(nav, "/models")
+  action defaults
+    modelQuery = ""
+    refresh catalog
+    nav = push(nav, "/defaults")
+  action filterModels(v: string)
+    modelQuery = v
   action loadOlder
     if current(thread) and thread.hasOlder and not pending(older) and not pending(thread)
       olderChat = active
@@ -860,7 +892,14 @@ component App
     if failed(thread)
       refresh thread
   action choose(id: string)
-    send picked = selectModel(active, id)
+    if not modelBusy
+      if choosingDefault
+        send preferred = defaultModel(id)
+      else
+        send picked = selectModel(active, id)
+  action pinChoice(id: string, pinned: bool)
+    if not choosingDefault and catalog.canPin and not modelBusy
+      send pinnedModel = pinModel(active, id, pinned)
   action recover(id: string, kind: string)
     if not thread.readOnly and not pending(recovered)
       send recovered = recoverAnswer(active, id, kind)
@@ -1154,7 +1193,7 @@ component App
               if canBranch
                 button min-width=48 min-height=48 press=showBranches disabled=busy aria-label=t("desktopBranchesTitle") testId="branches"
                   image "symbol:more"
-              button press=models disabled=(busy or tray.length > 0) testId="models"
+              button press=models disabled=(busy or tray.length > 0) testId="models" max-width="50%" min-width=0 aria-label=modelName
                 text modelName
             if active == "new"
               button min-width=48 min-height=48 press=toggleTemporary aria-pressed=temporary disabled=(busy or textValue != "" or tray.length > 0) testId="temporary" padding="4px 16px"
@@ -1507,6 +1546,10 @@ component App
                     if prefs.mode == mode
                       image "symbol:checkmark"
               section
+                button press=defaults disabled=(changing or pending(prefs) or failed(prefs)) testId="default-model" min-height=48 text-align="left"
+                  column flex=1 min-width=0 align-items="flex-start"
+                    text t("defaultModel") overflow-wrap="break-word"
+                    text defaultName color="-exact-secondary-label" font="-exact-footnote" overflow-wrap="break-word"
                 row
                   text t("sendOnEnter") flex=1
                   input type="checkbox" switch min-height=24 checked=prefs.enter change=toggle("sendOnEnter") disabled=changing aria-label=t("sendOnEnter") testId="enter"
@@ -1616,26 +1659,45 @@ component App
                     text p.title flex=1 text-align="left" overflow-wrap="break-word"
                     if p.id == currentPage
                       image "symbol:checkmark"
-        if e.name == "models"
+        if e.name == "models" or e.name == "defaults"
           column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="choices" position="absolute" inset=0
-            header
-              h2 t("workspaceModels")
-              button id="back" press=back
+            header display="flex" align-items="center" gap=8 padding="8px 16px"
+              h2 (choosingDefault ? t("defaultModel") : t("workspaceModels")) flex=1 min-width=0 overflow-wrap="break-word"
+              button id="back" press=back disabled=modelBusy testId="models-done"
                 text t("done")
-            if failed(picked) or failed(pulled)
+            input type="search" value=modelQuery input=filterModels placeholder=t("searchModels") aria-label=t("searchModels") testId="search-models" width="100%" min-height=48
+            if (choosingDefault ? failed(preferred) or failed(prefs) : failed(picked) or failed(pinnedModel)) or failed(pulled)
               text t("errorMessage") role="alert"
             if pending(pulled) or pending(catalog)
               progress aria-label=t("loadingModels")
-            else if targetModel == "" or failed(catalog)
+            else if (not choosingDefault and targetModel == "") or catalog.models.length == 0 or failed(catalog)
               button press=refreshModels disabled=updating testId="retry-models" min-height=48
                 text t("retry")
+            else if modelGroups.length == 0
+              text t("noResults") padding=12 testId="no-models"
             list id="choices" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
-              section
-                for m in catalog.models key=m.id
-                  button press=choose(m.id) disabled=pending(picked) testId=`model-${m.id}`
-                    text m.name flex=1
-                    if m.id == targetModel
-                      image "symbol:checkmark"
+              if choosingDefault and modelTerm == ""
+                section
+                  button press=choose("") disabled=modelBusy testId="automatic-model" min-height=48
+                    text t("autoSelect") flex=1 min-width=0 overflow-wrap="break-word"
+                    if prefs.defaultId == ""
+                      image "symbol:checkmark" testId="automatic-selected"
+              for group in modelGroups key=group.index
+                section
+                  header
+                    text (group.index == 0 ? "" : group.label == "" ? t("moreModels") : group.label)
+                  for m in group.items.filter(item => matchesModel(item, modelTerm)) key=m.id
+                    row gap=8
+                      button press=choose(m.id) disabled=modelBusy testId=`model-${m.id}` min-height=48 flex=1 min-width=0 text-align="left"
+                        column flex=1 min-width=0 align-items="flex-start"
+                          text m.name overflow-wrap="break-word"
+                          if m.subtitle != ""
+                            text m.subtitle color="-exact-secondary-label" font="-exact-footnote" overflow-wrap="break-word"
+                        if m.id == (choosingDefault ? prefs.defaultId : targetModel)
+                          image "symbol:checkmark" testId=`selected-${m.id}`
+                      if not choosingDefault and catalog.canPin
+                        button press=pinChoice(m.id, not m.pinned) disabled=modelBusy min-width=48 min-height=48 testId=`pin-model-${m.id}` aria-label=(m.pinned ? t("unpin") : t("pin"))
+                          text (m.pinned ? t("unpin") : t("pin"))
         if e.name == "accounts"
           column navigationKey=`${e.id}` navigationScroll="account-list" position="absolute" inset=0
             header display="flex" align-items="center" gap=8 padding="8px 16px"

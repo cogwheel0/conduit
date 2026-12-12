@@ -9,7 +9,7 @@ answer source live with {"sections":[],"id":"","body":"","streaming":false,"erro
 
 test "search and reopen a conversation"
   answer source chats with {"rows":[{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"a","title":"Garden"},{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"b","title":"Plums"}],"complete":true,"more":false,"archived":0,"expanded":false}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   tap "search"
   clock settle
   type "search" "leaf"
@@ -25,7 +25,7 @@ test "search and reopen a conversation"
 
 test "empty chats offer a connection"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
-  answer source options with {"models":[],"selected":"","connections":[]}
+  answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   tap "setup"
   clock settle
   tap "connections"
@@ -36,7 +36,7 @@ test "empty chats offer a connection"
 
 test "send a message and display a streaming reply"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source sendMessage with {"id":"first"}
   clock data
   tap "new"
@@ -62,7 +62,7 @@ test "send a message and display a streaming reply"
 
 test "a two-step login clears the password and returns to accounts"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
-  answer source options with {"models":[],"selected":"","connections":[]}
+  answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source signIn with {"id":"openWebUi"}
   answer source verify with {"id":""}
   clock data
@@ -89,7 +89,7 @@ test "a two-step login clears the password and returns to accounts"
 
 test "account removal requires confirmation"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
-  answer source options with {"models":[],"selected":"","connections":[]}
+  answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source accounts with {"adding":false,"rows":[{"id":"fern","name":"Fern","kind":"openWebUi","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
   clock data
   tap "accounts"
@@ -104,7 +104,7 @@ test "account removal requires confirmation"
 
 test "a read-only chat offers copy without composer or mutations"
   answer source chats with {"rows":[{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"a","title":"Garden"}],"complete":true,"more":false,"archived":0,"expanded":false}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   tap "chat-a"
   clock settle
   answer source transcript with {"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","body":"**A green leaf.**","files":[],"report":false,"mine":false,"author":"Elm","actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]}],"branchable":false,"deletable":true,"continuable":true,"readOnly":true,"streaming":false,"error":false}
@@ -116,7 +116,7 @@ test "a read-only chat offers copy without composer or mutations"
 
 test "cancel deleting a question and its answers"
   answer source chats with {"rows":[{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"a","title":"Garden"}],"complete":true,"more":false,"archived":0,"expanded":false}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source deleteMessages with {"count":2}
   tap "chat-a"
   clock settle
@@ -133,7 +133,7 @@ test "cancel deleting a question and its answers"
 
 test "a picked file can be discarded before sending"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source attachmentTarget with {"id":"device"}
   answer source uploadFile with {"id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"device"}
   answer source releaseFiles with {"id":""}
@@ -155,15 +155,15 @@ test "a picked file can be discarded before sending"
   expect enabled "models"
 
 test "temporary chats follow the setting and can be switched back"
-  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true}
+  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source toggleSetting with {"id":"temporaryChatByDefault"}
   clock data
   tap "settings"
   clock settle
   tap "default-temporary"
-  answer source preferences with {"mode":"system","enter":false,"temporary":true,"notesButton":true,"notes":true}
+  answer source preferences with {"mode":"system","enter":false,"temporary":true,"notesButton":true,"notes":true,"defaultId":""}
   clock data
   tap "settings-done"
   clock settle
@@ -174,9 +174,9 @@ test "temporary chats follow the setting and can be switched back"
   expect tree missing "temporary-selected"
 
 test "closing a changed note lets the author keep editing"
-  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true}
+  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
-  answer source options with {"models":[],"selected":"","connections":[]}
+  answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source listNotes with []
   answer source openNote with {"files":[],"pages":[],"removed":false,"id":"","title":"","body":"","base":"[]","page":"main","editable":true,"account":"fern"}
   clock data
@@ -199,7 +199,7 @@ test "closing a changed note lets the author keep editing"
 
 test "cancel deleting a saved chat"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":true,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
-  answer source options with {"models":[],"selected":"","connections":[]}
+  answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   clock data
   tap "actions-a"
   clock settle
@@ -213,7 +213,7 @@ test "cancel deleting a saved chat"
 
 test "new chats restore the account draft and keep a typed replacement"
   answer source chats with {"rows":[],"more":false,"archived":0,"expanded":false,"complete":true}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source draftFor with {"id":"new","text":"Spring"}
   clock data
   tap "new"
@@ -227,7 +227,7 @@ test "new chats restore the account draft and keep a typed replacement"
 
 test "queueing a follow-up keeps the running reply and clears the composer"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":true,"unread":false,"editable":false,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source enqueue with {"id":"a","first":true}
   clock data
   tap "chat-a"
@@ -250,7 +250,7 @@ test "queueing a follow-up keeps the running reply and clears the composer"
 
 test "switching Hermes modes discards credentials from the other mode"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
-  answer source options with {"models":[],"selected":"","connections":[]}
+  answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   clock data
   tap "accounts"
   clock settle
@@ -270,7 +270,7 @@ test "a new Hermes conversation never starts on the selected server model"
   answer source accounts with {"rows":[],"adding":false,"hermesEnabled":true,"gateway":"pond"}
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
   answer source gatewaySessions with {"rows":[],"titlesOnly":"","archived":0,"archivedFailed":false}
-  answer source options with {"models":[{"id":"elm","name":"Elm"},{"id":"hermes:agent:default","name":"Pond"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"},{"id":"hermes:agent:default","name":"Pond"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""},{"id":"hermes:agent:default","name":"Pond","pinned":false,"subtitle":""}]}]}
   clock data
   tap "sessions-tab"
   clock data
@@ -278,13 +278,13 @@ test "a new Hermes conversation never starts on the selected server model"
   clock settle
   expect state modelName == "Pond"
   type "composer" "Willow"
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   clock data
   expect disabled "send"
 
 test "retrying a chat also retries marking it shown"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":true,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   clock data
   fail source showChat times 1
   tap "chat-a"
@@ -297,7 +297,7 @@ test "retrying a chat also retries marking it shown"
 
 test "a just accepted chat recovers when its history entry arrives"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source sendMessage with {"id":"spring"}
   clock data
   tap "new"
@@ -315,7 +315,7 @@ test "a just accepted chat recovers when its history entry arrives"
 
 test "a slow saved conversation keeps its title while opening" on macos, ios, linux, android, windows
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   clock data
   hold source transcript
   tap "chat-a"
@@ -330,7 +330,7 @@ test "a slow saved conversation keeps its title while opening" on macos, ios, li
 
 test "a failed saved chat keeps its title and retries the transcript"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   clock data
   fail source transcript times 1
   tap "chat-a"
@@ -347,7 +347,7 @@ test "a failed saved chat keeps its title and retries the transcript"
 
 test "live updates retry only applies to a disconnected socket"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
-  answer source options with {"models":[],"selected":"","connections":[]}
+  answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source connection with {"available":false,"connected":false}
   answer source reconnect with {"id":""}
   clock data
@@ -368,7 +368,7 @@ test "live updates retry only applies to a disconnected socket"
 test "a LibreChat outage leaves another connection unselected until the user picks"
   answer source accounts with {"rows":[{"id":"a","name":"Garden","kind":"libreChat","active":true,"signedIn":true}],"adding":false,"hermesEnabled":true,"gateway":"pond"}
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
-  answer source options with {"models":[{"id":"hermes:agent:default","name":"Pond"}],"selected":"","connections":[]}
+  answer source options with {"models":[{"id":"hermes:agent:default","name":"Pond"}],"selected":"","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"hermes:agent:default","name":"Pond","pinned":false,"subtitle":""}]}]}
   answer source pageChats with {"id":""}
   answer source selectModel with {"id":"elm"}
   clock data
@@ -381,10 +381,10 @@ test "a LibreChat outage leaves another connection unselected until the user pic
   clock data
   tap "retry-models"
   clock data
-  answer source options with {"models":[{"id":"elm","name":"Elm"},{"id":"hermes:agent:default","name":"Pond"}],"selected":"","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"},{"id":"hermes:agent:default","name":"Pond"}],"selected":"","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""},{"id":"hermes:agent:default","name":"Pond","pinned":false,"subtitle":""}]}]}
   clock data
   tap "model-elm"
-  answer source options with {"models":[{"id":"elm","name":"Elm"},{"id":"hermes:agent:default","name":"Pond"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"},{"id":"hermes:agent:default","name":"Pond"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""},{"id":"hermes:agent:default","name":"Pond","pinned":false,"subtitle":""}]}]}
   clock data
   clock settle
   expect state modelName == "Elm"
@@ -392,7 +392,7 @@ test "a LibreChat outage leaves another connection unselected until the user pic
 
 test "answer actions belong to the message chosen by the core"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source restartTurn with {"id":"a"}
   tap "chat-a"
   clock settle
@@ -410,7 +410,7 @@ test "answer actions belong to the message chosen by the core"
 
 test "a queued reply with a missing parent can only be canceled"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source recoverAnswer with {"id":"a","effortCleared":true}
   tap "chat-a"
   clock settle
@@ -432,7 +432,7 @@ test "a queued reply with a missing parent can only be canceled"
 
 test "statistics belong to one answer and a branch opens its own conversation"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source forkChat with {"id":"sapling"}
   tap "chat-a"
   clock settle
@@ -453,7 +453,7 @@ test "statistics belong to one answer and a branch opens its own conversation"
 
 test "previewing an earlier answer leaves the conversation intact until selected"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source useVersion with {"id":"a"}
   tap "chat-a"
   clock settle
@@ -478,7 +478,7 @@ test "previewing an earlier answer leaves the conversation intact until selected
 
 test "an answer starts with the unformatted words and can be saved as a copy"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source revise with {"id":"a"}
   tap "chat-a"
   clock settle
@@ -505,7 +505,7 @@ test "an answer starts with the unformatted words and can be saved as a copy"
 
 test "a question edit can be discarded or sent without a save-copy action"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source revise with {"id":"a"}
   tap "chat-a"
   clock settle
@@ -533,7 +533,7 @@ test "a question edit can be discarded or sent without a save-copy action"
 
 test "a split answer cannot be overwritten with rendered text"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source revise with {"id":"a"}
   tap "chat-a"
   clock settle
@@ -547,7 +547,7 @@ test "a split answer cannot be overwritten with rendered text"
 
 test "an earlier question opens its own branch and preserves the composer"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source useVersion with {"id":"a"}
   tap "chat-a"
   clock settle
@@ -568,7 +568,7 @@ test "an earlier question opens its own branch and preserves the composer"
 
 test "a follow-up leaves the composer draft and its file alone"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source sendSuggestion with {"id":"a"}
   answer source attachmentTarget with {"id":"device"}
   answer source uploadFile with {"id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"a","target":"device"}
@@ -591,7 +591,7 @@ test "a follow-up leaves the composer draft and its file alone"
 
 test "reasoning and code start closed and reveal only the selected section"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
-  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   tap "chat-a"
   clock settle
   answer source transcript with {"hasOlder":false,"title":"Garden","rows":[{"id":"elm","body":"Unparsed","mine":false,"author":"Elm","report":false,"actions":[],"queued":null,"versions":[],"files":[],"editable":false,"sections":[{"id":"0","title":"thoughtFor","label":"","body":"Check the bark.","output":"","error":"","seconds":"0","pending":false,"failed":false,"count":0,"sources":[],"kind":"reasoning"},{"id":"1","title":"thoughtFor","label":"","body":"Birch.","output":"","error":"","seconds":"0","pending":false,"failed":false,"count":0,"sources":[],"kind":"text"},{"id":"2","title":"thoughtFor","label":"","body":"1+1","output":"2","error":"","seconds":"0","pending":false,"failed":false,"count":0,"sources":[],"kind":"codeExecution"},{"id":"3","title":"thoughtFor","label":"","body":"Check the bark.","output":"","error":"","seconds":"0","pending":false,"failed":false,"count":1,"sources":[{"position":1,"label":"Field guide","snippet":"Pale bark"}],"kind":"sources"}],"suggestions":[]}],"branchable":false,"deletable":false,"continuable":false,"readOnly":false,"streaming":false,"error":false}
@@ -610,7 +610,7 @@ test "reasoning and code start closed and reveal only the selected section"
 
 test "an older page retries and adopts the full window in core order"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":false,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
-  answer source options with {"models":[],"selected":"","connections":[]}
+  answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source transcript with {"hasOlder":true,"title":"Garden","rows":[{"id":"leaf","body":"A leaf","files":[],"report":false,"mine":true,"author":"","actions":[],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]}],"branchable":false,"deletable":false,"continuable":false,"readOnly":false,"streaming":false,"error":false}
   clock data
   tap "chat-a"
@@ -631,9 +631,9 @@ test "an older page retries and adopts the full window in core order"
   expect text "message-leaf" == "A leaf"
 
 test "a refused page switch keeps the current draft and offers recovery"
-  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true}
+  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
-  answer source options with {"models":[],"selected":"","connections":[]}
+  answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source listNotes with [{"id":"oak","title":"Tree","preview":"Leaves","pinned":false,"canEdit":true,"conflictCopy":false}]
   answer source openNote with {"files":[],"id":"oak","title":"Tree","body":"Leaves","base":"[]","page":"main","editable":true,"account":"fern","removed":false,"pages":[{"id":"main","title":"Tree","path":"Tree","depth":0},{"id":"bud","title":"Bud","path":"Tree / Bud","depth":1}]}
   clock data
@@ -660,9 +660,9 @@ test "a refused page switch keeps the current draft and offers recovery"
   expect tree has "create-note"
 
 test "notes can retry a failed local list with a manual sync"
-  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true}
+  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
-  answer source options with {"models":[],"selected":"","connections":[]}
+  answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   clock data
   fail source listNotes times 1
   tap "notes"
@@ -677,9 +677,9 @@ test "notes can retry a failed local list with a manual sync"
   expect tree has "note-fern"
 
 test "a file can be attached to a note and its removal canceled or confirmed"
-  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true}
+  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
-  answer source options with {"models":[],"selected":"","connections":[]}
+  answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source listNotes with [{"id":"tree","title":"Tree","preview":"Bud","pinned":false,"canEdit":true,"conflictCopy":false}]
   answer source openNote with {"files":[],"pages":[],"removed":false,"id":"tree","title":"Tree","body":"Bud","base":"[]","page":"main","editable":true,"account":"fern"}
   clock data
@@ -708,9 +708,9 @@ test "a file can be attached to a note and its removal canceled or confirmed"
   expect text "note-body" == "Bud"
 
 test "an upload after editing uses the saved note and keeps the text when upload fails"
-  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true}
+  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
-  answer source options with {"models":[],"selected":"","connections":[]}
+  answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source listNotes with []
   answer source openNote with {"files":[],"pages":[],"removed":false,"id":"","title":"","body":"","base":"[]","page":"main","editable":true,"account":"fern"}
   clock data
@@ -730,3 +730,59 @@ test "an upload after editing uses the saved note and keeps the text when upload
   expect tree has "note-file-error"
   expect text "note-body" == "Moss"
   expect disabled "save-note"
+
+test "the default can be chosen by connection and reset to the server choice"
+  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":true,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":"Grove"}]}]}
+  answer source defaultModel with {"id":"elm"}
+  clock data
+  tap "settings"
+  clock settle
+  tap "default-model"
+  clock settle
+  clock data
+  expect tree has "automatic-selected"
+  expect tree missing "pin-model-elm"
+  tap "search-models"
+  type "search-models" "groVE"
+  clock settle
+  expect tree missing "automatic-model"
+  tap "model-elm"
+  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":"elm"}
+  clock data
+  clock settle
+  expect tree has "selected-elm"
+  tap "models-done"
+  clock settle
+  tap "default-model"
+  clock settle
+  clock data
+  tap "automatic-model"
+  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
+  clock data
+  clock settle
+  expect tree has "automatic-selected"
+  expect tree missing "selected-elm"
+
+test "a pin can be undone without changing the chosen model"
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":true,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":"Grove"}]}]}
+  answer source pinModel with {"id":"elm"}
+  clock data
+  tap "new"
+  clock settle
+  tap "models"
+  clock settle
+  clock data
+  tap "pin-model-elm"
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":true,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":true,"subtitle":"Grove"}]}]}
+  clock data
+  clock settle
+  expect tree has "selected-elm"
+  tap "pin-model-elm"
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
+  clock data
+  clock settle
+  expect tree missing "pin-model-elm"
+  expect tree has "selected-elm"

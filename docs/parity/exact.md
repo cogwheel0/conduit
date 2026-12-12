@@ -12,13 +12,13 @@ and backends have the feature.
 | --- | --- |
 | Sign-in | Server discovery, SSO and proxy authentication, recovery, certificate and connection options, and a way back from connection errors. |
 | Sidebar | Folders and moves, multiple selections, shares, account-scoped search filters, and full archived history. |
-| Chat | Model details, ratings, comparison and merge, public links and export. |
+| Chat | Model details and controls, terminal agents, ratings, comparison and merge, public links and export. |
 | Answer versions | Inline switching between versions of a question, per-version sources and statistics, and copying and sharing the version being previewed. |
 | Answers | Inline citations and source navigation, math, syntax highlighting, code actions, tool approvals, file previews, status history and interactive content. |
 | Composer | Attachment sources and previews, upload progress and cancellation, file budgets, recordings, mentions, prompt and tool selection, expanded editing, and queue recovery with files. |
 | Voice | Dictation, playback, calls, device routing and background controls where the host provides them. |
 | Notes | Multiple file selection, previews and downloads, upload progress and cancellation, recordings, conflict resolution, sharing, permission changes and offline editing. |
-| Settings | The core's page descriptions, account and chat data, appearance and accessibility, model defaults, message actions, privacy, notifications and integrations. |
+| Settings | The core's page descriptions, account and chat data, appearance and accessibility, image model defaults and system prompts, message actions, privacy, notifications and integrations. |
 | Connectivity | Show live-update health from chat as well as Settings, report sync state and surface conflicts and queued sends across conversations. |
 | Navigation | Tablet and split-view layouts, keyboard and focus navigation, deep links, large type, screen-reader navigation and long-list performance across screens. |
 

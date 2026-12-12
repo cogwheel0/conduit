@@ -12,6 +12,10 @@ import { accountSources } from './accounts'
 export const grants = ''
 
 type Item = { id: string, name: string }
+type ModelList = {
+  models: (Item & {connection?:string,device?:string,description?:string,pinned?:boolean})[], selectedId?:string, canPin?:boolean,
+  featuredIds?:string[], moreSections?:{label?:string,ids:string[]}[],
+}
 type Summary = { id: string, title: string, readOnly: boolean, answering: boolean }
 type FooterAction = { id: string, enabled: boolean }
 type AnswerInfo = { displayName?: string, canRegenerate: boolean, footerActions: FooterAction[] }
@@ -44,6 +48,27 @@ type Event = {
 const events = ['accounts.changed','capabilities.changed','socket.health','notes.changed','settings.changed','chats.changed','models.changed','queue.changed','turn.blocks','turn.completed','turn.failed']
 const scope = (id: string) => id && id !== 'new' ? { chatId: id } : {}
 const choices = (items: Item[]) => items.map(({ id, name }) => ({ id, name }))
+
+function modelChoices(list: ModelList) {
+  const counts = new Map<string,number>()
+  for (const {name} of list.models) counts.set(name,(counts.get(name) ?? 0) + 1)
+  const models: Item[] = []
+  const items = new Map(list.models.map(({id,name,connection,device,description,pinned}) => {
+    const ambiguous = counts.get(name)! > 1
+    const detail = connection || device || (ambiguous ? description?.trim() || id : '')
+    const subtitle = detail === name ? '' : detail.replace(/\s+/g,' ')
+    models.push({id,name:ambiguous && subtitle ? name+' · '+subtitle : name})
+    return [id,{id,name,subtitle,pinned:!!pinned}]
+  }))
+  const {featuredIds = [], moreSections = []} = list
+  // A selected hidden model can label the chat without appearing in the picker.
+  // The core can also return an unarranged list while settings are unavailable.
+  const featured = featuredIds.length || moreSections.length ? featuredIds : [...items.keys()]
+  const groups = [{ids:featured,label:''},...moreSections].map(({ids,label},index) => ({
+    index,label:label ?? '',items:ids.flatMap(id => items.get(id) ?? []),
+  })).filter(group => group.items.length)
+  return {models,groups,canPin:!!list.canPin}
+}
 
 function versions(m: Message, chat: Detail) {
   if (!m.versions?.length || m.comparison?.length) return []
@@ -110,14 +135,14 @@ export const sources: Sources = {
   ...history,
   ...branches,
   options: async ([id], _store, _storage, host) => {
-    if (!host?.available) return {models: [], selected: '', connections: []}
+    if (!host?.available) return {models: [], selected: '', connections: [],groups:[],canPin:false}
     host.watch('models')
     const [list, direct] = await Promise.all([
-      call<{models: Item[], selectedId?: string}>(host, 'models.list', scope(id)),
+      call<ModelList>(host, 'models.list', scope(id)),
       call<{connections: Item[]}>(host, 'direct.list'),
     ])
     return {
-      models: choices(list.models), connections: choices(direct.connections),
+      ...modelChoices(list), connections: choices(direct.connections),
       selected: list.selectedId ?? '',
     }
   },
@@ -256,6 +281,10 @@ export const sources: Sources = {
   selectModel: async ([chat,id], _store, _storage, host) => {
     await call(host, 'models.select', { ...scope(chat), id })
     return { id }
+  },
+  pinModel: async ([chat,id,pinned], _store, _storage, host) => {
+    await call(host,'models.setPinned',{...scope(chat),id,pinned})
+    return {id}
   },
   addConnection: async ([kind,name,baseUrl,model,key], _store, _storage, host) => {
     await call(host, 'direct.save', { name, kind, baseUrl, apiKey:key || undefined, manualModelIds: model ? [model] : [] })

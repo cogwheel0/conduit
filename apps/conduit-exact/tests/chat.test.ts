@@ -16,7 +16,9 @@ test('appearance and composer settings survive a fresh read and can be reversed'
     const prefs = await sources.preferences([], ...env)
     await sources.theme(['dark'], ...env)
     await sources.toggleSetting(['sendOnEnter',!prefs.enter], ...env)
-    expect(await sources.preferences([], ...env)).toMatchObject({mode:'dark',enter:!prefs.enter})
+    await sources.defaultModel(['elm'], ...env)
+    expect(await sources.preferences([], ...env)).toMatchObject({mode:'dark',enter:!prefs.enter,defaultId:'elm'})
+    await sources.defaultModel([''], ...env)
     await sources.theme([prefs.mode], ...env)
     await sources.toggleSetting(['sendOnEnter',prefs.enter], ...env)
     expect(await sources.preferences([], ...env)).toEqual(prefs)
@@ -53,6 +55,13 @@ test('a Direct turn streams through the core, then reopens from local history', 
     const catalog = await sources.options(['new'], ...env)
     expect(catalog.models.length).toBe(2)
     const model = catalog.models.find(m => m.id !== catalog.selected)!
+    expect(catalog.canPin).toBe(true)
+    await sources.pinModel(['new',model.id,true], ...env)
+    const pinned = await sources.options(['new'], ...env)
+    expect(pinned.groups[0].items[0]).toMatchObject({id:model.id,pinned:true})
+    expect(pinned.selected).toBe(catalog.selected)
+    await sources.pinModel(['new',model.id,false], ...env)
+    expect((await sources.options(['new'], ...env)).groups.flatMap(g => g.items).some(m => m.pinned)).toBe(false)
     await sources.selectModel(['new',model.id], ...env)
     expect((await sources.options(['new'], ...env)).selected).toEqual(model.id)
     const target = await sources.attachmentTarget(['new',model.id], ...env)
@@ -371,6 +380,47 @@ test('a missing model selection does not route a turn to another connection', as
   }
   const catalog = await sources.options(['new'],{} as Store,{} as Storage,host)
   expect(catalog.selected).toBe('')
+  expect(catalog.groups[0].items[0].name).toBe('Fern')
+  expect(catalog.canPin).toBe(false)
+})
+
+test('the picker follows the core sections and keeps hidden selections out of the choices', async () => {
+  const host: NativeModule = {
+    available:true, watch() {}, call() { throw Error('No synchronous RPC') },
+    async later({method}) {
+      if (method !== 'models.list') return {result:{connections:[]}}
+      return {result:{
+        selectedId:'old',canPin:true,
+        models:[{id:'elm',name:'Elm'},{id:'old',name:'Old'},{id:'oak',name:'Oak',connection:'Grove',pinned:true}],
+        featuredIds:['oak'],moreSections:[{label:'Trees',ids:['elm']}],
+      }}
+    },
+  }
+  const catalog = await sources.options(['saved'],{} as Store,{} as Storage,host)
+  expect(catalog.selected).toBe('old')
+  expect(catalog.groups.map(g => g.items.map(m => m.id))).toEqual([['oak'],['elm']])
+  expect(catalog.groups[0].items[0]).toMatchObject({pinned:true,subtitle:'Grove'})
+  expect(catalog.groups[1].label).toBe('Trees')
+  expect(catalog.canPin).toBe(true)
+})
+
+test('a gateway model stays distinguishable from a same-named server model after pinning', async () => {
+  const host: NativeModule = {
+    available:true, watch() {}, call() { throw Error('No synchronous RPC') },
+    async later({method}) {
+      if (method !== 'models.list') return {result:{connections:[]}}
+      return {result:{
+        selectedId:'gateway',featuredIds:['gateway','elm'],
+        models:[{id:'elm',name:'Elm'},{id:'gateway',name:'Elm',description:'Hermes · Grove',pinned:true}],
+      }}
+    },
+  }
+  const catalog = await sources.options(['new'],{} as Store,{} as Storage,host)
+  const [gateway,server] = catalog.groups[0].items
+  expect(gateway.subtitle).toContain('Hermes')
+  expect(gateway.subtitle).not.toEqual(server.subtitle)
+  expect(catalog.models[0].name).not.toEqual(catalog.models[1].name)
+  expect(catalog.selected).toBe(gateway.id)
 })
 
 test('an unsent answer retains the server refusal and its recovery choices', async () => {
