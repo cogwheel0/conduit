@@ -350,9 +350,10 @@ public final class TranscriptModel {
   @discardableResult
   /// `shownTray` names what the message takes from the app composer's tray,
   /// as the page showed it (`ComposerRules.shownTray`); `files` are those
-  /// files, drawn with the question; `followUp` sends a suggested follow-up.
+  /// files, drawn with the question; `followUp` sends a follow-up, `compare` a comparison's models.
   public func send(
-    _ text: String, typed: String? = nil, files: [ChatFileDto] = [], shownTray: [String]? = nil, followUp: Bool = false
+    _ text: String, typed: String? = nil, files: [ChatFileDto] = [], shownTray: [String]? = nil,
+    followUp: Bool = false, compare: [String] = []
   ) async throws -> SendTurnAccepted {
     sends += 1
     let id = "sent/\(sends)"
@@ -360,9 +361,9 @@ public final class TranscriptModel {
     sent = Sent(id: id, text: text, files: files, before: before)
     rebuild()
     do {
-      let accepted = try await client.call(
-        Methods.TurnsSend.self,
-        SendTurn(chatId: chatId, text: text, openChat: true, shownTray: shownTray, followUp: followUp))
+      let turn = SendTurn(
+        chatId: chatId, text: text, compareModels: compare, openChat: true, shownTray: shownTray, followUp: followUp)
+      let accepted = try await client.call(Methods.TurnsSend.self, turn)
       if sent?.id == id {
         sent?.userMessageId = accepted.userMessageId
         sent?.chats.insert(accepted.chatId)
@@ -408,9 +409,9 @@ public final class TranscriptModel {
   /// The question sent from here was refused in its own chat.
   private func refuse(_ reason: NotSent) {
     switch reason {
-    // Another chat's, the standard page takes it, or stopped before it
-    // went: not a row of this chat.
-    case .chatClosed, .composerHolds, .stopped: sent = nil
+    // Another chat's, the standard page takes it, stopped before it went,
+    // or a comparison the page says the refusal of: not a row of this chat.
+    case .chatClosed, .composerHolds, .stopped, .comparison: sent = nil
     case let reason: sent?.refused = reason
     }
   }

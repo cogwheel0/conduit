@@ -4250,7 +4250,7 @@
   "chatCompareChooseModel": "Kies een model",
   "chatCompareStart": "Vergelijken",
   "chatCompareErrorUnavailable": "Modellen vergelijken is niet beschikbaar in deze chat.",
-  "chatCompareErrorModelUnavailable": "{count, plural, =1{{models} is niet beschikbaar op deze server.} other{{models} zijn niet beschikbaar op deze server.}}",
+  "chatCompareErrorModelUnavailable": "{count, plural, one{{models} is niet beschikbaar op deze server.} other{{models} zijn niet beschikbaar op deze server.}}",
   "@chatCompareErrorModelUnavailable": {
     "placeholders": {
       "models": {
@@ -4258,7 +4258,7 @@
       }
     }
   },
-  "chatCompareErrorVision": "{count, plural, =1{{models} kan geen afbeeldingen lezen. Verwijder de afbeelding of kies een ander model.} other{{models} kunnen geen afbeeldingen lezen. Verwijder de afbeelding of kies andere modellen.}}",
+  "chatCompareErrorVision": "{count, plural, one{{models} kan geen afbeeldingen lezen. Verwijder de afbeelding of kies een ander model.} other{{models} kunnen geen afbeeldingen lezen. Verwijder de afbeelding of kies andere modellen.}}",
   "@chatCompareErrorVision": {
     "placeholders": {
       "models": {
@@ -4266,7 +4266,7 @@
       }
     }
   },
-  "chatCompareErrorTerminal": "{count, plural, =1{{models} kan de geselecteerde terminal niet gebruiken. Schakel de terminal uit of kies een ander model.} other{{models} kunnen de geselecteerde terminal niet gebruiken. Schakel de terminal uit of kies andere modellen.}}",
+  "chatCompareErrorTerminal": "{count, plural, one{{models} kan de geselecteerde terminal niet gebruiken. Schakel de terminal uit of kies een ander model.} other{{models} kunnen de geselecteerde terminal niet gebruiken. Schakel de terminal uit of kies andere modellen.}}",
   "@chatCompareErrorTerminal": {
     "placeholders": {
       "models": {
@@ -4274,7 +4274,7 @@
       }
     }
   },
-  "chatCompareErrorInterpreter": "{count, plural, =1{{models} kan de code-interpreter niet uitvoeren. Schakel de interpreter uit of kies een ander model.} other{{models} kunnen de code-interpreter niet uitvoeren. Schakel de interpreter uit of kies andere modellen.}}",
+  "chatCompareErrorInterpreter": "{count, plural, one{{models} kan de code-interpreter niet uitvoeren. Schakel de interpreter uit of kies een ander model.} other{{models} kunnen de code-interpreter niet uitvoeren. Schakel de interpreter uit of kies andere modellen.}}",
   "@chatCompareErrorInterpreter": {
     "placeholders": {
       "models": {
@@ -4282,7 +4282,7 @@
       }
     }
   },
-  "chatCompareErrorEffortOverride": "{count, plural, =1{Deze chat slaat een redeneerniveau op dat {models} niet kan gebruiken. Verwijder het in de chatinstellingen of kies een ander model.} other{Deze chat slaat een redeneerniveau op dat {models} niet kunnen gebruiken. Verwijder het in de chatinstellingen of kies andere modellen.}}",
+  "chatCompareErrorEffortOverride": "{count, plural, one{Deze chat slaat een redeneerniveau op dat {models} niet kan gebruiken. Verwijder het in de chatinstellingen of kies een ander model.} other{Deze chat slaat een redeneerniveau op dat {models} niet kunnen gebruiken. Verwijder het in de chatinstellingen of kies andere modellen.}}",
   "@chatCompareErrorEffortOverride": {
     "placeholders": {
       "models": {

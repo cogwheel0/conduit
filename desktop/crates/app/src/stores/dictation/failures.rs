@@ -13,46 +13,38 @@ impl DictationStore {
     /// heard nothing of it and may still keep an earlier failure, which
     /// this window no longer says.
     pub(super) fn transcribed_here(&mut self, id: &str) {
-        self.dismissed_failure = Some(id.to_string());
+        self.dismissed_failures.insert(id.to_string());
     }
 
-    /// The draft's recordings as the daemon lists them, with the newest
-    /// failed transcription's notice when nothing else is said.
+    /// The draft's recordings as the daemon lists them. The notice says
+    /// the failed transcription the daemon noted last, unless the window
+    /// has one of its own.
     pub(super) fn adopt_recordings(&mut self, recordings: Vec<RecordingDto>) {
         self.recordings = recordings;
-        let failed = |id: &str| {
-            self.recordings
-                .iter()
-                .any(|r| r.id == id && r.failure == Some(RecordingFailure::Transcription))
-        };
+        let failed = |r: &&RecordingDto| r.failure == Some(RecordingFailure::Transcription);
         // Dismissed until the daemon clears it.
-        if let Some(id) = &self.dismissed_failure
-            && !failed(id)
-        {
-            self.dismissed_failure = None;
-        }
-        // What the daemon said goes once it no longer keeps it.
-        if let Some(id) = self.daemon_failure.clone()
-            && self.notice == Some(Notice::TranscriptionFailed(Some(id.clone())))
-            && !failed(&id)
-        {
-            self.notice = None;
-        }
-        if self.notice.is_some() || self.busy.is_some() {
+        let kept = &self.recordings;
+        self.dismissed_failures
+            .retain(|id| kept.iter().filter(failed).any(|r| r.id == *id));
+        // The daemon's notice follows its list; the window's own stands.
+        let daemons = self
+            .daemon_failure
+            .as_ref()
+            .is_some_and(|id| self.notice == Some(Notice::TranscriptionFailed(Some(id.clone()))));
+        if !daemons && (self.notice.is_some() || self.busy.is_some()) {
             return;
         }
-        // The newest to have started.
         let newest = self
             .recordings
             .iter()
-            .filter(|r| r.failure == Some(RecordingFailure::Transcription))
-            .filter(|r| self.dismissed_failure.as_deref() != Some(r.id.as_str()))
-            .max_by_key(|r| r.created_at)
+            .filter(failed)
+            .filter(|r| !self.dismissed_failures.contains(&r.id))
+            .max_by_key(|r| (r.failure_noted, r.created_at))
             .map(|r| r.id.clone());
-        if let Some(id) = newest {
-            self.notice = Some(Notice::TranscriptionFailed(Some(id.clone())));
-            self.daemon_failure = Some(id);
-        }
+        self.notice = newest
+            .clone()
+            .map(|id| Notice::TranscriptionFailed(Some(id)));
+        self.daemon_failure = newest;
     }
 }
 
@@ -72,10 +64,13 @@ mod tests {
         }
     }
 
-    fn failed(id: &str, created_at: i64) -> RecordingDto {
+    /// Failed, its failure the `noted`-th the daemon noted. The later a
+    /// failure was noted here, the earlier the recording was made.
+    fn failed(id: &str, noted: i64) -> RecordingDto {
         RecordingDto {
-            created_at,
+            created_at: 100 - noted,
             failure: Some(RecordingFailure::Transcription),
+            failure_noted: Some(noted),
             ..recording(id)
         }
     }
@@ -179,6 +174,55 @@ mod tests {
         store.update(cx, |s, cx| s.discard("c", cx));
         cx.run_until_parked();
         assert_eq!(notice(&store, cx), said);
+    }
+
+    /// Each dismissed failure stays dismissed while the daemon keeps it.
+    #[gpui_kit::test]
+    fn two_dismissed_failures_both_stay_dismissed(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::RecordingsList>(list(vec![failed("a", 1), failed("b", 2)]));
+        let store = opened(&daemon, cx);
+        store.update(cx, |s, cx| s.dismiss_notice(cx));
+        reread(&store, cx);
+        assert_eq!(
+            notice(&store, cx),
+            Some(Notice::TranscriptionFailed(Some("a".into())))
+        );
+        store.update(cx, |s, cx| s.dismiss_notice(cx));
+        reread(&store, cx);
+        assert_eq!(notice(&store, cx), None, "b said again");
+    }
+
+    /// A failure noted later replaces the daemon's notice already shown.
+    #[gpui_kit::test]
+    fn a_failure_noted_later_replaces_the_daemons_notice(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::RecordingsList>(list(vec![failed("a", 1)]));
+        let store = opened(&daemon, cx);
+        daemon.returns::<methods::RecordingsList>(list(vec![failed("a", 1), failed("b", 2)]));
+        reread(&store, cx);
+        assert_eq!(
+            notice(&store, cx),
+            Some(Notice::TranscriptionFailed(Some("b".into())))
+        );
+    }
+
+    /// A retry in this window that fails raises the window's own notice,
+    /// which stays when the daemon no longer keeps that failure.
+    #[gpui_kit::test]
+    fn the_windows_notice_for_a_retry_outlives_the_daemons(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::RecordingsList>(list(vec![failed("a", 1)]));
+        let store = opened(&daemon, cx);
+        // The fake daemon refuses `recordings.transcribe`.
+        store.update(cx, |s, cx| s.transcribe_saved("a", false, cx));
+        cx.run_until_parked();
+        daemon.returns::<methods::RecordingsList>(list(vec![recording("a")]));
+        reread(&store, cx);
+        assert_eq!(
+            notice(&store, cx),
+            Some(Notice::TranscriptionFailed(Some("a".into())))
+        );
     }
 
     /// A notice the window raised itself stays when the list is read, and
