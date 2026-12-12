@@ -49,6 +49,33 @@ fn cases(l10n: &crate::l10n::L10n) -> Vec<(conduit_daemon::RpcError, String)> {
         ),
         (
             refusal(
+                "invalidParams",
+                &[
+                    ("reason", "settingsConflict"),
+                    ("models", "k"),
+                    ("source", "chatOverride"),
+                ],
+            ),
+            l10n.chat_compare_error_effort_override("Kestrel", 1),
+        ),
+        (
+            refusal(
+                "invalidParams",
+                &[
+                    ("reason", "settingsConflict"),
+                    ("models", "k,owl"),
+                    ("source", "modelPicker"),
+                ],
+            ),
+            l10n.chat_compare_error_effort_picker(),
+        ),
+        // No source said: the picker's words, as the phone reads it.
+        (
+            compare("settingsConflict", "k,owl"),
+            l10n.chat_compare_error_effort_picker(),
+        ),
+        (
+            refusal(
                 "conflict",
                 &[("reason", "hermesFiles"), ("refusal", "notAHermesModel")],
             ),
