@@ -615,6 +615,22 @@ void main() {
       expect(wav.status, 200);
       expect((wav.body! as Uint8List).length, 44 + 16000);
       expect((await fetch(elsewhere)).status, 404);
+      // A chat the app does not show: refused with its reason, as the call is.
+      final closed = (await routes.handle(
+        ByteRequest(
+          method: 'GET',
+          url: Uri(
+            path: 'recordings/$trip',
+            query: 'openChat=1&chatId=another',
+          ),
+          headers: const <String, String>{},
+          read: () => const Stream<List<int>>.empty(),
+        ),
+      ))!;
+      expect(
+        jsonDecode(closed.body! as String),
+        containsPair('args', <String, Object?>{'reason': 'closed'}),
+      );
 
       final transcript = await open.transcribe(
         RecordingTranscribe(id: trip, openChat: true, modelId: modelId),
