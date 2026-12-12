@@ -26,6 +26,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import '../../navigation/providers/chat_back_provider.dart';
 import '../../navigation/widgets/conversation_tile.dart';
 
+import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
+    show ChatPageMoreItem;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
@@ -92,40 +94,12 @@ class HermesSessionTile extends ConsumerWidget {
     final l10n = AppLocalizations.of(context) ?? AppLocalizationsEn();
     final pinned = session.pinned;
     final archived = session.archived;
+    ConduitContextMenuAction command(ChatPageMoreItem item) =>
+        hermesSessionCommandAction(context, ref, session, item)!;
     return [
       if (!archived)
-        ConduitContextMenuAction(
-          cupertinoIcon: pinned
-              ? CupertinoIcons.pin_slash
-              : CupertinoIcons.pin_fill,
-          sfSymbol: pinned ? 'pin.slash' : 'pin.fill',
-          materialIcon: pinned
-              ? Icons.push_pin_outlined
-              : Icons.push_pin_rounded,
-          label: pinned ? l10n.unpin : l10n.pin,
-          onBeforeClose: () => ConduitHaptics.lightImpact(),
-          onSelected: () => _setFlag(
-            context,
-            ref,
-            (sessions) => sessions.setPinned(session, !pinned),
-          ),
-        ),
-      ConduitContextMenuAction(
-        cupertinoIcon: archived
-            ? CupertinoIcons.archivebox_fill
-            : CupertinoIcons.archivebox,
-        sfSymbol: archived ? 'archivebox.fill' : 'archivebox',
-        materialIcon: archived
-            ? Icons.unarchive_rounded
-            : Icons.archive_rounded,
-        label: archived ? l10n.unarchive : l10n.archive,
-        onBeforeClose: () => ConduitHaptics.lightImpact(),
-        onSelected: () => _setFlag(
-          context,
-          ref,
-          (sessions) => sessions.setArchived(session, !archived),
-        ),
-      ),
+        command(pinned ? ChatPageMoreItem.unpin : ChatPageMoreItem.pin),
+      command(archived ? ChatPageMoreItem.unarchive : ChatPageMoreItem.archive),
       ConduitContextMenuAction(
         cupertinoIcon: CupertinoIcons.eye_slash,
         sfSymbol: 'eye.slash',
@@ -141,59 +115,9 @@ class HermesSessionTile extends ConsumerWidget {
         label: l10n.hermesSessionFork,
         onSelected: () => _fork(context, ref),
       ),
-      ConduitContextMenuAction(
-        cupertinoIcon: CupertinoIcons.pencil,
-        sfSymbol: 'pencil',
-        materialIcon: Icons.edit_outlined,
-        label: l10n.rename,
-        onSelected: () => _rename(context, ref),
-      ),
-      ConduitContextMenuAction(
-        cupertinoIcon: CupertinoIcons.delete,
-        sfSymbol: 'trash',
-        materialIcon: Icons.delete_outline,
-        label: l10n.delete,
-        destructive: true,
-        onSelected: () => _delete(context, ref),
-      ),
+      command(ChatPageMoreItem.rename),
+      command(ChatPageMoreItem.delete),
     ];
-  }
-
-  /// Runs a session mutation, surfacing failures instead of silently dropping
-  /// the future (these context-menu callbacks are fire-and-forget).
-  Future<void> _runSessionAction(
-    BuildContext context,
-    String failureMessage,
-    Future<void> Function() action,
-  ) async {
-    try {
-      await action();
-    } catch (error) {
-      DebugLogger.error(
-        'session-action-failed',
-        scope: 'hermes/sessions',
-        data: {'errorType': error.runtimeType.toString()},
-      );
-      if (context.mounted) {
-        UiUtils.showMessage(context, failureMessage, isError: true);
-      }
-    }
-  }
-
-  /// Changes a sidebar flag. The notifier is read before anything is
-  /// awaited: the tile leaves the list as soon as its chat is archived.
-  Future<void> _setFlag(
-    BuildContext context,
-    WidgetRef ref,
-    Future<void> Function(HermesSessionsController sessions) change,
-  ) {
-    final sessions = ref.read(hermesSessionsProvider.notifier);
-    return _runSessionAction(
-      context,
-      (AppLocalizations.of(context) ?? AppLocalizationsEn())
-          .hermesSessionUpdateFailed,
-      () => change(sessions),
-    );
   }
 
   Future<void> _hide(BuildContext context, WidgetRef ref) async {
@@ -201,58 +125,202 @@ class HermesSessionTile extends ConsumerWidget {
     final sessions = ref.read(hermesSessionsProvider.notifier);
     final messenger = Navigator.of(context, rootNavigator: true).context;
     var hidden = false;
-    await _runSessionAction(context, l10n.hermesSessionUpdateFailed, () async {
-      await sessions.setHidden(session, true);
-      hidden = true;
-    });
+    await runHermesSessionAction(
+      context,
+      l10n.hermesSessionUpdateFailed,
+      () async {
+        await sessions.setHidden(session, true);
+        hidden = true;
+      },
+    );
     if (hidden && messenger.mounted) {
       UiUtils.showMessage(messenger, l10n.hermesSessionHiddenNotice);
     }
   }
 
   Future<void> _fork(BuildContext context, WidgetRef ref) {
-    return _runSessionAction(
+    return runHermesSessionAction(
       context,
       AppLocalizations.of(context)!.hermesSessionForkFailed,
       () => ref.read(hermesSessionsProvider.notifier).fork(session.id),
     );
   }
+}
 
-  Future<void> _rename(BuildContext context, WidgetRef ref) async {
-    final name = await ThemedDialogs.promptTextInput(
-      context,
-      title: AppLocalizations.of(context)!.hermesSessionRenameTitle,
-      hintText: AppLocalizations.of(context)!.hermesSessionNameHint,
-      initialValue: session.title,
-    );
-    if (name == null || name.trim().isEmpty) return;
-    if (!context.mounted) return;
-    await _runSessionAction(
-      context,
-      AppLocalizations.of(context)!.hermesSessionRenameFailed,
-      () => ref
-          .read(hermesSessionsProvider.notifier)
-          .rename(session.id, name.trim()),
-    );
-  }
+// A Hermes session's commands, shared by its drawer row ([HermesSessionTile])
+// and the chat page's More for the open session.
 
-  Future<void> _delete(BuildContext context, WidgetRef ref) async {
-    final confirmed = await ThemedDialogs.confirm(
-      context,
-      title: AppLocalizations.of(context)!.hermesSessionDeleteTitle,
-      message: AppLocalizations.of(context)!.hermesSessionDeleteMessage,
-      confirmText: AppLocalizations.of(context)!.delete,
-      isDestructive: true,
-      // The tile the menu came from.
-      anchorContext: context,
+AppLocalizations _sessionL10n(BuildContext context) =>
+    AppLocalizations.of(context) ?? AppLocalizationsEn();
+
+/// Runs a session change, saying [failureMessage] if it fails instead of
+/// dropping the future (menu callbacks are fire-and-forget).
+Future<void> runHermesSessionAction(
+  BuildContext context,
+  String failureMessage,
+  Future<void> Function() action,
+) async {
+  try {
+    await action();
+  } catch (error) {
+    DebugLogger.error(
+      'session-action-failed',
+      scope: 'hermes/sessions',
+      data: {'errorType': error.runtimeType.toString()},
     );
-    if (!confirmed || !context.mounted) return;
-    await _runSessionAction(
-      context,
-      AppLocalizations.of(context)!.hermesSessionDeleteFailed,
-      () => deleteHermesSession(ref, session.id),
-    );
+    if (context.mounted) {
+      UiUtils.showMessage(context, failureMessage, isError: true);
+    }
   }
+}
+
+/// Changes a session's flag (pin, archive, its read mark). The notifier is
+/// read before anything is awaited: a drawer row leaves its list as soon as
+/// its chat is archived.
+Future<void> setHermesSessionFlag(
+  BuildContext context,
+  WidgetRef ref,
+  Future<void> Function(HermesSessionsController sessions) change,
+) {
+  final sessions = ref.read(hermesSessionsProvider.notifier);
+  return runHermesSessionAction(
+    context,
+    _sessionL10n(context).hermesSessionUpdateFailed,
+    () => change(sessions),
+  );
+}
+
+/// Rename: asks for the new name, then saves it.
+Future<void> renameHermesSessionAsking(
+  BuildContext context,
+  WidgetRef ref,
+  HermesSessionSummary session,
+) async {
+  final l10n = _sessionL10n(context);
+  final name = await ThemedDialogs.promptTextInput(
+    context,
+    title: l10n.hermesSessionRenameTitle,
+    hintText: l10n.hermesSessionNameHint,
+    initialValue: session.title,
+  );
+  if (name == null || name.trim().isEmpty) return;
+  if (!context.mounted) return;
+  await runHermesSessionAction(
+    context,
+    l10n.hermesSessionRenameFailed,
+    () => ref
+        .read(hermesSessionsProvider.notifier)
+        .rename(session.id, name.trim()),
+  );
+}
+
+/// Delete: asked first (it cannot be undone), then the session goes and its
+/// chat with it where it is the open one ([deleteHermesSessionLeavingIt]).
+/// [context] is where the menu was opened, which the question anchors to.
+Future<void> deleteHermesSessionAsking(
+  BuildContext context,
+  WidgetRef ref,
+  String sessionId,
+) async {
+  final l10n = _sessionL10n(context);
+  final confirmed = await ThemedDialogs.confirm(
+    context,
+    title: l10n.hermesSessionDeleteTitle,
+    message: l10n.hermesSessionDeleteMessage,
+    confirmText: l10n.delete,
+    isDestructive: true,
+    anchorContext: context,
+  );
+  if (!confirmed || !context.mounted) return;
+  await runHermesSessionAction(
+    context,
+    l10n.hermesSessionDeleteFailed,
+    () => deleteHermesSessionLeavingIt(ref, sessionId),
+  );
+}
+
+/// Session [session]'s command for [item] (one of a Hermes chat's own items
+/// in `chatPageMoreItems`), as its drawer row and the chat page's More both
+/// offer it; null for an item that is not a session's.
+ConduitContextMenuAction? hermesSessionCommandAction(
+  BuildContext context,
+  WidgetRef ref,
+  HermesSessionSummary session,
+  ChatPageMoreItem item,
+) {
+  final l10n = _sessionL10n(context);
+  Future<void> flag(Future<void> Function(HermesSessionsController) change) =>
+      setHermesSessionFlag(context, ref, change);
+  return switch (item) {
+    ChatPageMoreItem.pin || ChatPageMoreItem.unpin => ConduitContextMenuAction(
+      cupertinoIcon: item == ChatPageMoreItem.unpin
+          ? CupertinoIcons.pin_slash
+          : CupertinoIcons.pin_fill,
+      sfSymbol: item == ChatPageMoreItem.unpin ? 'pin.slash' : 'pin.fill',
+      materialIcon: item == ChatPageMoreItem.unpin
+          ? Icons.push_pin_outlined
+          : Icons.push_pin_rounded,
+      label: item == ChatPageMoreItem.unpin ? l10n.unpin : l10n.pin,
+      onBeforeClose: () => ConduitHaptics.lightImpact(),
+      onSelected: () =>
+          flag((s) => s.setPinned(session, item == ChatPageMoreItem.pin)),
+      item: item,
+    ),
+    ChatPageMoreItem.archive ||
+    ChatPageMoreItem.unarchive => ConduitContextMenuAction(
+      cupertinoIcon: item == ChatPageMoreItem.unarchive
+          ? CupertinoIcons.archivebox_fill
+          : CupertinoIcons.archivebox,
+      sfSymbol: item == ChatPageMoreItem.unarchive
+          ? 'archivebox.fill'
+          : 'archivebox',
+      materialIcon: item == ChatPageMoreItem.unarchive
+          ? Icons.unarchive_rounded
+          : Icons.archive_rounded,
+      label: item == ChatPageMoreItem.unarchive ? l10n.unarchive : l10n.archive,
+      onBeforeClose: () => ConduitHaptics.lightImpact(),
+      onSelected: () =>
+          flag((s) => s.setArchived(session, item == ChatPageMoreItem.archive)),
+      item: item,
+    ),
+    ChatPageMoreItem.markRead ||
+    ChatPageMoreItem.markUnread => ConduitContextMenuAction(
+      cupertinoIcon: item == ChatPageMoreItem.markRead
+          ? CupertinoIcons.envelope_open
+          : CupertinoIcons.envelope_badge,
+      sfSymbol: item == ChatPageMoreItem.markRead
+          ? 'envelope.open'
+          : 'envelope.badge',
+      materialIcon: item == ChatPageMoreItem.markRead
+          ? Icons.mark_email_read_outlined
+          : Icons.mark_email_unread_outlined,
+      label: item == ChatPageMoreItem.markRead
+          ? l10n.markAsRead
+          : l10n.markAsUnread,
+      onSelected: () => flag(
+        (s) => s.setUnread(session, item == ChatPageMoreItem.markUnread),
+      ),
+      item: item,
+    ),
+    ChatPageMoreItem.rename => ConduitContextMenuAction(
+      cupertinoIcon: CupertinoIcons.pencil,
+      sfSymbol: 'pencil',
+      materialIcon: Icons.edit_outlined,
+      label: l10n.rename,
+      onSelected: () => renameHermesSessionAsking(context, ref, session),
+      item: item,
+    ),
+    ChatPageMoreItem.delete => ConduitContextMenuAction(
+      cupertinoIcon: CupertinoIcons.delete,
+      sfSymbol: 'trash',
+      materialIcon: Icons.delete_outline,
+      label: l10n.delete,
+      destructive: true,
+      onSelected: () => deleteHermesSessionAsking(context, ref, session.id),
+      item: item,
+    ),
+    _ => null,
+  };
 }
 
 /// Deletes a Hermes session and leaves its chat where it is the open one

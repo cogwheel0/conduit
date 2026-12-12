@@ -782,6 +782,15 @@ abstract final class ConduitMethods {
   static const String mcpAppsClose = 'mcpApps.close';
 
   // ---------------------------------------------------------------------
+  // embeds.* -- the HTML and web pages a tool returned in an answer.
+  // ---------------------------------------------------------------------
+
+  /// The page an embed is shown as ([EmbedDocument]). Refused
+  /// `rpc.invalidParams` for an MCP App, or for an embed with nothing to
+  /// show.
+  static const String embedsDocument = 'embeds.document';
+
+  // ---------------------------------------------------------------------
   // notifications.* -- what notifies, and how (the phone's Notifications
   // page). The master toggle and sounds mirror to the Open WebUI account.
   // ---------------------------------------------------------------------
@@ -1058,6 +1067,7 @@ abstract final class ConduitMethods {
   static const String notesPrefix = 'notes.';
   static const String chatPromptsPrefix = 'chatPrompts.';
   static const String mcpAppsPrefix = 'mcpApps.';
+  static const String embedsPrefix = 'embeds.';
   static const String speechPrefix = 'speech.';
 
   // speech.* -- read aloud. The daemon runs the reading (the core's
@@ -2018,6 +2028,7 @@ abstract final class ConduitMethods {
     integrationsPrefix,
     chatPromptsPrefix,
     mcpAppsPrefix,
+    embedsPrefix,
     speechPrefix,
     calendarPrefix,
     automationsPrefix,

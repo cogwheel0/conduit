@@ -1303,6 +1303,10 @@ class RpcSession {
       (r) async => _need(_mcpApps).context(r),
     );
     _on(ConduitMethodSpecs.mcpAppsClose, (r) async => _need(_mcpApps).close(r));
+    _on(
+      ConduitMethodSpecs.embedsDocument,
+      (r) async => _need(_mcpApps).embedDocument(r),
+    );
 
     // queue.*: messages queued behind a running answer.
     _on(ConduitMethodSpecs.queueGet, (r) => _requireTurns().queueGet(r.id));

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:conduit_core/features/mcp_apps/mcp_app_document.dart';
 import 'package:conduit_core/features/mcp_apps/mcp_app_host.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
+import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -26,12 +27,16 @@ import 'ui_requests_service.dart';
 /// to open, is put to the user first (`ui.request`); an app that has not
 /// started within [startTimeout] is closed. An app the server sends no
 /// security policy for is refused, as on mobile.
+///
+/// The HTML and web pages beside them have no host: `embeds.document` gives
+/// the page each is shown as, by the core's rule ([webEmbedPage]).
 final class McpAppsService {
   McpAppsService(
     this._container,
     this._events, {
     UiRequestsService? uiRequests,
     this.startTimeout = const Duration(seconds: 30),
+    this.embedNetwork = WebEmbedNetwork.blocked,
   }) : _uiRequests = uiRequests {
     // Another account's apps are not this one's to run: a new client, or
     // a new sign-in on the same one.
@@ -55,6 +60,10 @@ final class McpAppsService {
 
   /// How long an app has to finish its handshake.
   final Duration startTimeout;
+
+  /// Whether an embed's page may reach the network
+  /// ([ProtocolHostPorts.embedNetwork]).
+  final WebEmbedNetwork embedNetwork;
 
   late final ProviderSubscription<ApiService?> _session;
   late final ProviderSubscription<Object> _epoch;
@@ -229,6 +238,35 @@ final class McpAppsService {
     }
     host.hostContextChanged(changes);
     return const OkResult(ok: true);
+  }
+
+  /// `embeds.document`: the page an HTML or web page embed is shown as.
+  EmbedDocument embedDocument(EmbedDocumentQuery request) {
+    final embed = request.embed;
+    final source = embed.source ?? '';
+    final page = switch (embed.kind) {
+      EmbedKind.html when source.trim().isNotEmpty &&
+          !isRemoteWebEmbedSource(source) =>
+        webEmbedPage(
+          source,
+          argsText: embed.argsText,
+          network: embedNetwork,
+          fillAvailableHeight: true,
+        ),
+      EmbedKind.url when isRemoteWebEmbedSource(source) => webEmbedPage(
+        source,
+        network: embedNetwork,
+        fillAvailableHeight: true,
+      ),
+      _ => null,
+    };
+    if (page == null) {
+      throw RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'a ${embed.kind.name} embed with no page to show',
+      );
+    }
+    return EmbedDocument(html: page, baseUrl: kWebEmbedBaseUrl);
   }
 
   /// `mcpApps.close`: the app hears it is going, then its host stops.

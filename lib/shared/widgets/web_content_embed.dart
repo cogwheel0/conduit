@@ -574,7 +574,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
               argsText: widget.argsText,
               fillAvailableHeight: widget.fillAvailableHeight,
             );
-      final baseUrl = WebUri('https://embed.conduit.local/');
+      final baseUrl = WebUri(kWebEmbedBaseUrl);
       await controller.loadData(
         data: document,
         baseUrl: baseUrl,
@@ -965,6 +965,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
   }) => wrapSandboxedHtmlDocument(
     source,
     argsText: argsText,
+    network: WebEmbedNetwork.allowed,
     fillAvailableHeight: fillAvailableHeight,
   );
 
@@ -973,6 +974,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
     bool fillAvailableHeight = false,
   }) => wrapSandboxedRemoteDocument(
     source,
+    network: WebEmbedNetwork.allowed,
     fillAvailableHeight: fillAvailableHeight,
   );
 
