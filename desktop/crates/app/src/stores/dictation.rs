@@ -950,6 +950,10 @@ impl DictationStore {
                         }
                         Err(e) => {
                             log::warn!("transcribing a recording: {e}");
+                            // A new failure, whatever was dismissed before.
+                            if s.dismissed_failure.as_deref() == Some(id.as_str()) {
+                                s.dismissed_failure = None;
+                            }
                             s.notice = Some(Notice::TranscriptionFailed(Some(id)));
                         }
                     }

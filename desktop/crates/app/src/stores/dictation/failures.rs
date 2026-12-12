@@ -162,6 +162,25 @@ mod tests {
         assert_eq!(notice(&store, cx), None);
     }
 
+    /// A recording transcribed on this Mac that then fails on the server
+    /// is said to have failed, and still is after another is discarded.
+    #[gpui_kit::test]
+    fn a_failure_after_a_transcription_on_this_mac_is_said(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::RecordingsList>(list(vec![recording("a"), recording("c")]));
+        let store = opened(&daemon, cx);
+        store.update(cx, |s, _| s.transcribed_here("a"));
+        // The fake daemon refuses `recordings.transcribe`.
+        store.update(cx, |s, cx| s.transcribe_saved("a", false, cx));
+        cx.run_until_parked();
+        let said = Some(Notice::TranscriptionFailed(Some("a".into())));
+        assert_eq!(notice(&store, cx), said);
+        daemon.returns::<methods::RecordingsDiscard>(list(vec![failed("a", 1)]));
+        store.update(cx, |s, cx| s.discard("c", cx));
+        cx.run_until_parked();
+        assert_eq!(notice(&store, cx), said);
+    }
+
     /// A notice the window raised itself stays when the list is read, and
     /// a dismissed failure is not said again while the daemon still keeps it.
     #[gpui_kit::test]
