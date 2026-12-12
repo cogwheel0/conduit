@@ -29,7 +29,7 @@ and backends have the feature.
 | Open WebUI | Channels, Workspace, knowledge, prompts, models, skills, tools, personal connections, automations, calendar, webhooks and Terminal including Computer and port previews. |
 | LibreChat | Browser sign-in, agents, memories, presets, tools, files, shared links and endpoint-specific composer controls. |
 | Direct | Provider-specific profile editing and testing, Ollama and OpenRouter options, MCP servers, tools, and local data management. |
-| Apple | On-device and Private Cloud Compute availability and consent on eligible hardware, model selection and host integration. |
+| Apple | On-device host integration and model selection on iPhone and iPad, real generation on a ready Mac, and Private Cloud Compute eligibility, consent and host integration. |
 | Hermes | Native and dashboard sign-in, profiles, session actions, group chats, branching, checkpoints, approvals, jobs, tools, administration and voice. |
 
 ## Platform entry points

@@ -417,3 +417,27 @@ test('the outline keeps edited questions with their replies and marks the active
   ])
   expect(rows[0].indent).toBe(rows[1].indent)
 })
+
+test('Apple setup requires both the core onboarding decision and a ready on-device model', async () => {
+  let onboarding:boolean|undefined
+  let available = false
+  const host:NativeModule = {
+    available:true, watch() {}, call() { throw Error('No synchronous RPC') },
+    async later({method}) {
+      if (method === 'system.handshake') return {result:{needsOnboarding:onboarding}}
+      if (method !== 'apple.refresh') throw Error('Unexpected request')
+      return {result:{models:[
+        {model:'privateCloudCompute',availability:'available'},
+        {model:'onDevice',availability:available ? 'available' : 'unavailable',reason:available ? undefined : 'modelNotReady'},
+      ]}}
+    },
+  }
+  const read = () => sources.appleStatus([true],{} as Store,{} as Storage,host)
+  expect(await read()).toMatchObject({setup:false,available:false,reason:'modelNotReady'})
+  onboarding = true
+  expect(await read()).toMatchObject({setup:true,available:false})
+  available = true
+  expect(await read()).toMatchObject({setup:true,available:true})
+  onboarding = false
+  expect(await read()).toMatchObject({setup:false,available:true})
+})

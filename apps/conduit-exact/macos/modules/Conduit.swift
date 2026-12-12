@@ -44,6 +44,10 @@ private actor Core {
     private var socket: URLSessionWebSocketTask?
     private var waiting: [Int: ExactReply] = [:]
     private var serial = 0
+    private var handshake: Int?
+    private var readyRequest: Int?
+    private var appleReady = false
+    private var apple = AppleSession()
     private var latest: [String: Any]?
 
     init(context: ExactModuleContext) { self.context = context }
@@ -86,6 +90,10 @@ private actor Core {
         let ws = URLSession.shared.webSocketTask(with: request)
         ws.resume()
         socket = ws
+        let scripted = context.agent && ProcessInfo.processInfo.environment["CONDUIT_EXACT_TEST_APPLE"] == "scripted"
+        apple.open(scripted: scripted) { [weak self, weak ws] data in
+            if let ws { await self?.forwardApple(data, over: ws) }
+        }
         Task { await read(ws) }
         return ws
     }
@@ -132,11 +140,33 @@ private actor Core {
             frame["id"] = serial
             frame["jsonrpc"] = "2.0"
             let text = String(decoding: try JSONSerialization.data(withJSONObject: frame), as: UTF8.self)
+            if !appleReady && readyRequest == nil && handshake == nil && frame["method"] as? String == "system.handshake" {
+                handshake = serial
+            }
             waiting[serial] = reply
             try await ws.send(.string(text))
         } catch {
             if !waiting.values.contains(where: { $0 === reply }) { reply.fail("Core unavailable") }
             close()
+        }
+    }
+
+    private func reportApple(_ report: [String: Any], over ws: URLSessionWebSocketTask) async throws {
+        serial += 1
+        if report["kind"] as? String == "ready" { readyRequest = serial }
+        let frame: [String: Any] = [
+            "jsonrpc": "2.0", "method": "apple.report", "id": serial, "params": report,
+        ]
+        let data = try JSONSerialization.data(withJSONObject: frame)
+        try await ws.send(.string(String(decoding: data, as: UTF8.self)))
+    }
+
+    private func forwardApple(_ data: Data, over ws: URLSessionWebSocketTask) async {
+        guard socket === ws else { return }
+        do {
+            if let report = try apple.number(data) { try await reportApple(report, over: ws) }
+        } catch {
+            if socket === ws { close() }
         }
     }
 
@@ -147,10 +177,23 @@ private actor Core {
                       let message = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
                 else { throw CoreError.invalidResponse }
                 if let id = message["id"] as? Int {
+                    if handshake == id {
+                        handshake = nil
+                        if message["error"] == nil {
+                            try await reportApple(apple.ready(), over: ws)
+                        }
+                    } else if readyRequest == id {
+                        readyRequest = nil
+                        appleReady = message["error"] == nil
+                    }
                     waiting.removeValue(forKey: id)?.send(message)
                 } else if let envelope = message["params"] as? [String: Any],
                           let event = envelope["event"] as? String {
                     switch event {
+                    case "apple.command":
+                        if let payload = envelope["payload"] as? [String: Any] {
+                            try apple.command(payload)
+                        }
                     case "turn.blocks", "turn.delta", "turn.completed", "turn.failed":
                         latest = envelope
                         context.changed("answer")
@@ -176,6 +219,10 @@ private actor Core {
     }
 
     func close() {
+        appleReady = false
+        readyRequest = nil
+        apple.close()
+        handshake = nil
         socket?.cancel(with: .goingAway, reason: nil)
         socket = nil
         uploadEndpoint = nil

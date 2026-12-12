@@ -8,3 +8,4 @@
 /.env.local
 /ios/modules/*.xcframework/
 /sidecar/
+/macos/modules/ConduitAppleModels.swift

@@ -64,6 +64,12 @@ shape Editor
   editable: bool
   account: string
 
+shape AppleStatus
+  setup: bool
+  available: bool
+  unsupportedLanguage: bool
+  reason: string
+
 shape Account
   id: string
   kind: string
@@ -231,6 +237,7 @@ shape Reply
   id: string
 
 shape Page
+  platform: string
   visibilityState: string
   hasFocus: bool
   canShare: bool
@@ -294,10 +301,12 @@ component App
   state targetId = ""
   state targetKind = ""
   state targetName = ""
+  derive appleVisible = top(nav).name == "accounts" and windowState.platform == "macos"
+  resource apple = appleStatus(appleVisible) as shape AppleStatus else empty()
   resource people = accounts() as shape Accounts else empty()
   mutation signed as shape Reply refreshes people, catalog, history, prefs then signedIn
   mutation verified as shape Reply refreshes people, catalog, history, prefs then finishLogin
-  mutation changed as shape Reply refreshes people, catalog, history, prefs then resetAccount
+  mutation changed as shape Reply refreshes people, apple, catalog, history, prefs then resetAccount
   derive working = pending(signed) or pending(verified) or pending(changed)
   derive isHermes = kind == "hermes" or kind == "hermesDesktop"
   derive needsUser = kind != "apiKey" and not isHermes
@@ -637,6 +646,11 @@ component App
     finishLogin()
   action cancelPending
     send changed = changeAccount("cancel", "", "")
+  action checkApple
+    refresh apple
+  action chooseApple
+    if appleVisible and apple.setup and apple.available and current(apple) and not working and not people.adding
+      send changed = changeAccount("apple", "", "")
   action activate(k: string, id: string)
     send changed = changeAccount("switch", k, id)
   action disableHermes
@@ -1451,12 +1465,42 @@ component App
               section
                 header
                   text t("backendChooserAppleSectionTitle")
-                row
-                  text t("backendChooserAppleOnDeviceTitle")
-                row
-                  text t("backendChooserApplePccTitle")
+                if appleVisible
+                  if apple.setup and not people.adding
+                    button min-height=48 press=chooseApple disabled=(working or pending(apple) or failed(apple) or not apple.available) testId="apple-choose"
+                      text t("backendChooserAppleOnDeviceTitle")
+                  else
+                    row
+                      text t("backendChooserAppleOnDeviceTitle")
+                  row
+                    if pending(apple)
+                      text t("desktopAppleChecking")
+                    else if failed(apple)
+                      text t("desktopAppleUnavailableNow")
+                    else if apple.available
+                      text (apple.setup ? t("desktopAppleOnThisMac") : t("desktopAppleFooter"))
+                    else if apple.reason == "systemTooOld"
+                      text t("desktopAppleNeedsMacos26")
+                    else if apple.reason == "appleIntelligenceNotEnabled"
+                      text t("desktopAppleIntelligenceOff")
+                    else if apple.reason == "deviceNotEligible"
+                      text t("desktopAppleMacNotEligible")
+                    else if apple.reason == "modelNotReady"
+                      text t("desktopAppleModelNotReady")
+                    else
+                      text t("desktopAppleUnavailableNow")
+                  if apple.unsupportedLanguage
+                    row
+                      text t("desktopAppleLanguageUnsupported")
+                  button min-height=48 press=checkApple disabled=(working or pending(apple)) testId="apple-check"
+                    text t("desktopAppleCheckAgain")
+                else
+                  row
+                    text t("backendChooserAppleOnDeviceTitle")
+                  row
+                    text t("backendChooserApplePccTitle")
                 footer
-                  text t("settingsRowNotAvailable")
+                  text (appleVisible ? t("desktopAppleErrorPccNotOffered") : t("settingsRowNotAvailable"))
         if e.name == "login"
           column navigationKey=`${e.id}` navigationScroll="login-fields" position="absolute" inset=0
             header

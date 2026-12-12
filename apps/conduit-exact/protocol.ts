@@ -10,15 +10,19 @@ async function request<T>(host: Host, method: string, params: object = {}): Prom
   return response.result as T
 }
 
+export function handshake(host: Host) {
+  return request<{needsOnboarding?:boolean}>(host, 'system.handshake', {
+    protocolVersion, clientName:'conduit-exact', clientVersion:'1',
+    windowKind:'main', locale:Intl.DateTimeFormat().resolvedOptions().locale,
+  })
+}
+
 const sessions = new WeakMap<NativeModule, Promise<unknown>>()
 export async function call<T>(host: Host, method: string, params: object = {}): Promise<T> {
   if (!host?.available) throw Error('Core unavailable')
   let ready = sessions.get(host)
   if (!ready) {
-    ready = request(host, 'system.handshake', {
-    protocolVersion, clientName: 'conduit-exact', clientVersion: '1',
-    windowKind: 'main', locale: Intl.DateTimeFormat().resolvedOptions().locale,
-    })
+    ready = handshake(host)
     sessions.set(host, ready)
   }
   try {

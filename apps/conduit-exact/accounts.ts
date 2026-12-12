@@ -1,7 +1,8 @@
 import type { NativeModule, Sources } from './app.contract.d.ts'
-import { call } from './protocol'
+import { call, handshake } from './protocol'
 
 type Host = NativeModule | null | undefined
+type AppleStatus = {model:string,availability:string,reason?:string,supportsCurrentLocale?:boolean}
 type User = { name: string }
 type Account = { id: string, user?: User, hasSession: boolean, isActive: boolean }
 type Accounts = {
@@ -29,7 +30,20 @@ function libreResult(result: SignIn) {
   throw Error('Sign-in failed')
 }
 
-export const accountSources: Pick<Sources, 'accounts' | 'signIn' | 'verify' | 'changeAccount'> = {
+export const accountSources: Pick<Sources, 'appleStatus' | 'accounts' | 'signIn' | 'verify' | 'changeAccount'> = {
+  appleStatus: async ([visible], _store, _storage, host) => {
+    const absent = {setup:false,available:false,reason:'notOffered',unsupportedLanguage:false}
+    if (!visible || !host?.available) return absent
+    const {needsOnboarding} = await handshake(host)
+    const {models} = await call<{models:AppleStatus[]}>(host,'apple.refresh')
+    const model = models.find(m => m.model === 'onDevice')
+    if (!model) return absent
+    return {
+      setup:needsOnboarding === true,
+      available:model.availability === 'available', reason:model.reason ?? '',
+      unsupportedLanguage:model.supportsCurrentLocale === false,
+    }
+  },
   accounts: async (_, _store, _storage, host) => {
     if (!host?.available) return { rows: [], adding: false, hermesEnabled: false, gateway:'' }
     host.watch('accounts')
@@ -92,7 +106,11 @@ export const accountSources: Pick<Sources, 'accounts' | 'signIn' | 'verify' | 'c
     return {id:''}
   },
   changeAccount: async ([action,kind,id], _store, _storage, host) => {
-    if (action === 'cancel') {
+    if (action === 'apple') {
+      if (!(await handshake(host)).needsOnboarding) throw Error('Setup finished')
+      const chosen = await call<AppleStatus>(host,'apple.choose')
+      if (chosen.model !== 'onDevice' || chosen.availability !== 'available') throw Error('Apple model unavailable')
+    } else if (action === 'cancel') {
       await cancelAddition(host)
     } else if (kind === 'hermes') {
       if (action === 'disable') {

@@ -136,6 +136,12 @@ provisioning profile for `app.conduit.exact`.
 The Mac bundle includes its own copy of the daemon and SQLite. Rebuild the
 native host after changing Dart or native code.
 
+On macOS, `bun prepare.ts` stages the desktop Foundation Models engine inside
+the Exact app. Accounts checks on-device availability. Private Cloud Compute
+is unavailable in this host. For synthetic turns set
+`CONDUIT_EXACT_TEST_APPLE=scripted` when launching the Exact Mac agent.
+Ordinary launches ignore that switch.
+
 For local verification, `bun prepare.ts` reads the translations and wire
 version from this worktree. Run `bun exact.mjs verify web` for the scripted
 UI. Build the daemon with `(cd ../daemon && dart build cli)` before running

@@ -21,3 +21,8 @@ const protocol = await Bun.file(join(root,'packages/conduit_protocol/lib/src/pro
 const version = protocol.match(/const String kConduitProtocolVersion = '([^']+)'/)?.[1]
 if (!version) throw Error('Missing protocol version')
 await Bun.write(join(import.meta.dir,'version.ts'), 'export const protocolVersion = '+JSON.stringify(version)+'\n')
+
+// Exact packages modules from inside the app directory and rejects source symlinks.
+const engine = await Bun.file(join(root,'desktop/crates/app/apple/ConduitAppleModels.swift')).text()
+const local = Bun.file(join(import.meta.dir,'macos/modules/ConduitAppleModels.swift'))
+if (!await local.exists() || await local.text() !== engine) await Bun.write(local,engine)
