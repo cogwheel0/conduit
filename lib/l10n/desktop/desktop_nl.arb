@@ -1433,6 +1433,11 @@
       }
     }
   },
+  "desktopCopyAnswer": "Antwoord kopiëren",
+  "desktopCopyMessage": "Bericht kopiëren",
+  "desktopEditMessage": "Bericht bewerken",
+  "desktopMoreActionsForAnswer": "Meer acties voor antwoord",
+  "desktopMoreActionsForMessage": "Meer acties voor bericht",
   "desktopNewFolder": "Nieuwe map",
   "desktopNoAccountInUse": "Er is geen Open WebUI-account in gebruik.",
   "desktopOr": "of",

@@ -1433,6 +1433,11 @@
       }
     }
   },
+  "desktopCopyAnswer": "複製回答",
+  "desktopCopyMessage": "複製訊息",
+  "desktopEditMessage": "編輯訊息",
+  "desktopMoreActionsForAnswer": "回答的更多動作",
+  "desktopMoreActionsForMessage": "訊息的更多動作",
   "desktopNewFolder": "新增資料夾",
   "desktopNoAccountInUse": "目前沒有使用 Open WebUI 帳戶。",
   "desktopOr": "或",
