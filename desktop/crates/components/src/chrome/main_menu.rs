@@ -359,7 +359,9 @@ impl MainMenu {
         let (w, h) = (f32::from(viewport.width), f32::from(viewport.height));
         let frame = match super::active(cx) {
             Some(c) if c.style == ChromeStyle::Gnome && !c.maximized => match c.decorations {
-                gpui_kit::Decorations::Client { tiling } => super::controls::frame_insets(tiling),
+                gpui_kit::Decorations::Client { tiling } => {
+                    super::controls::frame_insets(tiling, super::controls::shadow_reach(cx))
+                }
                 gpui_kit::Decorations::Server => gpui_kit::Edges::default(),
             },
             _ => gpui_kit::Edges::default(),
