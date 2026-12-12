@@ -169,7 +169,6 @@ nativeChatPageStepAside
 nativeChatPageSelectText
 nativeChatPageFormula
 nativeChatPageDiagram
-nativeChatPageChangedFiles
 nativeChatPageSources
 nativeChatPageLoadFailed
 nativeChatPageNotSent
@@ -195,7 +194,17 @@ chatShowEarlier
 chatShowEarlierFailed
 embedPreviewTitle
 chatComparisonTabsLabel
-hermesContextCompactSection
+# An Open WebUI compaction's line, and a Hermes reply's changed files with
+# their diff sheet (lib/features/hermes/widgets/hermes_diff_card.dart).
+contextCompacted
+compactingContext
+contextCompactionFailed
+hermesChangedFiles
+hermesChangedFilesMore
+hermesDiffUnnamedFile
+hermesDiffLineCounts
+workspacePromptHistoryDiffAddedLine
+workspacePromptHistoryDiffRemovedLine
 chatQueuedOfflineTitle
 chatQueuedPendingTitle
 chatQueuedFailedTitle

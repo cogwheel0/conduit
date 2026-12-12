@@ -72,6 +72,22 @@ final class HermesQueueTests: XCTestCase {
     XCTAssertEqual(queue.turns, [])
   }
 
+  /// The directory a reply's changed files are listed from comes with the
+  /// same watch, whether or not the gateway lists a queue, and only for the
+  /// conversation that read it.
+  func testTheWorkingDirectoryIsTheShownChatsOnly() async {
+    let queue = model()
+    host.answer(
+      Methods.HermesWorkWatch.self, HermesWork(chatId: chat, loaded: true, workingDirectory: "/home/dev/app"))
+    await queue.refresh()
+    XCTAssertNil(queue.work, "no queue listed")
+    XCTAssertEqual(queue.workingDirectory, "/home/dev/app")
+    changed(HermesWork(chatId: chat, loaded: true, workingDirectory: "/home/dev/harbour"))
+    XCTAssertEqual(queue.workingDirectory, "/home/dev/harbour")
+    shown = (chat, 2)
+    XCTAssertNil(queue.workingDirectory, "another conversation: not its directory until read for it")
+  }
+
   /// A refused watch shows nothing, is not let go of (nothing was held),
   /// and is asked again when the page subscribes again.
   func testARefusedWatchIsAskedAgainOnTheNextSubscribe() async {
