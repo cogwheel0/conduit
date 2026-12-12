@@ -176,15 +176,14 @@ final class TranscriptModelTests: XCTestCase {
     XCTAssertEqual(model.rows[0].text, "What does this chart say?")
   }
 
-  func testComparisonAndQueuedAnswersAreNamedForTheStandardPage() async {
+  func testAQueuedAnswerShowsItsWaitAndNoFooter() async {
     var answer = Self.answer("a1", "Noon.")
-    answer.comparison = [ComparisonSlotDto(index: 0, answerIds: ["a1"]), ComparisonSlotDto(index: 1)]
     answer.queued = QueuedCompletionDto(offline: true)
     answer.blocks.append(MessageBlockDto(kind: .followUps, followUps: ["Why?"]))
     let model = await started("chat-tide", [Self.question("q1", "Low?"), answer])
     XCTAssertEqual(
       model.rows[1].parts,
-      [.markdown("Noon."), .aside(.comparison), .queued(QueuedCompletionDto(offline: true))])
+      [.markdown("Noon."), .queued(QueuedCompletionDto(offline: true))])
     XCTAssertEqual(model.rows[1].followUps, [], "a queued answer shows no footer")
 
     // Out of the queue and nothing else changed: its suggestions show.

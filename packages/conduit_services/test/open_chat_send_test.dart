@@ -10,7 +10,11 @@ import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatMessagesProvider, durableSend;
+    show
+        chatMessagesProvider,
+        comparisonAnswerStopPermittedProvider,
+        durableCompareSend,
+        durableSend;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directModelDiscoveryProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
@@ -22,6 +26,7 @@ import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
     show markHermesFile;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedToolIdsProvider;
+import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -49,7 +54,8 @@ import 'support/window.dart';
 
 /// What a native page sends in the app's open chat beyond a plain message:
 /// the temporary chat switch, a suggested follow-up while files wait in the
-/// tray, and Compare Models with the tray it showed.
+/// tray, Compare Models with the tray it showed, and a comparison's own Stop
+/// and Merge.
 void main() {
   late Directory temporary;
   late CoreRuntime runtime;
@@ -98,7 +104,12 @@ void main() {
     runtime = await startTestCore(
       temporary,
       outboxDrainGate: () async => drainGate?.call(),
-      overrides: [composerTraySendProvider.overrideWith(traySend)],
+      overrides: [
+        composerTraySendProvider.overrideWith(traySend),
+        // An account Open WebUI lets stop one answer of a comparison (an
+        // admin's), which this server's users are not.
+        comparisonAnswerStopPermittedProvider.overrideWith((ref) => true),
+      ],
     );
     addTearDown(runtime.dispose);
     events = EventBus();
@@ -908,5 +919,129 @@ void main() {
     check(jsonEncode(owui.chats.completions.last)).contains('note-glaze');
     check(app.read(contextAttachmentsProvider).map((a) => a.displayName))
         .deepEquals(<String>['Kiln notes']);
+  });
+
+  group('a comparison\'s own controls in the app\'s open chat', () {
+    test('Stop This Response stops that answer\'s task alone', () async {
+      final chatId = await glazeChatOpenInApp();
+      final models = await readSettled(
+        runtime.container,
+        modelsProvider.future,
+      );
+      final stream = owui.chats.holdStream = Completer<void>();
+      addTearDown(() {
+        if (!stream.isCompleted) stream.complete();
+      });
+      final answers = await durableCompareSend(
+        runtime.container,
+        'Which glaze, then?',
+        null,
+        models: [
+          for (final id in const <String>['harbor-model', 'kiln-model'])
+            models.firstWhere((m) => m.id == id),
+        ],
+      );
+      final first = answers.first.assistantMessageId;
+      // Its task is the app's to stop once the server has named it.
+      final bound = Completer<void>();
+      final watch = runtime.container.listen<List<ChatMessage>>(
+        chatMessagesProvider,
+        (_, next) {
+          final task = next
+              .where((m) => m.id == first)
+              .firstOrNull
+              ?.metadata?['taskId'];
+          if ('${task ?? ''}'.isNotEmpty && !bound.isCompleted) {
+            bound.complete();
+          }
+        },
+        fireImmediately: true,
+      );
+      await bound.future;
+      watch.close();
+
+      check(await turns.stopAnswer(chatId, first)).isTrue();
+      check(owui.chats.stopped).length.equals(1);
+      await appIdle(chatId);
+    });
+
+    test(
+      'Merge Responses runs in the app\'s chat and streams to the window',
+      () async {
+        const chatId = 'chat-drawer';
+        owui.chats.seed(chatId, userId: 'user-ada', title: 'Drawers');
+        Map<String, dynamic> answer(String id, int slot, String model) =>
+            <String, dynamic>{
+              'id': id,
+              'parentId': 'drawer-q',
+              'childrenIds': <String>[],
+              'role': 'assistant',
+              'content': 'The $model drawer.',
+              'model': model,
+              'modelIdx': slot,
+              'done': true,
+              'timestamp': 1764000001,
+            };
+        (owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>)
+          ..['models'] = <String>['harbor-model', 'kiln-model']
+          ..['history'] = <String, dynamic>{
+            'currentId': 'drawer-a',
+            'messages': <String, dynamic>{
+              'drawer-q': <String, dynamic>{
+                'id': 'drawer-q',
+                'parentId': null,
+                'childrenIds': <String>['drawer-a', 'drawer-b'],
+                'role': 'user',
+                'content': 'Which drawer?',
+                'models': <String>['harbor-model', 'kiln-model'],
+                'timestamp': 1764000000,
+              },
+              'drawer-a': answer('drawer-a', 0, 'harbor-model'),
+              'drawer-b': answer('drawer-b', 1, 'kiln-model'),
+            },
+          };
+        final sync = runtime.container.read(syncEngineProvider.notifier);
+        await sync.pullChatNow(chatId);
+        runtime.container
+            .read(activeConversationProvider.notifier)
+            .set(
+              await readSettled(
+                runtime.container,
+                loadConversationProvider(chatId).future,
+              ),
+            );
+        subscribeWindow(events, turns, 'window', <String>[chatId]);
+        owui.chats.answer = 'Either drawer.';
+
+        final started = await turns.merge(
+          const MergeTurn(
+            chatId: chatId,
+            messageId: 'drawer-a',
+            targetId: 'drawer-b',
+            sourceIds: <String>['drawer-a', 'drawer-b'],
+          ),
+        );
+        check(started.targetId).equals('drawer-b');
+        final ended = MergeProgress.fromJson(
+          (await hears(
+            (e) =>
+                e.event == ConduitEvents.messagesMerge &&
+                e.payload['running'] == false,
+          )).payload,
+        );
+        check(ended.error).isNull();
+        check(ended.text).equals('Either drawer.');
+        // On the column shown, in the transcript the app itself shows.
+        final shown = runtime.container
+            .read(chatMessagesProvider)
+            .singleWhere((m) => m.id == 'drawer-a');
+        check(
+          ChatMergedResponse.tryFrom(
+            shown.versions.singleWhere((v) => v.id == 'drawer-b').merged,
+          )?.content,
+        ).equals('Either drawer.');
+        await sync.pullChatNow(chatId);
+      },
+    );
   });
 }

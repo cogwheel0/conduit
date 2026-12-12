@@ -155,6 +155,19 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Starší zprávy se nepodařilo načíst. Zkuste to znovu."),
         "embedPreviewTitle": .text("Vložený náhled"),
         "chatComparisonTabsLabel": .text("Odpovědi modelů"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Model"),
+        "chatComparisonSlotFailed": .text("Selhalo"),
+        "chatComparisonStopAnswerAction": .text("Zastavit tuto odpověď"),
+        "chatStopResponseFailed": .text("Tuto odpověď se nepodařilo zastavit."),
+        "chatMergedResponseTitle": .text("Sloučená odpověď"),
+        "chatMergeResponsesAction": .text("Sloučit odpovědi"),
+        "chatMergeStopAction": .text("Zastavit sloučení"),
+        "chatMergeChooseDescription": .text("Zvolte odpovědi ke sloučení. Vyberte alespoň dvě; původní odpovědi zůstanou beze změny."),
+        "chatMergeErrorUnavailable": .text("Tento server neumí slučovat odpovědi."),
+        "chatMergeErrorFailed": .text("Sloučení odpovědí se nezdařilo. Původní odpovědi zůstávají beze změny."),
+        "chatMergeErrorNotMergeable": .text("Než půjde odpovědi sloučit, každá z nich musí skončit nějakým textem."),
+        "chatMergeErrorOwnerChanged": .text("Účet nebo chat se změnil, proto bylo sloučení zastaveno."),
         "embedPreviewDescription": .text("Vložený náhled se načte, až ho budete potřebovat."),
         "toolCallEmbeddedOutput": .text("Vložený výstup"),
         "toolCallEmbeddedOutputDescription": .text("Náhled vloženého výstupu se načte na vyžádání."),
@@ -602,6 +615,19 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Ältere Nachrichten konnten nicht geladen werden. Versuche es erneut."),
         "embedPreviewTitle": .text("Eingebettete Vorschau"),
         "chatComparisonTabsLabel": .text("Modellantworten"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Modell"),
+        "chatComparisonSlotFailed": .text("Fehlgeschlagen"),
+        "chatComparisonStopAnswerAction": .text("Diese Antwort stoppen"),
+        "chatStopResponseFailed": .text("Diese Antwort konnte nicht gestoppt werden."),
+        "chatMergedResponseTitle": .text("Zusammengeführte Antwort"),
+        "chatMergeResponsesAction": .text("Antworten zusammenführen"),
+        "chatMergeStopAction": .text("Zusammenführen beenden"),
+        "chatMergeChooseDescription": .text("Wähle die Antworten zum Zusammenführen aus. Wähle mindestens zwei; die ursprünglichen Antworten bleiben unverändert."),
+        "chatMergeErrorUnavailable": .text("Dieser Server kann Antworten nicht zusammenführen."),
+        "chatMergeErrorFailed": .text("Das Zusammenführen der Antworten ist fehlgeschlagen. Die ursprünglichen Antworten bleiben unverändert."),
+        "chatMergeErrorNotMergeable": .text("Jede Antwort muss mit etwas Text enden, bevor sie zusammengeführt werden können."),
+        "chatMergeErrorOwnerChanged": .text("Das Konto oder der Chat hat sich geändert, daher wurde das Zusammenführen abgebrochen."),
         "embedPreviewDescription": .text("Lade die eingebettete Vorschau, wenn du sie brauchst."),
         "toolCallEmbeddedOutput": .text("Eingebettete Ausgabe"),
         "toolCallEmbeddedOutputDescription": .text("Die Vorschau der eingebetteten Ausgabe wird bei Bedarf geladen."),
@@ -1049,6 +1075,19 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("No se pudieron cargar los mensajes anteriores. Inténtalo de nuevo."),
         "embedPreviewTitle": .text("Vista previa incrustada"),
         "chatComparisonTabsLabel": .text("Respuestas de los modelos"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Modelo"),
+        "chatComparisonSlotFailed": .text("Error"),
+        "chatComparisonStopAnswerAction": .text("Detener esta respuesta"),
+        "chatStopResponseFailed": .text("No se pudo detener esta respuesta."),
+        "chatMergedResponseTitle": .text("Respuesta combinada"),
+        "chatMergeResponsesAction": .text("Combinar respuestas"),
+        "chatMergeStopAction": .text("Detener la combinación"),
+        "chatMergeChooseDescription": .text("Elige las respuestas que quieres combinar. Selecciona al menos dos; las originales se mantienen como están."),
+        "chatMergeErrorUnavailable": .text("Este servidor no puede combinar respuestas."),
+        "chatMergeErrorFailed": .text("Falló la combinación de las respuestas. Las respuestas originales no han cambiado."),
+        "chatMergeErrorNotMergeable": .text("Todas las respuestas deben terminar con algo de texto antes de poder combinarse."),
+        "chatMergeErrorOwnerChanged": .text("La cuenta o el chat cambió, así que se detuvo la combinación."),
         "embedPreviewDescription": .text("Carga la vista previa incrustada cuando la necesites."),
         "toolCallEmbeddedOutput": .text("Salida incrustada"),
         "toolCallEmbeddedOutputDescription": .text("La vista previa de la salida incrustada se carga cuando la pidas."),
@@ -1496,6 +1535,19 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Impossible de charger les messages précédents. Réessayez."),
         "embedPreviewTitle": .text("Aperçu intégré"),
         "chatComparisonTabsLabel": .text("Réponses des modèles"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Modèle"),
+        "chatComparisonSlotFailed": .text("Échec"),
+        "chatComparisonStopAnswerAction": .text("Arrêter cette réponse"),
+        "chatStopResponseFailed": .text("Impossible d'arrêter cette réponse."),
+        "chatMergedResponseTitle": .text("Réponse fusionnée"),
+        "chatMergeResponsesAction": .text("Fusionner les réponses"),
+        "chatMergeStopAction": .text("Arrêter la fusion"),
+        "chatMergeChooseDescription": .text("Choisissez les réponses à fusionner. Sélectionnez-en au moins deux ; les originales restent telles quelles."),
+        "chatMergeErrorUnavailable": .text("Ce serveur ne peut pas fusionner des réponses."),
+        "chatMergeErrorFailed": .text("La fusion des réponses a échoué. Les réponses d'origine restent inchangées."),
+        "chatMergeErrorNotMergeable": .text("Chaque réponse doit se terminer par du texte avant de pouvoir être fusionnée."),
+        "chatMergeErrorOwnerChanged": .text("Le compte ou le chat a changé, la fusion a donc été arrêtée."),
         "embedPreviewDescription": .text("Chargez l’aperçu intégré quand vous en avez besoin."),
         "toolCallEmbeddedOutput": .text("Sortie intégrée"),
         "toolCallEmbeddedOutputDescription": .text("L'aperçu de la sortie intégrée se charge à la demande."),
@@ -1943,6 +1995,19 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Impossibile caricare i messaggi precedenti. Riprova."),
         "embedPreviewTitle": .text("Anteprima incorporata"),
         "chatComparisonTabsLabel": .text("Risposte dei modelli"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Modello"),
+        "chatComparisonSlotFailed": .text("Non riuscita"),
+        "chatComparisonStopAnswerAction": .text("Interrompi questa risposta"),
+        "chatStopResponseFailed": .text("Impossibile interrompere questa risposta."),
+        "chatMergedResponseTitle": .text("Risposta unita"),
+        "chatMergeResponsesAction": .text("Unisci le risposte"),
+        "chatMergeStopAction": .text("Interrompi l'unione"),
+        "chatMergeChooseDescription": .text("Scegli le risposte da unire. Selezionane almeno due; le originali restano invariate."),
+        "chatMergeErrorUnavailable": .text("Questo server non può unire le risposte."),
+        "chatMergeErrorFailed": .text("L'unione delle risposte non è riuscita. Le risposte originali restano invariate."),
+        "chatMergeErrorNotMergeable": .text("Ogni risposta deve terminare con del testo prima di poter essere unita."),
+        "chatMergeErrorOwnerChanged": .text("L'account o la chat sono cambiati, quindi l'unione è stata interrotta."),
         "embedPreviewDescription": .text("Carica l'anteprima incorporata quando ti serve."),
         "toolCallEmbeddedOutput": .text("Output incorporato"),
         "toolCallEmbeddedOutputDescription": .text("L'anteprima dell'output incorporato viene caricata su richiesta."),
@@ -2390,6 +2455,19 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("以前のメッセージを読み込めませんでした。もう一度お試しください。"),
         "embedPreviewTitle": .text("埋め込みプレビュー"),
         "chatComparisonTabsLabel": .text("モデルの応答"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("モデル"),
+        "chatComparisonSlotFailed": .text("失敗"),
+        "chatComparisonStopAnswerAction": .text("この応答を停止"),
+        "chatStopResponseFailed": .text("この回答を停止できませんでした。"),
+        "chatMergedResponseTitle": .text("統合された回答"),
+        "chatMergeResponsesAction": .text("回答を統合"),
+        "chatMergeStopAction": .text("統合を停止"),
+        "chatMergeChooseDescription": .text("統合する応答を選択してください。2 つ以上選択する必要があります。元の応答はそのまま残ります。"),
+        "chatMergeErrorUnavailable": .text("このサーバーでは応答を統合できません。"),
+        "chatMergeErrorFailed": .text("応答の統合に失敗しました。元の応答は変更されていません。"),
+        "chatMergeErrorNotMergeable": .text("統合するには、すべての応答がテキストで終わっている必要があります。"),
+        "chatMergeErrorOwnerChanged": .text("アカウントまたはチャットが変更されたため、統合を中止しました。"),
         "embedPreviewDescription": .text("必要なときに埋め込みプレビューを読み込みます。"),
         "toolCallEmbeddedOutput": .text("埋め込み出力"),
         "toolCallEmbeddedOutputDescription": .text("埋め込み出力のプレビューは必要なときに読み込めます。"),
@@ -2837,6 +2915,19 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("이전 메시지를 불러오지 못했습니다. 다시 시도하세요."),
         "embedPreviewTitle": .text("임베드 미리보기"),
         "chatComparisonTabsLabel": .text("모델 응답"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("모델"),
+        "chatComparisonSlotFailed": .text("실패"),
+        "chatComparisonStopAnswerAction": .text("이 응답 중지"),
+        "chatStopResponseFailed": .text("이 응답을 중지하지 못했습니다."),
+        "chatMergedResponseTitle": .text("병합된 응답"),
+        "chatMergeResponsesAction": .text("응답 병합"),
+        "chatMergeStopAction": .text("병합 중지"),
+        "chatMergeChooseDescription": .text("병합할 응답을 선택하세요. 두 개 이상 선택해야 하며, 원래 응답은 그대로 유지됩니다."),
+        "chatMergeErrorUnavailable": .text("이 서버에서는 응답을 병합할 수 없습니다."),
+        "chatMergeErrorFailed": .text("응답을 병합하지 못했습니다. 원래 응답은 변경되지 않았습니다."),
+        "chatMergeErrorNotMergeable": .text("병합하려면 모든 응답이 텍스트로 끝나야 합니다."),
+        "chatMergeErrorOwnerChanged": .text("계정 또는 채팅이 변경되어 병합이 중지되었습니다."),
         "embedPreviewDescription": .text("필요할 때 임베드 미리보기를 불러옵니다."),
         "toolCallEmbeddedOutput": .text("임베드된 출력"),
         "toolCallEmbeddedOutputDescription": .text("임베드된 출력의 미리보기는 필요할 때 불러옵니다."),
@@ -3284,6 +3375,19 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Eerdere berichten konden niet worden geladen. Probeer het opnieuw."),
         "embedPreviewTitle": .text("Ingesloten voorvertoning"),
         "chatComparisonTabsLabel": .text("Modelreacties"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Model"),
+        "chatComparisonSlotFailed": .text("Mislukt"),
+        "chatComparisonStopAnswerAction": .text("Deze reactie stoppen"),
+        "chatStopResponseFailed": .text("Kon dit antwoord niet stoppen."),
+        "chatMergedResponseTitle": .text("Samengevoegd antwoord"),
+        "chatMergeResponsesAction": .text("Antwoorden samenvoegen"),
+        "chatMergeStopAction": .text("Samenvoegen stoppen"),
+        "chatMergeChooseDescription": .text("Kies de reacties die je wilt samenvoegen. Kies er minstens twee; de originelen blijven zoals ze zijn."),
+        "chatMergeErrorUnavailable": .text("Deze server kan antwoorden niet samenvoegen."),
+        "chatMergeErrorFailed": .text("Het samenvoegen van de reacties is mislukt. De oorspronkelijke reacties zijn ongewijzigd."),
+        "chatMergeErrorNotMergeable": .text("Elke reactie moet met tekst eindigen voordat ze kunnen worden samengevoegd."),
+        "chatMergeErrorOwnerChanged": .text("Het account of de chat is gewijzigd, dus het samenvoegen is gestopt."),
         "embedPreviewDescription": .text("Laad de ingesloten voorvertoning wanneer je die nodig hebt."),
         "toolCallEmbeddedOutput": .text("Ingesloten uitvoer"),
         "toolCallEmbeddedOutputDescription": .text("De voorvertoning van de ingesloten uitvoer wordt op verzoek geladen."),
@@ -3731,6 +3835,19 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Nie udało się wczytać wcześniejszych wiadomości. Spróbuj ponownie."),
         "embedPreviewTitle": .text("Osadzony podgląd"),
         "chatComparisonTabsLabel": .text("Odpowiedzi modeli"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Model"),
+        "chatComparisonSlotFailed": .text("Nie powiodło się"),
+        "chatComparisonStopAnswerAction": .text("Zatrzymaj tę odpowiedź"),
+        "chatStopResponseFailed": .text("Nie udało się zatrzymać tej odpowiedzi."),
+        "chatMergedResponseTitle": .text("Połączona odpowiedź"),
+        "chatMergeResponsesAction": .text("Połącz odpowiedzi"),
+        "chatMergeStopAction": .text("Zatrzymaj łączenie"),
+        "chatMergeChooseDescription": .text("Wybierz odpowiedzi do scalenia. Wybierz co najmniej dwie; oryginały pozostają bez zmian."),
+        "chatMergeErrorUnavailable": .text("Ten serwer nie może scalać odpowiedzi."),
+        "chatMergeErrorFailed": .text("Nie udało się scalić odpowiedzi. Oryginalne odpowiedzi pozostały bez zmian."),
+        "chatMergeErrorNotMergeable": .text("Każda odpowiedź musi kończyć się tekstem, aby można je było scalić."),
+        "chatMergeErrorOwnerChanged": .text("Konto lub czat zostały zmienione, więc scalanie zostało zatrzymane."),
         "embedPreviewDescription": .text("Wczytaj osadzony podgląd, gdy będzie potrzebny."),
         "toolCallEmbeddedOutput": .text("Osadzone wyjście"),
         "toolCallEmbeddedOutputDescription": .text("Podgląd osadzonego wyjścia wczytuje się na żądanie."),
@@ -4178,6 +4295,19 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Не удалось загрузить предыдущие сообщения. Повторите попытку."),
         "embedPreviewTitle": .text("Встроенный предпросмотр"),
         "chatComparisonTabsLabel": .text("Ответы моделей"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Модель"),
+        "chatComparisonSlotFailed": .text("Ошибка"),
+        "chatComparisonStopAnswerAction": .text("Остановить этот ответ"),
+        "chatStopResponseFailed": .text("Не удалось остановить этот ответ."),
+        "chatMergedResponseTitle": .text("Объединённый ответ"),
+        "chatMergeResponsesAction": .text("Объединить ответы"),
+        "chatMergeStopAction": .text("Остановить объединение"),
+        "chatMergeChooseDescription": .text("Выберите ответы для объединения. Выберите не меньше двух; исходные ответы остаются без изменений."),
+        "chatMergeErrorUnavailable": .text("Этот сервер не может объединять ответы."),
+        "chatMergeErrorFailed": .text("Не удалось объединить ответы. Исходные ответы не изменены."),
+        "chatMergeErrorNotMergeable": .text("Чтобы объединить ответы, каждый из них должен завершаться текстом."),
+        "chatMergeErrorOwnerChanged": .text("Аккаунт или чат изменился, поэтому объединение остановлено."),
         "embedPreviewDescription": .text("Загрузите встроенный предпросмотр, когда он понадобится."),
         "toolCallEmbeddedOutput": .text("Встроенный вывод"),
         "toolCallEmbeddedOutputDescription": .text("Предпросмотр встроенного вывода загружается по запросу."),
@@ -4625,6 +4755,19 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Staršie správy sa nepodarilo načítať. Skúste to znova."),
         "embedPreviewTitle": .text("Vložená ukážka"),
         "chatComparisonTabsLabel": .text("Odpovede modelov"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Model"),
+        "chatComparisonSlotFailed": .text("Zlyhalo"),
+        "chatComparisonStopAnswerAction": .text("Zastaviť túto odpoveď"),
+        "chatStopResponseFailed": .text("Túto odpoveď sa nepodarilo zastaviť."),
+        "chatMergedResponseTitle": .text("Zlúčená odpoveď"),
+        "chatMergeResponsesAction": .text("Zlúčiť odpovede"),
+        "chatMergeStopAction": .text("Zastaviť zlúčenie"),
+        "chatMergeChooseDescription": .text("Vyberte odpovede na zlúčenie. Vyberte aspoň dve; pôvodné odpovede zostanú nezmenené."),
+        "chatMergeErrorUnavailable": .text("Tento server nevie zlučovať odpovede."),
+        "chatMergeErrorFailed": .text("Zlúčenie odpovedí zlyhalo. Pôvodné odpovede zostávajú nezmenené."),
+        "chatMergeErrorNotMergeable": .text("Skôr než sa odpovede dajú zlúčiť, každá z nich musí končiť nejakým textom."),
+        "chatMergeErrorOwnerChanged": .text("Účet alebo chat sa zmenil, preto sa zlúčenie zastavilo."),
         "embedPreviewDescription": .text("Vložená ukážka sa načíta, keď ju budete potrebovať."),
         "toolCallEmbeddedOutput": .text("Vložený výstup"),
         "toolCallEmbeddedOutputDescription": .text("Ukážka vloženého výstupu sa načíta na požiadanie."),
@@ -5072,6 +5215,19 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("无法加载较早的消息。请重试。"),
         "embedPreviewTitle": .text("嵌入预览"),
         "chatComparisonTabsLabel": .text("模型回复"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("模型"),
+        "chatComparisonSlotFailed": .text("失败"),
+        "chatComparisonStopAnswerAction": .text("停止此回复"),
+        "chatStopResponseFailed": .text("无法停止此回复。"),
+        "chatMergedResponseTitle": .text("合并的回答"),
+        "chatMergeResponsesAction": .text("合并回答"),
+        "chatMergeStopAction": .text("停止合并"),
+        "chatMergeChooseDescription": .text("选择要合并的回复。至少选择两条；原始回复将保持不变。"),
+        "chatMergeErrorUnavailable": .text("此服务器无法合并回复。"),
+        "chatMergeErrorFailed": .text("合并回复失败。原始回复未更改。"),
+        "chatMergeErrorNotMergeable": .text("每条回复都必须以文本结尾，才能合并。"),
+        "chatMergeErrorOwnerChanged": .text("账户或聊天已更改，因此合并已停止。"),
         "embedPreviewDescription": .text("需要时再加载嵌入预览。"),
         "toolCallEmbeddedOutput": .text("嵌入的输出"),
         "toolCallEmbeddedOutputDescription": .text("按需加载嵌入输出的预览。"),
@@ -5519,6 +5675,19 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("無法載入較早的訊息。請再試一次。"),
         "embedPreviewTitle": .text("嵌入預覽"),
         "chatComparisonTabsLabel": .text("模型回覆"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("模型"),
+        "chatComparisonSlotFailed": .text("失敗"),
+        "chatComparisonStopAnswerAction": .text("停止此回覆"),
+        "chatStopResponseFailed": .text("無法停止此回覆。"),
+        "chatMergedResponseTitle": .text("合併的回答"),
+        "chatMergeResponsesAction": .text("合併回答"),
+        "chatMergeStopAction": .text("停止合併"),
+        "chatMergeChooseDescription": .text("選擇要合併的回覆。至少選擇兩則；原始回覆會維持不變。"),
+        "chatMergeErrorUnavailable": .text("此伺服器無法合併回覆。"),
+        "chatMergeErrorFailed": .text("合併回覆失敗。原始回覆未變更。"),
+        "chatMergeErrorNotMergeable": .text("每則回覆都必須以文字結尾，才能合併。"),
+        "chatMergeErrorOwnerChanged": .text("帳戶或聊天已變更，因此合併已停止。"),
         "embedPreviewDescription": .text("需要時再載入嵌入預覽。"),
         "toolCallEmbeddedOutput": .text("嵌入的輸出"),
         "toolCallEmbeddedOutputDescription": .text("視需要載入嵌入輸出的預覽。"),
@@ -5966,6 +6135,19 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Could not load earlier messages. Try again."),
         "embedPreviewTitle": .text("Embedded Preview"),
         "chatComparisonTabsLabel": .text("Model responses"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Model"),
+        "chatComparisonSlotFailed": .text("Failed"),
+        "chatComparisonStopAnswerAction": .text("Stop This Response"),
+        "chatStopResponseFailed": .text("Couldn't stop this response."),
+        "chatMergedResponseTitle": .text("Merged Response"),
+        "chatMergeResponsesAction": .text("Merge Responses"),
+        "chatMergeStopAction": .text("Stop Merging"),
+        "chatMergeChooseDescription": .text("Choose the responses to merge. Pick at least two; the originals stay as they are."),
+        "chatMergeErrorUnavailable": .text("This server can't merge responses."),
+        "chatMergeErrorFailed": .text("Merging the responses failed. The original responses are unchanged."),
+        "chatMergeErrorNotMergeable": .text("Every response needs to finish with some text before they can be merged."),
+        "chatMergeErrorOwnerChanged": .text("The account or chat changed, so the merge was stopped."),
         "embedPreviewDescription": .text("Load the embedded preview when you need it."),
         "toolCallEmbeddedOutput": .text("Embedded Output"),
         "toolCallEmbeddedOutputDescription": .text("Load the embedded output preview on demand."),
@@ -6407,6 +6589,18 @@ extension ConduitStrings {
     ("chatShowEarlierFailed", \.chatShowEarlierFailed),
     ("embedPreviewTitle", \.embedPreviewTitle),
     ("chatComparisonTabsLabel", \.chatComparisonTabsLabel),
+    ("chatComparisonUnnamedModel", \.chatComparisonUnnamedModel),
+    ("chatComparisonSlotFailed", \.chatComparisonSlotFailed),
+    ("chatComparisonStopAnswerAction", \.chatComparisonStopAnswerAction),
+    ("chatStopResponseFailed", \.chatStopResponseFailed),
+    ("chatMergedResponseTitle", \.chatMergedResponseTitle),
+    ("chatMergeResponsesAction", \.chatMergeResponsesAction),
+    ("chatMergeStopAction", \.chatMergeStopAction),
+    ("chatMergeChooseDescription", \.chatMergeChooseDescription),
+    ("chatMergeErrorUnavailable", \.chatMergeErrorUnavailable),
+    ("chatMergeErrorFailed", \.chatMergeErrorFailed),
+    ("chatMergeErrorNotMergeable", \.chatMergeErrorNotMergeable),
+    ("chatMergeErrorOwnerChanged", \.chatMergeErrorOwnerChanged),
     ("embedPreviewDescription", \.embedPreviewDescription),
     ("toolCallEmbeddedOutput", \.toolCallEmbeddedOutput),
     ("toolCallEmbeddedOutputDescription", \.toolCallEmbeddedOutputDescription),
@@ -7407,6 +7601,73 @@ extension ConduitStrings {
   ///
   /// Accessibility label of the row of tabs that switch between the responses different models gave to the same message.
   public var chatComparisonTabsLabel: String { self.table.text("chatComparisonTabsLabel") }
+
+  /// {model} · {number}
+  ///
+  /// Tab label for one model response when several responses come from the same model. The placeholders are the model's name and its 1-based position among the responses.
+  public func chatComparisonSlotLabel(model a1: String, number a2: Int) -> String {
+    self.table.format("chatComparisonSlotLabel", [a1 as NSString, a2])
+  }
+
+  /// Model
+  ///
+  /// Fallback name for a model response whose model is not known.
+  public var chatComparisonUnnamedModel: String { self.table.text("chatComparisonUnnamedModel") }
+
+  /// Failed
+  ///
+  /// Short status on a model response tab when that model's response failed.
+  public var chatComparisonSlotFailed: String { self.table.text("chatComparisonSlotFailed") }
+
+  /// Stop This Response
+  ///
+  /// Compact action on one model response that is still being written. It stops only that response; the other responses of the comparison keep going.
+  public var chatComparisonStopAnswerAction: String { self.table.text("chatComparisonStopAnswerAction") }
+
+  /// Couldn't stop this response.
+  ///
+  /// Shown when the server refused to stop one model's response in a comparison. That response keeps going.
+  public var chatStopResponseFailed: String { self.table.text("chatStopResponseFailed") }
+
+  /// Merged Response
+  ///
+  /// Heading of the single response that was merged from several model responses and saved with the chat.
+  public var chatMergedResponseTitle: String { self.table.text("chatMergedResponseTitle") }
+
+  /// Merge Responses
+  ///
+  /// Advanced action on a model comparison that merges the models' responses into one response. Also the title and button of the sheet that chooses which responses to merge.
+  public var chatMergeResponsesAction: String { self.table.text("chatMergeResponsesAction") }
+
+  /// Stop Merging
+  ///
+  /// Action that stops a merge of model responses that is still being written. The text written so far is kept.
+  public var chatMergeStopAction: String { self.table.text("chatMergeStopAction") }
+
+  /// Choose the responses to merge. Pick at least two; the originals stay as they are.
+  ///
+  /// Explains the sheet that lists the finished responses of a model comparison to merge: at least two must be chosen and the originals are kept.
+  public var chatMergeChooseDescription: String { self.table.text("chatMergeChooseDescription") }
+
+  /// This server can't merge responses.
+  ///
+  /// Shown when the server has no endpoint for merging model responses.
+  public var chatMergeErrorUnavailable: String { self.table.text("chatMergeErrorUnavailable") }
+
+  /// Merging the responses failed. The original responses are unchanged.
+  ///
+  /// Shown when merging model responses failed. The original responses are not changed.
+  public var chatMergeErrorFailed: String { self.table.text("chatMergeErrorFailed") }
+
+  /// Every response needs to finish with some text before they can be merged.
+  ///
+  /// Shown when responses cannot be merged yet, for example because one is still being written or has no text.
+  public var chatMergeErrorNotMergeable: String { self.table.text("chatMergeErrorNotMergeable") }
+
+  /// The account or chat changed, so the merge was stopped.
+  ///
+  /// Shown when the account, server or chat changed while a merge was running, so the merge was stopped without saving.
+  public var chatMergeErrorOwnerChanged: String { self.table.text("chatMergeErrorOwnerChanged") }
 
   /// Load the embedded preview when you need it.
   ///
