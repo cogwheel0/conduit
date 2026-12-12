@@ -911,7 +911,8 @@ void main() {
 
   test('a comparison is judged by its own models, not `model`', () async {
     // The models compared are what count; this direct chat cannot compare,
-    // and says so, rather than refusing a `model` it never runs.
+    // and says so as the core does, rather than refusing a `model` it never
+    // runs.
     await expectLater(
       turns.send(
         SendTurn(
@@ -921,11 +922,9 @@ void main() {
         ),
       ),
       throwsA(
-        isA<RpcError>().having(
-          (e) => e.code,
-          'code',
-          ConduitErrorCodes.unsupported,
-        ),
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.invalidParams)
+            .having((e) => e.args['reason'], 'reason', 'unavailable'),
       ),
     );
   });

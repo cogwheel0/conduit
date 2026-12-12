@@ -1324,10 +1324,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
             ? request.temporary
             : temporary.contains(request.chatId!),
         appChat: session.root,
-        // The app's own comparison leaves its pick as it is.
+        // The app's own comparison leaves its pick as it is, whatever the
+        // request names.
         named:
-            request.model != null ||
-            (request.compareModels.isNotEmpty && !session.root),
+            !(session.root && request.compareModels.isNotEmpty) &&
+            (request.model != null || request.compareModels.isNotEmpty),
       );
       // The context shown beside the files, as [_takeShownTray] found it, or
       // named with the message: refused now if the model takes none. A
@@ -1406,7 +1407,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
         final paramsBefore = scope.read(pendingOpenWebUiChatSettingsProvider);
         final folderId = request.folderId;
         if (folderId != null && folderId.isNotEmpty) {
-          scope.read(pendingFolderIdProvider.notifier).set(folderId);
+          // A copy of its own, so the undo below can tell this send's folder
+          // from the same folder chosen again for a newer draft.
+          scope
+              .read(pendingFolderIdProvider.notifier)
+              .set(String.fromCharCodes(folderId.codeUnits));
           _followAccountTerminal(scope);
         }
         final params = request.chatParams;
@@ -1418,7 +1423,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         final folderSet = scope.read(pendingFolderIdProvider);
         final paramsSet = scope.read(pendingOpenWebUiChatSettingsProvider);
         undoNewChat = () {
-          if (scope.read(pendingFolderIdProvider) == folderSet) {
+          if (!account.isCurrent) return;
+          if (identical(scope.read(pendingFolderIdProvider), folderSet)) {
             scope.read(pendingFolderIdProvider.notifier).set(folderBefore);
           }
           if (identical(
@@ -1509,9 +1515,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
             );
             // A follow-up's context is the tray's as the core takes it.
             return request.followUp
-                ? sent.onError<ChatContextNotTakenException>(
-                    (_, _) => throw TurnsService._contextNotOffered,
-                  )
+                ? sent.onError<ChatContextNotTakenException>((_, _) {
+                    // Refused before anything was written.
+                    undoNewChat?.call();
+                    throw TurnsService._contextNotOffered;
+                  })
                 : sent;
           }
           trayHandedOver = true;
@@ -1656,15 +1664,24 @@ final class TurnsService implements ChatTurns, AddressReplies {
     required void Function()? onRefused,
   }) async {
     final scope = session.scope.container;
+    // The core's own rule, refused as the core refuses it.
     if (!scope.read(comparisonRuntimeAvailableProvider)) {
-      throw const RpcError(
-        code: ConduitErrorCodes.unsupported,
+      throw RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        args: <String, String>{
+          'reason': ComparisonAdmissionFailure.unavailable.name,
+        },
         debugMessage: 'comparing models needs a stored Open WebUI chat',
       );
     }
     final models = <Model>[
       for (final id in request.compareModels) await _resolveModel(id),
     ];
+    // The tools belong to the chat: the app's open chat compares with the
+    // ones its composer has chosen, as the app's own comparison does.
+    final tools = session.root
+        ? scope.read(selectedToolIdsProvider)
+        : request.toolIds;
     var first = true;
     return _run(
       session,
@@ -1713,7 +1730,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           text,
           fileIds.isEmpty ? null : fileIds,
           models: models,
-          toolIds: request.toolIds.isEmpty ? null : request.toolIds,
+          toolIds: tools.isEmpty ? null : tools,
           attachmentStates: tray?.files,
           // Stored with the turn: they leave the tray then, or once the send
           // returns when the app showed another chat by then.
