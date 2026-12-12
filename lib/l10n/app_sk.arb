@@ -1018,6 +1018,7 @@
     "description": "Language name: Chinese (Traditional)."
   },
   "korean": "Kórejčina",
+  "portugueseBrazilian": "Portugalčina (Brazília)",
   "@korean": {
     "description": "Language name: Korean."
   },
