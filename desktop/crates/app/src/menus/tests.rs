@@ -1,5 +1,12 @@
 use super::*;
 
+/// Whether the menu bar as last installed offers Export Chat for another
+/// user's chat.
+pub(crate) fn installed_read_only_export(cx: &App) -> Option<bool> {
+    let installed = cx.try_global::<MenuSnapshot>()?.state.as_ref()?;
+    Some(installed.read_only_export)
+}
+
 fn titles(menu: &Menu) -> Vec<String> {
     menu.items
         .iter()

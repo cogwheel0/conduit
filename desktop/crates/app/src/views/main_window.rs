@@ -512,11 +512,11 @@ impl MainWindow {
 
     /// The open chat when it is another user's that may still be exported
     /// (the core's rule): Export Chat is the one Chat menu command for it.
-    fn read_only_export(&self, cx: &App) -> Option<String> {
+    /// From the chat's detail, so its sidebar row need not be listed.
+    pub(crate) fn read_only_export(&self, cx: &App) -> Option<String> {
         let id = self.stores.navigation.read(cx).selected_chat()?;
-        let list = self.stores.chat_list.read(cx);
-        let chat = list.find(id).filter(|c| c.read_only && c.menu.export)?;
-        Some(chat.id.clone())
+        let open = self.chat_pane.read(cx).read_only_export(cx)?;
+        (open == id).then_some(open)
     }
 
     /// The open Hermes session, as the sidebar lists it.
@@ -2793,6 +2793,73 @@ pub(crate) mod chat_menu_tests {
         }
         assert!(available(vcx, &json_export()), "Export Chat is off");
         vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+        vcx.dispatch_action(json_export());
+        vcx.run_until_parked();
+        let asked = daemon.calls::<methods::ChatsExport>();
+        assert_eq!(asked.len(), 1, "no export asked for");
+        assert_eq!(asked[0]["chatId"], "chat-e");
+    }
+
+    /// Another user's chat whose details arrive after the menu bar was
+    /// installed for it: the installed Chat menu offers Export Chat once
+    /// they are in.
+    #[gpui_kit::test]
+    fn export_is_in_the_installed_menu_once_the_details_arrive(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = chats();
+        let (stores, main, vcx) = bench(&daemon, cx);
+        vcx.update(|_, cx| {
+            crate::install_state_for_test(stores.clone(), cx);
+            cx.global_mut::<crate::AppState>().main_view = Some(main.clone());
+        });
+        let held = daemon.hold::<methods::ChatsGet>();
+        stores.navigation.update(vcx, |n, cx| n.open("chat-e", cx));
+        vcx.run_until_parked();
+        vcx.update(|_, cx| crate::menus::refresh_menus(cx));
+        let installed = |vcx: &mut VisualTestContext| {
+            vcx.update(|_, cx| crate::menus::tests::installed_read_only_export(cx))
+        };
+        assert_eq!(installed(vcx), Some(false), "offered before the details");
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(
+            installed(vcx),
+            Some(true),
+            "the menu bar was not installed again"
+        );
+    }
+
+    /// Another user's chat whose row is not listed (its shared folder
+    /// closed): Chat › Export Chat is still on, and asks for its file.
+    #[gpui_kit::test]
+    fn another_users_unlisted_chat_still_offers_export(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = chats();
+        let (stores, main, vcx) = bench(&daemon, cx);
+        stores.navigation.update(vcx, |n, cx| n.open("chat-e", cx));
+        vcx.run_until_parked();
+        stores.chat_list.update(vcx, |c, cx| {
+            if let Some(list) = c.list.as_mut() {
+                list.chats.retain(|c| c.id != "chat-e");
+            }
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert!(
+            stores
+                .chat_list
+                .read_with(vcx, |c, _| c.find("chat-e").is_none()),
+            "the chat still has a row"
+        );
+        assert!(available(vcx, &json_export()), "Export Chat is off");
+        vcx.update(|_, cx| {
+            crate::install_state_for_test(stores.clone(), cx);
+            cx.global_mut::<crate::AppState>().main_view = Some(main.clone());
+        });
+        assert!(
+            vcx.update(|_, cx| crate::menus::menu_state(cx).read_only_export),
+            "the Chat menu greys Export Chat"
+        );
         vcx.dispatch_action(json_export());
         vcx.run_until_parked();
         let asked = daemon.calls::<methods::ChatsExport>();
