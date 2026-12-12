@@ -151,6 +151,7 @@
   "folderName": "Názov priečinka",
   "folderProjectAddKnowledge": "Pridať znalosti",
   "folderProjectAddModel": "Pridať model",
+  "folderProjectComparisonFallbackNotice": "Uložené modely tohto projektu sa nedajú použiť všetky, preto chat začína s menším počtom. Porovnanie používa presne dva.",
   "folderProjectGone": "Tento priečinok už nie je dostupný.",
   "folderProjectKindCollection": "Znalostná báza",
   "folderProjectKindFile": "Súbor",

@@ -151,6 +151,7 @@
   "folderName": "Název složky",
   "folderProjectAddKnowledge": "Přidat znalosti",
   "folderProjectAddModel": "Přidat model",
+  "folderProjectComparisonFallbackNotice": "Uložené modely tohoto projektu nelze použít všechny, proto chat začíná s menším počtem. Porovnání používá právě dva.",
   "folderProjectGone": "Tato složka už není dostupná.",
   "folderProjectKindCollection": "Znalostní báze",
   "folderProjectKindFile": "Soubor",

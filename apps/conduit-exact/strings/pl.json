@@ -151,6 +151,7 @@
   "folderName": "Nazwa folderu",
   "folderProjectAddKnowledge": "Dodaj wiedzę",
   "folderProjectAddModel": "Dodaj model",
+  "folderProjectComparisonFallbackNotice": "Nie wszystkie zapisane modele tego projektu mogą być użyte, więc czat rozpoczyna się z mniejszą ich liczbą. Porównanie używa dokładnie dwóch.",
   "folderProjectGone": "Ten folder nie jest już dostępny.",
   "folderProjectKindCollection": "Baza wiedzy",
   "folderProjectKindFile": "Plik",

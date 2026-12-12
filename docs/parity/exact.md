@@ -12,7 +12,7 @@ and backends have the feature.
 | --- | --- |
 | Sign-in | Server discovery, SSO and proxy authentication, recovery, certificate and connection options, and a way back from connection errors. |
 | Sidebar | Persistent folder expansion, multiple selections, shares, account-scoped search filters, and full archived history. |
-| Folder pages | Sharing and access changes, starting a comparison from two default models, paged knowledge results, participants, tags and automations. |
+| Folder pages | Sharing and access changes, paged knowledge results, participants, tags and automations. A newly created folder can briefly be missing from the settings lookup. |
 | Chat | Model details and controls, terminal agents, ratings, public links and export. |
 | Model comparisons | Reduce delays after fast replies in long chats. Show structured source text in the merge picker when it differs from the answer body. Regenerate and merge on a different column when the core permits it. |
 | Answer versions | Independent preview action eligibility and native clipboard and share sheet verification. |

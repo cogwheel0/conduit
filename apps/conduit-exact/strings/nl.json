@@ -151,6 +151,7 @@
   "folderName": "Mapnaam",
   "folderProjectAddKnowledge": "Kennis toevoegen",
   "folderProjectAddModel": "Model toevoegen",
+  "folderProjectComparisonFallbackNotice": "Niet alle opgeslagen modellen van dit project kunnen worden gebruikt, dus de chat begint met minder. Een vergelijking gebruikt er precies twee.",
   "folderProjectGone": "Deze map is niet meer beschikbaar.",
   "folderProjectKindCollection": "Kennisbank",
   "folderProjectKindFile": "Bestand",

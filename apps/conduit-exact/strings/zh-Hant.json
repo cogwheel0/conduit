@@ -151,6 +151,7 @@
   "folderName": "文件夾名稱",
   "folderProjectAddKnowledge": "新增知識",
   "folderProjectAddModel": "新增模型",
+  "folderProjectComparisonFallbackNotice": "此專案中儲存的模型無法全部使用，因此聊天將以較少的模型開始。比較恰好使用兩個模型。",
   "folderProjectGone": "此資料夾已無法使用。",
   "folderProjectKindCollection": "知識庫",
   "folderProjectKindFile": "檔案",

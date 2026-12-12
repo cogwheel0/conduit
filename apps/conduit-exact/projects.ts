@@ -55,12 +55,16 @@ export const projects:Pick<Sources,'readProject'|'saveProject'|'projectDefault'|
     return {id:base.id}
   },
   projectDefault: async ([account,folderId], _store, _storage, host) => {
-    if (!folderId) return {id:'',missing:false}
+    if (!folderId) return {id:'',second:'',missing:false,comparisonFallback:false}
     await requireAccount(host,account)
-    const result = await call<{folderId:string,modelIds:string[],missing:boolean}>(host,'folders.draftModel',{folderId})
+    const result = await call<{
+      folderId:string,modelIds:string[],missing?:boolean,compare?:boolean,comparisonFallback?:boolean
+    }>(host,'folders.draftModel',{folderId})
     await requireAccount(host,account)
     if (result.folderId !== folderId) throw Error('Folder changed')
-    return {id:result.modelIds[0] ?? '',missing:result.missing}
+    const [id='',other=''] = result.modelIds
+    if (result.compare && (result.modelIds.length !== 2 || !id || !other)) throw Error('Incomplete folder comparison')
+    return {id,second:result.compare ? other : '',missing:!!result.missing,comparisonFallback:!!result.comparisonFallback}
   },
   projectLookup: async ([account,type,query], _store, _storage, host) => {
     if (!type) return []

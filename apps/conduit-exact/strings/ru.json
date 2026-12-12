@@ -151,6 +151,7 @@
   "folderName": "Имя папки",
   "folderProjectAddKnowledge": "Добавить знания",
   "folderProjectAddModel": "Добавить модель",
+  "folderProjectComparisonFallbackNotice": "Не все сохранённые в этом проекте модели можно использовать, поэтому чат начинается с меньшим их числом. Для сравнения используются ровно две.",
   "folderProjectGone": "Эта папка больше недоступна.",
   "folderProjectKindCollection": "База знаний",
   "folderProjectKindFile": "Файл",

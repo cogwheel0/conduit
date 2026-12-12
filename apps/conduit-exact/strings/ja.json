@@ -151,6 +151,7 @@
   "folderName": "フォルダー名",
   "folderProjectAddKnowledge": "ナレッジを追加",
   "folderProjectAddModel": "モデルを追加",
+  "folderProjectComparisonFallbackNotice": "このプロジェクトに保存されているモデルをすべて使用することはできないため、チャットはそれより少ないモデルで開始されます。比較で使用するモデルは、ちょうど 2 つです。",
   "folderProjectGone": "このフォルダは利用できなくなりました。",
   "folderProjectKindCollection": "ナレッジベース",
   "folderProjectKindFile": "ファイル",

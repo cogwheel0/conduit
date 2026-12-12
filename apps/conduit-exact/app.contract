@@ -150,7 +150,9 @@ shape Project
 
 shape ProjectDefault
   id: string
+  second: string
   missing: bool
+  comparisonFallback: bool
 
 shape Folder
   id: string
@@ -572,7 +574,9 @@ component App
   derive useProject = sendFolder != "" and not overrideProject and draftFolderAccount == openAccount
   resource folderDefault = projectDefault(useProject ? draftFolderAccount : "", useProject ? sendFolder : "") as shape ProjectDefault else empty()
   derive resolvingProject = useProject and (not current(folderDefault) or pending(folderDefault) or failed(folderDefault))
+  derive savedPair = useProject and not resolvingProject and folderDefault.second != ""
   action retryDefault
+    compareAttempted = false
     refresh folderDefault
   state draftGateway = ""
   derive gatewayModel = match catalog.models.filter(m => m.id == "hermes:agent:default").at(0) { case some(m) => m.id, case none => "" }
@@ -632,6 +636,7 @@ component App
   derive mergeReady = mergeOptions.map(a => a.id).includes(mergeTarget) and chosenSources.length >= 2 and mergeOptions.filter(a => chosenSources.includes(a.id)).length == chosenSources.length and not busy and not pending(thread)
   state compareChat = ""
   state compareAccount = ""
+  state compareFolder = ""
   state compareFirst = ""
   state compareSecond = ""
   state compareSlot = ""
@@ -667,7 +672,9 @@ component App
   derive savedTitle = match shown.filter(c => c.id == active).at(0) { case some(c) => c.title, case none => "" }
   derive chatHeading = active == "new" ? t("newChat") : current(thread) and thread.title != "" ? thread.title : savedTitle != "" ? savedTitle : t("untitled")
   derive archiveCount = gateway ? sessions.archived : history.archived
-  derive modelName = match catalog.models.filter(m => m.id == targetModel).at(0) { case some(m) => m.name, case none => t("chatCompareChooseModel") }
+  derive firstName = match catalog.models.filter(m => m.id == targetModel).at(0) { case some(m) => m.name, case none => savedPair ? targetModel : t("chatCompareChooseModel") }
+  derive secondName = match catalog.models.filter(m => m.id == folderDefault.second).at(0) { case some(m) => m.name, case none => folderDefault.second }
+  derive modelName = savedPair ? `${firstName} + ${secondName}` : firstName
   // An offline send can move into the outbox without a final stream event.
   derive liveAnswer = live.streaming and live.id != "" and match thread.rows.at(-1) { case some(m) => (live.id == m.id or m.comparison.map(a => a.id).includes(live.id)) and match m.queued { case some(q) => false, case none => true }, case none => false }
   derive streaming = thread.streaming or liveAnswer
@@ -838,6 +845,7 @@ component App
     send erased = deleteNote(deletingNote)
   action toggleTemporary
     temporary = not temporary
+    compareAttempted = false
   action search(v: string)
     if v.trim() != ""
       folderId = ""
@@ -1016,6 +1024,7 @@ component App
     usageId = ""
   action leaveChat
     comparePicks = []
+    compareAttempted = false
     overrideProject = false
     draftFolder = ""
     draftFolderAccount = ""
@@ -1427,6 +1436,7 @@ component App
     if canCompare and canSend and not busy and textValue.trim() != ""
       compareAccount = openAccount
       compareChat = active
+      compareFolder = ""
       compareFirst = targetModel
       compareSecond = ""
       compareAttempted = false
@@ -1450,10 +1460,10 @@ component App
     if comparisonReady and compareSlot == "" and textValue.trim() != ""
       suggestionFrom = ""
       compareAttempted = true
-      send compared = compareMessage(compareAccount, active, targetModel, textValue.trim(), tray.map(f => f.id), sendFolder, compareFirst, compareSecond)
+      send compared = compareMessage(compareAccount, active, targetModel, textValue.trim(), tray.map(f => f.id), sendFolder, compareFirst, compareSecond, false)
   action comparisonAccepted
     let id = match compared { case some(r) => r.id, case none => "" }
-    if id != "" and comparing and active == compareChat and openAccount == compareAccount
+    if id != "" and active == compareChat and openAccount == compareAccount and (comparing or (compareFolder != "" and compareFolder == sendFolder))
       finishTurn(id)
   action post
     if comparing
@@ -1462,7 +1472,14 @@ component App
       queueMessage()
     else if canSend and not busy and targetModel != "" and not thread.readOnly
       suggestionFrom = ""
-      send sent = sendMessage(active, targetModel, textValue.trim(), tray.map(f => f.id), active == "new" and temporary, sendFolder, draftFolderAccount)
+      if savedPair
+        compareAccount = openAccount
+        compareChat = active
+        compareFolder = sendFolder
+        compareAttempted = true
+        send compared = compareMessage(openAccount, active, targetModel, textValue.trim(), tray.map(f => f.id), sendFolder, targetModel, folderDefault.second, true)
+      else
+        send sent = sendMessage(active, targetModel, textValue.trim(), tray.map(f => f.id), active == "new" and temporary, sendFolder, draftFolderAccount)
   action accepted
     finishTurn(match sent { case some(r) => r.id, case none => "" })
   action finishTurn(id: string)
@@ -1849,6 +1866,13 @@ component App
             list id="transcript" testId="transcript" appearance="none" virtualized=true scroll-start="end" scrollFollowEnd=true keyboardDismissMode="interactive" flex=1 min-height=0
               if useProject and current(folderDefault) and not resolvingProject and folderDefault.missing
                 text t("folderProjectModelFallbackNotice") padding="8px 16px" overflow-wrap="break-word" testId="missing-default"
+              else if useProject and not resolvingProject and folderDefault.comparisonFallback
+                text t("folderProjectComparisonFallbackNotice") padding="8px 16px" overflow-wrap="break-word" testId="comparison-fallback"
+              if savedPair and compareFolder == sendFolder and compareAccount == openAccount and comparisonError != ""
+                column padding="8px 16px"
+                  text comparisonError role="alert" overflow-wrap="break-word" testId="folder-comparison-error"
+                  button press=retryDefault disabled=busy min-height=48 testId="reload-folder-models"
+                    text t("retry")
               if current(thread) and thread.hasOlder
                 column padding="4px 12px"
                   if olderChat == active and failed(older)

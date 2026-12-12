@@ -151,6 +151,7 @@
   "folderName": "Nome cartella",
   "folderProjectAddKnowledge": "Aggiungi conoscenza",
   "folderProjectAddModel": "Aggiungi modello",
+  "folderProjectComparisonFallbackNotice": "Non tutti i modelli salvati di questo progetto possono essere usati, quindi la chat parte con meno modelli. Un confronto ne usa esattamente due.",
   "folderProjectGone": "Questa cartella non è più disponibile.",
   "folderProjectKindCollection": "Base di conoscenza",
   "folderProjectKindFile": "File",

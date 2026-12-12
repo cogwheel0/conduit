@@ -151,6 +151,7 @@
   "folderName": "Ordnername",
   "folderProjectAddKnowledge": "Wissen hinzufügen",
   "folderProjectAddModel": "Modell hinzufügen",
+  "folderProjectComparisonFallbackNotice": "Die gespeicherten Modelle dieses Projekts können nicht alle verwendet werden, daher startet der Chat mit weniger. Ein Vergleich verwendet genau zwei.",
   "folderProjectGone": "Dieser Ordner ist nicht mehr verfügbar.",
   "folderProjectKindCollection": "Wissensdatenbank",
   "folderProjectKindFile": "Datei",

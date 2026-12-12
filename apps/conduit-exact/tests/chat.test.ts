@@ -758,7 +758,7 @@ test('project edits preserve unknown defaults and send only changed fields to th
   } as NativeModule] as const
   const base = await sources.readProject(['garden','oak'],...env)
   expect(base.models.map(m=>m.missing)).toEqual([true,false])
-  expect(await sources.projectDefault(['garden','oak'],...env)).toEqual({id:'elm',missing:false})
+  expect(await sources.projectDefault(['garden','oak'],...env)).toEqual({id:'elm',second:'',missing:false,comparisonFallback:false})
   const notes = await sources.projectLookup(['garden','note',''],...env)
   expect(notes[0].key).not.toBe(base.knowledge[0].key)
   await sources.saveProject([base,'',' Original ',base.models,base.knowledge],...env)
@@ -818,14 +818,16 @@ test('comparison slots keep their own answer, status and merge across history up
   expect(finished.rows[0].comparison[0].failed).toBe(false)
 })
 
-test('manual comparisons preserve slot order, validate the server and never fall back to one answer', async () => {
+test('manual and saved comparisons preserve slot order, validate the server and never fall back to one answer', async () => {
   const writes:unknown[]=[]
   let owner='garden', enabled=true, refuse=false
+  let saved = {folderId:'grove',modelIds:['elm','ash'],compare:true,comparisonFallback:true}
   const host:NativeModule = {
     available:true, watch(){}, call(){throw Error('Unexpected sync')},
     async later({method,params}) {
       switch(method) {
         case 'accounts.list': return {result:{primary:'openWebUi',activeAccountId:owner}}
+        case 'folders.draftModel': return {result:saved}
         case 'composer.options': return {result:{
           compareModels:enabled,attachmentRoute:{destination:(params as {modelId:string}).modelId==='local'?'device':'openWebUi'},
         }}
@@ -844,7 +846,7 @@ test('manual comparisons preserve slot order, validate the server and never fall
   }
   const env=[{} as Store,{} as Storage,host] as const
   expect((await sources.comparisonOptions(['garden','new'],...env)).map(m=>m.id)).toEqual(['elm','ash'])
-  const send=(a:string,b:string)=>sources.compareMessage(['garden','new','elm','Notes',['paper'],'grove',a,b],...env)
+  const send=(a:string,b:string,project=false)=>sources.compareMessage(['garden','new','elm','Notes',['paper'],'grove',a,b,project],...env)
   expect((await send('ash','elm')).id).toBe('wood')
   expect((await send('elm','elm')).id).toBe('wood')
   expect(writes).toEqual([
@@ -857,9 +859,20 @@ test('manual comparisons preserve slot order, validate the server and never fall
   expect((await send('hidden','ash')).id).toBe('')
   enabled=false
   expect((await send('elm','ash')).id).toBe('')
+  refuse=false
+  const read = () => sources.projectDefault(['garden','grove'],...env)
+  expect(await read()).toMatchObject({id:'elm',second:'ash',comparisonFallback:true})
+  expect((await send('elm','ash',true)).id).toBe('wood')
+  expect(writes.at(-1)).toEqual({text:'Notes',fileIds:['paper'],folderId:'grove',compareModels:['elm','ash']})
+  saved={...saved,modelIds:['elm','elm']}
+  expect((await send('elm','ash',true)).id).toBe('')
+  expect((await send('elm','elm',true)).id).toBe('wood')
+  saved={...saved,compare:false}
+  expect((await read()).second).toBe('')
+  expect((await send('elm','elm',true)).id).toBe('')
   owner='other'
   await expect(send('ash','elm')).rejects.toThrow()
-  expect(writes).toHaveLength(3)
+  expect(writes).toHaveLength(5)
 })
 
 test('merge actions use the current answer and progress stays in its chat', async () => {

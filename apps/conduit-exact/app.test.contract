@@ -993,7 +993,7 @@ test "a folder draft cannot use a model from another connection"
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source chats with {"rows":[{"id":"fern","title":"Fern","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true,"move":true,"folder":"a"}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"","folderWritable":false}
   answer source folderOptions with [{"id":"a","name":"Garden","path":"Garden","parent":"","ancestors":[],"shared":false,"owner":"","writable":true},{"id":"b","name":"Seeds","path":"Garden / Seeds","parent":"a","ancestors":["a"],"shared":false,"owner":"","writable":true},{"id":"c","name":"Maple","path":"Maple","parent":"","ancestors":[],"shared":true,"owner":"Robin","writable":false}]
-  answer source projectDefault with {"id":"","missing":false}
+  answer source projectDefault with {"id":"","second":"","comparisonFallback":false,"missing":false}
   answer source attachmentTarget with {"compare":false,"id":"device","backend":"device"}
   clock data
   tap "folders"
@@ -1019,7 +1019,7 @@ test "a temporary chat started in a folder stays unfiled"
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source chats with {"rows":[{"id":"fern","title":"Fern","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true,"move":true,"folder":"a"}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"","folderWritable":false}
   answer source folderOptions with [{"id":"a","name":"Garden","path":"Garden","parent":"","ancestors":[],"shared":false,"owner":"","writable":true},{"id":"b","name":"Seeds","path":"Garden / Seeds","parent":"a","ancestors":["a"],"shared":false,"owner":"","writable":true},{"id":"c","name":"Maple","path":"Maple","parent":"","ancestors":[],"shared":true,"owner":"Robin","writable":false}]
-  answer source projectDefault with {"id":"","missing":false}
+  answer source projectDefault with {"id":"","second":"","comparisonFallback":false,"missing":false}
   answer source attachmentTarget with {"compare":false,"id":"device","backend":"device"}
   clock data
   tap "folders"
@@ -1046,7 +1046,7 @@ test "project settings keep edits on failed save and allow retry"
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source chats with {"rows":[{"id":"fern","title":"Fern","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true,"move":true,"folder":"a"}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"","folderWritable":false}
   answer source folderOptions with [{"id":"a","name":"Garden","path":"Garden","parent":"","ancestors":[],"shared":false,"owner":"","writable":true},{"id":"b","name":"Seeds","path":"Garden / Seeds","parent":"a","ancestors":["a"],"shared":false,"owner":"","writable":true},{"id":"c","name":"Maple","path":"Maple","parent":"","ancestors":[],"shared":true,"owner":"Robin","writable":false}]
-  answer source projectDefault with {"id":"","missing":false}
+  answer source projectDefault with {"id":"","second":"","comparisonFallback":false,"missing":false}
   answer source attachmentTarget with {"compare":false,"id":"server","backend":"openWebUi"}
   clock data
   tap "folders"
@@ -1097,7 +1097,7 @@ test "project settings allow undo and discard without saving"
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source chats with {"rows":[{"id":"fern","title":"Fern","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true,"move":true,"folder":"a"}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"","folderWritable":false}
   answer source folderOptions with [{"id":"a","name":"Garden","path":"Garden","parent":"","ancestors":[],"shared":false,"owner":"","writable":true},{"id":"b","name":"Seeds","path":"Garden / Seeds","parent":"a","ancestors":["a"],"shared":false,"owner":"","writable":true},{"id":"c","name":"Maple","path":"Maple","parent":"","ancestors":[],"shared":true,"owner":"Robin","writable":false}]
-  answer source projectDefault with {"id":"","missing":false}
+  answer source projectDefault with {"id":"","second":"","comparisonFallback":false,"missing":false}
   answer source attachmentTarget with {"compare":false,"id":"server","backend":"openWebUi"}
   clock data
   tap "folders"
@@ -1138,7 +1138,7 @@ test "project settings hide unavailable edits on a shared read-only folder"
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source chats with {"rows":[{"id":"fern","title":"Fern","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true,"move":true,"folder":"a"}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"","folderWritable":false}
   answer source folderOptions with [{"id":"a","name":"Garden","path":"Garden","parent":"","ancestors":[],"shared":false,"owner":"","writable":true},{"id":"b","name":"Seeds","path":"Garden / Seeds","parent":"a","ancestors":["a"],"shared":false,"owner":"","writable":true},{"id":"c","name":"Maple","path":"Maple","parent":"","ancestors":[],"shared":true,"owner":"Robin","writable":false}]
-  answer source projectDefault with {"id":"","missing":false}
+  answer source projectDefault with {"id":"","second":"","comparisonFallback":false,"missing":false}
   answer source attachmentTarget with {"compare":false,"id":"server","backend":"openWebUi"}
   clock data
   tap "folders"
@@ -1167,7 +1167,7 @@ test "project default applies before the global pick but a manual model wins"
   answer source options with {"models":[{"id":"ash","name":"Ash"},{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source chats with {"rows":[{"id":"fern","title":"Fern","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true,"move":true,"folder":"a"}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"","folderWritable":false}
   answer source folderOptions with [{"id":"a","name":"Garden","path":"Garden","parent":"","ancestors":[],"shared":false,"owner":"","writable":true},{"id":"b","name":"Seeds","path":"Garden / Seeds","parent":"a","ancestors":["a"],"shared":false,"owner":"","writable":true},{"id":"c","name":"Maple","path":"Maple","parent":"","ancestors":[],"shared":true,"owner":"Robin","writable":false}]
-  answer source projectDefault with {"id":"ash","missing":false}
+  answer source projectDefault with {"id":"ash","second":"elm","missing":false,"comparisonFallback":false}
   answer source attachmentTarget with {"compare":false,"id":"server","backend":"openWebUi"}
   clock data
   tap "folders"
@@ -1181,6 +1181,7 @@ test "project default applies before the global pick but a manual model wins"
   clock data
   clock settle
   expect state targetModel == "ash"
+  expect state savedPair == true
   tap "models"
   clock data
   clock settle
@@ -1189,7 +1190,57 @@ test "project default applies before the global pick but a manual model wins"
   clock data
   clock settle
   expect state targetModel == "elm"
+  expect state savedPair == false
 
+
+test "saved folder pair sends without Advanced and retains the draft on refusal"
+  answer source preferences with {"advanced":false,"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
+  answer source accounts with {"adding":false,"rows":[{"id":"garden","kind":"openWebUi","name":"Garden","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source options with {"models":[{"id":"ash","name":"Ash"},{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
+  answer source chats with {"rows":[{"id":"fern","title":"Fern","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true,"move":true,"folder":"a"}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"","folderWritable":false}
+  answer source folderOptions with [{"id":"a","name":"Garden","path":"Garden","parent":"","ancestors":[],"shared":false,"owner":"","writable":true},{"id":"b","name":"Seeds","path":"Garden / Seeds","parent":"a","ancestors":["a"],"shared":false,"owner":"","writable":true},{"id":"c","name":"Maple","path":"Maple","parent":"","ancestors":[],"shared":true,"owner":"Robin","writable":false}]
+  answer source projectDefault with {"id":"ash","second":"elm","missing":false,"comparisonFallback":true}
+  answer source attachmentTarget with {"compare":false,"id":"server","backend":"openWebUi"}
+  clock data
+  tap "folders"
+  clock data
+  clock settle
+  tap "folder-b"
+  answer source chats with {"rows":[],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"Seeds","folderWritable":true}
+  clock data
+  clock settle
+  tap "begin"
+  clock data
+  clock settle
+  expect state targetModel == "ash"
+  expect state modelName == "Ash + Elm"
+  expect tree has "comparison-fallback"
+  expect tree missing "compare-models"
+  tap "temporary"
+  clock data
+  expect state savedPair == false
+  expect tree missing "comparison-fallback"
+  tap "temporary"
+  clock data
+  expect state savedPair == true
+  type "composer" "Plan the garden"
+  answer source compareMessage with {"id":"","reason":"chatOverride","first":"Elm","second":""}
+  tap "send"
+  clock data
+  clock settle
+  expect tree has "folder-comparison-error"
+  expect state textValue == "Plan the garden"
+  tap "reload-folder-models"
+  clock data
+  clock settle
+  expect tree missing "folder-comparison-error"
+  answer source compareMessage with {"id":"garden-chat","reason":"","first":"","second":""}
+  tap "send"
+  clock data
+  clock settle
+  expect state active == "garden-chat"
+  expect state textValue == ""
+  expect state savedPair == false
 
 test "project default missing uses the normal fallback with notice"
   answer source preferences with {"advanced":false,"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
@@ -1197,7 +1248,7 @@ test "project default missing uses the normal fallback with notice"
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source chats with {"rows":[{"id":"fern","title":"Fern","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true,"move":true,"folder":"a"}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"","folderWritable":false}
   answer source folderOptions with [{"id":"a","name":"Garden","path":"Garden","parent":"","ancestors":[],"shared":false,"owner":"","writable":true},{"id":"b","name":"Seeds","path":"Garden / Seeds","parent":"a","ancestors":["a"],"shared":false,"owner":"","writable":true},{"id":"c","name":"Maple","path":"Maple","parent":"","ancestors":[],"shared":true,"owner":"Robin","writable":false}]
-  answer source projectDefault with {"id":"","missing":true}
+  answer source projectDefault with {"id":"","second":"","comparisonFallback":false,"missing":true}
   answer source attachmentTarget with {"compare":false,"id":"server","backend":"openWebUi"}
   clock data
   tap "folders"

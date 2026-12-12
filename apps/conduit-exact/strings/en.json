@@ -151,6 +151,7 @@
   "folderName": "Folder Name",
   "folderProjectAddKnowledge": "Add Knowledge",
   "folderProjectAddModel": "Add Model",
+  "folderProjectComparisonFallbackNotice": "This project's saved models can't all be used, so the chat starts with fewer of them. A comparison uses exactly two.",
   "folderProjectGone": "This folder is no longer available.",
   "folderProjectKindCollection": "Knowledge base",
   "folderProjectKindFile": "File",

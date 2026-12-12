@@ -151,6 +151,7 @@
   "folderName": "폴더 이름",
   "folderProjectAddKnowledge": "지식 추가",
   "folderProjectAddModel": "모델 추가",
+  "folderProjectComparisonFallbackNotice": "이 프로젝트에 저장된 모델을 모두 사용할 수는 없으므로 채팅이 더 적은 수의 모델로 시작됩니다. 비교에는 정확히 두 개의 모델이 사용됩니다.",
   "folderProjectGone": "이 폴더를 더 이상 사용할 수 없습니다.",
   "folderProjectKindCollection": "지식 베이스",
   "folderProjectKindFile": "파일",

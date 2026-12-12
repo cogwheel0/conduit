@@ -231,7 +231,7 @@ export const sources: Sources = {
     host.watch('models')
     return comparisonOptions(host,account,chat)
   },
-  compareMessage: async ([account,chat,selected,text,fileIds,folderId,first,second], _store, _storage, host) => {
+  compareMessage: async ([account,chat,selected,text,fileIds,folderId,first,second,project], store, storage, host) => {
     if (!host?.available || !chat || !selected || !text.trim() || (chat !== 'new' && folderId)) {
       throw Error('Invalid comparison draft')
     }
@@ -244,7 +244,13 @@ export const sources: Sources = {
     const missing = compareModels.filter(id=>!id || !names.has(id))
     if (missing.length) return refused('modelUnavailable',missing)
     const targets = await Promise.all([...new Set([selected,first,second])].map(id=>composerTarget(host,chat,id,folderId)))
-    if (targets.some(t=>!t.compare)) return refused('unavailable')
+    if (project) {
+      // A saved pair can run with Advanced off. A change in either slot
+      // needs a fresh choice before sending a draft to different models.
+      if (!folderId || selected !== first || targets.some(t=>t.backend !== 'openWebUi')) return refused('unavailable')
+      const draft = await projects.projectDefault([account,folderId],store,storage,host)
+      if (draft.id !== first || draft.second !== second) return refused('unavailable')
+    } else if (targets.some(t=>!t.compare)) return refused('unavailable')
     await requireAccount(host,account)
     try {
       const result = await call<{chatId:string}>(host,'turns.send',{
