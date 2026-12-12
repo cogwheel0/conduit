@@ -124,6 +124,7 @@ import 'settled.dart';
 import 'temporary_chats.dart';
 import 'ui_requests_service.dart';
 
+part 'open_chat_send.dart';
 part 'queue_service.dart';
 
 /// Implements `turns.*` by driving the core's chat library, the one mobile
@@ -1230,36 +1231,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       request = request.copyWith(chatId: await moved);
     }
     _refuseDeleted(request.chatId);
-    // The app composer's tray is the root's alone, and it is the message's
-    // only files and context then.
-    if (request.shownTray != null &&
-        (!request.openChat ||
-            request.fileIds.isNotEmpty ||
-            request.context.isNotEmpty ||
-            request.knowledge.isNotEmpty ||
-            request.compareModels.isNotEmpty)) {
-      throw const RpcError(
-        code: ConduitErrorCodes.invalidParams,
-        debugMessage:
-            'shownTray goes only with openChat, as the message\'s only files '
-            'and context',
-      );
-    }
-    if (request.openChat) {
-      if (!_followsAppChat) {
-        throw const RpcError(
-          code: ConduitErrorCodes.unsupported,
-          debugMessage: 'this host shows no chat of its own',
-        );
-      }
-      if (request.chatId != _appChatId()) {
-        throw const RpcError(
-          code: ConduitErrorCodes.conflict,
-          args: <String, String>{'reason': 'closed'},
-          debugMessage: 'the app has another chat open',
-        );
-      }
-    }
+    _admitOpenChat(request);
     // A chat other than a Hermes session's is stored on its server, files
     // and all: a file held for the gateway never goes into one.
     if (!hermesFilesAllowedInChat(request.chatId) &&
@@ -1541,50 +1513,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
   }
 
-  /// Takes the app composer's tray for a send in its open chat that names
-  /// what its page showed ([SendTurn.shownTray]), as the app's own send
-  /// takes it: the files that finished uploading, and the context. Refused,
-  /// taking nothing, unless that is exactly what was shown: a named item
-  /// gone, or one ready to send that was not named, is `trayChanged` (the
-  /// page shows the tray again and the person sends what they see); a named
-  /// file still uploading or failed is `trayNotReady`. One still uploading
-  /// that was not named stays for the next message, as the app's send
-  /// leaves it.
-  ComposerTraySend _takeShownTray(ProviderContainer scope, List<String> shown) {
-    final named = shown.toSet();
-    final files = scope.read(attachedFilesProvider);
-    final present = <String>{
-      for (final file in files) composerTrayFileKey(file),
-      ..._shownContextKeys(scope),
-    };
-    final unshownReady =
-        files.any(
-          (file) =>
-              isSendableTrayFile(file) &&
-              !named.contains(composerTrayFileKey(file)),
-        ) ||
-        _shownContextKeys(scope).any((key) => !named.contains(key));
-    if (!present.containsAll(named) || unshownReady) {
-      throw const RpcError(
-        code: ConduitErrorCodes.conflict,
-        args: <String, String>{'reason': 'trayChanged'},
-        debugMessage: 'the app\'s composer tray is not the one shown',
-      );
-    }
-    if (files.any(
-      (file) =>
-          !isSendableTrayFile(file) &&
-          named.contains(composerTrayFileKey(file)),
-    )) {
-      throw const RpcError(
-        code: ConduitErrorCodes.conflict,
-        args: <String, String>{'reason': 'trayNotReady'},
-        debugMessage: 'a file shown in the tray has not finished uploading',
-      );
-    }
-    return scope.read(composerTraySendProvider)();
-  }
-
   static const _directFilesElsewhere = RpcError(
     code: ConduitErrorCodes.invalidParams,
     args: <String, String>{'reason': 'notDevice'},
@@ -1596,109 +1524,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
     args: <String, String>{'reason': 'contextNotOffered'},
     debugMessage: 'this chat\'s model takes no context attachments',
   );
-
-  Iterable<String> _shownContextKeys(ProviderContainer scope) =>
-      scope.read(contextAttachmentsProvider).map(composerTrayContextKey);
-
-  /// Sends a message in the app's open chat with the composer tray's files
-  /// [tray] took and the context shown beside them ([namedContext]), as the
-  /// app's own send does. The core takes the context from the tray, which it
-  /// may do after waits of its own: what it takes is checked then, before
-  /// anything is written, and refused (`trayChanged`, or `contextNotOffered`
-  /// for a model that takes none) unless it is exactly what was shown;
-  /// [onRefused] runs first. [tray] is retired when the app's send retires
-  /// its files (an Open WebUI message once it and its outbox operation are
-  /// stored, whatever its drain then does; a Hermes or device Direct turn
-  /// once it reaches its run; any other once the send returns), and the
-  /// context it took leaves the tray with it; [tray] is released when the
-  /// send is done.
-  Future<void> _sendShownTray(
-    ProviderContainer scope,
-    String text,
-    ComposerTraySend tray, {
-    required Set<String> namedContext,
-    required List<String> toolIds,
-    required void Function(ChatSendPlaceholderHandle) onPlaceholder,
-    void Function()? onRefused,
-  }) async {
-    // What the core takes from the context tray, as it takes it.
-    var taken = const <ChatContextAttachment>[];
-    var retired = false;
-    void retire() {
-      if (retired) return;
-      retired = true;
-      unawaited(tray.retire());
-      // The message has them: they leave the tray, and only they do.
-      final context = scope.read(contextAttachmentsProvider.notifier);
-      for (final attachment in taken) {
-        if (scope.read(contextAttachmentsProvider).contains(attachment)) {
-          context.remove(attachment.id);
-        }
-      }
-    }
-
-    try {
-      final fileIds = <String>[for (final file in tray.files) file.fileId!];
-      // The route the core takes, read as it reads it.
-      final facts = chatSendRouteFactsFor(
-        scope,
-        chat: scope.read(activeConversationProvider),
-      );
-      final takesContext = chatSendTakesContext(facts);
-      final signalsTurnStart = chatSendSignalsTurnStart(facts);
-      var started = false;
-      await durableSend(
-        scope,
-        text,
-        fileIds.isEmpty ? null : fileIds,
-        toolIds: toolIds.isEmpty ? null : toolIds,
-        attachmentStates: tray.files,
-        onAssistantPlaceholderCreated: onPlaceholder,
-        // The core may wait (a Hermes switch to confirm, a Direct route to
-        // load) between the check above and taking the context: what it
-        // takes must be what was shown, or nothing is written.
-        onContextTaken: (context) {
-          if (context.isNotEmpty && !takesContext) {
-            onRefused?.call();
-            throw _contextNotOffered;
-          }
-          final keys = context.map(composerTrayContextKey).toSet();
-          if (keys.length != context.length ||
-              keys.length != namedContext.length ||
-              !keys.containsAll(namedContext)) {
-            onRefused?.call();
-            throw const RpcError(
-              code: ConduitErrorCodes.conflict,
-              args: <String, String>{'reason': 'trayChanged'},
-              debugMessage: 'the context changed before the send took it',
-            );
-          }
-          taken = context;
-        },
-        // Only on the outbox route: any other refuses a send that asks.
-        onAdmissionCommitted: chatSendRoute(facts) == ChatSendRoute.outbox
-            ? (_) => retire()
-            : null,
-        onTurnStarted: () {
-          started = true;
-          retire();
-        },
-      );
-      if (started || !signalsTurnStart) retire();
-    } on HermesFilesRefusedException catch (error) {
-      onRefused?.call();
-      throw RpcError(
-        code: ConduitErrorCodes.conflict,
-        args: <String, String>{
-          'reason': 'hermesFiles',
-          'refusal': error.reason.name,
-        },
-        debugMessage: 'files read for Hermes go only to a Hermes chat',
-      );
-    } finally {
-      unawaited(tray.release());
-    }
-  }
 
   /// A new Open WebUI chat's settings ([SendTurn.chatParams]) are saved as
   /// it is made: held to the rule `chatSettings.save` keeps, the system
@@ -6180,22 +6005,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
         .read(hermesFastTierSelectionProvider.notifier)
         .set(_container.read(hermesFastTierSelectionProvider));
     _followAccountTerminal(scope);
-  }
-
-  /// A message sent in the app's open chat goes through the core's send,
-  /// which takes and then clears what the app's composer has attached for
-  /// its own next message. Refused while it holds any, so nothing the person
-  /// cannot see goes with this message or is lost.
-  void _refuseWhileAppComposerHolds(ProviderContainer scope) {
-    if (scope.read(attachedFilesProvider).isEmpty &&
-        scope.read(contextAttachmentsProvider).isEmpty) {
-      return;
-    }
-    throw const RpcError(
-      code: ConduitErrorCodes.conflict,
-      args: <String, String>{'reason': 'composerHolds'},
-      debugMessage: 'the app\'s composer holds files or context',
-    );
   }
 
   /// Gives [scope] the terminal chats use: the account's (`terminal.select`,
