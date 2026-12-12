@@ -1408,6 +1408,15 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Mark this element as a modal dialog (Conduit patch 13): while it is
+    /// in the tree, assistive technology keeps its cursor inside it
+    /// (AccessKit's `modal`; macOS's `AXModal`). Leave it off once the
+    /// dialog is closing, so nothing stays trapped behind a fading layer.
+    fn aria_modal(mut self) -> Self {
+        self.interactivity().aria.modal = true;
+        self
+    }
+
     /// Set the accessible description for this element. Unlike the label (which
     /// names the element), the description provides supplementary information
     /// that assistive technology announces after the name, role, and value -
@@ -2207,6 +2216,7 @@ pub(crate) struct AriaProperties {
     pub(crate) row_count: Option<usize>,
     pub(crate) column_count: Option<usize>,
     pub(crate) live: Option<accesskit::Live>,
+    pub(crate) modal: bool,
 }
 
 /// The interactivity struct. Powers all of the general-purpose
@@ -3691,6 +3701,9 @@ impl Interactivity {
         }
         if let Some(live) = self.aria.live {
             node.set_live(live);
+        }
+        if self.aria.modal {
+            node.set_modal();
         }
         if !self.click_listeners.is_empty() {
             node.add_action(accesskit::Action::Click);

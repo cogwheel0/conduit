@@ -155,6 +155,20 @@ copied. It is excluded from the workspace, so fmt, clippy and tests skip it.
     the composer. Covered by the app's
     `the_headers_toolbar_is_read_before_the_messages`.
 
+13. `src/elements/div.rs`, `StatefulInteractiveElement::aria_modal` and
+    `Interactivity::write_a11y_info`: an element can be a modal dialog
+    (AccessKit's `Node::set_modal`, which the macOS adapter reports as
+    `AXModal`). `src/window/a11y/debug.rs`, `node_to_json`, adds
+    `modal: true` to the node's `aria` in `Window::debug_a11y_tree_json`.
+
+    GPUI had no way to mark a node modal, so with the command palette or
+    the model picker open (drawn in the window, over the chat), VoiceOver's
+    cursor could leave the dialog for the transcript behind it while the
+    keyboard stayed inside. The app marks its dialogs modal only while
+    they are open; each is out of the tree once it closes. Covered by the
+    app's `the_palette_is_modal_only_while_open` and
+    `the_model_picker_is_modal_only_while_open`.
+
 To update: copy the new release's `src/`, `build.rs`, `resources/`,
 README and licence over this one, re-apply the changes above, and keep the
 manifest edits. Drop a patch once upstream carries it.

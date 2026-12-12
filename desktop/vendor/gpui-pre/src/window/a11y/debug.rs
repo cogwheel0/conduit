@@ -272,6 +272,10 @@ fn node_to_json(
     if node.is_hidden() {
         aria.insert("hidden".into(), json!(true));
     }
+    // Conduit patch 13: a modal dialog.
+    if node.is_modal() {
+        aria.insert("modal".into(), json!(true));
+    }
     if let Some(v) = node.is_selected() {
         aria.insert("selected".into(), json!(v));
     }
