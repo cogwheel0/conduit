@@ -33,6 +33,8 @@
       var openDiff: ([ChangedFileDto], Int) -> Void
       /// The directory a changed file is listed from, when Hermes said.
       var workingDirectory: () -> String?
+      /// An HTML or web page embed, in a sheet; a tool call's or not.
+      var openEmbed: (EmbedDto, Bool) -> Void
     }
 
     /// The gap above a question's bubble within its item.
@@ -149,6 +151,10 @@
         let line = view("aside", AsideLine.init)
         line.show(words.aside(aside), strings: context.strings, tap: actions.stepAside)
         install(line)
+      case .embed(let embed, let tool):
+        let card = view("embed", EmbedCard.init)
+        card.show(embed, tool: tool, strings: context.strings) { actions.openEmbed(embed, tool) }
+        install(card)
       case .queued(let queued):
         top = 6
         bottom = 8

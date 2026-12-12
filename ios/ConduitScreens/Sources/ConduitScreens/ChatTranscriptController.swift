@@ -51,6 +51,10 @@
     /// The diff sheet open, which closes when another chat shows and follows
     /// the page's look while it is up.
     private(set) weak var diffSheet: UINavigationController?
+    /// An embed's page from the core, for the chat and account shown; its
+    /// sheet, which closes as the diff sheet does and holds the one web view.
+    var embedDocuments: EmbedDocuments?
+    private(set) weak var embedSheet: UINavigationController?
 
     private let model: TranscriptModel
     private var strings: ConduitStrings
@@ -238,7 +242,9 @@
         linksCache = [:]
         olderFailed = false
         collectionView.alpha = 0
-        if let diffSheet, !diffSheet.isBeingDismissed { diffSheet.presentingViewController?.dismiss(animated: false) }
+        for sheet in [diffSheet, embedSheet] where sheet?.isBeingDismissed == false {
+          sheet?.presentingViewController?.dismiss(animated: false)
+        }
       }
       var next: [String: TranscriptRow] = [:]
       for row in model.rows {
@@ -817,7 +823,8 @@
         queued: { [weak self] action in self?.runQueued(action, rowId) },
         queuedBusy: { [weak self] in self?.queuedActions?.isBusy(rowId) ?? false },
         openDiff: { [weak self] files, index in self?.openDiff(files, at: index) },
-        workingDirectory: { [weak self] in self?.workingDirectory() })
+        workingDirectory: { [weak self] in self?.workingDirectory() },
+        openEmbed: { [weak self] embed, tool in self?.openEmbed(embed, tool: tool) })
     }
 
     /// The working directory changed: changed files are listed again.
@@ -833,6 +840,14 @@
         files: files, index: index, workingDirectory: workingDirectory(), strings: strings)
       dressSheet?(sheet)
       diffSheet = sheet
+      present(sheet, animated: true)
+    }
+
+    private func openEmbed(_ embed: EmbedDto, tool: Bool) {
+      guard presentedViewController == nil else { return }
+      let sheet = ChatEmbedSheet.presented(embed: embed, tool: tool, documents: embedDocuments, strings: strings)
+      dressSheet?(sheet)
+      embedSheet = sheet
       present(sheet, animated: true)
     }
 

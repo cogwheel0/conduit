@@ -195,6 +195,71 @@
     required init?(coder: NSCoder) { nil }
   }
 
+  // MARK: Embeds
+
+  /// An HTML or web page embed a tool returned, plain: what it is, where a
+  /// web page is from (its address, host first, so the person knows what
+  /// loads before it does), and Open Preview, which shows it in a sheet. Its
+  /// views are made once; a recycled cell only sets their text.
+  final class EmbedCard: UIStackView {
+    private let title = PageItemCell.label(.footnote, .label)
+    private let detail = PageItemCell.label(.footnote, .secondaryLabel)
+    private let words = UIStackView()
+    private let open = UIButton(configuration: .plain())
+    private var tap: (() -> Void)?
+    private var isAddress = false
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      axis = .vertical
+      alignment = .leading
+      title.font = UIFont.preferredFont(forTextStyle: .footnote).styled(.traitBold)
+      words.axis = .vertical
+      words.spacing = 2
+      words.isLayoutMarginsRelativeArrangement = true
+      words.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 6, leading: 0, bottom: 0, trailing: 0)
+      words.addArrangedSubview(title)
+      words.addArrangedSubview(detail)
+      words.isAccessibilityElement = true
+      var configuration = UIButton.Configuration.plain()
+      configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0)
+      open.configuration = configuration
+      open.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+      open.addAction(UIAction { [weak self] _ in self?.tap?() }, for: .primaryActionTriggered)
+      addArrangedSubview(words)
+      addArrangedSubview(open)
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      wrapForTextSize()
+    }
+
+    /// An address on one line, cut in the middle so its host and its end
+    /// both show; whole at the largest text sizes.
+    private func wrapForTextSize() {
+      let whole = !isAddress || traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+      detail.numberOfLines = whole ? 0 : 1
+      detail.lineBreakMode = whole ? (isAddress ? .byCharWrapping : .byWordWrapping) : .byTruncatingMiddle
+    }
+
+    func show(_ embed: EmbedDto, tool: Bool, strings: ConduitStrings, open action: @escaping () -> Void) {
+      tap = action
+      isAddress = embed.kind == .url
+      title.text = tool ? strings.toolCallEmbeddedOutput : strings.embedPreviewTitle
+      detail.text =
+        isAddress
+        ? EmbedAddress.shown(embed.source ?? "")
+        : tool ? strings.toolCallEmbeddedOutputDescription : strings.embedPreviewDescription
+      wrapForTextSize()
+      words.accessibilityLabel = [title.text, detail.text].compactMap { $0 }.joined(separator: ", ")
+      open.configuration?.title = strings.openPreview
+    }
+  }
+
   extension UIFont {
     /// This text style's font in another face, following the text size.
     func styled(_ traits: UIFontDescriptor.SymbolicTraits) -> UIFont {
