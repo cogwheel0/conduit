@@ -443,5 +443,19 @@ void main() {
       ).error,
       'The model is unavailable',
     );
+    // A server whose refusal is the word the outbox uses for itself.
+    expect(
+      queuedCompletionDto(
+        const QueuedCompletionDisplay(
+          assistantMessageId: 'a',
+          phase: QueuedCompletionPhase.failed,
+          isOffline: false,
+          lastError:
+              'SyncTerminalException(503): Chat completion failed (503): '
+              'offline',
+        ),
+      ).error,
+      'offline',
+    );
   });
 }

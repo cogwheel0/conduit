@@ -245,11 +245,15 @@ QueuedCompletionDto queuedCompletionDto(
   QueuedCompletionDisplay display, {
   bool reasoningEffortRejected = false,
 }) {
-  final error = display.lastError?.replaceFirst(_refusalPrefix, '').trim();
+  // `offline` alone is the outbox's own mark, not a server's words.
+  final raw = display.lastError?.trim();
+  final error = raw == 'offline'
+      ? null
+      : raw?.replaceFirst(_refusalPrefix, '').trim();
   return QueuedCompletionDto(
     failed: display.showsFailed,
     offline: display.isOffline,
-    error: error == null || error.isEmpty || error == 'offline' ? null : error,
+    error: error == null || error.isEmpty ? null : error,
     reasoningEffortRejected: reasoningEffortRejected,
     parentGone: display.parentGone,
   );
