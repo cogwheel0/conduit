@@ -309,6 +309,17 @@ impl Corners {
     }
 }
 
+/// The account monogram's size in the sidebar's header.
+pub const SIDEBAR_MONOGRAM: f32 = 26.;
+
+/// Whether GNOME's sidebar header, `width` wide, has room for the app's
+/// name (`title` wide) whole, beside the window controls' room at its start
+/// and ☰, the monogram and search (`search` wide), as it lays them out.
+pub fn gnome_title_fits(width: f32, start: f32, search: f32, title: f32) -> bool {
+    let beside = MENU_BUTTON + SIDEBAR_MONOGRAM + search + 3. * 8. + 2. * 6.;
+    title <= width - start.max(CHROME_EDGE) - 12. - beside
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -60,7 +60,7 @@ files:
   desktop/crates/app/src/views/workspace/mod.rs: 2192
   desktop/crates/app/src/views/workspace/model.rs: 1997
   desktop/crates/components/src/views/primitives.rs: 1665
-  desktop/crates/components/src/views/sidebar.rs: 1708
+  desktop/crates/components/src/views/sidebar.rs: 1704
   desktop/crates/daemon/src/secrets.rs: 3413
   ios/ConduitScreens/Sources/ConduitScreens/ChatListScreen.swift: 1771
   ios/ConduitScreens/Tests/ConduitScreensTests/ChatListModelTests.swift: 1638
