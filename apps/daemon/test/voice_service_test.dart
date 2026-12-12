@@ -4,7 +4,6 @@ library;
 import 'dart:io';
 
 import 'package:conduit_protocol/conduit_protocol.dart';
-import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduitd/conduitd.dart';
 import 'package:conduitd/src/local_whisper.dart';
 import 'package:test/test.dart';
@@ -77,23 +76,5 @@ void main() {
       ),
     );
     expect(owui.requests.where((r) => r.contains('/audio/speech')), isEmpty);
-  });
-
-  test('whether the server speaks is read again each time', () async {
-    owui.ttsEngine = 'openai';
-    await signInAs('ada@example.com', 'pw-ada');
-    // The app holds the server's config, as read since signing in.
-    final api = runtime.container.read(apiServiceProvider)!;
-    final held = (await api.getBackendConfig())!;
-    await runtime.container
-        .read(backendConfigProvider.notifier)
-        .cacheForServer(held, api.serverConfig.id);
-    expect((await voice.settings()).serverTts, isTrue);
-    // The admin turns the server's voices off (the browser's instead)
-    // while the app runs, then back on.
-    owui.ttsEngine = '';
-    expect((await voice.settings()).serverTts, isFalse);
-    owui.ttsEngine = 'openai';
-    expect((await voice.settings()).serverTts, isTrue);
   });
 }

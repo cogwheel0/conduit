@@ -130,8 +130,10 @@ final class VoiceService {
     return _config();
   }
 
-  Future<VoiceSettings> settings() async {
-    final config = await _freshConfig();
+  Future<VoiceSettings> settings() async => _settings(await _freshConfig());
+
+  /// [settings] over the server config [config].
+  VoiceSettings _settings(BackendConfig? config) {
     final stored = _container.read(appSettingsProvider);
     return VoiceSettings(
       serverStt: config != null && transcribes(config),
@@ -230,7 +232,9 @@ final class VoiceService {
     if (edit.volume case final volume?) {
       await notifier.setTtsVolume(volume.clamp(0.0, 1.0).toDouble());
     }
-    return settings();
+    // What was saved, over the config held: a save does not wait on the
+    // server.
+    return _settings(await _config());
   }
 
   Future<VoiceVoices> voices() async {
