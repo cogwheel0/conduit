@@ -50,7 +50,7 @@ use conduit_protocol::{
     NoteRecordingDto, NoteRecordingRef, NoteRecordingState, NoteRef, NoteSave, NoticeLevel, events,
     methods,
 };
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{Enter, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -185,7 +185,7 @@ pub struct NotePane {
     pub detail: Option<NoteDetail>,
     pub load: Load,
     pub editor: Entity<NoteEditor>,
-    pub title: Entity<InputState>,
+    pub title: Entity<TextareaState>,
     pub page_id: String,
     /// The page as last loaded or saved (the file-link merge's base).
     base_ops: Vec<Value>,
@@ -292,8 +292,13 @@ impl NotePane {
             });
             e
         });
-        let title = cx
-            .new(|cx| InputState::new(window, cx).placeholder(l.desktop_note_title_placeholder()));
+        let title = cx.new(|cx| {
+            // It wraps, so a long title stays in the text's column; no line
+            // break goes in (see the title's Enter and paste handlers).
+            TextareaState::new(window, cx)
+                .auto_grow(1, 6)
+                .placeholder(l.desktop_note_title_placeholder())
+        });
         let dictation = {
             let connection = stores.connection.clone();
             cx.new(|cx| {
@@ -313,19 +318,11 @@ impl NotePane {
             cx.subscribe_in(&editor, window, |this, _, e: &EditorEvent, window, cx| {
                 this.on_editor(e, window, cx)
             }),
-            cx.subscribe_in(
-                &title,
-                window,
-                |this, _, e: &InputEvent, window, cx| match e {
-                    InputEvent::Change => this.edited(cx),
-                    InputEvent::PressEnter { .. } => {
-                        let focus = this.editor.read(cx).focus.clone();
-                        window.focus(&focus, cx);
-                    }
-                    InputEvent::Blur => this.save_now(cx),
-                    _ => {}
-                },
-            ),
+            cx.subscribe_in(&title, window, |this, _, e: &InputEvent, _, cx| match e {
+                InputEvent::Change => this.edited(cx),
+                InputEvent::Blur => this.save_now(cx),
+                _ => {}
+            }),
             cx.subscribe_in(&dictation, window, |this, _, e: &DictationEvent, _, cx| {
                 this.on_dictation(e, cx)
             }),
@@ -1125,15 +1122,33 @@ impl Render for NotePane {
                 let editable = self.editable();
                 let title_size = t.metrics.body + 12.;
                 let hint = cx.l10n().desktop_note_title_placeholder();
-                crate::views::forms::follow_placeholder(&self.title, hint, window, cx);
-                let title_input = Input::new(&self.title)
+                if *self.title.read(cx).presentation().placeholder() != hint {
+                    self.title
+                        .update(cx, |i, cx| i.set_placeholder(hint, window, cx));
+                }
+                let paste_into = self.title.downgrade();
+                let pane = cx.weak_entity();
+                let title_input = Textarea::new(&self.title)
+                    // Pasted lines become one, in a single edit Undo takes
+                    // back whole.
+                    .on_paste(move |item, window, cx| {
+                        let Some(text) = item.text().filter(|t| t.contains(['\n', '\r'])) else {
+                            return false;
+                        };
+                        if !pane.upgrade().is_some_and(|p| p.read(cx).editable()) {
+                            return true;
+                        }
+                        let one = text.replace("\r\n", " ").replace(['\n', '\r'], " ");
+                        paste_into
+                            .update(cx, |t, cx| t.replace(one, window, cx))
+                            .is_ok()
+                    })
                     .appearance(false)
                     .bordered(false)
                     .px_0()
                     // Kit's field sets a 20 pt line whatever the type's
                     // size, which cuts the large title's descenders: give
-                    // it a line (and a box) of its own size.
-                    .h(px((title_size * 1.5).round()))
+                    // it a line of its own size (it grows a line at a time).
                     .line_height(px((title_size * 1.3).round()))
                     .text_size(px(title_size))
                     .font_weight(FontWeight::BOLD)
@@ -1160,7 +1175,34 @@ impl Render for NotePane {
                             .pb(px(4.))
                             .child(date),
                     )
-                    .child(div().pb(px(10.)).child(title_input))
+                    .child(
+                        div()
+                            .pb(px(10.))
+                            // A wrapping field insets its text by its size's
+                            // padding: undo it, so the title lines up with
+                            // the date and the text.
+                            .mx(-gpui_kit::component::Size::Medium.input_px())
+                            // Return goes on into the text, as from a one-line
+                            // field; Shift-Return types a space. Each is taken
+                            // before the field can make it a line break, and
+                            // the space is an edit Undo knows.
+                            .capture_action(cx.listener(|this, e: &Enter, window, cx| {
+                                cx.stop_propagation();
+                                if e.shift {
+                                    // Not while the note can't be edited
+                                    // (`replace` ignores the field's own lock).
+                                    if !this.editable() {
+                                        return;
+                                    }
+                                    let title = this.title.clone();
+                                    title.update(cx, |t, cx| t.replace(" ", window, cx));
+                                } else {
+                                    let focus = this.editor.read(cx).focus.clone();
+                                    window.focus(&focus, cx);
+                                }
+                            }))
+                            .child(title_input),
+                    )
                     .child(self.editor.clone())
                     .children(self.waiting_recordings(&t, cx))
                     .children(self.listed_files(&t, cx))
