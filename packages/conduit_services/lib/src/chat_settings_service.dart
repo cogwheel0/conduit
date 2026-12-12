@@ -51,8 +51,10 @@ final class ChatSettingsService {
     this._container, {
     ChatScopeLookup? scopeOf,
     OpenChat Function()? openChat,
+    bool Function()? makingAppChat,
   }) : _scopeOf = scopeOf,
-       _appChat = openChat;
+       _appChat = openChat,
+       _makingAppChat = makingAppChat;
 
   final ProviderContainer _container;
   final ChatScopeLookup? _scopeOf;
@@ -60,6 +62,10 @@ final class ChatSettingsService {
   /// The chat the app's own interface has open (`chats.open`); null on a
   /// host with none.
   final OpenChat Function()? _appChat;
+
+  /// Whether a send is making the app's new chat, having taken the settings
+  /// the app keeps for it.
+  final bool Function()? _makingAppChat;
 
   Future<ChatSettingsState> get(ChatSettingsQuery query) async {
     if (query.accountDefaults) return _defaults(const []);
@@ -98,6 +104,12 @@ final class ChatSettingsService {
     );
     final form = open.form();
     _apply(form, edit.fields);
+    // Written only where the app's own sheet offers its editor: an Open
+    // WebUI model, Advanced on and an account that may edit.
+    if (open.appDraft &&
+        _entry(open) != OpenWebUiChatSettingsMenuEntry.editor) {
+      throw _failure(OpenWebUiChatSettingsFailure.notEditable);
+    }
     if (form.hasErrors) return _state(open, form);
     final patch = form.toPatch();
     if (patch.isEmpty) return _state(open, form, saved: true);
@@ -109,12 +121,10 @@ final class ChatSettingsService {
         : localReasoningEffortKeyForModel(open.ref.read, model);
     final Map<String, dynamic> saved;
     if (open.appDraft) {
-      // Written only where the app's own sheet offers its editor: an Open
-      // WebUI model, Advanced on and an account that may edit.
-      if (_entry(open) != OpenWebUiChatSettingsMenuEntry.editor) {
-        throw _failure(OpenWebUiChatSettingsFailure.notEditable);
-      }
       saved = await _write(open, set: patch.set, remove: patch.remove);
+      // A first message that began during the write may have taken the
+      // settings without it: never answered as saved then.
+      _requireAppChat(null, const <String, dynamic>{});
     } else if (open.conversation == null) {
       _requireAccess(open.access, patch);
       saved = <String, dynamic>{...open.saved, ...patch.set};
@@ -442,7 +452,8 @@ final class ChatSettingsService {
           code: ConduitErrorCodes.unsupported,
           debugMessage: 'this host shows no chat of its own',
         ));
-    if (appChat().chatId != chatId) {
+    if (appChat().chatId != chatId ||
+        (chatId == null && (_makingAppChat?.call() ?? false))) {
       throw const RpcError(
         code: ConduitErrorCodes.conflict,
         args: <String, String>{'reason': 'closed'},

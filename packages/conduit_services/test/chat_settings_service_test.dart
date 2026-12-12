@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show pendingOpenWebUiChatSettingsProvider;
@@ -62,14 +63,18 @@ void main() {
     );
   });
 
+  /// Refused with [code], and [reason] when it gives one.
+  Future<void> refused(Future<Object?> call, String code, [String? reason]) =>
+      check(call).throws<RpcError>(
+        (it) => it
+          ..has((e) => e.code, 'code').equals(code)
+          ..has((e) => e.args['reason'], 'reason').equals(reason),
+      );
+
   test('only a host showing a chat of its own serves the app\'s open chat, '
       'whose draft is the app\'s', () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
-    Future<void> refused(Future<Object?> call, String code) => expectLater(
-      call,
-      throwsA(isA<RpcError>().having((e) => e.code, 'code', code)),
-    );
 
     final daemon = ChatSettingsService(container);
     await refused(
@@ -121,6 +126,7 @@ void main() {
         runtime.container,
         scopeOf: turns.scopeOf,
         openChat: turns.openChat,
+        makingAppChat: () => turns.makingAppChat,
       );
       owui = await FakeOwuiAuthServer.start(
         users: const {
@@ -171,53 +177,94 @@ void main() {
       mode: ChatSettingMode.custom,
       text: 'Answer in French.',
     );
+    const edit = ChatSettingsEdit(
+      openChat: true,
+      fields: <ChatSettingFieldEdit>[french],
+    );
+
+    Map<String, dynamic> kept() =>
+        runtime.container.read(pendingOpenWebUiChatSettingsProvider);
+
+    Future<void> advanced() => runtime.container
+        .read(appSettingsProvider.notifier)
+        .setAdvancedFeaturesEnabled(true);
 
     test('settings saved before the first message are the ones the app\'s '
         'send makes the chat with', () async {
-      final edit = const ChatSettingsEdit(
-        openChat: true,
-        fields: <ChatSettingFieldEdit>[french],
-      );
-      // Only where the app's own sheet offers its editor.
-      await expectLater(
+      // Only where the app's own sheet offers its editor, whether or not
+      // the edit changes anything.
+      await refused(
         settings.save(edit),
-        throwsA(
-          isA<RpcError>().having(
-            (e) => e.code,
-            'code',
-            ConduitErrorCodes.unsupported,
+        ConduitErrorCodes.unsupported,
+        'notEditable',
+      );
+      await refused(
+        settings.save(
+          const ChatSettingsEdit(
+            openChat: true,
+            fields: <ChatSettingFieldEdit>[
+              ChatSettingFieldEdit(
+                key: 'system',
+                mode: ChatSettingMode.inherit,
+              ),
+            ],
           ),
         ),
+        ConduitErrorCodes.unsupported,
+        'notEditable',
       );
-      expect(
-        runtime.container.read(pendingOpenWebUiChatSettingsProvider),
-        isEmpty,
-      );
-      await runtime.container
-          .read(appSettingsProvider.notifier)
-          .setAdvancedFeaturesEnabled(true);
+      check(kept()).isEmpty();
+      await advanced();
 
       final saved = await settings.save(edit);
-      expect(saved.saved, isTrue);
-      expect(saved.chatId, isNull);
-      expect(
-        runtime.container.read(pendingOpenWebUiChatSettingsProvider),
-        <String, dynamic>{'system': 'Answer in French.'},
-      );
+      check(saved)
+        ..has((s) => s.saved, 'saved').isTrue()
+        ..has((s) => s.chatId, 'chatId').isNull();
+      check(kept())
+          .deepEquals(<String, dynamic>{'system': 'Answer in French.'});
       final read = await settings.get(const ChatSettingsQuery(openChat: true));
-      expect(read.systemPrompt.text, 'Answer in French.');
-      expect(read.params, <String, dynamic>{'system': 'Answer in French.'});
+      check(read)
+        ..has(
+          (s) => s.systemPrompt.text,
+          'system prompt',
+        ).equals('Answer in French.')
+        ..has(
+          (s) => s.params,
+          'params',
+        ).deepEquals(<String, dynamic>{'system': 'Answer in French.'});
 
       final accepted = await turns.send(
         const SendTurn(model: 'harbor-model', text: 'Hello', openChat: true),
       );
       final chat = owui.chats.stored[accepted.chatId]!['chat'] as Map;
-      expect(chat['params'], <String, dynamic>{'system': 'Answer in French.'});
-      expect(
-        runtime.container.read(pendingOpenWebUiChatSettingsProvider),
-        isEmpty,
-        reason: 'the chat holds them now',
+      check(chat['params'] as Map?)
+          .isNotNull()
+          .deepEquals(<String, dynamic>{'system': 'Answer in French.'});
+      // The chat holds them now.
+      check(kept()).isEmpty();
+    });
+
+    test('a save made once the first message has taken the new chat\'s '
+        'settings is refused, not answered as saved and lost', () async {
+      await advanced();
+      // The first message's admission waits on the account's defaults,
+      // having taken the settings the app keeps for the new chat.
+      final defaults = owui.holdSettings = Completer<void>();
+      owui.settingsAsked = Completer<void>();
+      addTearDown(() {
+        if (!defaults.isCompleted) defaults.complete();
+      });
+      final sending = turns.send(
+        const SendTurn(model: 'harbor-model', text: 'Hello', openChat: true),
       );
+      await owui.settingsAsked.future;
+
+      await refused(settings.save(edit), ConduitErrorCodes.conflict, 'closed');
+      check(kept()).isEmpty();
+      defaults.complete();
+      final accepted = await sending;
+      final chat = owui.chats.stored[accepted.chatId]!['chat'] as Map;
+      check(chat['params'] as Map? ?? const <String, dynamic>{}).isEmpty();
     });
 
     test('once the app has a stored chat open, the new chat\'s settings are '
@@ -236,32 +283,17 @@ void main() {
             ),
           );
 
-      for (final call in <Future<Object?> Function()>[
-        () => settings.get(const ChatSettingsQuery(openChat: true)),
-        () => settings.save(
-          const ChatSettingsEdit(
-            openChat: true,
-            fields: <ChatSettingFieldEdit>[french],
-          ),
-        ),
-      ]) {
-        await expectLater(
-          call(),
-          throwsA(
-            isA<RpcError>()
-                .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
-                .having((e) => e.args['reason'], 'reason', 'closed'),
-          ),
-        );
-      }
-      expect(
-        runtime.container.read(pendingOpenWebUiChatSettingsProvider),
-        isEmpty,
+      await refused(
+        settings.get(const ChatSettingsQuery(openChat: true)),
+        ConduitErrorCodes.conflict,
+        'closed',
       );
+      await refused(settings.save(edit), ConduitErrorCodes.conflict, 'closed');
+      check(kept()).isEmpty();
       final stored = await settings.get(
         const ChatSettingsQuery(chatId: chatId, openChat: true),
       );
-      expect(stored.chatId, chatId);
+      check(stored.chatId).equals(chatId);
     });
   });
 }
