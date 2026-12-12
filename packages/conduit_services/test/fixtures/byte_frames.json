@@ -1,0 +1,115 @@
+{
+  "_comment": "The byte routes' frame format (packages/conduit_services/lib/src/byte_frames.dart), run by its Dart test (test/byte_frames_test.dart) and by the Swift client's (ios/ConduitProtocol/Tests/ConduitProtocolTests/ByteRoutesTests.swift). 'bytes' is the whole frame in hex, then 'zeros' more zero bytes. A frame with 'encodes' false decodes as given but encodes otherwise.",
+  "headerLength": 12,
+  "maxChunk": 65536,
+  "frames": [
+    {
+      "name": "a request opens its stream",
+      "stream": 1,
+      "kind": "open",
+      "flags": 0,
+      "payload": "7b226d6574686f64223a22474554222c2270617468223a222f7265636f7264696e67732f722d31222c227175657279223a226368617449643d632d31227d",
+      "bytes": "00000001000000000000003e7b226d6574686f64223a22474554222c2270617468223a222f7265636f7264696e67732f722d31222c227175657279223a226368617449643d632d31227d",
+      "encodes": true
+    },
+    {
+      "name": "a piece of a body",
+      "stream": 7,
+      "kind": "chunk",
+      "flags": 0,
+      "payload": "00ff1080",
+      "bytes": "00000007010000000000000400ff1080",
+      "encodes": true
+    },
+    {
+      "name": "an empty chunk",
+      "stream": 7,
+      "kind": "chunk",
+      "flags": 0,
+      "payload": "",
+      "bytes": "000000070100000000000000",
+      "encodes": true
+    },
+    {
+      "name": "a body ends, on the highest stream number",
+      "stream": 4294967295,
+      "kind": "end",
+      "flags": 0,
+      "payload": "",
+      "bytes": "ffffffff0200000000000000",
+      "encodes": true
+    },
+    {
+      "name": "the client abandons a stream",
+      "stream": 2,
+      "kind": "cancel",
+      "flags": 0,
+      "payload": "",
+      "bytes": "000000020300000000000000",
+      "encodes": true
+    },
+    {
+      "name": "the answer's status and headers",
+      "stream": 3,
+      "kind": "responseHead",
+      "flags": 0,
+      "payload": "7b22737461747573223a3230302c2268656164657273223a7b22636f6e74656e742d74797065223a22617564696f2f776176227d7d",
+      "bytes": "0000000304000000000000357b22737461747573223a3230302c2268656164657273223a7b22636f6e74656e742d74797065223a22617564696f2f776176227d7d",
+      "encodes": true
+    },
+    {
+      "name": "a stream fails, with its reason",
+      "stream": 9,
+      "kind": "error",
+      "flags": 0,
+      "payload": "63616e63656c6c6564",
+      "bytes": "00000009050000000000000963616e63656c6c6564",
+      "encodes": true
+    },
+    {
+      "name": "flags are carried",
+      "stream": 5,
+      "kind": "chunk",
+      "flags": 3,
+      "payload": "01",
+      "bytes": "00000005010300000000000101",
+      "encodes": true
+    },
+    {
+      "name": "the reserved bytes are not read",
+      "stream": 6,
+      "kind": "end",
+      "flags": 0,
+      "payload": "",
+      "bytes": "000000060200010200000000",
+      "encodes": false
+    }
+  ],
+  "malformed": [
+    {
+      "name": "shorter than its header",
+      "bytes": "0000000102000000000000",
+      "zeros": 0
+    },
+    {
+      "name": "an unknown kind",
+      "bytes": "000000010600000000000000",
+      "zeros": 0
+    },
+    {
+      "name": "a length longer than what follows",
+      "bytes": "0000000101000000000000030102",
+      "zeros": 0
+    },
+    {
+      "name": "a length shorter than what follows",
+      "bytes": "0000000101000000000000010102",
+      "zeros": 0
+    },
+    {
+      "name": "a chunk over the largest",
+      "bytes": "000000010100000000010001",
+      "zeros": 65537
+    }
+  ]
+}

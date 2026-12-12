@@ -162,6 +162,13 @@ that answers at once and queues the work never looks behind, so nothing is
 held and its queue grows instead. The Swift client,
 [`HostConnection`](../../ios/ConduitProtocol/Sources/ConduitProtocol/HostConnection.swift),
 answers after the message's events have been handed on on the main actor.
+Its byte routes ([`ByteRouteClient`](../../ios/ConduitProtocol/Sources/ConduitProtocol/ByteRoutes.swift))
+take `GET` only, keep each answer in memory up to the caller's limit (50 MiB
+by default, the files route's own cap) and cancel past it, and use a stream
+number once: one it cancelled stays taken until the host's last frame for it,
+so a late frame never reaches a newer request. The frame format's cases are
+`packages/conduit_services/test/fixtures/byte_frames.json`, run on both
+sides.
 
 **Which builds carry native screens.** One name, `CONDUIT_NATIVE_SCREENS`,
 for both sides. The Dart side is `--dart-define=CONDUIT_NATIVE_SCREENS=true`
