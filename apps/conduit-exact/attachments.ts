@@ -5,7 +5,7 @@ const routes: Record<string,string> = {
   device: '/direct-files', hermes: '/hermes-files', openWebUi: '/upload', libreChat: '/librechat-files',
 }
 
-type Options = { attachments: {files:boolean}, attachmentRoute?: {destination:string} }
+type Options = { compareModels?:boolean, attachments: {files:boolean}, attachmentRoute?: {destination:string} }
 export type FileInfo = { id: string, name: string, size: number, contentType?: string }
 
 export function fileHeaders(name:string,type:string) {
@@ -19,12 +19,13 @@ export async function composerTarget(host: NativeModule, chat: string, modelId: 
     chatId: chat === 'new' ? undefined : chat, modelId, folderId:folderId || undefined,
   })
   const backend = options.attachmentRoute?.destination ?? ''
-  return {backend,id:options.attachments?.files && Object.hasOwn(routes,backend) ? backend : ''}
+  return {backend,compare:backend === 'openWebUi' && !!options.compareModels,id:options.attachments?.files && Object.hasOwn(routes,backend) ? backend : ''}
 }
 
 export const attachmentSources: Pick<Sources,'attachmentTarget'|'uploadFile'|'releaseFiles'> = {
   attachmentTarget: async ([chat,model,folderId], _store, _storage, host) => {
-    if (!host?.available || !chat || !model) return {id:'',backend:''}
+    if (!host?.available || !chat || !model) return {id:'',backend:'',compare:false}
+    host.watch('settings')
     return composerTarget(host,chat,model,folderId)
   },
   uploadFile: async ([chat,model,target,picked,name,type,tray], _store, _storage, host) => {

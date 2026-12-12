@@ -222,6 +222,7 @@ test('the transcript respects hidden rows, server reports and a read-only detail
   }
   const chat = await sources.transcript(['garden'],{} as Store,{} as Storage,host)
   expect(chat.readOnly).toBe(true)
+  expect(chat.comparable).toBe(false)
   expect(chat.rows[1].suggestions).toEqual([])
   expect(chat.rows.map(m => m.body)).toEqual(['Timer\nWater plants','**New**'])
   expect(chat.rows[0].report).toBe(true)
@@ -733,7 +734,7 @@ test('comparison slots keep their own answer, status and merge across history up
       if (method !== 'chats.get') return {result:{}}
       return {result:{chat:{
         summary:{title:'Trees',readOnly:false,answering:false}, readOnly:false,
-        abilities:{branch:true,deleteMessages:true,continueResponse:true},
+        abilities:{branch:true,deleteMessages:true,continueResponse:true,compare:true},
         messages:[{
           role:'assistant',id:'first',modelName:'Old label',content:'Bark',merged:'Forest',
           answer:{displayName:'Elm',canRegenerate:false,footerActions:[{id:'copy',enabled:true}]},
@@ -745,6 +746,7 @@ test('comparison slots keep their own answer, status and merge across history up
   }
   const read = () => sources.transcript(['forest'],{} as Store,{} as Storage,host)
   const first = await read()
+  expect(first.comparable).toBe(true)
   expect(first.streaming).toBe(true)
   const row = first.rows[0]
   expect(row.versions).toEqual([])
@@ -759,4 +761,48 @@ test('comparison slots keep their own answer, status and merge across history up
   expect(finished.streaming).toBe(false)
   expect(finished.rows[0].comparison[1].failed).toBe(true)
   expect(finished.rows[0].comparison[0].failed).toBe(false)
+})
+
+test('manual comparisons preserve slot order, validate the server and never fall back to one answer', async () => {
+  const writes:unknown[]=[]
+  let owner='garden', enabled=true, refuse=false
+  const host:NativeModule = {
+    available:true, watch(){}, call(){throw Error('Unexpected sync')},
+    async later({method,params}) {
+      switch(method) {
+        case 'accounts.list': return {result:{primary:'openWebUi',activeAccountId:owner}}
+        case 'composer.options': return {result:{
+          compareModels:enabled,attachmentRoute:{destination:(params as {modelId:string}).modelId==='local'?'device':'openWebUi'},
+        }}
+        case 'models.list': return {result:{
+          models:[{id:'ash',name:'Ash'},{id:'elm',name:'Elm'},{id:'hidden',name:'Hidden'},
+            {id:'local',name:'Device',connection:'Direct'},{id:'hermes:agent:default',name:'Hermes'}],
+          featuredIds:['elm','ash','local','hermes:agent:default'],
+        }}
+        case 'turns.send':
+          writes.push(params)
+          if (refuse) return {error:{data:{code:'invalidParams',args:{reason:'settingsConflict',source:'chatOverride',models:'ash'}}}}
+          return {result:{chatId:'wood'}}
+        default: return {result:{}}
+      }
+    },
+  }
+  const env=[{} as Store,{} as Storage,host] as const
+  expect((await sources.comparisonOptions(['garden','new'],...env)).map(m=>m.id)).toEqual(['elm','ash'])
+  const send=(a:string,b:string)=>sources.compareMessage(['garden','new','elm','Notes',['paper'],'grove',a,b],...env)
+  expect((await send('ash','elm')).id).toBe('wood')
+  expect((await send('elm','elm')).id).toBe('wood')
+  expect(writes).toEqual([
+    {text:'Notes',fileIds:['paper'],folderId:'grove',compareModels:['ash','elm']},
+    {text:'Notes',fileIds:['paper'],folderId:'grove',compareModels:['elm','elm']},
+  ])
+  refuse=true
+  expect(await send('elm','ash')).toMatchObject({id:'',reason:'chatOverride',first:'Ash'})
+  expect((await send('elm','local')).id).toBe('')
+  expect((await send('hidden','ash')).id).toBe('')
+  enabled=false
+  expect((await send('elm','ash')).id).toBe('')
+  owner='other'
+  await expect(send('ash','elm')).rejects.toThrow()
+  expect(writes).toHaveLength(3)
 })

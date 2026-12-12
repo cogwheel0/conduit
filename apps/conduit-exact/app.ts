@@ -6,8 +6,8 @@ import { history } from './history'
 import { folders, requireAccount } from './folders'
 import { preferences } from './preferences'
 import { notes } from './notes'
-import type { Answer, Sources } from './app.contract.d.ts'
-import { call } from './protocol'
+import type { Answer, NativeModule, Sources } from './app.contract.d.ts'
+import { call, CoreFailure } from './protocol'
 import { attachmentSources, composerTarget } from './attachments'
 import { accountSources } from './accounts'
 
@@ -43,7 +43,7 @@ type Message = Version & {
 type Detail = {
   hasOlder?: boolean
   summary: Summary, messages: Message[], readOnly: boolean,
-  abilities: { deleteMessages: boolean, continueResponse: boolean, branch?: boolean },
+  abilities: { deleteMessages: boolean, continueResponse: boolean, branch?: boolean, compare?: boolean },
 }
 type Event = {
   event: string
@@ -73,6 +73,16 @@ function modelChoices(list: ModelList) {
     index,label:label ?? '',items:ids.flatMap(id => items.get(id) ?? []),
   })).filter(group => group.items.length)
   return {models,groups,canPin:!!list.canPin}
+}
+
+async function comparisonOptions(host:NativeModule,account:string,chat:string) {
+  await requireAccount(host,account)
+  const list = await call<ModelList>(host,'models.list',scope(chat))
+  await requireAccount(host,account)
+  // The sections leave out hidden saved picks. The core checks each proposed
+  // slot's actual destination again before the draft can leave this device.
+  const server = new Set(list.models.filter(m=>m.connection == null && !m.id.startsWith('hermes:agent:')).map(m=>m.id))
+  return modelChoices(list).groups.flatMap(g=>g.items).filter(m=>server.has(m.id))
 }
 
 function comparison(m:Message) {
@@ -175,13 +185,43 @@ export const sources: Sources = {
       selected: list.selectedId ?? '',
     }
   },
+  comparisonOptions: async ([account,chat], _store, _storage, host) => {
+    if (!host?.available || !account || !chat) return []
+    host.watch('models')
+    return comparisonOptions(host,account,chat)
+  },
+  compareMessage: async ([account,chat,selected,text,fileIds,folderId,first,second], _store, _storage, host) => {
+    if (!host?.available || !chat || !selected || !text.trim() || (chat !== 'new' && folderId)) {
+      throw Error('Invalid comparison draft')
+    }
+    const choices = await comparisonOptions(host,account,chat)
+    const names = new Map(choices.map(m=>[m.id,m.name]))
+    const refused = (reason:string, models:string[]=[]) => ({
+      id:'',reason,first:names.get(models[0]) ?? models[0] ?? '',second:names.get(models[1]) ?? models[1] ?? '',
+    })
+    const compareModels = [first,second]
+    const missing = compareModels.filter(id=>!id || !names.has(id))
+    if (missing.length) return refused('modelUnavailable',missing)
+    const targets = await Promise.all([...new Set([selected,first,second])].map(id=>composerTarget(host,chat,id,folderId)))
+    if (targets.some(t=>!t.compare)) return refused('unavailable')
+    await requireAccount(host,account)
+    try {
+      const result = await call<{chatId:string}>(host,'turns.send',{
+        ...scope(chat),text,fileIds,folderId:folderId || undefined,compareModels,
+      })
+      return {id:result.chatId,reason:'',first:'',second:''}
+    } catch (e) {
+      if (!(e instanceof CoreFailure) || !e.reason) throw e
+      return refused(e.reason === 'settingsConflict' ? e.source || 'settingsConflict' : e.reason,e.models)
+    }
+  },
   earlierMessages: async ([id], _store, _storage, host) => {
     // The core merges pages, cursor resets and in-flight turns into chats.get.
     await call(host,'chats.loadOlder',{id})
     return {id}
   },
   transcript: async ([id], _store, _storage, host) => {
-    const empty = { title: '', rows: [], hasOlder: false, branchable: false, deletable: false, continuable: false, streaming: false, readOnly: false, error: false }
+    const empty = { title: '', rows: [], hasOlder: false, branchable: false, deletable: false, continuable: false, comparable:false, streaming: false, readOnly: false, error: false }
     if (!host?.available) return empty
     host.watch('thread')
     const { chatId } = scope(id)
@@ -189,6 +229,7 @@ export const sources: Sources = {
     if (chatId) {
       host.watch('history')
       host.watch('models')
+      host.watch('settings')
     }
     await call(host, 'events.subscribe', { events, scopes: chatId ? [chatId] : [] })
     if (!chatId) return empty
@@ -207,6 +248,7 @@ export const sources: Sources = {
       hasOlder: !!chat.hasOlder,
       readOnly, streaming,
       branchable: !!chat.abilities.branch,
+      comparable: !!chat.abilities.compare,
       deletable: chat.abilities.deleteMessages,
       continuable: chat.abilities.continueResponse,
       error: false,

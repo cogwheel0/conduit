@@ -2,7 +2,7 @@ import type { Sources } from './app.contract.d.ts'
 import { call } from './protocol'
 
 type App = { themeMode:string }
-type Settings = { sendOnEnter:boolean, temporaryChatByDefault:boolean, showComposerNotesButton:boolean, defaultModel?:string }
+type Settings = { advancedFeaturesEnabled:boolean, sendOnEnter:boolean, temporaryChatByDefault:boolean, showComposerNotesButton:boolean, defaultModel?:string }
 
 export const preferences: Pick<Sources,'preferences'|'theme'|'toggleSetting'|'connection'|'reconnect'|'defaultModel'> = {
   connection: async (_, _store, _storage, host) => {
@@ -17,7 +17,7 @@ export const preferences: Pick<Sources,'preferences'|'theme'|'toggleSetting'|'co
     return {id:''}
   },
   preferences: async (_, _store, _storage, host) => {
-    if (!host?.available) return {mode:'system',enter:false,temporary:false,notesButton:true,notes:false,defaultId:''}
+    if (!host?.available) return {mode:'system',advanced:false,enter:false,temporary:false,notesButton:true,notes:false,defaultId:''}
     host.watch('settings')
     host.watch('accounts')
     const [app,settings,capabilities] = await Promise.all([
@@ -25,7 +25,7 @@ export const preferences: Pick<Sources,'preferences'|'theme'|'toggleSetting'|'co
       call<{notes:boolean}>(host,'system.capabilities'),
     ])
     return {
-      mode:app.themeMode, enter:settings.sendOnEnter, temporary:settings.temporaryChatByDefault,
+      mode:app.themeMode, advanced:!!settings.advancedFeaturesEnabled, enter:settings.sendOnEnter, temporary:settings.temporaryChatByDefault,
       notesButton:settings.showComposerNotesButton, notes:capabilities.notes,
       defaultId:settings.defaultModel ?? '',
     }
@@ -39,7 +39,7 @@ export const preferences: Pick<Sources,'preferences'|'theme'|'toggleSetting'|'co
     return {id:themeMode}
   },
   toggleSetting: async ([key,value], _store, _storage, host) => {
-    if (!['sendOnEnter','temporaryChatByDefault','showComposerNotesButton'].includes(key)) {
+    if (!['advancedFeaturesEnabled','sendOnEnter','temporaryChatByDefault','showComposerNotesButton'].includes(key)) {
       throw Error('Unknown preference')
     }
     await call(host,'settings.set',{[key]:value})

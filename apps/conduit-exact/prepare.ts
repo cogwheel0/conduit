@@ -11,7 +11,16 @@ for await (const file of new Bun.Glob('app_*.arb').scan(join(root, 'lib/l10n')))
   const desktop = await Bun.file(join(root,'lib/l10n/desktop',file.replace('app_', 'desktop_'))).json()
   const locale = file.slice(4,-4).replaceAll('_','-')
   const table = Object.fromEntries(keys.map(key => {
-    const value = key.startsWith('desktop') ? desktop[key] : arb[key]
+    // Exact takes simple placeholders. These existing ARB plurals can
+    // name only the one or two models refused by a comparison.
+    const refusal = /^(chatCompareError\w+)(Single|Pair)$/.exec(key)
+    let value = key.startsWith('desktop') ? desktop[key] : arb[key]
+    if (refusal) {
+      const category = new Intl.PluralRules(locale).select(refusal[2] === 'Single' ? 1 : 2)
+      const forms = new Map([...arb[refusal[1]].matchAll(/(\w+)\{([^{}]*\{models\}[^{}]*)\}/g)]
+        .map(m => [m[1],m[2]]))
+      value = forms.get(category) ?? forms.get('other')
+    }
     if (typeof value !== 'string') throw Error(file+' lacks '+key)
     return [key,value]
   }))

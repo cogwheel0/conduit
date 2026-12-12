@@ -6,11 +6,15 @@ type Host = NativeModule | null | undefined
 export class CoreFailure extends Error {
   readonly code: string
   readonly reason: string
+  readonly source: string
+  readonly models: string[]
   constructor(error: unknown) {
     super('Core request failed')
-    const data = (error as {data?:{code?:string,args?:{reason?:string}}})?.data
+    const data = (error as {data?:{code?:string,args?:{reason?:string,source?:string,models?:string}}})?.data
     this.code = data?.code ?? ''
     this.reason = data?.args?.reason ?? ''
+    this.source = data?.args?.source ?? ''
+    this.models = data?.args?.models?.split(',') ?? []
   }
 }
 

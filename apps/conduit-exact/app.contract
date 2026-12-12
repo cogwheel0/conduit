@@ -15,6 +15,7 @@ routes nav
       login "/login"
     connections "/connections"
     models "/models"
+    comparison "/comparison"
 
 shape Draft
   id: string
@@ -41,6 +42,7 @@ shape Queued
   first: bool
 
 shape Preferences
+  advanced: bool
   mode: string
   defaultId: string
   enter: bool
@@ -188,7 +190,16 @@ shape Chat
   id: string
   title: string
 
+shape CompareResult
+  id: string
+  reason: string
+  first: string
+  second: string
+
+fn compareError(r: CompareResult): string = r.id != "" ? "" : r.reason == "modelPicker" ? t("chatCompareErrorEffortPicker") : r.reason == "modelUnavailable" and r.first != "" ? (r.second == "" ? t("chatCompareErrorModelUnavailableSingle", models=r.first) : t("chatCompareErrorModelUnavailablePair", models=t("chatCompareModelPair", first=r.first, second=r.second))) : r.reason == "visionUnsupported" and r.first != "" ? (r.second == "" ? t("chatCompareErrorVisionSingle", models=r.first) : t("chatCompareErrorVisionPair", models=t("chatCompareModelPair", first=r.first, second=r.second))) : r.reason == "terminalConflict" and r.first != "" ? (r.second == "" ? t("chatCompareErrorTerminalSingle", models=r.first) : t("chatCompareErrorTerminalPair", models=t("chatCompareModelPair", first=r.first, second=r.second))) : r.reason == "interpreterUnsupported" and r.first != "" ? (r.second == "" ? t("chatCompareErrorInterpreterSingle", models=r.first) : t("chatCompareErrorInterpreterPair", models=t("chatCompareModelPair", first=r.first, second=r.second))) : r.reason == "chatOverride" and r.first != "" ? (r.second == "" ? t("chatCompareErrorEffortOverrideSingle", models=r.first) : t("chatCompareErrorEffortOverridePair", models=t("chatCompareModelPair", first=r.first, second=r.second))) : t("chatCompareErrorUnavailable")
+
 shape ComposerTarget
+  compare: bool
   id: string
   backend: string
 
@@ -323,6 +334,7 @@ shape Branch
   indent: number
 
 shape Thread
+  comparable: bool
   hasOlder: bool
   branchable: bool
   title: string
@@ -371,7 +383,7 @@ component App
   resource socket = connection() as shape Connection else empty()
   mutation retried as shape Reply refreshes socket, history, catalog
   mutation styled as shape Reply refreshes prefs
-  mutation toggled as shape Reply refreshes prefs
+  mutation toggled as shape Reply refreshes prefs, destination
   derive changing = pending(styled) or pending(toggled)
   derive inNotes = stack(nav).filter(e => e.name == "notes").length > 0
   state noteTerm = ""
@@ -459,7 +471,7 @@ component App
   mutation queueAction as shape Reply refreshes queue, thread
   derive textValue = touched ? draft : current(restored) and restored.id == active ? restored.text : ""
   derive editingQueue = pending(queueAction) or pending(queued) or queue.pending
-  task autosave when touched and active != "" and not privateDraft and not pending(sent) and not pending(queued) key=`${active}-${draft}`
+  task autosave when touched and active != "" and not privateDraft and not sending and not pending(queued) key=`${active}-${draft}`
     after(300, saveDraft)
   task forgetRemoved when removedId != "" key=removedId
     after(5000, forget)
@@ -525,7 +537,7 @@ component App
   mutation older as shape Reply refreshes thread
   task restoreAnchor when olderChat != "" and olderChat == active and current(thread) and not pending(older) and not pending(thread) key=olderChat
     change(restoreEarlier)
-  derive acceptedId = match sent { case some(r) => r.id, case none => "" }
+  state acceptedId = ""
   task savedChat when active != "" and active == acceptedId and history.rows.filter(c => c.id == active).length > 0 key=active
     change(reconcileSent)
   resource live = live(active) as shape Live else empty()
@@ -584,6 +596,24 @@ component App
   derive count = match checked { case some(r) => r.count, case none => 0 }
   derive last = match thread.rows.at(-1) { case some(m) => m.id, case none => "" }
   state suggestionFrom = ""
+  state compareChat = ""
+  state compareAccount = ""
+  state compareFirst = ""
+  state compareSecond = ""
+  state compareSlot = ""
+  state compareQuery = ""
+  state compareAttempted = false
+  derive comparing = top(nav).name == "comparison"
+  derive canCompare = prefs.advanced and openAccount != "" and active != "" and not privateDraft and not folderMismatch and current(destination) and destination.compare and (active == "new" or thread.comparable) and current(thread) and not thread.readOnly and not failed(thread) and not failed(destination)
+  derive compareOwner = comparing and compareChat == active and compareAccount == openAccount and canCompare
+  resource candidates = comparisonOptions(compareOwner ? compareAccount : "", compareOwner ? compareChat : "") as shape ModelRow[] else empty()
+  derive filteredCandidates = candidates.filter(m => matchesModel(m, compareQuery.trim().toLowerCase()))
+  derive firstChoice = match candidates.filter(m => m.id == compareFirst).at(0) { case some(m) => m.name, case none => "" }
+  derive secondChoice = match candidates.filter(m => m.id == compareSecond).at(0) { case some(m) => m.name, case none => "" }
+  derive comparisonReady = compareOwner and current(candidates) and not pending(candidates) and not failed(candidates) and firstChoice != "" and secondChoice != "" and not busy and canSend and not pending(thread)
+  mutation compared as shape CompareResult refreshes history, thread then comparisonAccepted
+  derive sending = pending(sent) or pending(compared)
+  derive comparisonError = not compareAttempted or pending(compared) ? "" : failed(compared) ? t("errorMessage") : match compared { case some(r) => compareError(r), case none => "" }
   mutation sent as shape Reply refreshes history, thread then accepted
   mutation stopped as shape Reply refreshes thread
   mutation picked as shape Reply refreshes catalog then pickedModel
@@ -605,7 +635,7 @@ component App
   // An offline send can move into the outbox without a final stream event.
   derive liveAnswer = live.streaming and live.id != "" and match thread.rows.at(-1) { case some(m) => (live.id == m.id or m.comparison.map(a => a.id).includes(live.id)) and match m.queued { case some(q) => false, case none => true }, case none => false }
   derive streaming = thread.streaming or liveAnswer
-  derive busy = attaching or editingQueue or pending(sent) or pending(restarted) or pending(deleted) or pending(checked) or pending(forked) or pending(selectedVersion) or pending(words) or pending(revised) or streaming
+  derive busy = attaching or editingQueue or sending or pending(restarted) or pending(deleted) or pending(checked) or pending(forked) or pending(selectedVersion) or pending(words) or pending(revised) or streaming
   task appearance when prefs.mode != "" key=prefs.mode
     change(applyTheme)
   action applyTheme
@@ -977,7 +1007,7 @@ component App
     touched = true
     tray = []
   action queueMessage
-    if canSend and queue.offer and not attaching and not pending(sent)
+    if canSend and queue.offer and not attaching and not sending
       send queued = enqueue(active, textValue.trim(), tray.map(f => f.id))
   action queuedMessage
     queueNotice = match queued { case some(q) => q.first, case none => false }
@@ -1001,19 +1031,21 @@ component App
     removedId = ""
     removedFrom = ""
   action follow(url: string)
-    if not editingNote and not saving and not revising and not pending(sent) and not pending(queued) and not attaching
+    if not editingNote and not saving and not revising and not sending and not pending(queued) and not attaching
       leaveChat()
       query = ""
       term = ""
       nav = top(nav).name == "chat" or top(nav).name == "actions" ? replace(nav, url) : go(nav, url)
   action back
-    if not folderBusy and not pending(selectedVersion) and not working and not attaching and not pending(sent) and not pending(queued) and not saving
+    if not folderBusy and not pending(selectedVersion) and not working and not attaching and not sending and not pending(queued) and not saving
       if revising
         if not pending(revised)
           if dirtyRevision
             showModal("discard-revision")
           else
             closeRevision()
+      else if comparing and compareSlot != ""
+        pickSlot("")
       else if top(nav).name == "project"
         if not pending(savedProject)
           if projectPicker != ""
@@ -1123,7 +1155,7 @@ component App
     send changed = changeAccount("remove", targetKind, targetId)
 
   action newChat
-    if not pending(sent) and not pending(queued) and not attaching
+    if not sending and not pending(queued) and not attaching
       temporary = prefs.temporary
       follow("/chat/new")
       draftGateway = gateway ? people.gateway : ""
@@ -1317,18 +1349,55 @@ component App
     if id == last and not busy and targetModel != "" and not thread.readOnly and current(thread) and not pending(thread) and not failed(thread)
       suggestionFrom = id
       send sent = sendSuggestion(active, targetModel, text)
+  action openComparison
+    if canCompare and canSend and not busy and textValue.trim() != ""
+      compareAccount = openAccount
+      compareChat = active
+      compareFirst = targetModel
+      compareSecond = ""
+      compareAttempted = false
+      pickSlot("")
+      nav = push(nav, "/comparison")
+  action pickSlot(slot: string)
+    compareSlot = slot
+    compareQuery = ""
+  action filterComparison(v: string)
+    compareQuery = v
+  action useComparisonModel(id: string)
+    if compareSlot == "first"
+      compareFirst = id
+    else if compareSlot == "second"
+      compareSecond = id
+    compareAttempted = false
+    pickSlot("")
+  action reloadCandidates
+    refresh candidates
+  action compareNow
+    if comparisonReady and compareSlot == "" and textValue.trim() != ""
+      suggestionFrom = ""
+      compareAttempted = true
+      send compared = compareMessage(compareAccount, active, targetModel, textValue.trim(), tray.map(f => f.id), sendFolder, compareFirst, compareSecond)
+  action comparisonAccepted
+    let id = match compared { case some(r) => r.id, case none => "" }
+    if id != "" and comparing and active == compareChat and openAccount == compareAccount
+      finishTurn(id)
   action post
-    if streaming and queue.offer
+    if comparing
+      compareNow()
+    else if streaming and queue.offer
       queueMessage()
     else if canSend and not busy and targetModel != "" and not thread.readOnly
       suggestionFrom = ""
       send sent = sendMessage(active, targetModel, textValue.trim(), tray.map(f => f.id), active == "new" and temporary, sendFolder, draftFolderAccount)
   action accepted
-    if acceptedId != "" and top(nav).name == "chat"
+    finishTurn(match sent { case some(r) => r.id, case none => "" })
+  action finishTurn(id: string)
+    let parent = comparing ? back(nav) : nav
+    if id != "" and top(parent).name == "chat"
+      acceptedId = id
       if suggestionFrom == ""
         clearComposer()
-      if active != acceptedId
-        nav = replace(nav, path("chat", acceptedId))
+      nav = active != id ? replace(parent, path("chat", id)) : parent
       if suggestionFrom == ""
         focus("composer")
   action stop
@@ -1369,11 +1438,11 @@ component App
               if prefs.notes
                 button press=showNotes aria-label=t("notes") testId="notes" disabled=(inNotes or editingNote or saving)
                   text t("notes")
-              button press=settings aria-keyshortcuts="Meta+," aria-label=t("settingsTitle") testId="settings" disabled=(editingNote or top(nav).name == "project" or top(nav).name == "login" or top(nav).name == "settings")
+              button press=settings aria-keyshortcuts="Meta+," aria-label=t("settingsTitle") testId="settings" disabled=(editingNote or comparing or top(nav).name == "project" or top(nav).name == "login" or top(nav).name == "settings")
                 image "symbol:settings"
               button press=manage aria-label=t("accountsTitle") testId="accounts" disabled=(busy or saving or editingNote)
                 image "symbol:person"
-              button press=newChat aria-keyshortcuts="Mod+N" aria-label=t("newChat") testId="new" disabled=(revising or pending(sent) or editingNote or top(nav).name == "project" or top(nav).name == "login")
+              button press=newChat aria-keyshortcuts="Mod+N" aria-label=t("newChat") testId="new" disabled=(revising or sending or editingNote or comparing or top(nav).name == "project" or top(nav).name == "login")
                 image "symbol:add"
               input type="search" value=query input=search placeholder=t("searchConversations") aria-label=t("searchConversations") testId="search" width="100%" min-height=48
             if people.gateway != ""
@@ -1672,7 +1741,7 @@ component App
         if e.name == "chat"
           column navigationKey=`${e.id}` navigationScroll="transcript" position="absolute" inset=0
             header display="flex" align-items="center" padding="8px 16px" gap=8
-              button id="back" press=back disabled=(attaching or pending(sent) or pending(queued))
+              button id="back" press=back disabled=(attaching or sending or pending(queued))
                 text t("back")
               h2 chatHeading flex=1 min-width=0 overflow-wrap="break-word"
               if canBranch
@@ -1951,9 +2020,14 @@ component App
               if removedId != "" and removedFrom == active and not failed(queueAction)
                 button press=queueCommand("restore", removedId) disabled=editingQueue testId="undo-queue"
                   text t("queuedDraftUndo")
-              if prefs.notes and prefs.notesButton and textValue.trim() != ""
-                button min-height=48 press=startNote("", textValue) disabled=(busy or saving) testId="draft-note"
-                  text t("composerSaveDraftAsNote")
+              if textValue.trim() != "" and (canCompare or (prefs.notes and prefs.notesButton))
+                row flex-wrap="wrap" padding="0px 12px" gap=4
+                  if prefs.notes and prefs.notesButton
+                    button min-height=48 press=startNote("", textValue) disabled=(busy or saving) testId="draft-note" flex="1 1 8rem" min-width=0
+                      text t("composerSaveDraftAsNote") overflow-wrap="break-word"
+                  if canCompare
+                    button min-height=48 press=openComparison disabled=(busy or not canSend or pending(thread)) testId="compare-models" flex="1 1 8rem" min-width=0
+                      text t("chatCompareModelsAction") overflow-wrap="break-word"
               if tray.length > 0
                 list id="attachments" appearance="none" max-height=132
                   for file in tray key=file.id
@@ -1974,7 +2048,7 @@ component App
                     image "symbol:add"
                 textarea id="composer" value=textValue input=edit key=composeKey rows=1 field-sizing="content" max-height=140
                   placeholder=t("messageHintText") aria-label=t("messageHintText") testId="composer" flex=1 min-width=0 min-height=48 padding="2px 0"
-                  border="none" background-color="transparent" disabled=(pending(sent) or pending(queued) or failed(restored) or (active != "" and pending(restored) and not touched))
+                  border="none" background-color="transparent" disabled=(sending or pending(queued) or failed(restored) or (active != "" and pending(restored) and not touched))
                 if streaming
                   if queue.offer and canSend
                     button min-width=48 min-height=48 press=queueMessage aria-label=t("queueDraftAction") testId="enqueue" disabled=attaching
@@ -1985,6 +2059,51 @@ component App
                 else
                   button min-width=48 min-height=48 press=post disabled=(not canSend or busy or targetModel == "" or failed(thread) or pending(thread)) buttonStyle="filled" margin="4px 0" retainFocus=true aria-label=t("send") testId="send"
                     image "symbol:send"
+        if e.name == "comparison"
+          column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="comparison-list" position="absolute" inset=0
+            header display="flex" align-items="center" padding="8px 12px" gap=8 flex-wrap="wrap"
+              button id="back" press=back disabled=sending testId="cancel-compare"
+                text (compareSlot == "" ? t("cancel") : t("back"))
+              h2 (compareSlot == "first" ? t("chatCompareFirstModel") : compareSlot == "second" ? t("chatCompareSecondModel") : t("chatCompareModelsAction")) flex="1 1 8rem" min-width=0 overflow-wrap="break-word"
+            if compareSlot != "" and compareOwner
+              input type="search" value=compareQuery input=filterComparison placeholder=t("searchModels") aria-label=t("searchModels") min-height=48 testId="compare-search"
+            list id="comparison-list" appearance="none" flex=1 min-height=0 keyboardDismissMode="interactive"
+              if sending
+                progress aria-label=t("loadingShort")
+              else if not compareOwner
+                text t("chatCompareErrorUnavailable") role="alert" padding=16
+              else if failed(candidates)
+                text t("errorMessage") role="alert" padding=16
+                button press=reloadCandidates min-height=48 testId="retry-comparison"
+                  text t("retry")
+              else if pending(candidates) or not current(candidates)
+                progress aria-label=t("loadingModels")
+              else if compareSlot != ""
+                if filteredCandidates.length == 0
+                  text t("noResults") padding=16
+                for m in filteredCandidates key=m.id
+                  button press=useComparisonModel(m.id) min-height=48 padding="8px 16px" text-align="left" testId=`compare-pick-${m.id}`
+                    column flex=1 min-width=0 align-items="flex-start"
+                      text m.name overflow-wrap="break-word"
+                      if m.subtitle != ""
+                        text m.subtitle font="-exact-footnote" color="-exact-secondary-label" overflow-wrap="break-word"
+                    if m.id == (compareSlot == "first" ? compareFirst : compareSecond)
+                      image "symbol:checkmark"
+              else
+                column padding=16 gap=12
+                  text t("chatCompareModelsDescription") font="-exact-footnote" color="-exact-secondary-label" overflow-wrap="break-word"
+                  button press=pickSlot("first") min-height=48 text-align="left" testId="first-model"
+                    column flex=1 min-width=0 align-items="flex-start"
+                      text t("chatCompareFirstModel") font="-exact-footnote" color="-exact-secondary-label"
+                      text (firstChoice == "" ? t("chatCompareChooseModel") : firstChoice) overflow-wrap="break-word"
+                  button press=pickSlot("second") min-height=48 text-align="left" testId="second-model"
+                    column flex=1 min-width=0 align-items="flex-start"
+                      text t("chatCompareSecondModel") font="-exact-footnote" color="-exact-secondary-label"
+                      text (secondChoice == "" ? t("chatCompareChooseModel") : secondChoice) overflow-wrap="break-word"
+                  if comparisonError != ""
+                    text comparisonError role="alert" overflow-wrap="break-word" testId="comparison-error"
+                  button press=compareNow min-height=48 disabled=(not comparisonReady) buttonStyle="filled" testId="compare-start"
+                    text t("chatCompareStart")
         if e.name == "branches"
           column navigationKey=`${e.id}` navigationScroll="branch-list" position="absolute" inset=0
             header display="flex" align-items="center" gap=8 padding="8px 16px"
@@ -2062,15 +2181,20 @@ component App
                     text t("defaultModel") overflow-wrap="break-word"
                     text defaultName color="-exact-secondary-label" font="-exact-footnote" overflow-wrap="break-word"
                 row
+                  column flex=1 min-width=0
+                    text t("advancedFeatures") overflow-wrap="break-word"
+                    text t("advancedFeaturesDescription") font="-exact-footnote" color="-exact-secondary-label" overflow-wrap="break-word"
+                  input type="checkbox" switch min-height=28 -exact-control-size=(windowState.platform == "macos" ? "large" : "medium") checked=prefs.advanced change=toggle("advancedFeaturesEnabled") disabled=changing aria-label=t("advancedFeatures") testId="advanced"
+                row
                   text t("sendOnEnter") flex=1
-                  input type="checkbox" switch min-height=24 checked=prefs.enter change=toggle("sendOnEnter") disabled=changing aria-label=t("sendOnEnter") testId="enter"
+                  input type="checkbox" switch min-height=28 -exact-control-size=(windowState.platform == "macos" ? "large" : "medium") checked=prefs.enter change=toggle("sendOnEnter") disabled=changing aria-label=t("sendOnEnter") testId="enter"
                 row
                   text t("temporaryChatByDefault") flex=1
-                  input type="checkbox" switch min-height=24 checked=prefs.temporary change=toggle("temporaryChatByDefault") disabled=changing aria-label=t("temporaryChatByDefault") testId="default-temporary"
+                  input type="checkbox" switch min-height=28 -exact-control-size=(windowState.platform == "macos" ? "large" : "medium") checked=prefs.temporary change=toggle("temporaryChatByDefault") disabled=changing aria-label=t("temporaryChatByDefault") testId="default-temporary"
                 if prefs.notes
                   row
                     text t("showComposerNotesButton") flex=1
-                    input type="checkbox" switch min-height=24 checked=prefs.notesButton change=toggle("showComposerNotesButton") disabled=changing aria-label=t("showComposerNotesButton") testId="notes-button"
+                    input type="checkbox" switch min-height=28 -exact-control-size=(windowState.platform == "macos" ? "large" : "medium") checked=prefs.notesButton change=toggle("showComposerNotesButton") disabled=changing aria-label=t("showComposerNotesButton") testId="notes-button"
               section
                 button press=manage disabled=busy
                   text t("accountsTitle")
