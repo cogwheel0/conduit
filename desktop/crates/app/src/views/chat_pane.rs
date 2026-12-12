@@ -223,6 +223,8 @@ pub struct ChatPane {
     live_anchor: Option<gpui_kit::Point<gpui_kit::Pixels>>,
     live_down_since: Option<std::time::Instant>,
     _live_wait: Option<gpui_kit::Task<()>>,
+    /// Whether the last frame drew the Live Updates popover.
+    live_drawn: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -714,6 +716,7 @@ impl ChatPane {
             live_anchor: None,
             live_down_since: None,
             _live_wait: None,
+            live_drawn: false,
             _subscriptions: subscriptions,
         };
         // The composer follows the models on offer and the network.
@@ -4744,6 +4747,7 @@ impl Render for ChatPane {
             hermes.is_none() && health.as_ref().is_some_and(|h| h.available && !h.connected);
         let live_shown = self.track_live(live_down, cx);
         let live_popover = self.live_popover(live_shown, health.as_ref(), cx);
+        self.live_drawn = live_popover.is_some();
         let saveable = self.can_save_temporary(cx);
         let saving_waits = !saveable
             && self
@@ -5398,6 +5402,17 @@ impl ChatPane {
             None => Some(at),
         };
         cx.notify();
+    }
+
+    /// Closes the Live Updates popover, if the last frame drew it; says
+    /// whether it did. Focus stays where it is.
+    pub fn close_live(&mut self, cx: &mut Context<Self>) -> bool {
+        if !std::mem::take(&mut self.live_drawn) {
+            return false;
+        }
+        self.live_anchor = None;
+        cx.notify();
+        true
     }
 
     /// The Live Updates popover, under its toolbar item, while open.
@@ -6117,6 +6132,7 @@ mod tests {
     }
 
     mod pane {
+        mod live_escape;
         mod picker;
         mod reading_order;
         use conduit_protocol::methods;
