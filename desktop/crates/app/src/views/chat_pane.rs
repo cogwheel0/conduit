@@ -5090,14 +5090,6 @@ impl Render for ChatPane {
         };
         div()
             .key_context(CHAT_PANE_CONTEXT)
-            // Esc closes Live Updates first, wherever the keyboard is (it
-            // takes no focus: the message field or its toggle keeps it).
-            .capture_action(cx.listener(|this, _: &StopGenerating, _, cx| this.close_live(cx)))
-            .capture_action(
-                cx.listener(|this, _: &gpui_kit::component::input::Escape, _, cx| {
-                    this.close_live(cx)
-                }),
-            )
             .on_action(
                 cx.listener(|this, _: &crate::actions::FocusNextControl, window, cx| {
                     this.tab(false, window, cx)
@@ -5380,14 +5372,6 @@ impl ChatPane {
             }));
         }
         false
-    }
-
-    /// Closes Live Updates, if open, and keeps the key from going further.
-    fn close_live(&mut self, cx: &mut Context<Self>) {
-        if self.live_anchor.take().is_some() {
-            cx.stop_propagation();
-            cx.notify();
-        }
     }
 
     /// Opens or closes the Live Updates popover, hanging from `at`.
