@@ -80,6 +80,9 @@ pub struct AudioPane {
     pub provider_saved: Option<bool>,
     /// The fields hold the loaded settings' provider.
     provider_filled: bool,
+    /// Counts the reads of `voice.settings`: only the latest one's answer
+    /// is taken.
+    voice_read: u64,
 }
 
 /// Settings › Voice is shown: a pane kept since asks the daemon again
@@ -165,6 +168,7 @@ impl AudioPane {
             provider: None,
             provider_saved: None,
             provider_filled: false,
+            voice_read: 0,
         };
         this.refresh(window, cx);
         this
@@ -180,6 +184,8 @@ impl AudioPane {
 
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rpc = self.rpc(cx);
+        self.voice_read += 1;
+        let read = self.voice_read;
         let voice = rpc.call::<methods::VoiceSettings>(&NoParams);
         let voices = rpc.call::<methods::VoiceVoices>(&NoParams);
         let providers = rpc.call::<methods::SettingsVoiceProviders>(&NoParams);
@@ -192,7 +198,8 @@ impl AudioPane {
                 let models = models.await;
                 let _ = this.update(cx, |s, cx| {
                     match voice {
-                        Ok(v) => s.voice = Some(v),
+                        Ok(v) if s.voice_read == read => s.voice = Some(v),
+                        Ok(_) => {}
                         Err(e) => log::warn!("voice.settings: {e}"),
                     }
                     match models {
@@ -215,12 +222,16 @@ impl AudioPane {
     /// Reads `voice.settings` again (a model finished downloading, or the
     /// pane shown again: whether the server speaks may have changed).
     fn refresh_voice(&mut self, cx: &mut Context<Self>) {
+        self.voice_read += 1;
+        let read = self.voice_read;
         let call = self.rpc(cx).call::<methods::VoiceSettings>(&NoParams);
         cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
-                    if let Ok(v) = result {
+                    if let Ok(v) = result
+                        && s.voice_read == read
+                    {
                         s.voice = Some(v);
                     }
                     cx.notify();
@@ -1213,6 +1224,57 @@ mod tests {
         view.update(vcx, |v, cx| v.show_tab(Tab::Audio, cx));
         vcx.run_until_parked();
         assert_eq!(server_tts(vcx), Some(false), "Voice showed the old answer");
+    }
+
+    /// An earlier read of `voice.settings` that answers after a later one
+    /// does not replace the later answer.
+    #[gpui_kit::test]
+    fn an_earlier_read_answering_late_does_not_replace_a_later_one(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::stores::rpc::fake::FakeDaemon;
+        use crate::stores::settings::SettingsStore;
+        use crate::views::settings::{SettingsView, Tab};
+        let daemon = FakeDaemon::new();
+        let speaks = |server_tts| VoiceSettings {
+            server_tts,
+            ..Default::default()
+        };
+        daemon.returns::<methods::VoiceSettings>(speaks(true));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, stores, Tab::Audio, window, cx)
+        });
+        vcx.run_until_parked();
+        let show_again = |vcx: &mut gpui_kit::VisualTestContext| {
+            view.update(vcx, |v, cx| v.show_tab(Tab::Language, cx));
+            vcx.run_until_parked();
+            view.update(vcx, |v, cx| v.show_tab(Tab::Audio, cx));
+            vcx.run_until_parked();
+        };
+        // The first of two reads says the server speaks, and is slow.
+        daemon.once::<methods::VoiceSettings>(Ok(speaks(true)));
+        let slow = daemon.hold_one::<methods::VoiceSettings>(0);
+        show_again(vcx);
+        daemon.returns::<methods::VoiceSettings>(speaks(false));
+        show_again(vcx);
+        slow.release();
+        vcx.run_until_parked();
+        let pane = view
+            .read_with(vcx, |v, _| v.audio.clone())
+            .expect("no Voice pane");
+        assert_eq!(
+            pane.read_with(vcx, |p, _| p.voice.as_ref().map(|v| v.server_tts)),
+            Some(false),
+            "the slow earlier answer replaced the later one"
+        );
     }
 
     #[gpui_kit::test]
