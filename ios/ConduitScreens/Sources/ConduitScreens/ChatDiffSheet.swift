@@ -61,10 +61,13 @@
     override func viewDidLoad() {
       super.viewDidLoad()
       view.backgroundColor = .systemBackground
-      var configuration = UICollectionLayoutListConfiguration(appearance: .plain)
-      configuration.showsSeparators = false
+      // Not a list layout: a list's cells are at least 44 points tall, and a
+      // diff's lines sit one under the other like text.
+      let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(20))
+      let group = NSCollectionLayoutGroup.vertical(layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)])
       collectionView = UICollectionView(
-        frame: view.bounds, collectionViewLayout: UICollectionViewCompositionalLayout.list(using: configuration))
+        frame: view.bounds,
+        collectionViewLayout: UICollectionViewCompositionalLayout(section: NSCollectionLayoutSection(group: group)))
       collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
       collectionView.delegate = self
       let registration = UICollectionView.CellRegistration<DiffLineCell, Int> { [weak self] cell, _, row in
@@ -198,7 +201,7 @@
   /// One diff line: its number, its sign and its text, monospaced, on a
   /// green or red ground when added or removed. VoiceOver says "Added:" or
   /// "Removed:" before the text, so the kind is heard as well as seen.
-  private final class DiffLineCell: UICollectionViewListCell {
+  private final class DiffLineCell: UICollectionViewCell {
     private let number = UILabel()
     private let sign = UILabel()
     private let text = UILabel()
@@ -298,7 +301,7 @@
       }
       text.textColor = ink
       sign.textColor = ink
-      var background = UIBackgroundConfiguration.listPlainCell()
+      var background = UIBackgroundConfiguration.clear()
       background.backgroundColor = ground
       backgroundConfiguration = background
       // An empty note only marks where one edit of the file ends.
