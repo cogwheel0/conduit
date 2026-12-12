@@ -194,6 +194,14 @@ chatShowEarlier
 chatShowEarlierFailed
 embedPreviewTitle
 chatComparisonTabsLabel
+# A tool's web content: its card and the sheet it opens in
+# (lib/shared/widgets/web_content_embed.dart).
+embedPreviewDescription
+toolCallEmbeddedOutput
+toolCallEmbeddedOutputDescription
+openPreview
+embedLoadFailed
+embedLoadFailedWithStatus
 # An Open WebUI compaction's line, and a Hermes reply's changed files with
 # their diff sheet (lib/features/hermes/widgets/hermes_diff_card.dart).
 contextCompacted

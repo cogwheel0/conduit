@@ -155,6 +155,12 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Starší zprávy se nepodařilo načíst. Zkuste to znovu."),
         "embedPreviewTitle": .text("Vložený náhled"),
         "chatComparisonTabsLabel": .text("Odpovědi modelů"),
+        "embedPreviewDescription": .text("Vložený náhled se načte, až ho budete potřebovat."),
+        "toolCallEmbeddedOutput": .text("Vložený výstup"),
+        "toolCallEmbeddedOutputDescription": .text("Náhled vloženého výstupu se načte na vyžádání."),
+        "openPreview": .text("Otevřít náhled"),
+        "embedLoadFailed": .text("Vložený obsah se nepodařilo načíst."),
+        "embedLoadFailedWithStatus": .format("Vložený obsah se nepodařilo načíst (HTTP %1$ld)."),
         "contextCompacted": .text("Kontext zhuštěn"),
         "compactingContext": .text("Zhušťuji kontext…"),
         "contextCompactionFailed": .text("Zhuštění kontextu se nezdařilo"),
@@ -494,6 +500,12 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Ältere Nachrichten konnten nicht geladen werden. Versuche es erneut."),
         "embedPreviewTitle": .text("Eingebettete Vorschau"),
         "chatComparisonTabsLabel": .text("Modellantworten"),
+        "embedPreviewDescription": .text("Lade die eingebettete Vorschau, wenn du sie brauchst."),
+        "toolCallEmbeddedOutput": .text("Eingebettete Ausgabe"),
+        "toolCallEmbeddedOutputDescription": .text("Die Vorschau der eingebetteten Ausgabe wird bei Bedarf geladen."),
+        "openPreview": .text("Vorschau öffnen"),
+        "embedLoadFailed": .text("Eingebetteter Inhalt konnte nicht geladen werden."),
+        "embedLoadFailedWithStatus": .format("Eingebetteter Inhalt konnte nicht geladen werden (HTTP %1$ld)."),
         "contextCompacted": .text("Kontext komprimiert"),
         "compactingContext": .text("Kontext wird komprimiert…"),
         "contextCompactionFailed": .text("Komprimierung des Kontexts fehlgeschlagen"),
@@ -833,6 +845,12 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("No se pudieron cargar los mensajes anteriores. Inténtalo de nuevo."),
         "embedPreviewTitle": .text("Vista previa incrustada"),
         "chatComparisonTabsLabel": .text("Respuestas de los modelos"),
+        "embedPreviewDescription": .text("Carga la vista previa incrustada cuando la necesites."),
+        "toolCallEmbeddedOutput": .text("Salida incrustada"),
+        "toolCallEmbeddedOutputDescription": .text("La vista previa de la salida incrustada se carga cuando la pidas."),
+        "openPreview": .text("Abrir vista previa"),
+        "embedLoadFailed": .text("No se pudo cargar el contenido incrustado."),
+        "embedLoadFailedWithStatus": .format("No se pudo cargar el contenido incrustado (HTTP %1$ld)."),
         "contextCompacted": .text("Contexto compactado"),
         "compactingContext": .text("Compactando el contexto…"),
         "contextCompactionFailed": .text("No se pudo compactar el contexto"),
@@ -1172,6 +1190,12 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Impossible de charger les messages précédents. Réessayez."),
         "embedPreviewTitle": .text("Aperçu intégré"),
         "chatComparisonTabsLabel": .text("Réponses des modèles"),
+        "embedPreviewDescription": .text("Chargez l’aperçu intégré quand vous en avez besoin."),
+        "toolCallEmbeddedOutput": .text("Sortie intégrée"),
+        "toolCallEmbeddedOutputDescription": .text("L'aperçu de la sortie intégrée se charge à la demande."),
+        "openPreview": .text("Ouvrir l’aperçu"),
+        "embedLoadFailed": .text("Échec du chargement du contenu intégré."),
+        "embedLoadFailedWithStatus": .format("Échec du chargement du contenu intégré (HTTP %1$ld)."),
         "contextCompacted": .text("Contexte compacté"),
         "compactingContext": .text("Compactage du contexte…"),
         "contextCompactionFailed": .text("Échec du compactage du contexte"),
@@ -1511,6 +1535,12 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Impossibile caricare i messaggi precedenti. Riprova."),
         "embedPreviewTitle": .text("Anteprima incorporata"),
         "chatComparisonTabsLabel": .text("Risposte dei modelli"),
+        "embedPreviewDescription": .text("Carica l'anteprima incorporata quando ti serve."),
+        "toolCallEmbeddedOutput": .text("Output incorporato"),
+        "toolCallEmbeddedOutputDescription": .text("L'anteprima dell'output incorporato viene caricata su richiesta."),
+        "openPreview": .text("Apri anteprima"),
+        "embedLoadFailed": .text("Impossibile caricare il contenuto incorporato."),
+        "embedLoadFailedWithStatus": .format("Impossibile caricare il contenuto incorporato (HTTP %1$ld)."),
         "contextCompacted": .text("Contesto compattato"),
         "compactingContext": .text("Compattazione del contesto…"),
         "contextCompactionFailed": .text("Compattazione del contesto non riuscita"),
@@ -1850,6 +1880,12 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("以前のメッセージを読み込めませんでした。もう一度お試しください。"),
         "embedPreviewTitle": .text("埋め込みプレビュー"),
         "chatComparisonTabsLabel": .text("モデルの応答"),
+        "embedPreviewDescription": .text("必要なときに埋め込みプレビューを読み込みます。"),
+        "toolCallEmbeddedOutput": .text("埋め込み出力"),
+        "toolCallEmbeddedOutputDescription": .text("埋め込み出力のプレビューは必要なときに読み込めます。"),
+        "openPreview": .text("プレビューを開く"),
+        "embedLoadFailed": .text("埋め込みコンテンツを読み込めませんでした。"),
+        "embedLoadFailedWithStatus": .format("埋め込みコンテンツを読み込めませんでした（HTTP %1$ld）。"),
         "contextCompacted": .text("コンテキストを圧縮しました"),
         "compactingContext": .text("コンテキストを圧縮しています…"),
         "contextCompactionFailed": .text("コンテキストを圧縮できませんでした"),
@@ -2189,6 +2225,12 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("이전 메시지를 불러오지 못했습니다. 다시 시도하세요."),
         "embedPreviewTitle": .text("임베드 미리보기"),
         "chatComparisonTabsLabel": .text("모델 응답"),
+        "embedPreviewDescription": .text("필요할 때 임베드 미리보기를 불러옵니다."),
+        "toolCallEmbeddedOutput": .text("임베드된 출력"),
+        "toolCallEmbeddedOutputDescription": .text("임베드된 출력의 미리보기는 필요할 때 불러옵니다."),
+        "openPreview": .text("미리보기 열기"),
+        "embedLoadFailed": .text("임베드된 콘텐츠를 불러올 수 없습니다."),
+        "embedLoadFailedWithStatus": .format("임베드된 콘텐츠를 불러올 수 없습니다(HTTP %1$ld)."),
         "contextCompacted": .text("컨텍스트 압축됨"),
         "compactingContext": .text("컨텍스트 압축 중…"),
         "contextCompactionFailed": .text("컨텍스트 압축 실패"),
@@ -2528,6 +2570,12 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Eerdere berichten konden niet worden geladen. Probeer het opnieuw."),
         "embedPreviewTitle": .text("Ingesloten voorvertoning"),
         "chatComparisonTabsLabel": .text("Modelreacties"),
+        "embedPreviewDescription": .text("Laad de ingesloten voorvertoning wanneer je die nodig hebt."),
+        "toolCallEmbeddedOutput": .text("Ingesloten uitvoer"),
+        "toolCallEmbeddedOutputDescription": .text("De voorvertoning van de ingesloten uitvoer wordt op verzoek geladen."),
+        "openPreview": .text("Voorvertoning openen"),
+        "embedLoadFailed": .text("Kan ingesloten inhoud niet laden."),
+        "embedLoadFailedWithStatus": .format("Kan ingesloten inhoud niet laden (HTTP %1$ld)."),
         "contextCompacted": .text("Context gecomprimeerd"),
         "compactingContext": .text("Context wordt gecomprimeerd…"),
         "contextCompactionFailed": .text("Comprimeren van context mislukt"),
@@ -2867,6 +2915,12 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Nie udało się wczytać wcześniejszych wiadomości. Spróbuj ponownie."),
         "embedPreviewTitle": .text("Osadzony podgląd"),
         "chatComparisonTabsLabel": .text("Odpowiedzi modeli"),
+        "embedPreviewDescription": .text("Wczytaj osadzony podgląd, gdy będzie potrzebny."),
+        "toolCallEmbeddedOutput": .text("Osadzone wyjście"),
+        "toolCallEmbeddedOutputDescription": .text("Podgląd osadzonego wyjścia wczytuje się na żądanie."),
+        "openPreview": .text("Otwórz podgląd"),
+        "embedLoadFailed": .text("Nie udało się wczytać osadzonej zawartości."),
+        "embedLoadFailedWithStatus": .format("Nie udało się wczytać osadzonej zawartości (HTTP %1$ld)."),
         "contextCompacted": .text("Kontekst skompaktowany"),
         "compactingContext": .text("Kompaktowanie kontekstu…"),
         "contextCompactionFailed": .text("Nie udało się skompaktować kontekstu"),
@@ -3206,6 +3260,12 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Не удалось загрузить предыдущие сообщения. Повторите попытку."),
         "embedPreviewTitle": .text("Встроенный предпросмотр"),
         "chatComparisonTabsLabel": .text("Ответы моделей"),
+        "embedPreviewDescription": .text("Загрузите встроенный предпросмотр, когда он понадобится."),
+        "toolCallEmbeddedOutput": .text("Встроенный вывод"),
+        "toolCallEmbeddedOutputDescription": .text("Предпросмотр встроенного вывода загружается по запросу."),
+        "openPreview": .text("Открыть предпросмотр"),
+        "embedLoadFailed": .text("Не удалось загрузить встроенное содержимое."),
+        "embedLoadFailedWithStatus": .format("Не удалось загрузить встроенное содержимое (HTTP %1$ld)."),
         "contextCompacted": .text("Контекст сжат"),
         "compactingContext": .text("Сжатие контекста…"),
         "contextCompactionFailed": .text("Не удалось сжать контекст"),
@@ -3545,6 +3605,12 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Staršie správy sa nepodarilo načítať. Skúste to znova."),
         "embedPreviewTitle": .text("Vložená ukážka"),
         "chatComparisonTabsLabel": .text("Odpovede modelov"),
+        "embedPreviewDescription": .text("Vložená ukážka sa načíta, keď ju budete potrebovať."),
+        "toolCallEmbeddedOutput": .text("Vložený výstup"),
+        "toolCallEmbeddedOutputDescription": .text("Ukážka vloženého výstupu sa načíta na požiadanie."),
+        "openPreview": .text("Otvoriť ukážku"),
+        "embedLoadFailed": .text("Vložený obsah sa nepodarilo načítať."),
+        "embedLoadFailedWithStatus": .format("Vložený obsah sa nepodarilo načítať (HTTP %1$ld)."),
         "contextCompacted": .text("Kontext zhustený"),
         "compactingContext": .text("Zhusťujem kontext…"),
         "contextCompactionFailed": .text("Zhustenie kontextu zlyhalo"),
@@ -3884,6 +3950,12 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("无法加载较早的消息。请重试。"),
         "embedPreviewTitle": .text("嵌入预览"),
         "chatComparisonTabsLabel": .text("模型回复"),
+        "embedPreviewDescription": .text("需要时再加载嵌入预览。"),
+        "toolCallEmbeddedOutput": .text("嵌入的输出"),
+        "toolCallEmbeddedOutputDescription": .text("按需加载嵌入输出的预览。"),
+        "openPreview": .text("打开预览"),
+        "embedLoadFailed": .text("无法加载嵌入内容。"),
+        "embedLoadFailedWithStatus": .format("无法加载嵌入内容（HTTP %1$ld）。"),
         "contextCompacted": .text("上下文已压缩"),
         "compactingContext": .text("正在压缩上下文…"),
         "contextCompactionFailed": .text("压缩上下文失败"),
@@ -4223,6 +4295,12 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("無法載入較早的訊息。請再試一次。"),
         "embedPreviewTitle": .text("嵌入預覽"),
         "chatComparisonTabsLabel": .text("模型回覆"),
+        "embedPreviewDescription": .text("需要時再載入嵌入預覽。"),
+        "toolCallEmbeddedOutput": .text("嵌入的輸出"),
+        "toolCallEmbeddedOutputDescription": .text("視需要載入嵌入輸出的預覽。"),
+        "openPreview": .text("開啟預覽"),
+        "embedLoadFailed": .text("無法載入嵌入內容。"),
+        "embedLoadFailedWithStatus": .format("無法載入嵌入內容（HTTP %1$ld）。"),
         "contextCompacted": .text("上下文已壓縮"),
         "compactingContext": .text("正在壓縮上下文…"),
         "contextCompactionFailed": .text("壓縮上下文失敗"),
@@ -4562,6 +4640,12 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Could not load earlier messages. Try again."),
         "embedPreviewTitle": .text("Embedded Preview"),
         "chatComparisonTabsLabel": .text("Model responses"),
+        "embedPreviewDescription": .text("Load the embedded preview when you need it."),
+        "toolCallEmbeddedOutput": .text("Embedded Output"),
+        "toolCallEmbeddedOutputDescription": .text("Load the embedded output preview on demand."),
+        "openPreview": .text("Open Preview"),
+        "embedLoadFailed": .text("Unable to load embedded content."),
+        "embedLoadFailedWithStatus": .format("Unable to load embedded content (HTTP %1$ld)."),
         "contextCompacted": .text("Context compacted"),
         "compactingContext": .text("Compacting context…"),
         "contextCompactionFailed": .text("Context compaction failed"),
@@ -4895,6 +4979,11 @@ extension ConduitStrings {
     ("chatShowEarlierFailed", \.chatShowEarlierFailed),
     ("embedPreviewTitle", \.embedPreviewTitle),
     ("chatComparisonTabsLabel", \.chatComparisonTabsLabel),
+    ("embedPreviewDescription", \.embedPreviewDescription),
+    ("toolCallEmbeddedOutput", \.toolCallEmbeddedOutput),
+    ("toolCallEmbeddedOutputDescription", \.toolCallEmbeddedOutputDescription),
+    ("openPreview", \.openPreview),
+    ("embedLoadFailed", \.embedLoadFailed),
     ("contextCompacted", \.contextCompacted),
     ("compactingContext", \.compactingContext),
     ("contextCompactionFailed", \.contextCompactionFailed),
@@ -5801,6 +5890,38 @@ extension ConduitStrings {
   ///
   /// Accessibility label of the row of tabs that switch between the responses different models gave to the same message.
   public var chatComparisonTabsLabel: String { self.table.text("chatComparisonTabsLabel") }
+
+  /// Load the embedded preview when you need it.
+  ///
+  /// Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks.
+  public var embedPreviewDescription: String { self.table.text("embedPreviewDescription") }
+
+  /// Embedded Output
+  ///
+  /// Title of the card for a tool's embedded web output before it is loaded.
+  public var toolCallEmbeddedOutput: String { self.table.text("toolCallEmbeddedOutput") }
+
+  /// Load the embedded output preview on demand.
+  ///
+  /// Text on the card for a tool's embedded web output, saying it loads when the user asks.
+  public var toolCallEmbeddedOutputDescription: String { self.table.text("toolCallEmbeddedOutputDescription") }
+
+  /// Open Preview
+  ///
+  /// Button to open a deferred preview.
+  public var openPreview: String { self.table.text("openPreview") }
+
+  /// Unable to load embedded content.
+  ///
+  /// Shown in place of embedded web content that could not be loaded.
+  public var embedLoadFailed: String { self.table.text("embedLoadFailed") }
+
+  /// Unable to load embedded content (HTTP {status}).
+  ///
+  /// Shown in place of embedded web content the server refused; {status} is the HTTP status code.
+  public func embedLoadFailedWithStatus(status a1: Int) -> String {
+    self.table.format("embedLoadFailedWithStatus", [a1])
+  }
 
   /// Context compacted
   ///

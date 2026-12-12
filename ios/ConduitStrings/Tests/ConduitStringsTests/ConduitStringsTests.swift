@@ -29,7 +29,7 @@ final class ConduitStringsTests: XCTestCase {
       "usageContextWindowValue", "usageTokensPerSecond", "usageTokenCount", "usageSecondsFormat",
       "nativeChatPagePicksNotCopied", "directMcpContentPromptHeading", "directMcpContentResourceHeading",
       "charCount", "queuedDraftsCount", "hermesChangedFiles", "hermesChangedFilesMore", "hermesDiffLineCounts",
-      "workspacePromptHistoryDiffAddedLine", "workspacePromptHistoryDiffRemovedLine",
+      "workspacePromptHistoryDiffAddedLine", "workspacePromptHistoryDiffRemovedLine", "embedLoadFailedWithStatus",
     ]
     XCTAssertEqual(
       ConduitStrings.textAccessors.map(\.key),

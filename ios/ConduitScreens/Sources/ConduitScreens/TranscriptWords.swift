@@ -204,7 +204,7 @@ public struct TranscriptWords {
   /// A step-aside row's name.
   public func aside(_ aside: TranscriptRow.Aside) -> String {
     switch aside {
-    case .embeds: strings.embedPreviewTitle
+    case .mcpApp(let tool): tool.isEmpty ? strings.embedPreviewTitle : tool
     case .comparison: strings.chatComparisonTabsLabel
     }
   }

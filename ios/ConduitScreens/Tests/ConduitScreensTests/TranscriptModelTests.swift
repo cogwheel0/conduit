@@ -131,7 +131,7 @@ final class TranscriptModelTests: XCTestCase {
           ]),
       ])
     let answer = model.rows[1]
-    XCTAssertEqual(answer.parts, [.block(reasoning), .markdown("Low tide is at noon."), .aside(.embeds)])
+    XCTAssertEqual(answer.parts, [.block(reasoning), .markdown("Low tide is at noon.")], "an empty embeds block")
     XCTAssertEqual(answer.sources, [source])
     // The core's rule: the last finished answer offers them, trimmed.
     XCTAssertEqual(answer.followUps, ["Why noon?", "And tomorrow?"])
