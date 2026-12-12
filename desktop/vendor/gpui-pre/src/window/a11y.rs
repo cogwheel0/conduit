@@ -379,6 +379,10 @@ impl<'a> A11ySubtreeBuilder<'a> {
 pub(crate) struct A11yNodeBuilder {
     ids_stack: SmallVec<[NodeId; 16]>,
     nodes_stack: SmallVec<[accesskit::Node; 16]>,
+    /// For each node on `nodes_stack`, how many of its children came from
+    /// leading elements (Conduit patch 12): they stay at the front, in the
+    /// order they were drawn.
+    leads_stack: SmallVec<[usize; 16]>,
     /// This is the exact type required by accesskit, so we can't just make it a
     /// `HashMap<NodeId, Node>` to remove the need for `seen_ids`
     all_nodes: Vec<(NodeId, accesskit::Node)>,
@@ -400,10 +404,18 @@ pub(crate) struct A11yNodeBuilder {
 /// discarded.
 pub(crate) struct A11yCheckpoint {
     nodes: usize,
-    parent_children: Option<usize>,
+    parent_children: Option<(Vec<NodeId>, usize)>,
     depth: usize,
     focus: Option<NodeId>,
     active_descendant: Option<NodeId>,
+}
+
+/// Where a leading element started adding to its parent node's children
+/// (Conduit patch 12), for [`A11yNodeBuilder::end_lead`].
+pub(crate) struct A11yLead {
+    depth: usize,
+    start: usize,
+    leads: usize,
 }
 
 impl A11yNodeBuilder {
@@ -411,7 +423,11 @@ impl A11yNodeBuilder {
     pub(crate) fn checkpoint(&self) -> A11yCheckpoint {
         A11yCheckpoint {
             nodes: self.all_nodes.len(),
-            parent_children: self.nodes_stack.last().map(|n| n.children().len()),
+            parent_children: self
+                .nodes_stack
+                .last()
+                .zip(self.leads_stack.last())
+                .map(|(n, leads)| (n.children().to_vec(), *leads)),
             depth: self.ids_stack.len(),
             focus: self.focus,
             active_descendant: self.active_descendant,
@@ -431,16 +447,52 @@ impl A11yNodeBuilder {
             #[cfg(debug_assertions)]
             self.node_info.remove(&id);
         }
-        if let (Some(kept), Some(parent)) = (at.parent_children, self.nodes_stack.last_mut()) {
-            let children: Vec<NodeId> = parent.children().iter().take(kept).copied().collect();
+        if let (Some((children, leads)), Some(parent)) =
+            (at.parent_children, self.nodes_stack.last_mut())
+        {
             parent.set_children(children);
+            *self.leads_stack.last_mut().unwrap() = leads;
         }
+    }
+
+    /// Marks where a leading element (Conduit patch 12) starts adding to
+    /// the current node's children, for [`Self::end_lead`].
+    pub(crate) fn begin_lead(&self) -> A11yLead {
+        A11yLead {
+            depth: self.ids_stack.len(),
+            start: self.nodes_stack.last().map_or(0, |n| n.children().len()),
+            leads: self.leads_stack.last().copied().unwrap_or(0),
+        }
+    }
+
+    /// Moves the children a leading element added since `at` to the front
+    /// of the current node's children, after those of earlier leading
+    /// elements: the tree reads them first, wherever they were drawn.
+    pub(crate) fn end_lead(&mut self, at: A11yLead) {
+        debug_assert_eq!(self.ids_stack.len(), at.depth, "lead across a node");
+        let (Some(parent), Some(leads)) =
+            (self.nodes_stack.last_mut(), self.leads_stack.last_mut())
+        else {
+            return;
+        };
+        let children = parent.children();
+        // Leading elements inside this one have moved theirs to the front
+        // already (after `at.leads`), shifting the rest of this one's along.
+        let inner = *leads - at.leads;
+        let start = at.start + inner;
+        let mut order = Vec::with_capacity(children.len());
+        order.extend_from_slice(&children[..*leads]);
+        order.extend_from_slice(&children[start..]);
+        order.extend_from_slice(&children[*leads..start]);
+        *leads += children.len() - start;
+        parent.set_children(order);
     }
 
     fn new() -> Self {
         Self {
             ids_stack: SmallVec::new(),
             nodes_stack: SmallVec::new(),
+            leads_stack: SmallVec::new(),
             all_nodes: Vec::new(),
             seen_ids: FxHashSet::default(),
             focus: None,
@@ -485,6 +537,7 @@ impl A11yNodeBuilder {
         }
         self.ids_stack.push(id);
         self.nodes_stack.push(node);
+        self.leads_stack.push(0);
         true
     }
 
@@ -514,6 +567,7 @@ impl A11yNodeBuilder {
     pub(crate) fn pop(&mut self) {
         debug_assert!(self.ids_stack.len() > 1, "pop would remove the root node");
 
+        self.leads_stack.pop();
         if let (Some(id), Some(node)) = (self.ids_stack.pop(), self.nodes_stack.pop()) {
             self.all_nodes.push((id, node));
         }
@@ -524,6 +578,7 @@ impl A11yNodeBuilder {
         self.all_nodes.clear();
         self.ids_stack.clear();
         self.nodes_stack.clear();
+        self.leads_stack.clear();
         self.seen_ids.clear();
         #[cfg(debug_assertions)]
         self.node_info.clear();
@@ -534,6 +589,7 @@ impl A11yNodeBuilder {
 
         self.ids_stack.push(ROOT_NODE_ID);
         self.nodes_stack.push(root_node);
+        self.leads_stack.push(0);
         self.focus = None;
         self.active_descendant = None;
     }

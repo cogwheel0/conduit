@@ -114,6 +114,13 @@ pub trait Element: 'static + IntoElement {
         None
     }
 
+    /// Whether the accessibility nodes this element adds go before those of
+    /// its earlier siblings, under the nearest node above it (Conduit patch
+    /// 12). Paint, hit-testing and Tab order are unchanged.
+    fn a11y_read_first(&self) -> bool {
+        false
+    }
+
     /// Write accessibility properties to the given node.
     /// Called only when `a11y_role()` returns `Some`.
     ///
@@ -424,6 +431,8 @@ impl<E: Element> Drawable<E> {
                 }
 
                 let bounds = window.layout_bounds(layout_id);
+                let lead = (window.a11y.is_active() && self.element.a11y_read_first())
+                    .then(|| window.a11y.nodes.begin_lead());
                 let mut pushed_a11y_node = false;
                 if window.a11y.is_active() {
                     if let Some(global_id) = global_id.as_ref() {
@@ -497,6 +506,9 @@ impl<E: Element> Drawable<E> {
                             .a11y_synthetic_children(&mut prepaint, &mut builder);
                     }
                     window.a11y.nodes.pop();
+                }
+                if let Some(lead) = lead {
+                    window.a11y.nodes.end_lead(lead);
                 }
 
                 if global_id.is_some() {
