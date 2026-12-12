@@ -720,6 +720,10 @@ impl MainWindow {
         let mut frame = MainWindowFrame::new(content)
             .sidebar_reveal(reveal)
             .sidebar_width(SidebarWidth::of(cx));
+        if !self.shows_chat(cx) {
+            let area = self.stores.navigation.read(cx).selection().area();
+            frame = frame.content_label(crate::views::sidebar::area_label(area, cx.l10n()));
+        }
         if reveal > 0. {
             frame = frame.sidebar(self.sidebar.clone());
         }
@@ -1654,6 +1658,8 @@ mod approvals_tests {
 /// item's `disabled`), so these check the window itself.
 #[cfg(test)]
 mod chat_menu_tests {
+    mod main_name;
+
     use chrono::Local;
     use gpui_kit::{Action, Entity, TestAppContext, VisualTestContext};
 

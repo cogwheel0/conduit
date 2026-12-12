@@ -16,7 +16,7 @@ public struct TranscriptRow: Equatable, Sendable, Identifiable {
     case markdown(String)
     /// A block drawn as a row of its own: reasoning, tool calls, details,
     /// code runs, the status timeline, an error, files, a compaction, a
-    /// Hermes reply's changed files.
+    /// Hermes reply's changed files; an answer's embeds, a card each.
     case block(MessageBlockDto)
     /// Something the page does not draw, named in a compact row that opens
     /// the standard chat page.
@@ -29,7 +29,9 @@ public struct TranscriptRow: Equatable, Sendable, Identifiable {
 
   /// What a step-aside row names.
   public enum Aside: Equatable, Sendable {
-    case embeds
+    /// An MCP App, by its tool's name: its calls need prompts the page does
+    /// not draw.
+    case mcpApp(String)
     /// Compare Models: the shown answer is drawn, its columns are not.
     case comparison
   }
@@ -1324,9 +1326,9 @@ public final class TranscriptModel {
           case .files: counts.files += block.files?.count ?? 0
           case .error: counts.error = true
           case .codeExecution: counts.code += 1
+          case .embeds: counts.embeds += 1
           default: counts.other += 1
           }
-        case .aside(.embeds): counts.embeds += 1
         case .aside, .thinking, .queued: counts.other += 1
         }
       }
@@ -1457,7 +1459,7 @@ public final class TranscriptModel {
         .block(block)
       case .files: (block.files ?? []).isEmpty ? nil : .block(block)
       case .changedFiles: (block.changedFiles ?? []).isEmpty ? nil : .block(block)
-      case .embeds: .aside(.embeds)
+      case .embeds: (block.embeds ?? []).isEmpty ? nil : .block(block)
       // In the row, not among its parts; a kind this build does not know
       // is skipped, as the wire says.
       case .sources, .followUps, .unknown: nil
