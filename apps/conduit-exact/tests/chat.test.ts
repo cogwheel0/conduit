@@ -370,6 +370,21 @@ test('gateway sessions open by chat id and title-only matches keep their explana
   expect(search.titlesOnly).toBe('unreachable')
 })
 
+test('search hits use the same menu permissions as their chat and never invent absent ones', async () => {
+  const host: NativeModule = {
+    available:true, watch() {}, call() { throw Error('No synchronous RPC') },
+    async later() {
+      return {result:{complete:true,hits:[
+        {chatId:'elm',title:'Elm',summary:{menu:{duplicate:true}}},
+        {chatId:'fir',title:'Fir'},
+      ]}}
+    },
+  }
+  const {rows} = await sources.chats(['trees'],{} as Store,{} as Storage,host)
+  expect(rows[0]).toMatchObject({editable:true,duplicate:true,markUnread:false,generateTitle:false})
+  expect(rows[1]).toMatchObject({editable:false,duplicate:false,markUnread:false,generateTitle:false})
+})
+
 test('a missing model selection does not route a turn to another connection', async () => {
   const host: NativeModule = {
     available:true, watch() {}, call() { throw Error('No synchronous RPC') },

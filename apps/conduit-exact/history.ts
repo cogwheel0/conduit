@@ -4,6 +4,7 @@ import { call } from './protocol'
 type Summary = {
   id:string, title:string, pinned:boolean, archived:boolean, readOnly:boolean,
   answering:boolean, onDevice:boolean, unread:boolean,
+  menu?:{markUnread?:boolean,generateTitle?:boolean,duplicate?:boolean},
 }
 type Sidebar = {chats:Summary[], hasMore:boolean, archivedCount:number, archivedVisible:boolean}
 type Result = {chatId:string, title:string, snippet?:string, summary?:Summary}
@@ -16,6 +17,8 @@ function row(id:string, title:string, info?:Summary, snippet = '') {
     id, title, snippet:snippet ?? '', pinned:!!info?.pinned, archived:!!info?.archived,
     local:!!info?.onDevice, unread:!!info?.unread,
     editable:!!info && !info.readOnly && !info.answering,
+    markUnread:!!info?.menu?.markUnread, generateTitle:!!info?.menu?.generateTitle,
+    duplicate:!!info?.menu?.duplicate,
   }
 }
 
@@ -66,13 +69,24 @@ export const history: Pick<Sources,'chats'|'gatewaySessions'|'showChat'|'changeC
   },
   changeChat: async ([kind,id,title,value], _store, _storage, host) => {
     switch (kind) {
+      case 'unread':
+        await call(host,'chats.markUnread',{chatId:id,unread:value,explicit:!value})
+        break
+      case 'duplicate': {
+        const copy = await call<{chatId:string}>(host,'chats.clone',{id})
+        return {id,copy:copy.chatId,noTitle:false}
+      }
+      case 'generate': {
+        const result = await call<{outcome:string}>(host,'chats.generateTitle',{id})
+        return {id,copy:'',noTitle:result.outcome === 'none'}
+      }
       case 'rename': await call(host,'chats.rename',{id,title}); break
       case 'archive': await call(host,'chats.setArchived',{id,value}); break
       case 'pin': await call(host,'chats.setPinned',{id,value}); break
       case 'delete': await call(host,'chats.delete',{id}); break
       default: throw Error('Unknown conversation action')
     }
-    return {id}
+    return {id,copy:'',noTitle:false}
   },
   pageChats: async ([kind,visible], _store, _storage, host) => {
     switch (kind) {

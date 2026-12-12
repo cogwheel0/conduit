@@ -127,6 +127,9 @@ shape History
 
 shape Chat
   snippet: string
+  markUnread: bool
+  generateTitle: bool
+  duplicate: bool
   editable: bool
   archived: bool
   pinned: bool
@@ -134,6 +137,11 @@ shape Chat
   unread: bool
   id: string
   title: string
+
+shape ChatChange
+  id: string
+  copy: string
+  noTitle: bool
 
 shape Choice
   id: string
@@ -332,8 +340,7 @@ component App
   state term = ""
   state chatId = ""
   state chatTitle = ""
-  state chatPinned = false
-  state chatArchived = false
+  state menuAction = ""
   state draft = ""
   state touched = false
   state queueNotice = false
@@ -390,7 +397,11 @@ component App
   derive gateway = showSessions and people.gateway != ""
   resource sessions = gatewaySessions(gateway ? people.gateway : "", term, showArchivedSessions) as shape Sessions else empty()
   resource history = chats(gateway ? "" : term) as shape History else empty()
-  mutation chatAction as shape Reply refreshes history, thread then finishChange
+  mutation chatAction as shape ChatChange refreshes history, thread then finishChange
+  derive actionRows = history.rows.filter(c => c.id == chatId and c.editable)
+  derive noTitle = match chatAction { case some(r) => r.id == chatId and r.noTitle, case none => false }
+  derive titleProblem = menuAction != "generate" or pending(chatAction) ? "" : failed(chatAction) ? t("generateTitleFailed") : noTitle ? t("generateTitleNone") : ""
+  derive menuProblem = menuAction == "" or menuAction == "generate" or not failed(chatAction) ? "" : menuAction == "duplicate" ? t("libreChatCopyFailed") : t("errorMessage")
   mutation paged as shape Reply refreshes history
   mutation pulled as shape Reply refreshes history, catalog
   derive updating = pending(chatAction) or pending(paged) or pending(pulled)
@@ -643,20 +654,28 @@ component App
       term = ""
   action submitSearch
     term = query.trim()
-  action showActions(id: string, title: string, pinned: bool, archived: bool)
+  action showActions(id: string, title: string)
     chatId = id
     chatTitle = title
-    chatPinned = pinned
-    chatArchived = archived
+    menuAction = ""
     nav = push(nav, "/actions")
   action rename(v: string)
     chatTitle = v
   action change(kind: string, value: bool)
-    if not updating
+    if not updating and actionRows.length > 0
+      menuAction = kind
       send chatAction = changeChat(kind, chatId, chatTitle.trim(), value)
   action finishChange
     if top(nav).name == "actions"
-      nav = back(nav)
+      match chatAction
+        case some(result)
+          if result.id == chatId and not result.noTitle
+            if result.copy != "" and tray.length == 0 and not privateDraft
+              follow(path("chat", result.copy))
+            else
+              nav = back(nav)
+        case none
+          menuAction = ""
   action askDeleteChat
     showModal("delete-chat")
   action switchList(value: bool)
@@ -740,7 +759,7 @@ component App
       leaveChat()
       query = ""
       term = ""
-      nav = top(nav).name == "chat" ? replace(nav, url) : go(nav, url)
+      nav = top(nav).name == "chat" or top(nav).name == "actions" ? replace(nav, url) : go(nav, url)
   action back
     if not pending(selectedVersion) and not working and not attaching and not pending(sent) and not pending(queued) and not saving
       if revising
@@ -1155,7 +1174,7 @@ component App
                     if c.unread and active != c.id and viewport.accessibilityTextSize
                       text "●" color="AccentColor" margin-right="auto"
                     if c.editable
-                      button min-width=48 min-height=48 press=showActions(c.id, c.title, c.pinned, c.archived) disabled=(busy or updating) aria-label=t("more") testId=`actions-${c.id}`
+                      button min-width=48 min-height=48 press=showActions(c.id, c.title) disabled=(busy or updating) aria-label=t("more") testId=`actions-${c.id}`
                         image "symbol:more"
                 if not gateway and history.more
                   button press=loadPage("more") disabled=updating testId="more-chats"
@@ -1169,22 +1188,38 @@ component App
             header
               button id="back" press=back disabled=updating
                 text t("cancel")
-              h2 t("renameChat")
+              h2 t("more")
             list appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
-              section
-                row
-                  input value=chatTitle input=rename disabled=updating aria-label=t("renameChat") testId="rename-chat" min-height=48 width="100%"
-                button press=change("rename", false) disabled=(updating or chatTitle.trim() == "") testId="rename"
-                  text t("rename")
-              section
-                button press=change("pin", not chatPinned) disabled=updating testId="pin-chat"
-                  text (chatPinned ? t("unpin") : t("pin"))
-                button press=change("archive", not chatArchived) disabled=updating testId="archive-chat"
-                  text (chatArchived ? t("unarchive") : t("archive"))
-                button press=askDeleteChat disabled=updating testId="delete-chat-button"
-                  text t("delete")
-                footer
-                  text (failed(chatAction) ? t("errorMessage") : "")
+              if actionRows.length == 0
+                section
+                  row
+                    text t("settingsRowNotAvailable")
+              for c in actionRows key=c.id
+                section
+                  row
+                    input value=chatTitle input=rename disabled=updating aria-label=t("renameChat") testId="rename-chat" min-height=48 width="100%"
+                  button press=change("rename", false) disabled=(updating or chatTitle.trim() == "") testId="rename"
+                    text t("rename")
+                  if c.generateTitle
+                    button press=change("generate", false) disabled=updating testId="generate-title"
+                      text t("generateTitle")
+                  footer
+                    text titleProblem
+                section
+                  if c.markUnread and c.id != active
+                    button press=change("unread", not c.unread) disabled=updating testId="toggle-read"
+                      text (c.unread ? t("markAsRead") : t("markAsUnread"))
+                  if c.duplicate
+                    button press=change("duplicate", false) disabled=updating testId="duplicate-chat"
+                      text t("libreChatDuplicateChat")
+                  button press=change("pin", not c.pinned) disabled=updating testId="pin-chat"
+                    text (c.pinned ? t("unpin") : t("pin"))
+                  button press=change("archive", not c.archived) disabled=updating testId="archive-chat"
+                    text (c.archived ? t("unarchive") : t("archive"))
+                  button press=askDeleteChat disabled=updating testId="delete-chat-button"
+                    text t("delete")
+                  footer
+                    text menuProblem
         if e.name == "chat"
           column navigationKey=`${e.id}` navigationScroll="transcript" position="absolute" inset=0
             header display="flex" align-items="center" padding="8px 16px" gap=8
