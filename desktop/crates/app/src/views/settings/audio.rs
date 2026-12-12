@@ -834,16 +834,10 @@ impl AudioPane {
         let engine = Segmented::new(
             "tts-engine",
             l10n.tts_settings(),
-            vec![
-                Segment::new(crate::l10n::on_this_device(l10n)),
-                Segment::new(l10n.tts_engine_server()),
-            ],
+            tts_engines(l10n, server_ok),
             usize::from(!device),
         )
         .on_select(Rc::new(move |i, _, cx| {
-            if i == 1 && !server_ok {
-                return;
-            }
             store.update(cx, |st, cx| {
                 st.set(
                     AppSettingsPatch {
@@ -1124,6 +1118,15 @@ fn size_label(bytes: i64) -> String {
     }
 }
 
+/// Text to Speech's engines: this computer's, and the server's.
+/// The server's can't be chosen while the server can't speak.
+fn tts_engines(l10n: &L10n, server_ok: bool) -> Vec<Segment> {
+    vec![
+        Segment::new(crate::l10n::on_this_device(l10n)),
+        Segment::new(l10n.tts_engine_server()).disabled(!server_ok),
+    ]
+}
+
 /// Whether Text to Speech warns that the server can't speak: on the Mac
 /// while the server's engine is chosen; off it whichever is, since this
 /// computer can't speak yet either (`shell::speech_engine`).
@@ -1286,5 +1289,16 @@ mod tests {
             warns_server_silent(false, false, KeyOs::Mac),
             "Mac, server chosen"
         );
+    }
+
+    /// While the server can't speak, its engine is shown but can't be
+    /// chosen (it was shown live and ignored the click, #1653).
+    #[test]
+    fn the_server_engine_is_disabled_while_the_server_cannot_speak() {
+        let l = L10n::new("en");
+        let off: Vec<bool> = tts_engines(&l, false).iter().map(|s| s.disabled).collect();
+        assert_eq!(off, [false, true]);
+        let on: Vec<bool> = tts_engines(&l, true).iter().map(|s| s.disabled).collect();
+        assert_eq!(on, [false, false]);
     }
 }

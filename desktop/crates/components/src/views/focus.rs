@@ -265,17 +265,27 @@ pub fn selection_ink_subtle(t: &ConduitTheme) -> Hsla {
 /// one after (stopping at the ends, as AppKit's), Home and End the ends.
 /// `None` for any other key, or when the choice would not change.
 pub fn radio_step(key: &str, selected: usize, count: usize) -> Option<usize> {
-    if count == 0 {
-        return None;
-    }
+    radio_step_past(key, selected, count, |_| false)
+}
+
+/// [`radio_step`], passing over the options `off` says are disabled (an
+/// arrow takes the next one it may choose; Home and End the first and
+/// last).
+pub fn radio_step_past(
+    key: &str,
+    selected: usize,
+    count: usize,
+    off: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    let mut on = (0..count).filter(|&i| !off(i));
     let next = match key {
-        "left" | "up" => selected.checked_sub(1)?,
-        "right" | "down" => selected + 1,
-        "home" => 0,
-        "end" => count - 1,
+        "left" | "up" => (0..selected.min(count)).rev().find(|&i| !off(i))?,
+        "right" | "down" => on.find(|&i| i > selected)?,
+        "home" => on.next()?,
+        "end" => on.next_back()?,
         _ => return None,
     };
-    (next < count && next != selected).then_some(next)
+    (next != selected).then_some(next)
 }
 
 /// A radio group's key handler: an arrow chooses through `on_select`
@@ -285,12 +295,23 @@ pub fn radio_keys(
     count: usize,
     on_select: Option<crate::views::kit::SelectHandler>,
 ) -> impl Fn(&gpui_kit::KeyDownEvent, &mut Window, &mut App) + 'static {
+    radio_keys_past(selected, vec![false; count], on_select)
+}
+
+/// [`radio_keys`] for options some of which are disabled (`off[i]`): the
+/// arrows pass over those ([`radio_step_past`]).
+pub fn radio_keys_past(
+    selected: usize,
+    off: Vec<bool>,
+    on_select: Option<crate::views::kit::SelectHandler>,
+) -> impl Fn(&gpui_kit::KeyDownEvent, &mut Window, &mut App) + 'static {
     move |ev, window, cx| {
         let k = &ev.keystroke;
         if k.modifiers.modified() {
             return;
         }
-        if let Some(next) = radio_step(&k.key, selected, count) {
+        let step = radio_step_past(&k.key, selected, off.len(), |i| off[i]);
+        if let Some(next) = step {
             if let Some(h) = &on_select {
                 h(next, window, cx);
             }
