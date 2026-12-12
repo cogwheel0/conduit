@@ -5,6 +5,7 @@ routes nav
     revision "/revise"
     settings "/settings"
       defaults "/defaults"
+    folders "/folders"
     actions "/actions"
     notes "/notes"
       editor "/note"
@@ -118,7 +119,24 @@ shape Sessions
   archived: number
   archivedFailed: bool
 
+shape Folder
+  id: string
+  name: string
+  path: string
+  parent: string
+  ancestors: string[]
+  writable: bool
+  shared: bool
+  owner: string
+
+shape FolderChange
+  id: string
+  moveFailed: bool
+
 shape History
+  folderWritable: bool
+  folders: bool
+  folderName: string
   rows: Chat[]
   complete: bool
   more: bool
@@ -126,6 +144,8 @@ shape History
   expanded: bool
 
 shape Chat
+  move: bool
+  folder: string
   snippet: string
   markUnread: bool
   generateTitle: bool
@@ -137,6 +157,10 @@ shape Chat
   unread: bool
   id: string
   title: string
+
+shape ComposerTarget
+  id: string
+  backend: string
 
 shape ChatChange
   id: string
@@ -396,15 +420,33 @@ component App
   state showArchivedSessions = false
   derive gateway = showSessions and people.gateway != ""
   resource sessions = gatewaySessions(gateway ? people.gateway : "", term, showArchivedSessions) as shape Sessions else empty()
-  resource history = chats(gateway ? "" : term) as shape History else empty()
+  resource history = chats(gateway ? "" : term, gateway ? "" : folderId) as shape History else empty()
   mutation chatAction as shape ChatChange refreshes history, thread then finishChange
   derive actionRows = history.rows.filter(c => c.id == chatId and c.editable)
   derive noTitle = match chatAction { case some(r) => r.id == chatId and r.noTitle, case none => false }
   derive titleProblem = menuAction != "generate" or pending(chatAction) ? "" : failed(chatAction) ? t("generateTitleFailed") : noTitle ? t("generateTitleNone") : ""
   derive menuProblem = menuAction == "" or menuAction == "generate" or not failed(chatAction) ? "" : menuAction == "duplicate" ? t("libreChatCopyFailed") : t("errorMessage")
+  state folderId = ""
+  state folderAccount = ""
+  state folderMode = ""
+  state folderName = ""
+  state folderEdit = ""
+  state folderOperation = ""
+  derive openAccount = match people.rows.filter(a => a.kind == "openWebUi" and a.active and a.signedIn).at(0) { case some(a) => a.id, case none => "" }
+  derive inFolders = top(nav).name == "folders" and folderAccount != "" and openAccount == folderAccount
+  resource directory = folderOptions(inFolders ? folderAccount : "") as shape Folder[] else empty()
+  mutation folderChange as shape FolderChange refreshes history, directory, thread then finishFolder
+  derive folderBusy = pending(folderChange)
+  derive editingFolders = directory.filter(f => f.id == folderEdit and not f.shared)
+  derive movingChat = folderMode == "move"
+  derive movingFolder = folderMode == "relocate"
+  derive moveSource = actionRows.filter(c => c.move)
+  derive origin = movingChat ? match moveSource.at(0) { case some(c) => c.folder, case none => "" } : match editingFolders.at(0) { case some(f) => f.parent, case none => "" }
+  derive folderTargets = directory.filter(f => movingChat ? f.writable and f.id != origin : movingFolder ? not f.shared and f.writable and f.id != origin and f.id != folderEdit and f.ancestors.filter(id => id == folderEdit).length == 0 : true)
+  derive folderError = folderOperation == "" or folderBusy ? "" : failed(folderChange) ? (folderOperation == "move" ? t("failedToMoveChat") : folderOperation == "rename" ? t("failedToRenameFolder") : folderOperation == "delete" ? t("failedToDeleteFolder") : folderOperation == "relocate" ? t("failedToMoveFolder") : t("failedToCreateFolder")) : match folderChange { case some(result) => result.moveFailed ? t("failedToMoveChat") : "", case none => "" }
   mutation paged as shape Reply refreshes history
   mutation pulled as shape Reply refreshes history, catalog
-  derive updating = pending(chatAction) or pending(paged) or pending(pulled)
+  derive updating = folderBusy or pending(chatAction) or pending(paged) or pending(pulled)
   derive searching = query.trim() != term or (gateway ? pending(sessions) : pending(history))
   resource catalog = options(active) as shape Catalog else empty()
   resource reading = showChat(windowState.visibilityState == "visible" and windowState.hasFocus ? active : "") as shape Reply else empty()
@@ -418,15 +460,20 @@ component App
   task savedChat when active != "" and active == acceptedId and history.rows.filter(c => c.id == active).length > 0 key=active
     change(reconcileSent)
   resource live = live(active) as shape Live else empty()
+  state draftFolder = ""
+  state draftFolderTitle = ""
+  state draftFolderAccount = ""
+  derive sendFolder = active == "new" and not temporary ? draftFolder : ""
   state draftGateway = ""
   derive gatewayModel = match catalog.models.filter(m => m.id == "hermes:agent:default").at(0) { case some(m) => m.id, case none => "" }
   derive targetModel = active == "new" and draftGateway != "" ? (draftGateway == people.gateway ? gatewayModel : "") : catalog.selected
-  resource destination = attachmentTarget(active, targetModel) as shape Reply else empty()
+  resource destination = attachmentTarget(active, targetModel, sendFolder) as shape ComposerTarget else empty()
+  derive folderMismatch = sendFolder != "" and (draftFolderAccount != openAccount or not current(destination) or destination.backend != "openWebUi")
   mutation uploaded as shape Attachment then addToTray
   mutation released as shape Reply
   derive attaching = pending(uploaded) or picking
   derive mismatch = tray.filter(f => f.chat != active or f.model != targetModel or f.target != destination.id).length > 0
-  derive canSend = not mismatch and not editingQueue and (textValue.trim() != "" or (tray.length > 0 and destination.id == "hermes"))
+  derive canSend = not folderMismatch and not mismatch and not editingQueue and (textValue.trim() != "" or (tray.length > 0 and destination.id == "hermes"))
   mutation recovered as shape Recovery refreshes thread, history
   derive effortWarning = match recovered { case some(r) => r.id == active and not r.effortCleared, case none => false }
   mutation copied as shape Copy then toClipboard
@@ -649,11 +696,60 @@ component App
   action toggleTemporary
     temporary = not temporary
   action search(v: string)
+    if v.trim() != ""
+      folderId = ""
     query = v
     if v.trim() == ""
       term = ""
   action submitSearch
     term = query.trim()
+  action clearFolder
+    folderId = ""
+  action openFolders(move: bool)
+    folderAccount = openAccount
+    folderMode = move ? "move" : "browse"
+    folderEdit = ""
+    folderName = ""
+    folderOperation = ""
+    nav = move ? replace(nav, "/folders") : push(nav, "/folders")
+  action editFolder(id: string, name: string)
+    folderOperation = ""
+    folderEdit = id
+    folderName = name
+    folderMode = id == "" ? "browse" : "edit"
+  action moveFolder
+    folderOperation = ""
+    folderMode = "relocate"
+  action askDeleteFolder
+    showModal("delete-folder")
+  action setFolderName(v: string)
+    folderName = v
+  action chooseFolder(id: string)
+    if movingChat or movingFolder
+      writeFolder(movingChat ? "move" : "relocate", id)
+    else
+      folderId = id
+      nav = back(nav)
+  action writeFolder(kind: string, target: string)
+    if inFolders and current(directory) and not folderBusy and (not movingChat or moveSource.length > 0)
+      folderOperation = kind
+      send folderChange = changeFolder(folderAccount, kind, movingChat ? chatId : folderEdit, target, folderName.trim())
+  action finishFolder
+    if inFolders
+      match folderChange
+        case some(result)
+          if result.moveFailed
+            folderName = ""
+          else
+            if folderOperation == "create"
+              folderId = result.id
+            else if folderOperation == "delete"
+              folderId = ""
+            nav = back(nav)
+        case none
+          folderOperation = ""
+  action retryFolders
+    refresh directory
   action showActions(id: string, title: string)
     chatId = id
     chatTitle = title
@@ -679,6 +775,7 @@ component App
   action askDeleteChat
     showModal("delete-chat")
   action switchList(value: bool)
+    folderId = ""
     query = ""
     term = ""
     showSessions = value
@@ -707,6 +804,9 @@ component App
     if touched and active != "" and not privateDraft
       send stored = storeDraft(active, draft)
   action leaveChat
+    draftFolder = ""
+    draftFolderAccount = ""
+    draftFolderTitle = ""
     earlierAnchor = ""
     olderChat = ""
     expandedMessage = ""
@@ -761,7 +861,7 @@ component App
       term = ""
       nav = top(nav).name == "chat" or top(nav).name == "actions" ? replace(nav, url) : go(nav, url)
   action back
-    if not pending(selectedVersion) and not working and not attaching and not pending(sent) and not pending(queued) and not saving
+    if not folderBusy and not pending(selectedVersion) and not working and not attaching and not pending(sent) and not pending(queued) and not saving
       if revising
         if not pending(revised)
           if dirtyRevision
@@ -827,6 +927,8 @@ component App
     secret = ""
     recovery = not recovery
   action resetAccount
+    folderId = ""
+    folderAccount = ""
     earlierAnchor = ""
     olderChat = ""
     draftGateway = ""
@@ -871,6 +973,10 @@ component App
       temporary = prefs.temporary
       follow("/chat/new")
       draftGateway = gateway ? people.gateway : ""
+      if not gateway and folderId != "" and current(history) and history.folderWritable
+        draftFolder = folderId
+        draftFolderTitle = history.folderName
+        draftFolderAccount = openAccount
   action pickedModel
     draftGateway = ""
     back()
@@ -1061,7 +1167,7 @@ component App
       queueMessage()
     else if canSend and not busy and targetModel != "" and not thread.readOnly
       suggestionFrom = ""
-      send sent = sendMessage(active, targetModel, textValue.trim(), tray.map(f => f.id), active == "new" and temporary)
+      send sent = sendMessage(active, targetModel, textValue.trim(), tray.map(f => f.id), active == "new" and temporary, sendFolder, draftFolderAccount)
   action accepted
     if acceptedId != "" and top(nav).name == "chat"
       if suggestionFrom == ""
@@ -1126,6 +1232,13 @@ component App
             if gateway and sessions.archivedFailed
               button press=retry
                 text t("retry")
+            if not gateway and term == "" and query == "" and openAccount != "" and (history.folders or folderId != "")
+              row padding="0px 16px" gap=8 flex-wrap="wrap"
+                button press=openFolders(false) disabled=(busy or updating) min-height=48 min-width=0 flex=1 testId="folders"
+                  text (folderId == "" or history.folderName == "" ? t("folders") : history.folderName) overflow-wrap="break-word"
+                if folderId != ""
+                  button press=clearFolder min-height=48 disabled=updating testId="all-chats"
+                    text t("sidebarChatsTab")
             if term == "" and archiveCount > 0
               row padding="4px 16px"
                 text t("archived") flex=1
@@ -1143,13 +1256,13 @@ component App
             else if shown.length == 0
               column align-items="center" justify-content="center" flex=1 gap=12 padding=24
                 text (not gateway and not history.complete ? t("sidebarSyncingChats") : query == "" ? t("noConversationsYet") : t("noResults")) color="-exact-secondary-label" testId="empty"
-                if query == ""
+                if query == "" and (folderId == "" or history.folderWritable)
                   if catalog.models.length == 0
                     button press=manage buttonStyle="filled" testId="setup"
                       text t("accountsAddAccount")
                   else
                     button press=newChat buttonStyle="filled" testId="begin"
-                      text t("newChat")
+                      text (folderId == "" ? t("newChat") : t("desktopFolderNewChat"))
             else
               list id="history" appearance="none" virtualized=true refresh=refreshList refreshing=(gateway ? pending(sessions) : pending(pulled)) flex=1 min-height=0
                 if not gateway and not history.complete
@@ -1183,6 +1296,76 @@ component App
                   button press=loadPage("older") disabled=updating
                     text t("archived")
                     text t("workspaceLoadMore")
+        if e.name == "folders"
+          column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="folder-list" position="absolute" inset=0
+            header
+              button id="back" press=back disabled=folderBusy testId="close-folders"
+                text t("cancel")
+              h2 (movingChat ? t("moveToFolder") : movingFolder ? t("moveFolder") : folderMode == "edit" ? t("editFolder") : t("folders"))
+            list id="folder-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              if not inFolders or (movingChat and moveSource.length == 0)
+                section
+                  row
+                    text t("settingsRowNotAvailable")
+              else if failed(directory)
+                section
+                  row
+                    text t("unableToLoadFolders") role="alert"
+                  button press=retryFolders
+                    text t("retry")
+              else if pending(directory) or folderBusy
+                section
+                  row
+                    progress aria-label=t("loadingShort")
+              else if folderMode == "edit"
+                for f in editingFolders key=f.id
+                  section
+                    row
+                      input value=folderName input=setFolderName aria-label=t("folderName") min-height=48 width="100%" testId="edit-folder-name"
+                    button press=writeFolder("rename", "") disabled=(folderName.trim() == "" or folderName.trim() == f.name) testId="rename-folder"
+                      text t("rename")
+                    button press=moveFolder testId="relocate-folder"
+                      text t("moveFolder")
+                    button press=askDeleteFolder testId="delete-folder-button"
+                      text t("deleteFolderTitle")
+                  section
+                    button press=editFolder("", "") testId="browse-folders"
+                      text t("folders")
+                if editingFolders.length == 0
+                  section
+                    row
+                      text t("settingsRowNotAvailable")
+              else
+                if not movingFolder
+                  section
+                    row
+                      input value=folderName input=setFolderName placeholder=t("newFolder") aria-label=t("folderName") min-height=48 width="100%" testId="folder-name"
+                    button press=writeFolder(movingChat ? "createMove" : "create", "") disabled=(folderName.trim() == "") testId="create-folder"
+                      text t("newFolder")
+                    for parent in directory.filter(f => f.id == folderId and f.writable and not movingChat) key=parent.id
+                      button press=writeFolder("create", parent.id) disabled=(folderName.trim() == "") testId="create-subfolder"
+                        text `${t("newFolder")} · ${parent.name}`
+                section
+                  if (movingFolder or movingChat) and origin != ""
+                    button press=chooseFolder("") testId="no-folder"
+                      text t("noFolder")
+                  for f in folderTargets key=f.id
+                    row flex-wrap="wrap" gap=8
+                      button press=chooseFolder(f.id) flex=1 min-width=0 min-height=48 testId=`folder-${f.id}`
+                        column align-items="flex-start" width="100%"
+                          text f.path overflow-wrap="break-word"
+                          if f.shared and f.owner != ""
+                            text t("sharedFolderOwner", name=f.owner) font="-exact-footnote" color="-exact-secondary-label" overflow-wrap="break-word"
+                      if not movingChat and not movingFolder and not f.shared
+                        button press=editFolder(f.id, f.name) min-height=48 min-width=48 aria-label=t("editFolder") testId=`edit-folder-${f.id}`
+                          image "symbol:more"
+                  if folderTargets.length == 0 and origin == ""
+                    row
+                      text t("noAccessibleFoldersFound")
+              if folderError != ""
+                section
+                  row
+                    text folderError role="alert" testId="folder-error"
         if e.name == "actions"
           column navigationKey=`${e.id}` navigationPresentation="modal" position="absolute" inset=0
             header
@@ -1209,6 +1392,9 @@ component App
                   if c.markUnread and c.id != active
                     button press=change("unread", not c.unread) disabled=updating testId="toggle-read"
                       text (c.unread ? t("markAsRead") : t("markAsUnread"))
+                  if c.move and openAccount != ""
+                    button press=openFolders(true) disabled=updating testId="move-chat"
+                      text t("moveToFolder")
                   if c.duplicate
                     button press=change("duplicate", false) disabled=updating testId="duplicate-chat"
                       text t("libreChatDuplicateChat")
@@ -1232,6 +1418,10 @@ component App
               button press=models disabled=(busy or tray.length > 0) testId="models" max-width="50%" min-width=0 aria-label=modelName
                 text modelName
             if active == "new"
+              if sendFolder != ""
+                text draftFolderTitle font="-exact-footnote" padding="4px 16px" overflow-wrap="break-word" testId="draft-folder"
+                if folderMismatch and not pending(destination)
+                  text t("chatCompareChooseModel") role="alert" testId="folder-model"
               button min-width=48 min-height=48 press=toggleTemporary aria-pressed=temporary disabled=(busy or textValue != "" or tray.length > 0) testId="temporary" padding="4px 16px"
                 text t("temporaryChat") flex=1 min-width=0 overflow-wrap="break-word"
                 if temporary
@@ -1495,7 +1685,7 @@ component App
               input id="attachment-picker" type="file" display="none" change=pickedFile cancel=cancelled testId="attachment-picker" aria-label=t("attachments")
               row align-items="center" margin="6px 12px" padding="0 4px 0 12px" border-radius=20 border="1px solid -exact-separator"
                 if destination.id != ""
-                  button min-width=48 min-height=48 press=pickFile disabled=(busy or mismatch) aria-label=t("attachments") testId="attach"
+                  button min-width=48 min-height=48 press=pickFile disabled=(busy or mismatch or folderMismatch) aria-label=t("attachments") testId="attach"
                     image "symbol:add"
                 textarea id="composer" value=textValue input=edit key=composeKey rows=1 field-sizing="content" max-height=140
                   placeholder=t("messageHintText") aria-label=t("messageHintText") testId="composer" flex=1 min-width=0 min-height=48 padding="2px 0"
@@ -1938,6 +2128,12 @@ component App
           text t("workspaceEditorKeepEditing")
         button commandfor="discard-note" command="close" press=leaveEditor testId="discard" destructive=true
           text t("noteDiscardChanges")
+      dialog id="delete-folder" testId="delete-folder" role="alertdialog" aria-label=t("deleteFolderTitle")
+        text (directory.filter(f => f.parent == folderEdit).length > 0 ? t("desktopDeleteFolderWithSubfolders") : t("desktopDeleteFolderKeepsChats"))
+        button commandfor="delete-folder" command="close" testId="cancel-folder-delete"
+          text t("cancel")
+        button commandfor="delete-folder" command="close" press=writeFolder("delete", "") testId="confirm-folder-delete" destructive=true
+          text t("delete")
       dialog id="delete-chat" testId="delete-chat" role="alertdialog" aria-label=t("deleteChatTitle")
         text t("deleteChatMessage")
         button commandfor="delete-chat" command="close" testId="cancel-chat-delete"

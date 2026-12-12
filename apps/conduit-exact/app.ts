@@ -2,11 +2,12 @@ import { composer } from './composer'
 import { sections, type Block } from './blocks'
 import { branches } from './branches'
 import { history } from './history'
+import { folders, requireAccount } from './folders'
 import { preferences } from './preferences'
 import { notes } from './notes'
 import type { Answer, Sources } from './app.contract.d.ts'
 import { call } from './protocol'
-import { attachmentSources } from './attachments'
+import { attachmentSources, composerTarget } from './attachments'
 import { accountSources } from './accounts'
 
 export const grants = ''
@@ -133,6 +134,7 @@ export const sources: Sources = {
   ...notes,
   ...attachmentSources,
   ...history,
+  ...folders,
   ...branches,
   options: async ([id], _store, _storage, host) => {
     if (!host?.available) return {models: [], selected: '', connections: [],groups:[],canPin:false}
@@ -269,9 +271,18 @@ export const sources: Sources = {
   // Exact owns its tray. The protocol's openChat followUp flag is for
   // hosts sharing the Flutter composer, where the core owns the tray.
   sendSuggestion: async ([id,model,text], store, storage, host) =>
-    sources.sendMessage([id,model,text,[],false],store,storage,host),
-  sendMessage: async ([id,model,text,fileIds,temporary], _store, _storage, host) => {
-    const accepted = await call<{chatId:string}>(host, 'turns.send', { ...scope(id), model, text, fileIds, temporary })
+    sources.sendMessage([id,model,text,[],false,'',''],store,storage,host),
+  sendMessage: async ([id,model,text,fileIds,temporary,folderId,account], _store, _storage, host) => {
+    if (folderId) {
+      if (id !== 'new' || temporary || !host?.available) throw Error('Invalid folder draft')
+      await requireAccount(host,account)
+      const {backend} = await composerTarget(host,id,model,folderId)
+      if (backend !== 'openWebUi') throw Error('Folder model unavailable')
+      await requireAccount(host,account)
+    }
+    const accepted = await call<{chatId:string}>(host, 'turns.send', {
+      ...scope(id), model, text, fileIds, temporary, folderId:folderId || undefined,
+    })
     return { id: accepted.chatId }
   },
   stopMessage: async ([id], _store, _storage, host) => {

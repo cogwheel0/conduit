@@ -1,20 +1,20 @@
 answer source showChat with {"id":""}
 answer source draftFor with {"id":"new","text":""}
 answer source queueFor with {"offer":false,"stop":false,"refused":false,"refusal":"","held":false,"sendNow":false,"pending":false,"rows":[]}
-answer source attachmentTarget with {"id":""}
+answer source attachmentTarget with {"id":"","backend":""}
 answer source storeDraft with {"id":"new"}
 answer source accounts with {"adding":false,"rows":[],"hermesEnabled":false,"gateway":""}
 answer source transcript with {"hasOlder":false,"title":"","rows":[],"branchable":false,"deletable":false,"continuable":false,"readOnly":false,"streaming":false,"error":false}
 answer source live with {"sections":[],"id":"","body":"","streaming":false,"error":false}
 
 test "search and reopen a conversation"
-  answer source chats with {"rows":[{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"a","title":"Garden","markUnread":false,"generateTitle":false,"duplicate":false},{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"b","title":"Plums","markUnread":false,"generateTitle":false,"duplicate":false}],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"a","title":"Garden","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""},{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"b","title":"Plums","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   tap "search"
   clock settle
   type "search" "leaf"
   clock +200
-  answer source chats with {"rows":[{"snippet":"A green leaf.","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"a","title":"Garden","markUnread":false,"generateTitle":false,"duplicate":false}],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[{"snippet":"A green leaf.","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"a","title":"Garden","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   clock data
   expect tree has "chat-a"
   expect tree missing "chat-b"
@@ -24,7 +24,7 @@ test "search and reopen a conversation"
   expect text "message-leaf" == "A green leaf."
 
 test "empty chats offer a connection"
-  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   tap "setup"
   clock settle
@@ -35,7 +35,7 @@ test "empty chats offer a connection"
   expect text "name" == "Garden"
 
 test "send a message and display a streaming reply"
-  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source sendMessage with {"id":"first"}
   clock data
@@ -61,7 +61,7 @@ test "send a message and display a streaming reply"
   expect disabled "send"
 
 test "a two-step login clears the password and returns to accounts"
-  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source signIn with {"id":"openWebUi"}
   answer source verify with {"id":""}
@@ -88,7 +88,7 @@ test "a two-step login clears the password and returns to accounts"
   expect tree missing "code"
 
 test "account removal requires confirmation"
-  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source accounts with {"adding":false,"rows":[{"id":"fern","name":"Fern","kind":"openWebUi","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
   clock data
@@ -103,7 +103,7 @@ test "account removal requires confirmation"
   expect tree has "sign-out-fern"
 
 test "a read-only chat offers copy without composer or mutations"
-  answer source chats with {"rows":[{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"a","title":"Garden","markUnread":false,"generateTitle":false,"duplicate":false}],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"a","title":"Garden","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   tap "chat-a"
   clock settle
@@ -115,7 +115,7 @@ test "a read-only chat offers copy without composer or mutations"
   expect tree missing "delete-leaf"
 
 test "cancel deleting a question and its answers"
-  answer source chats with {"rows":[{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"a","title":"Garden","markUnread":false,"generateTitle":false,"duplicate":false}],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"a","title":"Garden","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source deleteMessages with {"count":2}
   tap "chat-a"
@@ -132,9 +132,9 @@ test "cancel deleting a question and its answers"
   expect closed "delete-message"
 
 test "a picked file can be discarded before sending"
-  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
-  answer source attachmentTarget with {"id":"device"}
+  answer source attachmentTarget with {"id":"device","backend":"device"}
   answer source uploadFile with {"id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"device"}
   answer source releaseFiles with {"id":""}
   clock data
@@ -156,7 +156,7 @@ test "a picked file can be discarded before sending"
 
 test "temporary chats follow the setting and can be switched back"
   answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
-  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source toggleSetting with {"id":"temporaryChatByDefault"}
   clock data
@@ -175,7 +175,7 @@ test "temporary chats follow the setting and can be switched back"
 
 test "closing a changed note lets the author keep editing"
   answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
-  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source listNotes with []
   answer source openNote with {"files":[],"pages":[],"removed":false,"id":"","title":"","body":"","base":"[]","page":"main","editable":true,"account":"fern"}
@@ -198,7 +198,7 @@ test "closing a changed note lets the author keep editing"
   expect text "note-body" == "Spring leaves"
 
 test "cancel deleting a saved chat"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":true,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":true,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   clock data
   tap "actions-a"
@@ -215,7 +215,7 @@ test "cancel deleting a saved chat"
   expect tree missing "generate-title"
 
 test "new chats restore the account draft and keep a typed replacement"
-  answer source chats with {"rows":[],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source draftFor with {"id":"new","text":"Spring"}
   clock data
@@ -229,7 +229,7 @@ test "new chats restore the account draft and keep a typed replacement"
   expect text "composer" == "Spring leaves"
 
 test "queueing a follow-up keeps the running reply and clears the composer"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":true,"unread":false,"editable":false,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":true,"unread":false,"editable":false,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source enqueue with {"id":"a","first":true}
   clock data
@@ -252,7 +252,7 @@ test "queueing a follow-up keeps the running reply and clears the composer"
   expect tree has "retry-queue"
 
 test "switching Hermes modes discards credentials from the other mode"
-  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   clock data
   tap "accounts"
@@ -271,7 +271,7 @@ test "switching Hermes modes discards credentials from the other mode"
 
 test "a new Hermes conversation never starts on the selected server model"
   answer source accounts with {"rows":[],"adding":false,"hermesEnabled":true,"gateway":"pond"}
-  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source gatewaySessions with {"rows":[],"titlesOnly":"","archived":0,"archivedFailed":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"},{"id":"hermes:agent:default","name":"Pond"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""},{"id":"hermes:agent:default","name":"Pond","pinned":false,"subtitle":""}]}]}
   clock data
@@ -286,7 +286,7 @@ test "a new Hermes conversation never starts on the selected server model"
   expect disabled "send"
 
 test "retrying a chat also retries marking it shown"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":true,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":true,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   clock data
   fail source showChat times 1
@@ -299,7 +299,7 @@ test "retrying a chat also retries marking it shown"
   expect tree missing "retry-chat"
 
 test "a just accepted chat recovers when its history entry arrives"
-  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source sendMessage with {"id":"spring"}
   clock data
@@ -311,13 +311,13 @@ test "a just accepted chat recovers when its history entry arrives"
   clock data
   clock settle
   expect tree has "retry-chat"
-  answer source chats with {"rows":[{"id":"spring","title":"Spring","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"spring","title":"Spring","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   clock data
   clock settle
   expect tree missing "retry-chat"
 
 test "a slow saved conversation keeps its title while opening" on macos, ios, linux, android, windows
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   clock data
   hold source transcript
@@ -332,7 +332,7 @@ test "a slow saved conversation keeps its title while opening" on macos, ios, li
   expect text "message-leaf" == "A green leaf."
 
 test "a failed saved chat keeps its title and retries the transcript"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   clock data
   fail source transcript times 1
@@ -349,7 +349,7 @@ test "a failed saved chat keeps its title and retries the transcript"
   expect text "message-leaf" == "A green leaf."
 
 test "live updates retry only applies to a disconnected socket"
-  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source connection with {"available":false,"connected":false}
   answer source reconnect with {"id":""}
@@ -370,7 +370,7 @@ test "live updates retry only applies to a disconnected socket"
 
 test "a LibreChat outage leaves another connection unselected until the user picks"
   answer source accounts with {"rows":[{"id":"a","name":"Garden","kind":"libreChat","active":true,"signedIn":true}],"adding":false,"hermesEnabled":true,"gateway":"pond"}
-  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"hermes:agent:default","name":"Pond"}],"selected":"","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"hermes:agent:default","name":"Pond","pinned":false,"subtitle":""}]}]}
   answer source pageChats with {"id":""}
   answer source selectModel with {"id":"elm"}
@@ -394,7 +394,7 @@ test "a LibreChat outage leaves another connection unselected until the user pic
   expect enabled "send"
 
 test "answer actions belong to the message chosen by the core"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source restartTurn with {"id":"a"}
   tap "chat-a"
@@ -412,7 +412,7 @@ test "answer actions belong to the message chosen by the core"
   expect tree has "message-seed"
 
 test "a queued reply with a missing parent can only be canceled"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source recoverAnswer with {"id":"a","effortCleared":true}
   tap "chat-a"
@@ -434,7 +434,7 @@ test "a queued reply with a missing parent can only be canceled"
   expect enabled "send"
 
 test "statistics belong to one answer and a branch opens its own conversation"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source forkChat with {"id":"sapling"}
   tap "chat-a"
@@ -455,7 +455,7 @@ test "statistics belong to one answer and a branch opens its own conversation"
   expect state active == "sapling"
 
 test "previewing an earlier answer leaves the conversation intact until selected"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source useVersion with {"id":"a"}
   tap "chat-a"
@@ -480,7 +480,7 @@ test "previewing an earlier answer leaves the conversation intact until selected
   expect enabled "select-version-2"
 
 test "an answer starts with the unformatted words and can be saved as a copy"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source revise with {"id":"a"}
   tap "chat-a"
@@ -507,7 +507,7 @@ test "an answer starts with the unformatted words and can be saved as a copy"
   expect text "composer" == "Unsent draft"
 
 test "a question edit can be discarded or sent without a save-copy action"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source revise with {"id":"a"}
   tap "chat-a"
@@ -535,7 +535,7 @@ test "a question edit can be discarded or sent without a save-copy action"
   expect tree missing "revision-body"
 
 test "a split answer cannot be overwritten with rendered text"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source revise with {"id":"a"}
   tap "chat-a"
@@ -549,7 +549,7 @@ test "a split answer cannot be overwritten with rendered text"
   expect tree has "uneditable"
 
 test "an earlier question opens its own branch and preserves the composer"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source useVersion with {"id":"a"}
   tap "chat-a"
@@ -570,10 +570,10 @@ test "an earlier question opens its own branch and preserves the composer"
   expect text "composer" == "Keep this draft"
 
 test "a follow-up leaves the composer draft and its file alone"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source sendSuggestion with {"id":"a"}
-  answer source attachmentTarget with {"id":"device"}
+  answer source attachmentTarget with {"id":"device","backend":"device"}
   answer source uploadFile with {"id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"a","target":"device"}
   tap "chat-a"
   clock settle
@@ -593,7 +593,7 @@ test "a follow-up leaves the composer draft and its file alone"
   expect text "composer" == "Another draft"
 
 test "reasoning and code start closed and reveal only the selected section"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   tap "chat-a"
   clock settle
@@ -612,7 +612,7 @@ test "reasoning and code start closed and reveal only the selected section"
   clock settle
 
 test "an older page retries and adopts the full window in core order"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":false,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":false,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source transcript with {"hasOlder":true,"title":"Garden","rows":[{"id":"leaf","body":"A leaf","files":[],"report":false,"mine":true,"author":"","actions":[],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]}],"branchable":false,"deletable":false,"continuable":false,"readOnly":false,"streaming":false,"error":false}
   clock data
@@ -635,7 +635,7 @@ test "an older page retries and adopts the full window in core order"
 
 test "a refused page switch keeps the current draft and offers recovery"
   answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
-  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source listNotes with [{"id":"oak","title":"Tree","preview":"Leaves","pinned":false,"canEdit":true,"conflictCopy":false}]
   answer source openNote with {"files":[],"id":"oak","title":"Tree","body":"Leaves","base":"[]","page":"main","editable":true,"account":"fern","removed":false,"pages":[{"id":"main","title":"Tree","path":"Tree","depth":0},{"id":"bud","title":"Bud","path":"Tree / Bud","depth":1}]}
@@ -664,7 +664,7 @@ test "a refused page switch keeps the current draft and offers recovery"
 
 test "notes can retry a failed local list with a manual sync"
   answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
-  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   clock data
   fail source listNotes times 1
@@ -681,7 +681,7 @@ test "notes can retry a failed local list with a manual sync"
 
 test "a file can be attached to a note and its removal canceled or confirmed"
   answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
-  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source listNotes with [{"id":"tree","title":"Tree","preview":"Bud","pinned":false,"canEdit":true,"conflictCopy":false}]
   answer source openNote with {"files":[],"pages":[],"removed":false,"id":"tree","title":"Tree","body":"Bud","base":"[]","page":"main","editable":true,"account":"fern"}
@@ -712,7 +712,7 @@ test "a file can be attached to a note and its removal canceled or confirmed"
 
 test "an upload after editing uses the saved note and keeps the text when upload fails"
   answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
-  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source listNotes with []
   answer source openNote with {"files":[],"pages":[],"removed":false,"id":"","title":"","body":"","base":"[]","page":"main","editable":true,"account":"fern"}
@@ -736,7 +736,7 @@ test "an upload after editing uses the saved note and keeps the text when upload
 
 test "the default can be chosen by connection and reset to the server choice"
   answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
-  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":true,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":"Grove"}]}]}
   answer source defaultModel with {"id":"elm"}
   clock data
@@ -769,7 +769,7 @@ test "the default can be chosen by connection and reset to the server choice"
   expect tree missing "selected-elm"
 
 test "a pin can be undone without changing the chosen model"
-  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":true,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":"Grove"}]}]}
   answer source pinModel with {"id":"elm"}
   clock data
@@ -791,7 +791,7 @@ test "a pin can be undone without changing the chosen model"
   expect tree has "selected-elm"
 
 test "an Apple model needs a successful recheck before selection" on ios, macos
-  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source appleStatus with {"setup":true,"available":false,"reason":"modelNotReady","unsupportedLanguage":false}
   clock data
@@ -811,7 +811,7 @@ test "an Apple model needs a successful recheck before selection" on ios, macos
   expect disabled "apple-choose"
 
 test "a read marker can be reversed and follows the refreshed chat"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source changeChat with {"id":"a","copy":"","noTitle":false}
   clock data
@@ -819,14 +819,14 @@ test "a read marker can be reversed and follows the refreshed chat"
   clock settle
   expect tree has "generate-title"
   tap "toggle-read"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":true,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":true,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   clock data
   clock settle
   tap "actions-a"
   clock settle
   expect text "toggle-read" == "Mark as Read"
   tap "toggle-read"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   clock data
   clock settle
   tap "actions-a"
@@ -834,7 +834,7 @@ test "a read marker can be reversed and follows the refreshed chat"
   expect text "toggle-read" == "Mark as Unread"
 
 test "duplicating a chat opens the copy and leaves out unsupported actions"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":true}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":true,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source changeChat with {"id":"a","copy":"b","noTitle":false}
   clock data
@@ -852,7 +852,7 @@ test "duplicating a chat opens the copy and leaves out unsupported actions"
   expect enabled "actions-a"
 
 test "a server without a generated title leaves the typed name available"
-  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
   answer source changeChat with {"id":"a","copy":"","noTitle":true}
   clock data
@@ -866,3 +866,145 @@ test "a server without a generated title leaves the typed name available"
   expect text "rename-chat" == "Grove"
   expect enabled "rename"
   expect enabled "generate-title"
+
+test "the folder picker includes shared reads and returns to all chats"
+  answer source accounts with {"adding":false,"rows":[{"id":"garden","kind":"openWebUi","name":"Garden","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
+  answer source chats with {"rows":[{"id":"fern","title":"Fern","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true,"move":true,"folder":"a"}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"","folderWritable":false}
+  answer source folderOptions with [{"id":"a","name":"Garden","path":"Garden","parent":"","ancestors":[],"shared":false,"owner":"","writable":true},{"id":"b","name":"Seeds","path":"Garden / Seeds","parent":"a","ancestors":["a"],"shared":false,"owner":"","writable":true},{"id":"c","name":"Maple","path":"Maple","parent":"","ancestors":[],"shared":true,"owner":"Robin","writable":false}]
+  clock data
+  tap "folders"
+  clock data
+  clock settle
+  expect tree has "folder-c"
+  expect tree missing "edit-folder-c"
+  expect disabled "create-folder"
+  tap "folder-b"
+  answer source chats with {"rows":[],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"Seeds","folderWritable":true}
+  clock data
+  clock settle
+  expect state folderId == "b"
+  expect text "folders" == "Seeds"
+  tap "all-chats"
+  clock data
+  expect state folderId == ""
+
+test "moving a chat excludes its current folder and read-only destinations"
+  answer source accounts with {"adding":false,"rows":[{"id":"garden","kind":"openWebUi","name":"Garden","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
+  answer source chats with {"rows":[{"id":"fern","title":"Fern","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true,"move":true,"folder":"a"}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"","folderWritable":false}
+  answer source folderOptions with [{"id":"a","name":"Garden","path":"Garden","parent":"","ancestors":[],"shared":false,"owner":"","writable":true},{"id":"b","name":"Seeds","path":"Garden / Seeds","parent":"a","ancestors":["a"],"shared":false,"owner":"","writable":true},{"id":"c","name":"Maple","path":"Maple","parent":"","ancestors":[],"shared":true,"owner":"Robin","writable":false}]
+  clock data
+  answer source changeFolder with {"id":"fern","moveFailed":false}
+  tap "actions-fern"
+  clock settle
+  tap "move-chat"
+  clock data
+  clock settle
+  expect tree missing "folder-a"
+  expect tree missing "folder-c"
+  expect tree has "folder-b"
+  tap "no-folder"
+  clock data
+  clock settle
+  expect enabled "actions-fern"
+  expect tree missing "move-chat"
+
+test "folder deletion can be canceled and a parent cannot move into its own children"
+  answer source accounts with {"adding":false,"rows":[{"id":"garden","kind":"openWebUi","name":"Garden","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
+  answer source chats with {"rows":[{"id":"fern","title":"Fern","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true,"move":true,"folder":"a"}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"","folderWritable":false}
+  answer source folderOptions with [{"id":"a","name":"Garden","path":"Garden","parent":"","ancestors":[],"shared":false,"owner":"","writable":true},{"id":"b","name":"Seeds","path":"Garden / Seeds","parent":"a","ancestors":["a"],"shared":false,"owner":"","writable":true},{"id":"c","name":"Maple","path":"Maple","parent":"","ancestors":[],"shared":true,"owner":"Robin","writable":false}]
+  clock data
+  tap "folders"
+  clock data
+  clock settle
+  tap "edit-folder-a"
+  clock settle
+  expect disabled "rename-folder"
+  tap "delete-folder-button"
+  clock settle
+  expect open "delete-folder"
+  tap "cancel-folder-delete"
+  clock settle
+  expect closed "delete-folder"
+  tap "relocate-folder"
+  clock settle
+  expect tree missing "folder-a"
+  expect tree missing "folder-b"
+  expect tree missing "folder-c"
+  tap "close-folders"
+  clock settle
+  expect enabled "folders"
+
+test "a failed move after creating a folder leaves the destination available"
+  answer source accounts with {"adding":false,"rows":[{"id":"garden","kind":"openWebUi","name":"Garden","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
+  answer source chats with {"rows":[{"id":"fern","title":"Fern","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true,"move":true,"folder":"a"}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"","folderWritable":false}
+  answer source folderOptions with [{"id":"a","name":"Garden","path":"Garden","parent":"","ancestors":[],"shared":false,"owner":"","writable":true},{"id":"b","name":"Seeds","path":"Garden / Seeds","parent":"a","ancestors":["a"],"shared":false,"owner":"","writable":true},{"id":"c","name":"Maple","path":"Maple","parent":"","ancestors":[],"shared":true,"owner":"Robin","writable":false}]
+  clock data
+  answer source changeFolder with {"id":"b","moveFailed":true}
+  tap "actions-fern"
+  clock settle
+  tap "move-chat"
+  clock data
+  clock settle
+  tap "folder-name"
+  type "folder-name" "Seeds"
+  tap "create-folder"
+  clock data
+  clock settle
+  expect tree has "folder-error"
+  expect disabled "create-folder"
+  expect enabled "folder-b"
+
+test "a folder draft cannot use a model from another connection"
+  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
+  answer source accounts with {"adding":false,"rows":[{"id":"garden","kind":"openWebUi","name":"Garden","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
+  answer source chats with {"rows":[{"id":"fern","title":"Fern","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true,"move":true,"folder":"a"}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"","folderWritable":false}
+  answer source folderOptions with [{"id":"a","name":"Garden","path":"Garden","parent":"","ancestors":[],"shared":false,"owner":"","writable":true},{"id":"b","name":"Seeds","path":"Garden / Seeds","parent":"a","ancestors":["a"],"shared":false,"owner":"","writable":true},{"id":"c","name":"Maple","path":"Maple","parent":"","ancestors":[],"shared":true,"owner":"Robin","writable":false}]
+  answer source attachmentTarget with {"id":"device","backend":"device"}
+  clock data
+  tap "folders"
+  clock data
+  clock settle
+  tap "folder-b"
+  answer source chats with {"rows":[],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"Seeds","folderWritable":true}
+  clock data
+  clock settle
+  tap "begin"
+  clock data
+  clock settle
+  expect state sendFolder == "b"
+  expect text "draft-folder" == "Seeds"
+  type "composer" "Garden"
+  expect disabled "send"
+  expect disabled "attach"
+  expect tree has "folder-model"
+
+test "a temporary chat started in a folder stays unfiled"
+  answer source preferences with {"mode":"system","enter":false,"temporary":true,"notesButton":true,"notes":true,"defaultId":""}
+  answer source accounts with {"adding":false,"rows":[{"id":"garden","kind":"openWebUi","name":"Garden","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
+  answer source chats with {"rows":[{"id":"fern","title":"Fern","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":true,"generateTitle":true,"duplicate":true,"move":true,"folder":"a"}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"","folderWritable":false}
+  answer source folderOptions with [{"id":"a","name":"Garden","path":"Garden","parent":"","ancestors":[],"shared":false,"owner":"","writable":true},{"id":"b","name":"Seeds","path":"Garden / Seeds","parent":"a","ancestors":["a"],"shared":false,"owner":"","writable":true},{"id":"c","name":"Maple","path":"Maple","parent":"","ancestors":[],"shared":true,"owner":"Robin","writable":false}]
+  answer source attachmentTarget with {"id":"device","backend":"device"}
+  clock data
+  tap "folders"
+  clock data
+  clock settle
+  tap "folder-b"
+  answer source chats with {"rows":[],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"Seeds","folderWritable":true}
+  clock data
+  clock settle
+  tap "begin"
+  clock data
+  clock settle
+  expect state sendFolder == ""
+  expect tree missing "draft-folder"
+  expect tree has "temporary-selected"
+  tap "temporary"
+  clock data
+  expect state sendFolder == "b"
+  expect text "draft-folder" == "Seeds"

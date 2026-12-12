@@ -50,7 +50,7 @@ test('a Direct turn streams through the core, then reopens from local history', 
     }
     const env = [{} as Store, {} as Storage, host] as const
     expect((await sources.accounts([], ...env)).rows).toEqual([])
-    expect((await sources.chats([''], ...env)).rows).toEqual([])
+    expect((await sources.chats(['',''], ...env)).rows).toEqual([])
     await sources.addConnection(['openai','Garden',baseUrl,'',''], ...env)
     const catalog = await sources.options(['new'], ...env)
     expect(catalog.models.length).toBe(2)
@@ -64,7 +64,7 @@ test('a Direct turn streams through the core, then reopens from local history', 
     expect((await sources.options(['new'], ...env)).groups.flatMap(g => g.items).some(m => m.pinned)).toBe(false)
     await sources.selectModel(['new',model.id], ...env)
     expect((await sources.options(['new'], ...env)).selected).toEqual(model.id)
-    const target = await sources.attachmentTarget(['new',model.id], ...env)
+    const target = await sources.attachmentTarget(['new',model.id,''], ...env)
     expect(target.id).toBe('device')
     const pick = () => sources.uploadFile([
       'new',model.id,target.id,'app:/tmp/picked/1.txt','Garden note.txt','text/plain',[],
@@ -83,19 +83,19 @@ test('a Direct turn streams through the core, then reopens from local history', 
     expect((await sources.draftFor(["new",true], ...env)).text).toBe("")
     await sources.storeDraft(["new",""], ...env)
     await sources.transcript(['new'], ...env)
-    const {id} = await sources.sendMessage(['new',model.id,'Name a leaf.',[file.id],false], ...env)
+    const {id} = await sources.sendMessage(['new',model.id,'Name a leaf.',[file.id],false,'',''], ...env)
     await sources.transcript([id], ...env)
     await done.promise
     expect(events).toContain('turn.blocks')
     expect((await sources.live([id], ...env)).body).toBe('A green leaf.')
     expect((await sources.live(['unrelated'], ...env)).body).toBe('')
-    expect((await sources.chats([''], ...env)).rows.map(c => c.id)).toContain(id)
+    expect((await sources.chats(['',''], ...env)).rows.map(c => c.id)).toContain(id)
     let changed = Promise.withResolvers<void>()
     rpc.notify = event => { if (event === 'chats.changed') changed.resolve() }
     await sources.showChat([id], ...env)
     // The completed turn can also invalidate the list before the read is stored.
     while (true) {
-      const row = (await sources.chats([''], ...env)).rows.find(c => c.id === id)
+      const row = (await sources.chats(['',''], ...env)).rows.find(c => c.id === id)
       expect(row).toBeDefined()
       if (row?.unread === false) break
       await changed.promise
@@ -114,17 +114,17 @@ test('a Direct turn streams through the core, then reopens from local history', 
     expect(outline.map(row => row.id)).toEqual(chat.rows.map(row => row.id))
     expect(outline.every(row => row.current)).toBe(true)
     expect((await sources.messageText([id,chat.rows[1].id], ...env)).text).toBe("A green leaf.")
-    expect((await sources.chats(['leaf'], ...env)).rows.map(c => c.id)).toContain(id)
+    expect((await sources.chats(['leaf',''], ...env)).rows.map(c => c.id)).toContain(id)
     await sources.changeChat(['rename',id,'Spring',false], ...env)
     await sources.changeChat(['pin',id,'',true], ...env)
-    expect((await sources.chats([''], ...env)).rows[0]).toMatchObject({id,title:'Spring',pinned:true})
+    expect((await sources.chats(['',''], ...env)).rows[0]).toMatchObject({id,title:'Spring',pinned:true})
     await sources.changeChat(['pin',id,'',false], ...env)
     await sources.changeChat(['archive',id,'',true], ...env)
     await sources.pageChats(['archive',true], ...env)
-    expect((await sources.chats([''], ...env)).rows[0]).toMatchObject({id,archived:true})
+    expect((await sources.chats(['',''], ...env)).rows[0]).toMatchObject({id,archived:true})
     await sources.changeChat(['archive',id,'',false], ...env)
     await sources.changeChat(['delete',id,'',false], ...env)
-    expect((await sources.chats([''], ...env)).rows).toEqual([])
+    expect((await sources.chats(['',''], ...env)).rows).toEqual([])
     await sources.removeConnection([catalog.connections[0].id], ...env)
     expect((await sources.options(['new'], ...env)).connections).toEqual([])
   })
@@ -380,7 +380,7 @@ test('search hits use the same menu permissions as their chat and never invent a
       ]}}
     },
   }
-  const {rows} = await sources.chats(['trees'],{} as Store,{} as Storage,host)
+  const {rows} = await sources.chats(['trees',''],{} as Store,{} as Storage,host)
   expect(rows[0]).toMatchObject({editable:true,duplicate:true,markUnread:false,generateTitle:false})
   expect(rows[1]).toMatchObject({editable:false,duplicate:false,markUnread:false,generateTitle:false})
 })
@@ -605,4 +605,81 @@ test('a note upload stays on its page and account through the file picker and up
   await expect(add()).rejects.toThrow()
   await expect(add()).rejects.toThrow()
   expect(log).toEqual(['upload','attach','detach','upload'])
+})
+
+test('folder contents preserve the shared owner restrictions and validate the requested folder', async () => {
+  const host:NativeModule = {
+    available:true, watch() {}, call() { throw Error('No synchronous RPC') },
+    async later() {
+      return {result:{folder:{id:'pond',name:'Pond'},chats:[
+        {id:'fern',title:'Fern',readOnly:true,menu:{move:true}},
+        {id:'fish',title:'Fish',folderId:'pond',menu:{move:true}},
+      ]}}
+    },
+  }
+  const env = [{} as Store,{} as Storage,host] as const
+  const page = await sources.chats(['','pond'],...env)
+  expect(page.folderName).toBe('Pond')
+  expect(page.rows[0]).toMatchObject({editable:false,move:false})
+  expect(page.rows[1]).toMatchObject({folder:'pond',move:true})
+  await expect(sources.chats(['','grove'],...env)).rejects.toThrow()
+})
+
+test('folder picker distinguishes nested names, read grants and malformed parent cycles', async () => {
+  const host:NativeModule = {
+    available:true, watch() {}, call() { throw Error('No synchronous RPC') },
+    async later({method}) {
+      if (method === 'accounts.list') return {result:{primary:'openWebUi',activeAccountId:'garden'}}
+      return {result:{foldersEnabled:true,folders:[
+        {id:'b',name:'Fern',parentId:'a',canWrite:true},
+        {id:'a',name:'Garden',canWrite:true},
+        {id:'c',name:'Fern',shared:true,canWrite:false,ownerName:'Rowan'},
+        {id:'d',name:'Leaf',parentId:'d',canWrite:true},
+      ]}}
+    },
+  }
+  const env = [{} as Store,{} as Storage,host] as const
+  const list = await sources.folderOptions(['garden'],...env)
+  expect(list.find(f=>f.id==='b')).toMatchObject({path:'Garden / Fern',writable:true})
+  expect(list.find(f=>f.id==='c')).toMatchObject({owner:'Rowan',shared:true,writable:false})
+  expect(list.find(f=>f.id==='d')?.path).toBe('Leaf')
+})
+
+test('a new folder cannot move a chat across an account change', async () => {
+  let account = 'garden'
+  let moved = false
+  const host:NativeModule = {
+    available:true, watch() {}, call() { throw Error('No synchronous RPC') },
+    async later({method}) {
+      if (method === 'accounts.list') return {result:{primary:'openWebUi',activeAccountId:account}}
+      if (method === 'folders.create') {
+        account = 'other'
+        return {result:{folder:{id:'new'}}}
+      }
+      if (method === 'chats.move') moved = true
+      return {result:{}}
+    },
+  }
+  const env = [{} as Store,{} as Storage,host] as const
+  await expect(sources.changeFolder(['garden','createMove','fern','','Leaf'],...env)).rejects.toThrow()
+  expect(account).toBe('other')
+  expect(moved).toBe(false)
+})
+
+test('a new chat in a folder cannot silently switch to a different model backend', async () => {
+  let sent = ''
+  const host:NativeModule = {
+    available:true, watch() {}, call() { throw Error('No synchronous RPC') },
+    async later({method,params}) {
+      if (method === 'accounts.list') return {result:{primary:'openWebUi',activeAccountId:'garden'}}
+      if (method === 'composer.options') return {result:{attachmentRoute:{destination:(params as {modelId:string}).modelId}}}
+      if (method === 'turns.send') sent = (params as {folderId:string}).folderId
+      return {result:{chatId:'fern'}}
+    },
+  }
+  const env = [{} as Store,{} as Storage,host] as const
+  await expect(sources.sendMessage(['new','device','Leaf',[],false,'pond','garden'],...env)).rejects.toThrow()
+  expect(sent).toBe('')
+  await sources.sendMessage(['new','openWebUi','Leaf',[],false,'pond','garden'],...env)
+  expect(sent).toBe('pond')
 })

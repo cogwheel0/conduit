@@ -14,24 +14,24 @@ export function fileHeaders(name:string,type:string) {
   return headers
 }
 
-async function destination(host: NativeModule, chat: string, modelId: string) {
+export async function composerTarget(host: NativeModule, chat: string, modelId: string, folderId = '') {
   const options = await call<Options>(host,'composer.options',{
-    chatId: chat === 'new' ? undefined : chat, modelId,
+    chatId: chat === 'new' ? undefined : chat, modelId, folderId:folderId || undefined,
   })
-  return options.attachments.files ? options.attachmentRoute?.destination ?? '' : ''
+  const backend = options.attachmentRoute?.destination ?? ''
+  return {backend,id:options.attachments?.files && Object.hasOwn(routes,backend) ? backend : ''}
 }
 
 export const attachmentSources: Pick<Sources,'attachmentTarget'|'uploadFile'|'releaseFiles'> = {
-  attachmentTarget: async ([chat,model], _store, _storage, host) => {
-    if (!host?.available || !chat || !model) return {id:''}
-    const target = await destination(host,chat,model)
-    return {id: Object.hasOwn(routes,target) ? target : ''}
+  attachmentTarget: async ([chat,model,folderId], _store, _storage, host) => {
+    if (!host?.available || !chat || !model) return {id:'',backend:''}
+    return composerTarget(host,chat,model,folderId)
   },
   uploadFile: async ([chat,model,target,picked,name,type,tray], _store, _storage, host) => {
     if (!host?.available || !Object.hasOwn(routes,target) || !picked.startsWith('app:/tmp/picked/')) {
       throw Error('No attachment route')
     }
-    if (target !== await destination(host,chat,model)) throw Error('Attachment destination changed')
+    if (target !== (await composerTarget(host,chat,model)).id) throw Error('Attachment destination changed')
     const headers = fileHeaders(name,type)
     if (target === 'device' || target === 'libreChat') headers['x-conduit-model'] = encodeURIComponent(model)
     if (target === 'device') {
