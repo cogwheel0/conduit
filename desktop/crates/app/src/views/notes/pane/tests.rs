@@ -158,13 +158,57 @@ fn return_in_the_title_moves_on_into_the_text(cx: &mut gpui_kit::TestAppContext)
         window.focus(&focus, cx);
     });
     vcx.run_until_parked();
-    vcx.simulate_keystrokes("cmd-right shift-enter r");
+    vcx.simulate_keystrokes("end shift-enter r");
     vcx.run_until_parked();
     assert_eq!(
         pane.read_with(vcx, |p, cx| p.title.read(cx).value().to_string()),
         "Trail log r",
         "a line break in the title becomes a space"
     );
+}
+
+/// A line break never reaches the title, and keeping it out is an edit
+/// Undo knows: text pasted over the title comes back out with one Undo, and
+/// Undo after Shift-Return steps back through what was typed before it.
+#[gpui_kit::test]
+fn a_title_keeps_its_undo_when_a_line_break_is_kept_out(cx: &mut gpui_kit::TestAppContext) {
+    let m = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    let (_daemon, _stores, area, vcx) = bench::open(cx);
+    let pane = bench::pane(&area, vcx);
+    let title = |vcx: &mut gpui_kit::VisualTestContext| {
+        pane.read_with(vcx, |p, cx| p.title.read(cx).value().to_string())
+    };
+    pane.update_in(vcx, |p, window, cx| {
+        let focus = p.title.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        p.title.update(cx, |t, cx| t.set_value("", window, cx));
+    });
+    vcx.run_until_parked();
+    vcx.simulate_input("Trail log");
+    vcx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("Ridge\nwalk".into()));
+    vcx.simulate_keystrokes(&format!("{m}-a {m}-v"));
+    vcx.run_until_parked();
+    assert_eq!(title(vcx), "Ridge walk", "the pasted break became a space");
+    vcx.simulate_keystrokes(&format!("{m}-z"));
+    vcx.run_until_parked();
+    assert_eq!(
+        title(vcx),
+        "Trail log",
+        "one Undo brings the typed title back"
+    );
+    vcx.simulate_keystrokes("end shift-enter");
+    vcx.run_until_parked();
+    assert_eq!(title(vcx), "Trail log ");
+    vcx.simulate_keystrokes(&format!("{m}-z"));
+    vcx.run_until_parked();
+    assert_eq!(title(vcx), "Trail log", "Undo takes back the space");
+    vcx.simulate_keystrokes(&format!("{m}-z"));
+    vcx.run_until_parked();
+    assert_eq!(title(vcx), "", "and then the typing before it");
 }
 
 /// New Note answered after another account signed in: the note made

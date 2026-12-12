@@ -50,13 +50,13 @@ use conduit_protocol::{
     NoteRecordingDto, NoteRecordingRef, NoteRecordingState, NoteRef, NoteSave, NoticeLevel, events,
     methods,
 };
-use gpui_kit::component::input::{InputEvent, InputState, Position, Textarea, TextareaState};
+use gpui_kit::component::input::{Enter, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Action, AnyElement, App, AsyncApp, ClickEvent, Context, Entity, EventEmitter, ExternalPaths,
-    FocusHandle, Focusable as _, FontWeight, KeyDownEvent, Role, SharedString, Subscription, Task,
-    WeakEntity, Window, div, px, relative,
+    FocusHandle, Focusable as _, FontWeight, Role, SharedString, Subscription, Task, WeakEntity,
+    Window, div, px, relative,
 };
 use serde_json::Value;
 
@@ -293,12 +293,10 @@ impl NotePane {
             e
         });
         let title = cx.new(|cx| {
-            // It wraps, so a long title stays in the text's column; Return
-            // is no line break (it goes on into the text, as from a one-line
-            // field: the title's key handler stops the key it passes on).
+            // It wraps, so a long title stays in the text's column; no line
+            // break goes in (see the title's Enter and paste handlers).
             TextareaState::new(window, cx)
                 .auto_grow(1, 6)
-                .submit_on_enter(true)
                 .placeholder(l.desktop_note_title_placeholder())
         });
         let dictation = {
@@ -320,33 +318,11 @@ impl NotePane {
             cx.subscribe_in(&editor, window, |this, _, e: &EditorEvent, window, cx| {
                 this.on_editor(e, window, cx)
             }),
-            cx.subscribe_in(
-                &title,
-                window,
-                |this, title, e: &InputEvent, window, cx| match e {
-                    InputEvent::Change => {
-                        // A title is one line: a break typed with Shift or
-                        // pasted becomes a space.
-                        let value = title.read(cx).value();
-                        if value.contains(['\n', '\r']) {
-                            let one = |s: &str| s.replace("\r\n", " ").replace(['\n', '\r'], " ");
-                            title.update(cx, |t, cx| {
-                                let caret = one(&value[..t.cursor().min(value.len())]);
-                                t.set_value(one(&value), window, cx);
-                                let at = caret.encode_utf16().count() as u32;
-                                t.set_cursor_position(Position::new(0, at), window, cx);
-                            });
-                        }
-                        this.edited(cx)
-                    }
-                    InputEvent::PressEnter { shift: false, .. } => {
-                        let focus = this.editor.read(cx).focus.clone();
-                        window.focus(&focus, cx);
-                    }
-                    InputEvent::Blur => this.save_now(cx),
-                    _ => {}
-                },
-            ),
+            cx.subscribe_in(&title, window, |this, _, e: &InputEvent, _, cx| match e {
+                InputEvent::Change => this.edited(cx),
+                InputEvent::Blur => this.save_now(cx),
+                _ => {}
+            }),
             cx.subscribe_in(&dictation, window, |this, _, e: &DictationEvent, _, cx| {
                 this.on_dictation(e, cx)
             }),
@@ -1150,7 +1126,19 @@ impl Render for NotePane {
                     self.title
                         .update(cx, |i, cx| i.set_placeholder(hint, window, cx));
                 }
+                let paste_into = self.title.downgrade();
                 let title_input = Textarea::new(&self.title)
+                    // Pasted lines become one, in a single edit Undo takes
+                    // back whole.
+                    .on_paste(move |item, window, cx| {
+                        let Some(text) = item.text().filter(|t| t.contains(['\n', '\r'])) else {
+                            return false;
+                        };
+                        let one = text.replace("\r\n", " ").replace(['\n', '\r'], " ");
+                        paste_into
+                            .update(cx, |t, cx| t.replace(one, window, cx))
+                            .is_ok()
+                    })
                     .appearance(false)
                     .bordered(false)
                     .px_0()
@@ -1190,14 +1178,18 @@ impl Render for NotePane {
                             // padding: undo it, so the title lines up with
                             // the date and the text.
                             .mx(-gpui_kit::component::Size::Medium.input_px())
-                            // The Return the field passes on (it submits)
-                            // would still arrive as typed text: stop it.
-                            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                                let k = &ev.keystroke;
-                                if k.key == "enter" && !k.modifiers.modified() {
+                            // Return goes on into the text, as from a one-line
+                            // field; Shift-Return types a space. Each is taken
+                            // before the field can make it a line break, and
+                            // the space is an edit Undo knows.
+                            .capture_action(cx.listener(|this, e: &Enter, window, cx| {
+                                cx.stop_propagation();
+                                if e.shift {
+                                    let title = this.title.clone();
+                                    title.update(cx, |t, cx| t.replace(" ", window, cx));
+                                } else {
                                     let focus = this.editor.read(cx).focus.clone();
                                     window.focus(&focus, cx);
-                                    cx.stop_propagation();
                                 }
                             }))
                             .child(title_input),
