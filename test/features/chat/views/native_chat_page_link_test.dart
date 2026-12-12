@@ -123,7 +123,6 @@ void main() {
       sendStarted: (_) {},
       sendSettled: (_, _) {},
       runAttachAction: (_) {},
-      attachActionNeedsStandardPage: (_) => false,
       attachFiles: (_, _, _, _) {},
       pasteImages: (_, _, _) {},
       removeAttachment: (_) {},

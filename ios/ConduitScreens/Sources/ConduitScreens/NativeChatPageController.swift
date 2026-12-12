@@ -816,6 +816,7 @@
         composer.showPanel(nil)
         composer.endEditing()
       }
+      if id == ComparisonSetup.panelAction { return startCompare() }
       handOff?(.attachAction(id))
     }
 
@@ -1262,7 +1263,7 @@
     /// Sends `words` in the app's open chat. `typed` is the composer's text
     /// when it sent them (a follow-up sends none): cleared at once, as
     /// Flutter's composer clears, and put back if the send is refused.
-    func send(_ words: String, typed: String?) {
+    func send(_ words: String, typed: String?, compare: [String] = []) {
       guard let model, let transcript, ComposerRules.sends(dictation: facts.dictation) else { return }
       if typed != nil {
         composer.text = ""
@@ -1296,7 +1297,7 @@
       Task { [weak self] in
         do {
           try await model.send(
-            words, typed: typed, files: files, shownTray: shown, followUp: typed == nil)
+            words, typed: typed, files: files, shownTray: shown, followUp: typed == nil, compare: compare)
           settle(true)
         } catch let held as RefusalHeldAside {
           settle(false)
@@ -1319,6 +1320,7 @@
           {
             self.putBack(back, chatId: model.chatId)
           }
+          if same { self.compareRefused(reason, sent: compare, conversation) }
         }
       }
     }
@@ -1411,6 +1413,9 @@
     let sheets = ChatPageSheets()
     lazy var compareActions: ChatCompareActions? = client.map { client in
       ChatCompareActions(client: client) { [weak self] in (self?.model?.chatId, self?.model?.conversation ?? -1) }
+    }
+    lazy var compareStart: ChatCompareStart? = client.map { client in
+      ChatCompareStart(client: client) { [weak self] in self?.model?.conversation ?? -1 }
     }
 
     override func viewWillLayoutSubviews() {

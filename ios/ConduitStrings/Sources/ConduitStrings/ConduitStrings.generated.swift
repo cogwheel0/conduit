@@ -168,6 +168,22 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("Sloučení odpovědí se nezdařilo. Původní odpovědi zůstávají beze změny."),
         "chatMergeErrorNotMergeable": .text("Než půjde odpovědi sloučit, každá z nich musí skončit nějakým textem."),
         "chatMergeErrorOwnerChanged": .text("Účet nebo chat se změnil, proto bylo sloučení zastaveno."),
+        "chatCompareModelsAction": .text("Porovnat modely"),
+        "chatCompareModelsDescription": .text("Odeslat dvěma modelům a porovnat odpovědi."),
+        "chatCompareNeedsMessage": .text("Nejprve napište zprávu"),
+        "chatCompareFirstModel": .text("První model"),
+        "chatCompareSecondModel": .text("Druhý model"),
+        "chatCompareChooseModel": .text("Vyberte model"),
+        "chatCompareStart": .text("Porovnat"),
+        "chatCompareErrorUnavailable": .text("Porovnávání modelů není v tomto chatu k dispozici."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ není na tomto serveru k dispozici.", .other: "Modely %1$@ nejsou na tomto serveru k dispozici."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ neumí číst obrázky. Odstraňte obrázek nebo zvolte jiný model.", .other: "Modely %1$@ neumějí číst obrázky. Odstraňte obrázek nebo zvolte jiné modely."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ neumí použít vybraný terminál. Vypněte terminál nebo zvolte jiný model.", .other: "Modely %1$@ neumějí použít vybraný terminál. Vypněte terminál nebo zvolte jiné modely."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ neumí spouštět interpret kódu. Vypněte ho nebo zvolte jiný model.", .other: "Modely %1$@ neumějí spouštět interpret kódu. Vypněte ho nebo zvolte jiné modely."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Tento chat ukládá úroveň uvažování, kterou model %1$@ neumí použít. Odstraňte ji v nastavení chatu nebo zvolte jiný model.", .other: "Tento chat ukládá úroveň uvažování, kterou modely %1$@ neumějí použít. Odstraňte ji v nastavení chatu nebo zvolte jiné modely."])]),
+        "chatCompareErrorEffortPicker": .text("Zvolené modely potřebují různé úrovně uvažování. Nastavte pro oba stejnou úroveň nebo zvolte jiné modely."),
+        "chatCompareModelPair": .format("%1$@ a %2$@"),
+        "failedToLoadModels": .text("Modely se nepodařilo načíst"),
         "embedPreviewDescription": .text("Vložený náhled se načte, až ho budete potřebovat."),
         "toolCallEmbeddedOutput": .text("Vložený výstup"),
         "toolCallEmbeddedOutputDescription": .text("Náhled vloženého výstupu se načte na vyžádání."),
@@ -630,6 +646,22 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("Das Zusammenführen der Antworten ist fehlgeschlagen. Die ursprünglichen Antworten bleiben unverändert."),
         "chatMergeErrorNotMergeable": .text("Jede Antwort muss mit etwas Text enden, bevor sie zusammengeführt werden können."),
         "chatMergeErrorOwnerChanged": .text("Das Konto oder der Chat hat sich geändert, daher wurde das Zusammenführen abgebrochen."),
+        "chatCompareModelsAction": .text("Modelle vergleichen"),
+        "chatCompareModelsDescription": .text("An zwei Modelle senden und Antworten vergleichen."),
+        "chatCompareNeedsMessage": .text("Schreibe zuerst eine Nachricht"),
+        "chatCompareFirstModel": .text("Erstes Modell"),
+        "chatCompareSecondModel": .text("Zweites Modell"),
+        "chatCompareChooseModel": .text("Modell auswählen"),
+        "chatCompareStart": .text("Vergleichen"),
+        "chatCompareErrorUnavailable": .text("Der Modellvergleich ist in diesem Chat nicht verfügbar."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ ist auf diesem Server nicht verfügbar.", .other: "%1$@ sind auf diesem Server nicht verfügbar."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ kann keine Bilder lesen. Entferne das Bild oder wähle ein anderes Modell.", .other: "%1$@ können keine Bilder lesen. Entferne das Bild oder wähle andere Modelle."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ kann das ausgewählte Terminal nicht verwenden. Schalte das Terminal aus oder wähle ein anderes Modell.", .other: "%1$@ können das ausgewählte Terminal nicht verwenden. Schalte das Terminal aus oder wähle andere Modelle."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ kann den Code-Interpreter nicht ausführen. Schalte ihn aus oder wähle ein anderes Modell.", .other: "%1$@ können den Code-Interpreter nicht ausführen. Schalte ihn aus oder wähle andere Modelle."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Dieser Chat speichert einen Reasoning-Aufwand, den %1$@ nicht verwenden kann. Entferne ihn in den Chat-Einstellungen oder wähle ein anderes Modell.", .other: "Dieser Chat speichert einen Reasoning-Aufwand, den %1$@ nicht verwenden können. Entferne ihn in den Chat-Einstellungen oder wähle andere Modelle."])]),
+        "chatCompareErrorEffortPicker": .text("Die gewählten Modelle benötigen unterschiedliche Reasoning-Aufwände. Lege für beide denselben Aufwand fest oder wähle andere Modelle."),
+        "chatCompareModelPair": .format("%1$@ und %2$@"),
+        "failedToLoadModels": .text("Modelle konnten nicht geladen werden"),
         "embedPreviewDescription": .text("Lade die eingebettete Vorschau, wenn du sie brauchst."),
         "toolCallEmbeddedOutput": .text("Eingebettete Ausgabe"),
         "toolCallEmbeddedOutputDescription": .text("Die Vorschau der eingebetteten Ausgabe wird bei Bedarf geladen."),
@@ -1092,6 +1124,22 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("Falló la combinación de las respuestas. Las respuestas originales no han cambiado."),
         "chatMergeErrorNotMergeable": .text("Todas las respuestas deben terminar con algo de texto antes de poder combinarse."),
         "chatMergeErrorOwnerChanged": .text("La cuenta o el chat cambió, así que se detuvo la combinación."),
+        "chatCompareModelsAction": .text("Comparar modelos"),
+        "chatCompareModelsDescription": .text("Envía a dos modelos y compara las respuestas."),
+        "chatCompareNeedsMessage": .text("Escribe primero un mensaje"),
+        "chatCompareFirstModel": .text("Primer modelo"),
+        "chatCompareSecondModel": .text("Segundo modelo"),
+        "chatCompareChooseModel": .text("Elegir un modelo"),
+        "chatCompareStart": .text("Comparar"),
+        "chatCompareErrorUnavailable": .text("Comparar modelos no está disponible en este chat."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ no está disponible en este servidor.", .other: "%1$@ no están disponibles en este servidor."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ no puede leer imágenes. Quita la imagen o elige otro modelo.", .other: "%1$@ no pueden leer imágenes. Quita la imagen o elige otros modelos."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ no puede usar el terminal seleccionado. Desactiva el terminal o elige otro modelo.", .other: "%1$@ no pueden usar el terminal seleccionado. Desactiva el terminal o elige otros modelos."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ no puede ejecutar el intérprete de código. Desactívalo o elige otro modelo.", .other: "%1$@ no pueden ejecutar el intérprete de código. Desactívalo o elige otros modelos."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Este chat guarda un esfuerzo de razonamiento que %1$@ no puede usar. Quítalo en los ajustes del chat o elige otro modelo.", .other: "Este chat guarda un esfuerzo de razonamiento que %1$@ no pueden usar. Quítalo en los ajustes del chat o elige otros modelos."])]),
+        "chatCompareErrorEffortPicker": .text("Los modelos elegidos necesitan esfuerzos de razonamiento distintos. Establece el mismo esfuerzo para ambos o elige otros modelos."),
+        "chatCompareModelPair": .format("%1$@ y %2$@"),
+        "failedToLoadModels": .text("No se pudieron cargar los modelos"),
         "embedPreviewDescription": .text("Carga la vista previa incrustada cuando la necesites."),
         "toolCallEmbeddedOutput": .text("Salida incrustada"),
         "toolCallEmbeddedOutputDescription": .text("La vista previa de la salida incrustada se carga cuando la pidas."),
@@ -1554,6 +1602,22 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("La fusion des réponses a échoué. Les réponses d'origine restent inchangées."),
         "chatMergeErrorNotMergeable": .text("Chaque réponse doit se terminer par du texte avant de pouvoir être fusionnée."),
         "chatMergeErrorOwnerChanged": .text("Le compte ou le chat a changé, la fusion a donc été arrêtée."),
+        "chatCompareModelsAction": .text("Comparer des modèles"),
+        "chatCompareModelsDescription": .text("Envoyer à deux modèles et comparer les réponses."),
+        "chatCompareNeedsMessage": .text("Écrivez d'abord un message"),
+        "chatCompareFirstModel": .text("Premier modèle"),
+        "chatCompareSecondModel": .text("Deuxième modèle"),
+        "chatCompareChooseModel": .text("Choisir un modèle"),
+        "chatCompareStart": .text("Comparer"),
+        "chatCompareErrorUnavailable": .text("La comparaison de modèles n'est pas disponible dans ce chat."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ n'est pas disponible sur ce serveur.", .other: "%1$@ ne sont pas disponibles sur ce serveur."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ ne peut pas lire les images. Retirez l'image ou choisissez un autre modèle.", .other: "%1$@ ne peuvent pas lire les images. Retirez l'image ou choisissez d'autres modèles."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ ne peut pas utiliser le terminal sélectionné. Désactivez le terminal ou choisissez un autre modèle.", .other: "%1$@ ne peuvent pas utiliser le terminal sélectionné. Désactivez le terminal ou choisissez d'autres modèles."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ ne peut pas exécuter l'interpréteur de code. Désactivez-le ou choisissez un autre modèle.", .other: "%1$@ ne peuvent pas exécuter l'interpréteur de code. Désactivez-le ou choisissez d'autres modèles."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Ce chat enregistre un niveau de raisonnement que %1$@ ne peut pas utiliser. Supprimez-le dans les réglages du chat ou choisissez un autre modèle.", .other: "Ce chat enregistre un niveau de raisonnement que %1$@ ne peuvent pas utiliser. Supprimez-le dans les réglages du chat ou choisissez d'autres modèles."])]),
+        "chatCompareErrorEffortPicker": .text("Les modèles choisis nécessitent des niveaux de raisonnement différents. Définissez le même niveau pour les deux ou choisissez d'autres modèles."),
+        "chatCompareModelPair": .format("%1$@ et %2$@"),
+        "failedToLoadModels": .text("Échec du chargement des modèles"),
         "embedPreviewDescription": .text("Chargez l’aperçu intégré quand vous en avez besoin."),
         "toolCallEmbeddedOutput": .text("Sortie intégrée"),
         "toolCallEmbeddedOutputDescription": .text("L'aperçu de la sortie intégrée se charge à la demande."),
@@ -2016,6 +2080,22 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("L'unione delle risposte non è riuscita. Le risposte originali restano invariate."),
         "chatMergeErrorNotMergeable": .text("Ogni risposta deve terminare con del testo prima di poter essere unita."),
         "chatMergeErrorOwnerChanged": .text("L'account o la chat sono cambiati, quindi l'unione è stata interrotta."),
+        "chatCompareModelsAction": .text("Confronta modelli"),
+        "chatCompareModelsDescription": .text("Invia a due modelli e confronta le risposte."),
+        "chatCompareNeedsMessage": .text("Scrivi prima un messaggio"),
+        "chatCompareFirstModel": .text("Primo modello"),
+        "chatCompareSecondModel": .text("Secondo modello"),
+        "chatCompareChooseModel": .text("Scegli un modello"),
+        "chatCompareStart": .text("Confronta"),
+        "chatCompareErrorUnavailable": .text("Il confronto tra modelli non è disponibile in questa chat."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ non è disponibile su questo server.", .other: "%1$@ non sono disponibili su questo server."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ non può leggere le immagini. Rimuovi l'immagine o scegli un altro modello.", .other: "%1$@ non possono leggere le immagini. Rimuovi l'immagine o scegli altri modelli."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ non può usare il terminale selezionato. Disattiva il terminale o scegli un altro modello.", .other: "%1$@ non possono usare il terminale selezionato. Disattiva il terminale o scegli altri modelli."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ non può eseguire l'interprete di codice. Disattivalo o scegli un altro modello.", .other: "%1$@ non possono eseguire l'interprete di codice. Disattivalo o scegli altri modelli."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Questa chat salva un livello di ragionamento che %1$@ non può usare. Rimuovilo nelle impostazioni della chat o scegli un altro modello.", .other: "Questa chat salva un livello di ragionamento che %1$@ non possono usare. Rimuovilo nelle impostazioni della chat o scegli altri modelli."])]),
+        "chatCompareErrorEffortPicker": .text("I modelli scelti richiedono livelli di ragionamento diversi. Imposta lo stesso livello per entrambi o scegli altri modelli."),
+        "chatCompareModelPair": .format("%1$@ e %2$@"),
+        "failedToLoadModels": .text("Impossibile caricare i modelli"),
         "embedPreviewDescription": .text("Carica l'anteprima incorporata quando ti serve."),
         "toolCallEmbeddedOutput": .text("Output incorporato"),
         "toolCallEmbeddedOutputDescription": .text("L'anteprima dell'output incorporato viene caricata su richiesta."),
@@ -2478,6 +2558,22 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("応答の統合に失敗しました。元の応答は変更されていません。"),
         "chatMergeErrorNotMergeable": .text("統合するには、すべての応答がテキストで終わっている必要があります。"),
         "chatMergeErrorOwnerChanged": .text("アカウントまたはチャットが変更されたため、統合を中止しました。"),
+        "chatCompareModelsAction": .text("モデルを比較"),
+        "chatCompareModelsDescription": .text("2つのモデルに送信して応答を比較します。"),
+        "chatCompareNeedsMessage": .text("先にメッセージを入力してください"),
+        "chatCompareFirstModel": .text("1つ目のモデル"),
+        "chatCompareSecondModel": .text("2つ目のモデル"),
+        "chatCompareChooseModel": .text("モデルを選択"),
+        "chatCompareStart": .text("比較する"),
+        "chatCompareErrorUnavailable": .text("このチャットではモデルの比較を利用できません。"),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ はこのサーバーで利用できません。"])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ は画像を読み取れません。画像を削除するか、別のモデルを選択してください。"])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ は選択したターミナルを使用できません。ターミナルをオフにするか、別のモデルを選択してください。"])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ はコードインタープリターを実行できません。オフにするか、別のモデルを選択してください。"])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "このチャットには、%1$@ が使用できない推論の強度が保存されています。チャット設定で削除するか、別のモデルを選択してください。"])]),
+        "chatCompareErrorEffortPicker": .text("選択したモデルには、それぞれ異なる推論の強度が必要です。両方に同じ強度を設定するか、別のモデルを選択してください。"),
+        "chatCompareModelPair": .format("%1$@ と %2$@"),
+        "failedToLoadModels": .text("モデルの読み込みに失敗しました"),
         "embedPreviewDescription": .text("必要なときに埋め込みプレビューを読み込みます。"),
         "toolCallEmbeddedOutput": .text("埋め込み出力"),
         "toolCallEmbeddedOutputDescription": .text("埋め込み出力のプレビューは必要なときに読み込めます。"),
@@ -2940,6 +3036,22 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("응답을 병합하지 못했습니다. 원래 응답은 변경되지 않았습니다."),
         "chatMergeErrorNotMergeable": .text("병합하려면 모든 응답이 텍스트로 끝나야 합니다."),
         "chatMergeErrorOwnerChanged": .text("계정 또는 채팅이 변경되어 병합이 중지되었습니다."),
+        "chatCompareModelsAction": .text("모델 비교"),
+        "chatCompareModelsDescription": .text("두 모델에 보내 응답을 비교합니다."),
+        "chatCompareNeedsMessage": .text("먼저 메시지를 입력하세요"),
+        "chatCompareFirstModel": .text("첫 번째 모델"),
+        "chatCompareSecondModel": .text("두 번째 모델"),
+        "chatCompareChooseModel": .text("모델 선택"),
+        "chatCompareStart": .text("비교"),
+        "chatCompareErrorUnavailable": .text("이 채팅에서는 모델 비교를 사용할 수 없습니다."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@은(는) 이 서버에서 사용할 수 없습니다."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@은(는) 이미지를 읽을 수 없습니다. 이미지를 제거하거나 다른 모델을 선택하세요."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@은(는) 선택한 터미널을 사용할 수 없습니다. 터미널을 끄거나 다른 모델을 선택하세요."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@은(는) 코드 인터프리터를 실행할 수 없습니다. 코드 인터프리터를 끄거나 다른 모델을 선택하세요."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "이 채팅에는 %1$@이(가) 사용할 수 없는 추론 강도가 저장되어 있습니다. 채팅 설정에서 제거하거나 다른 모델을 선택하세요."])]),
+        "chatCompareErrorEffortPicker": .text("선택한 모델마다 필요한 추론 강도가 다릅니다. 두 모델에 같은 강도를 설정하거나 다른 모델을 선택하세요."),
+        "chatCompareModelPair": .format("%1$@ 및 %2$@"),
+        "failedToLoadModels": .text("모델을 불러오지 못했습니다"),
         "embedPreviewDescription": .text("필요할 때 임베드 미리보기를 불러옵니다."),
         "toolCallEmbeddedOutput": .text("임베드된 출력"),
         "toolCallEmbeddedOutputDescription": .text("임베드된 출력의 미리보기는 필요할 때 불러옵니다."),
@@ -3402,6 +3514,22 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("Het samenvoegen van de reacties is mislukt. De oorspronkelijke reacties zijn ongewijzigd."),
         "chatMergeErrorNotMergeable": .text("Elke reactie moet met tekst eindigen voordat ze kunnen worden samengevoegd."),
         "chatMergeErrorOwnerChanged": .text("Het account of de chat is gewijzigd, dus het samenvoegen is gestopt."),
+        "chatCompareModelsAction": .text("Modellen vergelijken"),
+        "chatCompareModelsDescription": .text("Stuur naar twee modellen en vergelijk de reacties."),
+        "chatCompareNeedsMessage": .text("Typ eerst een bericht"),
+        "chatCompareFirstModel": .text("Eerste model"),
+        "chatCompareSecondModel": .text("Tweede model"),
+        "chatCompareChooseModel": .text("Kies een model"),
+        "chatCompareStart": .text("Vergelijken"),
+        "chatCompareErrorUnavailable": .text("Modellen vergelijken is niet beschikbaar in deze chat."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ is niet beschikbaar op deze server.", .other: "%1$@ zijn niet beschikbaar op deze server."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ kan geen afbeeldingen lezen. Verwijder de afbeelding of kies een ander model.", .other: "%1$@ kunnen geen afbeeldingen lezen. Verwijder de afbeelding of kies andere modellen."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ kan de geselecteerde terminal niet gebruiken. Schakel de terminal uit of kies een ander model.", .other: "%1$@ kunnen de geselecteerde terminal niet gebruiken. Schakel de terminal uit of kies andere modellen."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ kan de code-interpreter niet uitvoeren. Schakel de interpreter uit of kies een ander model.", .other: "%1$@ kunnen de code-interpreter niet uitvoeren. Schakel de interpreter uit of kies andere modellen."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Deze chat slaat een redeneerniveau op dat %1$@ niet kan gebruiken. Verwijder het in de chatinstellingen of kies een ander model.", .other: "Deze chat slaat een redeneerniveau op dat %1$@ niet kunnen gebruiken. Verwijder het in de chatinstellingen of kies andere modellen."])]),
+        "chatCompareErrorEffortPicker": .text("De gekozen modellen hebben verschillende redeneerniveaus nodig. Stel voor beide hetzelfde niveau in of kies andere modellen."),
+        "chatCompareModelPair": .format("%1$@ en %2$@"),
+        "failedToLoadModels": .text("Kan modellen niet laden"),
         "embedPreviewDescription": .text("Laad de ingesloten voorvertoning wanneer je die nodig hebt."),
         "toolCallEmbeddedOutput": .text("Ingesloten uitvoer"),
         "toolCallEmbeddedOutputDescription": .text("De voorvertoning van de ingesloten uitvoer wordt op verzoek geladen."),
@@ -3864,6 +3992,22 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("Nie udało się scalić odpowiedzi. Oryginalne odpowiedzi pozostały bez zmian."),
         "chatMergeErrorNotMergeable": .text("Każda odpowiedź musi kończyć się tekstem, aby można je było scalić."),
         "chatMergeErrorOwnerChanged": .text("Konto lub czat zostały zmienione, więc scalanie zostało zatrzymane."),
+        "chatCompareModelsAction": .text("Porównaj modele"),
+        "chatCompareModelsDescription": .text("Wyślij do dwóch modeli i porównaj odpowiedzi."),
+        "chatCompareNeedsMessage": .text("Najpierw wpisz wiadomość"),
+        "chatCompareFirstModel": .text("Pierwszy model"),
+        "chatCompareSecondModel": .text("Drugi model"),
+        "chatCompareChooseModel": .text("Wybierz model"),
+        "chatCompareStart": .text("Porównaj"),
+        "chatCompareErrorUnavailable": .text("Porównywanie modeli nie jest dostępne w tym czacie."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ jest niedostępny na tym serwerze.", .other: "Modele %1$@ są niedostępne na tym serwerze."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ nie potrafi czytać obrazów. Usuń obraz lub wybierz inny model.", .other: "Modele %1$@ nie potrafią czytać obrazów. Usuń obraz lub wybierz inne modele."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ nie może używać wybranego terminala. Wyłącz terminal lub wybierz inny model.", .other: "Modele %1$@ nie mogą używać wybranego terminala. Wyłącz terminal lub wybierz inne modele."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ nie może uruchamiać interpretera kodu. Wyłącz go lub wybierz inny model.", .other: "Modele %1$@ nie mogą uruchamiać interpretera kodu. Wyłącz go lub wybierz inne modele."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Ten czat zapisuje poziom rozumowania, którego model %1$@ nie może używać. Usuń go w ustawieniach czatu lub wybierz inny model.", .other: "Ten czat zapisuje poziom rozumowania, którego modele %1$@ nie mogą używać. Usuń go w ustawieniach czatu lub wybierz inne modele."])]),
+        "chatCompareErrorEffortPicker": .text("Wybrane modele wymagają różnych poziomów rozumowania. Ustaw ten sam poziom dla obu albo wybierz inne modele."),
+        "chatCompareModelPair": .format("%1$@ i %2$@"),
+        "failedToLoadModels": .text("Nie udało się wczytać modeli"),
         "embedPreviewDescription": .text("Wczytaj osadzony podgląd, gdy będzie potrzebny."),
         "toolCallEmbeddedOutput": .text("Osadzone wyjście"),
         "toolCallEmbeddedOutputDescription": .text("Podgląd osadzonego wyjścia wczytuje się na żądanie."),
@@ -4326,6 +4470,22 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("Не удалось объединить ответы. Исходные ответы не изменены."),
         "chatMergeErrorNotMergeable": .text("Чтобы объединить ответы, каждый из них должен завершаться текстом."),
         "chatMergeErrorOwnerChanged": .text("Аккаунт или чат изменился, поэтому объединение остановлено."),
+        "chatCompareModelsAction": .text("Сравнить модели"),
+        "chatCompareModelsDescription": .text("Отправить двум моделям и сравнить ответы."),
+        "chatCompareNeedsMessage": .text("Сначала введите сообщение"),
+        "chatCompareFirstModel": .text("Первая модель"),
+        "chatCompareSecondModel": .text("Вторая модель"),
+        "chatCompareChooseModel": .text("Выберите модель"),
+        "chatCompareStart": .text("Сравнить"),
+        "chatCompareErrorUnavailable": .text("Сравнение моделей недоступно в этом чате."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Модель %1$@ недоступна на этом сервере.", .other: "Модели %1$@ недоступны на этом сервере."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Модель %1$@ не умеет читать изображения. Удалите изображение или выберите другую модель.", .other: "Модели %1$@ не умеют читать изображения. Удалите изображение или выберите другие модели."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Модель %1$@ не может использовать выбранный терминал. Отключите терминал или выберите другую модель.", .other: "Модели %1$@ не могут использовать выбранный терминал. Отключите терминал или выберите другие модели."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Модель %1$@ не может запускать интерпретатор кода. Отключите его или выберите другую модель.", .other: "Модели %1$@ не могут запускать интерпретатор кода. Отключите его или выберите другие модели."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "В этом чате сохранён уровень рассуждений, который модель %1$@ не может использовать. Удалите его в настройках чата или выберите другую модель.", .other: "В этом чате сохранён уровень рассуждений, который модели %1$@ не могут использовать. Удалите его в настройках чата или выберите другие модели."])]),
+        "chatCompareErrorEffortPicker": .text("Выбранным моделям нужны разные уровни рассуждений. Задайте одинаковый уровень для обеих или выберите другие модели."),
+        "chatCompareModelPair": .format("%1$@ и %2$@"),
+        "failedToLoadModels": .text("Не удалось загрузить модели"),
         "embedPreviewDescription": .text("Загрузите встроенный предпросмотр, когда он понадобится."),
         "toolCallEmbeddedOutput": .text("Встроенный вывод"),
         "toolCallEmbeddedOutputDescription": .text("Предпросмотр встроенного вывода загружается по запросу."),
@@ -4788,6 +4948,22 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("Zlúčenie odpovedí zlyhalo. Pôvodné odpovede zostávajú nezmenené."),
         "chatMergeErrorNotMergeable": .text("Skôr než sa odpovede dajú zlúčiť, každá z nich musí končiť nejakým textom."),
         "chatMergeErrorOwnerChanged": .text("Účet alebo chat sa zmenil, preto sa zlúčenie zastavilo."),
+        "chatCompareModelsAction": .text("Porovnať modely"),
+        "chatCompareModelsDescription": .text("Odoslať dvom modelom a porovnať odpovede."),
+        "chatCompareNeedsMessage": .text("Najprv napíšte správu"),
+        "chatCompareFirstModel": .text("Prvý model"),
+        "chatCompareSecondModel": .text("Druhý model"),
+        "chatCompareChooseModel": .text("Vyberte model"),
+        "chatCompareStart": .text("Porovnať"),
+        "chatCompareErrorUnavailable": .text("Porovnávanie modelov nie je v tomto chate k dispozícii."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ nie je na tomto serveri k dispozícii.", .other: "Modely %1$@ nie sú na tomto serveri k dispozícii."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ nevie čítať obrázky. Odstráňte obrázok alebo vyberte iný model.", .other: "Modely %1$@ nevedia čítať obrázky. Odstráňte obrázok alebo vyberte iné modely."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ nevie použiť vybraný terminál. Vypnite terminál alebo vyberte iný model.", .other: "Modely %1$@ nevedia použiť vybraný terminál. Vypnite terminál alebo vyberte iné modely."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ nevie spúšťať interpret kódu. Vypnite ho alebo vyberte iný model.", .other: "Modely %1$@ nevedia spúšťať interpret kódu. Vypnite ho alebo vyberte iné modely."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Tento chat ukladá úroveň uvažovania, ktorú model %1$@ nevie použiť. Odstráňte ju v nastaveniach chatu alebo vyberte iný model.", .other: "Tento chat ukladá úroveň uvažovania, ktorú modely %1$@ nevedia použiť. Odstráňte ju v nastaveniach chatu alebo vyberte iné modely."])]),
+        "chatCompareErrorEffortPicker": .text("Vybrané modely potrebujú rôzne úrovne uvažovania. Nastavte pre oba rovnakú úroveň alebo vyberte iné modely."),
+        "chatCompareModelPair": .format("%1$@ a %2$@"),
+        "failedToLoadModels": .text("Modely sa nepodarilo načítať"),
         "embedPreviewDescription": .text("Vložená ukážka sa načíta, keď ju budete potrebovať."),
         "toolCallEmbeddedOutput": .text("Vložený výstup"),
         "toolCallEmbeddedOutputDescription": .text("Ukážka vloženého výstupu sa načíta na požiadanie."),
@@ -5250,6 +5426,22 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("合并回复失败。原始回复未更改。"),
         "chatMergeErrorNotMergeable": .text("每条回复都必须以文本结尾，才能合并。"),
         "chatMergeErrorOwnerChanged": .text("账户或聊天已更改，因此合并已停止。"),
+        "chatCompareModelsAction": .text("比较模型"),
+        "chatCompareModelsDescription": .text("发送给两个模型并比较回复。"),
+        "chatCompareNeedsMessage": .text("请先输入消息"),
+        "chatCompareFirstModel": .text("第一个模型"),
+        "chatCompareSecondModel": .text("第二个模型"),
+        "chatCompareChooseModel": .text("选择模型"),
+        "chatCompareStart": .text("比较"),
+        "chatCompareErrorUnavailable": .text("此聊天中无法比较模型。"),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ 在此服务器上不可用。"])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ 无法读取图片。请移除图片或选择其他模型。"])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ 无法使用所选终端。请关闭终端或选择其他模型。"])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ 无法运行代码解释器。请将其关闭或选择其他模型。"])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "此聊天保存了 %1$@ 无法使用的推理强度。请在聊天设置中移除它，或选择其他模型。"])]),
+        "chatCompareErrorEffortPicker": .text("所选模型需要不同的推理强度。请为两者设置相同的强度，或选择其他模型。"),
+        "chatCompareModelPair": .format("%1$@ 和 %2$@"),
+        "failedToLoadModels": .text("无法加载模型"),
         "embedPreviewDescription": .text("需要时再加载嵌入预览。"),
         "toolCallEmbeddedOutput": .text("嵌入的输出"),
         "toolCallEmbeddedOutputDescription": .text("按需加载嵌入输出的预览。"),
@@ -5712,6 +5904,22 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("合併回覆失敗。原始回覆未變更。"),
         "chatMergeErrorNotMergeable": .text("每則回覆都必須以文字結尾，才能合併。"),
         "chatMergeErrorOwnerChanged": .text("帳戶或聊天已變更，因此合併已停止。"),
+        "chatCompareModelsAction": .text("比較模型"),
+        "chatCompareModelsDescription": .text("傳送給兩個模型並比較回覆。"),
+        "chatCompareNeedsMessage": .text("請先輸入訊息"),
+        "chatCompareFirstModel": .text("第一個模型"),
+        "chatCompareSecondModel": .text("第二個模型"),
+        "chatCompareChooseModel": .text("選擇模型"),
+        "chatCompareStart": .text("比較"),
+        "chatCompareErrorUnavailable": .text("此聊天中無法比較模型。"),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ 在此伺服器上無法使用。"])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ 無法讀取圖片。請移除圖片或選擇其他模型。"])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ 無法使用所選的終端機。請關閉終端機或選擇其他模型。"])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ 無法執行程式碼直譯器。請將其關閉或選擇其他模型。"])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "此聊天儲存了 %1$@ 無法使用的推理強度。請在聊天設定中移除，或選擇其他模型。"])]),
+        "chatCompareErrorEffortPicker": .text("所選模型需要不同的推理強度。請為兩者設定相同的強度，或選擇其他模型。"),
+        "chatCompareModelPair": .format("%1$@ 和 %2$@"),
+        "failedToLoadModels": .text("無法加載模型"),
         "embedPreviewDescription": .text("需要時再載入嵌入預覽。"),
         "toolCallEmbeddedOutput": .text("嵌入的輸出"),
         "toolCallEmbeddedOutputDescription": .text("視需要載入嵌入輸出的預覽。"),
@@ -6174,6 +6382,22 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("Merging the responses failed. The original responses are unchanged."),
         "chatMergeErrorNotMergeable": .text("Every response needs to finish with some text before they can be merged."),
         "chatMergeErrorOwnerChanged": .text("The account or chat changed, so the merge was stopped."),
+        "chatCompareModelsAction": .text("Compare Models"),
+        "chatCompareModelsDescription": .text("Send to two models and compare responses."),
+        "chatCompareNeedsMessage": .text("Type a message first"),
+        "chatCompareFirstModel": .text("First Model"),
+        "chatCompareSecondModel": .text("Second Model"),
+        "chatCompareChooseModel": .text("Choose a model"),
+        "chatCompareStart": .text("Compare"),
+        "chatCompareErrorUnavailable": .text("Comparing models isn't available in this chat."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ isn't available on this server.", .other: "%1$@ aren't available on this server."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ can't read images. Remove the image or choose another model.", .other: "%1$@ can't read images. Remove the image or choose other models."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ can't use the selected terminal. Turn the terminal off or choose another model.", .other: "%1$@ can't use the selected terminal. Turn the terminal off or choose other models."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ can't run the code interpreter. Turn it off or choose another model.", .other: "%1$@ can't run the code interpreter. Turn it off or choose other models."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "This chat saves a reasoning effort that %1$@ can't use. Remove it in chat settings or choose another model.", .other: "This chat saves a reasoning effort that %1$@ can't use. Remove it in chat settings or choose other models."])]),
+        "chatCompareErrorEffortPicker": .text("The chosen models need different reasoning efforts. Set the same effort for both or choose other models."),
+        "chatCompareModelPair": .format("%1$@ and %2$@"),
+        "failedToLoadModels": .text("Failed to load models"),
         "embedPreviewDescription": .text("Load the embedded preview when you need it."),
         "toolCallEmbeddedOutput": .text("Embedded Output"),
         "toolCallEmbeddedOutputDescription": .text("Load the embedded output preview on demand."),
@@ -6629,6 +6853,16 @@ extension ConduitStrings {
     ("chatMergeErrorFailed", \.chatMergeErrorFailed),
     ("chatMergeErrorNotMergeable", \.chatMergeErrorNotMergeable),
     ("chatMergeErrorOwnerChanged", \.chatMergeErrorOwnerChanged),
+    ("chatCompareModelsAction", \.chatCompareModelsAction),
+    ("chatCompareModelsDescription", \.chatCompareModelsDescription),
+    ("chatCompareNeedsMessage", \.chatCompareNeedsMessage),
+    ("chatCompareFirstModel", \.chatCompareFirstModel),
+    ("chatCompareSecondModel", \.chatCompareSecondModel),
+    ("chatCompareChooseModel", \.chatCompareChooseModel),
+    ("chatCompareStart", \.chatCompareStart),
+    ("chatCompareErrorUnavailable", \.chatCompareErrorUnavailable),
+    ("chatCompareErrorEffortPicker", \.chatCompareErrorEffortPicker),
+    ("failedToLoadModels", \.failedToLoadModels),
     ("embedPreviewDescription", \.embedPreviewDescription),
     ("toolCallEmbeddedOutput", \.toolCallEmbeddedOutput),
     ("toolCallEmbeddedOutputDescription", \.toolCallEmbeddedOutputDescription),
@@ -7698,6 +7932,98 @@ extension ConduitStrings {
   ///
   /// Shown when the account, server or chat changed while a merge was running, so the merge was stopped without saving.
   public var chatMergeErrorOwnerChanged: String { self.table.text("chatMergeErrorOwnerChanged") }
+
+  /// Compare Models
+  ///
+  /// Advanced composer command that sends the typed message to two models at once so their responses can be compared.
+  public var chatCompareModelsAction: String { self.table.text("chatCompareModelsAction") }
+
+  /// Send to two models and compare responses.
+  ///
+  /// Subtitle of the Compare models command and sheet: explains that the message goes to two models. Keep it short; it is shown on one or two lines.
+  public var chatCompareModelsDescription: String { self.table.text("chatCompareModelsDescription") }
+
+  /// Type a message first
+  ///
+  /// Subtitle of the disabled Compare models command while the composer is empty, and the notice if it is chosen then.
+  public var chatCompareNeedsMessage: String { self.table.text("chatCompareNeedsMessage") }
+
+  /// First Model
+  ///
+  /// Label of the first model slot in the Compare models sheet.
+  public var chatCompareFirstModel: String { self.table.text("chatCompareFirstModel") }
+
+  /// Second Model
+  ///
+  /// Label of the second model slot in the Compare models sheet.
+  public var chatCompareSecondModel: String { self.table.text("chatCompareSecondModel") }
+
+  /// Choose a model
+  ///
+  /// Placeholder shown in a model slot of the Compare models sheet until a model is chosen.
+  public var chatCompareChooseModel: String { self.table.text("chatCompareChooseModel") }
+
+  /// Compare
+  ///
+  /// Button of the Compare models sheet that sends the message to both chosen models.
+  public var chatCompareStart: String { self.table.text("chatCompareStart") }
+
+  /// Comparing models isn't available in this chat.
+  ///
+  /// Shown when a model comparison cannot be started in this chat (for example a temporary chat or a Direct or Hermes chat).
+  public var chatCompareErrorUnavailable: String { self.table.text("chatCompareErrorUnavailable") }
+
+  /// {count, plural, one{{models} isn't available on this server.} other{{models} aren't available on this server.}}
+  ///
+  /// Shown when a chosen model is not on the server's model list. models is the model name or names; count is how many models it names.
+  public func chatCompareErrorModelUnavailable(models a1: String, count a2: Int) -> String {
+    self.table.format("chatCompareErrorModelUnavailable", [a1 as NSString, a2])
+  }
+
+  /// {count, plural, one{{models} can't read images. Remove the image or choose another model.} other{{models} can't read images. Remove the image or choose other models.}}
+  ///
+  /// Shown when the message has an image and a chosen model cannot read images. models is the model name or names; count is how many models it names.
+  public func chatCompareErrorVision(models a1: String, count a2: Int) -> String {
+    self.table.format("chatCompareErrorVision", [a1 as NSString, a2])
+  }
+
+  /// {count, plural, one{{models} can't use the selected terminal. Turn the terminal off or choose another model.} other{{models} can't use the selected terminal. Turn the terminal off or choose other models.}}
+  ///
+  /// Shown when a terminal is selected and a chosen model cannot use it. models is the model name or names; count is how many models it names.
+  public func chatCompareErrorTerminal(models a1: String, count a2: Int) -> String {
+    self.table.format("chatCompareErrorTerminal", [a1 as NSString, a2])
+  }
+
+  /// {count, plural, one{{models} can't run the code interpreter. Turn it off or choose another model.} other{{models} can't run the code interpreter. Turn it off or choose other models.}}
+  ///
+  /// Shown when the code interpreter is on and a chosen model cannot run it. models is the model name or names; count is how many models it names.
+  public func chatCompareErrorInterpreter(models a1: String, count a2: Int) -> String {
+    self.table.format("chatCompareErrorInterpreter", [a1 as NSString, a2])
+  }
+
+  /// {count, plural, one{This chat saves a reasoning effort that {models} can't use. Remove it in chat settings or choose another model.} other{This chat saves a reasoning effort that {models} can't use. Remove it in chat settings or choose other models.}}
+  ///
+  /// Shown when the chat saves a reasoning effort that a chosen model cannot use, since one request sends the same setting to every model. models is the model name or names; count is how many models it names.
+  public func chatCompareErrorEffortOverride(models a1: String, count a2: Int) -> String {
+    self.table.format("chatCompareErrorEffortOverride", [a1 as NSString, a2])
+  }
+
+  /// The chosen models need different reasoning efforts. Set the same effort for both or choose other models.
+  ///
+  /// Shown when the chosen models hold different reasoning effort picks, since one request sends the same effort to both.
+  public var chatCompareErrorEffortPicker: String { self.table.text("chatCompareErrorEffortPicker") }
+
+  /// {first} and {second}
+  ///
+  /// Joins two model names in a comparison error, e.g. 'GPT-4o and Claude'. The first placeholder may itself be a comma-separated list when more names are joined.
+  public func chatCompareModelPair(first a1: String, second a2: String) -> String {
+    self.table.format("chatCompareModelPair", [a1 as NSString, a2 as NSString])
+  }
+
+  /// Failed to load models
+  ///
+  /// Error message shown when model list cannot be retrieved.
+  public var failedToLoadModels: String { self.table.text("failedToLoadModels") }
 
   /// Load the embedded preview when you need it.
   ///

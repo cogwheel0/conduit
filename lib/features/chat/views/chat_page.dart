@@ -143,8 +143,6 @@ import '../widgets/context_attachment_widget.dart';
 import '../widgets/server_file_picker_sheet.dart';
 import '../services/clipboard_attachment_service.dart';
 import '../services/file_attachment_service.dart';
-import '../widgets/composer_overflow_items.dart'
-    show composerActionNeedsStandardPage;
 import 'package:conduit_core/features/chat/composer/attach_owner.dart';
 import 'package:conduit_core/features/navigation/providers/handed_back_chat.dart'
     show resolveHandedBackChat;
@@ -5402,7 +5400,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         sendSettled: (send, accepted) =>
             link.composer?.sendSettled(send, accepted),
         runAttachAction: (id) => link.composer?.runAttachAction(id),
-        attachActionNeedsStandardPage: composerActionNeedsStandardPage,
         attachFiles: (paths, names, images, token) {
           if (!mounted) return;
           final owner = _nativePickOwner(token);

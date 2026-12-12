@@ -6382,7 +6382,7 @@
   "chatCompareChooseModel": "Vyberte model",
   "chatCompareStart": "Porovnat",
   "chatCompareErrorUnavailable": "Porovnávání modelů není v tomto chatu k dispozici.",
-  "chatCompareErrorModelUnavailable": "{count, plural, =1{Model {models} není na tomto serveru k dispozici.} other{Modely {models} nejsou na tomto serveru k dispozici.}}",
+  "chatCompareErrorModelUnavailable": "{count, plural, one{Model {models} není na tomto serveru k dispozici.} other{Modely {models} nejsou na tomto serveru k dispozici.}}",
   "@chatCompareErrorModelUnavailable": {
     "placeholders": {
       "models": {
@@ -6390,7 +6390,7 @@
       }
     }
   },
-  "chatCompareErrorVision": "{count, plural, =1{Model {models} neumí číst obrázky. Odstraňte obrázek nebo zvolte jiný model.} other{Modely {models} neumějí číst obrázky. Odstraňte obrázek nebo zvolte jiné modely.}}",
+  "chatCompareErrorVision": "{count, plural, one{Model {models} neumí číst obrázky. Odstraňte obrázek nebo zvolte jiný model.} other{Modely {models} neumějí číst obrázky. Odstraňte obrázek nebo zvolte jiné modely.}}",
   "@chatCompareErrorVision": {
     "placeholders": {
       "models": {
@@ -6398,7 +6398,7 @@
       }
     }
   },
-  "chatCompareErrorTerminal": "{count, plural, =1{Model {models} neumí použít vybraný terminál. Vypněte terminál nebo zvolte jiný model.} other{Modely {models} neumějí použít vybraný terminál. Vypněte terminál nebo zvolte jiné modely.}}",
+  "chatCompareErrorTerminal": "{count, plural, one{Model {models} neumí použít vybraný terminál. Vypněte terminál nebo zvolte jiný model.} other{Modely {models} neumějí použít vybraný terminál. Vypněte terminál nebo zvolte jiné modely.}}",
   "@chatCompareErrorTerminal": {
     "placeholders": {
       "models": {
@@ -6406,7 +6406,7 @@
       }
     }
   },
-  "chatCompareErrorInterpreter": "{count, plural, =1{Model {models} neumí spouštět interpret kódu. Vypněte ho nebo zvolte jiný model.} other{Modely {models} neumějí spouštět interpret kódu. Vypněte ho nebo zvolte jiné modely.}}",
+  "chatCompareErrorInterpreter": "{count, plural, one{Model {models} neumí spouštět interpret kódu. Vypněte ho nebo zvolte jiný model.} other{Modely {models} neumějí spouštět interpret kódu. Vypněte ho nebo zvolte jiné modely.}}",
   "@chatCompareErrorInterpreter": {
     "placeholders": {
       "models": {
@@ -6414,7 +6414,7 @@
       }
     }
   },
-  "chatCompareErrorEffortOverride": "{count, plural, =1{Tento chat ukládá úroveň uvažování, kterou model {models} neumí použít. Odstraňte ji v nastavení chatu nebo zvolte jiný model.} other{Tento chat ukládá úroveň uvažování, kterou modely {models} neumějí použít. Odstraňte ji v nastavení chatu nebo zvolte jiné modely.}}",
+  "chatCompareErrorEffortOverride": "{count, plural, one{Tento chat ukládá úroveň uvažování, kterou model {models} neumí použít. Odstraňte ji v nastavení chatu nebo zvolte jiný model.} other{Tento chat ukládá úroveň uvažování, kterou modely {models} neumějí použít. Odstraňte ji v nastavení chatu nebo zvolte jiné modely.}}",
   "@chatCompareErrorEffortOverride": {
     "placeholders": {
       "models": {
