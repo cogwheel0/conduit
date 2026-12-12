@@ -385,6 +385,9 @@ void main() {
                 .equals(ChatBackendNotReady.hermesNotConfigured),
           );
       check(container.read(chatMessagesProvider)).isEmpty();
+      // A new chat's settings are free again once its send is refused.
+      check(container.read(pendingOpenWebUiChatSettingsProvider.notifier).taken)
+          .isFalse();
     });
 
     test('a regenerate', () async {
@@ -615,12 +618,43 @@ void main() {
 
     test('a send goes nowhere', () async {
       final (:container, :hydration) = loading();
+      final pending = container.read(
+        pendingOpenWebUiChatSettingsProvider.notifier,
+      );
       final sending = durableSend(container, 'Plan the month', null);
+      // It took the new chat's settings as it began; the chat that opens
+      // instead lets them go.
+      check(pending.taken).isTrue();
       openOther(container);
+      check(pending.taken).isFalse();
       hydration.complete();
 
       await check(sending).throws<StateError>();
       check(container.read(chatMessagesProvider)).deepEquals(other);
+    });
+
+    test('a new chat\'s first send holds its settings as taken while it '
+        'waits, and lets them go however it ends', () async {
+      PendingOpenWebUiChatSettings pending(ProviderContainer container) =>
+          container.read(pendingOpenWebUiChatSettingsProvider.notifier);
+
+      // It goes on once its wait ends.
+      var (:container, :hydration) = loading();
+      final sending = durableSend(container, 'Plan the month', null);
+      check(pending(container).taken).isTrue();
+      hydration.complete();
+      await sending;
+      check(pending(container).taken).isFalse();
+
+      // The account changes while it waits.
+      (:container, :hydration) = loading();
+      final signedOut = durableSend(container, 'Plan the month', null);
+      check(pending(container).taken).isTrue();
+      container.invalidate(openWebUiAuthSessionEpochProvider);
+      check(pending(container).taken).isFalse();
+      hydration.complete();
+      await check(signedOut).throws<Object>();
+      check(pending(container).taken).isFalse();
     });
 
     test('a regenerate leaves the other chat alone', () async {
