@@ -4712,13 +4712,13 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     icon: '',
     systemPrompt: 'Keep answers short.',
     modelIds: <String>[],
-    knowledge: <FolderKnowledgeItem>[
-      FolderKnowledgeItem(type: 'note', id: 'note-1', name: 'Plan'),
-    ],
+    knowledge: [FolderKnowledgeItem(type: 'note', id: 'note-1', name: 'Plan')],
   ),
   'folderDraftModel': const FolderDraftModel(
     folderId: 'folder-1',
-    modelIds: <String>['fake-model'],
+    modelIds: ['fake-model', 'other-model'],
+    compare: true,
+    comparisonFallback: true,
   ),
   'folderDraftModelMissing': const FolderDraftModel(
     folderId: 'folder-1',

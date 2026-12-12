@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-cbb449207bd9"
+public let protocolVersion = "wire-883236485f68"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -15011,8 +15011,7 @@ public struct FolderKnowledgeItem: Codable, Equatable, Sendable {
   }
 }
 
-/// Reply to `folders.get` and `folders.update`: a folder's settings, as
-/// its page and settings sheet edit them.
+/// Settings returned by `folders.get` and `folders.update`.
 public struct FolderSettings: Codable, Equatable, Sendable {
   public var id: String
   public var name: String
@@ -15028,18 +15027,14 @@ public struct FolderSettings: Codable, Equatable, Sendable {
   public var ownerName: String?
   /// The name and icon may be changed (the account owns the folder).
   public var canRename: Bool
-  /// The system prompt, models and knowledge may be changed (the owner, or
-  /// a write grant).
+  /// The owner or a writer can change the models and knowledge.
   public var canWrite: Bool
-  /// The system prompt may be changed too (a write grant, and the
-  /// account's chat permissions allow system prompts).
+  /// System prompts also require the account's chat permission.
   public var canEditSystemPrompt: Bool
   /// Its access may be changed (Share Folder).
   public var canShare: Bool
-  /// The icons to choose from.
   public var iconChoices: [FolderIconChoice]
-  /// The models a folder may start its chats on: the server's own, not
-  /// this computer's Direct or Hermes ones.
+  /// Only server models can be folder defaults.
   public var modelChoices: [FolderModelChoice]
 
   public init(
@@ -15187,26 +15182,35 @@ public struct FolderUpdate: Codable, Equatable, Sendable {
 /// Reply to `folders.draftModel`: what a new chat in the folder starts on.
 public struct FolderDraftModel: Codable, Equatable, Sendable {
   public var folderId: String
-  /// The folder's default models this server offers, in slot order; the
-  /// first is the new chat's. Empty: the account's own default applies.
+  /// Available slots in order. Use the first or the account default if empty.
   public var modelIds: [String]
   /// The folder saved models, but the server offers none of them.
   public var missing: Bool
+  /// Start a stored draft with both slots, even with Advanced off.
+  public var compare: Bool
+  /// Warn that some saved slots could not be used, even if two remain.
+  public var comparisonFallback: Bool
 
   public init(
     folderId: String,
     modelIds: [String] = [],
-    missing: Bool = false
+    missing: Bool = false,
+    compare: Bool = false,
+    comparisonFallback: Bool = false
   ) {
     self.folderId = folderId
     self.modelIds = modelIds
     self.missing = missing
+    self.compare = compare
+    self.comparisonFallback = comparisonFallback
   }
 
   private enum CodingKeys: String, CodingKey {
     case folderId
     case modelIds
     case missing
+    case compare
+    case comparisonFallback
   }
 
   public init(from decoder: Decoder) throws {
@@ -15214,6 +15218,8 @@ public struct FolderDraftModel: Codable, Equatable, Sendable {
     self.folderId = try container.decode(String.self, forKey: .folderId)
     self.modelIds = try container.decodeIfPresent([String].self, forKey: .modelIds) ?? []
     self.missing = try container.decodeIfPresent(Bool.self, forKey: .missing) ?? false
+    self.compare = try container.decodeIfPresent(Bool.self, forKey: .compare) ?? false
+    self.comparisonFallback = try container.decodeIfPresent(Bool.self, forKey: .comparisonFallback) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -15221,6 +15227,8 @@ public struct FolderDraftModel: Codable, Equatable, Sendable {
     try container.encode(self.folderId, forKey: .folderId)
     try container.encode(self.modelIds, forKey: .modelIds)
     try container.encode(self.missing, forKey: .missing)
+    try container.encode(self.compare, forKey: .compare)
+    try container.encode(self.comparisonFallback, forKey: .comparisonFallback)
   }
 }
 

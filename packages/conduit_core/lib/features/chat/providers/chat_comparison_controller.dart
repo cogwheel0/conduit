@@ -63,30 +63,30 @@ final class ComparisonAdmissionException implements Exception {
       'ComparisonAdmissionException(${reason.name}, models: $modelIds)';
 }
 
-/// Whether this account, chat and model can run a comparison at all: a
-/// comparison is always a durable Open WebUI turn, so it needs what one needs.
-/// A project draft that starts with saved models to compare asks this, since
-/// applying a saved default is not the Advanced command.
-final comparisonRuntimeAvailableProvider = Provider<bool>((ref) {
-  final model = ref.watch(selectedModelProvider);
-  final active = ref.watch(activeConversationProvider);
-  return ref.watch(apiServiceProvider) != null &&
+/// A folder draft can use a different model from the open chat.
+final _comparisonModelAvailable = Provider.autoDispose.family<bool, Model>(
+  (ref, model) =>
+      ref.watch(apiServiceProvider) != null &&
       ref.watch(appDatabaseProvider) != null &&
       ref.watch(isAuthenticatedProvider2) &&
       !ref.watch(reviewerModeProvider) &&
-      !ref.watch(temporaryChatEnabledProvider) &&
-      !isTemporaryChat(active?.id) &&
-      (active == null || conversationUsesOpenWebUiStorage(active)) &&
-      model != null &&
       !isHermesModel(model) &&
       !isLibreChatModel(model) &&
       !hasReservedDirectIdentity(model) &&
-      ref.watch(directModelRegistryProvider).resolve(model) == null;
+      ref.watch(directModelRegistryProvider).resolve(model) == null,
+);
+
+final comparisonRuntimeAvailableProvider = Provider<bool>((ref) {
+  final model = ref.watch(selectedModelProvider);
+  final active = ref.watch(activeConversationProvider);
+  return model != null &&
+      !ref.watch(temporaryChatEnabledProvider) &&
+      !isTemporaryChat(active?.id) &&
+      (active == null || conversationUsesOpenWebUiStorage(active)) &&
+      ref.watch(_comparisonModelAvailable(model));
 });
 
-/// Whether the composer offers "Compare models". Advanced gates only this new
-/// command: it never decides what a saved comparison shows, and a comparison
-/// that is already running keeps its stop controls whatever the setting is.
+/// Advanced gates only the manual command. Saved pairs still compare.
 final comparisonCommandAvailableProvider = Provider<bool>((ref) {
   if (!ref.watch(
     appSettingsProvider.select((settings) => settings.advancedFeaturesEnabled),

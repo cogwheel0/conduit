@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-cbb449207bd9";
+pub const PROTOCOL_VERSION: &str = "wire-883236485f68";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -6430,8 +6430,7 @@ fn default_folder_knowledge_item_type() -> String {
     "file".to_owned()
 }
 
-/// Reply to `folders.get` and `folders.update`: a folder's settings, as
-/// its page and settings sheet edit them.
+/// Settings returned by `folders.get` and `folders.update`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderSettings {
@@ -6456,22 +6455,18 @@ pub struct FolderSettings {
     /// The name and icon may be changed (the account owns the folder).
     #[serde(default)]
     pub can_rename: bool,
-    /// The system prompt, models and knowledge may be changed (the owner, or
-    /// a write grant).
+    /// The owner or a writer can change the models and knowledge.
     #[serde(default)]
     pub can_write: bool,
-    /// The system prompt may be changed too (a write grant, and the
-    /// account's chat permissions allow system prompts).
+    /// System prompts also require the account's chat permission.
     #[serde(default)]
     pub can_edit_system_prompt: bool,
     /// Its access may be changed (Share Folder).
     #[serde(default)]
     pub can_share: bool,
-    /// The icons to choose from.
     #[serde(default)]
     pub icon_choices: Vec<FolderIconChoice>,
-    /// The models a folder may start its chats on: the server's own, not
-    /// this computer's Direct or Hermes ones.
+    /// Only server models can be folder defaults.
     #[serde(default)]
     pub model_choices: Vec<FolderModelChoice>,
 }
@@ -6499,13 +6494,18 @@ pub struct FolderUpdate {
 #[serde(rename_all = "camelCase")]
 pub struct FolderDraftModel {
     pub folder_id: String,
-    /// The folder's default models this server offers, in slot order; the
-    /// first is the new chat's. Empty: the account's own default applies.
+    /// Available slots in order. Use the first or the account default if empty.
     #[serde(default)]
     pub model_ids: Vec<String>,
     /// The folder saved models, but the server offers none of them.
     #[serde(default)]
     pub missing: bool,
+    /// Start a stored draft with both slots, even with Advanced off.
+    #[serde(default)]
+    pub compare: bool,
+    /// Warn that some saved slots could not be used, even if two remain.
+    #[serde(default)]
+    pub comparison_fallback: bool,
 }
 
 /// Reply to `chats.folder`: every conversation in a folder, newest first.
