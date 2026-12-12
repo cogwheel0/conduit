@@ -223,8 +223,10 @@ extension ComposerRules {
         voiceCall: true)
     }
 
-    /// Words queued or handed to Hermes are on their way.
-    var wordsOut: Bool { queue?.isBusy("words") ?? false }
+    /// Words queued or handed to Hermes are on their way, or a saved
+    /// recording's words are (Flutter's composer sends nothing while one
+    /// is transcribed: a send would discard it).
+    var wordsOut: Bool { (queue?.isBusy("words") ?? false) || recordings?.transcribing != nil }
 
     /// The composer as the busy rule draws it, Steer's menu with Redirect
     /// where the gateway offers it.
