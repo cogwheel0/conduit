@@ -129,6 +129,7 @@ final class HermesService {
     _unreadHere.clear();
     _opened.clear();
     _onPage.clear();
+    _shownAgain.clear();
     _archivedFailed = null;
     _paging.clear();
     _pagingMoved.clear();
@@ -483,6 +484,7 @@ final class HermesService {
   ) {
     final (:sessions, :archived, :archivedFailed) = read;
     _archivedFailed = archivedFailed;
+    _shownAgain.clear();
     _onPage
       ..clear()
       ..addAll([
@@ -495,6 +497,16 @@ final class HermesService {
     }
     // Gone (deleted, or never this connection's): no longer listed.
     _opened.removeWhere((id) => !_known.containsKey(id));
+    return _view(sessions, archived, archivedFailed: archivedFailed);
+  }
+
+  /// The windows' lists of [sessions] and [archived], with the sessions
+  /// opened past the page ([_opened]) as [_known] has them now.
+  HermesSessions _view(
+    List<HermesSessionSummary> sessions,
+    List<HermesSessionSummary> archived, {
+    required bool archivedFailed,
+  }) {
     final opened = [
       for (final id in _opened)
         if (_known[id] case final session? when !session.hidden) session,
@@ -636,6 +648,9 @@ final class HermesService {
   /// Whether the last list read could not read the archived sessions;
   /// null before a list was read from the connection in use.
   bool? _archivedFailed;
+
+  /// Sessions shown again since the last list read, in the order shown.
+  final Set<String> _shownAgain = <String>{};
 
   /// Reads the row of session [sessionId], opened though no list holds it,
   /// from the connection in use; dropped if the server changes meanwhile.
@@ -806,7 +821,8 @@ final class HermesService {
       session = await _setUnread(session, unread);
     }
     _stillServer(generation);
-    _known[session.id] = session;
+    _known[session.id] = _keptChange(request, session);
+    if (request.hidden == false) _shownAgain.add(session.id);
     _announce();
     return _sessionsAfterChange(generation);
   }

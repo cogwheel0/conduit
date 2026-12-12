@@ -27,27 +27,46 @@ extension HermesServiceSessionChanges on HermesService {
     }
   }
 
-  /// The gateway's last page ([_onPage]) with each row as [_known] has it
-  /// now: a session deleted or hidden since is gone, and one archived or
-  /// brought back is in its new list. Null when no list was read from the
-  /// connection in use.
+  /// The gateway's last page ([_onPage]) and the sessions shown again
+  /// since, each row as [_known] has it now: a session deleted or hidden
+  /// since is gone, and one archived or brought back is in its new list.
+  /// The page is kept as read, so a session hidden and shown again keeps
+  /// its place. Null when no list was read from the connection in use.
   HermesSessions? _lastListed() {
     final archivedFailed = _archivedFailed;
     if (archivedFailed == null) return null;
     final rows = [
-      for (final id in _onPage)
-        if (_known[id] case final session? when !session.hidden) session,
+      for (final id in {..._onPage, ..._shownAgain})
+        // An opened one is listed by [_view] itself.
+        if (!_opened.contains(id))
+          if (_known[id] case final session? when !session.hidden) session,
     ];
-    return _listed((
-      sessions: [
+    return _view(
+      [
         for (final session in rows)
           if (!session.archived) session,
       ],
-      archived: [
+      [
         for (final session in rows)
           if (session.archived) session,
       ],
       archivedFailed: archivedFailed,
-    ));
+    );
+  }
+
+  /// Session [changed]'s row as [_known] has it now (another change may
+  /// have landed while [request] was out), with the flags [request] changed
+  /// as [changed] has them.
+  HermesSessionSummary _keptChange(
+    HermesSessionUpdate request,
+    HermesSessionSummary changed,
+  ) {
+    final unpinned = request.hidden == true || request.archived == true;
+    return (_known[changed.id] ?? changed).copyWith(
+      hidden: request.hidden == null ? null : changed.hidden,
+      archived: request.archived == null ? null : changed.archived,
+      pinned: request.pinned == null && !unpinned ? null : changed.pinned,
+      unread: request.unread == null ? null : changed.unread,
+    );
   }
 }

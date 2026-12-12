@@ -1050,6 +1050,96 @@ void main() {
       );
     });
 
+    /// A session shown again is listed: one Hidden Chats had before the
+    /// last list read comes after the rows read, as that read never placed
+    /// it; one the last read listed keeps its place there.
+    test('a session hidden before the last list read is listed once shown '
+        'again', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times'},
+        {'id': 'stored-2', 'title': 'Tide tables'},
+        {'id': 'stored-7', 'title': 'Buoy colours'},
+      ]);
+      final (_, hermes) = await listedOnce(phone: false);
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times'},
+        {'id': 'stored-2', 'title': 'Tide tables'},
+      ]);
+      await hermes.update(
+        const HermesSessionUpdate(id: 'stored-7', hidden: true),
+      );
+      gateway.rest['GET /api/sessions/stored-7'] = (_, _) =>
+          (200, {'id': 'stored-7', 'title': 'Buoy colours', 'hidden': true});
+      expect(ids((await hermes.hidden()).sessions), ['stored-7']);
+      listFails();
+
+      final shown = await hermes.update(
+        const HermesSessionUpdate(id: 'stored-7', hidden: false),
+      );
+
+      expect(halves(shown), [
+        ['stored-1', 'stored-2', 'stored-7'],
+        <String>[],
+      ]);
+    });
+
+    test('a listed session hidden then shown again keeps its place', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times'},
+        {'id': 'stored-2', 'title': 'Tide tables'},
+        {'id': 'stored-3', 'title': 'Harbour notes'},
+      ]);
+      final (_, hermes) = await listedOnce(phone: false);
+      listFails();
+
+      final hidden = await hermes.update(
+        const HermesSessionUpdate(id: 'stored-2', hidden: true),
+      );
+      expect(halves(hidden), [
+        ['stored-1', 'stored-3'],
+        <String>[],
+      ]);
+      final shown = await hermes.update(
+        const HermesSessionUpdate(id: 'stored-2', hidden: false),
+      );
+
+      expect(halves(shown), [
+        ['stored-1', 'stored-2', 'stored-3'],
+        <String>[],
+      ]);
+    });
+
+    /// Ordering: a pin is out when a rename of the same session lands; the
+    /// pin's answer keeps the new title.
+    test('a pin that lands after a rename keeps the new title', () async {
+      listing([
+        {'id': 'stored-1', 'title': 'Ferry times'},
+      ]);
+      final (_, hermes) = await listedOnce(phone: false);
+      listFails();
+      final hold = gateway.holds['PATCH /api/sessions/stored-1'] = (
+        matches: (_) => true,
+        arrived: Completer<void>(),
+        release: Completer<void>(),
+      );
+      addTearDown(() {
+        if (!hold.release.isCompleted) hold.release.complete();
+      });
+
+      final pinning = hermes.update(
+        const HermesSessionUpdate(id: 'stored-1', pinned: true),
+      );
+      await hold.arrived.future;
+      await hermes.rename(
+        const HermesRename(id: 'stored-1', title: 'Ferry timetable'),
+      );
+      hold.release.complete();
+      final pinned = await pinning;
+
+      expect(pinned.sessions.single.title, 'Ferry timetable');
+      expect(pinned.sessions.single.pinned, isTrue);
+    });
+
     test('with no list read yet, there is no list to answer with: the '
         "read's failure stands", () async {
       listFails();
