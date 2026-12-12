@@ -178,6 +178,9 @@ enum ChatContextRows {
       if let total = report.estimatedTotal {
         window.append(Row(label: strings.hermesContextRequestEstimate(tokens: n(total))))
       }
+    } else if let total = report.estimatedTotal {
+      // No window size, but the next request's estimate is still known.
+      window.append(Row(label: strings.hermesContextRequestEstimate(tokens: n(total))))
     } else {
       window.append(Row(label: strings.hermesContextNoWindow))
     }

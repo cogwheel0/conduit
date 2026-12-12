@@ -336,6 +336,10 @@ final class ChatPageSheetsTests: XCTestCase {
     XCTAssertEqual(sections.map(\.title), [strings.hermesContextWindow, strings.hermesContextTotals])
     XCTAssertEqual(sections.first?.rows, [ChatContextRows.Row(label: strings.hermesContextNoWindow)])
     XCTAssertFalse(server.compactOffered)
+    // An estimate with no window size is still shown.
+    XCTAssertEqual(
+      ChatContextRows.sections(HermesContextReportDto(estimatedTotal: 4200), strings).first?.rows,
+      [ChatContextRows.Row(label: strings.hermesContextRequestEstimate(tokens: "4,200"))])
   }
 
   func testAnOverfullWindowReadsAsFull() {
