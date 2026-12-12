@@ -73,7 +73,6 @@ void main() {
     pickModel: () => did.add('model'),
     newChat: () => did.add('new chat'),
     openSettings: () => did.add('settings'),
-    setTemporary: (on) => did.add('temporary ${on ? 'on' : 'off'}'),
     openComputer: () => did.add('computer'),
     resolveChat: resolveChat ?? _chat,
     openChat: (chat) async => did.add('open ${chat.id}'),
@@ -91,7 +90,6 @@ void main() {
     sendSettled: (send, accepted) =>
         did.add('send $send ${accepted ? 'taken' : 'refused'}'),
     runAttachAction: (id) => did.add('panel $id'),
-    attachActionNeedsStandardPage: (id) => id == 'compareModels',
     attachFiles: (paths, names, images, token) => did.add(
       'attach ${names.join(',')}${images ? ' as photos' : ''} for $token',
     ),
@@ -851,8 +849,7 @@ void main() {
       });
     });
 
-    test('a panel action runs in place, and one Flutter\'s page draws '
-        'runs once the page has stepped aside', () {
+    test('a panel action runs in place', () {
       fakeAsync((async) {
         shownOn(page, _state(chatId: 'chat-ebb'));
         async.flushMicrotasks();
@@ -868,20 +865,6 @@ void main() {
         async.flushMicrotasks();
         check(did).deepEquals(['panel webSearch']);
         verifyNever(() => api.dismiss(any()));
-
-        page
-            .handOff(
-              PlatformNativeChatPageHandOff(
-                kind: _Kind.attachAction,
-                text: 'compareModels',
-              ),
-            )
-            .ignore();
-        async.flushMicrotasks();
-        verify(() => api.dismiss(true)).called(1);
-        check(did).deepEquals(['panel webSearch']);
-        page.gone();
-        check(did).deepEquals(['panel webSearch', 'panel compareModels']);
       });
     });
 
@@ -1173,29 +1156,24 @@ void main() {
       });
     });
 
-    test('the bar\'s switch, Computer and a copy run at once, the page '
-        'staying up until what Flutter draws covers it', () {
+    test('Computer and a copy run at once, the page staying up until what '
+        'Flutter draws covers it', () {
       fakeAsync((async) {
         shownOn(page);
         async.flushMicrotasks();
 
         final answers = <bool>[];
         for (final request in [
-          PlatformNativeChatPageHandOff(
-            kind: _Kind.setTemporary,
-            accepted: true,
-          ),
           PlatformNativeChatPageHandOff(kind: _Kind.openComputer),
           PlatformNativeChatPageHandOff(kind: _Kind.openChat, chatId: 'c2'),
           // Nothing to act on: refused, nothing run.
-          PlatformNativeChatPageHandOff(kind: _Kind.setTemporary),
           PlatformNativeChatPageHandOff(kind: _Kind.openChat),
         ]) {
           page.handOff(request).then(answers.add);
           async.flushMicrotasks();
         }
-        check(answers).deepEquals([true, true, true, false, false]);
-        check(did).deepEquals(['temporary on', 'computer', 'open c2']);
+        check(answers).deepEquals([true, true, false]);
+        check(did).deepEquals(['computer', 'open c2']);
         verifyNever(() => api.dismiss(any()));
       });
     });

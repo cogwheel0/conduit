@@ -8870,7 +8870,7 @@
   "@chatCompareErrorUnavailable": {
     "description": "Shown when a model comparison cannot be started in this chat (for example a temporary chat or a Direct or Hermes chat)."
   },
-  "chatCompareErrorModelUnavailable": "{count, plural, =1{{models} isn't available on this server.} other{{models} aren't available on this server.}}",
+  "chatCompareErrorModelUnavailable": "{count, plural, one{{models} isn't available on this server.} other{{models} aren't available on this server.}}",
   "@chatCompareErrorModelUnavailable": {
     "description": "Shown when a chosen model is not on the server's model list. models is the model name or names; count is how many models it names.",
     "placeholders": {
@@ -8882,7 +8882,7 @@
       }
     }
   },
-  "chatCompareErrorVision": "{count, plural, =1{{models} can't read images. Remove the image or choose another model.} other{{models} can't read images. Remove the image or choose other models.}}",
+  "chatCompareErrorVision": "{count, plural, one{{models} can't read images. Remove the image or choose another model.} other{{models} can't read images. Remove the image or choose other models.}}",
   "@chatCompareErrorVision": {
     "description": "Shown when the message has an image and a chosen model cannot read images. models is the model name or names; count is how many models it names.",
     "placeholders": {
@@ -8894,7 +8894,7 @@
       }
     }
   },
-  "chatCompareErrorTerminal": "{count, plural, =1{{models} can't use the selected terminal. Turn the terminal off or choose another model.} other{{models} can't use the selected terminal. Turn the terminal off or choose other models.}}",
+  "chatCompareErrorTerminal": "{count, plural, one{{models} can't use the selected terminal. Turn the terminal off or choose another model.} other{{models} can't use the selected terminal. Turn the terminal off or choose other models.}}",
   "@chatCompareErrorTerminal": {
     "description": "Shown when a terminal is selected and a chosen model cannot use it. models is the model name or names; count is how many models it names.",
     "placeholders": {
@@ -8906,7 +8906,7 @@
       }
     }
   },
-  "chatCompareErrorInterpreter": "{count, plural, =1{{models} can't run the code interpreter. Turn it off or choose another model.} other{{models} can't run the code interpreter. Turn it off or choose other models.}}",
+  "chatCompareErrorInterpreter": "{count, plural, one{{models} can't run the code interpreter. Turn it off or choose another model.} other{{models} can't run the code interpreter. Turn it off or choose other models.}}",
   "@chatCompareErrorInterpreter": {
     "description": "Shown when the code interpreter is on and a chosen model cannot run it. models is the model name or names; count is how many models it names.",
     "placeholders": {
@@ -8918,7 +8918,7 @@
       }
     }
   },
-  "chatCompareErrorEffortOverride": "{count, plural, =1{This chat saves a reasoning effort that {models} can't use. Remove it in chat settings or choose another model.} other{This chat saves a reasoning effort that {models} can't use. Remove it in chat settings or choose other models.}}",
+  "chatCompareErrorEffortOverride": "{count, plural, one{This chat saves a reasoning effort that {models} can't use. Remove it in chat settings or choose another model.} other{This chat saves a reasoning effort that {models} can't use. Remove it in chat settings or choose other models.}}",
   "@chatCompareErrorEffortOverride": {
     "description": "Shown when the chat saves a reasoning effort that a chosen model cannot use, since one request sends the same setting to every model. models is the model name or names; count is how many models it names.",
     "placeholders": {

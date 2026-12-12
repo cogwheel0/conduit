@@ -333,7 +333,6 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(reason(.unsupported, ["reason": "contextNotOffered"]), .contextNotOffered, "not a missing model")
     for refused in [NotSent.trayChanged, .trayNotReady, .hermesFiles(notAHermesModel: false), .contextNotOffered] {
       XCTAssertTrue(SendRecovery.putsTextBack(refused, sameConversation: true), "the text and the tray stay")
-      XCTAssertFalse(SendRecovery.stepsAside(refused, sameConversation: true), "the page shows the tray")
     }
   }
 
@@ -356,13 +355,11 @@ final class ChatComposerRulesTests: XCTestCase {
       SendRecovery.putsTextBack(.failed, sameConversation: false),
       "another chat shows now: its field is not this text's")
     XCTAssertFalse(SendRecovery.putsTextBack(.chatClosed, sameConversation: true))
-    XCTAssertTrue(SendRecovery.stepsAside(.composerHolds, sameConversation: true))
-    XCTAssertFalse(SendRecovery.stepsAside(.composerHolds, sameConversation: false))
     XCTAssertEqual(
       SendRecovery.textBack(.failed, typed: " Low? ", words: "Low?", sameConversation: true), " Low? ")
     XCTAssertEqual(
       SendRecovery.textBack(.composerHolds, typed: nil, words: "Explain the math", sameConversation: true),
-      "Explain the math", "a follow-up the standard page takes goes with it")
+      "Explain the math", "a follow-up refused with no row goes back to the field")
     XCTAssertNil(
       SendRecovery.textBack(.failed, typed: nil, words: "Explain the math", sameConversation: true),
       "a follow-up refused otherwise is the not-sent row's")
@@ -602,7 +599,7 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(draft.shown, ["file:/tmp/a", "context:w1"])
     let followUp = ComposerRules.sendTakes(tray, draft: false)
     XCTAssertEqual(followUp.files.map(\.key), [], "a suggestion is not the draft: its files stay")
-    XCTAssertNil(followUp.shown, "and it names no tray, so a held one is refused, not taken")
+    XCTAssertNil(followUp.shown, "and it names no tray: as a follow-up, the services take its context")
     XCTAssertNil(ComposerRules.sendTakes([], draft: false).shown)
     XCTAssertEqual(ComposerRules.sendTakes([], draft: true).shown, [])
   }
