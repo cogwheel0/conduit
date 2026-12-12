@@ -292,7 +292,11 @@ impl Render for CommandPalette {
                                         div()
                                             .truncate()
                                             .text_size(px(m.small))
-                                            .text_color(r.text_subtle)
+                                            .text_color(if selected {
+                                                r.selected_text_subtle
+                                            } else {
+                                                r.text_subtle
+                                            })
                                             .child(
                                                 StyledText::new(s).with_highlights(
                                                     item.snippet_matches
@@ -311,7 +315,11 @@ impl Render for CommandPalette {
                                 div()
                                     .flex_none()
                                     .text_size(px(11.))
-                                    .text_color(crate::views::overlays::overlay_caption(&t))
+                                    .text_color(if selected {
+                                        r.selected_text_subtle
+                                    } else {
+                                        crate::views::overlays::overlay_caption(&t)
+                                    })
                                     .child(tr),
                             )
                         })
