@@ -14,7 +14,7 @@ and backends have the feature.
 | Sidebar | Persistent folder expansion, multiple selections, shares, account-scoped search filters, and full archived history. |
 | Folder pages | Sharing and access changes, starting a comparison from two default models, paged knowledge results, participants, tags and automations. |
 | Chat | Model details and controls, terminal agents, ratings, public links and export. |
-| Model comparisons | Clear stale busy state after repeated short comparisons, navigate regenerations within a model and select sources when more than two answers can merge. |
+| Model comparisons | Navigate regenerations within a model, choose sources when more than two answers can merge and reduce delays after fast replies in long chats. |
 | Answer versions | Inline switching between versions of a question, per-version sources and statistics, and copying and sharing the version being previewed. |
 | Answers | Inline citations and source navigation, math, syntax highlighting, code actions, tool approvals, file previews, status history and interactive content. |
 | Composer | Attachment sources and previews, upload progress and cancellation, file budgets, recordings, mentions, prompt and tool selection, expanded editing, and queue recovery with files. |

@@ -58,7 +58,9 @@ class ActiveChatIds extends _$ActiveChatIds {
   final Map<String, int> _changedAt = {};
 
   /// Mark a chat as active (background task running).
-  void setActive(String chatId) {
+  /// A delayed task receipt must respect any socket update since the request.
+  void setActive(String chatId, {int? since}) {
+    if (since != null && (_changedAt[chatId] ?? 0) > since) return;
     _activationToken[chatId] = _changedAt[chatId] = ++_seq;
     if (state.contains(chatId)) return;
     state = {...state, chatId};

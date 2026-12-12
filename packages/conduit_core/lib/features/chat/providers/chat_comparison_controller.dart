@@ -983,6 +983,7 @@ Future<void> runComparisonCompletion(
         admitted: admittedToolServers,
       );
     }
+    final activityMark = ref.read(activeChatIdsProvider.notifier).mark() as int;
     final ChatCompletionSession session;
     try {
       session = await api.sendMessageSession(
@@ -1061,11 +1062,8 @@ Future<void> runComparisonCompletion(
       assistantMessageId: primary.assistantMessageId,
     );
 
-    // The server's task list names each answer by position; nothing else in
-    // the response does. A server that answered synchronously, or listed fewer
-    // tasks than answers, leaves the unbound answers explained, not retried.
-    // An answer the server finished before this receipt arrived has nothing
-    // left to bind or explain, whatever its task.
+    // Only task position identifies an answer. A response may have finished
+    // before the receipt arrived. Explain only unfinished, unbound answers.
     final isTaskSession =
         session.transport == ChatCompletionTransport.taskSocket;
     final taskBySlot = isTaskSession
@@ -1159,6 +1157,7 @@ Future<void> runComparisonCompletion(
         ownsActiveConversation: () =>
             activeOpenWebUiChatIdForMutation(ref, owner) != null,
         slotMessageId: slot.assistantMessageId,
+        comparisonActivityMark: activityMark,
         slotSiblingIds: [
           for (final id in slotIds)
             if (id != slot.assistantMessageId) id,
