@@ -65,11 +65,12 @@ fn screens_4_5_and_8_are_voiceover_operable() {
             "missing button {expected}"
         );
     }
-    // The sidebar's chats are rows of its outline.
+    // The sidebar's chats are rows of its outline, named as they show:
+    // the title, then the time.
     assert!(
         labels(&empty, "TreeItem")
             .iter()
-            .any(|r| r == "Orbital period of a moon"),
+            .any(|r| r == "Orbital period of a moon, 9:41 AM"),
         "missing row Orbital period of a moon"
     );
 
