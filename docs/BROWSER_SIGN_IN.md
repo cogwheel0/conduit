@@ -131,12 +131,21 @@ one.
 | Grant types | `authorization_code`, `refresh_token` |
 | PKCE | Required, `S256` |
 | Redirect URI | `conduit://oauth/callback` (Google: see [Google](#google)) |
-| Scopes | `openid email profile`, plus `offline_access` where the provider has it |
+| Scopes | `openid email profile`, plus `groups` and `offline_access` where the provider has them |
 
-Conduit asks for `offline_access` only when the provider advertises it, and
-uses `access_type=offline` with Google instead. If the provider issues no
-refresh token, sign-in still works, but Conduit asks the user to sign in again
-whenever the Open WebUI session expires.
+Conduit asks for `groups` and `offline_access` only when the provider lists
+them in `scopes_supported`, and uses `access_type=offline` with Google instead.
+If the provider issues no refresh token, sign-in still works, but Conduit asks
+the user to sign in again whenever the Open WebUI session expires.
+
+`groups` is there for Open WebUI's `ENABLE_OAUTH_GROUP_MANAGEMENT`, which
+reads the claim `OAUTH_GROUPS_CLAIM` names (default `groups`); providers such
+as Authelia release the `groups` claim only for that scope. Role checks
+(`OAUTH_ALLOWED_ROLES`) read `OAUTH_ROLES_CLAIM` instead, default `roles`: to
+check roles against the user's groups, set `OAUTH_ROLES_CLAIM=groups`. A provider
+that lists `groups` but doesn't allow it for Conduit's client refuses the
+sign-in with `invalid_scope`, so allow `groups` on Conduit's client wherever the
+provider lists it, even if Open WebUI doesn't use groups.
 
 The token's user info must include `sub` and `email` (or whatever
 `OAUTH_SUB_CLAIM` and `OAUTH_EMAIL_CLAIM` name).
@@ -197,7 +206,7 @@ identity_providers:
         pkce_challenge_method: 'S256'
         redirect_uris:
           - 'conduit://oauth/callback'
-        scopes: ['openid', 'email', 'profile', 'offline_access']
+        scopes: ['openid', 'email', 'profile', 'groups', 'offline_access']
         grant_types: ['authorization_code', 'refresh_token']
         response_types: ['code']
         token_endpoint_auth_method: 'none'
@@ -210,8 +219,8 @@ identity_providers:
   - **Redirect URI:** `conduit://oauth/callback`.
   - **Flows:** `authorization_code` and `refresh_token`.
   - **PKCE challenge:** `S256`.
-- **Scopes:** allow `openid email profile`, plus `offline_access` if you want
-  long-lived sessions.
+- **Scopes:** allow `openid email profile`, plus `groups` if Rauthy lists it
+  and `offline_access` if you want long-lived sessions.
 
 ### Microsoft Entra ID
 
@@ -305,6 +314,7 @@ the authenticator code. That covers browser sign-ins, unless
 | The identity provider rejected the client | Check the client ID, that the client is public, the redirect URI, and PKCE `S256` |
 | Access prohibited | The client ID is missing from `OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS`, or the email domain isn't in `OAUTH_ALLOWED_DOMAINS`, or role management found no allowed role in Conduit's token |
 | The server can't tell which client the token is from | `OAUTH_TOKEN_EXCHANGE_TRUSTED_CLIENT_IDS` is set, but Open WebUI couldn't introspect the token: the provider has no introspection endpoint, or doesn't let Open WebUI's client use it. Allow it (on Keycloak, add the audience mapper in [Keycloak](#keycloak)), or use the in-app sign-in. Unsetting the list accepts tokens from any app (see [Which apps' tokens are accepted](#which-apps-tokens-are-accepted)) |
+| The identity provider couldn't complete the sign-in | Conduit doesn't show the provider's error code: look in the provider's log. Either way, check that Conduit's client is allowed `groups` and `offline_access` wherever the provider lists them: Conduit asks for every one it lists, and a provider that doesn't allow one refuses with `invalid_scope` |
 | The token is missing required claims | Release `email` (and `sub`) to Conduit's client |
 | Couldn't find the identity provider | Enter the issuer, or the full discovery URL |
 | The issuer belongs to a different provider | Register Conduit's client on the identity provider Open WebUI uses |
