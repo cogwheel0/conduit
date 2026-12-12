@@ -22,7 +22,7 @@ final class TranscriptItemsTests: XCTestCase {
     question.files = [ChatFileDto(id: "f1", name: "chart.png", image: true)]
     question.held = true
     var answer = row(
-      "a1", .answer, [.block(reasoning), .markdown(long), .block(tools), .aside(.embeds)],
+      "a1", .answer, [.block(reasoning), .markdown(long), .block(tools), .aside(.mcpApp("tide_app"))],
       header: "tide-model", bar: true)
     answer.followUps = ["And low tide?"]
     let items = TranscriptItems.items([question, answer], open: ["a1/p0", "a1/p2"])
@@ -39,7 +39,7 @@ final class TranscriptItemsTests: XCTestCase {
     XCTAssertEqual(items[5].content, .chunk("First the moon.", settled: true))
     XCTAssertEqual(items[6].content, .chunk(chunks[0], settled: true))
     XCTAssertEqual(items.first { $0.id == "a1/p2/x" }?.content, .blockBody(tools))
-    XCTAssertEqual(items.first { $0.id == "a1/p3" }?.content, .aside(.embeds))
+    XCTAssertEqual(items.first { $0.id == "a1/p3" }?.content, .aside(.mcpApp("tide_app")))
     XCTAssertEqual(items.first { $0.id == "a1/f" }?.content, .followUps(["And low tide?"]))
     XCTAssertEqual(Set(items.map(\.id)).count, items.count)
   }
