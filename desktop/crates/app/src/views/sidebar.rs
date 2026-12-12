@@ -6683,9 +6683,7 @@ fn build_rows(
         return (vec![], vec![SidebarItem::Hint(hint)]);
     };
     let sections = build_sidebar(&list, now);
-    let folders = folder_rows(&sections, &store.expanded(), |id| {
-        store.has_folder_contents(id)
-    });
+    let folders = folder_rows(&sections, &store.expanded(), store.folder_contents());
     let chats = flatten(&sections, &list, chats_shown);
     if chats.is_empty() && folders.is_empty() {
         // "No conversations yet" is only true once a sync has finished, or

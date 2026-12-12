@@ -690,7 +690,15 @@ impl ChatListStore {
                         s.folder_contents.insert(folder_id, contents.chats);
                         s.changed(cx);
                     }
-                    Err(e) => log::debug!("chats.folder {folder_id}: {e}"),
+                    Err(e) => {
+                        log::debug!("chats.folder {folder_id}: {e}");
+                        // An earlier "no chats" may no longer hold; its
+                        // chats, if it had some, stay readable.
+                        if s.folder_contents.get(&folder_id).is_some_and(Vec::is_empty) {
+                            s.folder_contents.remove(&folder_id);
+                            s.changed(cx);
+                        }
+                    }
                 }
             })
             .ok();
@@ -701,6 +709,11 @@ impl ChatListStore {
     /// Whether `chats.folder` has answered for the open folder `folder_id`.
     pub fn has_folder_contents(&self, folder_id: &str) -> bool {
         self.folder_contents.contains_key(folder_id)
+    }
+
+    /// `chats.folder`'s answers for the open folders, as they came.
+    pub fn folder_contents(&self) -> &HashMap<String, Vec<ChatSummary>> {
+        &self.folder_contents
     }
 
     /// The list with the open folders' contents merged in.
@@ -2918,6 +2931,47 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(calls(), before + 1);
         unanswered.release();
+    }
+
+    /// A folder that answered with no chat, then fails to answer again,
+    /// stops claiming to be empty (nothing says what it holds now); one that
+    /// answered with chats keeps them, readable as before.
+    #[gpui_kit::test]
+    fn a_failed_refetch_forgets_an_empty_answer_but_keeps_chats(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(list(
+            vec![],
+            vec![folder("empty", true), folder("full", true)],
+        ));
+        daemon.on::<methods::ChatsFolder>(|p| {
+            let id = p["folderId"].as_str().unwrap().to_string();
+            let chats = if id == "full" {
+                vec![chat("x", Some("full"))]
+            } else {
+                vec![]
+            };
+            Ok(serde_json::to_value(FolderContents {
+                folder: folder(&id, true),
+                chats,
+            })
+            .unwrap())
+        });
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.folder_contents().get("empty").map(Vec::len), Some(0));
+        });
+
+        daemon.on::<methods::ChatsFolder>(|_| {
+            Err(conduit_daemon::protocol::error("rpc.internal", "no"))
+        });
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.folder_contents().get("empty"), None);
+            assert_eq!(s.folder_contents().get("full").map(Vec::len), Some(1));
+        });
     }
 
     #[gpui_kit::test]

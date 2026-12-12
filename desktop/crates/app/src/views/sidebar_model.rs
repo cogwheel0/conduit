@@ -1472,13 +1472,14 @@ pub fn model_rows(models: &[ModelSummary]) -> Vec<SidebarItem> {
 
 /// The folder tree's rows, folders opened as `expanded` says. Within an
 /// open folder its subfolders come first, then its chats.
-/// `loaded` says whether a folder's own contents have come (`chats.folder`):
-/// only then does an open, empty one say it is empty (a pinned or archived
-/// chat filed in it keeps it from being empty).
+/// `contents` holds the open folders' own `chats.folder` replies: an open
+/// folder says it is empty only once its reply has come with no chat. The
+/// reply holds the pinned and archived chats the list leaves out of the
+/// folder (or out altogether, with Show Archived off).
 pub fn folder_rows(
     sections: &SidebarSections,
     expanded: &BTreeSet<String>,
-    loaded: impl Fn(&str) -> bool,
+    contents: &HashMap<String, Vec<ChatSummary>>,
 ) -> Vec<SidebarItem> {
     fn walk(
         nodes: &[FolderNode],
@@ -1510,13 +1511,7 @@ pub fn folder_rows(
             }
         }
     }
-    // Empty only once its contents have come, and with no pinned or
-    // archived chat of its own (those show in their sections).
-    let elsewhere = |id: &str| {
-        (sections.pinned.iter().chain(&sections.archived))
-            .any(|c| c.folder_id.as_deref() == Some(id))
-    };
-    let held = |id: &str| !loaded(id) || elsewhere(id);
+    let held = |id: &str| contents.get(id).is_none_or(|chats| !chats.is_empty());
     let mut out = vec![];
     walk(&sections.folders, 0, expanded, &held, &mut out);
     out
@@ -2004,7 +1999,7 @@ mod tests {
 
         // The folders are a section of their own: closed, the top level.
         let folder_ids = |open: &BTreeSet<String>| -> Vec<String> {
-            folder_rows(&sections, open, |_| false)
+            folder_rows(&sections, open, &HashMap::new())
                 .iter()
                 .filter_map(|i| match i {
                     SidebarItem::Folder {

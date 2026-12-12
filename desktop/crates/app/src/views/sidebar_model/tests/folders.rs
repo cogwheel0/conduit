@@ -143,7 +143,7 @@ fn a_shared_folder_holds_its_owners_chats_read_only() {
     let merged = with_folder_contents(&l, &contents);
     let sections = build_sidebar(&merged, &now());
     let open = BTreeSet::from(["s".to_string()]);
-    let rows = folder_rows(&sections, &open, |_| false);
+    let rows = folder_rows(&sections, &open, &HashMap::new());
     let in_folder: Vec<(&str, usize, bool)> = rows
         .iter()
         .filter_map(|r| match r {
@@ -174,7 +174,7 @@ fn a_new_folder_row_goes_where_the_folder_will_be() {
     let l = list(vec![chat("a")], vec![garden]);
     let now = chrono::Local::now();
     let open: BTreeSet<String> = ["garden".to_string()].into();
-    let rows = folder_rows(&build_sidebar(&l, &now), &open, |_| false);
+    let rows = folder_rows(&build_sidebar(&l, &now), &open, &HashMap::new());
     // At the top level: first of the folders.
     let top = with_new_folder(rows.clone(), None).unwrap();
     assert_eq!(
@@ -217,7 +217,8 @@ fn an_open_empty_folder_says_so_once_its_contents_have_come() {
     let l = list(vec![chat("a")], vec![folder("e", "Seeds", None)]);
     let sections = build_sidebar(&l, &now());
     let open = BTreeSet::from(["e".to_string()]);
-    let rows = folder_rows(&sections, &open, |id| id == "e");
+    let answered = HashMap::from([("e".to_string(), vec![])]);
+    let rows = folder_rows(&sections, &open, &answered);
     assert_eq!(rows.len(), 2, "{rows:?}");
     assert_eq!(
         rows[1],
@@ -228,11 +229,11 @@ fn an_open_empty_folder_says_so_once_its_contents_have_come() {
     );
     assert_eq!(crate::views::sidebar_keys::KeyRow::of(&rows[1]), None);
     // Not answered yet, or closed: nothing under it.
-    assert_eq!(folder_rows(&sections, &open, |_| false).len(), 1);
-    assert_eq!(folder_rows(&sections, &BTreeSet::new(), |_| true).len(), 1);
+    assert_eq!(folder_rows(&sections, &open, &HashMap::new()).len(), 1);
+    assert_eq!(folder_rows(&sections, &BTreeSet::new(), &answered).len(), 1);
     // A chat in it: no placeholder.
     let l = list(vec![filed("x", "e")], vec![folder("e", "Seeds", None)]);
-    let rows = folder_rows(&build_sidebar(&l, &now()), &open, |_| true);
+    let rows = folder_rows(&build_sidebar(&l, &now()), &open, &answered);
     assert!(
         !rows
             .iter()
@@ -255,7 +256,8 @@ fn a_folder_holding_only_a_pinned_or_archived_chat_is_not_called_empty() {
             &list(vec![only.clone()], vec![folder("f", "Seeds", None)]),
             &now(),
         );
-        let rows = folder_rows(&sections, &open, |_| true);
+        let reply = HashMap::from([("f".to_string(), vec![only.clone()])]);
+        let rows = folder_rows(&sections, &open, &reply);
         assert!(
             !rows
                 .iter()
@@ -265,4 +267,22 @@ fn a_folder_holding_only_a_pinned_or_archived_chat_is_not_called_empty() {
         );
         assert_eq!(sections.folders[0].total_chats(), 0);
     }
+}
+
+/// With Show Archived off the list leaves an archived chat out, but the
+/// folder's own reply still holds it: the folder is not called empty.
+#[test]
+fn a_folder_whose_reply_holds_an_unlisted_archived_chat_is_not_called_empty() {
+    let open = BTreeSet::from(["f".to_string()]);
+    let mut archived = filed("x", "f");
+    archived.archived = true;
+    let sections = build_sidebar(&list(vec![], vec![folder("f", "Seeds", None)]), &now());
+    let reply = HashMap::from([("f".to_string(), vec![archived])]);
+    let rows = folder_rows(&sections, &open, &reply);
+    assert!(
+        !rows
+            .iter()
+            .any(|r| matches!(r, SidebarItem::FolderEmpty { .. })),
+        "{rows:?}"
+    );
 }
