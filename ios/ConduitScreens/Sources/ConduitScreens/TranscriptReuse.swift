@@ -24,6 +24,7 @@ extension TranscriptItem.Content {
     // A compaction's summary is plain prose, not a monospace box.
     case .blockBody(let block): block.kind == .compaction ? "summary" : "body"
     case .aside: "aside"
+    case .embed: "embed"
     case .thinking: "line"
     case .queued: "queued"
     case .bar: "bar"
@@ -33,7 +34,7 @@ extension TranscriptItem.Content {
 
   static let reuseKinds = [
     "chunk", "question", "files", "held", "notSent", "header", "error", "line", "body", "aside", "queued",
-    "bar", "followUps", "changedFiles", "summary",
+    "bar", "followUps", "changedFiles", "summary", "embed",
   ]
 }
 

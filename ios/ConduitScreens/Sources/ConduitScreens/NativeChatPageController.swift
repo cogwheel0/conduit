@@ -548,6 +548,9 @@
         transcript.queuedActions = client.map { client in
           QueuedAnswerActions(client: client) { [weak self] in (self?.model?.chatId, self?.model?.conversation ?? -1) }
         }
+        transcript.embedDocuments = EmbedDocuments(client: client) { [weak self] in
+          (self?.model?.chatId, self?.model?.conversation ?? -1)
+        }
         transcript.say = { [weak self] in self?.say($0) }
         transcript.workingDirectory = { [weak self] in self?.hermesQueue?.workingDirectory }
         transcript.dressSheet = { [weak self] in self?.dress($0) }
@@ -927,6 +930,7 @@
       if let queueSheet { dress(queueSheet) }
       sheets.shown.forEach(dress)
       if let diffSheet = transcript?.diffSheet { dress(diffSheet) }
+      if let embedSheet = transcript?.embedSheet { dress(embedSheet) }
     }
 
     /// Presents `alert` over what is presented over the window now, or over

@@ -24,6 +24,8 @@ public struct TranscriptItem: Equatable, Sendable, Identifiable {
     /// the status timeline), in one item.
     case blockBody(MessageBlockDto)
     case aside(TranscriptRow.Aside)
+    /// An HTML or web page embed's card, an answer's or a tool call's.
+    case embed(EmbedDto, tool: Bool)
     case thinking
     /// An answer waiting in the offline queue, in the answer's place.
     case queued(QueuedCompletionDto)
@@ -64,6 +66,11 @@ public enum TranscriptItems {
           add("\(piece)/x", .blockBody(block))
         }
       }
+      func add(embeds: [EmbedDto], tool: Bool, _ piece: String) {
+        for (k, embed) in embeds.enumerated() {
+          if let content = Self.embed(embed, tool: tool) { add("\(piece)/e\(k)", content) }
+        }
+      }
       if !row.files.isEmpty { add("files", .questionFiles(row.files)) }
       if let header = row.header { add("h", .header(header)) }
       // Where the chat was compacted: above the message, as Open WebUI's
@@ -75,7 +82,15 @@ public enum TranscriptItems {
         case .aside(let aside): add("p\(index)", .aside(aside))
         case .thinking: add("p\(index)", .thinking)
         case .queued(let queued): add("p\(index)", .queued(queued))
-        case .block(let block): add(block: block, "p\(index)")
+        case .block(let block) where block.kind == .embeds:
+          add(embeds: block.embeds ?? [], tool: false, "p\(index)")
+        case .block(let block):
+          add(block: block, "p\(index)")
+          // A done call's embeds, under its line, open or not, as
+          // Flutter's page has them.
+          for (c, call) in (block.calls ?? []).enumerated() where !call.pending {
+            add(embeds: call.shownEmbeds, tool: true, "p\(index)/t\(c)")
+          }
         case .markdown(let text):
           let chunks: [String]
           if row.live, let pace = paced[row.id], pace.part == index {
@@ -97,6 +112,18 @@ public enum TranscriptItems {
       if !row.followUps.isEmpty { add("f", .followUps(row.followUps)) }
     }
     return items
+  }
+
+  /// What an embed shows as: an HTML or web page embed a card, an MCP App
+  /// a step-aside row; nothing for an empty page or a kind this build does
+  /// not know.
+  static func embed(_ embed: EmbedDto, tool: Bool) -> TranscriptItem.Content? {
+    switch embed.kind {
+    case .html, .url:
+      (embed.source ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : .embed(embed, tool: tool)
+    case .mcpApp: .aside(.mcpApp(embed.app?.toolName ?? ""))
+    case .unknown: nil
+    }
   }
 
   /// Whether a block's row opens to show more.
