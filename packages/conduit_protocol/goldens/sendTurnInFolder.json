@@ -15,5 +15,6 @@
   "chatParams": {
     "seed": 42
   },
-  "openChat": false
+  "openChat": false,
+  "followUp": false
 }

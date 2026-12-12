@@ -1346,16 +1346,14 @@ class RpcSession {
   }
 
   void _registerModels() {
-    _on(ConduitMethodSpecs.composerOptions, (query) {
-      final composer = _composer;
-      if (composer == null) {
-        throw const RpcError(
-          code: ConduitErrorCodes.daemonUnavailable,
-          debugMessage: 'the core is not up yet',
-        );
-      }
-      return composer.options(query);
-    });
+    _on(
+      ConduitMethodSpecs.composerOptions,
+      (query) => _requireComposer().options(query),
+    );
+    _on(
+      ConduitMethodSpecs.composerSetTemporary,
+      (r) => _requireTurns().setTemporary(r),
+    );
     // drafts.*, mentions.*, skills.*, context.*, files.*: what the composer
     // holds and draws on.
     _on(ConduitMethodSpecs.draftsGet, (r) => _requireDrafts().get(r));
@@ -1393,16 +1391,10 @@ class RpcSession {
         turns.releaseHeld(r),
       ]).then((results) => results.last! as OkResult);
     });
-    _on(ConduitMethodSpecs.composerKnowledge, (request) {
-      final composer = _composer;
-      if (composer == null) {
-        throw const RpcError(
-          code: ConduitErrorCodes.daemonUnavailable,
-          debugMessage: 'the core is not up yet',
-        );
-      }
-      return composer.knowledge(request.query);
-    });
+    _on(
+      ConduitMethodSpecs.composerKnowledge,
+      (request) => _requireComposer().knowledge(request.query),
+    );
 
     // direct.*.
     _on(ConduitMethodSpecs.directList, (_) => _requireDirect().list());

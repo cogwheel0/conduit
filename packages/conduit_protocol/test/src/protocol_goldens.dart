@@ -1067,7 +1067,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "compareModels": [],
   "temporary": false,
-  "openChat": false
+  "openChat": false,
+  "followUp": false
 }''',
 
   'sendTurnCompare': r'''
@@ -1087,7 +1088,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     "llama3.2:1b"
   ],
   "temporary": false,
-  "openChat": false
+  "openChat": false,
+  "followUp": false
 }''',
 
   'sendTurnInOpenChat': r'''
@@ -1104,7 +1106,27 @@ const Map<String, String> protocolGoldens = <String, String>{
   "filterIds": [],
   "compareModels": [],
   "temporary": false,
-  "openChat": true
+  "openChat": true,
+  "followUp": false
+}''',
+
+  'sendTurnFollowUp': r'''
+{
+  "chatId": "chat-1",
+  "text": "What about the north side?",
+  "toolIds": [],
+  "knowledge": [],
+  "webSearch": false,
+  "imageGeneration": false,
+  "codeInterpreter": false,
+  "fileIds": [],
+  "context": [],
+  "mentions": [],
+  "filterIds": [],
+  "compareModels": [],
+  "temporary": false,
+  "openChat": true,
+  "followUp": true
 }''',
 
   'sendTurnShownTray': r'''
@@ -1126,7 +1148,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "shownTray": [
     "file:/staging/7f3a/harbor.png",
     "context:5b1e0c2a"
-  ]
+  ],
+  "followUp": false
 }''',
 
   'steerTurn': r'''
@@ -9940,7 +9963,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatParams": {
     "seed": 42
   },
-  "openChat": false
+  "openChat": false,
+  "followUp": false
 }''',
 
   'folderSummaryIcon': r'''
@@ -13171,6 +13195,11 @@ const Map<String, String> protocolGoldens = <String, String>{
   "modelId": "agent:buildbox:codex:gpt-5.1",
   "key": "reasoning_effort",
   "value": "high"
+}''',
+
+  'composerTemporary': r'''
+{
+  "on": true
 }''',
 
   'composerOptionsQuery': r'''

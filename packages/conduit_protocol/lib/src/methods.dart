@@ -479,6 +479,16 @@ abstract final class ConduitMethods {
   /// Knowledge bases matching what follows a `#` in the composer.
   static const String composerKnowledge = 'composer.knowledge';
 
+  /// The temporary chat switch of the app's own composer, for the chat it
+  /// has open (`chats.open`). Refused (`rpc.unsupported`) by a host with no
+  /// such chat, such as the desktop's daemon, whose windows send
+  /// `SendTurn.temporary`; refused (`conflict`, `temporaryLocked`) while the
+  /// open chat's first message is on its way and its chat is not made yet,
+  /// and (`conflict`, `temporaryNotOffered`) where the chat page's bar shows
+  /// no switch: Save Chat, a stored or Hermes chat, or a server that keeps
+  /// every chat temporary.
+  static const String composerSetTemporary = 'composer.setTemporary';
+
   // drafts.*, queue.*, mentions.*, skills.*, context.*, files.* -- what
   // the composer holds and draws on.
 

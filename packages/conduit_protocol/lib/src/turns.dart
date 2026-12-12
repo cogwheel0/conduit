@@ -53,7 +53,8 @@ abstract class SendTurn with _$SendTurn {
     @Default(<String>[]) List<String> filterIds,
 
     /// "Compare Models": the two models to answer side by side. Empty for an
-    /// ordinary turn; [model] is then ignored.
+    /// ordinary turn; [model] is then ignored. With [shownTray], every model
+    /// gets the tray's files and context.
     @Default(<String>[]) List<String> compareModels,
 
     /// Start a conversation the server never stores.
@@ -93,9 +94,17 @@ abstract class SendTurn with _$SendTurn {
     /// a Direct connection on the device. Null keeps the rule without it: a
     /// send in the open chat is refused (`composerHolds`) while the tray
     /// holds anything.
-    /// Not with [fileIds], [context], [knowledge] or [compareModels], nor
+    /// Not with [fileIds], [context], [knowledge] or [followUp], nor
     /// without [openChat] (`invalidParams`).
     List<String>? shownTray,
+
+    /// With [openChat]: a suggested follow-up tapped, sent as the app's own
+    /// follow-up is. It takes the context attachments the app composer's
+    /// tray holds as it is sent, and leaves its files there for the next
+    /// message, so it is not refused (`composerHolds`) for them. Not with
+    /// [shownTray], [fileIds], [context], [knowledge] or [compareModels], nor
+    /// without [openChat] (`invalidParams`).
+    @Default(false) bool followUp,
   }) = _SendTurn;
 
   factory SendTurn.fromJson(Map<String, dynamic> json) =>

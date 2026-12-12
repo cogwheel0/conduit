@@ -1012,6 +1012,12 @@ abstract final class ConduitMethodSpecs {
         params: KnowledgeQuery.fromJson,
         result: KnowledgeList.fromJson,
       );
+  static const composerSetTemporary =
+      ConduitMethodSpec<ComposerTemporary, OkResult>(
+        ConduitMethods.composerSetTemporary,
+        params: ComposerTemporary.fromJson,
+        result: OkResult.fromJson,
+      );
   // drafts.*, queue.*, mentions.*, skills.*, context.*, files.*
 
   static const draftsGet = ConduitMethodSpec<DraftRef, Draft>(
@@ -3170,6 +3176,7 @@ abstract final class ConduitMethodSpecs {
         accessPrincipals,
         composerOptions,
         composerKnowledge,
+        composerSetTemporary,
         draftsGet,
         draftsSave,
         queueGet,

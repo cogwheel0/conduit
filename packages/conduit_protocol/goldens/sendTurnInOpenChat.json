@@ -11,5 +11,6 @@
   "filterIds": [],
   "compareModels": [],
   "temporary": false,
-  "openChat": true
+  "openChat": true,
+  "followUp": false
 }

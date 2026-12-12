@@ -181,9 +181,11 @@ abstract class ChatSettingFieldEdit with _$ChatSettingFieldEdit {
       _$ChatSettingFieldEditFromJson(json);
 }
 
-/// Params for `chatSettings.check` and `chatSettings.save`: every field
-/// the editor shows, as it holds them. Only what differs from what is saved
-/// is written; the rest stays exactly as stored.
+/// Params for `chatSettings.check` and `chatSettings.save`: only the
+/// fields the person changed, as the editor holds them. A field left out
+/// stays as the chat has it, so a value changed elsewhere meanwhile is kept.
+/// A field cleared to the user's default is still sent, with
+/// [ChatSettingMode.inherit].
 @freezed
 abstract class ChatSettingsEdit with _$ChatSettingsEdit {
   const factory ChatSettingsEdit({

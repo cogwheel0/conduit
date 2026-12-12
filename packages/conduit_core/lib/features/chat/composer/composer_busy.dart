@@ -1,6 +1,6 @@
 // What a chat's message box offers while an answer runs: Stop, Queue, and a
-// Hermes Desktop Gateway's Steer and Send Next, and what Return does. The
-// rule every UI follows (mobile's composer, the desktop's, the native
+// Hermes Desktop Gateway's Steer and Send Next, what Return does, and, idle
+// and empty, a voice call from the round button. The rule every UI follows (mobile's composer, the desktop's, the native
 // iPhone page's), held to `test/fixtures/chat_page/busy_composer.json`.
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
@@ -118,28 +118,33 @@ enum ComposerBusyReturn {
 /// * [queue]: a Queue control.
 /// * [steer]: Steer and Send Next controls.
 /// * [returnKey]: what Return does.
+/// * [voiceCall]: the round button starts a voice call.
 typedef ComposerBusyActions = ({
   bool stop,
   bool queue,
   bool steer,
   ComposerBusyReturn returnKey,
+  bool voiceCall,
 });
 
 /// What the message box offers with [facts], [typed] words (trimmed, not
 /// empty) and [files] in its tray, one of them not [uploading] yet or
 /// failed. [sendingDraft]:
 /// the words on screen are themselves being sent, so the answer they start
-/// is not one to queue them behind.
+/// is not one to queue them behind. [voiceCall]: the chat offers a voice
+/// call from the box.
 ///
 /// Queue takes files alone, and files still uploading. Hermes takes words
 /// alone, and Return sends nothing while a file uploads, as an idle send
-/// waits for it.
+/// waits for it. The round button starts a call only with nothing to send
+/// and no answer running, another person's included.
 ComposerBusyActions composerBusyActions(
   ComposerBusyFacts facts, {
   required bool typed,
   bool files = false,
   bool uploading = false,
   bool sendingDraft = false,
+  bool voiceCall = false,
 }) {
   final draft = typed || files;
   return (
@@ -155,5 +160,6 @@ ComposerBusyActions composerBusyActions(
         : facts.answering
         ? ComposerBusyReturn.nothing
         : ComposerBusyReturn.send,
+    voiceCall: voiceCall && !draft && !facts.answering,
   );
 }
