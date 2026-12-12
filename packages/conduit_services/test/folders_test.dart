@@ -45,6 +45,7 @@ final class _FolderApi extends ApiService {
   _FolderApi() : super(serverConfig: _server, workerManager: WorkerManager());
 
   final calls = <String>[];
+  void Function()? onCreate;
 
   @override
   Future<Map<String, dynamic>> createFolder({
@@ -54,6 +55,7 @@ final class _FolderApi extends ApiService {
     Map<String, dynamic>? meta,
   }) async {
     calls.add('create $name in ${parentId ?? 'top'}');
+    onCreate?.call();
     return <String, dynamic>{
       'id': 'made-${calls.length}',
       'name': name,
@@ -464,7 +466,7 @@ void main() {
     expect((await chats.get('kept'))?.systemPrompt, 'An older prompt');
   });
 
-  group('folders.update', () {
+  group('folder account and settings', () {
     late Object epoch;
     late Completer<void> listed;
     var access = OpenWebUiChatSettingsAccess.all;
@@ -501,6 +503,27 @@ void main() {
         ],
       );
       return FolderSettingsService(container);
+    }
+
+    for (final sent in [false, true]) {
+      test('a switch ${sent ? 'after' : 'before'} the create request keeps '
+          'the folder out of the new account', () async {
+        settings(const []);
+        await container.read(activeServerProvider.future);
+        void switchAccount() {
+          epoch = Object();
+          container.invalidate(openWebUiAuthSessionEpochProvider);
+        }
+
+        if (sent) api.onCreate = switchAccount;
+        final making = ChatsService(container)
+            .createFolder(const CreateFolder(name: 'Grove'));
+        if (!sent) switchAccount();
+        listed.complete();
+        await expectLater(making, refused(ConduitErrorCodes.sessionExpired));
+        expect(api.calls, hasLength(sent ? 1 : 0));
+        expect(await container.read(foldersProvider.future), isEmpty);
+      });
     }
 
     test('a rename asked for one account never reaches the next', () async {
