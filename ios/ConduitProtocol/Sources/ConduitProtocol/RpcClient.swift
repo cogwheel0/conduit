@@ -40,6 +40,10 @@ public enum Routes {
   public static func tts(jobId: String) -> String { "/tts/\(jobId)" }
 
   public static func terminal(handle: String) -> String { "/terminal/\(handle)" }
+
+  /// A saved recording as WAV; its draft goes in the query (`chatId`,
+  /// `folderId`, or `openChat=1` for the app's open chat).
+  public static func recording(id: String) -> String { "/recordings/\(id)" }
 }
 
 /// An RPC method: its name on the wire, what it takes and what it answers.

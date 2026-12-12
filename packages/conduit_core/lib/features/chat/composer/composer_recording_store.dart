@@ -34,6 +34,9 @@ class ComposerRecordingStore {
 
   ComposerRecordingFailure? failureOf(String id) => _failures[id]?.kind;
 
+  /// Recording [id]'s failure and when it was noted, or null.
+  ComposerRecordingFailureNote? noteOf(String id) => _failures[id];
+
   /// The `noted` of the newest failure noted for any draft: a failure noted
   /// later has a larger one.
   int get lastNoted => _noted;

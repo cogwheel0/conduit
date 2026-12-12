@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-97e4495538a6"
+public let protocolVersion = "wire-e5e4a0908a1b"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -36398,30 +36398,43 @@ public struct RecordingTarget: Codable, Equatable, Sendable {
   public var chatId: String?
   /// A new chat's folder; ignored with a [chatId].
   public var folderId: String?
+  /// The draft of the chat the app's own interface has open, resolved as
+  /// the app's composer resolves it (its folder, and its temporary and
+  /// read-only rules), on a host that follows the app's chat (the
+  /// phone's); `rpc.unsupported` elsewhere. [chatId] then names the chat
+  /// the caller sees open (null: a new chat), refused `resource.conflict`
+  /// (`reason: closed`) when the app has another; [folderId] is
+  /// `rpc.invalidParams`, since the app knows its new chat's folder.
+  public var openChat: Bool
 
   public init(
     chatId: String? = nil,
-    folderId: String? = nil
+    folderId: String? = nil,
+    openChat: Bool = false
   ) {
     self.chatId = chatId
     self.folderId = folderId
+    self.openChat = openChat
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case folderId
+    case openChat
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
     self.folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
+    self.openChat = try container.decodeIfPresent(Bool.self, forKey: .openChat) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
     try container.encodeIfPresent(self.folderId, forKey: .folderId)
+    try container.encode(self.openChat, forKey: .openChat)
   }
 }
 
@@ -36473,19 +36486,24 @@ public struct RecordingDto: Codable, Equatable, Sendable {
   /// Its newest failure, from a dictation or a `recordings.transcribe`;
   /// null when nothing went wrong or it has been transcribed since.
   public var failure: RecordingFailure?
+  /// When [failure] was noted, as a count that only grows: of a draft's
+  /// recordings, the one with the largest is the failure to show.
+  public var failureNoted: Int?
 
   public init(
     id: String,
     createdAt: Int = 0,
     byteCount: Int = 0,
     durationMs: Int = 0,
-    failure: RecordingFailure? = nil
+    failure: RecordingFailure? = nil,
+    failureNoted: Int? = nil
   ) {
     self.id = id
     self.createdAt = createdAt
     self.byteCount = byteCount
     self.durationMs = durationMs
     self.failure = failure
+    self.failureNoted = failureNoted
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -36494,6 +36512,7 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     case byteCount
     case durationMs
     case failure
+    case failureNoted
   }
 
   public init(from decoder: Decoder) throws {
@@ -36503,6 +36522,7 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     self.byteCount = try container.decodeIfPresent(Int.self, forKey: .byteCount) ?? 0
     self.durationMs = try container.decodeIfPresent(Int.self, forKey: .durationMs) ?? 0
     self.failure = try container.decodeIfPresent(RecordingFailure.self, forKey: .failure)
+    self.failureNoted = try container.decodeIfPresent(Int.self, forKey: .failureNoted)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -36512,6 +36532,7 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     try container.encode(self.byteCount, forKey: .byteCount)
     try container.encode(self.durationMs, forKey: .durationMs)
     try container.encodeIfPresent(self.failure, forKey: .failure)
+    try container.encodeIfPresent(self.failureNoted, forKey: .failureNoted)
   }
 }
 
@@ -36652,26 +36673,32 @@ public struct RecordingSaved: Codable, Equatable, Sendable {
 }
 
 /// Params for `recordings.close` and `recordings.discard`, and for
-/// `GET /recordings/{id}` (as its query): a recording of a draft.
+/// `GET /recordings/{id}` (as its query, `openChat=1`): a recording of a
+/// draft.
 public struct RecordingRef: Codable, Equatable, Sendable {
   public var id: String
   public var chatId: String?
   public var folderId: String?
+  /// As [RecordingTarget.openChat].
+  public var openChat: Bool
 
   public init(
     id: String,
     chatId: String? = nil,
-    folderId: String? = nil
+    folderId: String? = nil,
+    openChat: Bool = false
   ) {
     self.id = id
     self.chatId = chatId
     self.folderId = folderId
+    self.openChat = openChat
   }
 
   private enum CodingKeys: String, CodingKey {
     case id
     case chatId
     case folderId
+    case openChat
   }
 
   public init(from decoder: Decoder) throws {
@@ -36679,6 +36706,7 @@ public struct RecordingRef: Codable, Equatable, Sendable {
     self.id = try container.decode(String.self, forKey: .id)
     self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
     self.folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
+    self.openChat = try container.decodeIfPresent(Bool.self, forKey: .openChat) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -36686,6 +36714,7 @@ public struct RecordingRef: Codable, Equatable, Sendable {
     try container.encode(self.id, forKey: .id)
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
     try container.encodeIfPresent(self.folderId, forKey: .folderId)
+    try container.encode(self.openChat, forKey: .openChat)
   }
 }
 
@@ -36700,19 +36729,23 @@ public struct RecordingTranscribe: Codable, Equatable, Sendable {
   public var engine: String
   /// The chat's model, whose backend transcribes on the server.
   public var modelId: String?
+  /// As [RecordingTarget.openChat].
+  public var openChat: Bool
 
   public init(
     id: String,
     chatId: String? = nil,
     folderId: String? = nil,
     engine: String = "server",
-    modelId: String? = nil
+    modelId: String? = nil,
+    openChat: Bool = false
   ) {
     self.id = id
     self.chatId = chatId
     self.folderId = folderId
     self.engine = engine
     self.modelId = modelId
+    self.openChat = openChat
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -36721,6 +36754,7 @@ public struct RecordingTranscribe: Codable, Equatable, Sendable {
     case folderId
     case engine
     case modelId
+    case openChat
   }
 
   public init(from decoder: Decoder) throws {
@@ -36730,6 +36764,7 @@ public struct RecordingTranscribe: Codable, Equatable, Sendable {
     self.folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
     self.engine = try container.decodeIfPresent(String.self, forKey: .engine) ?? "server"
     self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
+    self.openChat = try container.decodeIfPresent(Bool.self, forKey: .openChat) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -36739,6 +36774,7 @@ public struct RecordingTranscribe: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.folderId, forKey: .folderId)
     try container.encode(self.engine, forKey: .engine)
     try container.encodeIfPresent(self.modelId, forKey: .modelId)
+    try container.encode(self.openChat, forKey: .openChat)
   }
 }
 
