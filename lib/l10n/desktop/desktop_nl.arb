@@ -172,6 +172,8 @@
   "desktopHermesChatHidden": "Chat verborgen. Je vindt hem onder Verborgen chats in het onderdeel Hermes.",
   "desktopHermesHiddenChatsFooter": "Chats die op deze Mac uit de Hermes-lijst zijn verborgen. Klik op een chat om hem te openen, of toon hem weer om hem opnieuw in de lijst te zien.",
   "desktopHermesHiddenChatsFooterPc": "Chats die op deze computer uit de Hermes-lijst zijn verborgen. Klik op een chat om hem te openen, of toon hem weer om hem opnieuw in de lijst te zien.",
+  "desktopHermesHiddenChatsEmpty": "Geen chats verborgen op deze Mac.",
+  "desktopHermesHiddenChatsEmptyPc": "Geen chats verborgen op deze computer.",
   "desktopHermesSessionsFailed": "Kan Hermes-chats niet laden.",
   "desktopLibreChatSignInSubtitle": "Log in met je LibreChat-account.",
   "desktopHermesConnectionsFooter": "Klik op een verbinding om die te gebruiken. Hermes-chats, geplande agents en MCP-servers volgen de verbinding die in gebruik is.",

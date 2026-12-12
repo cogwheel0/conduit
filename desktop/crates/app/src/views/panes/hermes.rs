@@ -55,7 +55,11 @@ pub fn hidden_pane(stores: &Stores, t: &ConduitTheme, l: &L10n, cx: &App) -> Any
             ]
         }
         Some(Ok(sessions)) if sessions.is_empty() => {
-            vec![note("hermes-hidden-empty", l.hermes_hidden_chats_empty())]
+            let empty = crate::l10n::mac_or_pc(
+                l.desktop_hermes_hidden_chats_empty(),
+                l.desktop_hermes_hidden_chats_empty_pc(),
+            );
+            vec![note("hermes-hidden-empty", empty)]
         }
         Some(Ok(sessions)) => {
             let count = sessions.len();

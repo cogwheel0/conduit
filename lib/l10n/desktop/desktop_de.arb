@@ -172,6 +172,8 @@
   "desktopHermesChatHidden": "Chat ausgeblendet. Du findest ihn unter „Ausgeblendete Chats“ im Bereich Hermes.",
   "desktopHermesHiddenChatsFooter": "Auf diesem Mac aus der Hermes-Liste ausgeblendete Chats. Klicke auf einen, um ihn zu öffnen, oder blende ihn wieder ein, damit er wieder in der Liste erscheint.",
   "desktopHermesHiddenChatsFooterPc": "Auf diesem Computer aus der Hermes-Liste ausgeblendete Chats. Klicke auf einen, um ihn zu öffnen, oder blende ihn wieder ein, damit er wieder in der Liste erscheint.",
+  "desktopHermesHiddenChatsEmpty": "Keine auf diesem Mac ausgeblendeten Chats.",
+  "desktopHermesHiddenChatsEmptyPc": "Keine auf diesem Computer ausgeblendeten Chats.",
   "desktopHermesSessionsFailed": "Hermes-Chats konnten nicht geladen werden.",
   "desktopLibreChatSignInSubtitle": "Melde dich mit deinem LibreChat-Konto an.",
   "desktopHermesConnectionsFooter": "Klicke auf eine Verbindung, um sie zu verwenden. Hermes-Chats, geplante Agenten und MCP-Server richten sich nach der aktiven Verbindung.",
