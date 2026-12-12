@@ -1214,6 +1214,7 @@ mod tests {
                 created_at: 0,
                 byte_count: 96_000,
                 duration_ms: 3_000,
+                failure: None,
             }),
             Duration::from_secs(3)
         );
@@ -1275,6 +1276,7 @@ mod tests {
             created_at: 0,
             byte_count: 64_000,
             duration_ms: 2_000,
+            failure: None,
         }
     }
 

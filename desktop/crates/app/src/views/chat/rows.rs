@@ -1705,10 +1705,11 @@ impl AssistantRow {
                     small_action(
                         format!("copy-{key}"),
                         IconName::Copy,
-                        l10n.copy().into(),
+                        l10n.desktop_copy_answer().into(),
                         false,
                         &t,
                     )
+                    .tooltip(l10n.copy())
                     .on_click(std::rc::Rc::new(move |_, _, cx| {
                         copy_text(&copy, &pane, cx)
                     })),
@@ -2078,14 +2079,22 @@ impl AssistantRow {
                     let a = *a;
                     let command = action_command(a, &item);
                     let (host, it) = (host.clone(), item.clone());
+                    // The tooltip says what it does; VoiceOver also hears
+                    // whose it is where a question's button says the same.
+                    let shown = action_label(a, item.merging, reading, false, &l10n);
+                    let spoken = match a {
+                        MessageAction::Copy => l10n.desktop_copy_answer(),
+                        _ => shown.clone(),
+                    };
                     let mut button = small_action(
                         format!("{}-{key}", a.id()),
                         action_icon(a, item.merging, reading),
-                        action_label(a, item.merging, reading, false, &l10n).into(),
+                        spoken.into(),
                         (a == MessageAction::Merge && item.merging)
                             || (a == MessageAction::ReadAloud && reading),
                         &t,
-                    );
+                    )
+                    .tooltip(shown);
                     if let Some(k) = &chords {
                         button = match a {
                             MessageAction::Copy => button.shortcut(k.copy_last_reply.clone()),
@@ -2134,10 +2143,11 @@ impl AssistantRow {
                     small_action(
                         format!("more-{key}"),
                         IconName::Ellipsis,
-                        l10n.more().into(),
+                        l10n.desktop_more_actions_for_answer().into(),
                         rating.is_some(),
                         &t,
                     )
+                    .tooltip(l10n.more())
                     .on_click(std::rc::Rc::new(
                         move |e: &gpui_kit::ClickEvent, window, cx| {
                             use gpui_kit::component::native_menu::NativeMenu;
@@ -3264,10 +3274,11 @@ impl Render for UserRow {
                 small_action(
                     format!("copy-{key}"),
                     IconName::Copy,
-                    l10n.copy().into(),
+                    l10n.desktop_copy_message().into(),
                     false,
                     &t,
                 )
+                .tooltip(l10n.copy())
                 .on_click(std::rc::Rc::new(move |_, _, cx| {
                     copy_text(&copy_value, &pane, cx)
                 })),
@@ -3277,10 +3288,11 @@ impl Render for UserRow {
                     small_action(
                         format!("edit-{key}"),
                         IconName::Pencil,
-                        l10n.edit().into(),
+                        l10n.desktop_edit_message().into(),
                         false,
                         &t,
                     )
+                    .tooltip(l10n.edit())
                     .on_click(std::rc::Rc::new(move |_, window, cx| {
                         let _ = this.update(cx, |row, cx| row.start_editing(window, cx));
                     })),
@@ -3299,10 +3311,11 @@ impl Render for UserRow {
                         small_action(
                             format!("more-{key}"),
                             IconName::Ellipsis,
-                            l10n.more().into(),
+                            l10n.desktop_more_actions_for_message().into(),
                             false,
                             &t,
                         )
+                        .tooltip(l10n.more())
                         .on_click(std::rc::Rc::new(
                             move |e: &gpui_kit::ClickEvent, window, cx| {
                                 let ctx = host.context(&it, e.position());
@@ -4888,54 +4901,4 @@ mod embed_tests {
 /// deleted is the daemon's answer (`ChatAbilities.deleteMessages`), and a
 /// question's menu is drawn in [`UserRow`]: neither is covered here.
 #[cfg(test)]
-mod shared_case_tests {
-    use super::*;
-    use crate::shared_cases::{bool_at, cases_at, same, str_at, verdict};
-
-    /// Cases on which the desktop differs from the core, each with its row in
-    /// docs/parity/desktop.md.
-    const GATE_DIFFERENCES: &[(&str, &str)] = &[(
-        "Open WebUI: a coding agent's answer in another chat is not regenerated",
-        "the desktop decides Regenerate by the chat (ComposerOptions.agentChat) \
-         only, so a coding agent's answer in an ordinary chat can be regenerated; \
-         the core also refuses an answer whose model is an agent:… id. Its row is in docs/parity/desktop.md",
-    )];
-
-    #[test]
-    fn the_core_shared_gate_cases() {
-        let results = cases_at("transcript/message_gates.json", "gates")
-            .iter()
-            .map(|case| {
-                let f = case.take(&[
-                    "libreChatChat",
-                    "terminalAgentChat",
-                    "answerModel",
-                    "expected",
-                ]);
-                // The answer's model has no part in the desktop's rule.
-                let _ = str_at(f, "answerModel");
-                let flags = RowFlags {
-                    can_branch: true,
-                    agent_chat: bool_at(f, "terminalAgentChat", false),
-                    ..Default::default()
-                };
-                let want = f["expected"].as_object().unwrap();
-                (
-                    case.name.clone(),
-                    same(
-                        (flags.can_edit(), flags.can_regenerate()),
-                        (
-                            bool_at(want, "editable", false),
-                            bool_at(want, "regenerate", false),
-                        ),
-                    ),
-                )
-            })
-            .collect();
-        verdict(
-            "transcript/message_gates.json (gates)",
-            results,
-            GATE_DIFFERENCES,
-        );
-    }
-}
+mod shared_case_tests;
