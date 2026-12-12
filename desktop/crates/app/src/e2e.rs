@@ -751,7 +751,7 @@ async fn native_sheet(handle: AnyWindowHandle, dir: &Path, cx: &mut AsyncApp) ->
     let l10n = cx.update(|cx| crate::l10n::ActiveL10n::l10n(cx).clone());
     let spec = SheetSpec::new(
         l10n.accounts_sign_out_confirm_title("Avery Example"),
-        l10n.accounts_sign_out_confirm_message(),
+        l10n.accounts_sign_out_confirm_message_here(),
         l10n.sign_out(),
         l10n.cancel(),
     )

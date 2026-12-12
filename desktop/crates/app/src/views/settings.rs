@@ -2485,7 +2485,7 @@ impl SettingsView {
                 SharedString::default(),
                 Some(
                     if several {
-                        l10n.accounts_sign_out_confirm_message()
+                        l10n.accounts_sign_out_confirm_message_here()
                     } else {
                         crate::l10n::mac_or_pc(
                             l10n.desktop_sign_out_last_footer(),

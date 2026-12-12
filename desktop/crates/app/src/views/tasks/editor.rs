@@ -318,8 +318,7 @@ impl TaskEditor {
         self.edit(change, cx);
     }
 
-    /// Typed into the rule field: it is read as the controls' kind when they
-    /// can write it.
+    /// Typed into the rule field: it is read as the controls' kind when they can write it.
     pub fn type_rule(&mut self, rule: String, cx: &mut Context<Self>) {
         let Some(fields) = self.fields.as_mut() else {
             return;
@@ -1450,8 +1449,9 @@ impl Render for TaskEditor {
             if let Some(line) = self.issue_line(&["scheduleIncomplete"], &l, cx) {
                 group = group.child(line);
             }
+            let zone = forms::group_footer(l.scheduled_task_timezone_note_here(), cx);
             group = group
-                .child(forms::group_footer(l.scheduled_task_timezone_note(), cx))
+                .child(zone)
                 .child(self.advanced_section(&fields, &l, window, cx));
             body.push(group.into_any_element());
             // Destination.

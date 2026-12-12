@@ -241,7 +241,7 @@ impl Default for Strings {
             open_webui_detail: s("Sign in to your server for synced chats, notes, and more."),
             direct: s("Connect Directly"),
             direct_detail: s(
-                "Chat through OpenAI, OpenRouter, or Ollama. Your key stays on this device.",
+                "Chat through OpenAI, OpenRouter, or Ollama. Your key stays on this computer.",
             ),
             hermes: s("Hermes Agent"),
             hermes_detail: s("Connect a self-hosted Hermes agent."),

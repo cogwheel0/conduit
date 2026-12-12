@@ -1061,7 +1061,7 @@ impl AudioPane {
         let footer = if providers.connections.is_empty() {
             l10n.voice_provider_no_connections()
         } else if self.provider.is_some() {
-            l10n.voice_provider_models_hint()
+            l10n.voice_provider_models_hint_here()
         } else {
             l10n.voice_provider_description()
         };
