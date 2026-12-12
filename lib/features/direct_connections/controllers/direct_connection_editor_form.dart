@@ -7,6 +7,10 @@ import 'package:conduit_core/features/direct_connections/controllers/direct_conn
 
 import 'direct_custom_headers_controller.dart';
 
+// These provider names also identify the default names of saved profiles.
+const kMiniMaxPresetName = 'MiniMax';
+const kMiniMaxChinaPresetName = 'MiniMax (China)';
+
 /// Owns editable direct-connection fields, draft validation, and presentation
 /// preferences. Persistence and operation state belong to the workflow.
 final class DirectConnectionEditorForm extends ChangeNotifier {
@@ -130,6 +134,10 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
       _adapterKey = profile.adapterKey;
       _providerPreset = profile.isOpenRouter
           ? kOpenRouterProviderPreset
+          : profile.isMiniMax
+          ? (Uri.parse(profile.baseUrl.trim()).host == 'api.minimaxi.com'
+                ? kMiniMaxCnProviderPreset
+                : kMiniMaxProviderPreset)
           : profile.adapterKey;
       _openAiApiMode = profile.openAiApiMode;
       _authentication =
@@ -171,6 +179,9 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
     required String openRouterDefaultName,
   }) {
     if (providerPreset == value) return;
+    final wasMiniMax =
+        providerPreset == kMiniMaxProviderPreset ||
+        providerPreset == kMiniMaxCnProviderPreset;
     _providerPreset = value;
     _adapterKey = value == kOllamaAdapterKey
         ? kOllamaAdapterKey
@@ -182,16 +193,32 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
       baseUrl.text = switch (value) {
         kOllamaAdapterKey => 'https://ollama.com',
         kOpenRouterProviderPreset => kOpenRouterApiBaseUrl,
+        kMiniMaxProviderPreset => kMiniMaxApiBaseUrl,
+        kMiniMaxCnProviderPreset => kMiniMaxCnApiBaseUrl,
         _ => 'https://api.openai.com/v1',
       };
+      if (value == kMiniMaxProviderPreset ||
+          value == kMiniMaxCnProviderPreset) {
+        if (mode.isNew && models.text.trim().isEmpty) {
+          models.text = kMiniMaxModelIds.join('\n');
+        }
+      } else if (mode.isNew &&
+          wasMiniMax &&
+          models.text == kMiniMaxModelIds.join('\n')) {
+        models.clear();
+      }
       _followBaseUrlApiMode();
       if (mode.isNew &&
           (name.text == defaultName ||
               name.text == ollamaDefaultName ||
-              name.text == openRouterDefaultName)) {
+              name.text == openRouterDefaultName ||
+              name.text == kMiniMaxPresetName ||
+              name.text == kMiniMaxChinaPresetName)) {
         name.text = switch (value) {
           kOllamaAdapterKey => ollamaDefaultName,
           kOpenRouterProviderPreset => openRouterDefaultName,
+          kMiniMaxProviderPreset => kMiniMaxPresetName,
+          kMiniMaxCnProviderPreset => kMiniMaxChinaPresetName,
           _ => defaultName,
         };
       }

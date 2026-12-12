@@ -2,6 +2,11 @@ import 'package:conduit_core/models/model.dart';
 
 const int kModelSelectorFallbackCount = 4;
 
+/// Discovery retains legacy bindings for saved conversations; ordinary new
+/// choices exclude them. Manual IDs do not carry this discovery-only flag.
+bool isOrdinaryModelChoice(Model model) =>
+    model.capabilities?['ordinary_model_choice'] != false;
+
 class ModelSelectorLayout {
   const ModelSelectorLayout({
     required this.featured,
@@ -67,7 +72,8 @@ ModelSelectorLayout buildModelSelectorLayout({
   final featuredIds = <String>{for (final model in featured) model.id};
 
   if (featured.isEmpty) {
-    final candidates = fillsFallback == null ? all : all.where(fillsFallback);
+    final ordinary = all.where(isOrdinaryModelChoice);
+    final candidates = fillsFallback == null ? ordinary : ordinary.where(fillsFallback);
     for (final model in candidates.take(kModelSelectorFallbackCount)) {
       if (featuredIds.add(model.id)) featured.add(model);
     }
@@ -85,6 +91,7 @@ ModelSelectorLayout buildModelSelectorLayout({
   final grouped = <String, ({int order, List<Model> models})>{};
   for (final model in all) {
     if (featuredIds.contains(model.id)) continue;
+    if (!isOrdinaryModelChoice(model) && model.id != defaultModelId) continue;
     final section = sectionOf?.call(model);
     if (section == null) {
       more.add(model);
