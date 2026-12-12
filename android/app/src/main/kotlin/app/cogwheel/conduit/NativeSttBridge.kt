@@ -122,6 +122,10 @@ class NativeSttBridge internal constructor(
                     ) } finally { pendingStarts -= 1 }
                 }
             }
+            "recordingTranscriptionAvailability" -> {
+                val localeId = call.argument<String>("localeId")
+                scope.launch { result.success(recordingTranscriptionAvailability(localeId)) }
+            }
             "transcribeRecording" -> {
                 val pcm = call.argument<ByteArray>("pcm")
                 val id = call.argument<String>("requestId")
@@ -453,6 +457,30 @@ class NativeSttBridge internal constructor(
         }
         return prepare(OnDeviceMode.ADVANCED, "mlkit_advanced")
             ?: prepare(OnDeviceMode.BASIC, "mlkit_basic")
+    }
+
+    /**
+     * Whether saved PCM can be transcribed on this device now, or why not, as the protocol names
+     * it (`LocalTranscriptionUnavailable`). The same ML Kit on-device recognizer as
+     * [transcribeRecording], which has no server mode: a language it can still download counts as
+     * available, and nothing is downloaded here.
+     */
+    private suspend fun recordingTranscriptionAvailability(localeId: String?): Map<String, Any> {
+        if (!OnDeviceSpeechEngine.isIncluded) {
+            return mapOf("available" to false, "reason" to "notInThisBuild")
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return mapOf("available" to false, "reason" to "needsNewerSystem")
+        }
+        for (mode in listOf(OnDeviceMode.ADVANCED, OnDeviceMode.BASIC)) {
+            val status = withContext(Dispatchers.IO) {
+                runCatching { createRecognizer(localeId, mode).use { it.checkStatus() } }.getOrNull()
+            }
+            if (status != null && status != OnDeviceStatus.UNAVAILABLE) {
+                return mapOf("available" to true)
+            }
+        }
+        return mapOf("available" to false, "reason" to "languageNotSupported")
     }
 
     /** Transcribes validated PCM exclusively, with a duration-based deadline and one reply. */

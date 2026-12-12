@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/features/chat/composer/composer_recording_store.dart'
+    show ComposerRecordingFailure;
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,6 +24,17 @@ final composerRecordingsProvider = StreamProvider.autoDispose
       return owner.store!.recordings.watch(owner.scope, owner.chatId);
     });
 
+/// What went wrong with [owner]'s recordings, from the core: what every UI
+/// shows beside them.
+final composerRecordingFailuresProvider = StreamProvider.autoDispose
+    .family<Map<String, ComposerRecordingFailure>, ComposerDraftContext>((
+      ref,
+      owner,
+    ) {
+      if (owner.temporary || owner.store == null) return Stream.value(const {});
+      return owner.store!.recordings.watchFailures(owner.scope, owner.chatId);
+    });
+
 final recordingShareProvider =
     Provider<Future<ShareResult> Function(ShareParams)>(
       (_) => SharePlus.instance.share,
@@ -39,16 +52,12 @@ class ComposerRecordings extends ConsumerStatefulWidget {
     required this.onInsert,
     this.activeId,
     this.transcribing = false,
-    this.transcriptionErrorId,
-    this.captureErrorId,
     this.onTranscribingChanged,
   });
 
   final ComposerDraftContext owner;
   final String? activeId;
   final bool transcribing;
-  final String? transcriptionErrorId;
-  final String? captureErrorId;
   final void Function(ComposerDraftContext, bool)? onTranscribingChanged;
   final void Function(String) onInsert;
 
@@ -63,6 +72,7 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
   _RecordingError? _error;
   String? _errorId;
   bool _confirmingDiscard = false;
+  bool _listening = false;
 
   bool get _ownsInput =>
       mounted && ref.read(composerDraftContextProvider) == widget.owner;
@@ -70,26 +80,37 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
   @override
   void initState() {
     super.initState();
-    _takeTranscriptionError();
+    ref.listenManual(
+      composerRecordingFailuresProvider(widget.owner),
+      _takeFailure,
+      fireImmediately: true,
+    );
+    _listening = true;
   }
 
-  @override
-  void didUpdateWidget(covariant ComposerRecordings oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.transcriptionErrorId != oldWidget.transcriptionErrorId ||
-        widget.captureErrorId != oldWidget.captureErrorId) {
-      _takeTranscriptionError();
+  /// The newest failure the core noted is the one shown, as a newer local
+  /// one replaces it.
+  void _takeFailure(
+    AsyncValue<Map<String, ComposerRecordingFailure>>? previous,
+    AsyncValue<Map<String, ComposerRecordingFailure>> next,
+  ) {
+    final now = next.value;
+    if (now == null) return;
+    final before = previous?.value ?? const {};
+    MapEntry<String, ComposerRecordingFailure>? newest;
+    for (final entry in now.entries) {
+      if (before[entry.key] != entry.value) newest = entry;
     }
-  }
+    if (newest == null) return;
+    void take() {
+      _errorId = newest!.key;
+      _error = switch (newest.value) {
+        ComposerRecordingFailure.capture => _RecordingError.capture,
+        ComposerRecordingFailure.transcription => _RecordingError.transcription,
+      };
+    }
 
-  void _takeTranscriptionError() {
-    if (widget.captureErrorId != null) {
-      _errorId = widget.captureErrorId;
-      _error = _RecordingError.capture;
-    } else if (widget.transcriptionErrorId != null) {
-      _errorId = widget.transcriptionErrorId;
-      _error = _RecordingError.transcription;
-    }
+    _listening ? setState(take) : take();
   }
 
   @override
@@ -178,8 +199,9 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
       _error = null;
     });
     widget.onTranscribingChanged?.call(widget.owner, true);
+    final store = widget.owner.store!.recordings;
+    store.clearFailure(id);
     try {
-      final store = widget.owner.store!.recordings;
       final String text;
       if (onDevice) {
         final pcm = await store.readPcm(id);
@@ -204,10 +226,12 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
       }
     } catch (_) {
       if (_ownsInput && generation == _transcriptionGeneration) {
-        setState(() {
-          _errorId = id;
-          _error = _RecordingError.transcription;
-        });
+        store.noteFailure(
+          id,
+          ComposerRecordingFailure.transcription,
+          scope: widget.owner.scope,
+          chatId: widget.owner.chatId,
+        );
       }
     } finally {
       if (mounted && generation == _transcriptionGeneration) {

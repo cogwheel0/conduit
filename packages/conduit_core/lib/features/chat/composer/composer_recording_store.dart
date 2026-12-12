@@ -4,12 +4,66 @@ import 'dart:typed_data';
 
 import '../../../database/app_database.dart';
 
+/// What went wrong with a saved recording: its capture was cut short, or
+/// it was not turned into text.
+enum ComposerRecordingFailure { capture, transcription }
+
 /// Audio stays in the owning account's local database. No file paths, chat
 /// titles, or audio bytes are included in sync or server chat payloads.
+///
+/// What went wrong with each recording is kept in memory only, beside it,
+/// for every UI to show: a relaunch forgets it, and the recording stays.
 class ComposerRecordingStore {
   ComposerRecordingStore(this._database);
 
   final AppDatabase _database;
+  final _failures =
+      <
+        String,
+        ({String scope, String chatId, ComposerRecordingFailure kind})
+      >{};
+  final _failureChanges = StreamController<void>.broadcast(sync: true);
+
+  ComposerRecordingFailure? failureOf(String id) => _failures[id]?.kind;
+
+  /// Notes [kind] for recording [id] of draft [scope]/[chatId], as its
+  /// newest failure.
+  void noteFailure(
+    String id,
+    ComposerRecordingFailure kind, {
+    required String scope,
+    required String chatId,
+  }) {
+    _failures.remove(id);
+    _failures[id] = (scope: scope, chatId: chatId, kind: kind);
+    _failureChanges.add(null);
+  }
+
+  void clearFailure(String id) {
+    if (_failures.remove(id) != null) _failureChanges.add(null);
+  }
+
+  /// The failures of draft [scope]/[chatId]'s recordings, oldest noted
+  /// first: now, then on each change.
+  Stream<Map<String, ComposerRecordingFailure>> watchFailures(
+    String scope,
+    String chatId,
+  ) {
+    Map<String, ComposerRecordingFailure> current() => {
+      for (final MapEntry(:key, :value) in _failures.entries)
+        if (value.scope == scope && value.chatId == chatId) key: value.kind,
+    };
+    StreamSubscription<void>? changes;
+    late final StreamController<Map<String, ComposerRecordingFailure>> out;
+    out = StreamController<Map<String, ComposerRecordingFailure>>(
+      onListen: () {
+        out.add(current());
+        changes = _failureChanges.stream.listen((_) => out.add(current()));
+      },
+      onCancel: () => changes?.cancel(),
+    );
+    return out.stream;
+  }
 
   Stream<List<ComposerRecording>> watch(String scope, String chatId) =>
       _database.composerRecordingsDao.watch(scope, chatId);
@@ -41,9 +95,12 @@ class ComposerRecordingStore {
 
   Future<Uint8List> readWav(String id) async => pcm16Wav(await readPcm(id));
 
-  Future<void> discard(String id) => _database.trackComposerDraftWrite(
-    () => _database.composerRecordingsDao.discard(id),
-  );
+  Future<void> discard(String id) async {
+    await _database.trackComposerDraftWrite(
+      () => _database.composerRecordingsDao.discard(id),
+    );
+    clearFailure(id);
+  }
 }
 
 /// Buffers at most one second during healthy capture. A flush commits each

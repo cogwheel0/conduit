@@ -33,7 +33,9 @@ import 'voice_service.dart';
 /// ([serverSpeechProviderFor]): an Open WebUI server for its models, the
 /// Voice Provider for Direct and Apple models, a Hermes Desktop Gateway for
 /// Hermes, a LibreChat server for its own. Audio never goes to a backend
-/// the chat does not belong to. Locally it is whisper ([VoiceService]).
+/// the chat does not belong to. Locally it is the host's engine
+/// ([VoiceService]): whisper on a computer, the system's recognizer on a
+/// phone, and the audio stays on the device.
 final class DictationService {
   DictationService(this._container, {required VoiceService voice})
     : _voice = voice;
@@ -46,18 +48,22 @@ final class DictationService {
   Future<DictationStatus> status(DictationTarget target) async {
     final stored = _container.read(appSettingsProvider);
     final speech = await _serverSpeech(target.modelId);
+    final language = SettingsService.normalizeSttLanguageCode(
+      stored.sttLanguageCode,
+    );
+    final unavailable = await _voice.localUnavailable(language);
     return DictationStatus(
       engine: stored.sttPreference == SttPreference.deviceOnly
           ? 'device'
           : _voice.sttEngine,
       serverAvailable: await _transcribes(speech),
       serverSource: speech?.source.name,
-      localAvailable: _voice.localAvailable,
-      localReady: _voice.localReady,
+      localAvailable:
+          unavailable != LocalTranscriptionUnavailable.notInThisBuild,
+      localReady: unavailable == null,
+      localUnavailable: unavailable,
       localModel: _voice.localModelId,
-      language: SettingsService.normalizeSttLanguageCode(
-        stored.sttLanguageCode,
-      ),
+      language: language,
       silenceMs: stored.voiceSilenceDuration,
     );
   }

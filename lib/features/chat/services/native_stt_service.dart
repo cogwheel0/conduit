@@ -253,6 +253,27 @@ class NativeSttService {
     }
   }
 
+  /// Why saved audio cannot be transcribed on this device now, as the
+  /// bridge names it (`notInThisBuild`, `needsNewerSystem`,
+  /// `languageNotSupported`, `permissionDenied`), or null when it can. Only
+  /// the device's own recognizer is asked: [transcribeRecording] has no
+  /// server mode on either platform.
+  Future<String?> recordingTranscriptionUnavailable({String? localeId}) async {
+    if (!isSupportedPlatform) return 'notInThisBuild';
+    try {
+      final response = await _methodChannel.invokeMapMethod<Object?, Object?>(
+        'recordingTranscriptionAvailability',
+        <String, Object?>{'localeId': localeId},
+      );
+      if (response?['available'] == true) return null;
+      return response?['reason'] as String? ?? 'notInThisBuild';
+    } on MissingPluginException {
+      return 'notInThisBuild';
+    } on PlatformException {
+      return 'notInThisBuild';
+    }
+  }
+
   Future<String> transcribeRecording(Uint8List pcm, {String? localeId}) async {
     if (_recordingRequestId != null) {
       throw const NativeSttException(

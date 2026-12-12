@@ -58,6 +58,10 @@ final class VoiceService {
   /// The model local transcription would use now, if it can.
   LocalSpeechModel? get _readyModel {
     final local = _local;
+    // An engine with nothing to download has one model, always there.
+    if (local != null && local.available && !local.needsDownload) {
+      return local.models.firstOrNull;
+    }
     final model = _chosenModel;
     if (local == null ||
         !local.available ||
@@ -478,6 +482,22 @@ final class VoiceService {
 
   /// Whether whisper can transcribe now: the library and the chosen model.
   bool get localReady => _readyModel != null;
+
+  /// Why the local engine cannot transcribe [language] here now; null when
+  /// it can.
+  Future<LocalTranscriptionUnavailable?> localUnavailable(
+    String? language,
+  ) async {
+    final local = _local;
+    if (local == null || !local.available) {
+      return LocalTranscriptionUnavailable.notInThisBuild;
+    }
+    final reason = await local.whyUnavailable(language);
+    if (reason != null) return reason;
+    return _readyModel == null
+        ? LocalTranscriptionUnavailable.needsModel
+        : null;
+  }
 
   /// The whisper model chosen, by id.
   String? get localModelId => _chosenModel?.id;

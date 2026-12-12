@@ -1355,8 +1355,7 @@ final class NativeSttBridge: NSObject, ConduitBridge, FlutterStreamHandler {
   private let lifecycle: NativeSttLifecycleState
   private let eventDeliveryGate = NativeSttEventDeliveryGate()
   private var recordingAudio = false
-  private var recordingTranscription: Task<Void, Never>?
-  private var recordingTranscriptionId: String?
+  private let recordingTranscriptions = NativeSttRecordingTranscription()
   private let callKitCallOwnership = NativeCallKitCallOwnership()
   private let responseWaitCaptureOwner: NativeResponseWaitCaptureOwner
 
@@ -1424,6 +1423,9 @@ final class NativeSttBridge: NSObject, ConduitBridge, FlutterStreamHandler {
     let allowOnlineFallback = arguments?["allowOnlineFallback"] as? Bool ?? true
     let emitAudio = arguments?["emitAudio"] as? Bool ?? false
 
+    if recordingTranscriptions.handle(call.method, arguments: arguments, localeId: localeId, result: result) {
+      return
+    }
     switch call.method {
     case "checkAvailability":
       Task {
@@ -1435,42 +1437,6 @@ final class NativeSttBridge: NSObject, ConduitBridge, FlutterStreamHandler {
       }
     case "getLocales":
       result(localesPayload(deviceLocaleId: deviceLocaleId ?? localeId))
-    case "transcribeRecording":
-      guard let pcm = arguments?["pcm"] as? FlutterStandardTypedData,
-            let id = arguments?["requestId"] as? String, UUID(uuidString: id) != nil,
-            !pcm.data.isEmpty, pcm.data.count.isMultiple(of: 2),
-            pcm.data.count <= 16000 * 2 * 600 else {
-        result(FlutterError(code: "INVALID_AUDIO", message: "Invalid recording audio", details: nil))
-        return
-      }
-      guard recordingTranscriptionId == nil else {
-        result(FlutterError(code: "BUSY", message: "A transcription is already in progress", details: nil))
-        return
-      }
-      recordingTranscriptionId = id
-      recordingTranscription = Task { @MainActor [weak self] in
-        defer {
-          if self?.recordingTranscriptionId == id {
-            self?.recordingTranscriptionId = nil
-            self?.recordingTranscription = nil
-          }
-        }
-        do {
-          guard #available(iOS 26.0, *) else {
-            throw NSError(domain: "NativeSttBridge", code: 13, userInfo: [NSLocalizedDescriptionKey: "On-device recording transcription requires iOS 26 or later"])
-          }
-          let text = try await SpeechAnalyzerSttSession.transcribeRecording(pcm.data, localeId: localeId)
-          try Task.checkCancellation()
-          result(text)
-        } catch {
-          result(FlutterError(code: "TRANSCRIPTION_FAILED", message: error.localizedDescription, details: nil))
-        }
-      }
-    case "cancelRecordingTranscription":
-      if let id = arguments?["requestId"] as? String, recordingTranscriptionId == id {
-        recordingTranscription?.cancel()
-      }
-      result(nil)
     case "start":
       recordingAudio = emitAudio
       // Invalidate the retiring producer at command-receipt time. The new
@@ -1886,6 +1852,19 @@ final class NativeSttBridge: NSObject, ConduitBridge, FlutterStreamHandler {
       token: token,
       isTerminal: event["type"] as? String == "done"
     )
+  }
+}
+
+/// SpeechAnalyzer's saved-recording transcription, for
+/// `NativeSttRecordingTranscription`.
+@available(iOS 26.0, *)
+enum NativeSttSpeechAnalyzer {
+  static func isAvailable(localeId: String?) async -> Bool {
+    await SpeechAnalyzerSttSession.isAvailable(localeId: localeId)
+  }
+
+  static func transcribeRecording(_ pcm: Foundation.Data, localeId: String?) async throws -> String {
+    try await SpeechAnalyzerSttSession.transcribeRecording(pcm, localeId: localeId)
   }
 }
 
