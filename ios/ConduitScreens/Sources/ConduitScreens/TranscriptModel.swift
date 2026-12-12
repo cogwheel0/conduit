@@ -350,9 +350,9 @@ public final class TranscriptModel {
   @discardableResult
   /// `shownTray` names what the message takes from the app composer's tray,
   /// as the page showed it (`ComposerRules.shownTray`); `files` are those
-  /// files, drawn with the question.
+  /// files, drawn with the question; `followUp` sends a suggested follow-up.
   public func send(
-    _ text: String, typed: String? = nil, files: [ChatFileDto] = [], shownTray: [String]? = nil
+    _ text: String, typed: String? = nil, files: [ChatFileDto] = [], shownTray: [String]? = nil, followUp: Bool = false
   ) async throws -> SendTurnAccepted {
     sends += 1
     let id = "sent/\(sends)"
@@ -362,7 +362,7 @@ public final class TranscriptModel {
     do {
       let accepted = try await client.call(
         Methods.TurnsSend.self,
-        SendTurn(chatId: chatId, text: text, openChat: true, shownTray: shownTray))
+        SendTurn(chatId: chatId, text: text, openChat: true, shownTray: shownTray, followUp: followUp))
       if sent?.id == id {
         sent?.userMessageId = accepted.userMessageId
         sent?.chats.insert(accepted.chatId)

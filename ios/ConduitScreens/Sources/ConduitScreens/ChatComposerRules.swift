@@ -27,9 +27,9 @@ public enum ComposerRules {
   /// What a send takes of the tray: `files` are drawn with its question,
   /// `shown` is what it names (`SendTurn.shownTray`). The composer's own
   /// Send (`draft`) takes what the page showed. A suggestion tapped under an
-  /// answer is not the draft: it takes no files and names no tray, as the
-  /// standard page's leaves the composer's files where they are, so with a
-  /// tray held it is refused and the standard page sends it.
+  /// answer is not the draft: it draws no files and names no tray; it goes
+  /// as a follow-up (`SendTurn.followUp`), which takes the tray's context
+  /// and leaves its files for the next message, as the standard page's.
   public static func sendTakes(_ tray: [ChatPageFacts.TrayItem], draft: Bool)
     -> (files: [ChatPageFacts.TrayItem], shown: [String]?)
   {
@@ -175,7 +175,7 @@ public enum RefusalLog {
   static let reasons: Set<String> = [
     "account", "accountChanged", "appChat", "busy", "changed", "closed", "composerHolds", "deleting",
     "generating", "libreChatTemporaryChat", "notFound", "readOnly", "responseRunning", "saving", "stopped",
-    "superseded", "unavailable", "unsupported",
+    "superseded", "temporaryLocked", "temporaryNotOffered", "unavailable", "unsupported",
   ]
 
   public static func line(_ action: String, _ error: Error, answering: Bool, heldAside: Bool = false) -> String {
@@ -200,8 +200,8 @@ public enum NotSent: Equatable, Sendable {
   case replyRunning
   /// The chat's backend is signed out or not set up.
   case notReady
-  /// Flutter's composer holds files or context for its next message: the
-  /// standard page shows them, and the page steps aside with the text.
+  /// Flutter's composer holds files or context for its next message, which
+  /// a send that names no tray may not take.
   case composerHolds
   /// The app opened another chat while it was on its way.
   case chatClosed
@@ -474,22 +474,17 @@ public enum ReadingPlace: Equatable, Sendable {
   }
 }
 
-/// What the page does with a refused send's text and the standard page.
-/// Only while the conversation the send was typed in still shows: after a
-/// switch the field holds another chat's draft, and the standard page would
-/// open that other chat.
+/// What the page does with a refused send's text. Only while the
+/// conversation the send was typed in still shows: after a switch the field
+/// holds another chat's draft.
 public enum SendRecovery {
   public static func putsTextBack(_ reason: NotSent, sameConversation: Bool) -> Bool {
     sameConversation && reason != .chatClosed
   }
 
-  public static func stepsAside(_ reason: NotSent, sameConversation: Bool) -> Bool {
-    sameConversation && reason == .composerHolds
-  }
-
-  /// The text that goes back into the field: what was `typed`, or, when
-  /// the standard page takes the send (it draws no row for it), the `words`
-  /// of a follow-up, which were never typed.
+  /// The text that goes back into the field: what was `typed`, or, for a
+  /// refusal that draws no row (`composerHolds`), the `words` of a
+  /// follow-up, which were never typed.
   public static func textBack(
     _ reason: NotSent, typed: String?, words: String, sameConversation: Bool
   ) -> String? {
