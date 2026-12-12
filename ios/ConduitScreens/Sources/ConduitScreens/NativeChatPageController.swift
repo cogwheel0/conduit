@@ -35,10 +35,6 @@
       /// Open the chat with this id (a copy the page made), as the sidebar
       /// does.
       case openChat(String)
-      /// Flutter's Chat Settings sheet, and a Hermes chat's Context & Usage,
-      /// which the page leaves the screen to while they are up.
-      case chatSettings
-      case hermesContext
       case stepAside
       /// The composer now holds `text` for the chat `chatId` (nil: a new
       /// chat); `revision` counts the page's edits.
@@ -145,7 +141,7 @@
       case .dictate:
         // The field takes no typing while dictation writes the draft.
         view.endEditing(true)
-      case .stepAside, .attach, .openComputer, .chatSettings, .hermesContext:
+      case .stepAside, .attach, .openComputer:
         page.cancelEdit()
         view.endEditing(true)
       case .sidebar, .pickModel, .newChat, .openSettings, .openChat:
@@ -927,6 +923,7 @@
       if let toolSettings { dress(toolSettings) }
       if let mcpContent { dress(mcpContent) }
       if let queueSheet { dress(queueSheet) }
+      sheets.shown.forEach(dress)
     }
 
     /// Presents `alert` over what is presented over the window now, or over
@@ -1398,6 +1395,8 @@
     /// What More opened for the chat (Share Chat's sheets, the chat
     /// actions' prompts), which closes when the page's chat changes.
     let chatOpened = OpenedPresentations()
+    /// Chat Settings and Context & Usage, while one is up.
+    let sheets = ChatPageSheets()
 
     override func viewWillLayoutSubviews() {
       super.viewWillLayoutSubviews()
