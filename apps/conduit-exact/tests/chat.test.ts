@@ -155,11 +155,11 @@ test('two-step sign-in, note lifecycle, server switch and inactive account remov
         }
       }
       expect(await sources.listNotes([true,''], ...env)).toEqual([])
-      const editor = await sources.openNote(['',''], ...env)
+      const editor = await sources.openNote(['','','',''], ...env)
       await sources.saveNote(['','Orchard','**Plums**',editor.page,editor.base,editor.account], ...env)
       const created = await snapshot('', rows => rows.some(row => row.title === 'Orchard'))
       expect(created).toHaveLength(1)
-      const note = await sources.openNote([created[0].id,''], ...env)
+      const note = await sources.openNote([created[0].id,'','',''], ...env)
       expect(note.body).toContain('Plums')
       expect(note.editable).toBe(true)
       await sources.saveNote([note.id,'Garden','Green leaves',note.page,note.base,note.account], ...env)
@@ -279,7 +279,7 @@ test('the note editor follows the id assigned during sync', async () => {
       } : {}}
     },
   }
-  const note = await sources.openNote(['local:seed',''],{} as Store,{} as Storage,host)
+  const note = await sources.openNote(['local:seed','','',''],{} as Store,{} as Storage,host)
   expect(note.id).toBe('server')
 })
 
@@ -440,4 +440,51 @@ test('Apple setup requires both the core onboarding decision and a ready on-devi
   expect(await read()).toMatchObject({setup:true,available:true})
   onboarding = false
   expect(await read()).toMatchObject({setup:false,available:true})
+})
+
+test('note pages use their own edit base and preserve drafts after refusals', async () => {
+  const pages = [
+    {id:'main',title:'Garden',path:'Garden',depth:0},
+    {id:'bud',title:'Bud',path:'Garden / Bud',depth:1},
+  ]
+  let account = 'fern'
+  let deleted = false
+  const host: NativeModule = {
+    available:true, watch() {}, call() { throw Error('No synchronous RPC') },
+    async later({method,params}) {
+      if (method === 'accounts.list') return {result:{activeAccountId:account}}
+      const values = params as Record<string,unknown>
+      if (method === 'notes.get') {
+        const sub = !deleted && values.pageId === 'bud'
+        return {result:{note:{
+          summary:{id:'one',title:'Garden',canEdit:true}, pages,
+          pageId:sub ? 'bud' : 'main', markdown:sub ? 'Leaf' : 'Tree',
+          ops:[{insert:sub ? 'Leaf' : 'Tree'}],
+        }}}
+      }
+      if (method === 'notes.save') {
+        if (values.id) {
+          expect(values.pageId).toBe('bud')
+          expect(values.baseOps).toEqual([{insert:'Leaf'}])
+          return {error:{data:{code:'resource.notFound',args:{reason:'page'}}}}
+        }
+        expect(values.accountId).toBe('fern')
+        expect(values.pageId).toBe('main')
+        expect(values.baseOps).toBeUndefined()
+        return {result:{summary:{id:'own'}}}
+      }
+      return {result:{}}
+    },
+  }
+  const env = [{} as Store,{} as Storage,host] as const
+  const page = await sources.openNote(['one','','bud','fern'], ...env)
+  expect(page).toMatchObject({pages,page:'bud',body:'Leaf',removed:false})
+  deleted = true
+  const save = () => sources.saveNote([page.id,page.title,'Revised',page.page,page.base,page.account], ...env)
+  expect(await save()).toMatchObject({issue:'page'})
+  expect(await sources.openNote(['one','','bud','fern'], ...env)).toMatchObject({page:'main',removed:true})
+  expect(await sources.saveNote(['',page.title,'Revised','main','[]',page.account], ...env)).toMatchObject({id:'own',issue:''})
+  account = 'oak'
+  expect(await save()).toMatchObject({issue:'account'})
+  await expect(sources.openNote(['one','','main','fern'], ...env)).rejects.toThrow()
 })

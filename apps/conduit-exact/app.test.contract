@@ -178,7 +178,7 @@ test "closing a changed note lets the author keep editing"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
   answer source options with {"models":[],"selected":"","connections":[]}
   answer source listNotes with []
-  answer source openNote with {"id":"","title":"","body":"","base":"[]","page":"main","editable":true,"account":"fern"}
+  answer source openNote with {"pages":[],"removed":false,"id":"","title":"","body":"","base":"[]","page":"main","editable":true,"account":"fern"}
   clock data
   tap "notes"
   clock settle
@@ -629,3 +629,49 @@ test "an older page retries and adopts the full window in core order"
   expect tree missing "load-older"
   expect text "message-seed" == "A seed"
   expect text "message-leaf" == "A leaf"
+
+test "a refused page switch keeps the current draft and offers recovery"
+  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source options with {"models":[],"selected":"","connections":[]}
+  answer source listNotes with [{"id":"oak","title":"Tree","preview":"Leaves","pinned":false,"canEdit":true,"conflictCopy":false}]
+  answer source openNote with {"id":"oak","title":"Tree","body":"Leaves","base":"[]","page":"main","editable":true,"account":"fern","removed":false,"pages":[{"id":"main","title":"Tree","path":"Tree","depth":0},{"id":"bud","title":"Bud","path":"Tree / Bud","depth":1}]}
+  clock data
+  tap "notes"
+  clock settle
+  clock data
+  tap "note-oak"
+  clock data
+  clock settle
+  type "note-body" "Green"
+  tap "note-pages"
+  clock settle
+  answer source saveNote with {"id":"oak","issue":"page","recovered":false}
+  tap "page-bud"
+  clock settle
+  clock data
+  expect tree has "save-own-note"
+  expect text "note-body" == "Green"
+  answer source saveNote with {"id":"fresh","issue":"","recovered":false}
+  tap "save-own-note"
+  clock data
+  clock settle
+  expect tree missing "note-body"
+  expect tree has "create-note"
+
+test "notes can retry a failed local list with a manual sync"
+  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source options with {"models":[],"selected":"","connections":[]}
+  clock data
+  fail source listNotes times 1
+  tap "notes"
+  clock settle
+  clock data
+  expect tree has "notes-error"
+  answer source pageChats with {"id":""}
+  answer source listNotes with [{"id":"fern","title":"Fern","preview":"Woodland","canEdit":true,"conflictCopy":false,"pinned":false}]
+  tap "refresh-notes"
+  clock data
+  expect tree missing "notes-error"
+  expect tree has "note-fern"

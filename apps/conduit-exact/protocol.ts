@@ -3,10 +3,22 @@ import { protocolVersion } from './version'
 
 type Host = NativeModule | null | undefined
 
+export class CoreFailure extends Error {
+  readonly code: string
+  readonly reason: string
+  constructor(error: unknown) {
+    super('Core request failed')
+    const data = (error as {data?:{code?:string,args?:{reason?:string}}})?.data
+    this.code = data?.code ?? ''
+    this.reason = data?.args?.reason ?? ''
+  }
+}
+
 async function request<T>(host: Host, method: string, params: object = {}): Promise<T> {
   if (!host?.available) throw Error('Core unavailable')
   const response = await host.later({ method, params })
-  if (response.error || !('result' in response)) throw Error('Core request failed')
+  if (response.error) throw new CoreFailure(response.error)
+  if (!('result' in response)) throw Error('Core request failed')
   return response.result as T
 }
 

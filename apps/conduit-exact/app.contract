@@ -7,6 +7,7 @@ routes nav
     actions "/actions"
     notes "/notes"
       editor "/note"
+        pages "/pages"
     accounts "/accounts"
       login "/login"
     connections "/connections"
@@ -55,7 +56,20 @@ shape Note
   conflictCopy: bool
   pinned: bool
 
+shape NotePage
+  id: string
+  title: string
+  path: string
+  depth: number
+
+shape SavedNote
+  id: string
+  issue: string
+  recovered: bool
+
 shape Editor
+  pages: NotePage[]
+  removed: bool
   id: string
   title: string
   body: string
@@ -262,13 +276,25 @@ component App
   mutation toggled as shape Reply refreshes prefs
   derive changing = pending(styled) or pending(toggled)
   derive inNotes = stack(nav).filter(e => e.name == "notes").length > 0
-  resource notebook = listNotes(inNotes, noteQuery) as shape Note[] else empty()
+  state noteTerm = ""
+  task noteSearchDelay when inNotes and noteQuery.trim() != noteTerm key=noteQuery
+    after(180, submitNoteSearch)
+  resource notebook = listNotes(inNotes, noteTerm) as shape Note[] else empty()
+  mutation notesPull as shape Reply refreshes notebook, history
+  state editor: option<Editor> = none
+  state noteWriteAttempted = false
+  derive editingNote = top(nav).name == "editor" or top(nav).name == "pages"
+  state nextPage = ""
+  state noteProblem = ""
+  derive currentPage = match editor { case some(o) => o.page, case none => "" }
+  derive pages = match editor { case some(o) => o.pages, case none => [] }
+  derive pagePath = match pages.filter(p => p.id == currentPage).at(0) { case some(p) => p.path, case none => "" }
   mutation opened as shape Editor then enterEditor
-  mutation written as shape Reply refreshes notebook then leaveEditor
+  mutation written as shape SavedNote refreshes notebook then finishNote
   mutation erased as shape Reply refreshes notebook
   mutation pinned as shape Reply refreshes notebook
-  derive editable = match opened { case some(o) => o.editable, case none => false }
-  derive dirty = match opened { case some(o) => noteTitle != o.title or noteBody != o.body or (o.id == "" and noteBody != ""), case none => false }
+  derive editable = match editor { case some(o) => o.editable, case none => false }
+  derive dirty = match editor { case some(o) => noteTitle != o.title or noteBody != o.body or (o.id == "" and noteBody != ""), case none => false }
   derive saving = pending(opened) or pending(written) or pending(erased) or pending(pinned)
   state tray: Attachment[] = []
   state picking = false
@@ -428,30 +454,80 @@ component App
         post()
   action showNotes
     noteQuery = ""
+    noteTerm = ""
     nav = push(nav, "/notes")
   action searchNotes(v: string)
     noteQuery = v
+    if v.trim() == ""
+      noteTerm = ""
+  action submitNoteSearch
+    noteTerm = noteQuery.trim()
+  action syncNotes
+    if not saving and not pending(notesPull)
+      send notesPull = pageChats("refresh", false)
   action startNote(id: string, initial: string)
     if not saving
-      send opened = openNote(id, initial)
+      nextPage = ""
+      noteProblem = ""
+      send opened = openNote(id, initial, "", "")
   action enterEditor
+    noteWriteAttempted = false
+    editor = opened
     noteTitle = match opened { case some(o) => o.title, case none => "" }
     noteBody = match opened { case some(o) => o.body, case none => "" }
-    nav = push(nav, "/note")
+    noteProblem = ""
+    nextPage = ""
+    if top(nav).name != "editor"
+      nav = push(nav, "/note")
+  action showPages
+    if not saving
+      nav = push(nav, "/pages")
+  action pickPage(page: string)
+    if not saving
+      nav = back(nav)
+      match editor
+        case some(o)
+          if o.page != page
+            nextPage = page
+            if dirty
+              writeNote(false)
+            else
+              send opened = openNote(o.id, "", page, o.account)
+        case none
   action titleChanged(v: string)
     noteTitle = v
   action bodyChanged(v: string)
     noteBody = v
   action save
+    nextPage = ""
+    writeNote(false)
+  action keepNote
+    nextPage = ""
+    writeNote(true)
+  action writeNote(copy: bool)
     if editable and dirty and not saving
-      let id = match opened { case some(o) => o.id, case none => "" }
-      let page = match opened { case some(o) => o.page, case none => "" }
-      let base = match opened { case some(o) => o.base, case none => "" }
-      let account = match opened { case some(o) => o.account, case none => "" }
-      send written = saveNote(id, noteTitle.trim(), noteBody, page, base, account)
+      match editor
+        case some(o)
+          noteWriteAttempted = true
+          send written = saveNote(copy ? "" : o.id, noteTitle.trim(), noteBody, copy ? "main" : o.page, copy ? "[]" : o.base, o.account)
+        case none
+  action finishNote(result)
+    noteProblem = result.issue
+    if result.issue == ""
+      if result.recovered
+        leaveEditor()
+        showModal("recovered-note")
+      else if nextPage != ""
+        let account = match editor { case some(o) => o.account, case none => "" }
+        send opened = openNote(result.id, "", nextPage, account)
+      else
+        leaveEditor()
   action leaveEditor
+    editor = none
     noteBody = ""
     noteTitle = ""
+    nextPage = ""
+    noteProblem = ""
     nav = back(nav)
   action pin(id: string, value: bool)
     send pinned = pinNote(id, value)
@@ -562,7 +638,7 @@ component App
     removedId = ""
     removedFrom = ""
   action follow(url: string)
-    if not revising and not pending(sent) and not pending(queued) and not attaching
+    if not editingNote and not saving and not revising and not pending(sent) and not pending(queued) and not attaching
       leaveChat()
       query = ""
       term = ""
@@ -899,13 +975,13 @@ component App
             header display="flex" align-items="center" flex-wrap="wrap" gap=8 padding="8px 16px"
               h1 t("appTitle") flex=1
               if prefs.notes
-                button press=showNotes aria-label=t("notes") testId="notes"
+                button press=showNotes aria-label=t("notes") testId="notes" disabled=(inNotes or editingNote or saving)
                   text t("notes")
-              button press=settings aria-keyshortcuts="Meta+," aria-label=t("settingsTitle") testId="settings" disabled=(top(nav).name == "editor" or top(nav).name == "login" or top(nav).name == "settings")
+              button press=settings aria-keyshortcuts="Meta+," aria-label=t("settingsTitle") testId="settings" disabled=(editingNote or top(nav).name == "login" or top(nav).name == "settings")
                 image "symbol:settings"
-              button press=manage aria-label=t("accountsTitle") testId="accounts" disabled=busy
+              button press=manage aria-label=t("accountsTitle") testId="accounts" disabled=(busy or saving or editingNote)
                 image "symbol:person"
-              button press=newChat aria-keyshortcuts="Mod+N" aria-label=t("newChat") testId="new" disabled=(revising or pending(sent) or top(nav).name == "editor" or top(nav).name == "login")
+              button press=newChat aria-keyshortcuts="Mod+N" aria-label=t("newChat") testId="new" disabled=(revising or pending(sent) or editingNote or top(nav).name == "login")
                 image "symbol:add"
               input type="search" value=query input=search placeholder=t("searchConversations") aria-label=t("searchConversations") testId="search" width="100%" min-height=48
             if people.gateway != ""
@@ -1381,22 +1457,24 @@ component App
             header display="flex" flex-wrap="wrap" padding=12
               button id="back" press=back disabled=saving
                 text t("back")
-              h2 t("notes") flex=1
+              h2 t("notes") flex="1 1 5rem" min-width=0 overflow-wrap="break-word"
+              button min-height=48 min-width=48 press=syncNotes disabled=(saving or pending(notesPull)) aria-label=t("desktopWorkspaceKnowledgeRefreshFiles") testId="refresh-notes"
+                image "symbol:refresh"
               button press=startNote("", "") disabled=saving aria-label=t("createNote") testId="create-note"
                 image "symbol:add"
             row padding="4px 12px"
               input type="search" value=noteQuery input=searchNotes placeholder=t("searchNotes") aria-label=t("searchNotes") testId="search-notes" flex=1 min-width=0 min-height=48
-            if failed(notebook) or failed(opened) or failed(erased) or failed(pinned)
-              text t("failedToLoadNotes") role="alert"
-            if pending(notebook) or saving
+            if failed(notebook) or failed(notesPull) or failed(opened) or failed(erased) or failed(pinned)
+              text t("failedToLoadNotes") role="alert" testId="notes-error"
+            if pending(notebook) or saving or pending(notesPull) or noteQuery.trim() != noteTerm
               progress aria-label=t("loadingNotes")
-            if notebook.length == 0 and not pending(notebook) and not failed(notebook)
+            else if notebook.length == 0 and not failed(notebook) and not failed(notesPull)
               text (noteQuery == "" ? t("noNotesYet") : t("noNotesFound")) padding=16
-            list id="notes-list" appearance="none" flex=1 min-height=0
+            list id="notes-list" appearance="none" refresh=syncNotes refreshing=pending(notesPull) flex=1 min-height=0
               for n in notebook key=n.id
-                row padding="4px 12px"
-                  button press=startNote(n.id, "") disabled=saving flex=1 min-width=0 min-height=48 text-align="left" testId=`note-${n.id}`
-                    column align-items="flex-start" flex=1 min-width=0
+                row padding="4px 12px" flex-wrap="wrap" justify-content="flex-end"
+                  button press=startNote(n.id, "") disabled=saving flex="1 1 11rem" min-width=0 min-height=48 text-align="left" testId=`note-${n.id}`
+                    column align-items="flex-start" flex=1 min-width=0 width="100%"
                       text (n.title == "" ? t("untitled") : n.title) overflow-wrap="break-word"
                       text n.preview color="-exact-secondary-label" overflow-wrap="break-word"
                       if n.conflictCopy
@@ -1416,14 +1494,40 @@ component App
                   text t("save")
               else
                 text t("readOnly")
-            if failed(written)
+            if pages.length > 1
+              button press=showPages disabled=saving min-height=48 aria-label=t("notePageChipLabel", page=pagePath) testId="note-pages"
+                text pagePath flex=1 overflow-wrap="break-word"
+                image "symbol:more"
+            if noteProblem == "page" or noteProblem == "readOnly"
+              text (noteProblem == "page" ? t("notePageMissingNotice") : t("noteAccessRevokedNotice")) role="alert"
+              button press=keepNote disabled=saving min-height=48 testId="save-own-note"
+                text t("noteSaveAsOwnNote")
+            else if noteProblem == "account"
+              text t("noteSessionChangedNotice") role="alert"
+            else if failed(opened) or (noteWriteAttempted and failed(written))
               text t("errorMessage") role="alert"
+            else if match editor { case some(o) => o.removed, case none => false }
+              text t("notePageRemoved") role="alert"
             input value=noteTitle input=titleChanged aria-label=t("calendarFieldTitle") placeholder=t("untitled") testId="note-title" disabled=(not editable or saving) min-height=48
             if editable
               textarea value=noteBody input=bodyChanged markup="markdown" placeholder=t("writeNote") aria-label=t("writeNote") flex=1 min-height=0 testId="note-body" disabled=saving
             else
               scroll flex=1 min-height=0
                 text noteBody markup="markdown" overflow-wrap="break-word"
+        if e.name == "pages"
+          column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="note-page-list" position="absolute" inset=0
+            header display="flex" align-items="center" padding="8px 16px" gap=8
+              button id="back" press=back testId="close-pages"
+                text t("cancel")
+              h2 t("notePages") flex=1
+            list id="note-page-list" appearance="none" flex=1 min-height=0
+              text t("notePagesDescription") padding=16 font="-exact-footnote" overflow-wrap="break-word"
+              for p in pages key=p.id
+                row padding="4px 12px" margin-left=(p.depth > 6 ? 96 : p.depth * 16)
+                  button press=pickPage(p.id) aria-pressed=(p.id == currentPage) aria-label=p.path min-height=48 flex=1 min-width=0 testId=`page-${p.id}`
+                    text p.title flex=1 text-align="left" overflow-wrap="break-word"
+                    if p.id == currentPage
+                      image "symbol:checkmark"
         if e.name == "models"
           column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="choices" position="absolute" inset=0
             header
@@ -1632,6 +1736,10 @@ component App
           text t("workspaceEditorKeepEditing")
         button commandfor="discard-revision" command="close" press=closeRevision testId="discard-revision-button" destructive=true
           text t("noteDiscardChanges")
+      dialog id="recovered-note" role="alertdialog" aria-label=t("desktopNoteRecovered")
+        text t("desktopNoteRecovered")
+        button commandfor="recovered-note" command="close"
+          text t("ok")
       dialog id="discard-note" testId="discard-note" role="alertdialog" aria-label=t("workspaceEditorDiscardTitle")
         text t("workspaceEditorDiscardMessage")
         button commandfor="discard-note" command="close" testId="keep-editing"
