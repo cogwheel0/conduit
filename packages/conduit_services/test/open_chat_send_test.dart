@@ -740,20 +740,24 @@ void main() {
     await drained.future;
     // Stored: the app shows the turn's chat. Then New Chat in the same
     // folder.
-    check(app.read(activeConversationProvider)).isNotNull();
+    final turnChat = app.read(activeConversationProvider)!.id;
     app.read(activeConversationProvider.notifier).clear();
     app.read(pendingFolderIdProvider.notifier).set('folder-kiln');
 
     await refused(sending, ConduitErrorCodes.conflict, 'closed');
     check(app.read(pendingFolderIdProvider)).equals('folder-kiln');
 
-    final idle = Completer<void>();
-    final answering = app.listen<Set<String>>(activeChatIdsProvider, (_, next) {
-      if (next.isEmpty && !idle.isCompleted) idle.complete();
-    });
-    addTearDown(answering.close);
+    // The old send's turn goes on in the background once its drain is
+    // released: its chat is stored on the server, then its answer is asked
+    // for. Both are listened for before the release.
+    final stored = app
+        .read(syncEngineProvider.notifier)
+        .remapEvents
+        .firstWhere((e) => e.entityKind == 'chat' && e.fromId == turnChat);
     release.complete();
-    await idle.future;
+    await stored;
+    await owui.chats.taskStarted.future;
+    check(app.read(pendingFolderIdProvider)).equals('folder-kiln');
   });
 
   test('a comparison stored in the app\'s new chat never puts back its folder, '
