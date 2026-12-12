@@ -43,7 +43,8 @@ public final class ChatRecordingsModel {
   /// `failureNoted` seen when it happened: a failure noted after it is newer
   /// and shows instead.
   private var local: (problem: Problem, id: String, after: Int, owner: Owner)?
-  /// The largest `failureNoted` any list has shown.
+  /// The largest `failureNoted` the lists of this owner's chat have shown:
+  /// each draft's store counts its own, so another chat's says nothing.
   private var seenNoted = 0
   /// Why Transcribe on Device cannot run here, from `dictation.status`.
   public private(set) var localUnavailable: LocalTranscriptionUnavailable?
@@ -82,6 +83,13 @@ public final class ChatRecordingsModel {
     case .capture: return (newest.id, .capture)
     case .transcription, .unknown: return (newest.id, .transcription)
     }
+  }
+
+  /// Whether the app's facts changing from `old` to `new` reads the draft's
+  /// recordings again: the core says nothing of a change itself.
+  public static func rereads(from old: ChatPageFacts, to new: ChatPageFacts) -> Bool {
+    old.chatId != new.chatId || old.answering != new.answering || old.temporary != new.temporary
+      || (old.dictation != .idle && new.dictation == .idle)
   }
 
   /// A call for recording `id` is out.
@@ -159,6 +167,8 @@ public final class ChatRecordingsModel {
         Methods.RecordingsDiscard.self, RecordingRef(id: id, chatId: ready.chatId, openChat: true))
       guard still(ready) else { return }
       local = nil
+      // Newer than any read still out: its older list is dropped.
+      reads += 1
       take(list, ready.owner, ready.chatId)
     } catch {
       // Gone already (sent with the draft): nothing to say.
@@ -195,8 +205,9 @@ public final class ChatRecordingsModel {
   }
 
   private func take(_ list: RecordingList, _ owner: Owner, _ chatId: String?) {
+    let sameDraft = held.map { $0.owner == owner && $0.chatId == chatId } ?? false
     held = (list, owner, chatId)
-    seenNoted = max(seenNoted, list.recordings.compactMap(\.failureNoted).max() ?? 0)
+    seenNoted = max(sameDraft ? seenNoted : 0, list.recordings.compactMap(\.failureNoted).max() ?? 0)
     if let local, !list.recordings.contains(where: { $0.id == local.id }) { self.local = nil }
     onChange?()
   }

@@ -15,6 +15,8 @@
     var onDiscard: ((String) -> Void)?
 
     private let lines = UIStackView()
+    /// The language the lines are drawn in.
+    private(set) var language: String?
 
     override init(frame: CGRect) {
       super.init(frame: frame)
@@ -34,6 +36,7 @@
     required init?(coder: NSCoder) { nil }
 
     func show(_ model: ChatRecordingsModel, strings: ConduitStrings) {
+      language = strings.localization
       lines.arrangedSubviews.forEach { $0.removeFromSuperview() }
       for recording in model.recordings {
         lines.addArrangedSubview(line(recording, model: model, strings: strings))
@@ -179,12 +182,20 @@
       recordingsRow.onExport = { [weak self] id, source in self?.exportRecording(id, from: source) }
       recordingsRow.onDiscard = { [weak self] id in self?.confirmDiscard(id) }
       recordings?.onChange = { [weak self] in
-        self?.showRecordings(rebuilt: true)
-        // A transcription running holds Send (`wordsOut`).
-        self?.showButton()
+        guard let self else { return }
+        self.showRecordings(rebuilt: true)
+        // A transcription running holds Send (`wordsOut`) and dictation.
+        self.showButton()
+        self.composer.dictationOffered = self.offersDictation
       }
       refreshRecordings()
     }
+
+    /// The microphone, unless a question is edited or a saved recording is
+    /// transcribed: its words go into the field, which a dictation writes
+    /// to as well (the row hides while one runs, so neither starts under
+    /// the other).
+    var offersDictation: Bool { editingQuestion == nil && recordings?.transcribing == nil }
 
     func refreshRecordings() {
       guard let recordings else { return }
@@ -196,11 +207,7 @@
     /// one discards them): they are read again then. The core says nothing
     /// of a change itself.
     func recordingsFollow(from old: ChatPageFacts, to new: ChatPageFacts) {
-      if old.chatId != new.chatId || old.answering != new.answering
-        || (old.dictation != .idle && new.dictation == .idle)
-      {
-        refreshRecordings()
-      }
+      if ChatRecordingsModel.rereads(from: old, to: new) { refreshRecordings() }
     }
 
     /// The line, while the draft has saved recordings and nothing is being
@@ -210,8 +217,12 @@
     func showRecordings(rebuilt: Bool = false) {
       let shown =
         recordings.map { !$0.recordings.isEmpty } == true && facts.dictation == .idle && editingQuestion == nil
-        && !facts.readOnly
-      if shown, rebuilt || recordingsRow.isHidden, let recordings { recordingsRow.show(recordings, strings: strings) }
+        && !facts.readOnly && !facts.temporary
+      if shown, rebuilt || recordingsRow.isHidden || recordingsRow.language != strings.localization,
+        let recordings
+      {
+        recordingsRow.show(recordings, strings: strings)
+      }
       guard recordingsRow.isHidden == shown else { return }
       let change = {
         self.recordingsRow.isHidden = !shown
@@ -232,8 +243,9 @@
     private func transcribeRecording(_ id: String, onDevice: Bool) {
       guard let recordings else { return }
       Task { [weak self] in
+        // Not into a field a dictation or an edit has meanwhile.
         guard let words = await recordings.transcribe(id, onDevice: onDevice), let self,
-          self.editingQuestion == nil
+          self.editingQuestion == nil, self.facts.dictation == .idle
         else { return }
         let text = RecordingWords.appended(words, to: self.composer.text)
         self.composer.text = text

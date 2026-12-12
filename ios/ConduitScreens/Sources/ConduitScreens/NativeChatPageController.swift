@@ -1014,7 +1014,7 @@
     private func showDictation() {
       let face = DictationFace(facts.dictation)
       composer.show(dictation: face)
-      composer.dictationOffered = editingQuestion == nil
+      composer.dictationOffered = offersDictation
       switch face.status {
       case .recording:
         if recordingSince == nil {
@@ -1145,7 +1145,7 @@
     private func closeEdit() {
       editingBar.isHidden = true
       showRecordings()
-      composer.dictationOffered = true
+      composer.dictationOffered = offersDictation
       showTray()
       composer.text = draft.text
       showTyping()

@@ -207,6 +207,64 @@ final class ChatRecordingsModelTests: XCTestCase {
     paths: DaemonPaths(userData: "", database: "", cache: "", logs: "", staging: ""),
     platform: "ios")
 
+  /// What re-reads the draft's recordings when the app's facts change: the
+  /// chat, an answer starting or ending (a send discards them), a dictation
+  /// ending, temporary on or off. Typing does not.
+  func testTheFactsThatReadTheRecordingsAgain() {
+    let base = ChatPageFacts()
+    func rereads(_ change: (inout ChatPageFacts) -> Void) -> Bool {
+      var next = base
+      change(&next)
+      return ChatRecordingsModel.rereads(from: base, to: next)
+    }
+    XCTAssertTrue(rereads { $0.chatId = "trip-notes" })
+    XCTAssertTrue(rereads { $0.answering = true })
+    XCTAssertTrue(rereads { $0.temporary = true }, "a temporary chat keeps none")
+    XCTAssertFalse(rereads { $0.draft = "Pack the blue tent" })
+    XCTAssertFalse(rereads { $0.languageTag = "de" })
+    var listening = base
+    listening.dictation = .listening
+    XCTAssertTrue(ChatRecordingsModel.rereads(from: listening, to: base), "a dictation ended")
+    XCTAssertFalse(ChatRecordingsModel.rereads(from: base, to: listening))
+    var temporary = base
+    temporary.temporary = true
+    XCTAssertTrue(ChatRecordingsModel.rereads(from: temporary, to: base), "temporary off")
+  }
+
+  /// A discard answered while a read is out: the read's older list does not
+  /// bring the recording back.
+  func testAReadOvertakenByADiscardDoesNotBringItBack() async {
+    listing(recording("red"), recording("blue"))
+    await model.refresh()
+    host.hold(Methods.DictationStatus.self)
+    defer { host.unhold(Methods.DictationStatus.self) }
+    let reading = Task { await model.refresh() }
+    let held = await host.untilHeld(Methods.DictationStatus.self)
+    XCTAssertTrue(held)
+    host.answer(Methods.RecordingsDiscard.self, RecordingList(recordings: [recording("blue")]))
+    await model.discard("red")
+    host.release(Methods.DictationStatus.self)
+    await reading.value
+    XCTAssertEqual(model.recordings.map(\.id), ["blue"])
+  }
+
+  /// Each draft's store counts its own failures: what another chat's store
+  /// counted says nothing of this one's order.
+  func testOneChatsFailureCountsDoNotOrderAnothers() async {
+    listing(recording("red", .transcription, noted: 50))
+    await model.refresh()
+
+    chatId = "garden-notes"
+    conversation += 1
+    listing(recording("blue", .transcription, noted: 3))
+    await model.refresh()
+    _ = await model.export("blue")
+    XCTAssertEqual(model.problem?.problem, .export)
+    listing(recording("blue", .transcription, noted: 4))
+    await model.refresh()
+    XCTAssertEqual(model.problem?.problem, .transcription, "a failure noted after the Export error shows")
+  }
+
   func testWordsJoinTheFieldAsFlutterJoinsThem() {
     XCTAssertEqual(RecordingWords.appended("Hello.", to: ""), "Hello.")
     XCTAssertEqual(RecordingWords.appended("Hello.", to: "Notes:"), "Notes: Hello.")
