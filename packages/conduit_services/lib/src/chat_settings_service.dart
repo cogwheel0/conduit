@@ -114,12 +114,7 @@ final class ChatSettingsService {
         ? null
         : localReasoningEffortKeyForModel(open.ref.read, model);
     final Map<String, dynamic> saved;
-    if (open.appDraft) {
-      saved = await _write(open, set: patch.set, remove: patch.remove);
-      // A first message that began during the write may have taken the
-      // settings without it: never answered as saved then.
-      _requireAppChat(null, const <String, dynamic>{});
-    } else if (open.conversation == null) {
+    if (open.conversation == null && !open.appDraft) {
       _requireAccess(open.access, patch);
       saved = <String, dynamic>{...open.saved, ...patch.set};
       for (final key in patch.remove) {
