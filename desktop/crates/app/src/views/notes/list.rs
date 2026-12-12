@@ -1020,14 +1020,34 @@ impl Render for NotesList {
                 .gap(px(8.))
                 .pb(px(60.))
                 .child(icon(IconName::NotebookPen, 32., r.text_faint))
-                .child(
+                .child({
+                    // Heard as one line: the title, then the hint; a search
+                    // that empties the list says so as it happens.
+                    let spoken = SharedString::from(format!("{title}, {hint}"));
                     div()
-                        .text_size(px(t.metrics.body + 4.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(r.text)
-                        .child(title),
-                )
-                .child(div().text_color(r.text_subtle).child(hint))
+                        .id("notes-empty-text")
+                        .role(Role::Status)
+                        .aria_label(spoken.clone())
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .text_size(px(t.metrics.body + 4.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(r.text)
+                                .child(title),
+                        )
+                        .child(div().text_color(r.text_subtle).child(hint))
+                        .when(searching, |d| {
+                            d.child(live_text(
+                                "notes-empty-live",
+                                Some(spoken),
+                                Priority::Medium,
+                            ))
+                        })
+                })
                 .when(!searching, |d| {
                     d.child(
                         div().pt(px(8.)).child(
@@ -1050,9 +1070,6 @@ impl Render for NotesList {
         div()
             .id("notes-list")
             .key_context(NOTES_LIST_CONTEXT)
-            .track_focus(&self.focus)
-            .role(Role::ListBox)
-            .aria_label(l.desktop_all_notes())
             .size_full()
             .flex()
             .flex_col()
@@ -1077,7 +1094,24 @@ impl Render for NotesList {
                 }
             }))
             .child(header)
-            .child(div().flex_1().min_h_0().flex().flex_col().child(body))
+            // The list's notes, its own stop and its own node: the search
+            // field above it is not one of its items.
+            .child(
+                div()
+                    .id("notes-rows")
+                    .track_focus(&self.focus)
+                    .role(if shown == Shown::Notes && !empty {
+                        Role::ListBox
+                    } else {
+                        Role::Group
+                    })
+                    .aria_label(l.desktop_all_notes())
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(body),
+            )
     }
 }
 
