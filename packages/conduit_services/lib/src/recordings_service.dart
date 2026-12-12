@@ -61,6 +61,12 @@ final class RecordingsService {
           createdAt: row.createdAt,
           byteCount: row.byteCount,
           durationMs: durationMs(row.byteCount),
+          failure: switch (store.recordings.failureOf(row.id)) {
+            null => null,
+            ComposerRecordingFailure.capture => RecordingFailure.capture,
+            ComposerRecordingFailure.transcription =>
+              RecordingFailure.transcription,
+          },
         ),
     ];
   }
@@ -209,42 +215,61 @@ final class RecordingsService {
   }
 
   /// Recording [ref] as 16 kHz mono WAV.
-  Future<Uint8List> wav(RecordingRef ref) async {
-    final context = await _drafts.contextFor(ref.chatId, ref.folderId);
+  Future<Uint8List> wav(RecordingRef ref) async => (await _wav(
+    ref.id,
+    await _drafts.contextFor(ref.chatId, ref.folderId),
+  )).wav;
+
+  Future<({Uint8List wav, ComposerDraftStore store})> _wav(
+    String id,
+    ComposerDraftContext context,
+  ) async {
     final store = context.store;
-    if (store == null) throw _missing(ref.id);
+    if (store == null) throw _missing(id);
     // Only what this draft holds: an id from another draft reads nothing.
     final known = await _rows(store, context);
-    if (!known.any((r) => r.id == ref.id)) throw _missing(ref.id);
-    final pcm = await store.recordings.readPcm(ref.id);
-    if (pcm.isEmpty) throw _missing(ref.id);
-    return pcm16Wav(pcm);
+    if (!known.any((r) => r.id == id)) throw _missing(id);
+    final pcm = await store.recordings.readPcm(id);
+    if (pcm.isEmpty) throw _missing(id);
+    return (wav: pcm16Wav(pcm), store: store);
   }
 
+  /// Recording [request] as text. A failure is noted beside the recording,
+  /// for every window to show, until it is transcribed or goes.
   Future<VoiceTranscript> transcribe(RecordingTranscribe request) async {
     // The account it was asked under: its audio goes to no other's backend.
     final session = _dictation.session();
-    final wav = await this.wav(
-      RecordingRef(
-        id: request.id,
-        chatId: request.chatId,
-        folderId: request.folderId,
-      ),
-    );
-    final transcript = await _dictation.transcribe(
-      wav,
-      contentType: 'audio/wav',
-      engine: request.engine,
-      modelId: request.modelId,
-      session: session,
-    );
-    if (transcript.text.trim().isEmpty) {
-      throw const RpcError(
-        code: ConduitErrorCodes.notFound,
-        debugMessage: 'no speech was heard in it',
+    final context = await _drafts.contextFor(request.chatId, request.folderId);
+    final (:wav, :store) = await _wav(request.id, context);
+    try {
+      final transcript = await _dictation.transcribe(
+        wav,
+        contentType: 'audio/wav',
+        engine: request.engine,
+        modelId: request.modelId,
+        session: session,
       );
+      if (transcript.text.trim().isEmpty) {
+        throw const RpcError(
+          code: ConduitErrorCodes.notFound,
+          debugMessage: 'no speech was heard in it',
+        );
+      }
+      store.recordings.clearFailure(request.id);
+      return transcript;
+    } on Object {
+      // Not for a recording discarded meanwhile: nobody could clear it.
+      final rows = await _rows(store, context).catchError((Object _) {
+        return const <RecordingDto>[];
+      });
+      if (rows.any((r) => r.id == request.id)) {
+        store.recordings.noteFailure(
+          request.id,
+          ComposerRecordingFailure.transcription,
+        );
+      }
+      rethrow;
     }
-    return transcript;
   }
 
   static RpcError _notOpen(String id) => RpcError(

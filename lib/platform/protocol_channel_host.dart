@@ -13,6 +13,8 @@ import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:riverpod/riverpod.dart';
 
+import '../features/chat/services/native_stt_service.dart';
+import 'device_speech_transcriber.dart';
 import 'phone_paths_port.dart';
 
 /// Whether the host runs: in a build with native screens
@@ -200,6 +202,9 @@ final class ProtocolChannelHost {
       window: await WindowPorts.open(),
       sendBytes: _sendFrame,
       paths: _paths,
+      // `recordings.transcribe{engine: "local"}`: the phone's own
+      // recognizer, which keeps the audio on the phone.
+      localTranscriber: DeviceSpeechTranscriber(NativeSttService()),
       maxUnacknowledged: _maxUnacknowledged,
     );
   }

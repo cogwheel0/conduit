@@ -25,7 +25,11 @@ final class FakeOpenAi {
   final List<({int bytes, String? language})> transcriptions =
       <({int bytes, String? language})>[];
 
+  /// Every request it was sent, whatever its path.
+  int requests = 0;
+
   Future<void> _handle(HttpRequest request) async {
+    requests++;
     final response = request.response;
     if (request.uri.path.endsWith('/audio/transcriptions')) {
       final body = await request.fold<List<int>>(

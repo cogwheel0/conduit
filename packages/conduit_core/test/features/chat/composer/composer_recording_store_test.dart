@@ -1,0 +1,98 @@
+import 'dart:typed_data';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/features/chat/composer/composer_recording_store.dart';
+import 'package:drift/native.dart';
+import 'package:test/test.dart';
+
+void main() {
+  late AppDatabase db;
+  late ComposerRecordingStore store;
+
+  setUp(() {
+    db = AppDatabase(NativeDatabase.memory());
+    store = ComposerRecordingStore(db);
+  });
+
+  tearDown(() => db.close());
+
+  Future<void> record(String id, String chatId) async {
+    final writer = await store.begin(
+      id: id,
+      scope: 'chat',
+      chatId: chatId,
+      onFailure: () => fail('save failed'),
+    );
+    writer.add(Uint8List.fromList([1, 0, 2, 0]));
+    await writer.close();
+  }
+
+  test(
+    'a failure follows its recording when the chat gets its server id',
+    () async {
+      await db
+          .into(db.chats)
+          .insert(
+            ChatsCompanion.insert(
+              id: 'local:kites',
+              title: 'Kites',
+              createdAt: 1,
+              updatedAt: 1,
+            ),
+          );
+      await record('red-kite', 'local:kites');
+      store.noteFailure('red-kite', ComposerRecordingFailure.capture);
+
+      await db.composerRecordingsDao.remap('chat', 'local:kites', 'kites');
+
+      final shown = await store.watchFailures('chat', 'kites').first;
+      check(shown.keys).deepEquals(['red-kite']);
+    },
+  );
+
+  group('pcmOfWav', () {
+    final pcm = Uint8List.fromList(List<int>.generate(3200, (i) => i % 251));
+
+    test('reads back what pcm16Wav wrote', () {
+      check(pcmOfWav(pcm16Wav(pcm))).deepEquals(pcm);
+    });
+
+    test('skips chunks it does not need', () {
+      final wav = pcm16Wav(pcm);
+      // A `LIST` chunk (odd-sized, so padded) between `fmt ` and `data`.
+      final list = Uint8List.fromList([
+        ...'LIST'.codeUnits, 3, 0, 0, 0, 1, 2, 3, 0, //
+      ]);
+      final withList = Uint8List.fromList([
+        ...wav.sublist(0, 36),
+        ...list,
+        ...wav.sublist(36),
+      ]);
+      check(pcmOfWav(withList)).deepEquals(pcm);
+    });
+
+    test('refuses what the recognizer does not take', () {
+      Uint8List changed(int at, int value, {int bytes = 4}) {
+        final wav = pcm16Wav(pcm);
+        final header = ByteData.sublistView(wav);
+        bytes == 4
+            ? header.setUint32(at, value, Endian.little)
+            : header.setUint16(at, value, Endian.little);
+        return wav;
+      }
+
+      for (final wav in [
+        Uint8List.fromList([1, 2, 3]),
+        changed(24, 44100), // not 16 kHz
+        changed(22, 2, bytes: 2), // stereo
+        changed(34, 8, bytes: 2), // 8-bit
+        changed(20, 3, bytes: 2), // not PCM
+        changed(40, 1 << 20), // data runs past the end
+        Uint8List.sublistView(pcm16Wav(pcm), 0, 36), // no data
+      ]) {
+        check(() => pcmOfWav(wav)).throws<FormatException>();
+      }
+    });
+  });
+}

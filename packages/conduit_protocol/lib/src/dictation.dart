@@ -18,6 +18,27 @@ abstract class DictationTarget with _$DictationTarget {
       _$DictationTargetFromJson(json);
 }
 
+/// Why transcribing on the device cannot run here now
+/// (`DictationStatus.localUnavailable`), so a UI can show the choice
+/// dimmed and say why:
+/// * `notInThisBuild`: this build has no on-device engine (a computer
+///   without whisper's library, Android without ML Kit's speech).
+/// * `needsNewerSystem`: the system is too old (iOS before 26, Android
+///   before 12).
+/// * `languageNotSupported`: the system's recognizer cannot transcribe the
+///   chosen language on this device.
+/// * `permissionDenied`: speech recognition is refused for the app in the
+///   system's settings.
+/// * `needsModel`: whisper has no model downloaded yet.
+@JsonEnum(fieldRename: FieldRename.none)
+enum LocalTranscriptionUnavailable {
+  notInThisBuild,
+  needsNewerSystem,
+  languageNotSupported,
+  permissionDenied,
+  needsModel,
+}
+
 /// Reply to `dictation.status`: which engine dictation uses now, and what
 /// each one can do. The window records; the daemon only transcribes.
 @freezed
@@ -34,12 +55,16 @@ abstract class DictationStatus with _$DictationStatus {
     /// `libreChat`; null when there is none.
     String? serverSource,
 
-    /// Whether this build can run whisper (it has the library).
+    /// Whether this build transcribes on the device at all: whisper's
+    /// library on a computer, the system's recognizer on a phone.
     @Default(false) bool localAvailable,
 
-    /// Whether whisper can transcribe now: the library, and the chosen
-    /// model downloaded.
+    /// Whether `local` can transcribe now (whisper: the chosen model
+    /// downloaded; a phone: the system, the language and the permission).
     @Default(false) bool localReady,
+
+    /// Why `local` cannot transcribe now; null when [localReady].
+    LocalTranscriptionUnavailable? localUnavailable,
 
     /// The whisper model chosen, by id (`base.en`).
     String? localModel,
