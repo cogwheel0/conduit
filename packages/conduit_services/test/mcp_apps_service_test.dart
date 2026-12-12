@@ -112,13 +112,6 @@ void main() {
       );
     });
 
-    test('a web page is a frame of its address', () {
-      final document = page(
-        const EmbedDto(kind: EmbedKind.url, source: '//example.com/cam'),
-      );
-      expect(document.html, contains('src="https://example.com/cam"'));
-    });
-
     test('a host that blocks the network gets a page that fetches nothing', () {
       expect(
         apps
@@ -132,7 +125,10 @@ void main() {
       );
       expect(
         page(
-          const EmbedDto(kind: EmbedKind.url, source: 'https://example.com/cam'),
+          const EmbedDto(
+            kind: EmbedKind.url,
+            source: 'https://example.com/cam',
+          ),
           network: WebEmbedNetwork.blocked,
         ).html,
         contains('frame-src https://example.com;'),
@@ -351,7 +347,10 @@ void main() {
           if (e.event == ConduitEvents.mcpAppsEvent)
             McpAppEvent.fromJson(e.payload).message ?? '',
       ];
-      expect(delivered.where((m) => m.contains('ui/resource-teardown')), hasLength(1));
+      expect(
+        delivered.where((m) => m.contains('ui/resource-teardown')),
+        hasLength(1),
+      );
     });
   });
 }

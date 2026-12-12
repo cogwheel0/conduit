@@ -131,7 +131,9 @@ String? webEmbedPage(
 const String _blockedInlinePolicy =
     "default-src 'none'; script-src 'unsafe-inline'; "
     "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; "
-    "media-src data: blob:; frame-src 'self' about:; child-src 'self' about:; "
+    // No 'self': the page loads at [kWebEmbedBaseUrl], and its markup must
+    // not be able to frame that origin either.
+    "media-src data: blob:; frame-src about:; child-src about:; "
     "connect-src 'none'; form-action 'none'; base-uri 'none'";
 
 String _blockedRemotePolicy(Uri source) {
