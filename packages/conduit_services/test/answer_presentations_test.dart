@@ -9,12 +9,59 @@ import 'package:conduit_services/src/answer_presentations.dart';
 import 'package:test/test.dart';
 
 void main() {
-  final fixture = File(
-    '../conduit_core/test/fixtures/transcript/protocol_answers.json',
-  );
-  final cases = jsonDecode(fixture.readAsStringSync())['cases'] as List;
+  for (final row in _cases('protocol_questions')) {
+    test('question actions - ${row['name']}', () {
+      final question = ChatMessage(
+        id: row['questionId'] as String? ?? 'q',
+        role: 'user',
+        content: row['content'] as String? ?? 'Which tree?',
+        timestamp: DateTime.utc(2026),
+        serverWritten: row['serverWritten'] as String?,
+        metadata: {
+          if (row['held'] == true) 'heldByServer': true,
+          if (row['unconfirmed'] == true) 'libreChatPending': true,
+          'authorUserId': row['author'] ?? 'owner',
+        },
+      );
+      final messages = [
+        question,
+        if (row['noReply'] != true)
+          ChatMessage(
+            id: row['replyId'] as String? ?? 'a',
+            role: row['nextRole'] as String? ?? 'assistant',
+            content: row['emptyReply'] == true ? '' : 'Cedar.',
+            timestamp: DateTime.utc(2026),
+            isStreaming: row['streaming'] == true,
+            metadata: {
+              'parentId': row['parent'] ?? question.id,
+              if (row['completionHeld'] == true) 'completionHeld': true,
+              if (row['hidden'] == true) 'archivedVariant': true,
+            },
+          ),
+      ];
+      final presentation = AnswerPresentations(
+        messages: messages,
+        models: const [],
+        lookup: null,
+        abilities: ChatAbilities(deleteMessages: row['noDelete'] != true),
+        readOnly: row['readOnly'] == true,
+        temporary: row['temporary'] == true,
+        currentUserId: 'owner',
+        botTitle: null,
+        chatModel: null,
+        terminalAgentChat: row['terminal'] == true,
+        questionsReadOnly: row['partial'] == true,
+        mergeTarget: row['merge'] == true ? 'a' : null,
+        queuedIds: {if (row['queued'] == true) 'a'},
+        answering: row['busy'] == true,
+        includesLatest: true,
+      );
+      expect(presentation.questionActionsAt(0), row['expected']);
+    });
+  }
+
   const models = [Model(id: 'm', name: 'Cedar')];
-  for (final row in cases.cast<Map<String, dynamic>>()) {
+  for (final row in _cases('protocol_answers')) {
     test(row['name'] as String, () {
       final hermes = row['hermes'] == true;
       final held = row['held'] == true;
@@ -90,4 +137,10 @@ void main() {
       }
     });
   }
+}
+
+Iterable<Map<String, dynamic>> _cases(String name) {
+  final fixture = File('../conduit_core/test/fixtures/transcript/$name.json');
+  final cases = jsonDecode(fixture.readAsStringSync())['cases'] as List;
+  return cases.cast<Map<String, dynamic>>();
 }

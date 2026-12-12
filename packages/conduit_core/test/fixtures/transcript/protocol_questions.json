@@ -1,0 +1,28 @@
+{
+  "about": "Each case starts with an identified, text-only user question followed by its settled assistant reply. The current user is owner. The host supports turns.edit and messages.delete unless the case limits them. Expected IDs are enabled in menu order. Null means the field is absent.",
+  "cases": [
+    {"name": "Open WebUI, Direct and Apple", "expected": ["edit", "copy", "delete"]},
+    {"name": "LibreChat and writable Hermes", "noDelete": true, "expected": ["edit", "copy"]},
+    {"name": "Read-only chat", "readOnly": true, "expected": ["copy"]},
+    {"name": "Temporary chat", "temporary": true, "expected": ["copy", "delete"]},
+    {"name": "Terminal chat", "terminal": true, "expected": ["copy", "delete"]},
+    {"name": "Held question", "held": true, "expected": ["copy"]},
+    {"name": "Held completion", "completionHeld": true, "expected": ["copy"]},
+    {"name": "Queued completion", "queued": true, "expected": ["copy"]},
+    {"name": "Unconfirmed LibreChat question", "unconfirmed": true, "expected": ["copy"]},
+    {"name": "Another turn running", "busy": true, "expected": ["copy"]},
+    {"name": "Merge running", "merge": true, "expected": ["copy"]},
+    {"name": "Streaming answer", "streaming": true, "expected": ["copy"]},
+    {"name": "Different author", "author": "visitor", "expected": ["copy"]},
+    {"name": "No question id", "questionId": "", "expected": []},
+    {"name": "No editable text", "content": "  ", "expected": []},
+    {"name": "Internal server row", "serverWritten": "timer", "expected": null},
+    {"name": "Only a summary or waiting for approval", "partial": true, "expected": ["copy"]},
+    {"name": "Incomplete page", "noReply": true, "expected": ["copy"]},
+    {"name": "Different parent", "parent": "another", "expected": ["copy"]},
+    {"name": "Next row is another question", "nextRole": "user", "expected": ["copy"]},
+    {"name": "Empty answer placeholder", "emptyReply": true, "expected": ["copy"]},
+    {"name": "No answer id", "replyId": "", "expected": ["copy"]},
+    {"name": "Replaced answer", "hidden": true, "expected": ["copy"]}
+  ]
+}

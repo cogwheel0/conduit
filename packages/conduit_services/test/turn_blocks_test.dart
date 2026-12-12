@@ -290,6 +290,8 @@ void main() {
       );
       expect(question.blocks, isEmpty);
       expect(question.answer, isNull);
+      expect(question.questionActions, ['edit', 'copy', 'delete']);
+      expect(answer.questionActions, isNull);
       final presentation = answer.answer!;
       expect(presentation.displayName, isNotEmpty);
       expect(presentation.canRegenerate, isTrue);

@@ -16,7 +16,11 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 /// so resolving the whole history doesn't rescan either for every answer.
 final class AnswerPresentations {
   AnswerPresentations({
-    required List<ChatMessage> messages,
+    required this.messages,
+    this.currentUserId,
+    this.terminalAgentChat = false,
+    this.questionsReadOnly = false,
+    this.queuedIds = const {},
     required this.models,
     required this.lookup,
     required this.abilities,
@@ -35,6 +39,11 @@ final class AnswerPresentations {
        _firstQuestion = messages.indexWhere((m) => m.role == 'user'),
        _last = includesLatest ? messages.length - 1 : -1;
 
+  final List<ChatMessage> messages;
+  final String? currentUserId;
+  final bool terminalAgentChat;
+  final bool questionsReadOnly;
+  final Set<String> queuedIds;
   final List<Model> models;
   final Map<String, Model>? lookup;
   final ChatAbilities abilities;
@@ -46,6 +55,29 @@ final class AnswerPresentations {
   final bool _busy;
   final int _firstQuestion;
   final int _last;
+
+  List<String>? questionActionsAt(int index) {
+    final question = messages[index];
+    if (question.role != 'user') return null;
+    final reply = messages.elementAtOrNull(index + 1);
+    final actions = questionActionsForTurn(
+      question,
+      reply,
+      terminalAgentChat: terminalAgentChat || _terminal,
+      temporary: temporary,
+      readOnly: readOnly || questionsReadOnly,
+      busy: _busy,
+      pending:
+          isUnconfirmedLibreChatMessage(question) ||
+          (reply != null &&
+              (queuedIds.contains(reply.id) ||
+                  isUnconfirmedLibreChatMessage(reply) ||
+                  transcriptRowIsSkipped(reply))),
+      deletable: abilities.deleteMessages,
+      currentUserId: currentUserId,
+    );
+    return actions?.map((action) => action.name).toList(growable: false);
+  }
 
   AnswerPresentationDto? at(
     int index,

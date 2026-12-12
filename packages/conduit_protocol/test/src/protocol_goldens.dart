@@ -7638,6 +7638,9 @@ const Map<String, String> protocolGoldens = <String, String>{
       "role": "user",
       "content": "How does the outbox order writes?",
       "timestampMs": 1758412700000,
+      "questionActions": [
+        "copy"
+      ],
       "streaming": false,
       "versions": [],
       "sources": [],

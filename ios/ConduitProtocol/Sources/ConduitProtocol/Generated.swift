@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-ff95eea1589f"
+public let protocolVersion = "wire-cbb449207bd9"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -13291,6 +13291,9 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   public var modelName: String?
   /// Current assistant rows only. Absent means no footer actions.
   public var answer: AnswerPresentationDto?
+  /// Enabled question actions in menu order (edit, copy, delete). Ignore
+  /// unknown ids. Absent or empty means no actions.
+  public var questionActions: [String]?
   /// True while the daemon is still appending to [content].
   public var streaming: Bool
   /// Set when the turn failed; localized in the UI like every other code.
@@ -13337,10 +13340,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   /// an error, with text. The current answer of each column, as the core
   /// picks them.
   public var mergeableIds: [String]
-  /// This message and its [versions], by id, in the order the server keeps
-  /// them (its parent's `childrenIds`), so a window shows where the one on
-  /// screen stands (`2 / 3`) whichever is current. Empty when it has no
-  /// versions.
+  /// This message and its versions in server order, for the version
+  /// counter. Empty without versions.
   public var siblingIds: [String]
   /// An assistant answer whose request is waiting to go out: sent while
   /// offline, or retried after failing. Null once it has gone (or for
@@ -13380,6 +13381,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     model: String? = nil,
     modelName: String? = nil,
     answer: AnswerPresentationDto? = nil,
+    questionActions: [String]? = nil,
     streaming: Bool = false,
     errorCode: String? = nil,
     versions: [ChatMessageVersionDto] = [],
@@ -13409,6 +13411,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.model = model
     self.modelName = modelName
     self.answer = answer
+    self.questionActions = questionActions
     self.streaming = streaming
     self.errorCode = errorCode
     self.versions = versions
@@ -13440,6 +13443,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     case model
     case modelName
     case answer
+    case questionActions
     case streaming
     case errorCode
     case versions
@@ -13472,6 +13476,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.model = try container.decodeIfPresent(String.self, forKey: .model)
     self.modelName = try container.decodeIfPresent(String.self, forKey: .modelName)
     self.answer = try container.decodeIfPresent(AnswerPresentationDto.self, forKey: .answer)
+    self.questionActions = try container.decodeIfPresent([String].self, forKey: .questionActions)
     self.streaming = try container.decodeIfPresent(Bool.self, forKey: .streaming) ?? false
     self.errorCode = try container.decodeIfPresent(String.self, forKey: .errorCode)
     self.versions = try container.decodeIfPresent([ChatMessageVersionDto].self, forKey: .versions) ?? []
@@ -13504,6 +13509,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.model, forKey: .model)
     try container.encodeIfPresent(self.modelName, forKey: .modelName)
     try container.encodeIfPresent(self.answer, forKey: .answer)
+    try container.encodeIfPresent(self.questionActions, forKey: .questionActions)
     try container.encode(self.streaming, forKey: .streaming)
     try container.encodeIfPresent(self.errorCode, forKey: .errorCode)
     try container.encode(self.versions, forKey: .versions)

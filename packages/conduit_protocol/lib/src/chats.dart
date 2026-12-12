@@ -200,6 +200,10 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// Current assistant rows only. Absent means no footer actions.
     AnswerPresentationDto? answer,
 
+    /// Enabled question actions in menu order (edit, copy, delete). Ignore
+    /// unknown ids. Absent or empty means no actions.
+    List<String>? questionActions,
+
     /// True while the daemon is still appending to [content].
     @Default(false) bool streaming,
 
@@ -261,10 +265,8 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// picks them.
     @Default(<String>[]) List<String> mergeableIds,
 
-    /// This message and its [versions], by id, in the order the server keeps
-    /// them (its parent's `childrenIds`), so a window shows where the one on
-    /// screen stands (`2 / 3`) whichever is current. Empty when it has no
-    /// versions.
+    /// This message and its versions in server order, for the version
+    /// counter. Empty without versions.
     @Default(<String>[]) List<String> siblingIds,
 
     /// An assistant answer whose request is waiting to go out: sent while

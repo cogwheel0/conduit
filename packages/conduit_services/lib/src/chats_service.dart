@@ -882,15 +882,8 @@ final class ChatsService {
         .where((candidate) => candidate.id == id)
         .firstOrNull;
 
-    // The list carries envelopes only -- `conversationFromListEntry` builds
-    // a summary with no message bodies, deliberately, because the sidebar
-    // does not need them and loading 200 transcripts to draw a list would
-    // be absurd. Reading `summary.messages` here therefore returned an
-    // empty transcript for every conversation that was not created in this
-    // session: the app could list two hundred chats and open none of them.
-    //
-    // `loadConversationProvider` is the loader that assembles a full
-    // conversation from the database, with the network as a fallback.
+    // Sidebar entries carry no messages. Load the full conversation even
+    // when this session has already seen its summary.
     // The chat the app has open is what the app shows: its answer still
     // running, or a temporary chat stored nowhere.
     final open = turns?.appConversation(id);
@@ -933,6 +926,7 @@ final class ChatsService {
       chatId: id,
       readOnly: opened.readOnly,
       answering: opened.answering,
+      questionsReadOnly: full == null || opened.awaitingApproval,
       temporary: appTemporary,
       abilities: abilities,
       conversation: conversation,
@@ -3283,6 +3277,7 @@ final class ChatsService {
     bool temporary = false,
     bool answering = false,
     bool includesLatest = true,
+    bool questionsReadOnly = false,
     Conversation? conversation,
     Map<String, QueuedCompletionDto> queued =
         const <String, QueuedCompletionDto>{},
@@ -3341,6 +3336,13 @@ final class ChatsService {
     final prepared = await blocks.prepare(entries, _blockParser);
 
     final answers = AnswerPresentations(
+      currentUserId: _container.read(currentUserProvider2)?.id,
+      terminalAgentChat: mutations.conversationUsesTerminalAgent(
+        _container.read(selectedModelProvider),
+        conversation,
+      ),
+      questionsReadOnly: questionsReadOnly,
+      queuedIds: queued.keys.toSet(),
       messages: messages,
       models: catalog,
       abilities: abilities,
@@ -3439,6 +3441,7 @@ final class ChatsService {
       timestampMs: message.timestamp.millisecondsSinceEpoch,
       model: message.model,
       modelName: answerModelNameOf(message),
+      questionActions: answers.questionActionsAt(index),
       streaming: message.isStreaming,
       errorCode: message.error == null ? null : ConduitErrorCodes.serverError,
       contextSummary: message.contextSummary,

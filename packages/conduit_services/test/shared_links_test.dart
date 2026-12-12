@@ -136,6 +136,7 @@ void main() {
       check(opened.outcome).equals(SharedLinkOutcome.opened);
       final shown = (await chats.get(opened.chatId!))!;
       check(shown.readOnly).isTrue();
+      check(shown.messages.first.questionActions!).deepEquals(['copy']);
       final footer = shown.messages.last.answer!;
       check(footer.canRegenerate).isFalse();
       check([

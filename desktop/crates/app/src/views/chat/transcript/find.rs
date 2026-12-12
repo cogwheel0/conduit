@@ -463,6 +463,7 @@ mod tests {
             slot: None,
             merged: None,
             answer: None,
+            question_actions: None,
             retry_without_effort: false,
             comparison: vec![],
             mergeable_ids: vec![],

@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-ff95eea1589f";
+pub const PROTOCOL_VERSION: &str = "wire-cbb449207bd9";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -5750,6 +5750,10 @@ pub struct ChatMessageDto {
     /// Current assistant rows only. Absent means no footer actions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<AnswerPresentationDto>,
+    /// Enabled question actions in menu order (edit, copy, delete). Ignore
+    /// unknown ids. Absent or empty means no actions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question_actions: Option<Vec<String>>,
     /// True while the daemon is still appending to `content`.
     #[serde(default)]
     pub streaming: bool,
@@ -5811,10 +5815,8 @@ pub struct ChatMessageDto {
     /// picks them.
     #[serde(default)]
     pub mergeable_ids: Vec<String>,
-    /// This message and its `versions`, by id, in the order the server keeps
-    /// them (its parent's `childrenIds`), so a window shows where the one on
-    /// screen stands (`2 / 3`) whichever is current. Empty when it has no
-    /// versions.
+    /// This message and its versions in server order, for the version
+    /// counter. Empty without versions.
     #[serde(default)]
     pub sibling_ids: Vec<String>,
     /// An assistant answer whose request is waiting to go out: sent while
