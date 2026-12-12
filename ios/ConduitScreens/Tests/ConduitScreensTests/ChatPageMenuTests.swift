@@ -50,6 +50,22 @@ final class ChatPageMenuFixtureTests: XCTestCase {
         rows.map(\.rawValue), testCase["expected"] as? [String], testCase["name"] as? String ?? "?")
     }
   }
+
+  /// The lock alone: the bar's actions themselves are the app's, told over
+  /// Pigeon. `held` changes what the bar shows, never the lock.
+  func testTheBarsSharedTemporaryLockCases() throws {
+    let cases = try Self.cases("bar_actions")
+    XCTAssertGreaterThan(cases.count, 5, "only \(cases.count) cases")
+    for testCase in cases {
+      let inputs = testCase["inputs"] as? [String: Any] ?? [:]
+      func flag(_ key: String) -> Bool { inputs[key] as? Bool ?? false }
+      let locked = chatTemporarySwitchLocked(
+        chatId: inputs["chat"] as? String, hasMessages: flag("hasMessages"), temporary: flag("temporary"))
+      XCTAssertEqual(
+        locked, (testCase["expected"] as? [String: Any])?["temporaryLocked"] as? Bool,
+        testCase["name"] as? String ?? "?")
+    }
+  }
 }
 
 final class ChatPageMenuTests: XCTestCase {
@@ -179,5 +195,61 @@ final class ChatPageActionsTests: XCTestCase {
     host.fail(Methods.ChatsRename.self, .sessionExpired)
     await actions.rename("c1", to: "Tide tables")
     XCTAssertEqual(said, [.rename])
+  }
+}
+
+@MainActor
+final class ChatTemporarySwitchTests: XCTestCase {
+  func testATapSetsTheAppsSwitchAndALockedOneSendsNothing() async throws {
+    let host = FakeHost()
+    let toggle = ChatTemporarySwitch(client: host)
+    host.answer(Methods.ComposerSetTemporary.self, OkResult(ok: true), OkResult(ok: true))
+    let on = try await toggle.set(true, locked: false) { true }
+    let off = try await toggle.set(false, locked: false) { true }
+    XCTAssertTrue(on)
+    XCTAssertTrue(off)
+    XCTAssertEqual(host.params(Methods.ComposerSetTemporary.self), [ComposerTemporary(on: true), ComposerTemporary(on: false)])
+
+    let locked = try await toggle.set(true, locked: true) { true }
+    XCTAssertFalse(locked, "the first message's chat is still being made")
+    XCTAssertEqual(host.count(Methods.ComposerSetTemporary.self), 2)
+  }
+
+  func testASecondTapWhileOneIsOutSendsNothingAndAReplyForAChatLeftSaysNothing() async throws {
+    let host = FakeHost()
+    let toggle = ChatTemporarySwitch(client: host)
+    host.answer(Methods.ComposerSetTemporary.self, OkResult(ok: true))
+    host.hold(Methods.ComposerSetTemporary.self)
+    var shown = 1
+    let first = Task { try await toggle.set(true, locked: false) { shown == 1 } }
+    let held = await host.untilHeld(Methods.ComposerSetTemporary.self)
+    XCTAssertTrue(held)
+    // A second call, were one sent, would be answered at once and counted.
+    host.unhold(Methods.ComposerSetTemporary.self)
+    let second = try await toggle.set(true, locked: false) { true }
+    XCTAssertFalse(second)
+    XCTAssertEqual(host.count(Methods.ComposerSetTemporary.self), 1)
+    // Another chat shows by the time it is answered.
+    shown = 2
+    host.release(Methods.ComposerSetTemporary.self)
+    let said = try await first.value
+    XCTAssertFalse(said)
+    XCTAssertFalse(toggle.setting)
+  }
+
+  func testARefusalChangesNothingAndTheNextTapSends() async throws {
+    let host = FakeHost()
+    let toggle = ChatTemporarySwitch(client: host)
+    host.answers[Methods.ComposerSetTemporary.name] = [
+      .failure(RpcError(code: .conflict, args: ["reason": "temporaryLocked"])), .success(OkResult(ok: true)),
+    ]
+    do {
+      _ = try await toggle.set(true, locked: false) { true }
+      XCTFail("refused")
+    } catch {
+      XCTAssertEqual((error as? RpcError)?.args["reason"], "temporaryLocked")
+    }
+    let again = try await toggle.set(true, locked: false) { true }
+    XCTAssertTrue(again)
   }
 }
