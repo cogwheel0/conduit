@@ -1,113 +1,143 @@
 {
-  "about": "Shared cases for what the message box offers while an answer runs (the core's composerBusyActions): Stop, a Queue control, Hermes's Steer and Send Next controls, and what Return does. `facts` are the chat's, as `QueueState` carries them: `answering` (a reply is being written), `stop` (it is this account's to stop), `queue` (a message typed now is queued) and `hermes` (`none`, `steer` or `nextOnly`). `typed` is words in the box, `files` files in its tray, `uploading` a file not uploaded yet or failed, `sendingDraft` the words on screen being sent. Absent inputs are false, and `hermes` is `none`.",
+  "about": "Shared cases for what the message box offers while an answer runs (the core's composerBusyActions): Stop, a Queue control, Hermes's Steer and Send Next controls, what Return does, and, idle and empty, whether the round button starts a voice call. `facts` are the chat's, as `QueueState` carries them: `answering` (a reply is being written), `stop` (it is this account's to stop), `queue` (a message typed now is queued) and `hermes` (`none`, `steer` or `nextOnly`). `typed` is words in the box, `files` files in its tray, `uploading` a file not uploaded yet or failed, `sendingDraft` the words on screen being sent, `voiceCall` a voice call is offered from the box. Absent inputs are false, and `hermes` is `none`.",
   "cases": [
     {
       "name": "idle with words: Return sends",
       "facts": {},
       "inputs": { "typed": true },
-      "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "send" }
+      "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "send", "voiceCall": false }
     },
     {
       "name": "idle and empty: Return does nothing",
       "facts": {},
       "inputs": {},
-      "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "nothing" }
+      "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "nothing", "voiceCall": false }
     },
     {
       "name": "idle with a file still uploading: Return waits",
       "facts": {},
       "inputs": { "typed": true, "files": true, "uploading": true },
-      "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "nothing" }
+      "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "nothing", "voiceCall": false }
     },
     {
       "name": "idle with uploaded files alone: Return sends them",
       "facts": {},
       "inputs": { "files": true },
-      "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "send" }
+      "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "send", "voiceCall": false }
     },
     {
       "name": "an answer of this account's runs and nothing is typed: Stop",
       "facts": { "answering": true, "stop": true, "queue": true },
       "inputs": {},
-      "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "nothing" }
+      "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "nothing", "voiceCall": false }
     },
     {
       "name": "words typed while an Open WebUI answer runs are queued",
       "facts": { "answering": true, "stop": true, "queue": true },
       "inputs": { "typed": true },
-      "expected": { "stop": true, "queue": true, "steer": false, "returnKey": "queue" }
+      "expected": { "stop": true, "queue": true, "steer": false, "returnKey": "queue", "voiceCall": false }
     },
     {
       "name": "files alone are queued",
       "facts": { "answering": true, "stop": true, "queue": true },
       "inputs": { "files": true },
-      "expected": { "stop": true, "queue": true, "steer": false, "returnKey": "queue" }
+      "expected": { "stop": true, "queue": true, "steer": false, "returnKey": "queue", "voiceCall": false }
     },
     {
       "name": "a file still uploading is queued with the words",
       "facts": { "answering": true, "stop": true, "queue": true },
       "inputs": { "typed": true, "files": true, "uploading": true },
-      "expected": { "stop": true, "queue": true, "steer": false, "returnKey": "queue" }
+      "expected": { "stop": true, "queue": true, "steer": false, "returnKey": "queue", "voiceCall": false }
     },
     {
       "name": "words being sent offer no Queue for the answer they start",
       "facts": { "answering": true, "stop": true, "queue": true },
       "inputs": { "typed": true, "sendingDraft": true },
-      "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "queue" }
+      "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "queue", "voiceCall": false }
     },
     {
       "name": "another person's reply has no Stop, and words are queued behind it",
       "facts": { "answering": true, "queue": true },
       "inputs": { "typed": true },
-      "expected": { "stop": false, "queue": true, "steer": false, "returnKey": "queue" }
+      "expected": { "stop": false, "queue": true, "steer": false, "returnKey": "queue", "voiceCall": false }
     },
     {
       "name": "another person's reply with nothing typed offers nothing",
       "facts": { "answering": true, "queue": true },
       "inputs": {},
-      "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "nothing" }
+      "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "nothing", "voiceCall": false }
     },
     {
       "name": "while a chat still loads, or between Hermes connections, words wait behind Stop",
       "facts": { "answering": true, "stop": true },
       "inputs": { "typed": true },
-      "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "nothing" }
+      "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "nothing", "voiceCall": false }
     },
     {
       "name": "a question the server holds: Return queues, with no Queue control",
       "facts": { "queue": true },
       "inputs": { "typed": true },
-      "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "queue" }
+      "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "queue", "voiceCall": false }
     },
     {
       "name": "words typed while a Hermes Desktop turn runs: Steer, and Return sends them next",
       "facts": { "answering": true, "stop": true, "hermes": "steer" },
       "inputs": { "typed": true },
-      "expected": { "stop": true, "queue": false, "steer": true, "returnKey": "sendNext" }
+      "expected": { "stop": true, "queue": false, "steer": true, "returnKey": "sendNext", "voiceCall": false }
     },
     {
       "name": "a Hermes Desktop turn with nothing typed: Stop",
       "facts": { "answering": true, "stop": true, "hermes": "steer" },
       "inputs": {},
-      "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "nothing" }
+      "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "nothing", "voiceCall": false }
     },
     {
       "name": "Hermes takes words alone: files offer no Steer",
       "facts": { "answering": true, "stop": true, "hermes": "steer" },
       "inputs": { "files": true },
-      "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "nothing" }
+      "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "nothing", "voiceCall": false }
     },
     {
       "name": "a file still uploading holds Return on a Hermes turn",
       "facts": { "answering": true, "stop": true, "hermes": "steer" },
       "inputs": { "typed": true, "files": true, "uploading": true },
-      "expected": { "stop": true, "queue": false, "steer": true, "returnKey": "nothing" }
+      "expected": { "stop": true, "queue": false, "steer": true, "returnKey": "nothing", "voiceCall": false }
     },
     {
       "name": "a gateway that reports no running turn: Return sends next, with no Steer",
       "facts": { "answering": true, "stop": true, "hermes": "nextOnly" },
       "inputs": { "typed": true },
-      "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "sendNext" }
+      "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "sendNext", "voiceCall": false }
+    },
+    {
+      "name": "idle and empty where a call is offered: the round button starts a voice call",
+      "facts": {},
+      "inputs": { "voiceCall": true },
+      "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "nothing", "voiceCall": true }
+    },
+    {
+      "name": "words typed where a call is offered: they send, and no call",
+      "facts": {},
+      "inputs": { "typed": true, "voiceCall": true },
+      "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "send", "voiceCall": false }
+    },
+    {
+      "name": "files alone where a call is offered: they send, and no call",
+      "facts": {},
+      "inputs": { "files": true, "voiceCall": true },
+      "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "send", "voiceCall": false }
+    },
+    {
+      "name": "an answer of this account's runs where a call is offered: Stop, and no call",
+      "facts": { "answering": true, "stop": true, "queue": true },
+      "inputs": { "voiceCall": true },
+      "expected": { "stop": true, "queue": false, "steer": false, "returnKey": "nothing", "voiceCall": false }
+    },
+    {
+      "name": "another person's reply where a call is offered: no call while it runs",
+      "facts": { "answering": true, "queue": true },
+      "inputs": { "voiceCall": true },
+      "expected": { "stop": false, "queue": false, "steer": false, "returnKey": "nothing", "voiceCall": false }
     }
   ]
 }
