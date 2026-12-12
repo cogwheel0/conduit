@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-6ab025f194d7";
+pub const PROTOCOL_VERSION: &str = "wire-ba78222515bd";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -8468,6 +8468,27 @@ pub struct DirectImagesPerRequest {
 pub struct DirectContextLimit {
     pub model_id: String,
     pub tokens: i64,
+}
+
+/// Params for `embeds.document`: an HTML or web page embed, as a block or a
+/// tool call carried it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmbedDocumentQuery {
+    pub embed: EmbedDto,
+}
+
+/// Reply to `embeds.document`: the page an embed is shown as, made by the
+/// core's one rule under the host's network setting. The embed runs in a
+/// sandboxed frame inside it (scripts and forms, no same-origin access, no
+/// top-level navigation), filling the view it is loaded into.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmbedDocument {
+    /// The page, to load as a string.
+    pub html: String,
+    /// The address to load `html` at.
+    pub base_url: String,
 }
 
 /// Wrapper around every notification payload.
@@ -23282,6 +23303,20 @@ pub mod methods {
         type Result = super::OkResult;
     }
 
+    /// The page an embed is shown as (`EmbedDocument`). Refused
+    /// `rpc.invalidParams` for an MCP App, or for an embed with nothing to
+    /// show.
+    ///
+    /// `embeds.document`: EmbedDocumentQuery -> EmbedDocument.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct EmbedsDocument;
+
+    impl RpcMethod for EmbedsDocument {
+        const NAME: &'static str = "embeds.document";
+        type Params = super::EmbedDocumentQuery;
+        type Result = super::EmbedDocument;
+    }
+
     /// The reading now, with its sentences.
     ///
     /// `speech.get`: no params -> SpeechState.
@@ -27728,6 +27763,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("OkResult"),
     },
     MethodSpec {
+        name: "embeds.document",
+        params: Some("EmbedDocumentQuery"),
+        result: Some("EmbedDocument"),
+    },
+    MethodSpec {
         name: "speech.get",
         params: None,
         result: Some("SpeechState"),
@@ -30317,6 +30357,8 @@ pub mod conformance {
         "DraftSave",
         "EditAnswer",
         "EditTurn",
+        "EmbedDocument",
+        "EmbedDocumentQuery",
         "EmbedDto",
         "EventEnvelope",
         "EventSubscription",
@@ -31160,6 +31202,8 @@ pub mod conformance {
             "DraftSave" => roundtrip::<super::DraftSave>(json),
             "EditAnswer" => roundtrip::<super::EditAnswer>(json),
             "EditTurn" => roundtrip::<super::EditTurn>(json),
+            "EmbedDocument" => roundtrip::<super::EmbedDocument>(json),
+            "EmbedDocumentQuery" => roundtrip::<super::EmbedDocumentQuery>(json),
             "EmbedDto" => roundtrip::<super::EmbedDto>(json),
             "EventEnvelope" => roundtrip::<super::EventEnvelope>(json),
             "EventSubscription" => roundtrip::<super::EventSubscription>(json),

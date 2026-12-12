@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "wire-6ab025f194d7",
+  "protocolVersion": "wire-ba78222515bd",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -1280,6 +1280,11 @@
       "name": "mcpApps.close",
       "params": "McpAppRef",
       "result": "OkResult"
+    },
+    {
+      "name": "embeds.document",
+      "params": "EmbedDocumentQuery",
+      "result": "EmbedDocument"
     },
     {
       "name": "speech.get",

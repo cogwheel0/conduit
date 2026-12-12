@@ -26,6 +26,7 @@ export 'src/computer.dart';
 export 'src/data.dart';
 export 'src/dictation.dart';
 export 'src/direct.dart';
+export 'src/embeds.dart';
 export 'src/events.dart';
 export 'src/files.dart';
 export 'src/handoff.dart';

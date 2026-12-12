@@ -172,6 +172,8 @@
   "desktopHermesChatHidden": "Чат скрыт. Он находится в разделе «Скрытые чаты» в секции Hermes.",
   "desktopHermesHiddenChatsFooter": "Чаты, скрытые из списка Hermes на этом Mac. Нажмите на чат, чтобы открыть его, или покажите его, чтобы он снова появился в списке.",
   "desktopHermesHiddenChatsFooterPc": "Чаты, скрытые из списка Hermes на этом компьютере. Нажмите на чат, чтобы открыть его, или покажите его, чтобы он снова появился в списке.",
+  "desktopHermesHiddenChatsEmpty": "На этом Mac нет скрытых чатов.",
+  "desktopHermesHiddenChatsEmptyPc": "На этом компьютере нет скрытых чатов.",
   "desktopHermesSessionsFailed": "Не удалось загрузить чаты Hermes.",
   "desktopLibreChatSignInSubtitle": "Войдите с учётной записью LibreChat.",
   "desktopHermesConnectionsFooter": "Нажмите на подключение, чтобы использовать его. Чаты Hermes, запланированные агенты и серверы MCP следуют за используемым подключением.",

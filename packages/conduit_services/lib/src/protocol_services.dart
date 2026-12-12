@@ -1,3 +1,5 @@
+import 'package:conduit_core/features/web_embed/web_embed_document.dart'
+    show WebEmbedNetwork;
 import 'package:conduit_core/ports/paths_port.dart';
 import 'package:conduit_protocol/conduit_protocol.dart' show HostNamespace;
 import 'package:riverpod/misc.dart' show Override;
@@ -79,6 +81,7 @@ final class ProtocolHostPorts {
     this.chatScopeOverrides,
     this.sharesAppContainer = false,
     this.offersSettingsPages = false,
+    this.embedNetwork = WebEmbedNetwork.blocked,
   });
 
   /// The ports the windows answer; the container must hold the overrides
@@ -115,6 +118,10 @@ final class ProtocolHostPorts {
   /// (`coreStringsLocaleProvider`), and follow it when it changes. Without
   /// it the namespace answers `rpc.unsupported`.
   final bool offersSettingsPages;
+
+  /// Whether the page `embeds.document` gives may reach the network: the
+  /// phones allow it, as their own embeds do; the Mac's pages block it.
+  final WebEmbedNetwork embedNetwork;
 }
 
 /// What a host that shares an app's container does not serve: the app does
@@ -247,7 +254,12 @@ final class ProtocolServices {
     );
     ports.window.handoff.attach(handoff);
     _drafts = DraftsService(container, temporary: temporary);
-    _mcpApps = McpAppsService(container, events, uiRequests: uiRequests);
+    _mcpApps = McpAppsService(
+      container,
+      events,
+      uiRequests: uiRequests,
+      embedNetwork: ports.embedNetwork,
+    );
     _accounts = AccountsService(
       container,
       events: events,
