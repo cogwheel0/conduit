@@ -120,6 +120,36 @@ final class TranscriptCompareTests: XCTestCase {
     XCTAssertEqual(model.rows[1].parts, [.markdown("Blue.")])
   }
 
+  /// The first answer has ended and its column B, folded while it runs,
+  /// is shown: once B's text so far is on screen, B's next words still ask
+  /// the pace for frames.
+  func testAShownRunningColumnPacesOnAfterItsAnswerEnds() async {
+    var first = Self.folded(second: "Bl", secondStreaming: true)
+    first.mergeableIds = ["a1"]
+    let model = await shown([Self.question])
+    host.answer(Methods.ChatsGet.self, Self.chat([Self.question, first]))
+    send(
+      .turnStarted(TurnStarted(chatId: "c1", messageId: "a1", model: "maple-model", companionIds: ["a2"])),
+      "turn.started")
+    delta("a1", 0, "Red.")
+    delta("a2", 0, "Bl")
+    send(.turnCompleted(TurnCompleted(chatId: "c1", messageId: "a1", text: "Red.")), "turn.completed")
+    await settle()
+    XCTAssertNil(model.live["a1"], "the first answer is read back finished")
+    model.showColumn(of: "a1", answer: "a2")
+    var pace = LivePace(row: model.rows[1], now: 0)
+    var now = 0.0
+    while pace.wantsFrames, now < 10 {
+      now += 1.0 / 60
+      _ = pace.step(row: model.rows[1], done: LivePace.done(model.rows[1]), now: now)
+    }
+    delta("a2", 2, "ue.")
+    await settle()
+    XCTAssertEqual(model.rows[1].parts, [.markdown("Blue.")])
+    pace.wake()
+    XCTAssertTrue(pace.wantsFrames, "B's new words are paced onto the screen")
+  }
+
   private func actions(_ row: TranscriptRow) -> [AnswerAction] { (row.bar.inline + row.bar.more).map(\.action) }
 
   /// The answer's columns are drawn above it, named by their models, in

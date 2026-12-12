@@ -222,6 +222,10 @@ public struct LivePace: Equatable, Sendable {
   /// A new frame or its end came: step again.
   mutating func wake() { waiting = false }
 
+  /// Whether the answer a live row draws has ended: the row's own word, as
+  /// a Compare Models row may draw a column other than its own answer.
+  static func done(_ row: TranscriptRow?) -> Bool { row?.finished ?? true }
+
   init(row: TranscriptRow, now: Double) {
     pace = StreamPace([], target: 0, now: now)
     restart(row: row, now: now)

@@ -363,7 +363,7 @@
 
     private func tick(_ now: Double) {
       for (id, var pace) in paces {
-        let done = model.live[id]?.ended ?? true
+        let done = LivePace.done(rows[id])
         let change = pace.step(row: rows[id], done: done, now: now)
         paces[id] = pace
         guard let change, let row = rows[id] else { continue }
