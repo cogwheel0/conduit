@@ -2782,6 +2782,12 @@ impl SidebarView {
         } else {
             (None, None, false)
         };
+        // The pin the row shows is said after its date, as a chat row's.
+        let description = match (description, row.pinned) {
+            (Some(d), true) => Some(format!("{d}, {}", l.pinned())),
+            (None, true) => Some(l.pinned()),
+            (d, false) => d,
+        };
         let line = ItemLine {
             id: id.clone().into(),
             icon: row.icon.unwrap_or_else(|| item_icon(&item)),
@@ -2871,6 +2877,7 @@ impl SidebarView {
             status: Some(l.desktop_chat_running().into()),
             unread: self.hermes_shows_unread(session, cx),
             unread_spoken: Some(l.desktop_unread().into()),
+            pinned_spoken: Some(l.pinned().into()),
             ..Default::default()
         };
         let hovered = self.hovered.as_deref() == Some(id.as_str());
@@ -3986,6 +3993,7 @@ impl SidebarView {
             } else {
                 l.desktop_unread().into()
             }),
+            pinned_spoken: Some(l.pinned().into()),
         };
         let state = RowState {
             selected: self.is_selection(&KeyRow::Chat(id.clone())),
@@ -4018,6 +4026,9 @@ impl SidebarView {
         let read_only = chat.read_only;
         let (row, state) = self.chat_row_model(chat, depth, now, cx);
         let title = row.title.clone();
+        // In Select Chats the checkbox says what the row says (title, date,
+        // Pinned), so chats with one title stay apart.
+        let spoken = conduit_components::views::sidebar::chat_row_label(&row, state);
         let key_row = KeyRow::Chat(id.clone());
         let cursor = self.cursor.as_ref() == Some(&key_row);
         let hovered = state.hovered;
@@ -4075,7 +4086,7 @@ impl SidebarView {
                 } else {
                     Toggled::False
                 })
-                .aria_label(SharedString::from(l.desktop_select_chat(&title)));
+                .aria_label(SharedString::from(l.desktop_select_chat(&spoken)));
         }
         // A selected chat drags the whole selection along; another drags
         // alone (with checkboxes, only the checked ones drag).
@@ -4124,9 +4135,10 @@ impl SidebarView {
         let cursor = self.cursor.as_ref() == Some(&key_row);
         let snippet = visible_snippet(hit);
         let query = hit_query(self.stores.chat_list.read(cx), self.shown_history(cx));
+        // What the row shows: the title, its date, then the snippet.
         let label = match &snippet {
-            Some((text, _)) => format!("{title}, {text}"),
-            None => title.to_string(),
+            Some((text, _)) => format!("{title}, {spoken}, {text}"),
+            None => format!("{title}, {spoken}"),
         };
         let click_id = id.clone();
         let key = selected && self.list_focused;
@@ -4155,7 +4167,6 @@ impl SidebarView {
             .id(ElementId::Name(format!("hit-{id}").into()))
             .role(Role::TreeItem)
             .aria_label(SharedString::from(label))
-            .aria_description(SharedString::from(spoken))
             .aria_selected(spoken_selection(selected, self.list_focused))
             .when(cursor && self.list_focused, |d| d.aria_active_descendant())
             .w_full()
@@ -6882,6 +6893,8 @@ impl Render for SidebarView {
 mod selection_tests {
     mod hermes_footer;
     mod more_menu_cases;
+    mod select_names;
+    mod unread_mark;
     use gpui_kit::{TestAppContext, VisualTestContext};
 
     use super::*;
@@ -9922,64 +9935,6 @@ mod selection_tests {
             let field = gpui_kit::Focusable::focus_handle(rename.input.read(cx), cx);
             assert!(field.is_focused(window), "the name field has no focus");
         });
-    }
-
-    /// Mark as Unread on the chat on screen shows its mark, the dot and
-    /// VoiceOver's "Unread", whenever its row is not the list's selection,
-    /// until it is read again. A selected row draws no mark, as before.
-    #[gpui_kit::test]
-    fn a_chat_on_screen_marked_unread_shows_its_mark(cx: &mut TestAppContext) {
-        use conduit_protocol::methods;
-        let now = Local::now().timestamp_millis();
-        let listed = |unread: bool| -> conduit_protocol::ChatList {
-            serde_json::from_value(serde_json::json!({
-                "chats": [
-                    {"id": "chat-a", "title": "Tide tables", "updatedAtMs": now, "unread": unread},
-                    {"id": "chat-b", "title": "Bread starter", "updatedAtMs": now - 1},
-                ],
-                "folders": [],
-            }))
-            .unwrap()
-        };
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ChatsList>(listed(false));
-        daemon.returns::<methods::ChatsMarkUnread>(listed(true));
-        let (stores, view, vcx) = bench_on(daemon, cx);
-        stores.session.update(vcx, |s, cx| {
-            s.system_capabilities = Some(conduit_protocol::Capabilities {
-                channels: true,
-                ..Default::default()
-            });
-            s.preview_route(Some(crate::stores::session::Route::Main), cx)
-        });
-        stores.chat_list.update(vcx, |c, cx| c.refresh(cx));
-        stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
-        vcx.run_until_parked();
-        let label = |vcx: &mut VisualTestContext| {
-            view.read_with(vcx, |s, cx| {
-                let chat = s.stores.chat_list.read(cx).find("chat-a").cloned().unwrap();
-                let (row, state) = s.chat_row_model(&chat, 0, &Local::now(), cx);
-                conduit_components::views::sidebar::chat_row_label(&row, state)
-            })
-        };
-
-        view.update_in(vcx, |s, window, cx| {
-            s.run("chat-a", ChatCommand::MarkUnread, window, cx)
-        });
-        vcx.run_until_parked();
-        view.update_in(vcx, |s, window, cx| {
-            s.go_to_area(Area::Channels, window, cx)
-        });
-        vcx.run_until_parked();
-        assert_eq!(
-            label(vcx),
-            "Tide tables, Unread",
-            "the chat on screen marked unread showed no mark"
-        );
-
-        view.update_in(vcx, |s, window, cx| s.go_to_area(Area::Chats, window, cx));
-        vcx.run_until_parked();
-        assert_eq!(label(vcx), "Tide tables", "the selected row drew a mark");
     }
 
     /// A copy made under one account, answered after another signs in, is
