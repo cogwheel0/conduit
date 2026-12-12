@@ -83,7 +83,7 @@ public final class ChatSettingsModel {
 
   /// Something shown changed.
   public var onChange: (() -> Void)?
-  /// The account changed: nothing of the last one's may stay up.
+  /// The account changed, or the page moved on: the sheet closes.
   public var onOwnerGone: (() -> Void)?
 
   private let client: ScreenHostClient
@@ -193,6 +193,7 @@ public final class ChatSettingsModel {
   /// The person changed `key`: typed (custom), picked a value, or chose
   /// one of the defaults (its text emptied).
   public func set(_ key: String, mode: ChatSettingMode, text: String = "") {
+    guard owns else { return ownerGone() }
     guard phase == .ready, editing, !saving, let index = edits.firstIndex(where: { $0.key == key }) else {
       return
     }
@@ -205,6 +206,7 @@ public final class ChatSettingsModel {
 
   /// Reset All: everything the account may change goes back to its default.
   public func resetAll() {
+    guard owns else { return ownerGone() }
     guard canResetAll, let state else { return }
     for index in edits.indices where resettable(edits[index], state) {
       edits[index] = ChatSettingFieldEdit(key: edits[index].key, mode: .inherit)
@@ -243,11 +245,8 @@ public final class ChatSettingsModel {
   /// Save sends nothing.
   public func save() async -> SaveOutcome {
     guard saveable else { return .ignored }
-    // The page moved on under a sheet it did not close: say so, rather than
-    // a Save that does nothing.
     guard owns else {
-      failure = .ownerChanged
-      onChange?()
+      ownerGone()
       return .ignored
     }
     saving = true
@@ -264,7 +263,7 @@ public final class ChatSettingsModel {
       let state = try await client.call(Methods.ChatSettingsSave.self, request())
       // The answer was for the owner that has gone: nothing of it is taken.
       guard owns else {
-        failure = .ownerChanged
+        ownerGone()
         return .ignored
       }
       guard state.saved else {
@@ -275,10 +274,20 @@ public final class ChatSettingsModel {
       return .saved
     } catch {
       sheetLog.error("chat-settings-save-failed \((error as? RpcError)?.code.description ?? "other", privacy: .public)")
-      failure = owns ? Failure(error) : .ownerChanged
-      guard owns else { return .ignored }
+      guard owns else {
+        ownerGone()
+        return .ignored
+      }
+      failure = Failure(error)
       return .kept
     }
+  }
+
+  /// The page moved on under a sheet it did not close (a question disowned
+  /// while the same chat shows): the sheet has nothing left it can do, and
+  /// closes as it does for another chat or account.
+  private func ownerGone() {
+    onOwnerGone?()
   }
 
   /// Turn On Advanced to Change Them: Settings › Chat › Advanced, then the

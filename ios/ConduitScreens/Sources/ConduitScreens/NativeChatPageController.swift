@@ -939,8 +939,8 @@
     }
 
     /// Says `message` in an alert with OK, once it can be seen.
-    func say(_ message: String) {
-      notices.page(message)
+    func say(_ message: String, conversation: Int? = nil) {
+      notices.page(message, conversation: conversation)
       sayWaiting()
     }
 
@@ -962,7 +962,7 @@
     /// page moves: one that came while a picker or an alert went waits.
     private func sayWaiting() {
       guard !notices.isEmpty, isViewLoaded else { return }
-      guard settled, let notice = notices.next(canPresent: true) else {
+      guard settled, let notice = notices.next(canPresent: true, conversation: model?.conversation) else {
         guard !waitingToSay else { return }
         waitingToSay = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
@@ -1174,7 +1174,8 @@
     /// standard page would not get (`TranscriptWords.editRefusal`). Said once
     /// nothing over the page moves, over a sheet opened meanwhile.
     private func editRefused(_ reason: NotSent) {
-      if let message = TranscriptWords(strings).editRefusal(reason) { say(message) }
+      guard let message = TranscriptWords(strings).editRefusal(reason) else { return }
+      say(message, conversation: model?.conversation)
     }
 
     /// Puts a refused send's `text` back into the field of the chat

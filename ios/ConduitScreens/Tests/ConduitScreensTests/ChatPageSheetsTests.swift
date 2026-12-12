@@ -197,6 +197,8 @@ final class ChatPageSheetsTests: XCTestCase {
     host.answer(Methods.ChatSettingsGet.self, form())
     host.fail(Methods.ChatSettingsSave.self, .unauthorized)
     let model = await settings()
+    var gone = 0
+    model.onOwnerGone = { gone += 1 }
     model.set("temperature", mode: .custom, text: "0.4")
     host.hold(Methods.ChatSettingsSave.self)
     let saving = Task { await model.save() }
@@ -205,10 +207,10 @@ final class ChatPageSheetsTests: XCTestCase {
     host.release(Methods.ChatSettingsSave.self)
     let outcome = await saving.value
     XCTAssertEqual(outcome, .ignored)
-    // The answer's refusal was the other owner's: the sheet says only that
-    // the chat changed, and Save stays off.
-    XCTAssertEqual(model.failure, .ownerChanged)
-    XCTAssertFalse(model.canSave)
+    // The answer's refusal was the other owner's: nothing of it is taken,
+    // and a sheet the page did not close closes.
+    XCTAssertNil(model.failure)
+    XCTAssertEqual(gone, 1)
 
     // Nor does a load: the sheet loads nothing for another chat.
     host.answer(Methods.ChatSettingsGet.self, form(temperature: "1"))
@@ -219,17 +221,31 @@ final class ChatPageSheetsTests: XCTestCase {
 
   /// The page's conversation moved on under a sheet it did not close (the
   /// chat's id unchanged): Save says so instead of doing nothing.
-  func testASaveOnceTheOwnerHasGoneSaysWhyAndSendsNothing() async {
+  /// The page's conversation moved on under a sheet it did not close (a
+  /// question disowned while the same chat shows): the next edit or Save
+  /// closes the sheet, which has nothing left it can do, and sends nothing.
+  func testAnEditOrSaveOnceTheOwnerHasGoneClosesTheSheet() async {
     host.answer(Methods.ChatSettingsGet.self, form())
     let model = await settings()
-    model.set("temperature", mode: .custom, text: "0.4")
+    var gone = 0
+    model.onOwnerGone = { gone += 1 }
     shown = ("c1", 2)
-    let outcome = await model.save()
+    model.set("temperature", mode: .custom, text: "0.4")
+    XCTAssertEqual(gone, 1)
+    XCTAssertFalse(model.dirty, "nothing is taken")
+    await settle()
+    clock.advance()
+    await settle()
+    XCTAssertEqual(host.count(Methods.ChatSettingsCheck.self), 0)
+
+    let other = await settings()
+    other.set("temperature", mode: .custom, text: "0.4")
+    other.onOwnerGone = { gone += 1 }
+    shown = ("c1", 3)
+    let outcome = await other.save()
     XCTAssertEqual(outcome, .ignored)
-    XCTAssertEqual(model.failure, .ownerChanged)
-    XCTAssertFalse(model.canSave)
+    XCTAssertEqual(gone, 2)
     XCTAssertEqual(host.count(Methods.ChatSettingsSave.self), 0)
-    XCTAssertEqual(model.edit("temperature")?.text, "0.4", "the edits stay")
   }
 
   func testResetAllIsOfferedOnlyForWhatTheAccountMayChange() async {
