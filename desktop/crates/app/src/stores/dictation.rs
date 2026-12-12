@@ -33,6 +33,8 @@ use conduit_protocol::{
 use futures::StreamExt as _;
 use gpui_kit::{App, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 
+mod failures;
+
 use super::connection::ConnectionStore;
 use super::rpc::Rpc;
 use crate::voice::{self, EndReason, InputError, InputOverride, SessionError, SessionEvent};
@@ -179,6 +181,10 @@ pub struct DictationStore {
     generation: u64,
     /// The draft's saved recordings, oldest first.
     pub recordings: Vec<RecordingDto>,
+    /// The recording whose failure the daemon keeps that [`Self::notice`]
+    /// says, and one the user dismissed ([`failures`]).
+    daemon_failure: Option<String>,
+    dismissed_failure: Option<String>,
     /// The recording being transcribed or exported.
     pub busy: Option<String>,
     /// Recordings a message took with it ([`Self::sent`]), by hold, with
@@ -219,6 +225,8 @@ impl DictationStore {
             active: None,
             generation: 0,
             recordings: vec![],
+            daemon_failure: None,
+            dismissed_failure: None,
             busy: None,
             held: vec![],
             next_held: 0,
@@ -329,7 +337,7 @@ impl DictationStore {
                         return;
                     }
                     match result {
-                        Ok(list) => s.recordings = list.recordings,
+                        Ok(list) => s.adopt_recordings(list.recordings),
                         Err(e) => log::warn!("recordings.list: {e}"),
                     }
                     cx.notify();
@@ -394,6 +402,9 @@ impl DictationStore {
     }
 
     pub fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
+        if let Some(Notice::TranscriptionFailed(Some(id))) = &self.notice {
+            self.dismissed_failure = Some(id.clone());
+        }
         self.notice = None;
         cx.notify();
     }
@@ -909,6 +920,8 @@ impl DictationStore {
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let status = status.await.unwrap_or_default();
                 let whisper = status.engine == "local" && status.local_ready;
+                // This Mac's recognizer, which the daemon hears nothing of.
+                let here = on_this_mac && !whisper;
                 let result: Result<String, String> = if !on_this_mac || whisper {
                     rpc.call::<methods::RecordingsTranscribe>(&RecordingTranscribe {
                         id: reference.id.clone(),
@@ -928,6 +941,9 @@ impl DictationStore {
                     s.busy = None;
                     match result {
                         Ok(text) if !text.trim().is_empty() => {
+                            if here {
+                                s.transcribed_here(&id);
+                            }
                             cx.emit(DictationEvent::Transcribed(text.trim().to_string()));
                         }
                         Ok(_) => {
@@ -936,6 +952,10 @@ impl DictationStore {
                         }
                         Err(e) => {
                             log::warn!("transcribing a recording: {e}");
+                            // A new failure, whatever was dismissed before.
+                            if s.dismissed_failure.as_deref() == Some(id.as_str()) {
+                                s.dismissed_failure = None;
+                            }
                             s.notice = Some(Notice::TranscriptionFailed(Some(id)));
                         }
                     }
@@ -1000,13 +1020,14 @@ impl DictationStore {
                 }
                 match result {
                     Ok(list) => {
-                        s.recordings = list.recordings;
+                        // Before the list is read: it may say what is left.
                         if matches!(
                             s.notice,
                             Some(Notice::TranscriptionFailed(_)) | Some(Notice::DiscardFailed)
                         ) {
                             s.notice = None;
                         }
+                        s.adopt_recordings(list.recordings);
                     }
                     Err(e) => {
                         log::warn!("recordings.discard: {e}");
@@ -1274,7 +1295,7 @@ mod tests {
     use conduit_protocol::{DictationStatus, RecordingList};
     use gpui_kit::{AppContext as _, TestAppContext};
 
-    fn recording(id: &str) -> RecordingDto {
+    pub(super) fn recording(id: &str) -> RecordingDto {
         RecordingDto {
             id: id.into(),
             created_at: 0,
@@ -1285,7 +1306,7 @@ mod tests {
         }
     }
 
-    fn chat(id: &str) -> Target {
+    pub(super) fn chat(id: &str) -> Target {
         Target {
             chat_id: Some(id.into()),
             folder_id: None,
