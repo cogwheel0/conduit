@@ -279,6 +279,9 @@ impl MainWindow {
                         gpui_kit::WindowAppearance::Dark | gpui_kit::WindowAppearance::VibrantDark
                     );
                     settings.update(cx, |s, cx| s.set_system_dark(dark, cx));
+                    // Off the Mac GPUI sets every dialog's title bar to the
+                    // system's here; each asks for the app's again as it draws.
+                    cx.refresh_windows();
                 }
             }),
         ];
@@ -877,7 +880,14 @@ impl Render for MainWindow {
         cx.set_global(SidebarReveal(reveal));
         let insets = chrome
             .as_ref()
-            .map(|c| content_insets(c.style, c.decorations, c.maximized))
+            .map(|c| {
+                content_insets(
+                    c.style,
+                    c.decorations,
+                    c.maximized,
+                    conduit_components::chrome::controls::shadow_reach(cx),
+                )
+            })
             .unwrap_or_default();
         let content_width = f32::from(window.viewport_size().width) - insets.left - insets.right;
         cx.set_global(ContentWidth(content_width));
