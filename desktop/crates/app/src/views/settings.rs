@@ -927,6 +927,9 @@ impl SettingsView {
             if tab == Tab::Hermes {
                 hermes_agent::tab_shown(&self.stores, cx);
             }
+            if tab == Tab::Audio {
+                audio::tab_shown(self.audio.as_ref(), cx);
+            }
             // Connections lists each Hermes connection: read again as it
             // shows (Direct's are read by their pane as it is made).
             if tab == Tab::Connections {

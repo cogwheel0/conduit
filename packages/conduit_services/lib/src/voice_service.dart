@@ -116,8 +116,29 @@ final class VoiceService {
     }
   }
 
+  /// What Settings › Voice shows. Whether the server speaks and transcribes
+  /// is asked of the server again, as its admin may have changed it since,
+  /// and the answer is held for the rest ([BackendConfigNotifier]); with no
+  /// answer, the config held already says.
+  Future<BackendConfig?> _freshConfig() async {
+    final api = _container.read(apiServiceProvider);
+    if (api == null) return null;
+    try {
+      final fresh = await api.getBackendConfig();
+      if (fresh != null) {
+        await _container
+            .read(backendConfigProvider.notifier)
+            .cacheForServer(fresh, api.serverConfig.id);
+        if (identical(_container.read(apiServiceProvider), api)) return fresh;
+      }
+    } on Object {
+      // Offline, or the server will not say.
+    }
+    return _config();
+  }
+
   Future<VoiceSettings> settings() async {
-    final config = await _config();
+    final config = await _freshConfig();
     final stored = _container.read(appSettingsProvider);
     return VoiceSettings(
       serverStt: config != null && transcribes(config),
