@@ -5107,8 +5107,9 @@ impl Render for ChatPane {
             .child(body)
             // Over the transcript (drawn after it, so it takes its own
             // clicks and paints over what scrolls under it), but first in
-            // Tab order after the sidebar: the header, then the find bar
-            // under it (see `MainWindowFrame`'s tab groups).
+            // Tab order after the sidebar and first in reading order: the
+            // header, then the find bar under it (see `MainWindowFrame`'s
+            // tab groups).
             .child(
                 div()
                     .absolute()
@@ -5117,6 +5118,7 @@ impl Render for ChatPane {
                     .right_0()
                     .tab_group()
                     .tab_index(HEADER_TAB_GROUP)
+                    .a11y_read_first()
                     .child(toolbar)
                     .children(find_bar.map(|bar| {
                         div()
@@ -6099,6 +6101,7 @@ mod tests {
 
     mod pane {
         mod picker;
+        mod reading_order;
         use conduit_protocol::methods;
         use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
