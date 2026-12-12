@@ -75,6 +75,8 @@ struct EmbedLoad: Equatable {
   private var online: Bool?
   private var started = false
   private var answered = false
+  /// A frame's web document has answered since the page started.
+  private var heard = false
 
   init(webPage: Bool) { self.webPage = webPage }
 
@@ -108,13 +110,22 @@ struct EmbedLoad: Equatable {
     return true
   }
 
-  /// The web page's own document answered.
-  mutating func pageAnswered(status: Int) {
-    guard started else { return }
+  /// A frame's document answered: WebKit says only that it is not the core's
+  /// page, never which frame, and follows a frame's redirects without
+  /// asking. The core's page holds one frame, the web page's, and frames the
+  /// web page holds load only after its document answered: so the first web
+  /// response is the page's own, at whatever address its redirects ended.
+  /// A later one counts only as one of the page's remembered documents
+  /// (`pageDocument`) failing, as on Flutter's page.
+  mutating func frameAnswered(url: String, status: Int, pageDocument: Bool) {
+    let scheme = URLComponents(string: url)?.scheme?.lowercased()
+    guard webPage, started, scheme == "http" || scheme == "https" else { return }
+    let first = !heard
+    heard = true
+    guard first || pageDocument else { return }
     if status >= 400 {
-      if case .failed = shown { return }
-      shown = .failed(.status(status))
-    } else {
+      failed(.status(status))
+    } else if first {
       answered = true
     }
   }
@@ -136,6 +147,7 @@ struct EmbedLoad: Equatable {
     shown = .loading
     started = false
     answered = false
+    heard = false
     return start()
   }
 }
@@ -431,14 +443,15 @@ enum EmbedAddress {
       _ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
       decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
     ) {
-      // A web page's own document answering is the one word the sheet has
-      // of its frame.
-      if webView === self.webView, !response.isForMainFrame, let url = response.response.url?.absoluteString,
-        EmbedPolicy.surfacesLoadFailure(isForMainFrame: false, remoteEmbedUrls: pageDocuments, requestUrl: url)
-      {
+      // A frame's document answering is the one word the sheet has of the
+      // web page's frame.
+      if webView === self.webView, !response.isForMainFrame, let url = response.response.url?.absoluteString {
         let status = (response.response as? HTTPURLResponse)?.statusCode ?? 200
-        load.pageAnswered(status: status)
-        if status >= 400 {
+        load.frameAnswered(
+          url: url, status: status,
+          pageDocument: EmbedPolicy.surfacesLoadFailure(
+            isForMainFrame: false, remoteEmbedUrls: pageDocuments, requestUrl: url))
+        if case .failed = load.shown {
           decisionHandler(.cancel)
           return show()
         }

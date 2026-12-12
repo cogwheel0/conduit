@@ -84,7 +84,7 @@ final class EmbedPolicyTests: XCTestCase {
     XCTAssertEqual(page.shown, .failed(.offline))
 
     var shown = started()
-    shown.pageAnswered(status: 200)
+    shown.frameAnswered(url: "https://tides.example/harbour", status: 200, pageDocument: true)
     shown.wrapperFinished()
     _ = shown.pathChanged(online: false)
     XCTAssertEqual(shown.shown, .page)
@@ -95,7 +95,7 @@ final class EmbedPolicyTests: XCTestCase {
   /// address it blocks): a web page that never answered by then failed.
   func testAWebPageIsShownOnlyOnceItsDocumentAnswered() {
     var answered = started()
-    answered.pageAnswered(status: 200)
+    answered.frameAnswered(url: "https://tides.example/harbour", status: 200, pageDocument: true)
     XCTAssertEqual(answered.shown, .loading, "the core's page has not finished")
     answered.wrapperFinished()
     XCTAssertEqual(answered.shown, .page)
@@ -105,7 +105,7 @@ final class EmbedPolicyTests: XCTestCase {
     XCTAssertEqual(silent.shown, .failed(.notAnswered))
 
     var missing = started()
-    missing.pageAnswered(status: 404)
+    missing.frameAnswered(url: "https://tides.example/harbour", status: 404, pageDocument: true)
     XCTAssertEqual(missing.shown, .failed(.status(404)))
     missing.wrapperFinished()
     XCTAssertEqual(missing.shown, .failed(.status(404)))
@@ -114,6 +114,45 @@ final class EmbedPolicyTests: XCTestCase {
     _ = html.documentArrived()
     html.wrapperFinished()
     XCTAssertEqual(html.shown, .page)
+  }
+
+  /// WebKit names no frame for a response, and follows a frame's redirects
+  /// without asking. The first web response from a frame is the web page's
+  /// own, whatever address its redirects ended at: the page's own frames
+  /// load only after it. Later frames count only as the page's remembered
+  /// documents failing.
+  func testThePagesOwnAnswerIsTheFirstWhereverItsRedirectsWent() {
+    var redirected = started()
+    redirected.frameAnswered(url: "https://tides.example/harbour/", status: 200, pageDocument: false)
+    redirected.wrapperFinished()
+    XCTAssertEqual(redirected.shown, .page, "a page that redirected and loaded is shown")
+
+    var nested = started()
+    nested.frameAnswered(url: "https://tides.example/harbour/", status: 200, pageDocument: false)
+    nested.frameAnswered(url: "https://ads.example/slot", status: 404, pageDocument: false)
+    nested.wrapperFinished()
+    XCTAssertEqual(nested.shown, .page, "a frame inside the page failing is the page's own affair")
+
+    var movedAway = started()
+    movedAway.frameAnswered(url: "https://tides.example/gone", status: 404, pageDocument: false)
+    XCTAssertEqual(movedAway.shown, .failed(.status(404)), "redirected to an error")
+
+    var later = started()
+    later.frameAnswered(url: "https://tides.example/harbour", status: 200, pageDocument: true)
+    later.wrapperFinished()
+    later.frameAnswered(url: "https://tides.example/harbour?day=2", status: 500, pageDocument: true)
+    XCTAssertEqual(later.shown, .failed(.status(500)), "the page's own document, loaded again, failing")
+
+    var blank = started()
+    blank.frameAnswered(url: "about:blank", status: 200, pageDocument: false)
+    blank.wrapperFinished()
+    XCTAssertEqual(blank.shown, .failed(.notAnswered), "an empty frame is not the page")
+
+    var html = EmbedLoad(webPage: false)
+    _ = html.documentArrived()
+    html.frameAnswered(url: "https://tides.example/widget", status: 404, pageDocument: false)
+    html.wrapperFinished()
+    XCTAssertEqual(html.shown, .page, "a frame the HTML loads is the HTML's own affair")
   }
 
   /// Retry starts the page again, or asks the core again when it refused.
