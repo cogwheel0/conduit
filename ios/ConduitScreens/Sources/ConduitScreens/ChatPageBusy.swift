@@ -230,6 +230,7 @@ extension ComposerRules {
       hermesQueue?.onChange = { [weak self] in
         self?.showButton()
         self?.showQueue()
+        self?.transcript?.workingDirectoryChanged()
       }
       // Another gateway's queue: what the sheet shows of the last one goes.
       hermesQueue?.onConnectionChange = { [weak self] in self?.queueSheet?.close() }

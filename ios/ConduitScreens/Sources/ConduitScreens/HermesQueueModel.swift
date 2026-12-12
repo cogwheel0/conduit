@@ -6,6 +6,8 @@ import os
 /// chat the page shows (`hermes.work.watch`: `queueListed`, `queue` and
 /// `connection`), their Edit and Delete (`hermes.work.editQueued` and
 /// `removeQueued`), and whether Steer offers Redirect (`composer.options`).
+/// The same watch gives the chat's working directory, which the changed
+/// files block lists paths from.
 ///
 /// Only a Hermes chat is watched, and the services list a queue only for a
 /// Desktop Gateway's session authority: every other chat, and an older
@@ -81,6 +83,14 @@ public final class HermesQueueModel {
       return nil
     }
     return held.work
+  }
+
+  /// The directory the chat runs its tools in, when Hermes said: a changed
+  /// file inside it is listed by its path from there. Any gateway's, queue
+  /// or not; nil for any other chat and until read.
+  public var workingDirectory: String? {
+    guard let held, held.owner == owner, held.work.chatId == current().chatId else { return nil }
+    return held.work.workingDirectory
   }
 
   /// The queued turns, in the order the gateway runs them.

@@ -204,7 +204,7 @@ impl AddAccountSheet {
             ),
             _ => (
                 l10n.backend_chooser_direct_title(),
-                l10n.backend_chooser_direct_subtitle(),
+                l10n.backend_chooser_direct_subtitle_here(),
                 IconName::Link,
             ),
         };

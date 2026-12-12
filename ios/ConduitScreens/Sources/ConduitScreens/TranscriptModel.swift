@@ -15,7 +15,8 @@ public struct TranscriptRow: Equatable, Sendable, Identifiable {
     /// Answer markdown, as the wire promises it.
     case markdown(String)
     /// A block drawn as a row of its own: reasoning, tool calls, details,
-    /// code runs, the status timeline, an error, files.
+    /// code runs, the status timeline, an error, files, a compaction, a
+    /// Hermes reply's changed files.
     case block(MessageBlockDto)
     /// Something the page does not draw, named in a compact row that opens
     /// the standard chat page.
@@ -31,9 +32,6 @@ public struct TranscriptRow: Equatable, Sendable, Identifiable {
     case embeds
     /// Compare Models: the shown answer is drawn, its columns are not.
     case comparison
-    /// A Hermes reply's changed files, by count.
-    case changedFiles(Int)
-    case compaction
   }
 
   /// Where the shown answer stands among its versions (`n / m`).
@@ -77,6 +75,9 @@ public struct TranscriptRow: Equatable, Sendable, Identifiable {
   public var menu: [UserMessageAction] = []
   /// What the shown answer reported it used.
   public var usage: ChatUsageDto?
+  /// Open WebUI compacted the chat here: the summary sent in place of the
+  /// messages before.
+  public var contextSummary: String?
   /// The version shown in the answer's place, as an index into its
   /// versions; nil for the answer itself.
   public var version: Int?
@@ -1127,6 +1128,7 @@ public final class TranscriptModel {
           header: nil, ownsBar: false, live: false)
         row.files = message.files
         row.held = message.held
+        row.contextSummary = Self.contextSummary(message)
         row.text = message.content
         row.menu = QuestionMenu.actions(
           editing: messageFacts.editing == message.id, readOnly: readOnly, allowsEdit: regenerates,
@@ -1141,6 +1143,7 @@ public final class TranscriptModel {
       var row = answerRow(message.id, shown: shown, live: live[message.id])
       row.parts += Self.asides(message)
       row.usage = shown.usage
+      row.contextSummary = Self.contextSummary(message)
       row.version = shown.isVersion ? activeVersions[message.id] : nil
       if !message.versions.isEmpty {
         let active = activeVersions[message.id] ?? -1
@@ -1433,6 +1436,10 @@ public final class TranscriptModel {
     return parts
   }
 
+  static func contextSummary(_ message: ChatMessageDto) -> String? {
+    message.contextSummary.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+  }
+
   static func parts(_ message: ChatMessageDto) -> [TranscriptRow.Part] {
     parts(Shown(message, version: nil).blocks)
   }
@@ -1446,12 +1453,11 @@ public final class TranscriptModel {
     blocks.compactMap { block in
       switch block.kind {
       case .text, .alert: .markdown(block.markdown ?? "")
-      case .reasoning, .toolCalls, .details, .codeInterpreter, .codeExecution, .status, .error:
+      case .reasoning, .toolCalls, .details, .codeInterpreter, .codeExecution, .status, .error, .compaction:
         .block(block)
       case .files: (block.files ?? []).isEmpty ? nil : .block(block)
+      case .changedFiles: (block.changedFiles ?? []).isEmpty ? nil : .block(block)
       case .embeds: .aside(.embeds)
-      case .changedFiles: .aside(.changedFiles(block.changedFiles?.count ?? 0))
-      case .compaction: .aside(.compaction)
       // In the row, not among its parts; a kind this build does not know
       // is skipped, as the wire says.
       case .sources, .followUps, .unknown: nil

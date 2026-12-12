@@ -8890,7 +8890,7 @@
   "@hermesClarifyRecommended": {
     "description": "Badge on the choice Hermes recommends in a question form."
   },
-  "hermesChangedFiles": "{count, plural, =1{Zmieniono 1 plik} few{Zmieniono {count} pliki} many{Zmieniono {count} plików} other{Zmieniono {count} pliku}}",
+  "hermesChangedFiles": "{count, plural, one{Zmieniono 1 plik} few{Zmieniono {count} pliki} many{Zmieniono {count} plików} other{Zmieniono {count} pliku}}",
   "@hermesChangedFiles": {
     "description": "Title of the card under a Hermes reply listing the files its tools edited.",
     "placeholders": {
@@ -8899,7 +8899,7 @@
       }
     }
   },
-  "hermesChangedFilesMore": "{count, plural, =1{Jeszcze 1 plik} few{Jeszcze {count} pliki} many{Jeszcze {count} plików} other{Jeszcze {count} pliku}}",
+  "hermesChangedFilesMore": "{count, plural, one{Jeszcze 1 plik} few{Jeszcze {count} pliki} many{Jeszcze {count} plików} other{Jeszcze {count} pliku}}",
   "@hermesChangedFilesMore": {
     "description": "Last row of the changed-files card under a Hermes reply when it lists only some files; opens the rest.",
     "placeholders": {
@@ -10030,7 +10030,9 @@
   "nativeChatPageSelectText": "Zaznacz tekst",
   "nativeChatPageFormula": "Wzór",
   "nativeChatPageDiagram": "Diagram",
-  "nativeChatPageChangedFiles": "Zmienione pliki",
+  "contextCompacted": "Kontekst skompaktowany",
+  "compactingContext": "Kompaktowanie kontekstu…",
+  "contextCompactionFailed": "Nie udało się skompaktować kontekstu",
   "nativeChatPageSources": "{count, plural, one{{count} źródło} few{{count} źródła} many{{count} źródeł} other{{count} źródła}}",
   "@nativeChatPageSources": {
     "description": "Button under an answer on the native iPhone chat page that lists the web pages and documents the answer cites. {count} is how many.",

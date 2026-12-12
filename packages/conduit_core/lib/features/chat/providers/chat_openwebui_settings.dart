@@ -469,7 +469,8 @@ enum OpenWebUiChatSettingsFailure {
   /// The account may not change what was asked for.
   permissionDenied,
 
-  /// The server, account or sign-in session changed while saving.
+  /// The server, account, sign-in session or chat changed while saving, or
+  /// a new chat's first message has already taken its settings.
   ownerChanged,
 
   /// The chat has no stored copy to edit.
@@ -559,7 +560,12 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
   }
 
   if (conversation == null) {
-    if (!chatMutationTokenStillActive(ref, token)) {
+    final pending = ref.read(
+      pendingOpenWebUiChatSettingsProvider.notifier,
+    ) as PendingOpenWebUiChatSettings;
+    // A send making the new chat took the draft as it began: an edit now
+    // would be dropped when its chat opens.
+    if (!chatMutationTokenStillActive(ref, token) || pending.taken) {
       throw const OpenWebUiChatSettingsException(
         OpenWebUiChatSettingsFailure.ownerChanged,
       );
@@ -567,9 +573,7 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
     final draft = apply(
       ref.read(pendingOpenWebUiChatSettingsProvider) as Map<String, dynamic>,
     );
-    (ref.read(
-      pendingOpenWebUiChatSettingsProvider.notifier,
-    ) as PendingOpenWebUiChatSettings).replace(draft);
+    pending.replace(draft);
     return draft;
   }
 

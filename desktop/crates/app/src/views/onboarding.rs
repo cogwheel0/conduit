@@ -169,7 +169,7 @@ impl OnboardingView {
                         }
                         Err(e) => {
                             log::warn!("apple.choose: {e}");
-                            Some((NoticeLevel::Error, l10n.apple_on_device_unavailable()))
+                            Some((NoticeLevel::Error, l10n.apple_on_device_unavailable_here()))
                         }
                     };
                     if let Some((level, words)) = refused {
@@ -446,7 +446,7 @@ impl Render for OnboardingView {
             Step::Direct => match self.direct.clone() {
                 Some(direct) => self.panel(
                     l10n.desktop_connect_directly(),
-                    l10n.backend_chooser_direct_subtitle(),
+                    l10n.backend_chooser_direct_subtitle_here(),
                     direct.into_any_element(),
                     cx,
                 ),
