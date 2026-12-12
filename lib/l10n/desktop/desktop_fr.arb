@@ -2009,6 +2009,7 @@
   "desktopSpeechEngine": "Moteur vocal",
   "desktopServerSpeechUnavailable": "Ce serveur ne lit pas le texte à voix haute. Choisissez « Sur ce Mac » pour entendre les réponses.",
   "desktopServerSpeechUnavailablePc": "Ce serveur ne lit pas le texte à voix haute, et Conduit ne peut pas encore parler sur cet ordinateur.",
+  "desktopServerDoesNotSpeak": "Ce serveur ne lit pas le texte à voix haute.",
   "desktopRealtimeVoice": "Voix temps réel",
   "desktopImportEllipsis": "Importer…",
   "desktopArchiveEllipsis": "Archiver…",

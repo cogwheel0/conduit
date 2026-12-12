@@ -2009,6 +2009,7 @@
   "desktopSpeechEngine": "Sprach-Engine",
   "desktopServerSpeechUnavailable": "Dieser Server kann keinen Text vorlesen. Wähle „Auf diesem Mac“, um Antworten zu hören.",
   "desktopServerSpeechUnavailablePc": "Dieser Server kann keinen Text vorlesen, und Conduit kann auf diesem Computer noch nicht sprechen.",
+  "desktopServerDoesNotSpeak": "Dieser Server kann keinen Text vorlesen.",
   "desktopRealtimeVoice": "Echtzeitstimme",
   "desktopImportEllipsis": "Importieren…",
   "desktopArchiveEllipsis": "Archivieren…",
