@@ -266,6 +266,10 @@ shape Usage
   incomplete: bool
 
 shape AnswerVersion
+  index: number
+  streaming: bool
+  sources: Citation[]
+  usage: option<Usage>
   id: string
   position: number
   current: bool
@@ -297,6 +301,9 @@ shape Part
   sources: Citation[]
 
 shape ComparedAnswer
+  index: number
+  sources: Citation[]
+  usage: option<Usage>
   current: bool
   position: number
   total: number
@@ -331,7 +338,10 @@ shape Message
   report: bool
   files: Choice[]
 
-fn displayed(m: Message, picks: string[]): ComparedAnswer = match m.comparison.filter(a => picks.includes(a.id)).at(0) { case some(a) => a, case none => match m.comparison.filter(a => a.id == m.id).at(0) { case some(a) => a, case none => ComparedAnswer(current=true, position=1, total=1, previous="", next="", mergeable=false, preview="", canStop=false, id=m.id, name=m.author, number=0, numbered=false, failed=false, streaming=false, body=m.body, sections=m.sections, merged="") } }
+fn displayed(m: Message, picks: string[]): ComparedAnswer = match m.comparison.filter(a => picks.includes(a.id)).at(0) { case some(a) => a, case none => match m.comparison.filter(a => a.id == m.id).at(0) { case some(a) => a, case none => ComparedAnswer(index=-1, sources=[], usage=none, current=true, position=1, total=1, previous="", next="", mergeable=false, preview="", canStop=false, id=m.id, name=m.author, number=0, numbered=false, failed=false, streaming=false, body=m.body, sections=m.sections, merged="") } }
+fn alternate(a: ComparedAnswer): AnswerVersion = AnswerVersion(id=a.id, index=a.index, position=a.position, current=false, author=a.name, body=a.body, streaming=a.streaming, usage=a.usage, sources=(a.sections.filter(b => b.kind == "sources").length > 0 ? [] : a.sources), selectable=false)
+fn previews(m: Message, picks: string[], opened: string): AnswerVersion[] = m.comparison.length == 0 ? (m.id == opened ? m.versions : []) : [displayed(m, picks)].filter(a => a.id != m.id).map(a => alternate(a))
+fn shownUsage(m: Message, index: number, versions: AnswerVersion[]): option<Usage> = index < 0 ? m.usage : match versions.filter(v => v.index == index).at(0) { case some(v) => v.usage, case none => none }
 fn slotLabel(a: ComparedAnswer): string = a.numbered ? t("chatComparisonSlotLabel", model=(a.name == "" ? t("chatComparisonUnnamedModel") : a.name), number=a.number) : a.name
 
 shape Branch
@@ -578,6 +588,7 @@ component App
   derive effortWarning = match recovered { case some(r) => r.id == active and not r.effortCleared, case none => false }
   mutation copied as shape Copy then toClipboard
   state sharingFrom = ""
+  state copyingFrom = ""
   mutation sharedText as shape Copy then openShareSheet
   mutation checked as shape Count then confirmDeletion
   mutation deleted as shape Count refreshes thread, history
@@ -603,6 +614,7 @@ component App
   derive stillEditable = revising and active == revisionChat and not thread.readOnly and thread.rows.filter(m => m.id == revisionId and (question ? m.mine and m.actions.filter(a => a.id == "edit").length > 0 : m.editable)).length > 0
   derive canSaveRevision = stillEditable and not busy and replacement.trim() != "" and (question ? targetModel != "" and replacement.trim() != original.trim() : dirtyRevision)
   state usageId = ""
+  state usageVersion = -1
   state forkFrom = ""
   mutation forked as shape Reply refreshes history then openBranch
   mutation restarted as shape Reply refreshes thread, history
@@ -1241,7 +1253,15 @@ component App
     if not thread.readOnly and not pending(recovered)
       send recovered = recoverAnswer(active, id, kind)
   action copyMessage(id: string)
+    copyingFrom = active
     send copied = messageText(active, id)
+  action copyVersion(id: string, v: AnswerVersion)
+    copyingFrom = active
+    send copied = versionText(active, id, v, "copy")
+  action shareVersion(id: string, v: AnswerVersion)
+    if windowState.canShare and not pending(sharedText)
+      sharingFrom = active
+      send sharedText = versionText(active, id, v, "share")
   action shareMessage(id: string)
     if windowState.canShare and not pending(sharedText)
       sharingFrom = active
@@ -1253,8 +1273,9 @@ component App
     sharingFrom = ""
   action toClipboard
     let body = match copied { case some(r) => r.text, case none => "" }
-    if body != ""
+    if body != "" and copyingFrom == active and top(nav).name == "chat"
       copyText(body)
+    copyingFrom = ""
   action mergeAnswers(m: Message, kind: string)
     if kind == "stop-merge"
       restart(m.id, kind)
@@ -1322,6 +1343,7 @@ component App
     expandedPart = expandedMessage == id and expandedPart == part ? "" : part
     expandedMessage = id
   action showVersions(id: string)
+    expandedMessage = ""
     versionsId = versionsId == id ? "" : id
     usageId = ""
   action showBranches
@@ -1346,9 +1368,11 @@ component App
       let parent = inBranches ? back(nav) : nav
       nav = id != "" and id != active ? replace(parent, path("chat", id)) : parent
     selectingFrom = ""
-  action statistics(id: string)
-    versionsId = ""
-    usageId = usageId == id ? "" : id
+  action statistics(id: string, index: number)
+    if index < 0
+      versionsId = ""
+    usageId = usageId == id and usageVersion == index ? "" : id
+    usageVersion = index
   action branch(id: string)
     if not busy and not thread.readOnly
       forkFrom = active
@@ -1953,7 +1977,7 @@ component App
                               button min-height=48 press=mergeAnswers(m, a.id) disabled=(not a.enabled or pending(restarted) or (a.id == "merge" and (busy or openAccount == "" or m.comparison.filter(v => v.mergeable).length < 2))) testId=`${a.id}-${m.id}`
                                 text (a.id == "merge" ? t("chatMergeResponsesAction") : t("chatMergeStopAction")) overflow-wrap="break-word"
                             else if a.id == "usage" and m.usage != none
-                              button min-width=48 min-height=48 press=statistics(m.id) disabled=(not a.enabled) aria-expanded=(usageId == m.id) aria-label=t("usageInfoTitle") testId=`usage-${m.id}`
+                              button min-width=48 min-height=48 press=statistics(m.id, -1) disabled=(not a.enabled) aria-expanded=(usageId == m.id and usageVersion < 0) aria-label=t("usageInfoTitle") testId=`usage-${m.id}`
                                 image "symbol:info"
                             else if a.id == "fork" and not thread.readOnly
                               button min-height=48 press=branch(m.id) disabled=(not a.enabled or busy or tray.length > 0) testId=`fork-${m.id}`
@@ -1984,57 +2008,78 @@ component App
                           button min-height=48 padding="4px 14px" press=showVersions(m.id) aria-expanded=(versionsId == m.id) testId=`versions-${m.id}`
                             text t("chatBranchSheetTitle") overflow-wrap="break-word"
                             text `${m.versions.length}`
-                          if versionsId == m.id
-                            for v in m.versions key=v.position
-                              column gap=6 padding="10px 14px" margin="2px 0" border-radius=14 background-color="-exact-fill"
-                                text t("chatBranchVersionTitle", position=v.position) font="-exact-headline"
-                                if v.current
-                                  text t("chatBranchVersionCurrent") font="-exact-footnote" testId="current-version"
-                                else
-                                  if v.author != ""
-                                    text v.author font="-exact-footnote" overflow-wrap="break-word"
-                                  text v.body markup="markdown" overflow-wrap="break-word" testId=`version-${v.position}`
-                                  if v.selectable and not thread.readOnly
-                                    button min-height=48 press=selectVersion(m.id, v.id) disabled=busy testId=`select-version-${v.position}`
-                                      text t("chatBranchContinueFromResponse") overflow-wrap="break-word"
-                        if usageId == m.id
-                          match m.usage
-                            case some(u)
-                              column padding="12px 14px" gap=6 border-radius=14 background-color="-exact-fill"
-                                text t("usageInfoTitle") font="-exact-headline" testId="statistics"
-                                if u.percent != ""
-                                  text t("usageContextWindow") font="-exact-footnote"
-                                  text t("usageContextWindowValue", percent=u.percent, used=u.used, total=u.total) overflow-wrap="break-word"
-                                if u.generationRate != "" or u.generationTokens != ""
-                                  text t("hermesContextOutput") font="-exact-footnote"
-                                  if u.generationRate != ""
-                                    text t("usageTokensPerSecond", speed=u.generationRate)
-                                  if u.generationTokens != ""
-                                    text u.generationTokens testId="generation-count"
-                                if u.promptRate != "" or u.promptTokens != ""
-                                  text t("hermesContextInput") font="-exact-footnote"
-                                  if u.promptRate != ""
-                                    text t("usageTokensPerSecond", speed=u.promptRate)
-                                  if u.promptTokens != ""
-                                    text u.promptTokens testId="prompt-count"
-                                if u.reasoningTokens != ""
-                                  text t("usageReasoningTokens") font="-exact-footnote"
-                                  text u.reasoningTokens
-                                if u.totalTokens != ""
-                                  text t("usageTotalTokens") font="-exact-footnote"
-                                  text u.totalTokens
-                                if u.totalSeconds != ""
-                                  text t("usageTotalDuration") font="-exact-footnote"
-                                  text t("usageSecondsFormat", seconds=u.totalSeconds)
-                                if u.queueSeconds != ""
-                                  text t("usageQueueTime") font="-exact-footnote"
-                                  text t("usageSecondsFormat", seconds=u.queueSeconds)
-                                if u.loadSeconds != ""
-                                  text t("usageLoadDuration") font="-exact-footnote"
-                                  text t("usageSecondsFormat", seconds=u.loadSeconds)
-                                if u.incomplete
-                                  text t("usageIncomplete") overflow-wrap="break-word" testId="usage-incomplete"
-                            case none
+                  for v in previews(m, comparePicks, versionsId) key=v.position
+                    column gap=6 padding=(m.comparison.length == 0 ? "10px 14px" : "0 12px") margin="2px 0" border-radius=14
+                      if m.comparison.length == 0
+                        text t("chatBranchVersionTitle", position=v.position) font="-exact-headline"
+                        if v.current
+                          text t("chatBranchVersionCurrent") font="-exact-footnote" testId="current-version"
+                        else
+                          if v.author != ""
+                            text v.author font="-exact-footnote" overflow-wrap="break-word"
+                          text v.body markup="markdown" overflow-wrap="break-word" testId=`version-${v.position}`
+                      if not v.current
+                        row flex-wrap="wrap" gap=4
+                          if not v.streaming and v.body != ""
+                            for a in m.actions.filter(action => action.enabled) key=a.id
+                              if a.id == "copy"
+                                button min-width=48 min-height=48 press=copyVersion(m.id, v) disabled=pending(copied) aria-label=t("copy") testId=`copy-version-${m.id}-${v.index}`
+                                  image "symbol:copy"
+                              else if a.id == "share" and windowState.canShare
+                                button min-width=48 min-height=48 press=shareVersion(m.id, v) disabled=pending(sharedText) aria-label=t("libraryShareTitle") testId=`share-version-${m.id}-${v.index}`
+                                  image "symbol:share"
+                          if v.usage != none
+                            button min-width=48 min-height=48 press=statistics(m.id, v.index) aria-label=t("usageInfoTitle") aria-expanded=(usageId == m.id and usageVersion == v.index) testId=`usage-version-${m.id}-${v.index}`
+                              image "symbol:info"
+                          if v.sources.length > 0
+                            button min-height=48 press=disclose(m.id, `sources-${v.index}`) aria-expanded=(expandedMessage == m.id and expandedPart == `sources-${v.index}`) testId=`sources-version-${m.id}-${v.index}`
+                              text t("desktopSourcesCount", count=v.sources.length) overflow-wrap="break-word"
+                        if expandedMessage == m.id and expandedPart == `sources-${v.index}`
+                          for c in v.sources key=c.position
+                            text t("desktopSourceLabel", index=c.position, title=c.label) font="-exact-headline" overflow-wrap="break-word"
+                            if c.snippet != ""
+                              text c.snippet overflow-wrap="break-word" testId=`version-source-${v.index}-${c.position}`
+                        if v.selectable and not thread.readOnly
+                          button min-height=48 press=selectVersion(m.id, v.id) disabled=busy testId=`select-version-${v.position}`
+                            text t("chatBranchContinueFromResponse") overflow-wrap="break-word"
+                  if usageId == m.id
+                    match shownUsage(m, usageVersion, previews(m, comparePicks, versionsId))
+                      case some(u)
+                        column padding="12px 14px" gap=6 border-radius=14 background-color="-exact-fill"
+                          text t("usageInfoTitle") font="-exact-headline" testId="statistics"
+                          if u.percent != ""
+                            text t("usageContextWindow") font="-exact-footnote"
+                            text t("usageContextWindowValue", percent=u.percent, used=u.used, total=u.total) overflow-wrap="break-word"
+                          if u.generationRate != "" or u.generationTokens != ""
+                            text t("hermesContextOutput") font="-exact-footnote"
+                            if u.generationRate != ""
+                              text t("usageTokensPerSecond", speed=u.generationRate)
+                            if u.generationTokens != ""
+                              text u.generationTokens testId="generation-count"
+                          if u.promptRate != "" or u.promptTokens != ""
+                            text t("hermesContextInput") font="-exact-footnote"
+                            if u.promptRate != ""
+                              text t("usageTokensPerSecond", speed=u.promptRate)
+                            if u.promptTokens != ""
+                              text u.promptTokens testId="prompt-count"
+                          if u.reasoningTokens != ""
+                            text t("usageReasoningTokens") font="-exact-footnote"
+                            text u.reasoningTokens
+                          if u.totalTokens != ""
+                            text t("usageTotalTokens") font="-exact-footnote"
+                            text u.totalTokens
+                          if u.totalSeconds != ""
+                            text t("usageTotalDuration") font="-exact-footnote"
+                            text t("usageSecondsFormat", seconds=u.totalSeconds)
+                          if u.queueSeconds != ""
+                            text t("usageQueueTime") font="-exact-footnote"
+                            text t("usageSecondsFormat", seconds=u.queueSeconds)
+                          if u.loadSeconds != ""
+                            text t("usageLoadDuration") font="-exact-footnote"
+                            text t("usageSecondsFormat", seconds=u.loadSeconds)
+                          if u.incomplete
+                            text t("usageIncomplete") overflow-wrap="break-word" testId="usage-incomplete"
+                      case none
             if revisionChat == active and not question and not pending(words) and not revising
               if failed(words)
                 text t("errorMessage") role="alert" padding=12

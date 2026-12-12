@@ -31,11 +31,12 @@ type QueuedAnswer = {
 }
 type Version = {
   id:string, content:string, model?:string, modelName?:string, streaming?:boolean,
-  merged?:string, blocks?:Block[], errorCode?:string,
+  merged?:string, blocks?:Block[], errorCode?:string, usage?:Usage,
+  sources?:{label:string,snippet?:string}[],
 }
 type ComparisonSlot = {index:number, answerIds:string[], model?:string}
 type Message = Version & {
-  role: string, hidden?: boolean, answer?: AnswerInfo, queued?: QueuedAnswer, usage?: Usage,
+  role: string, hidden?: boolean, answer?: AnswerInfo, queued?: QueuedAnswer,
   questionActions?: string[],
   versions?: Version[], siblingIds?: string[], comparison?: ComparisonSlot[], mergeableIds?:string[],
   serverRows?: {title: string, body: string}[], files?: {name: string}[],
@@ -96,8 +97,16 @@ function mergePreview(body:string) {
   return flat
 }
 
+function versionInfo(v:Version,index:number) {
+  return {
+    index,streaming:!!v.streaming,usage:index < 0 ? null : statistics(v.usage),
+    sources:index < 0 ? [] : (v.sources ?? []).map((s,i)=>({position:i+1,label:s.label,snippet:s.snippet ?? ''})),
+  }
+}
+
 function comparison(m:Message,canStop:boolean) {
   if (m.role !== 'assistant' || !m.comparison?.length || m.serverRows?.length) return []
+  const indices = new Map(m.versions?.map((v,i)=>[v,i]))
   const byId = new Map(m.versions?.map(v=>[v.id,v]))
   byId.set(m.id,m)
   const seen = new Set<string>()
@@ -123,7 +132,7 @@ function comparison(m:Message,canStop:boolean) {
         id:v.id,name,number,numbered,current:v === current,position:i+1,total:runs.length,
         previous:runs[i-1]?.id ?? '',next:runs[i+1]?.id ?? '',
         canStop:v === current && canStop,body:v.content,merged:v.merged ?? '',sections:sections(v.blocks),
-        failed:!!v.errorCode,streaming:!!v.streaming,mergeable,
+        failed:!!v.errorCode,...versionInfo(v,indices.get(v) ?? -1),mergeable,
         preview:mergeable && eligible.size > 2 ? mergePreview(v.content) : '',
       }
     })
@@ -134,6 +143,7 @@ function versions(m: Message, chat: Detail) {
   if (!m.versions?.length || m.comparison?.length) return []
   const order = new Map(m.siblingIds?.map((id,i) => [id,i]))
   const entries = [...m.versions,m]
+  const indices = new Map(m.versions.map((v,i)=>[v,i]))
   // A Direct regeneration may reuse the answer ID. Keep both for reading,
   // but only a distinct sibling can be selected on the server.
   const seen = new Set<string>(), repeated = new Set<string>()
@@ -145,6 +155,7 @@ function versions(m: Message, chat: Detail) {
   const index = (v: Version) => order.get(v.id) ?? order.size
   return entries.sort((a,b) => index(a) - index(b)).map((v,i) => ({
     id:v.id, position:i+1, current:v === m, body:v.content,
+    ...versionInfo(v,indices.get(v) ?? -1),
     author:v === m ? m.answer?.displayName || m.modelName || '' : v.modelName || '',
     selectable:branch && v !== m && !!v.id && !v.streaming && !repeated.has(v.id) && order.has(v.id),
   }))
@@ -321,6 +332,22 @@ export const sources: Sources = {
       sections: sections(event.payload.blocks),
       streaming: event.event === 'turn.blocks' || event.event === 'turn.delta', error: event.event === 'turn.failed',
     }
+  },
+  versionText: async ([chatId,id,v,action], _store, _storage, host) => {
+    // The copy RPC takes a storage index. Branches can reorder while the
+    // request is in flight, and Direct can reuse an ID for later runs.
+    const verify = async () => {
+      const {chat} = await call<{chat:Detail|null}>(host,'chats.get',{id:chatId})
+      const row = chat?.messages.find(m=>m.id === id && !m.hidden && m.role === 'assistant')
+      const version = row?.versions?.[v.index]
+      if (!version || version.id !== v.id || version.content !== v.body || version.streaming ||
+          (action !== 'copy' && action !== 'share') ||
+          !row?.answer?.footerActions.some(a=>a.id === action && a.enabled)) throw Error('Answer unavailable')
+    }
+    await verify()
+    const result = await call<{text:string}>(host,'messages.copyText',{chatId,messageIds:[id],version:v.index})
+    await verify()
+    return result
   },
   messageText: async ([chatId,id], _store, _storage, host) =>
     call<{text:string}>(host, 'messages.copyText', {chatId, messageIds:[id]}),

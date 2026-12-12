@@ -236,19 +236,29 @@ test('the transcript respects hidden rows, server reports and a read-only detail
 })
 
 test('an older answer can offer a retry and a newer one can lack actions', async () => {
+  const versions=[
+    {id:'after',content:'Second'},
+    {id:'before',content:'Draft',sources:[{label:'Elm',snippet:'Tree'}],usage:{generationTokens:12}},
+  ]
+  let reorder=false
   const host: NativeModule = {
     available:true, watch() {}, call() { throw Error('No synchronous RPC') },
-    async later({method}) {
+    async later({method,params}) {
+      if(method==='messages.copyText'){
+        const {version,messageIds}=params as {version:number,messageIds:string[]}
+        if(reorder)versions.reverse()
+        return {result:{text:messageIds[0]==='early' && version===1?'Clean draft':'Other answer'}}
+      }
       if (method !== 'chats.get') return {result:{}}
       return {result:{chat:{
         summary:{title:'Forest',readOnly:false,answering:false},readOnly:false,
         abilities:{deleteMessages:true,continueResponse:false,branch:true},
         messages:[
           {id:'early',role:'assistant',content:'First',blocks:[{kind:'followUps',followUps:['Old']}],
-            versions:[{id:'after',content:'Second'},{id:'before',content:'Draft'}],
+            versions,
             siblingIds:['before','early','after'],
             usage:{generationTokens:0,queueSeconds:0.005,incomplete:true},answer:{
-            canRegenerate:true,footerActions:[{id:'copy',enabled:false},{id:'retry',enabled:true},
+            canRegenerate:true,footerActions:[{id:'copy',enabled:false},{id:'share',enabled:true},{id:'retry',enabled:true},
               {id:'retry-without-effort',enabled:true},{id:'usage',enabled:true},{id:'fork',enabled:true},{id:'delete',enabled:true}],
           }},
           {id:'later',role:'assistant',content:'Second',modelName:'Legacy'},
@@ -264,13 +274,21 @@ test('an older answer can offer a retry and a newer one can lack actions', async
   expect(rows[0].suggestions).toEqual([])
   expect(rows[4].suggestions.map(s => s.name)).toEqual(['More?','What next?'])
   expect(rows[0].actions).toEqual([
-    {id:'copy',enabled:false},{id:'retry',enabled:true},
+    {id:'copy',enabled:false},{id:'share',enabled:true},{id:'retry',enabled:true},
     {id:'retry-without-effort',enabled:true},{id:'usage',enabled:true},{id:'fork',enabled:true},{id:'delete',enabled:true},
   ])
   expect(rows[0].usage).toMatchObject({generationTokens:'0',promptTokens:'',queueSeconds:'0.005',incomplete:true})
   expect(rows[0].versions.map(v => [v.id,v.current,v.selectable])).toEqual([
     ['before',false,true],['early',true,false],['after',false,true],
   ])
+  const draft=rows[0].versions[0]
+  expect(draft).toMatchObject({index:1,usage:{generationTokens:'12'},sources:[{position:1,label:'Elm',snippet:'Tree'}]})
+  const preview=(kind:string)=>sources.versionText(['forest','early',draft,kind],{} as Store,{} as Storage,host)
+  await expect(preview('copy')).rejects.toThrow()
+  expect(await preview('share')).toEqual({text:'Clean draft'})
+  reorder=true
+  await expect(preview('share')).rejects.toThrow()
+  await expect(preview('share')).rejects.toThrow()
   expect(rows[1].usage).toBeNull()
   expect(rows[1].actions).toEqual([])
   expect(rows[1].author).toBe('Legacy')
@@ -738,7 +756,7 @@ test('comparison slots keep their own answer, status and merge across history up
         messages:[{
           role:'assistant',id:'first',modelName:'Old label',content:'Bark',merged:'Forest',
           answer:{displayName:'Elm',canRegenerate:false,footerActions:[{id:'copy',enabled:true}]},
-          versions:[secondary,{id:'old',content:'Old',merged:'Before'}],
+          versions:[secondary,{id:'old',content:'Old',merged:'Before',usage:{totalTokens:44}}],
           comparison:[{index:0,answerIds:['first']},{index:1,answerIds:['old','second']}],
         }],
       }}}
@@ -755,7 +773,7 @@ test('comparison slots keep their own answer, status and merge across history up
     {id:'first',name:'Elm',number:1,numbered:true,merged:'Forest',streaming:false,body:'Bark'},
     {id:'second',name:'Elm',number:2,numbered:true,merged:'',streaming:true,body:'Leaves'},
   ])
-  expect(row.comparison[1]).toMatchObject({id:'old',current:false,position:1,total:2,previous:'',next:'second',merged:'Before',canStop:false})
+  expect(row.comparison[1]).toMatchObject({id:'old',index:1,usage:{totalTokens:'44'},current:false,position:1,total:2,previous:'',next:'second',merged:'Before',canStop:false})
   expect(row.comparison[2]).toMatchObject({id:'second',position:2,total:2,previous:'old',next:''})
   secondary.streaming=false
   secondary.errorCode='turn.failed'
