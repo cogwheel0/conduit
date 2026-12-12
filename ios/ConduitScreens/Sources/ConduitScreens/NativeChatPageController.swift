@@ -509,6 +509,11 @@
     }
     let queueRow = ChatQueueRow()
     weak var queueSheet: ChatQueueSheet?
+    /// The draft's saved recordings and their line (`ChatPageRecordings.swift`).
+    lazy var recordings: ChatRecordingsModel? = client.map { client in
+      ChatRecordingsModel(client: client) { [weak self] in (self?.model?.chatId, self?.model?.conversation ?? -1) }
+    }
+    let recordingsRow = ChatRecordingsRow()
 
     init(model: TranscriptModel?, client: ScreenHostClient?, strings: ConduitStrings) {
       self.model = model
@@ -578,6 +583,7 @@
       composer.onStop = { [weak self] in self?.act(.stop) }
       composer.onSteer = { [weak self] in self?.steerTapped() }
       wireQueue()
+      wireRecordings()
       composer.onDictate = { [weak self] in self?.handOff?(.dictate) }
       composer.onStopDictation = { [weak self] in self?.handOff?(.stopDictation) }
       composer.onCancelDictation = { [weak self] in self?.handOff?(.cancelDictation) }
@@ -634,6 +640,7 @@
       stack.addArrangedSubview(noticeBar)
       stack.addArrangedSubview(stopReading)
       stack.addArrangedSubview(editingBar)
+      stack.addArrangedSubview(recordingsRow)
       stack.addArrangedSubview(queueRow)
       stack.addArrangedSubview(composer)
       stack.translatesAutoresizingMaskIntoConstraints = false
@@ -663,6 +670,7 @@
         composer.widthAnchor.constraint(equalTo: stack.widthAnchor),
         editingBar.widthAnchor.constraint(equalTo: stack.widthAnchor),
         queueRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
+        recordingsRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
         noticeBar.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
         stopReading.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
       ])
@@ -741,6 +749,7 @@
       }
       // Another chat: what More opened was the last one's.
       if facts.chatId != self.facts.chatId { chatOpened.close(from: self) }
+      recordingsFollow(from: self.facts, to: facts)
       self.facts = facts
       // Another chat: an edit of the last one's question ends.
       if let editingQuestion, editingQuestion.conversation != model?.conversation || draft.chatId != facts.chatId {
@@ -757,6 +766,7 @@
       putHeldTextBack()
       showButton()
       showQueue()
+      showRecordings()
       showDictation()
       showTray()
       sayNotice()
@@ -1105,6 +1115,7 @@
       composer.text = text
       showTyping()
       editingBar.isHidden = false
+      showRecordings()
       composer.dictationOffered = false
       showTray()
       tellModel()
@@ -1124,6 +1135,7 @@
     /// The edit has ended (cancelled, or accepted): the draft comes back.
     private func closeEdit() {
       editingBar.isHidden = true
+      showRecordings()
       composer.dictationOffered = true
       showTray()
       composer.text = draft.text
