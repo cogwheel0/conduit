@@ -1455,6 +1455,16 @@ pub fn tree_places(rows: &[SidebarItem]) -> Vec<Option<TreePlace>> {
     out
 }
 
+/// An unread count as a row shows it: at most "99+" (the row's
+/// description says the whole count).
+pub fn unread_label(count: i64) -> String {
+    if count > 99 {
+        "99+".into()
+    } else {
+        count.to_string()
+    }
+}
+
 /// The pinned models' rows, in the picker's order.
 pub fn model_rows(models: &[ModelSummary]) -> Vec<SidebarItem> {
     models.iter().cloned().map(SidebarItem::Model).collect()
@@ -3497,6 +3507,15 @@ mod tests {
             results,
             ROOM_ACTIVITY_DIFFERENCES,
         );
+    }
+
+    /// A row shows at most "99+" unread (VoiceOver still hears the count).
+    #[test]
+    fn an_unread_count_shows_at_most_99_plus() {
+        assert_eq!(unread_label(1), "1");
+        assert_eq!(unread_label(99), "99");
+        assert_eq!(unread_label(100), "99+");
+        assert_eq!(unread_label(12_345), "99+");
     }
 
     mod folders;

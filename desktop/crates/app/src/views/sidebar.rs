@@ -97,7 +97,7 @@ use super::sidebar_model::{
     ListGroup, Section, SidebarItem, TerminalRow, TopRow, area_rows, beside_new_folder,
     build_sidebar, collapse, compose, flatten, folder_path_to, folder_rows, hermes_dated,
     histories, history_areas, list_areas, list_now, model_rows, parse_snippet, section_of,
-    shown_history, terminal_row, top_rows, with_new_folder, workspace_target,
+    shown_history, terminal_row, top_rows, unread_label, with_new_folder, workspace_target,
 };
 use crate::actions::{DeleteChat, FocusComposer, NewChat};
 
@@ -2772,7 +2772,7 @@ impl SidebarView {
         let key = KeyRow::Item(item.clone());
         let (trailing, description, emphasized) = if row.unread > 0 {
             let spoken = l.desktop_unread_count(row.unread);
-            (Some(row.unread.to_string()), Some(spoken), true)
+            (Some(unread_label(row.unread)), Some(spoken), true)
         } else if let Some(ms) = row.updated_at_ms {
             let (time, spoken) = dates::stamp(ms, now, &l);
             (Some(time), Some(spoken), false)
