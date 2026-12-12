@@ -426,6 +426,12 @@ impl ChatSettingsSheet {
                 {
                     sink(state.params.clone(), cx);
                 }
+                // A new chat's settings are only what the sheet sends: the
+                // next edit goes over what this save made, not the draft
+                // the sheet opened on.
+                if self.target.chat_id.is_none() && !self.target.account_defaults {
+                    self.target.draft = state.params.clone();
+                }
                 self.stores
                     .toasts
                     .update(cx, |t, cx| t.show(NoticeLevel::Info, l10n.saved(), cx));
@@ -1361,6 +1367,90 @@ mod tests {
                     mode: ChatSettingMode::Inherit,
                     text: String::new(),
                 }]
+            );
+        }
+
+        /// A new chat's settings over successive saves, the last one after
+        /// a failed one: the composer ends with every field saved.
+        #[gpui_kit::test]
+        fn a_new_chats_saves_keep_what_the_earlier_saves_set(cx: &mut gpui_kit::TestAppContext) {
+            let (daemon, stores, vcx) = bench(cx);
+            let mut loaded = two_fields("", "");
+            loaded.chat_id = None;
+            loaded
+                .parameters
+                .iter_mut()
+                .for_each(|f| f.mode = ChatSettingMode::Inherit);
+            daemon.returns::<methods::ChatSettingsGet>(loaded.clone());
+            daemon.returns::<methods::ChatSettingsCheck>(loaded.clone());
+            // As the daemon does: the draft sent, with the fields sent over it.
+            daemon.on::<methods::ChatSettingsSave>(move |params| {
+                let mut draft = params["draft"].as_object().cloned().unwrap_or_default();
+                for f in fields_of(params) {
+                    match f.mode {
+                        ChatSettingMode::Custom => {
+                            draft.insert(f.key, serde_json::json!(f.text.parse::<f64>().unwrap()));
+                        }
+                        _ => {
+                            draft.remove(&f.key);
+                        }
+                    }
+                }
+                let mut state = loaded.clone();
+                state.params = serde_json::Value::Object(draft);
+                Ok(serde_json::to_value(state).unwrap())
+            });
+            let composer = Rc::new(std::cell::RefCell::new(serde_json::Value::Null));
+            let sink: DraftSink = {
+                let composer = composer.clone();
+                Rc::new(move |params, _| *composer.borrow_mut() = params)
+            };
+            let target = ChatSettingsTarget {
+                chat_id: None,
+                model_id: Some("m".into()),
+                draft: serde_json::json!({}),
+                account_defaults: false,
+            };
+            let stores2 = stores.clone();
+            let sheet = vcx
+                .update(|window, cx| {
+                    sheet::open(window, WIDTH, cx, move |w, cx| {
+                        ChatSettingsSheet::new(stores2, target, Some(sink), w, cx)
+                    })
+                })
+                .unwrap();
+            vcx.run_until_parked();
+            let save = |vcx: &mut VisualTestContext| {
+                vcx.update(|window, cx| sheet.update(cx, |s, cx| s.save(window, cx)));
+            };
+            sheet.update(vcx, |s, cx| {
+                s.set_edit("temperature", ChatSettingMode::Custom, "0.4".into(), cx)
+            });
+            vcx.executor().advance_clock(CHECK_DELAY);
+            vcx.run_until_parked();
+            // top_p is edited while the first save is out.
+            let held = daemon.hold::<methods::ChatSettingsSave>();
+            save(vcx);
+            sheet.update(vcx, |s, cx| {
+                s.set_edit("top_p", ChatSettingMode::Custom, "0.5".into(), cx)
+            });
+            drop(held);
+            vcx.executor().advance_clock(CHECK_DELAY);
+            vcx.run_until_parked();
+            assert_eq!(*composer.borrow(), serde_json::json!({"temperature": 0.4}));
+            // Its save fails once, then goes.
+            daemon.once::<methods::ChatSettingsSave>(Err(conduit_daemon::protocol::error(
+                "rpc.daemonUnavailable",
+                "away",
+            )));
+            save(vcx);
+            vcx.run_until_parked();
+            save(vcx);
+            vcx.run_until_parked();
+            assert_eq!(
+                *composer.borrow(),
+                serde_json::json!({"temperature": 0.4, "top_p": 0.5}),
+                "a field the first save set was lost"
             );
         }
 
