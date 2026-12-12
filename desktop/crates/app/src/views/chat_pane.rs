@@ -3862,14 +3862,19 @@ impl ChatPane {
     /// More's Export items for another user's chat that has no sidebar row
     /// to build More's menu from, as that row's menu offers them.
     fn unlisted_export_items(&self, cx: &App) -> Vec<(String, Box<dyn gpui_kit::Action>)> {
-        if self.read_only_export(cx).is_none() {
+        let Some(chat_id) = self.read_only_export(cx) else {
             return vec![];
-        }
+        };
         let l = cx.l10n();
+        // Aimed at the chat, as the row's menu is: it exports this chat
+        // whatever the sidebar is choosing.
         let item = |label: String, format| -> (String, Box<dyn gpui_kit::Action>) {
             (
                 format!("{label}…"),
-                Box::new(crate::actions::ExportChatAs { format }),
+                Box::new(crate::views::sidebar::ChatMenu {
+                    chat_id: chat_id.clone(),
+                    command: crate::views::sidebar::ChatCommand::Export(format),
+                }),
             )
         };
         vec![
@@ -8408,7 +8413,7 @@ mod tests {
         /// the chat's detail says it may be exported.
         #[gpui_kit::test]
         fn export_is_offered_without_the_chats_row(cx: &mut TestAppContext) {
-            use crate::actions::ExportChatAs;
+            use crate::views::sidebar::{ChatCommand, ChatMenu};
             use conduit_protocol::ChatExportFormat;
             let (daemon, stores, pane, vcx) = bench(cx);
             let mut chat = chat_a(serde_json::json!([]));
@@ -8428,16 +8433,24 @@ mod tests {
                 Some("chat-a".to_string()),
                 "Export was not offered"
             );
-            let formats: Vec<ChatExportFormat> = pane.read_with(vcx, |p, cx| {
+            // Each item is aimed at the chat itself.
+            let items: Vec<ChatMenu> = pane.read_with(vcx, |p, cx| {
                 p.unlisted_export_items(cx)
                     .iter()
-                    .filter_map(|(_, a)| a.as_any().downcast_ref::<ExportChatAs>())
-                    .map(|a| a.format)
+                    .filter_map(|(_, a)| a.as_any().downcast_ref::<ChatMenu>())
+                    .cloned()
                     .collect()
             });
+            let export = |format| ChatMenu {
+                chat_id: "chat-a".into(),
+                command: ChatCommand::Export(format),
+            };
             assert_eq!(
-                formats,
-                [ChatExportFormat::Json, ChatExportFormat::Markdown],
+                items,
+                [
+                    export(ChatExportFormat::Json),
+                    export(ChatExportFormat::Markdown)
+                ],
                 "More's own menu has no Export"
             );
         }
