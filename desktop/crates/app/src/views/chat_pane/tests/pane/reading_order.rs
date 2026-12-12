@@ -60,6 +60,91 @@ fn the_headers_toolbar_is_read_before_the_messages(cx: &mut TestAppContext) {
     );
 }
 
+/// A message's buttons say whose they are, so the rotor's list of buttons
+/// tells them apart: "Copy Answer" and "More Actions for Answer" under an
+/// answer, "Copy Message" beside a question, while the header's stays
+/// "More" (the tooltips still say Copy and More).
+#[gpui_kit::test]
+fn a_messages_buttons_say_whose_they_are(cx: &mut TestAppContext) {
+    let (daemon, stores, _, vcx) = bench(cx);
+    daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
+        {"id": "u1", "role": "user", "content": "Which beans first?", "timestampMs": 1},
+        {"id": "a1", "role": "assistant", "content": "Broad beans.", "timestampMs": 2,
+            "model": "k"}
+    ])));
+    stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+    vcx.run_until_parked();
+    vcx.update(|window, _| {
+        window.simulate_a11y_activation();
+        window.refresh();
+    });
+    vcx.run_until_parked();
+    let tree = vcx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("no tree");
+    let tree: Value = serde_json::from_str(&tree).unwrap();
+    let buttons: Vec<String> = tree["nodes"]
+        .as_object()
+        .unwrap()
+        .values()
+        .filter(|n| n["aria"]["role"] == "Button")
+        .filter_map(|n| n["aria"]["label"].as_str().map(String::from))
+        .collect();
+    for name in ["Copy Answer", "More Actions for Answer", "Copy Message"] {
+        assert!(buttons.iter().any(|b| b == name), "no {name}: {buttons:?}");
+    }
+    assert_eq!(
+        buttons.iter().filter(|b| *b == "More").count(),
+        1,
+        "only the header's More is just \"More\": {buttons:?}"
+    );
+    assert!(!buttons.iter().any(|b| b == "Copy"), "{buttons:?}");
+}
+
+/// In a Compare Models answer each column's Copy says it copies an answer:
+/// the current column's (the row's own) and the other column's alike.
+#[gpui_kit::test]
+fn each_compared_answers_copy_says_whose_it_is(cx: &mut TestAppContext) {
+    let (daemon, stores, _, vcx) = bench(cx);
+    daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
+        {"id": "u1", "role": "user", "content": "Which beans first?", "timestampMs": 1},
+        {"id": "a1", "role": "assistant", "content": "Broad beans.", "timestampMs": 2,
+            "model": "k", "siblingIds": ["a1", "b1"],
+            "comparison": [
+                {"index": 0, "answerIds": ["a1"], "model": "k"},
+                {"index": 1, "answerIds": ["b1"], "model": "k"}
+            ],
+            "versions": [
+                {"id": "b1", "content": "Runner beans.", "timestampMs": 2, "model": "k"}
+            ]}
+    ])));
+    stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+    vcx.run_until_parked();
+    vcx.simulate_resize(gpui_kit::size(gpui_kit::px(1400.), gpui_kit::px(900.)));
+    vcx.update(|window, _| {
+        window.simulate_a11y_activation();
+        window.refresh();
+    });
+    vcx.run_until_parked();
+    let tree = vcx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("no tree");
+    let tree: Value = serde_json::from_str(&tree).unwrap();
+    let buttons: Vec<String> = tree["nodes"]
+        .as_object()
+        .unwrap()
+        .values()
+        .filter(|n| n["aria"]["role"] == "Button")
+        .filter_map(|n| n["aria"]["label"].as_str().map(String::from))
+        .collect();
+    assert_eq!(
+        buttons.iter().filter(|b| *b == "Copy Answer").count(),
+        2,
+        "both answers' Copy: {buttons:?}"
+    );
+    assert!(!buttons.iter().any(|b| b == "Copy"), "{buttons:?}");
+}
+
 /// The model picker is modal to VoiceOver while it is open, and leaves no
 /// modal dialog behind once it closes.
 #[gpui_kit::test]

@@ -1433,6 +1433,11 @@
       }
     }
   },
+  "desktopCopyAnswer": "답변 복사",
+  "desktopCopyMessage": "메시지 복사",
+  "desktopEditMessage": "메시지 편집",
+  "desktopMoreActionsForAnswer": "답변에 대한 추가 작업",
+  "desktopMoreActionsForMessage": "메시지에 대한 추가 작업",
   "desktopNewFolder": "새 폴더",
   "desktopNoAccountInUse": "사용 중인 Open WebUI 계정이 없습니다.",
   "desktopOr": "또는",

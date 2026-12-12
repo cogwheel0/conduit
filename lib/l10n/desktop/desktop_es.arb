@@ -1433,6 +1433,11 @@
       }
     }
   },
+  "desktopCopyAnswer": "Copiar respuesta",
+  "desktopCopyMessage": "Copiar mensaje",
+  "desktopEditMessage": "Editar mensaje",
+  "desktopMoreActionsForAnswer": "Más acciones para la respuesta",
+  "desktopMoreActionsForMessage": "Más acciones para el mensaje",
   "desktopNewFolder": "Nueva carpeta",
   "desktopNoAccountInUse": "No se está usando ninguna cuenta de Open WebUI.",
   "desktopOr": "o",
