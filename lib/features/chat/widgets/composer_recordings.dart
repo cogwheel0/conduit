@@ -69,56 +69,62 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
   final _nativeStt = NativeSttService();
   int _transcriptionGeneration = 0;
   String? _busy;
-  _RecordingError? _error;
-  String? _errorId;
+
+  /// The row's own Export or Discard error, which the core does not know,
+  /// and the newest core failure's `noted` when it happened: a failure
+  /// noted after it is newer and shows instead.
+  ({_RecordingError kind, String id, int after})? _local;
   bool _confirmingDiscard = false;
-  bool _listening = false;
 
   bool get _ownsInput =>
       mounted && ref.read(composerDraftContextProvider) == widget.owner;
 
-  @override
-  void initState() {
-    super.initState();
-    ref.listenManual(
-      composerRecordingFailuresProvider(widget.owner),
-      _takeFailure,
-      fireImmediately: true,
-    );
-    _listening = true;
+  Map<String, ComposerRecordingFailureNote> get _failures =>
+      ref.read(composerRecordingFailuresProvider(widget.owner)).value ??
+      const {};
+
+  static MapEntry<String, ComposerRecordingFailureNote>? _newest(
+    Map<String, ComposerRecordingFailureNote> failures,
+  ) {
+    MapEntry<String, ComposerRecordingFailureNote>? newest;
+    for (final entry in failures.entries) {
+      if (newest == null || entry.value.noted > newest.value.noted) {
+        newest = entry;
+      }
+    }
+    return newest;
   }
 
-  /// The newest failure the core noted is the one shown, as a newer local
-  /// one replaces it. When the one shown goes (another UI transcribed it),
-  /// what is left is shown, as a row drawn now would show it.
-  void _takeFailure(
-    AsyncValue<Map<String, ComposerRecordingFailureNote>>? previous,
-    AsyncValue<Map<String, ComposerRecordingFailureNote>> next,
+  /// What the Error menu shows, worked out from the core's failures for the
+  /// draft's recordings each time: the newer of the row's own error and the
+  /// newest failure noted. Nothing while a transcription runs.
+  ({_RecordingError kind, String id})? _shown(
+    Map<String, ComposerRecordingFailureNote> failures,
   ) {
-    final now = next.value;
-    if (now == null) return;
-    final before = previous?.value ?? const {};
-    MapEntry<String, ComposerRecordingFailureNote>? newest;
-    for (final entry in now.entries) {
-      if (before[entry.key] != entry.value) newest = entry;
+    if (_busy != null) return null;
+    final newest = _newest(failures);
+    final local = _local;
+    if (local != null &&
+        (newest == null || newest.value.noted <= local.after)) {
+      return (kind: local.kind, id: local.id);
     }
-    final shownGone =
-        (_error == _RecordingError.capture ||
-            _error == _RecordingError.transcription) &&
-        !now.containsKey(_errorId);
-    if (newest == null && !shownGone) return;
-    final taken = newest ?? now.entries.lastOrNull;
-    void take() {
-      _errorId = taken?.key;
-      _error = switch (taken?.value.kind) {
-        null => null,
+    if (newest == null) return null;
+    return (
+      id: newest.key,
+      kind: switch (newest.value.kind) {
         ComposerRecordingFailure.capture => _RecordingError.capture,
         ComposerRecordingFailure.transcription => _RecordingError.transcription,
-      };
-    }
-
-    _listening ? setState(take) : take();
+      },
+    );
   }
+
+  void _setLocal(_RecordingError kind, String id) => setState(
+    () => _local = (
+      kind: kind,
+      id: id,
+      after: _newest(_failures)?.value.noted ?? 0,
+    ),
+  );
 
   @override
   void dispose() {
@@ -151,12 +157,7 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
         ),
       );
     } catch (_) {
-      if (_ownsInput) {
-        setState(() {
-          _errorId = id;
-          _error = _RecordingError.export;
-        });
-      }
+      if (_ownsInput) _setLocal(_RecordingError.export, id);
     }
   }
 
@@ -203,7 +204,7 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
     );
     setState(() {
       _busy = id;
-      _error = null;
+      _local = null;
     });
     widget.onTranscribingChanged?.call(widget.owner, true);
     // What went wrong stays until a transcription succeeds: a retry that
@@ -252,18 +253,9 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
       final confirmed = await _confirmDiscard();
       if (!confirmed || !_ownsInput || _busy != null) return;
       await widget.owner.store!.recordings.discard(id);
-      if (mounted) {
-        setState(() {
-          _error = null;
-        });
-      }
+      if (mounted) setState(() => _local = null);
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          _errorId = id;
-          _error = _RecordingError.discard;
-        });
-      }
+      if (mounted) _setLocal(_RecordingError.discard, id);
     } finally {
       _confirmingDiscard = false;
     }
@@ -282,8 +274,12 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
         widget.onTranscribingChanged?.call(widget.owner, false);
         unawaited(_nativeStt.cancelRecordingTranscription());
       }
-      if (_errorId != null && !ids.contains(_errorId)) _error = null;
+      if (_local case final local? when !ids.contains(local.id)) _local = null;
     });
+    final shown = _shown(
+      ref.watch(composerRecordingFailuresProvider(widget.owner)).value ??
+          const {},
+    );
     final recordings = ref.watch(composerRecordingsProvider(widget.owner));
     final l10n = AppLocalizations.of(context)!;
     return recordings.when(
@@ -370,7 +366,7 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
                           ),
                       ],
                     ),
-                  if (_error != null)
+                  if (shown != null)
                     Align(
                       alignment: AlignmentDirectional.centerStart,
                       child: AdaptivePopupMenuButton.text<String>(
@@ -381,7 +377,7 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
                         shrinkWrap: true,
                         items: [
                           AdaptivePopupMenuItem<String>(
-                            label: switch (_error!) {
+                            label: switch (shown.kind) {
                               _RecordingError.export =>
                                 l10n.recordingExportFailed,
                               _RecordingError.transcription =>
@@ -393,12 +389,12 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
                             },
                             enabled: false,
                           ),
-                          if (_error == _RecordingError.export)
+                          if (shown.kind == _RecordingError.export)
                             AdaptivePopupMenuItem<String>(
                               value: 'export',
                               label: l10n.exportRecording,
                             )
-                          else if (_error == _RecordingError.discard)
+                          else if (shown.kind == _RecordingError.discard)
                             AdaptivePopupMenuItem<String>(
                               value: 'discard',
                               label: l10n.recordingDiscard,
@@ -417,10 +413,10 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
                         ],
                         onSelected: (_, entry) =>
                             unawaited(switch (entry.value) {
-                              'export' => _export(_errorId!),
-                              'discard' => _discard(_errorId!),
+                              'export' => _export(shown.id),
+                              'discard' => _discard(shown.id),
                               _ => _transcribe(
-                                _errorId!,
+                                shown.id,
                                 onDevice: entry.value == 'device',
                               ),
                             }),

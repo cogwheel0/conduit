@@ -258,16 +258,11 @@ final class RecordingsService {
       store.recordings.clearFailure(request.id);
       return transcript;
     } on Object {
-      // Not for a recording discarded meanwhile: nobody could clear it.
-      final rows = await _rows(store, context).catchError((Object _) {
-        return const <RecordingDto>[];
-      });
-      if (rows.any((r) => r.id == request.id)) {
-        store.recordings.noteFailure(
-          request.id,
-          ComposerRecordingFailure.transcription,
-        );
-      }
+      // Dropped by the store when the recording was discarded meanwhile.
+      store.recordings.noteFailure(
+        request.id,
+        ComposerRecordingFailure.transcription,
+      );
       rethrow;
     }
   }

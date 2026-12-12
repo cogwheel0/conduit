@@ -51,6 +51,28 @@ void main() {
     },
   );
 
+  test('a failure noted after its recording was discarded is dropped, '
+      'whenever the late note lands', () async {
+    await db
+        .into(db.chats)
+        .insert(
+          ChatsCompanion.insert(
+            id: 'kites',
+            title: 'Kites',
+            createdAt: 1,
+            updatedAt: 1,
+          ),
+        );
+    await record('red-kite', 'kites');
+    // A transcription read the recording before the discard; the discard's
+    // write and its clear finish; only then does its failure come back.
+    store.noteFailure('red-kite', ComposerRecordingFailure.transcription);
+    await store.discard('red-kite');
+    check(store.failureOf('red-kite')).isNull();
+    store.noteFailure('red-kite', ComposerRecordingFailure.transcription);
+    check(store.failureOf('red-kite')).isNull();
+  });
+
   group('pcmOfWav', () {
     final pcm = Uint8List.fromList(List<int>.generate(3200, (i) => i % 251));
 

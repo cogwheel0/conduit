@@ -313,11 +313,14 @@ void main() {
       temporary: false,
     );
     final heard = <List<int>>[];
+    final inserted = <String>[];
     var asked = Completer<void>();
+    var succeed = false;
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method != 'transcribeRecording') return null;
       heard.add((call.arguments as Map)['pcm'] as List<int>);
       asked.complete();
+      if (succeed) return 'Words said here.';
       throw PlatformException(code: 'TRANSCRIPTION_FAILED');
     });
     final container = ProviderContainer(
@@ -336,7 +339,7 @@ void main() {
             localizationsDelegates: conduitLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
             home: Scaffold(
-              body: ComposerRecordings(owner: owner, onInsert: (_) {}),
+              body: ComposerRecordings(owner: owner, onInsert: inserted.add),
             ),
           ),
         ),
@@ -368,6 +371,17 @@ void main() {
       return heard.last;
     }
 
+    Future<void> record(String id, List<int> pcm) async {
+      final writer = await store.recordings.begin(
+        id: id,
+        scope: 'chat',
+        chatId: 'kites',
+        onFailure: () => fail('Save failed'),
+      );
+      writer.add(Uint8List.fromList(pcm));
+      await writer.close();
+    }
+
     try {
       await pumpDatabaseOperation(tester, () async {
         await db
@@ -380,19 +394,8 @@ void main() {
                 updatedAt: 1,
               ),
             );
-        for (final (id, pcm) in [
-          ('red-kite', [1, 0, 2, 0]),
-          ('blue-kite', [3, 0, 4, 0]),
-        ]) {
-          final writer = await store.recordings.begin(
-            id: id,
-            scope: 'chat',
-            chatId: 'kites',
-            onFailure: () => fail('Save failed'),
-          );
-          writer.add(Uint8List.fromList(pcm));
-          await writer.close();
-        }
+        await record('red-kite', [1, 0, 2, 0]);
+        await record('blue-kite', [3, 0, 4, 0]);
       });
       // Noted by a dictation before the row is drawn, in its own words.
       await note('red-kite', ComposerRecordingFailure.capture);
@@ -422,6 +425,45 @@ void main() {
       store.recordings.clearFailure('blue-kite');
       await tester.pumpAndSettle();
       expect(find.text('Error'), findsNothing);
+
+      // A failure noted before its recording is listed joins as the older
+      // one: the newer stays shown.
+      await note('green-kite', ComposerRecordingFailure.transcription);
+      await note('blue-kite', ComposerRecordingFailure.transcription);
+      await pumpDatabaseOperation(
+        tester,
+        () => record('green-kite', [5, 0, 6, 0]),
+      );
+      await tester.pumpAndSettle();
+      expect(await retried(), [3, 0, 4, 0]);
+
+      // Blue is transcribed here: green, still failed, shows again.
+      succeed = true;
+      expect(await retried(), [3, 0, 4, 0]);
+      succeed = false;
+      expect(inserted, ['Words said here.']);
+      expect(find.text('Error'), findsOneWidget);
+      expect(await retried(), [5, 0, 6, 0]);
+
+      // Red, whose failure another UI cleared, is discarded here: green
+      // stays shown.
+      await note('red-kite', ComposerRecordingFailure.transcription);
+      store.recordings.clearFailure('red-kite');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.more_horiz).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard Recording').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard Recording').last);
+      await pumpDatabaseOperation(
+        tester,
+        () => store.recordings
+            .watch('chat', 'kites')
+            .firstWhere((rows) => rows.every((row) => row.id != 'red-kite')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Error'), findsOneWidget);
+      expect(await retried(), [5, 0, 6, 0]);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
       container.dispose();

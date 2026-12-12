@@ -27,11 +27,17 @@ class ComposerRecordingStore {
   final _failureChanges = StreamController<void>.broadcast(sync: true);
   var _noted = 0;
 
+  /// Recordings discarded here. A failure noted for one afterwards (a
+  /// transcription that read it before the discard and failed after) is
+  /// dropped. Ids are never reused, and the set goes with the store.
+  final _discarded = <String>{};
+
   ComposerRecordingFailure? failureOf(String id) => _failures[id]?.kind;
 
   /// Notes [kind] for recording [id] as its newest failure, even when it is
   /// the kind it already had.
   void noteFailure(String id, ComposerRecordingFailure kind) {
+    if (_discarded.contains(id)) return;
     _failures.remove(id);
     _failures[id] = (kind: kind, noted: ++_noted);
     _failureChanges.add(null);
@@ -112,6 +118,7 @@ class ComposerRecordingStore {
     await _database.trackComposerDraftWrite(
       () => _database.composerRecordingsDao.discard(id),
     );
+    _discarded.add(id);
     clearFailure(id);
   }
 }
