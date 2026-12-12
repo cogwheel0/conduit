@@ -43,6 +43,7 @@ use crate::views::chat::composer::{
 };
 use crate::views::chat::rows::{RowHost, RowSink};
 use crate::views::chat::transcript::Transcript;
+use crate::views::chat_pane::send_refusal::send_failure_text;
 use crate::views::chat_pane::{daemon_uploader, follow_daemon_http};
 
 /// The connection subscription key for the Quick Ask window's chat.
@@ -621,12 +622,22 @@ impl QuickAskView {
                     // Said in the footer as in the main window: a page that
                     // did not load would otherwise leave the button ready
                     // with nothing to say why.
-                    ChatStoreEvent::Failed { action, reason, .. } => {
-                        this.notice = Some(crate::views::chat_pane::failure_text(
-                            *action,
-                            reason.as_deref(),
-                            cx.l10n(),
-                        ));
+                    ChatStoreEvent::Failed {
+                        action,
+                        reason,
+                        args,
+                        ..
+                    } => {
+                        this.notice = Some(if *action == crate::stores::chat::ChatAction::Send {
+                            let models = this.composer_store.read(cx).models.clone();
+                            send_failure_text(args, models.as_ref(), cx.l10n())
+                        } else {
+                            crate::views::chat_pane::failure_text(
+                                *action,
+                                reason.as_deref(),
+                                cx.l10n(),
+                            )
+                        });
                         cx.notify();
                     }
                     _ => {}
@@ -717,11 +728,8 @@ impl QuickAskView {
                         .unwrap_or(false);
                     if !marked && e.args.contains_key("fileId") {
                         let _ = this.update(cx, |v, cx| {
-                            v.notice = Some(crate::views::chat_pane::failure_text(
-                                crate::stores::chat::ChatAction::Send,
-                                e.args.get("reason").map(String::as_str),
-                                cx.l10n(),
-                            ));
+                            let models = v.composer_store.read(cx).models.clone();
+                            v.notice = Some(send_failure_text(&e.args, models.as_ref(), cx.l10n()));
                             cx.notify();
                         });
                     }
@@ -767,7 +775,9 @@ impl QuickAskView {
                             .composer
                             .update(cx, |c, cx| c.send_failed(&text, used, &e, window, cx))
                         {
-                            this.notice = Some(cx.l10n().desktop_action_failed());
+                            let models = this.composer_store.read(cx).models.clone();
+                            this.notice =
+                                Some(send_failure_text(&e.args, models.as_ref(), cx.l10n()));
                         }
                         // The daemon may have picked the model just now. A
                         // chat that opened lists itself (`follow_chat`).

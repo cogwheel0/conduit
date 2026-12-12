@@ -45,7 +45,7 @@
 //!   if refused), and how many of the newest messages the transcript shows
 //!   (older ones load a page at a time as the user scrolls up).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use conduit_daemon::RpcError;
@@ -560,6 +560,9 @@ pub enum ChatStoreEvent {
         action: ChatAction,
         error: String,
         reason: Option<String>,
+        /// The rest of the daemon's refusal (a refused comparison's
+        /// `models`, a Hermes file refusal's `refusal`).
+        args: BTreeMap<String, String>,
     },
     /// The chat no longer exists (deleted elsewhere).
     Missing,
@@ -1587,6 +1590,7 @@ impl ChatStore {
                     action: ChatAction::Load,
                     error: e.to_string(),
                     reason: None,
+                    args: Default::default(),
                 });
             }
         }
@@ -1989,6 +1993,7 @@ impl ChatStore {
                         action: ChatAction::Merge,
                         error: error.clone(),
                         reason: Some(error.clone()),
+                        args: Default::default(),
                     });
                 }
                 self.merge = Some(p.clone());
@@ -2627,6 +2632,7 @@ impl ChatStore {
                     action: ChatAction::Load,
                     error: e.to_string(),
                     reason: None,
+                    args: Default::default(),
                 });
                 cx.notify();
             }
@@ -3353,6 +3359,7 @@ impl ChatStore {
             action,
             error: e.to_string(),
             reason: e.args.get("reason").cloned(),
+            args: e.args.clone(),
         });
     }
 
@@ -3742,6 +3749,7 @@ impl ChatStore {
                         action: ChatAction::Branch,
                         error: "the answer's words are split around tool calls".into(),
                         reason: Some("unavailable".into()),
+                        args: Default::default(),
                     }),
                     Err(e) => s.failed(ChatAction::Branch, &e, cx),
                 }
