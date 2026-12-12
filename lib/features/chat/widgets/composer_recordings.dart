@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/features/chat/composer/composer_recording_store.dart'
+    show ComposerRecordingFailure, ComposerRecordingFailureNote;
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,6 +24,17 @@ final composerRecordingsProvider = StreamProvider.autoDispose
       return owner.store!.recordings.watch(owner.scope, owner.chatId);
     });
 
+/// What went wrong with [owner]'s recordings, from the core: what every UI
+/// shows beside them.
+final composerRecordingFailuresProvider = StreamProvider.autoDispose
+    .family<Map<String, ComposerRecordingFailureNote>, ComposerDraftContext>((
+      ref,
+      owner,
+    ) {
+      if (owner.temporary || owner.store == null) return Stream.value(const {});
+      return owner.store!.recordings.watchFailures(owner.scope, owner.chatId);
+    });
+
 final recordingShareProvider =
     Provider<Future<ShareResult> Function(ShareParams)>(
       (_) => SharePlus.instance.share,
@@ -39,16 +52,12 @@ class ComposerRecordings extends ConsumerStatefulWidget {
     required this.onInsert,
     this.activeId,
     this.transcribing = false,
-    this.transcriptionErrorId,
-    this.captureErrorId,
     this.onTranscribingChanged,
   });
 
   final ComposerDraftContext owner;
   final String? activeId;
   final bool transcribing;
-  final String? transcriptionErrorId;
-  final String? captureErrorId;
   final void Function(ComposerDraftContext, bool)? onTranscribingChanged;
   final void Function(String) onInsert;
 
@@ -60,37 +69,59 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
   final _nativeStt = NativeSttService();
   int _transcriptionGeneration = 0;
   String? _busy;
-  _RecordingError? _error;
-  String? _errorId;
+
+  /// The row's own Export or Discard error, which the core does not know,
+  /// and the newest core failure's `noted` when it happened: a failure
+  /// noted after it is newer and shows instead.
+  ({_RecordingError kind, String id, int after})? _local;
   bool _confirmingDiscard = false;
 
   bool get _ownsInput =>
       mounted && ref.read(composerDraftContextProvider) == widget.owner;
 
-  @override
-  void initState() {
-    super.initState();
-    _takeTranscriptionError();
+  static MapEntry<String, ComposerRecordingFailureNote>? _newest(
+    Map<String, ComposerRecordingFailureNote> failures,
+  ) {
+    MapEntry<String, ComposerRecordingFailureNote>? newest;
+    for (final entry in failures.entries) {
+      if (newest == null || entry.value.noted > newest.value.noted) {
+        newest = entry;
+      }
+    }
+    return newest;
   }
 
-  @override
-  void didUpdateWidget(covariant ComposerRecordings oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.transcriptionErrorId != oldWidget.transcriptionErrorId ||
-        widget.captureErrorId != oldWidget.captureErrorId) {
-      _takeTranscriptionError();
+  /// What the Error menu shows, worked out from the core's failures for the
+  /// draft's recordings each time: the newer of the row's own error and the
+  /// newest failure noted. Nothing while a transcription runs.
+  ({_RecordingError kind, String id})? _shown(
+    Map<String, ComposerRecordingFailureNote> failures,
+  ) {
+    if (_busy != null) return null;
+    final newest = _newest(failures);
+    final local = _local;
+    if (local != null &&
+        (newest == null || newest.value.noted <= local.after)) {
+      return (kind: local.kind, id: local.id);
     }
+    if (newest == null) return null;
+    return (
+      id: newest.key,
+      kind: switch (newest.value.kind) {
+        ComposerRecordingFailure.capture => _RecordingError.capture,
+        ComposerRecordingFailure.transcription => _RecordingError.transcription,
+      },
+    );
   }
 
-  void _takeTranscriptionError() {
-    if (widget.captureErrorId != null) {
-      _errorId = widget.captureErrorId;
-      _error = _RecordingError.capture;
-    } else if (widget.transcriptionErrorId != null) {
-      _errorId = widget.transcriptionErrorId;
-      _error = _RecordingError.transcription;
-    }
-  }
+  void _setLocal(_RecordingError kind, String id) => setState(
+    // Every draft's: a failure noted before it may join this draft later.
+    () => _local = (
+      kind: kind,
+      id: id,
+      after: widget.owner.store?.recordings.lastNoted ?? 0,
+    ),
+  );
 
   @override
   void dispose() {
@@ -123,12 +154,7 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
         ),
       );
     } catch (_) {
-      if (_ownsInput) {
-        setState(() {
-          _errorId = id;
-          _error = _RecordingError.export;
-        });
-      }
+      if (_ownsInput) _setLocal(_RecordingError.export, id);
     }
   }
 
@@ -175,11 +201,13 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
     );
     setState(() {
       _busy = id;
-      _error = null;
+      _local = null;
     });
     widget.onTranscribingChanged?.call(widget.owner, true);
+    // What went wrong stays until a transcription succeeds: a retry that
+    // never ran keeps it.
+    final store = widget.owner.store!.recordings;
     try {
-      final store = widget.owner.store!.recordings;
       final String text;
       if (onDevice) {
         final pcm = await store.readPcm(id);
@@ -201,13 +229,11 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
       if (text.trim().isEmpty) throw StateError('Empty transcription');
       if (_ownsInput && generation == _transcriptionGeneration) {
         widget.onInsert(text.trim());
+        store.clearFailure(id);
       }
     } catch (_) {
       if (_ownsInput && generation == _transcriptionGeneration) {
-        setState(() {
-          _errorId = id;
-          _error = _RecordingError.transcription;
-        });
+        store.noteFailure(id, ComposerRecordingFailure.transcription);
       }
     } finally {
       if (mounted && generation == _transcriptionGeneration) {
@@ -224,18 +250,9 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
       final confirmed = await _confirmDiscard();
       if (!confirmed || !_ownsInput || _busy != null) return;
       await widget.owner.store!.recordings.discard(id);
-      if (mounted) {
-        setState(() {
-          _error = null;
-        });
-      }
+      if (mounted) setState(() => _local = null);
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          _errorId = id;
-          _error = _RecordingError.discard;
-        });
-      }
+      if (mounted) _setLocal(_RecordingError.discard, id);
     } finally {
       _confirmingDiscard = false;
     }
@@ -254,8 +271,12 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
         widget.onTranscribingChanged?.call(widget.owner, false);
         unawaited(_nativeStt.cancelRecordingTranscription());
       }
-      if (_errorId != null && !ids.contains(_errorId)) _error = null;
+      if (_local case final local? when !ids.contains(local.id)) _local = null;
     });
+    final shown = _shown(
+      ref.watch(composerRecordingFailuresProvider(widget.owner)).value ??
+          const {},
+    );
     final recordings = ref.watch(composerRecordingsProvider(widget.owner));
     final l10n = AppLocalizations.of(context)!;
     return recordings.when(
@@ -342,7 +363,7 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
                           ),
                       ],
                     ),
-                  if (_error != null)
+                  if (shown != null)
                     Align(
                       alignment: AlignmentDirectional.centerStart,
                       child: AdaptivePopupMenuButton.text<String>(
@@ -353,7 +374,7 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
                         shrinkWrap: true,
                         items: [
                           AdaptivePopupMenuItem<String>(
-                            label: switch (_error!) {
+                            label: switch (shown.kind) {
                               _RecordingError.export =>
                                 l10n.recordingExportFailed,
                               _RecordingError.transcription =>
@@ -365,12 +386,12 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
                             },
                             enabled: false,
                           ),
-                          if (_error == _RecordingError.export)
+                          if (shown.kind == _RecordingError.export)
                             AdaptivePopupMenuItem<String>(
                               value: 'export',
                               label: l10n.exportRecording,
                             )
-                          else if (_error == _RecordingError.discard)
+                          else if (shown.kind == _RecordingError.discard)
                             AdaptivePopupMenuItem<String>(
                               value: 'discard',
                               label: l10n.recordingDiscard,
@@ -389,10 +410,10 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
                         ],
                         onSelected: (_, entry) =>
                             unawaited(switch (entry.value) {
-                              'export' => _export(_errorId!),
-                              'discard' => _discard(_errorId!),
+                              'export' => _export(shown.id),
+                              'discard' => _discard(shown.id),
                               _ => _transcribe(
-                                _errorId!,
+                                shown.id,
                                 onDevice: entry.value == 'device',
                               ),
                             }),

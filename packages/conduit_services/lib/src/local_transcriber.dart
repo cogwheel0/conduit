@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:conduit_protocol/conduit_protocol.dart';
+
 /// A model a [LocalTranscriber] offers.
 final class LocalSpeechModel {
   const LocalSpeechModel({
@@ -18,11 +20,23 @@ final class LocalSpeechModel {
 }
 
 /// Speech to text on this device, which the host supplies when it has an
-/// engine. Without one, the voice service offers no local transcription.
-abstract interface class LocalTranscriber {
+/// engine: whisper on a computer, the system's recognizer on a phone.
+/// Without one, the voice service offers no local transcription. Whatever
+/// it is, the audio it is handed never leaves the device.
+abstract class LocalTranscriber {
   /// Whether the engine runs in this build. Its models can be listed and
   /// downloaded either way.
   bool get available;
+
+  /// Whether a model has to be downloaded before it transcribes. One that
+  /// needs none (the system's recognizer) has a single model, always there.
+  bool get needsDownload => true;
+
+  /// Why the engine itself cannot transcribe [language] here now, or null
+  /// when it can. A missing download is the voice service's to say.
+  Future<LocalTranscriptionUnavailable?> whyUnavailable(
+    String? language,
+  ) async => null;
 
   /// The models on offer.
   List<LocalSpeechModel> get models;

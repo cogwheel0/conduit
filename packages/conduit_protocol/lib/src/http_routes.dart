@@ -24,8 +24,9 @@ abstract final class ConduitHttpRoutes {
 
   /// `POST` a recording as the body, its type as `content-type`: its
   /// transcription as a `VoiceTranscript`, by the active server or, with
-  /// the local engine, by whisper on this computer -- which takes 16 kHz
-  /// mono WAV only. The saved language applies.
+  /// the local engine, on this device (whisper on a computer, the system's
+  /// recognizer on a phone) -- which takes 16 kHz mono WAV only. The saved
+  /// language applies.
   ///
   /// Query: `engine` (`server` or `local`; the saved one when absent) and
   /// `model` (a model id: its backend transcribes on the server -- an Open

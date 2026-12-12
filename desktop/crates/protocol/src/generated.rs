@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-7f0fbff1fd7d";
+pub const PROTOCOL_VERSION: &str = "wire-97e4495538a6";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -8053,6 +8053,36 @@ pub struct DictationTarget {
     pub model_id: Option<String>,
 }
 
+/// Why transcribing on the device cannot run here now
+/// (`DictationStatus.localUnavailable`), so a UI can show the choice
+/// dimmed and say why:
+/// * `notInThisBuild`: this build has no on-device engine (a computer
+///   without whisper's library, Android without ML Kit's speech).
+/// * `needsNewerSystem`: the system is too old (iOS before 26, Android
+///   before 12).
+/// * `languageNotSupported`: the system's recognizer cannot transcribe the
+///   chosen language on this device.
+/// * `permissionDenied`: speech recognition is refused for the app in the
+///   system's settings.
+/// * `needsModel`: whisper has no model downloaded yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LocalTranscriptionUnavailable {
+    #[serde(rename = "notInThisBuild")]
+    NotInThisBuild,
+    #[serde(rename = "needsNewerSystem")]
+    NeedsNewerSystem,
+    #[serde(rename = "languageNotSupported")]
+    LanguageNotSupported,
+    #[serde(rename = "permissionDenied")]
+    PermissionDenied,
+    #[serde(rename = "needsModel")]
+    NeedsModel,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
 /// Reply to `dictation.status`: which engine dictation uses now, and what
 /// each one can do. The window records; the daemon only transcribes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -8069,13 +8099,17 @@ pub struct DictationStatus {
     /// `libreChat`; null when there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server_source: Option<String>,
-    /// Whether this build can run whisper (it has the library).
+    /// Whether this build transcribes on the device at all: whisper's
+    /// library on a computer, the system's recognizer on a phone.
     #[serde(default)]
     pub local_available: bool,
-    /// Whether whisper can transcribe now: the library, and the chosen
-    /// model downloaded.
+    /// Whether `local` can transcribe now (whisper: the chosen model
+    /// downloaded; a phone: the system, the language and the permission).
     #[serde(default)]
     pub local_ready: bool,
+    /// Why `local` cannot transcribe now; null when `localReady`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_unavailable: Option<LocalTranscriptionUnavailable>,
     /// The whisper model chosen, by id (`base.en`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_model: Option<String>,
@@ -8095,6 +8129,7 @@ impl Default for DictationStatus {
             server_source: None,
             local_available: Default::default(),
             local_ready: Default::default(),
+            local_unavailable: None,
             local_model: None,
             language: None,
             silence_ms: default_dictation_status_silence_ms(),
@@ -15062,6 +15097,22 @@ pub struct RecordingTarget {
     pub folder_id: Option<String>,
 }
 
+/// What went wrong with a saved recording: its capture was cut short
+/// (`capture`, so the audio may be incomplete), or it was not turned into
+/// text (`transcription`). Kept in memory beside the recording until it is
+/// transcribed, discarded or sent; a relaunch forgets it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum RecordingFailure {
+    #[serde(rename = "capture")]
+    Capture,
+    #[serde(rename = "transcription")]
+    Transcription,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
 /// One saved recording: 16 kHz mono 16-bit PCM.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -15075,6 +15126,10 @@ pub struct RecordingDto {
     /// How long it is, from `byteCount`.
     #[serde(default)]
     pub duration_ms: i64,
+    /// Its newest failure, from a dictation or a `recordings.transcribe`;
+    /// null when nothing went wrong or it has been transcribed since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<RecordingFailure>,
 }
 
 /// Reply to `recordings.list` and `recordings.discard`: the draft's
@@ -15169,8 +15224,9 @@ pub struct RecordingTranscribe {
     pub chat_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_id: Option<String>,
-    /// `server` (the model's backend) or `local` (whisper on this
-    /// computer).
+    /// `server` (the model's backend) or `local` (on this device: whisper
+    /// on a computer, the system's recognizer on a phone). `local` never
+    /// sends the audio anywhere.
     #[serde(default = "default_recording_transcribe_engine")]
     pub engine: String,
     /// The chat's model, whose backend transcribes on the server.

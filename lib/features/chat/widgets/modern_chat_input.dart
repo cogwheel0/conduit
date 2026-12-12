@@ -24,6 +24,8 @@ import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
+import 'package:conduit_core/features/chat/composer/composer_recording_store.dart'
+    show ComposerRecordingFailure;
 import 'package:conduit_core/features/chat/composer/composer_send_recordings.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
@@ -682,8 +684,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   bool _isRecording = false;
 
   ComposerRecordingSession? _recordingSession;
-  String? _recordingTranscriptionErrorId;
-  String? _recordingCaptureErrorId;
   ComposerDraftContext? _transcribingRecordingOwner;
   bool _startingVoice = false;
   int _voiceStartGeneration = 0;
@@ -1689,9 +1689,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   }
 
   void _appendRecordingTranscription(String content) {
-    if (_recordingTranscriptionErrorId != null) {
-      setState(() => _recordingTranscriptionErrorId = null);
-    }
     _controller.value = composerTextValueAfterTranscription(
       _controller.value,
       content,
@@ -4891,8 +4888,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             owner: ref.watch(composerDraftContextProvider),
             activeId: _isRecording ? _recordingSession?.id : null,
             transcribing: _isTranscribing,
-            transcriptionErrorId: _recordingTranscriptionErrorId,
-            captureErrorId: _recordingCaptureErrorId,
             onTranscribingChanged: _recordingTranscribingChanged,
             onInsert: _appendRecordingTranscription,
           ),
@@ -6302,11 +6297,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       _transcribingListenable?.removeListener(_handleTranscribingChanged);
       _transcribingListenable = _voiceInputService.transcribing
         ..addListener(_handleTranscribingChanged);
-      setState(() {
-        _isRecording = true;
-        _recordingTranscriptionErrorId = null;
-        _recordingCaptureErrorId = null;
-      });
+      setState(() => _isRecording = true);
       _textSub?.cancel();
       _textSub = stream
           .asyncMap<void>((text) {
@@ -6355,17 +6346,16 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               await recording.stopped;
               if (!mounted) return;
               final saved = (recording.writer?.savedBytes ?? 0) > 0;
-              setState(() {
-                _isRecording = false;
-                if (saved) {
-                  if (error is NativeSttException &&
-                      error.code == 'AUDIO_PRESERVATION_FAILED') {
-                    _recordingCaptureErrorId = recording.id;
-                  } else {
-                    _recordingTranscriptionErrorId = recording.id;
-                  }
-                }
-              });
+              setState(() => _isRecording = false);
+              if (saved) {
+                origin.store?.recordings.noteFailure(
+                  recording.id,
+                  error is NativeSttException &&
+                          error.code == 'AUDIO_PRESERVATION_FAILED'
+                      ? ComposerRecordingFailure.capture
+                      : ComposerRecordingFailure.transcription,
+                );
+              }
               if (!saved) {
                 _showVoiceUnavailable(
                   AppLocalizations.of(context)!.errorMessage,
