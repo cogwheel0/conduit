@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -102,6 +103,7 @@ void main() {
     expect(status.silenceMs, 1200);
     expect(status.localAvailable, isTrue, reason: 'a library path was given');
     expect(status.localReady, isFalse, reason: 'no model downloaded');
+    expect(status.localUnavailable, LocalTranscriptionUnavailable.needsModel);
 
     await settings().setSttPreference(SttPreference.serverOnly);
     status = await dictation.status(DictationTarget(modelId: modelId));
@@ -366,4 +368,215 @@ void main() {
       throwsA(isA<RpcError>()),
     );
   });
+
+  group('on this device', () {
+    late _DeviceTranscriber device;
+    late DictationService here;
+    late RecordingsService saved;
+
+    setUp(() async {
+      device = _DeviceTranscriber();
+      here = DictationService(
+        runtime.container,
+        voice: VoiceService(
+          runtime.container,
+          events: EventBus(),
+          local: device,
+        ),
+      );
+      saved = RecordingsService(drafts: drafts, dictation: here);
+      final before = runtime.container.read(appSettingsProvider);
+      addTearDown(() async {
+        await settings().setDirectVoiceProvider(before.directVoiceProvider);
+        await settings().setSttLanguageCode(before.sttLanguageCode);
+      });
+      // The chat's backend transcribes too: nothing local may reach it.
+      await settings().setDirectVoiceProvider(
+        DirectVoiceProviderSettings(
+          profileId: connectionId,
+          transcriptionModel: 'whisper-1',
+        ),
+      );
+    });
+
+    Future<String> record(String folder) async {
+      final target = RecordingTarget(folderId: folder);
+      final id = (await saved.begin(target, sessionId: 'w')).id!;
+      await saved.append(RecordingChunk(id: id, pcm: base64Encode(pcm(1))));
+      await saved.close(RecordingRef(id: id));
+      addTearDown(() => saved.discard(RecordingRef(id: id, folderId: folder)));
+      return id;
+    }
+
+    test('an engine with nothing to download is ready, and says why when '
+        'it cannot run', () async {
+      await settings().setSttLanguageCode('de');
+      var status = await here.status(DictationTarget(modelId: modelId));
+      expect(status.localAvailable, isTrue);
+      expect(status.localReady, isTrue);
+      expect(status.localUnavailable, isNull);
+
+      for (final reason in [
+        LocalTranscriptionUnavailable.needsNewerSystem,
+        LocalTranscriptionUnavailable.languageNotSupported,
+        LocalTranscriptionUnavailable.permissionDenied,
+      ]) {
+        device.reason = reason;
+        status = await here.status(DictationTarget(modelId: modelId));
+        expect(status.localUnavailable, reason);
+        expect(status.localReady, isFalse);
+        expect(status.localAvailable, isTrue);
+      }
+      device.reason = LocalTranscriptionUnavailable.notInThisBuild;
+      status = await here.status(DictationTarget(modelId: modelId));
+      expect(status.localAvailable, isFalse);
+      expect(
+        status.localUnavailable,
+        LocalTranscriptionUnavailable.notInThisBuild,
+      );
+      // Asked in the saved language.
+      expect(device.askedFor.last, 'de');
+    });
+
+    test('a recording transcribed on the device reaches its engine and '
+        'nothing else', () async {
+      final id = await record('device-folder');
+      final requests = provider.requests;
+      final transcript = await saved.transcribe(
+        RecordingTranscribe(
+          id: id,
+          folderId: 'device-folder',
+          engine: 'local',
+          modelId: modelId,
+        ),
+      );
+      expect(transcript.text, 'Words said here.');
+      expect(device.heard.single.length, 44 + 32000);
+      expect(provider.requests, requests, reason: 'no request to a backend');
+    });
+
+    test('a failure stays beside its recording until it is transcribed or '
+        'discarded', () async {
+      final id = await record('failing-folder');
+      const ref = RecordingTarget(folderId: 'failing-folder');
+      Future<RecordingFailure?> listed() async =>
+          (await saved.list(ref)).recordings.single.failure;
+      expect(await listed(), isNull);
+
+      device.failNext = StateError('the recognizer stopped');
+      await expectLater(
+        saved.transcribe(
+          RecordingTranscribe(
+            id: id,
+            folderId: 'failing-folder',
+            engine: 'local',
+          ),
+        ),
+        throwsA(isA<RpcError>()),
+      );
+      expect(await listed(), RecordingFailure.transcription);
+
+      await saved.transcribe(
+        RecordingTranscribe(
+          id: id,
+          folderId: 'failing-folder',
+          engine: 'local',
+        ),
+      );
+      expect(await listed(), isNull);
+
+      // The app notes what went wrong while dictating.
+      final context = await drafts.contextFor(null, 'failing-folder');
+      context.store!.recordings.noteFailure(
+        id,
+        ComposerRecordingFailure.capture,
+      );
+      expect(await listed(), RecordingFailure.capture);
+
+      await saved.discard(RecordingRef(id: id, folderId: 'failing-folder'));
+      expect(context.store!.recordings.failureOf(id), isNull);
+    });
+
+    test('a transcription that fails after its recording was discarded '
+        'leaves no failure behind', () async {
+      final id = await record('gone-folder');
+      device.hold = Completer<void>();
+      device.failNext = StateError('the recognizer stopped');
+      final failing = saved.transcribe(
+        RecordingTranscribe(id: id, folderId: 'gone-folder', engine: 'local'),
+      );
+      await device.entered.future;
+      await saved.discard(RecordingRef(id: id, folderId: 'gone-folder'));
+      device.hold!.complete();
+      await expectLater(failing, throwsA(isA<RpcError>()));
+      final context = await drafts.contextFor(null, 'gone-folder');
+      expect(context.store!.recordings.failureOf(id), isNull);
+    });
+  });
+}
+
+/// The system's recognizer as the phone's host offers it: one model,
+/// nothing to download, and a reason when it cannot run.
+final class _DeviceTranscriber extends LocalTranscriber {
+  LocalTranscriptionUnavailable? reason;
+  Object? failNext;
+
+  /// When set, a transcription waits for it, once [entered] says it began.
+  Completer<void>? hold;
+  Completer<void> entered = Completer<void>();
+  final List<Uint8List> heard = <Uint8List>[];
+  final List<String?> askedFor = <String?>[];
+
+  @override
+  bool get available => true;
+
+  @override
+  bool get needsDownload => false;
+
+  @override
+  List<LocalSpeechModel> get models => const <LocalSpeechModel>[
+    LocalSpeechModel(id: 'device', name: 'On this device', sizeBytes: 0),
+  ];
+
+  @override
+  bool isDownloaded(String modelId) => true;
+
+  @override
+  int? receivedBytes(String modelId) => null;
+
+  @override
+  Future<void> download(
+    String modelId, {
+    required void Function() onProgress,
+  }) async {}
+
+  @override
+  void delete(String modelId) {}
+
+  @override
+  void unload() {}
+
+  @override
+  Future<LocalTranscriptionUnavailable?> whyUnavailable(
+    String? language,
+  ) async {
+    askedFor.add(language);
+    return reason;
+  }
+
+  @override
+  Future<String> transcribe(
+    String modelId,
+    Uint8List wav, {
+    String? language,
+  }) async {
+    if (!entered.isCompleted) entered.complete();
+    await hold?.future;
+    if (failNext case final error?) {
+      failNext = null;
+      throw error;
+    }
+    heard.add(wav);
+    return 'Words said here.';
+  }
 }
