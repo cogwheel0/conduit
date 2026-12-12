@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-133a99066aa6";
+pub const PROTOCOL_VERSION: &str = "wire-ba78222515bd";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -5344,6 +5344,16 @@ pub struct ChatSettingsQuery {
     /// field, and a field is either the default (inherit) or a value.
     #[serde(default)]
     pub account_defaults: bool,
+    /// The app's open chat (`chats.open`), the one the phone's own
+    /// interface shows: `chatId` is that chat's id, or null while it is a
+    /// new chat, whose settings the app keeps and its first message takes
+    /// (`turns.send` with `openChat`), not `draft`, which must be empty
+    /// (`invalidParams`). Refused (`rpc.unsupported`) by a host with no
+    /// such chat, such as the desktop's daemon; refused (`conflict`,
+    /// `closed`) once the app has another chat open, the new one's own
+    /// once its first message made it.
+    #[serde(default)]
+    pub open_chat: bool,
 }
 
 impl Default for ChatSettingsQuery {
@@ -5353,6 +5363,7 @@ impl Default for ChatSettingsQuery {
             model_id: None,
             draft: default_chat_settings_query_draft(),
             account_defaults: Default::default(),
+            open_chat: Default::default(),
         }
     }
 }
@@ -5485,6 +5496,10 @@ pub struct ChatSettingsEdit {
     /// As `ChatSettingsQuery.accountDefaults`.
     #[serde(default)]
     pub account_defaults: bool,
+    /// As `ChatSettingsQuery.openChat`: a new chat's save is kept by the
+    /// app for its first message.
+    #[serde(default)]
+    pub open_chat: bool,
 }
 
 impl Default for ChatSettingsEdit {
@@ -5495,6 +5510,7 @@ impl Default for ChatSettingsEdit {
             draft: default_chat_settings_edit_draft(),
             fields: Default::default(),
             account_defaults: Default::default(),
+            open_chat: Default::default(),
         }
     }
 }

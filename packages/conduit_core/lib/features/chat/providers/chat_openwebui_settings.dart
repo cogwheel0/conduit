@@ -11,18 +11,48 @@ part of 'chat_providers.dart';
 /// auth-session epoch is part of the owner too: it changes on every sign-in,
 /// sign-out and account switch, and the draft is dropped with it.
 class PendingOpenWebUiChatSettings extends Notifier<Map<String, dynamic>> {
+  /// The sends making the new chat that took these settings as they began.
+  final Set<Object> _takenBy = <Object>{};
+
   @override
   Map<String, dynamic> build() {
+    _takenBy.clear();
     ref.watch(apiServiceProvider);
     ref.watch(openWebUiAuthSessionEpochProvider);
     ref.listen<Conversation?>(activeConversationProvider, (_, next) {
-      if (next != null && state.isNotEmpty) state = const <String, dynamic>{};
+      if (next == null) return;
+      _takenBy.clear();
+      if (state.isNotEmpty) state = const <String, dynamic>{};
     });
     return const <String, dynamic>{};
   }
 
+  /// A send making the new chat took these settings as it began, and the
+  /// chat is not open yet: a change now would not reach it.
+  bool get taken => _takenBy.isNotEmpty;
+
   void replace(Map<String, dynamic> params) {
     state = Map<String, dynamic>.unmodifiable(openWebUiChatParamsFrom(params));
+  }
+}
+
+/// Runs [send], which takes the settings for the new chat as it begins when
+/// no chat is open: until it ends, or a chat opens,
+/// [PendingOpenWebUiChatSettings.taken] says so to whoever would change them.
+Future<T> _whileNewChatSettingsTaken<T>(
+  dynamic ref,
+  Future<T> Function() send,
+) async {
+  if (ref.read(activeConversationProvider) != null) return send();
+  final pending = ref.read(
+    pendingOpenWebUiChatSettingsProvider.notifier,
+  ) as PendingOpenWebUiChatSettings;
+  final token = Object();
+  pending._takenBy.add(token);
+  try {
+    return await send();
+  } finally {
+    pending._takenBy.remove(token);
   }
 }
 

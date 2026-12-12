@@ -9,6 +9,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         OpenWebUiChatSettingsFailure,
         OpenWebUiChatSettingsMenuEntry,
         openWebUiChatSettingsAccessProvider,
+        pendingOpenWebUiChatSettingsProvider,
         openWebUiChatSettingsMenuEntryFor,
         recordChatSettingsReasoningPick,
         rememberSavedOpenWebUiParamsEdit,
@@ -43,24 +44,43 @@ typedef ChatScopeLookup = ProviderContainer? Function(String chatId);
 /// parses, what a save writes) is the core's. A new chat's settings are not
 /// kept here: the window holds them (the `params` of the last answer) and
 /// sends them with its first message, so two windows' new chats never share
-/// a draft.
+/// a draft. The app's own new chat (`openChat`) is the exception: the app
+/// keeps its settings, as its own sheet does, until its first message.
 final class ChatSettingsService {
-  ChatSettingsService(this._container, {ChatScopeLookup? scopeOf})
-    : _scopeOf = scopeOf;
+  ChatSettingsService(
+    this._container, {
+    ChatScopeLookup? scopeOf,
+    OpenChat Function()? openChat,
+  }) : _scopeOf = scopeOf,
+       _appChat = openChat;
 
   final ProviderContainer _container;
   final ChatScopeLookup? _scopeOf;
 
+  /// The chat the app's own interface has open (`chats.open`); null on a
+  /// host with none.
+  final OpenChat Function()? _appChat;
+
   Future<ChatSettingsState> get(ChatSettingsQuery query) async {
     if (query.accountDefaults) return _defaults(const []);
-    final open = await _open(query.chatId, query.modelId, query.draft);
+    final open = await _open(
+      query.chatId,
+      query.modelId,
+      query.draft,
+      openChat: query.openChat,
+    );
     return _state(open, open.form());
   }
 
   /// The form with [edit] applied, its errors marked. Writes nothing.
   Future<ChatSettingsState> check(ChatSettingsEdit edit) async {
     if (edit.accountDefaults) return _defaults(edit.fields);
-    final open = await _open(edit.chatId, edit.modelId, edit.draft);
+    final open = await _open(
+      edit.chatId,
+      edit.modelId,
+      edit.draft,
+      openChat: edit.openChat,
+    );
     final form = open.form();
     _apply(form, edit.fields);
     return _state(open, form);
@@ -70,9 +90,20 @@ final class ChatSettingsService {
   /// form with errors writes nothing and answers with them marked.
   Future<ChatSettingsState> save(ChatSettingsEdit edit) async {
     if (edit.accountDefaults) return _defaults(edit.fields, save: true);
-    final open = await _open(edit.chatId, edit.modelId, edit.draft);
+    final open = await _open(
+      edit.chatId,
+      edit.modelId,
+      edit.draft,
+      openChat: edit.openChat,
+    );
     final form = open.form();
     _apply(form, edit.fields);
+    // Written only where the app's own sheet offers its editor: an Open
+    // WebUI model, Advanced on and an account that may edit.
+    if (open.appDraft &&
+        _entry(open) != OpenWebUiChatSettingsMenuEntry.editor) {
+      throw _failure(OpenWebUiChatSettingsFailure.notEditable);
+    }
     if (form.hasErrors) return _state(open, form);
     final patch = form.toPatch();
     if (patch.isEmpty) return _state(open, form, saved: true);
@@ -83,7 +114,12 @@ final class ChatSettingsService {
         ? null
         : localReasoningEffortKeyForModel(open.ref.read, model);
     final Map<String, dynamic> saved;
-    if (open.conversation == null) {
+    if (open.appDraft) {
+      saved = await _write(open, set: patch.set, remove: patch.remove);
+      // A first message that began during the write may have taken the
+      // settings without it: never answered as saved then.
+      _requireAppChat(null, const <String, dynamic>{});
+    } else if (open.conversation == null) {
       _requireAccess(open.access, patch);
       saved = <String, dynamic>{...open.saved, ...patch.set};
       for (final key in patch.remove) {
@@ -320,8 +356,10 @@ final class ChatSettingsService {
   Future<_Open> _open(
     String? chatId,
     String? modelId,
-    Map<String, dynamic> draft,
-  ) async {
+    Map<String, dynamic> draft, {
+    bool openChat = false,
+  }) async {
+    if (openChat) _requireAppChat(chatId, draft);
     // Read for the account in use now: once another one is, nothing read
     // is shown to it, and no write starts from it.
     final session = _container.read(openWebUiAuthSessionEpochProvider);
@@ -342,7 +380,9 @@ final class ChatSettingsService {
     Conversation? conversation;
     Map<String, dynamic> saved;
     if (chatId == null) {
-      saved = openWebUiChatParamsFrom(draft);
+      saved = openChat
+          ? _container.read(pendingOpenWebUiChatSettingsProvider)
+          : openWebUiChatParamsFrom(draft);
     } else {
       conversation = await _conversation(chatId, scope);
       sameAccount();
@@ -377,6 +417,9 @@ final class ChatSettingsService {
       access = OpenWebUiChatSettingsAccess.denied;
     }
     sameAccount();
+    // The new chat's settings are read again as the waits end: by then its
+    // first message may have made it.
+    if (openChat) _requireAppChat(chatId, draft);
     return _Open(
       ref: ref,
       read: _container.read,
@@ -384,7 +427,38 @@ final class ChatSettingsService {
       model: model,
       access: access,
       saved: saved,
+      appDraft: openChat && chatId == null,
     );
+  }
+
+  /// Refuses `openChat` on a host with no chat of its own, and once the app
+  /// has another chat open than [chatId] (null: its new chat).
+  void _requireAppChat(String? chatId, Map<String, dynamic> draft) {
+    if (draft.isNotEmpty) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'the app keeps its open chat\'s draft',
+      );
+    }
+    final appChat =
+        _appChat ??
+        (throw const RpcError(
+          code: ConduitErrorCodes.unsupported,
+          debugMessage: 'this host shows no chat of its own',
+        ));
+    // A send making the new chat has taken its settings: a change now
+    // would not reach it.
+    if (appChat().chatId != chatId ||
+        (chatId == null &&
+            _container
+                .read(pendingOpenWebUiChatSettingsProvider.notifier)
+                .taken)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.conflict,
+        args: <String, String>{'reason': 'closed'},
+        debugMessage: 'the app has another chat open',
+      );
+    }
   }
 
   Future<Conversation?> _conversation(
@@ -449,14 +523,7 @@ final class ChatSettingsService {
     bool saved = false,
   }) {
     final read = open.read;
-    final entry = openWebUiChatSettingsMenuEntryFor(
-      read,
-      model: open.model,
-      conversation: open.conversation,
-      draftParams: open.conversation == null
-          ? open.saved
-          : const <String, dynamic>{},
-    );
+    final entry = _entry(open);
     final keys = form.parameterKeys;
     final otherKept = open.saved.keys.any(
       (key) =>
@@ -500,6 +567,16 @@ final class ChatSettingsService {
       saved: saved,
     );
   }
+
+  static OpenWebUiChatSettingsMenuEntry _entry(_Open open) =>
+      openWebUiChatSettingsMenuEntryFor(
+        open.read,
+        model: open.model,
+        conversation: open.conversation,
+        draftParams: open.conversation == null
+            ? open.saved
+            : const <String, dynamic>{},
+      );
 
   static ChatSettingField _field(
     ChatSettingsForm form,
@@ -572,6 +649,7 @@ final class _Open {
     required this.model,
     required this.access,
     required this.saved,
+    this.appDraft = false,
   });
 
   /// Where a save runs: the chat's live scope when it has one, so its open
@@ -582,6 +660,9 @@ final class _Open {
   final core.Model? model;
   final OpenWebUiChatSettingsAccess access;
   final Map<String, dynamic> saved;
+
+  /// The app's new chat: a save goes to the settings the app keeps for it.
+  final bool appDraft;
 
   ChatSettingsForm form() {
     // As mobile's sheet: the presets only (a saved odd value still shows);
@@ -606,5 +687,6 @@ final class _Open {
     model: model,
     access: access,
     saved: next,
+    appDraft: appDraft,
   );
 }

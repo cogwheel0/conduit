@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-133a99066aa6"
+public let protocolVersion = "wire-ba78222515bd"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -12447,17 +12447,28 @@ public struct ChatSettingsQuery: Codable, Equatable, Sendable {
   /// chat's: [chatId] and [draft] are ignored, there is no system prompt
   /// field, and a field is either the default (inherit) or a value.
   public var accountDefaults: Bool
+  /// The app's open chat (`chats.open`), the one the phone's own
+  /// interface shows: [chatId] is that chat's id, or null while it is a
+  /// new chat, whose settings the app keeps and its first message takes
+  /// (`turns.send` with `openChat`), not [draft], which must be empty
+  /// (`invalidParams`). Refused (`rpc.unsupported`) by a host with no
+  /// such chat, such as the desktop's daemon; refused (`conflict`,
+  /// `closed`) once the app has another chat open, the new one's own
+  /// once its first message made it.
+  public var openChat: Bool
 
   public init(
     chatId: String? = nil,
     modelId: String? = nil,
     draft: [String: JSONValue] = [:],
-    accountDefaults: Bool = false
+    accountDefaults: Bool = false,
+    openChat: Bool = false
   ) {
     self.chatId = chatId
     self.modelId = modelId
     self.draft = draft
     self.accountDefaults = accountDefaults
+    self.openChat = openChat
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -12465,6 +12476,7 @@ public struct ChatSettingsQuery: Codable, Equatable, Sendable {
     case modelId
     case draft
     case accountDefaults
+    case openChat
   }
 
   public init(from decoder: Decoder) throws {
@@ -12473,6 +12485,7 @@ public struct ChatSettingsQuery: Codable, Equatable, Sendable {
     self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
     self.draft = try container.decodeIfPresent([String: JSONValue].self, forKey: .draft) ?? [:]
     self.accountDefaults = try container.decodeIfPresent(Bool.self, forKey: .accountDefaults) ?? false
+    self.openChat = try container.decodeIfPresent(Bool.self, forKey: .openChat) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -12481,6 +12494,7 @@ public struct ChatSettingsQuery: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.modelId, forKey: .modelId)
     try container.encode(self.draft, forKey: .draft)
     try container.encode(self.accountDefaults, forKey: .accountDefaults)
+    try container.encode(self.openChat, forKey: .openChat)
   }
 }
 
@@ -12759,19 +12773,24 @@ public struct ChatSettingsEdit: Codable, Equatable, Sendable {
   public var fields: [ChatSettingFieldEdit]
   /// As [ChatSettingsQuery.accountDefaults].
   public var accountDefaults: Bool
+  /// As [ChatSettingsQuery.openChat]: a new chat's save is kept by the
+  /// app for its first message.
+  public var openChat: Bool
 
   public init(
     chatId: String? = nil,
     modelId: String? = nil,
     draft: [String: JSONValue] = [:],
     fields: [ChatSettingFieldEdit] = [],
-    accountDefaults: Bool = false
+    accountDefaults: Bool = false,
+    openChat: Bool = false
   ) {
     self.chatId = chatId
     self.modelId = modelId
     self.draft = draft
     self.fields = fields
     self.accountDefaults = accountDefaults
+    self.openChat = openChat
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -12780,6 +12799,7 @@ public struct ChatSettingsEdit: Codable, Equatable, Sendable {
     case draft
     case fields
     case accountDefaults
+    case openChat
   }
 
   public init(from decoder: Decoder) throws {
@@ -12789,6 +12809,7 @@ public struct ChatSettingsEdit: Codable, Equatable, Sendable {
     self.draft = try container.decodeIfPresent([String: JSONValue].self, forKey: .draft) ?? [:]
     self.fields = try container.decodeIfPresent([ChatSettingFieldEdit].self, forKey: .fields) ?? []
     self.accountDefaults = try container.decodeIfPresent(Bool.self, forKey: .accountDefaults) ?? false
+    self.openChat = try container.decodeIfPresent(Bool.self, forKey: .openChat) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -12798,6 +12819,7 @@ public struct ChatSettingsEdit: Codable, Equatable, Sendable {
     try container.encode(self.draft, forKey: .draft)
     try container.encode(self.fields, forKey: .fields)
     try container.encode(self.accountDefaults, forKey: .accountDefaults)
+    try container.encode(self.openChat, forKey: .openChat)
   }
 }
 

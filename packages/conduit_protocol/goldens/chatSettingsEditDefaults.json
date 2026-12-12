@@ -7,5 +7,6 @@
       "text": "0.7"
     }
   ],
-  "accountDefaults": true
+  "accountDefaults": true,
+  "openChat": false
 }
