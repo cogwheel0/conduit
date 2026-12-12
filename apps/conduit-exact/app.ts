@@ -152,8 +152,8 @@ function versions(m: Message, chat: Detail) {
     seen.add(id)
   }
   const branch = !!chat.abilities.branch && !chat.readOnly && !chat.summary.readOnly
-  // The transcript omits first-question alternatives. The overview can
-  // still reach those branches, but its tree order isn't the server order.
+  // Only the core's sibling order can drive a question's next/previous
+  // controls. Creation time in the branch overview can differ.
   if (m.role === 'user' && (!branch || m.serverRows?.length || m.queued || repeated.size ||
       order.size !== entries.length || m.siblingIds?.length !== entries.length ||
       entries.some(v=>!v.id || !order.has(v.id)))) return []

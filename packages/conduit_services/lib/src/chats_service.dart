@@ -144,6 +144,7 @@ import 'account_scope.dart';
 import 'answer_presentations.dart';
 import 'block_parser_worker.dart';
 import 'chat_settings_service.dart';
+import 'chat_versions.dart';
 import 'direct_files_service.dart';
 import 'event_bus.dart';
 import 'message_blocks.dart';
@@ -937,6 +938,13 @@ final class ChatsService {
       conversation: conversation,
       queued: queued,
     );
+    if (abilities.branch && !opened.readOnly && account.isCurrent) {
+      await includeRootQuestions(
+        _container.read(appDatabaseProvider),
+        id,
+        parsedMessages,
+      );
+    }
     // The app's chat not stored yet has a `local:` id, as a temporary chat
     // does; only a temporary one is saved with Save Chat.
     if (open != null && !appTemporary) {
@@ -3554,28 +3562,6 @@ String? answerModelNameOf(core.ChatMessage message) =>
 String? _nonEmpty(String? value) {
   final trimmed = value?.trim();
   return trimmed == null || trimmed.isEmpty ? null : trimmed;
-}
-
-/// [message] and its versions, by id, in the order the server keeps them:
-/// its parent's `childrenIds`, then any the parent does not list (the
-/// versions, then the message, oldest first). Empty without versions.
-List<String> siblingIdsOf(core.ChatMessage message, core.ChatMessage? parent) {
-  if (message.versions.isEmpty) return const <String>[];
-  final own = <String>[for (final version in message.versions) version.id];
-  own.add(message.id);
-  final wanted = own.toSet();
-  final ordered = <String>[];
-  final children = parent?.metadata?['childrenIds'];
-  if (children is List) {
-    for (final child in children) {
-      final id = '$child';
-      if (wanted.contains(id) && !ordered.contains(id)) ordered.add(id);
-    }
-  }
-  for (final id in own) {
-    if (!ordered.contains(id)) ordered.add(id);
-  }
-  return ordered;
 }
 
 /// A reader that answers [activeConversationProvider] with one chat and
