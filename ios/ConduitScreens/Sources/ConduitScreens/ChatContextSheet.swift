@@ -186,8 +186,9 @@
       let typed = focus.text ?? ""
       Task { [weak self] in
         guard let self else { return }
-        await self.model.compact(focus: typed)
-        if case .result(let result) = self.model.note, result.outcome == .compacted { self.focus.text = "" }
+        // Cleared before the field is back: what is typed during the
+        // refresh after it stays.
+        await self.model.compact(focus: typed) { [weak self] in self?.focus.text = "" }
       }
     }
 

@@ -204,10 +204,12 @@
           }) || resized
         }
       }
-      if let row = sections.firstIndex(of: .reset),
-        let cell = tableView.cellForRow(at: IndexPath(row: 0, section: row))
-      {
-        showReset(cell)
+      for section in [Section.reset, .advanced] {
+        if let row = sections.firstIndex(of: section),
+          let cell = tableView.cellForRow(at: IndexPath(row: 0, section: row))
+        {
+          showEnabled(cell, section)
+        }
       }
       let failure = model.failure?.words(strings)
       if failureLabel.text != failure {
@@ -318,7 +320,7 @@
         return cell
       case .reset:
         let cell = action(strings.chatSettingsResetAll)
-        showReset(cell)
+        showEnabled(cell, .reset)
         return cell
       case .applied:
         let applied = state.applied[indexPath.row]
@@ -334,14 +336,16 @@
         cell.selectionStyle = .none
         return cell
       case .advanced:
-        return action(strings.chatSettingsTurnOnAdvanced)
+        let cell = action(strings.chatSettingsTurnOnAdvanced)
+        showEnabled(cell, .advanced)
+        return cell
       }
     }
 
     override func tableView(_ tableView: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
       switch sections[indexPath.section] {
-      case .reset: model.edits.contains { $0.mode != .inherit }
-      case .advanced: true
+      case .reset: model.canResetAll
+      case .advanced: model.canTurnOnAdvanced
       default: false
       }
     }
@@ -379,8 +383,8 @@
       return cell
     }
 
-    private func showReset(_ cell: UITableViewCell) {
-      let enabled = model.edits.contains { $0.mode != .inherit }
+    private func showEnabled(_ cell: UITableViewCell, _ section: Section) {
+      let enabled = section == .reset ? model.canResetAll : model.canTurnOnAdvanced
       guard var content = cell.contentConfiguration as? UIListContentConfiguration else { return }
       content.textProperties.color = enabled ? view.tintColor : .tertiaryLabel
       cell.contentConfiguration = content

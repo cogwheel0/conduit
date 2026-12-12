@@ -1171,14 +1171,10 @@
     }
 
     /// Says why an edit did not go; it stays open with its words, which the
-    /// standard page would not get (`TranscriptWords.editRefusal`).
+    /// standard page would not get (`TranscriptWords.editRefusal`). Said once
+    /// nothing over the page moves, over a sheet opened meanwhile.
     private func editRefused(_ reason: NotSent) {
-      guard let message = TranscriptWords(strings).editRefusal(reason), presentedViewController == nil else {
-        return
-      }
-      let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-      alert.addAction(UIAlertAction(title: strings.ok, style: .cancel))
-      present(alert, animated: true)
+      if let message = TranscriptWords(strings).editRefusal(reason) { say(message) }
     }
 
     /// Puts a refused send's `text` back into the field of the chat

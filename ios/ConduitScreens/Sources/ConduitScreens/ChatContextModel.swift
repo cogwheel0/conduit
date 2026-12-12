@@ -112,7 +112,9 @@ public final class ChatContextModel {
   }
 
   /// Compact Now, keeping `focus` in view when it holds anything.
-  public func compact(focus: String) async {
+  /// `compacted` runs when this compaction worked, before Compact Now and
+  /// the focus field are offered again.
+  public func compact(focus: String, compacted: (() -> Void)? = nil) async {
     guard compactEnabled, owns else { return }
     if answering() {
       note = .wait
@@ -129,6 +131,7 @@ public final class ChatContextModel {
       guard owns else { return }
       compacting = false
       note = .result(result)
+      if result.outcome == .compacted { compacted?() }
       onChange?()
       await load()
     } catch {
@@ -167,7 +170,8 @@ enum ChatContextRows {
     let max = report.contextMax.flatMap { $0 > 0 ? $0 : nil }
     var window: [Row] = []
     if let used = report.contextUsed, let max {
-      let fill = Double(used) / Double(max)
+      // An overfull window reads as full, the bar and the words alike.
+      let fill = Swift.min(Swift.max(Double(used) / Double(max), 0), 1)
       var value = strings.hermesContextPercentFull(percent: Int((fill * 100).rounded()))
       if report.contextEstimated { value += " · \(strings.hermesContextEstimatedNote)" }
       window.append(Row(label: strings.hermesContextUsed(used: n(used), max: n(max)), value: value, fill: fill))

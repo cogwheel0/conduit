@@ -76,6 +76,8 @@ public final class ChatSettingsModel {
   /// The core's verdict on each field, from the last check or save.
   public private(set) var errors: [String: ChatSettingError] = [:]
   public private(set) var saving = false
+  /// Turn On Advanced is out, through the form's reload.
+  public private(set) var enabling = false
   public private(set) var failure: Failure?
   public let owner: Owner
 
@@ -126,8 +128,24 @@ public final class ChatSettingsModel {
 
   public var canEdit: Bool { (state?.canEditSystemPrompt ?? false) || (state?.canEditParameters ?? false) }
 
-  public var canSave: Bool {
-    phase == .ready && editing && !saving && dirty && errors.isEmpty && canEdit
+  public var canSave: Bool { saveable && owns }
+
+  private var saveable: Bool { phase == .ready && editing && !saving && dirty && errors.isEmpty && canEdit }
+
+  /// Reset All would change something: a field the account may change holds
+  /// a value of its own.
+  public var canResetAll: Bool {
+    guard phase == .ready, editing, !saving, let state else { return false }
+    return edits.contains { resettable($0, state) }
+  }
+
+  private func resettable(_ edit: ChatSettingFieldEdit, _ state: ChatSettingsState) -> Bool {
+    let allowed = edit.key == state.systemPrompt.key ? state.canEditSystemPrompt : state.canEditParameters
+    return allowed && (edit.mode != .inherit || !edit.text.isEmpty)
+  }
+
+  public var canTurnOnAdvanced: Bool {
+    phase == .ready && !editing && !saving && !enabling && canEdit && state?.advanced == false
   }
 
   public func edit(_ key: String) -> ChatSettingFieldEdit? { edits.first { $0.key == key } }
@@ -187,17 +205,11 @@ public final class ChatSettingsModel {
 
   /// Reset All: everything the account may change goes back to its default.
   public func resetAll() {
-    guard phase == .ready, editing, !saving, let state else { return }
-    var changed = false
-    for index in edits.indices {
-      let isSystem = edits[index].key == state.systemPrompt.key
-      guard isSystem ? state.canEditSystemPrompt : state.canEditParameters,
-        edits[index].mode != .inherit || !edits[index].text.isEmpty
-      else { continue }
+    guard canResetAll, let state else { return }
+    for index in edits.indices where resettable(edits[index], state) {
       edits[index] = ChatSettingFieldEdit(key: edits[index].key, mode: .inherit)
-      changed = true
     }
-    if changed { edited() }
+    edited()
   }
 
   private func edited() {
@@ -219,14 +231,25 @@ public final class ChatSettingsModel {
     }
   }
 
+  /// Only what the person changed: the services apply every field sent
+  /// over the row as it is now, so a value synced under the open sheet is
+  /// never written back (as Flutter's sheet sends its own patch only).
   private func request() -> ChatSettingsEdit {
-    ChatSettingsEdit(chatId: owner.chatId, fields: edits, openChat: newChat)
+    ChatSettingsEdit(
+      chatId: owner.chatId, fields: zip(edits, loaded).filter { $0 != $1 }.map(\.0), openChat: newChat)
   }
 
   /// Saves the form. While it is out the form takes no edits and a second
   /// Save sends nothing.
   public func save() async -> SaveOutcome {
-    guard canSave, owns else { return .ignored }
+    guard saveable else { return .ignored }
+    // The page moved on under a sheet it did not close: say so, rather than
+    // a Save that does nothing.
+    guard owns else {
+      failure = .ownerChanged
+      onChange?()
+      return .ignored
+    }
     saving = true
     failure = nil
     // A check on its way answers for the fields before this save.
@@ -239,7 +262,11 @@ public final class ChatSettingsModel {
     }
     do {
       let state = try await client.call(Methods.ChatSettingsSave.self, request())
-      guard owns else { return .ignored }
+      // The answer was for the owner that has gone: nothing of it is taken.
+      guard owns else {
+        failure = .ownerChanged
+        return .ignored
+      }
       guard state.saved else {
         errors = Self.errors(state)
         return .kept
@@ -248,8 +275,8 @@ public final class ChatSettingsModel {
       return .saved
     } catch {
       sheetLog.error("chat-settings-save-failed \((error as? RpcError)?.code.description ?? "other", privacy: .public)")
+      failure = owns ? Failure(error) : .ownerChanged
       guard owns else { return .ignored }
-      failure = Failure(error)
       return .kept
     }
   }
@@ -257,7 +284,15 @@ public final class ChatSettingsModel {
   /// Turn On Advanced to Change Them: Settings › Chat › Advanced, then the
   /// form again, which is the editor where the account may edit.
   public func turnOnAdvanced() async {
-    guard phase == .ready, !editing, !saving, owns else { return }
+    guard canTurnOnAdvanced, owns else { return }
+    // Through the reload: a second tap would load the editor again over
+    // what is typed into it meanwhile.
+    enabling = true
+    onChange?()
+    defer {
+      enabling = false
+      onChange?()
+    }
     do {
       _ = try await client.call(Methods.SettingsSet.self, AppSettingsPatch(advancedFeaturesEnabled: true))
     } catch {

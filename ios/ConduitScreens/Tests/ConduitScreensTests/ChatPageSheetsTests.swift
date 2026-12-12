@@ -78,13 +78,29 @@ final class ChatPageSheetsTests: XCTestCase {
       host.params(Methods.ChatSettingsSave.self),
       [
         ChatSettingsEdit(
-          chatId: nil,
-          fields: [
-            ChatSettingFieldEdit(key: "system", mode: .inherit),
-            ChatSettingFieldEdit(key: "temperature", mode: .custom, text: "0.4"),
-          ], openChat: true)
+          chatId: nil, fields: [ChatSettingFieldEdit(key: "temperature", mode: .custom, text: "0.4")],
+          openChat: true)
       ])
     XCTAssertEqual(outcome, .saved)
+  }
+
+  /// A value a sync changed under the open sheet is never written back: the
+  /// services apply every field sent over the row as it is now.
+  func testOnlyWhatThePersonChangedIsCheckedAndSaved() async {
+    var loaded = form()
+    loaded.parameters.append(ChatSettingField(key: "top_p", kind: .decimal, mode: .custom, text: "0.8"))
+    host.answer(Methods.ChatSettingsGet.self, loaded)
+    host.answer(Methods.ChatSettingsCheck.self, loaded)
+    host.answer(Methods.ChatSettingsSave.self, form(saved: true))
+    let model = await settings()
+    model.set("temperature", mode: .custom, text: "0.4")
+    await settle()
+    clock.advance()
+    await settle()
+    _ = await model.save()
+    let changed = [ChatSettingFieldEdit(key: "temperature", mode: .custom, text: "0.4")]
+    XCTAssertEqual(host.params(Methods.ChatSettingsCheck.self).map(\.fields), [changed])
+    XCTAssertEqual(host.params(Methods.ChatSettingsSave.self).map(\.fields), [changed])
   }
 
   func testAnEditIsCheckedOnceTypingPausesAndOnlyTheLatestCheckCounts() async {
@@ -179,7 +195,7 @@ final class ChatPageSheetsTests: XCTestCase {
 
   func testAnAnswerOnceThePageShowsAnotherChatChangesNothing() async {
     host.answer(Methods.ChatSettingsGet.self, form())
-    host.fail(Methods.ChatSettingsSave.self, .conflict)
+    host.fail(Methods.ChatSettingsSave.self, .unauthorized)
     let model = await settings()
     model.set("temperature", mode: .custom, text: "0.4")
     host.hold(Methods.ChatSettingsSave.self)
@@ -189,13 +205,45 @@ final class ChatPageSheetsTests: XCTestCase {
     host.release(Methods.ChatSettingsSave.self)
     let outcome = await saving.value
     XCTAssertEqual(outcome, .ignored)
-    XCTAssertNil(model.failure)
+    // The answer's refusal was the other owner's: the sheet says only that
+    // the chat changed, and Save stays off.
+    XCTAssertEqual(model.failure, .ownerChanged)
+    XCTAssertFalse(model.canSave)
 
     // Nor does a load: the sheet loads nothing for another chat.
     host.answer(Methods.ChatSettingsGet.self, form(temperature: "1"))
     await model.load()
     XCTAssertEqual(model.edit("temperature")?.text, "0.4")
     XCTAssertEqual(host.count(Methods.ChatSettingsGet.self), 1)
+  }
+
+  /// The page's conversation moved on under a sheet it did not close (the
+  /// chat's id unchanged): Save says so instead of doing nothing.
+  func testASaveOnceTheOwnerHasGoneSaysWhyAndSendsNothing() async {
+    host.answer(Methods.ChatSettingsGet.self, form())
+    let model = await settings()
+    model.set("temperature", mode: .custom, text: "0.4")
+    shown = ("c1", 2)
+    let outcome = await model.save()
+    XCTAssertEqual(outcome, .ignored)
+    XCTAssertEqual(model.failure, .ownerChanged)
+    XCTAssertFalse(model.canSave)
+    XCTAssertEqual(host.count(Methods.ChatSettingsSave.self), 0)
+    XCTAssertEqual(model.edit("temperature")?.text, "0.4", "the edits stay")
+  }
+
+  func testResetAllIsOfferedOnlyForWhatTheAccountMayChange() async {
+    var locked = form()
+    locked.canEditSystemPrompt = false
+    locked.systemPrompt = ChatSettingField(key: "system", kind: .text, mode: .custom, text: "Be brief")
+    host.answer(Methods.ChatSettingsGet.self, locked)
+    let model = await settings()
+    XCTAssertFalse(model.canResetAll, "only the locked prompt holds a value of its own")
+    model.set("temperature", mode: .custom, text: "0.4")
+    XCTAssertTrue(model.canResetAll)
+    model.resetAll()
+    XCTAssertEqual(model.edit("system")?.text, "Be brief")
+    XCTAssertFalse(model.canResetAll)
   }
 
   func testAnAccountChangeEndsTheSheet() async {
@@ -219,7 +267,18 @@ final class ChatPageSheetsTests: XCTestCase {
     model.set("temperature", mode: .custom, text: "1")
     XCTAssertEqual(model.edit("temperature")?.text, "0.4", "the summary takes no edits")
 
-    await model.turnOnAdvanced()
+    // A second tap before the first answers sends nothing, so no second
+    // reload can replace what is typed into the editor meanwhile.
+    host.hold(Methods.SettingsSet.self)
+    let first = Task { await model.turnOnAdvanced() }
+    await untilHeld(Methods.SettingsSet.self)
+    XCTAssertFalse(model.canTurnOnAdvanced)
+    let second = Task { await model.turnOnAdvanced() }
+    await settle()
+    host.release(Methods.SettingsSet.self)
+    host.release(Methods.SettingsSet.self)
+    await first.value
+    await second.value
     XCTAssertEqual(host.params(Methods.SettingsSet.self).map(\.advancedFeaturesEnabled), [true])
     XCTAssertEqual(host.count(Methods.ChatSettingsGet.self), 2)
     XCTAssertTrue(model.editing)
@@ -261,6 +320,35 @@ final class ChatPageSheetsTests: XCTestCase {
     XCTAssertEqual(sections.map(\.title), [strings.hermesContextWindow, strings.hermesContextTotals])
     XCTAssertEqual(sections.first?.rows, [ChatContextRows.Row(label: strings.hermesContextNoWindow)])
     XCTAssertFalse(server.compactOffered)
+  }
+
+  func testAnOverfullWindowReadsAsFull() {
+    let strings = ConduitStrings(languageTag: "en")
+    let row = ChatContextRows.sections(
+      HermesContextReportDto(contextUsed: 120_000, contextMax: 100_000), strings
+    ).first?.rows.first
+    XCTAssertEqual(row?.fill, 1)
+    XCTAssertEqual(row?.value, strings.hermesContextPercentFull(percent: 100))
+  }
+
+  /// What was typed for a compaction that worked goes before the field is
+  /// back, so nothing typed during the refresh after it is lost.
+  func testACompactionThatWorkedClearsItsFocusBeforeTheFieldComesBack() async {
+    shown = ("h1", 1)
+    host.answer(Methods.HermesContextGet.self, gateway)
+    host.answer(Methods.HermesContextCompact.self, HermesCompactResultDto(outcome: .compacted))
+    let model = context()
+    await model.load()
+    var cleared = false
+    var enabledBeforeCleared = false
+    model.onChange = { if model.compactEnabled, !cleared, model.note != nil { enabledBeforeCleared = true } }
+    host.hold(Methods.HermesContextGet.self)
+    let compacting = Task { await model.compact(focus: "tests") { cleared = true } }
+    await untilHeld(Methods.HermesContextGet.self)
+    XCTAssertTrue(cleared, "cleared once the compaction answered, before the refresh")
+    XCTAssertFalse(enabledBeforeCleared)
+    host.release(Methods.HermesContextGet.self)
+    await compacting.value
   }
 
   func testCompactNowWhileAReplyRunsSendsNothing() async {
