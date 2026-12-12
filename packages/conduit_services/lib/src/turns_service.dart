@@ -1753,15 +1753,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
               HermesFilesRefusedException() => OpenChatSend._hermesFilesRefused(
                 error,
               ),
-              ComparisonAdmissionException() => RpcError(
-                code: ConduitErrorCodes.invalidParams,
-                args: <String, String>{
-                  'reason': error.reason.name,
-                  if (error.modelIds.isNotEmpty)
-                    'models': error.modelIds.join(','),
-                },
-                debugMessage:
-                    'the comparison was refused: ${error.reason.name}',
+              ComparisonAdmissionException() => OpenChatSend.comparisonRefused(
+                error,
               ),
               _ => error,
             }, stackTrace);
