@@ -92,6 +92,9 @@ pub struct SheetHost<V: SheetBody> {
     /// The height last asked of the window, so a request never repeats
     /// while AppKit resizes it.
     requested: Rc<Cell<Option<f32>>>,
+    /// Whether the dialog's title bar was last asked to be dark (off the
+    /// Mac: [`conduit_components::window::title_bar_dark`]).
+    title_dark: conduit_components::window::TitleBarShown,
     /// The footer's height as last laid out.
     footer_height: Rc<Cell<f32>>,
     /// The body is taller than the sheet: a hairline marks where it
@@ -277,6 +280,7 @@ pub(crate) fn open_on<V: SheetBody>(
                 room,
                 hang,
                 title,
+                title_dark: Cell::new(None),
                 requested: Rc::new(Cell::new(None)),
                 footer_height: Rc::new(Cell::new(0.)),
                 overflowing: Rc::new(Cell::new(false)),
@@ -917,6 +921,9 @@ pub(crate) fn size_content(window: &Window, width: f32, height: f32, cx: &App) {
 impl<V: SheetBody> Render for SheetHost<V> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.conduit().clone();
+        if self.hang == Hang::Dialog {
+            conduit_components::window::title_bar_dark(window, t.dark, &self.title_dark);
+        }
         let (page, _) = grouped_tones(&t);
         let requested = self.requested.clone();
         let footer_height = self.footer_height.clone();
@@ -1520,54 +1527,4 @@ mod tests {
 
 /// A main window with stores for sheet tests, an account signed in.
 #[cfg(test)]
-pub mod bench {
-    use gpui_kit::{TestAppContext, VisualTestContext};
-
-    use crate::stores::Stores;
-    use crate::stores::accounts::tests::{account, list};
-    use crate::stores::rpc::fake::FakeDaemon;
-
-    struct Parent;
-
-    impl gpui_kit::Render for Parent {
-        fn render(
-            &mut self,
-            _: &mut gpui_kit::Window,
-            _: &mut gpui_kit::Context<Self>,
-        ) -> impl gpui_kit::IntoElement {
-            gpui_kit::div()
-        }
-    }
-
-    pub fn bench(cx: &mut TestAppContext) -> (FakeDaemon, Stores, &mut VisualTestContext) {
-        let daemon = FakeDaemon::new();
-        let scratch = crate::temp_dir_kept_for_test();
-        let stores = cx.update(|cx| {
-            crate::views::test_globals(cx);
-            // Questions answer "no" (keep editing) unless a test says, and
-            // beeps are counted.
-            cx.set_global(crate::shell::sheet::AutoAnswer(Some(false)));
-            cx.set_global(crate::shell::sheet::Beeps::default());
-            Stores::for_test(daemon.rpc(), &scratch, cx)
-        });
-        stores.accounts.update(cx, |a, cx| {
-            a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
-        });
-        let (_, vcx) = cx.add_window_view(|_, _| Parent);
-        (daemon, stores, vcx)
-    }
-
-    /// Settings makes Blake's account the active one.
-    pub fn switch_account(stores: &Stores, vcx: &mut VisualTestContext) {
-        stores.accounts.update(vcx, |a, cx| {
-            a.adopt(
-                list(vec![
-                    account("a", "Avery", false, true),
-                    account("b", "Blake", true, true),
-                ]),
-                cx,
-            )
-        });
-        vcx.run_until_parked();
-    }
-}
+pub mod bench;

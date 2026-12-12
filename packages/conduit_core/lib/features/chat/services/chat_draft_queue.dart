@@ -161,6 +161,18 @@ bool _canDrainRoute(dynamic read) {
       read(temporaryChatEnabledProvider) == true;
 }
 
+/// Whether [chat], a [kind] chat, is stored nowhere, as its send decides: an
+/// Open WebUI chat whose `local:` id is its own (not one still being made),
+/// or a Direct or Apple chat with a `local:` id and no store.
+bool _temporary(dynamic read, Conversation chat, ChatDraftQueueChat kind) =>
+    isTemporaryChat(chat.id) &&
+    switch (kind) {
+      ChatDraftQueueChat.openWebUi =>
+        read(temporaryChatEnabledProvider) == true,
+      ChatDraftQueueChat.device => chatStorageKindOf(chat) == null,
+      ChatDraftQueueChat.libreChat || ChatDraftQueueChat.hermes => false,
+    };
+
 /// Whether a draft may be queued now: a response is running on a conversation
 /// that takes queued turns. Existing drafts stay visible and manageable
 /// whatever this says.
@@ -406,10 +418,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
           drafts: [draft],
           kind: kind,
           account: chatDraftQueueAccount(ref.read, kind),
-          temporary:
-              isTemporaryChat(active.id) &&
-              kind == ChatDraftQueueChat.openWebUi &&
-              ref.read(temporaryChatEnabledProvider) == true,
+          temporary: _temporary(ref.read, active, kind),
           answerUnseen: true,
         ),
       ];
@@ -541,7 +550,9 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
           account: from.account,
           temporary: from.temporary,
           held: from.held,
-          answerUnseen: from.answerUnseen,
+          // A hold is the answer's that caused it: an answer that ended well
+          // since lets the draft go.
+          answerUnseen: from.answerUnseen || from.held,
         ),
       ];
     } else {
@@ -664,12 +675,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       ),
     );
     try {
-      String? lastAnswer() => ref
-          .read(chatMessagesProvider)
-          .where((message) => message.role == 'assistant')
-          .lastOrNull
-          ?.id;
-      final stopping = lastAnswer();
+      final stopping = _answerStarts;
       final stopped = await (_answersFromOpenWebUi(queue)
           ? stopOpenWebUiMainResponse(ref)
           : ref.read(stopGenerationSettledProvider)());
@@ -680,18 +686,24 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         // possibly still running. It waits for the user to retry instead.
         _replace(
           queueId,
-          (queue) => queue._copyWith(admissionFailed: true, stopRefused: true),
+          (queue) => queue._copyWith(
+            admissionFailed: true,
+            stopRefused: true,
+            refusal: () => null,
+          ),
         );
         return ChatDraftSendNowOutcome.stopFailed;
       }
       // Some runs end after their Stop settles (a LibreChat run ends when its
       // server says so): the draft goes once the stopped one has, never
-      // beside the others, which wait while this one is stopping. A newer
-      // answer is not waited for: the draft then waits behind it, queued.
+      // beside the others, which wait while this one is stopping. The run is
+      // followed, not its answer's id, which a later frame may rename. A
+      // newer answer is not waited for: the draft then waits behind it,
+      // queued.
       while (ref.mounted &&
           _active?.id == queueId &&
           ref.read(chatMainAnswerActiveProvider) &&
-          lastAnswer() == stopping) {
+          _answerStarts == stopping) {
         await (_answerWaits..add(Completer<void>())).last.future;
       }
       if (!ref.mounted ||
@@ -752,7 +764,11 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
   /// of an answer writes no queue state in the frame that rebuilds it.
   final Set<String> _answerStartedIn = <String>{};
 
+  /// How many answers have started on screen.
+  int _answerStarts = 0;
+
   void _answerStarted() {
+    _answerStarts++;
     final queueId = _active?.id;
     if (queueId != null) _answerStartedIn.add(queueId);
   }
@@ -988,6 +1004,11 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         if (!ref.mounted) return ChatDraftSendNowOutcome.changed;
         continue;
       }
+      // Nothing is owed now: a Stop once refused has gone through, so Send
+      // Now has nothing left to ask again, whatever becomes of the batch.
+      if (state.any((queue) => queue.id == queueId && queue.stopRefused)) {
+        _replace(queueId, (queue) => queue._copyWith(stopRefused: false));
+      }
       if (!hostWaited) {
         hostWaited = true;
         // A wait that fails, or a host that throws instead of waiting, admits
@@ -1015,12 +1036,6 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         continue;
       }
       break;
-    }
-    // Nothing is owed now: a Stop once refused has gone through, so Send Now
-    // has nothing left to ask again.
-    if (ref.mounted &&
-        state.any((queue) => queue.id == queueId && queue.stopRefused)) {
-      _replace(queueId, (queue) => queue._copyWith(stopRefused: false));
     }
     // Waiting on the server (or the host) leaves the composer free, so another
     // answer may have started meanwhile. A turn is not sent over it: the drafts
@@ -1216,6 +1231,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
         phase: ChatDraftQueuePhase.idle,
         frozenDraftIds: const <String>[],
         admissionFailed: here ? true : queue.admissionFailed,
+        refusal: here ? () => null : null,
         stopRefused: here && stop && !stored ? true : queue.stopRefused,
       ),
     );

@@ -138,6 +138,9 @@ pub struct SetupWindow {
     page: Option<Page>,
     fit: Rc<Fit>,
     scroll: ScrollHandle,
+    /// Whether the title bar was last asked to be dark (off the Mac:
+    /// [`conduit_components::window::title_bar_dark`]).
+    title_dark: conduit_components::window::TitleBarShown,
     _reveal: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -215,6 +218,7 @@ impl SetupWindow {
             page: None,
             fit: Rc::default(),
             scroll: ScrollHandle::new(),
+            title_dark: Cell::new(None),
             _reveal: reveal_later,
             _subscriptions: subscriptions,
         }
@@ -471,6 +475,8 @@ impl Focusable for SetupWindow {
 
 impl Render for SetupWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let dark = cx.conduit().dark;
+        conduit_components::window::title_bar_dark(window, dark, &self.title_dark);
         let l10n = cx.l10n().clone();
         let (status, blocked) = self.status(cx);
         let page = self.page(cx);
