@@ -1149,6 +1149,7 @@
   "processingRecording": "处理中...",
   "audioRecordingSaved": "音频录制已保存",
   "microphonePermissionDenied": "麦克风权限被拒绝",
+  "speechRecognitionPermissionDenied": "语音识别权限被拒绝",
   "recordingFailed": "录音失败",
   "removeFileConfirm": "从笔记中移除此文件？",
   "fileRemoved": "文件已移除",

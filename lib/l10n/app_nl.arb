@@ -1148,6 +1148,7 @@
   "processingRecording": "Verwerken...",
   "audioRecordingSaved": "Audio-opname opgeslagen",
   "microphonePermissionDenied": "Microfoontoegang geweigerd",
+  "speechRecognitionPermissionDenied": "Toegang tot spraakherkenning geweigerd",
   "recordingFailed": "Opname mislukt",
   "removeFileConfirm": "Dit bestand uit de notitie verwijderen?",
   "fileRemoved": "Bestand verwijderd",

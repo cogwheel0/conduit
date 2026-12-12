@@ -1149,6 +1149,7 @@
   "processingRecording": "處理中...",
   "audioRecordingSaved": "音訊錄製已儲存",
   "microphonePermissionDenied": "麥克風權限被拒絕",
+  "speechRecognitionPermissionDenied": "語音辨識權限被拒絕",
   "recordingFailed": "錄音失敗",
   "removeFileConfirm": "從筆記中移除此檔案？",
   "fileRemoved": "檔案已移除",

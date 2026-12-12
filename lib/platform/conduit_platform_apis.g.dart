@@ -407,6 +407,12 @@ enum PlatformNativeChatPageHandOffKind {
   /// The person pressed the action the composer's notice `revision`
   /// offered ([PlatformNativeChatPageState.composerNoticeAction]).
   composerNoticeAction,
+
+  /// Attach images pasted (`paths`, shown as `names`) for `revision`'s owner.
+  pasteImages,
+
+  /// Start a voice call; its screen is Flutter's page's, which shows it.
+  voiceCall,
 }
 
 /// How a system-browser sign-in ended.
@@ -5363,6 +5369,7 @@ class PlatformNativeChatPageState {
     this.composerNoticeAction,
     this.attachActions,
     required this.tray,
+    this.pasteOwner,
   });
 
   /// The app's open chat, as the protocol's `chats.list` names it; null on
@@ -5463,9 +5470,8 @@ class PlatformNativeChatPageState {
   int composerNoticeRevision;
 
   /// What the composer's notice offers to do about it, as its button's
-  /// label (Retry, for a draft that could not be read or saved): pressed,
-  /// it comes back as a `composerNoticeAction` hand-off with the notice's
-  /// revision. Null: the notice only says.
+  /// label (Retry, Open Settings): pressed, it comes back as a
+  /// `composerNoticeAction` hand-off with the notice's revision; null: none.
   String? composerNoticeAction;
 
   /// The composer's attach panel, as the standard page's plus lists it for
@@ -5473,8 +5479,11 @@ class PlatformNativeChatPageState {
   /// yet (plus shows, with the last list the page had).
   List<PlatformKeyboardAttachmentActionConfig>? attachActions;
 
-  /// The composer's tray: its files and context.
+  /// The composer's tray: its files and context; [pasteOwner]: the attach
+  /// generation a pasted image is taken for, null where none is taken.
   List<PlatformNativeChatTrayItem> tray;
+
+  int? pasteOwner;
 
   List<Object?> _toList() {
     return <Object?>[
@@ -5511,6 +5520,7 @@ class PlatformNativeChatPageState {
       composerNoticeAction,
       attachActions,
       tray,
+      pasteOwner,
     ];
   }
 
@@ -5555,6 +5565,7 @@ class PlatformNativeChatPageState {
       attachActions: (result[31] as List<Object?>?)
           ?.cast<PlatformKeyboardAttachmentActionConfig>(),
       tray: (result[32]! as List<Object?>).cast<PlatformNativeChatTrayItem>(),
+      pasteOwner: result[33] as int?,
     );
   }
 
@@ -5600,7 +5611,8 @@ class PlatformNativeChatPageState {
         _deepEquals(composerNoticeRevision, other.composerNoticeRevision) &&
         _deepEquals(composerNoticeAction, other.composerNoticeAction) &&
         _deepEquals(attachActions, other.attachActions) &&
-        _deepEquals(tray, other.tray);
+        _deepEquals(tray, other.tray) &&
+        _deepEquals(pasteOwner, other.pasteOwner);
   }
 
   @override
@@ -5609,7 +5621,7 @@ class PlatformNativeChatPageState {
 
   @override
   String toString() {
-    return 'PlatformNativeChatPageState(chatId: $chatId, title: $title, model: $model, showsModel: $showsModel, readOnly: $readOnly, temporary: $temporary, hermes: $hermes, answering: $answering, temporaryAction: $temporaryAction, temporaryActionEnabled: $temporaryActionEnabled, computer: $computer, showsNewChat: $showsNewChat, rightToLeft: $rightToLeft, languageTag: $languageTag, pageColor: $pageColor, pageTextColor: $pageTextColor, draft: $draft, draftChatId: $draftChatId, draftRead: $draftRead, draftRevision: $draftRevision, sendOnEnter: $sendOnEnter, regenerates: $regenerates, deletes: $deletes, inlineActions: $inlineActions, readAloudMessageId: $readAloudMessageId, readAloud: $readAloud, readAloudUsable: $readAloudUsable, dictation: $dictation, composerNotice: $composerNotice, composerNoticeRevision: $composerNoticeRevision, composerNoticeAction: $composerNoticeAction, attachActions: $attachActions, tray: $tray)';
+    return 'PlatformNativeChatPageState(chatId: $chatId, title: $title, model: $model, showsModel: $showsModel, readOnly: $readOnly, temporary: $temporary, hermes: $hermes, answering: $answering, temporaryAction: $temporaryAction, temporaryActionEnabled: $temporaryActionEnabled, computer: $computer, showsNewChat: $showsNewChat, rightToLeft: $rightToLeft, languageTag: $languageTag, pageColor: $pageColor, pageTextColor: $pageTextColor, draft: $draft, draftChatId: $draftChatId, draftRead: $draftRead, draftRevision: $draftRevision, sendOnEnter: $sendOnEnter, regenerates: $regenerates, deletes: $deletes, inlineActions: $inlineActions, readAloudMessageId: $readAloudMessageId, readAloud: $readAloud, readAloudUsable: $readAloudUsable, dictation: $dictation, composerNotice: $composerNotice, composerNoticeRevision: $composerNoticeRevision, composerNoticeAction: $composerNoticeAction, attachActions: $attachActions, tray: $tray, pasteOwner: $pasteOwner)';
   }
 }
 
@@ -5665,7 +5677,7 @@ class PlatformNativeChatPageHandOff {
   /// Whether the send a `sendSettled` names was taken.
   bool? accepted;
 
-  /// The files an `attachFiles` attaches, and their names.
+  /// The files an `attachFiles` or `pasteImages` attaches, and their names.
   List<String>? paths;
 
   List<String>? names;
