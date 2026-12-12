@@ -417,4 +417,31 @@ void main() {
       const QueuedCompletionDto(offline: true),
     );
   });
+
+  test('a refused queued answer shows the server\'s words alone', () {
+    expect(
+      queuedCompletionDto(
+        const QueuedCompletionDisplay(
+          assistantMessageId: 'a',
+          phase: QueuedCompletionPhase.failed,
+          isOffline: false,
+          lastError:
+              'SyncTerminalException(400): Chat completion failed (400): '
+              'Unsupported parameter: reasoning_effort',
+        ),
+      ).error,
+      'Unsupported parameter: reasoning_effort',
+    );
+    expect(
+      queuedCompletionDto(
+        const QueuedCompletionDisplay(
+          assistantMessageId: 'a',
+          phase: QueuedCompletionPhase.failed,
+          isOffline: false,
+          lastError: 'SyncTerminalException(null): The model is unavailable',
+        ),
+      ).error,
+      'The model is unavailable',
+    );
+  });
 }

@@ -233,12 +233,19 @@ final class QueuedCompletionsService {
   }
 }
 
-/// [display] as the wire carries it.
+/// The type and status the outbox keeps before a refusal's words
+/// (`SyncTerminalException(400): Chat completion failed (400): …`).
+final RegExp _refusalPrefix = RegExp(
+  r'^(?:SyncTerminalException\(\w*\): )?(?:Chat completion failed \(\d+\): )?',
+);
+
+/// [display] as the wire carries it: a refusal's error is the server's
+/// words alone, without the type and status the outbox keeps before them.
 QueuedCompletionDto queuedCompletionDto(
   QueuedCompletionDisplay display, {
   bool reasoningEffortRejected = false,
 }) {
-  final error = display.lastError?.trim();
+  final error = display.lastError?.replaceFirst(_refusalPrefix, '').trim();
   return QueuedCompletionDto(
     failed: display.showsFailed,
     offline: display.isOffline,
