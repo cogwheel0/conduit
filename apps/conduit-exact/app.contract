@@ -340,7 +340,7 @@ shape Message
 
 fn displayed(m: Message, picks: string[]): ComparedAnswer = match m.comparison.filter(a => picks.includes(a.id)).at(0) { case some(a) => a, case none => match m.comparison.filter(a => a.id == m.id).at(0) { case some(a) => a, case none => ComparedAnswer(index=-1, sources=[], usage=none, current=true, position=1, total=1, previous="", next="", mergeable=false, preview="", canStop=false, id=m.id, name=m.author, number=0, numbered=false, failed=false, streaming=false, body=m.body, sections=m.sections, merged="") } }
 fn alternate(a: ComparedAnswer): AnswerVersion = AnswerVersion(id=a.id, index=a.index, position=a.position, current=false, author=a.name, body=a.body, streaming=a.streaming, usage=a.usage, sources=(a.sections.filter(b => b.kind == "sources").length > 0 ? [] : a.sources), selectable=false)
-fn previews(m: Message, picks: string[], opened: string): AnswerVersion[] = m.comparison.length == 0 ? (m.id == opened ? m.versions : []) : [displayed(m, picks)].filter(a => a.id != m.id).map(a => alternate(a))
+fn previews(m: Message, picks: string[], opened: string): AnswerVersion[] = m.mine ? [] : m.comparison.length == 0 ? (m.id == opened ? m.versions : []) : [displayed(m, picks)].filter(a => a.id != m.id).map(a => alternate(a))
 fn shownUsage(m: Message, index: number, versions: AnswerVersion[]): option<Usage> = index < 0 ? m.usage : match versions.filter(v => v.index == index).at(0) { case some(v) => v.usage, case none => none }
 fn slotLabel(a: ComparedAnswer): string = a.numbered ? t("chatComparisonSlotLabel", model=(a.name == "" ? t("chatComparisonUnnamedModel") : a.name), number=a.number) : a.name
 
@@ -599,6 +599,7 @@ component App
   state expandedMessage = ""
   state expandedPart = ""
   state versionsId = ""
+  state versionOwner = ""
   state selectingFrom = ""
   mutation selectedVersion as shape Reply refreshes thread, history, catalog then finishSelection
   state revisionId = ""
@@ -1342,7 +1343,13 @@ component App
   action disclose(id: string, part: string)
     expandedPart = expandedMessage == id and expandedPart == part ? "" : part
     expandedMessage = id
+  action pickQuestion(m: Message, position: number)
+    let other = match m.versions.filter(v => v.position == position and v.selectable).at(0) { case some(v) => v.id, case none => "" }
+    if canBranch and not busy and not pending(thread) and openAccount != "" and (versionsId != m.id or versionOwner == openAccount) and other != ""
+      selectingFrom = active
+      send selectedVersion = useQuestion(openAccount, active, m.id, other)
   action showVersions(id: string)
+    versionOwner = openAccount
     expandedMessage = ""
     versionsId = versionsId == id ? "" : id
     usageId = ""
@@ -1948,6 +1955,25 @@ component App
                         else if a.id == "delete" and thread.deletable and not thread.readOnly
                           button min-width=48 min-height=48 press=checkDeletion(m.id) disabled=busy aria-label=t("delete") testId=`delete-${m.id}`
                             image "symbol:delete"
+                    if canBranch and openAccount != "" and m.versions.length > 1
+                      for here in m.versions.filter(v => v.current) key=here.position
+                        row flex-wrap="wrap" align-items="center" gap=6
+                          button min-height=48 min-width=48 press=pickQuestion(m, here.position - 1) disabled=(busy or pending(thread) or here.position == 1) testId=`previous-question-${m.id}`
+                            text t("previousLabel") overflow-wrap="break-word"
+                          button min-height=48 min-width=48 press=showVersions(m.id) disabled=busy aria-expanded=(versionsId == m.id) aria-label=t("chatBranchSwitcherSemantics", position=here.position, total=m.versions.length) testId=`questions-${m.id}`
+                            text `${here.position} / ${m.versions.length}`
+                          button min-height=48 min-width=48 press=pickQuestion(m, here.position + 1) disabled=(busy or pending(thread) or here.position == m.versions.length) testId=`next-question-${m.id}`
+                            text t("nextLabel") overflow-wrap="break-word"
+                      if versionsId == m.id and versionOwner == openAccount
+                        column gap=6 padding=12 border-radius=14 background-color="-exact-fill"
+                          text t("chatBranchSheetDescription") font="-exact-footnote" overflow-wrap="break-word"
+                          for v in m.versions key=v.position
+                            button min-height=48 padding=8 text-align="left" press=pickQuestion(m, v.position) disabled=(busy or pending(thread) or not v.selectable) aria-pressed=v.current testId=`select-question-${v.position}`
+                              column flex=1 min-width=0 align-items="flex-start"
+                                text t("chatBranchVersionTitle", position=v.position) font="-exact-headline"
+                                text v.body overflow-wrap="break-word" testId=`question-body-${v.position}`
+                              if v.current
+                                image "symbol:checkmark"
                   else if not m.report and not m.mine and (m.comparison.length == 0 or displayed(m, comparePicks).id == m.id)
                     match m.queued
                       case some(q)

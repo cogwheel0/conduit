@@ -1480,3 +1480,38 @@ test "choose merge sources in slot order and reset on cancel"
   clock settle
   expect tree missing "confirm-merge"
   expect tree has "merged-leaf"
+
+test "edited follow-up keeps its replies until a previous or next question is selected"
+  answer source accounts with {"adding":false,"rows":[{"id":"garden","kind":"openWebUi","name":"Garden","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
+  answer source useQuestion with {"id":"a"}
+  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","author":"","body":"First","files":[],"report":false,"mine":true,"actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[{"id":"old","position":1,"body":"Before","author":"","current":false,"selectable":true,"index":0,"streaming":false,"sources":[{"position":1,"label":"Elm","snippet":"Trees"}],"usage":{"percent":"25%","used":"128","total":"512","generationRate":"18.4","generationTokens":"18","promptRate":"","promptTokens":"","reasoningTokens":"","totalTokens":"128","totalSeconds":"0.64","queueSeconds":"0.005","loadSeconds":"","incomplete":true}},{"id":"leaf","position":2,"body":"First","author":"","current":true,"selectable":false,"index":-1,"streaming":false,"sources":[],"usage":null}],"editable":false,"comparison":[],"suggestions":[]}],"branchable":true,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  clock data
+  tap "chat-a"
+  clock data
+  clock settle
+  expect disabled "next-question-leaf"
+  expect enabled "previous-question-leaf"
+  tap "questions-leaf"
+  expect text "question-body-1" == "Before"
+  expect tree missing "copy-version-leaf-0"
+  tap "questions-leaf"
+  expect tree missing "question-body-1"
+  expect tree has "message-leaf"
+  tap "previous-question-leaf"
+  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"old","author":"","body":"Before","files":[],"report":false,"mine":true,"actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[{"id":"old","position":1,"body":"Before","author":"","current":true,"selectable":false,"index":-1,"streaming":false,"sources":[{"position":1,"label":"Elm","snippet":"Trees"}],"usage":{"percent":"25%","used":"128","total":"512","generationRate":"18.4","generationTokens":"18","promptRate":"","promptTokens":"","reasoningTokens":"","totalTokens":"128","totalSeconds":"0.64","queueSeconds":"0.005","loadSeconds":"","incomplete":true}},{"id":"leaf","position":2,"body":"First","author":"","current":false,"selectable":true,"index":0,"streaming":false,"sources":[],"usage":null}],"editable":false,"comparison":[],"suggestions":[]}],"branchable":true,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  clock data
+  clock settle
+  expect tree has "message-old"
+  expect disabled "previous-question-old"
+  tap "questions-old"
+  tap "select-question-2"
+  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","author":"","body":"First","files":[],"report":false,"mine":true,"actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[{"id":"old","position":1,"body":"Before","author":"","current":false,"selectable":true,"index":0,"streaming":false,"sources":[{"position":1,"label":"Elm","snippet":"Trees"}],"usage":{"percent":"25%","used":"128","total":"512","generationRate":"18.4","generationTokens":"18","promptRate":"","promptTokens":"","reasoningTokens":"","totalTokens":"128","totalSeconds":"0.64","queueSeconds":"0.005","loadSeconds":"","incomplete":true}},{"id":"leaf","position":2,"body":"First","author":"","current":true,"selectable":false,"index":-1,"streaming":false,"sources":[],"usage":null}],"editable":false,"comparison":[],"suggestions":[]}],"branchable":true,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  clock data
+  clock settle
+  expect tree missing "question-body-2"
+  expect tree has "message-leaf"
+  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","author":"","body":"First","files":[],"report":false,"mine":true,"actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[{"id":"old","position":1,"body":"Before","author":"","current":false,"selectable":true,"index":0,"streaming":false,"sources":[{"position":1,"label":"Elm","snippet":"Trees"}],"usage":{"percent":"25%","used":"128","total":"512","generationRate":"18.4","generationTokens":"18","promptRate":"","promptTokens":"","reasoningTokens":"","totalTokens":"128","totalSeconds":"0.64","queueSeconds":"0.005","loadSeconds":"","incomplete":true}},{"id":"leaf","position":2,"body":"First","author":"","current":true,"selectable":false,"index":-1,"streaming":false,"sources":[],"usage":null}],"editable":false,"comparison":[],"suggestions":[]}],"branchable":true,"deletable":true,"continuable":false,"readOnly":false,"streaming":true,"error":false}
+  clock data
+  expect disabled "previous-question-leaf"

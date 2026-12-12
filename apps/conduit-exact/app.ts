@@ -152,6 +152,11 @@ function versions(m: Message, chat: Detail) {
     seen.add(id)
   }
   const branch = !!chat.abilities.branch && !chat.readOnly && !chat.summary.readOnly
+  // The transcript omits first-question alternatives. The overview can
+  // still reach those branches, but its tree order isn't the server order.
+  if (m.role === 'user' && (!branch || m.serverRows?.length || m.queued || repeated.size ||
+      order.size !== entries.length || m.siblingIds?.length !== entries.length ||
+      entries.some(v=>!v.id || !order.has(v.id)))) return []
   const index = (v: Version) => order.get(v.id) ?? order.size
   return entries.sort((a,b) => index(a) - index(b)).map((v,i) => ({
     id:v.id, position:i+1, current:v === m, body:v.content,
@@ -299,7 +304,7 @@ export const sources: Sources = {
           id: m.id, report, mine: !report && m.role === 'user',
           author: assistant ? m.answer?.displayName || m.modelName || '' : '',
           usage: assistant ? statistics(m.usage) : null,
-          versions: assistant && !m.queued ? versions(m,chat) : [],
+          versions: (assistant || m.role === 'user') && !m.queued ? versions(m,chat) : [],
           actions: assistant ? footer(m.answer) : !report && m.role === 'user'
             ? (m.questionActions ?? []).filter(id => ['edit','copy','delete'].includes(id)).map(id => ({id,enabled:true}))
             : [],
@@ -368,6 +373,15 @@ export const sources: Sources = {
   forkChat: async ([chatId,messageId], _store, _storage, host) => {
     const fork = await call<{chatId:string}>(host,'chats.fork',{chatId,messageId})
     return {id:fork.chatId}
+  },
+  useQuestion: async ([account,chatId,id,other], store, storage, host) => {
+    await requireAccount(host,account)
+    const {chat} = await call<{chat:Detail|null}>(host,'chats.get',{id:chatId})
+    const question = chat?.messages.find(m=>!m.hidden && m.role === 'user' && m.id === id)
+    if (!chat || !question || chat.summary.answering ||
+        !versions(question,chat).some(v=>v.id === other && v.selectable)) throw Error('Question changed')
+    await requireAccount(host,account)
+    return sources.useVersion([chatId,id,other],store,storage,host)
   },
   useVersion: async ([chatId,alternativeTo,messageId], _store, _storage, host) => {
     const {chat} = await call<{chat:Detail|null}>(host,'chats.setCurrent',{chatId,messageId,...(alternativeTo ? {alternativeTo} : {})})

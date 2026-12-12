@@ -479,9 +479,22 @@ test('an unsent answer retains the server refusal and its recovery choices', asy
 })
 
 test('the outline keeps edited questions with their replies and marks the active path', async () => {
+  const writes:unknown[]=[]
+  let owner='maple', branch=true
+  const versions=[{id:'first-edit',content:'Other'}]
+  const question={id:'second-edit',role:'user',content:'Later',versions,siblingIds:['second-edit','first-edit']}
   const host: NativeModule = {
     available:true, watch() {}, call() { throw Error('No synchronous RPC') },
-    async later({method}) {
+    async later({method,params}) {
+      if (method === 'accounts.list') return {result:{primary:'openWebUi',activeAccountId:owner}}
+      if (method === 'chats.setCurrent') {
+        writes.push(params)
+        return {result:{chat:{summary:{id:'garden'}}}}
+      }
+      if (method === 'chats.get') return {result:{chat:{
+        summary:{title:'Trees'},abilities:{branch},
+        messages:[question,{...question,id:'report',serverRows:[{title:'Task'}]}],
+      }}}
       if (method !== 'chats.tree') return {result:{}}
       return {result:{chatId:'garden',currentId:'second',nodes:[
         {id:'new',role:'user',timestampMs:3,preview:'New'},
@@ -499,6 +512,26 @@ test('the outline keeps edited questions with their replies and marks the active
     ['Old',false,true],['One',false,false],['New',true,true],['Two',true,false],['Water plants',false,false],
   ])
   expect(rows[0].indent).toBe(rows[1].indent)
+  const env=[{} as Store,{} as Storage,host] as const
+  const read=async()=> (await sources.transcript(['garden'],...env)).rows
+  const edited=await read()
+  expect(edited[0].versions.map(v=>[v.id,v.position,v.selectable])).toEqual([
+    ['second-edit',1,false],['first-edit',2,true],
+  ])
+  expect(edited[1].versions).toEqual([])
+  const select=()=>sources.useQuestion(['maple','garden','second-edit','first-edit'],...env)
+  expect(await select()).toEqual({id:'garden'})
+  owner='oak'
+  await expect(select()).rejects.toThrow()
+  owner='maple'
+  branch=false
+  expect((await read())[0].versions).toEqual([])
+  await expect(select()).rejects.toThrow()
+  branch=true
+  question.siblingIds=[]
+  expect((await read())[0].versions).toEqual([])
+  await expect(select()).rejects.toThrow()
+  expect(writes).toEqual([{chatId:'garden',alternativeTo:'second-edit',messageId:'first-edit'}])
 })
 
 test('Apple setup requires both the core onboarding decision and a ready on-device model', async () => {
