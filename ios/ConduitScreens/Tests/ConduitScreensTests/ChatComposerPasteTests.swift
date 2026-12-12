@@ -90,14 +90,26 @@ final class ChatComposerPasteTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: copies[0].0.path))
   }
 
-  /// A question edit began while the images were copied: the edit takes no
-  /// attachments, and one added under it could not be seen or removed.
-  func testAPasteThatArrivesWhileAQuestionIsEditedIsDroppedWithItsCopies() {
-    let owner = PastedImages.Owner(chatId: "chat-ebb", conversation: 3, generation: 7)
-    let copies = staged([image(.png)])
-    var editing = owner
-    editing.editing = true
-    XCTAssertFalse(PastedImages.keeps(copies, pastedFor: owner, shown: editing, folder: folder))
-    XCTAssertFalse(FileManager.default.fileExists(atPath: copies[0].0.path))
+  /// A question edit began while the images were copied, whether it is
+  /// still open or was cancelled already: the edit takes no attachments,
+  /// and one added under it could not be seen or removed.
+  func testAPasteOverWhichAQuestionEditBeganIsDroppedWithItsCopies() {
+    var edits = ComposerEditing()
+    let owner = PastedImages.Owner(chatId: "chat-ebb", conversation: 3, generation: 7, edits: edits.begun)
+    var shown = owner
+    XCTAssertTrue(PastedImages.keeps(staged([image(.png)]), pastedFor: owner, shown: shown, folder: folder))
+
+    let open = staged([image(.png)])
+    edits.begin("q1", original: "Tides?", conversation: 3)
+    shown.edits = edits.begun
+    XCTAssertFalse(PastedImages.keeps(open, pastedFor: owner, shown: shown, folder: folder), "an edit is open")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: open[0].0.path))
+
+    let cancelled = staged([image(.png)])
+    edits.end()
+    shown.edits = edits.begun
+    XCTAssertFalse(
+      PastedImages.keeps(cancelled, pastedFor: owner, shown: shown, folder: folder), "begun, then cancelled")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: cancelled[0].0.path))
   }
 }

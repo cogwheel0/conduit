@@ -15,14 +15,16 @@ enum PastedImages {
 
   private static let log = Logger(subsystem: "app.cogwheel.conduit", category: "native-chat-page")
 
-  /// What a paste is for: the chat shown, which showing of it, and the
-  /// app's attach generation, which also moves on with New Chat from one
-  /// new chat to the next. A question being edited takes no paste.
+  /// What a paste is for: the chat shown, which showing of it, the app's
+  /// attach generation (which also moves on with New Chat from one new chat
+  /// to the next, and with another account or session), and how many
+  /// question edits had begun: an edit takes no paste, even one begun and
+  /// cancelled while the images were copied.
   struct Owner: Equatable {
     var chatId: String?
     var conversation: Int
     var generation: Int
-    var editing = false
+    var edits = 0
   }
 
   /// The images among `providers` the app takes, each with the type it is
@@ -109,12 +111,13 @@ enum PastedImages {
       return true
     }
 
-    /// What a paste now is for; nil where the app takes none.
+    /// What a paste now is for; nil where the app takes none, or while a
+    /// question is edited.
     private var pasteOwner: PastedImages.Owner? {
-      facts.pasteOwner.map {
+      guard editingQuestion == nil else { return nil }
+      return facts.pasteOwner.map {
         PastedImages.Owner(
-          chatId: facts.chatId, conversation: model?.conversation ?? -1, generation: $0,
-          editing: editingQuestion != nil)
+          chatId: facts.chatId, conversation: model?.conversation ?? -1, generation: $0, edits: edits.begun)
       }
     }
   }

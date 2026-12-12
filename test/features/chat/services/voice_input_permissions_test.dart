@@ -74,5 +74,34 @@ void main() {
       check(await ensureMicrophonePermission()).isFalse();
       check(await readVoiceInputRefusal(deviceRecognizer: false)).isNull();
     });
+
+    // Server-only dictation: the recorder asks for the microphone itself
+    // and says only whether it got it. Right after it was refused, Android
+    // offers no rationale for a microphone refused for good.
+    void rationale(bool shows) => when(
+      () => permissions.shouldShowRequestPermissionRationale(
+        Permission.microphone,
+      ),
+    ).thenAnswer((_) async => shows);
+
+    test('refused for good to the recorder\'s own request on Android, it is '
+        'said', () async {
+      microphone(status: PermissionStatus.denied);
+      rationale(false);
+      await noteMicrophoneRefused(android: true);
+      check(await readVoiceInputRefusal(deviceRecognizer: false))
+          .equals(VoiceInputRefusal.microphone);
+    });
+
+    test('declined to the recorder only this time, it is not; not asked yet '
+        'and then granted, it is not', () async {
+      microphone(status: PermissionStatus.denied);
+      rationale(true);
+      await noteMicrophoneRefused(android: true);
+      check(await readVoiceInputRefusal(deviceRecognizer: false)).isNull();
+
+      microphone(status: PermissionStatus.granted);
+      check(await readVoiceInputRefusal(deviceRecognizer: false)).isNull();
+    });
   });
 }

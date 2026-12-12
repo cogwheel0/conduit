@@ -44,6 +44,23 @@ Future<VoiceInputRefusal?> readVoiceInputRefusal({
 /// without asking says permanently denied.
 PermissionStatus? _microphoneAnswer;
 
+/// A recorder asked for the microphone itself and was refused (server-only
+/// dictation's, which says only that). Read right after that refusal, what
+/// the system holds is the request's answer: on [android], no rationale to
+/// offer means the microphone is refused for good. Before any request the
+/// same reading would mean nothing, so only a refusal just made is noted.
+Future<void> noteMicrophoneRefused({required bool android}) async {
+  try {
+    final status = await Permission.microphone.status;
+    _microphoneAnswer =
+        android &&
+            status.isDenied &&
+            !await Permission.microphone.shouldShowRequestRationale
+        ? PermissionStatus.permanentlyDenied
+        : status;
+  } catch (_) {}
+}
+
 /// Whether the microphone may be used, asking for it when it has not been
 /// granted.
 Future<bool> ensureMicrophonePermission() async {

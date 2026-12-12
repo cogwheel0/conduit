@@ -128,6 +128,8 @@ public struct ComposerEditing: Equatable, Sendable {
 
   public private(set) var current: Edit?
   private var sessions = 0
+  /// How many edits have begun: it moves on with each, open or ended.
+  public var begun: Int { sessions }
 
   public init() {}
 

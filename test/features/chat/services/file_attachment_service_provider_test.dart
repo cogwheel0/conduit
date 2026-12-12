@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/services/file_attachment_service.dart';
+import 'package:conduit_core/features/chat/composer/attach_owner.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
     show LocalAttachment;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
@@ -122,6 +123,31 @@ void main() {
         await accept([photo], convertImages: true, owns: () => owned = false),
       ).isFalse();
       check(owned).isFalse();
+      check(added).isEmpty();
+      check(uploaded).isEmpty();
+      check(discarded).deepEquals([photo.file.path]);
+    });
+
+    // The native page's paste is taken for the owner its generation was
+    // issued with (`PasteOwners`), as a pick for the one its picker opened
+    // with: the account and session too, which no generation tracks.
+    test('a paste whose account changed before it arrived is not taken: '
+        'nothing reaches the tray or uploads, and its copies go', () async {
+      var account = 'paper/session-1';
+      final generations = AttachGenerations()..observe(chat: null, model: 'm1');
+      final pastes = PasteOwners<String>();
+      final pasted = pastes.issue(
+        generations,
+        capture: () => account,
+        holds: (owner) => owner == account,
+      );
+      final photo = await picked('pasted.png', 30);
+
+      account = 'ink/session-1';
+      final owner = pastes.owner(pasted);
+      check(
+        await accept([photo], owns: () => owner != null && owner == account),
+      ).isFalse();
       check(added).isEmpty();
       check(uploaded).isEmpty();
       check(discarded).deepEquals([photo.file.path]);

@@ -473,7 +473,7 @@
     /// The question edited in the composer, and its words when the edit
     /// began. The field is the edit's own meanwhile: nothing typed goes to
     /// Flutter's composer, whose draft comes back when the edit ends.
-    private var edits = ComposerEditing()
+    private(set) var edits = ComposerEditing()
     var editingQuestion: ComposerEditing.Edit? { edits.current }
     let composer = ChatComposerView()
     let stack = UIStackView()

@@ -22,6 +22,10 @@ final class AttachGenerations {
   /// A new chat starts, which may keep the same (empty) chat and model.
   void newChat() => _generation++;
 
+  /// What a result was asked for has changed in a way no chat or model
+  /// shows (the account, its session).
+  void moveOn() => _generation++;
+
   /// Whether a result asked for in [generation] may be taken now.
   bool holds(int generation) => generation == _generation;
 }
@@ -51,4 +55,42 @@ final class PickerOwners<T> {
 
   /// The picker [token]'s result has arrived: it is not known any more.
   void settle(int token) => _open.remove(token);
+}
+
+/// What a native page's paste is taken for. The page is told a generation
+/// with each draw ([issue]) and sends it back with what was pasted; [owner]
+/// is the owner that generation was issued with, as a picker's token keeps
+/// the owner it opened with ([PickerOwners]). An issued owner that no
+/// longer [issue]'s `holds` (another account or session, with the same chat
+/// and model) moves the generation on, so a paste made before is taken for
+/// none.
+final class PasteOwners<T extends Object> {
+  ({int generation, T owner})? _issued;
+
+  /// The generation to tell the page now, with [generations] already told
+  /// the chat and model shown: the last one issued while it and its owner
+  /// still hold, else a new one for the owner [capture] names.
+  int issue(
+    AttachGenerations generations, {
+    required T Function() capture,
+    required bool Function(T owner) holds,
+  }) {
+    final issued = _issued;
+    if (issued != null && generations.holds(issued.generation)) {
+      if (holds(issued.owner)) return issued.generation;
+      generations.moveOn();
+    }
+    final owner = capture();
+    final generation = generations.current;
+    _issued = (generation: generation, owner: owner);
+    return generation;
+  }
+
+  /// The owner [generation] was issued with; null once another has been.
+  T? owner(int generation) {
+    final issued = _issued;
+    return issued != null && issued.generation == generation
+        ? issued.owner
+        : null;
+  }
 }

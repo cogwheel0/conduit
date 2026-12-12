@@ -2319,24 +2319,24 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
+  /// What each attach generation told to the native page was issued for,
+  /// account and session included.
+  final _pastes = PasteOwners<_AttachOwner>();
+
   /// Images pasted into the native page's field in the attach generation
-  /// [pastedIn] ([_pasteOwner]): as its Photos picks, while that generation
-  /// still shows. A chat, model or New Chat since then drops them, as a
-  /// pick is dropped. Where the model reads no images any more, they go
-  /// unsaid, as this page's own paste.
+  /// [pastedIn] ([_pasteOwner]): as its Photos picks, for the owner that
+  /// generation was issued with, as a pick is for the owner its picker
+  /// opened with. A chat, model, New Chat, account or session since then
+  /// drops them, and their copies. Where the model reads no images any
+  /// more, they go unsaid, as this page's own paste.
   Future<void> _attachNativePaste(
     List<String> paths,
     List<String> names,
     int pastedIn,
   ) {
     if (composerAcceptsImageInput(ref.read)) {
-      final owner = _captureAttachOwner();
-      return _attachNativePicks(
-        paths,
-        names,
-        images: true,
-        owner: owner.generation == pastedIn ? owner : null,
-      );
+      final owner = _pastes.owner(pastedIn);
+      return _attachNativePicks(paths, names, images: true, owner: owner);
     }
     return Future.wait(paths.map(cleanupTerminalAttachmentFile));
   }
@@ -2346,7 +2346,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   int? _pasteOwner() {
     if (!composerAcceptsImageInput(ref.watch)) return null;
     _observeAttachOwner();
-    return _attachGenerations.current;
+    return _pastes.issue(
+      _attachGenerations,
+      capture: _captureAttachOwner,
+      holds: (owner) => chatSendOwnerIsCurrent(ref, owner.send),
+    );
   }
 
   void _handleFileAttachment() async {
