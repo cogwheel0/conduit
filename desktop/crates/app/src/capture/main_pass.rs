@@ -641,7 +641,7 @@ pub async fn run(run: &mut Run, cx: &mut AsyncApp) {
                 cx,
             )
             .await;
-            if let Some(copy) = find_node(run, "Button", |l| l == "Copy", cx).await {
+            if let Some(copy) = find_node(run, "Button", |l| l == "Copy Answer", cx).await {
                 hover_and_press(run, &copy, "message", "copy", cx).await;
             }
             // Its tooltips, the answer kept hovered.
@@ -662,7 +662,7 @@ pub async fn run(run: &mut Run, cx: &mut AsyncApp) {
             pause(cx, 300).await;
             if let Some(more) = drive::nodes(main, cx).await.into_iter().find(|n| {
                 n.role == "Button"
-                    && n.label == "More"
+                    && n.label == "More Actions for Answer"
                     && answer_bounds.is_some_and(|b| n.bounds.is_some_and(|nb| b.intersects(&nb)))
             }) && let Some(mat) = more.center()
             {

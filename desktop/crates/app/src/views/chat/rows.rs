@@ -2078,14 +2078,22 @@ impl AssistantRow {
                     let a = *a;
                     let command = action_command(a, &item);
                     let (host, it) = (host.clone(), item.clone());
+                    // The tooltip says what it does; VoiceOver also hears
+                    // whose it is where a question's button says the same.
+                    let shown = action_label(a, item.merging, reading, false, &l10n);
+                    let spoken = match a {
+                        MessageAction::Copy => l10n.desktop_copy_answer(),
+                        _ => shown.clone(),
+                    };
                     let mut button = small_action(
                         format!("{}-{key}", a.id()),
                         action_icon(a, item.merging, reading),
-                        action_label(a, item.merging, reading, false, &l10n).into(),
+                        spoken.into(),
                         (a == MessageAction::Merge && item.merging)
                             || (a == MessageAction::ReadAloud && reading),
                         &t,
-                    );
+                    )
+                    .tooltip(shown);
                     if let Some(k) = &chords {
                         button = match a {
                             MessageAction::Copy => button.shortcut(k.copy_last_reply.clone()),
@@ -2134,10 +2142,11 @@ impl AssistantRow {
                     small_action(
                         format!("more-{key}"),
                         IconName::Ellipsis,
-                        l10n.more().into(),
+                        l10n.desktop_more_actions_for_answer().into(),
                         rating.is_some(),
                         &t,
                     )
+                    .tooltip(l10n.more())
                     .on_click(std::rc::Rc::new(
                         move |e: &gpui_kit::ClickEvent, window, cx| {
                             use gpui_kit::component::native_menu::NativeMenu;
@@ -3264,10 +3273,11 @@ impl Render for UserRow {
                 small_action(
                     format!("copy-{key}"),
                     IconName::Copy,
-                    l10n.copy().into(),
+                    l10n.desktop_copy_message().into(),
                     false,
                     &t,
                 )
+                .tooltip(l10n.copy())
                 .on_click(std::rc::Rc::new(move |_, _, cx| {
                     copy_text(&copy_value, &pane, cx)
                 })),
@@ -3277,10 +3287,11 @@ impl Render for UserRow {
                     small_action(
                         format!("edit-{key}"),
                         IconName::Pencil,
-                        l10n.edit().into(),
+                        l10n.desktop_edit_message().into(),
                         false,
                         &t,
                     )
+                    .tooltip(l10n.edit())
                     .on_click(std::rc::Rc::new(move |_, window, cx| {
                         let _ = this.update(cx, |row, cx| row.start_editing(window, cx));
                     })),
@@ -3299,10 +3310,11 @@ impl Render for UserRow {
                         small_action(
                             format!("more-{key}"),
                             IconName::Ellipsis,
-                            l10n.more().into(),
+                            l10n.desktop_more_actions_for_message().into(),
                             false,
                             &t,
                         )
+                        .tooltip(l10n.more())
                         .on_click(std::rc::Rc::new(
                             move |e: &gpui_kit::ClickEvent, window, cx| {
                                 let ctx = host.context(&it, e.position());

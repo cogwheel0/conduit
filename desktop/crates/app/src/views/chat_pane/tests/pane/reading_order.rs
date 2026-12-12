@@ -59,3 +59,44 @@ fn the_headers_toolbar_is_read_before_the_messages(cx: &mut TestAppContext) {
         "the toolbar comes after the transcript: {order:?}"
     );
 }
+
+/// A message's buttons say whose they are, so the rotor's list of buttons
+/// tells them apart: "Copy Answer" and "More Actions for Answer" under an
+/// answer, "Copy Message" beside a question, while the header's stays
+/// "More" (the tooltips still say Copy and More).
+#[gpui_kit::test]
+fn a_messages_buttons_say_whose_they_are(cx: &mut TestAppContext) {
+    let (daemon, stores, _, vcx) = bench(cx);
+    daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
+        {"id": "u1", "role": "user", "content": "Which beans first?", "timestampMs": 1},
+        {"id": "a1", "role": "assistant", "content": "Broad beans.", "timestampMs": 2,
+            "model": "k"}
+    ])));
+    stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+    vcx.run_until_parked();
+    vcx.update(|window, _| {
+        window.simulate_a11y_activation();
+        window.refresh();
+    });
+    vcx.run_until_parked();
+    let tree = vcx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("no tree");
+    let tree: Value = serde_json::from_str(&tree).unwrap();
+    let buttons: Vec<String> = tree["nodes"]
+        .as_object()
+        .unwrap()
+        .values()
+        .filter(|n| n["aria"]["role"] == "Button")
+        .filter_map(|n| n["aria"]["label"].as_str().map(String::from))
+        .collect();
+    for name in ["Copy Answer", "More Actions for Answer", "Copy Message"] {
+        assert!(buttons.iter().any(|b| b == name), "no {name}: {buttons:?}");
+    }
+    assert_eq!(
+        buttons.iter().filter(|b| *b == "More").count(),
+        1,
+        "only the header's More is just \"More\": {buttons:?}"
+    );
+    assert!(!buttons.iter().any(|b| b == "Copy"), "{buttons:?}");
+}
