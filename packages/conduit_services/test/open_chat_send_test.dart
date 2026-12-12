@@ -704,4 +704,49 @@ void main() {
     check(app.read(pendingFolderIdProvider)).isNull();
     check(trayNames()).deepEquals(<String>['glaze.png']);
   });
+
+  test('a comparison stored in the app\'s new chat keeps the folder the app '
+      'chose next, though the app leaves the chat before its first drain '
+      'ends', () async {
+    final app = runtime.container;
+    // As the app keeps it from startup: its open chat follows the server's
+    // id for a new chat.
+    final remaps = app.listen(remapRouteSyncProvider, (_, _) {});
+    addTearDown(remaps.close);
+    final drained = Completer<void>();
+    final release = Completer<void>();
+    drainGate = () {
+      if (!drained.isCompleted) drained.complete();
+      return release.future;
+    };
+    addTearDown(() {
+      if (!release.isCompleted) release.complete();
+    });
+
+    final sending = turns.send(
+      const SendTurn(
+        text: 'Which glaze, then?',
+        openChat: true,
+        folderId: 'folder-kiln',
+        compareModels: <String>['harbor-model', 'kiln-model'],
+      ),
+    );
+    await drained.future;
+    // Stored: the app shows the turn's chat. Then New Chat in the same
+    // folder.
+    check(app.read(activeConversationProvider)).isNotNull();
+    app.read(activeConversationProvider.notifier).clear();
+    app.read(pendingFolderIdProvider.notifier).set('folder-kiln');
+
+    await refused(sending, ConduitErrorCodes.conflict, 'closed');
+    check(app.read(pendingFolderIdProvider)).equals('folder-kiln');
+
+    final idle = Completer<void>();
+    final answering = app.listen<Set<String>>(activeChatIdsProvider, (_, next) {
+      if (next.isEmpty && !idle.isCompleted) idle.complete();
+    });
+    addTearDown(answering.close);
+    release.complete();
+    await idle.future;
+  });
 }

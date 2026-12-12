@@ -1444,22 +1444,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
         for (final context in request.context) contextFromDto(context),
       ];
       if (request.compareModels.isNotEmpty) {
-        try {
-          return await _compare(
-            session,
-            request,
-            text,
-            knowledge,
-            account,
-            tray: tray,
-            namedContext: namedContext,
-          );
-        } on Object {
-          // Refused before it was stored: the core stores a comparison
-          // before it can fail, and never fails once it has.
-          undoNewChat?.call();
-          rethrow;
-        }
+        return await _compare(
+          session,
+          request,
+          text,
+          knowledge,
+          account,
+          tray: tray,
+          namedContext: namedContext,
+          onRefused: undoNewChat,
+        );
       }
       // Held files go as the phone's own: read on this computer, sent to
       // the gateway with the message.
@@ -1614,7 +1608,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// With the app composer's [tray] (`SendTurn.shownTray`), every answer
   /// gets its files and the context shown beside them ([namedContext]), as
   /// the app's own comparison takes them; they leave the tray once the turn
-  /// is stored.
+  /// is stored. [onRefused] runs when the comparison is refused before it
+  /// is stored: before the core's send began, or by that send itself, which
+  /// fails only before it stores the turn. Never on a refusal that comes
+  /// after (the app leaving the chat while the turn's first drain runs).
   Future<SendTurnAccepted> _compare(
     _ChatSession session,
     SendTurn request,
@@ -1623,6 +1620,39 @@ final class TurnsService implements ChatTurns, AddressReplies {
     AccountScope account, {
     ComposerTraySend? tray,
     Set<String>? namedContext,
+    void Function()? onRefused,
+  }) async {
+    // The core's send began: from then on its own outcome says whether the
+    // turn was stored.
+    var began = false;
+    try {
+      return await _compareBeginning(
+        session,
+        request,
+        text,
+        context,
+        account,
+        tray: tray,
+        namedContext: namedContext,
+        began: () => began = true,
+        onRefused: onRefused,
+      );
+    } on Object {
+      if (!began) onRefused?.call();
+      rethrow;
+    }
+  }
+
+  Future<SendTurnAccepted> _compareBeginning(
+    _ChatSession session,
+    SendTurn request,
+    String text,
+    List<ChatContextAttachment> context,
+    AccountScope account, {
+    required ComposerTraySend? tray,
+    required Set<String>? namedContext,
+    required void Function() began,
+    required void Function()? onRefused,
   }) async {
     final scope = session.scope.container;
     if (!scope.read(comparisonRuntimeAvailableProvider)) {
@@ -1673,6 +1703,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         final retire = tray == null
             ? null
             : _shownTrayRetirer(scope, tray, () => taken);
+        began();
         return durableCompareSend(
           scope,
           text,
@@ -1690,22 +1721,26 @@ final class TurnsService implements ChatTurns, AddressReplies {
           },
         ).then(
           (_) => retire?.call(),
-          onError: (Object error, StackTrace stackTrace) =>
-              Error.throwWithStackTrace(switch (error) {
-                HermesFilesRefusedException() =>
-                  OpenChatSend._hermesFilesRefused(error),
-                ComparisonAdmissionException() => RpcError(
-                  code: ConduitErrorCodes.invalidParams,
-                  args: <String, String>{
-                    'reason': error.reason.name,
-                    if (error.modelIds.isNotEmpty)
-                      'models': error.modelIds.join(','),
-                  },
-                  debugMessage:
-                      'the comparison was refused: ${error.reason.name}',
-                ),
-                _ => error,
-              }, stackTrace),
+          onError: (Object error, StackTrace stackTrace) {
+            // The core fails a comparison only before it stores it.
+            onRefused?.call();
+            Error.throwWithStackTrace(switch (error) {
+              HermesFilesRefusedException() => OpenChatSend._hermesFilesRefused(
+                error,
+              ),
+              ComparisonAdmissionException() => RpcError(
+                code: ConduitErrorCodes.invalidParams,
+                args: <String, String>{
+                  'reason': error.reason.name,
+                  if (error.modelIds.isNotEmpty)
+                    'models': error.modelIds.join(','),
+                },
+                debugMessage:
+                    'the comparison was refused: ${error.reason.name}',
+              ),
+              _ => error,
+            }, stackTrace);
+          },
         );
       },
     );
