@@ -29,12 +29,15 @@ type Usage = {
 type QueuedAnswer = {
   failed: boolean, offline: boolean, error?: string, parentGone: boolean, reasoningEffortRejected: boolean,
 }
-type Version = {id: string, content: string, modelName?: string, streaming?: boolean}
+type Version = {
+  id:string, content:string, model?:string, modelName?:string, streaming?:boolean,
+  merged?:string, blocks?:Block[], errorCode?:string,
+}
+type ComparisonSlot = {index:number, answerIds:string[], model?:string}
 type Message = Version & {
   role: string, hidden?: boolean, answer?: AnswerInfo, queued?: QueuedAnswer, usage?: Usage,
-  questionActions?: string[], errorCode?: string,
-  blocks?: Block[],
-  versions?: Version[], siblingIds?: string[], comparison?: unknown[],
+  questionActions?: string[],
+  versions?: Version[], siblingIds?: string[], comparison?: ComparisonSlot[],
   serverRows?: {title: string, body: string}[], files?: {name: string}[],
 }
 type Detail = {
@@ -70,6 +73,28 @@ function modelChoices(list: ModelList) {
     index,label:label ?? '',items:ids.flatMap(id => items.get(id) ?? []),
   })).filter(group => group.items.length)
   return {models,groups,canPin:!!list.canPin}
+}
+
+function comparison(m:Message) {
+  if (m.role !== 'assistant' || !m.comparison?.length || m.serverRows?.length) return []
+  const byId = new Map(m.versions?.map(v=>[v.id,v]))
+  byId.set(m.id,m)
+  const seen = new Set<string>()
+  const tabs = m.comparison.flatMap(slot => {
+    // The current branch may point to an earlier regeneration in its slot.
+    const id = slot.answerIds.includes(m.id) ? m.id : slot.answerIds.at(-1)
+    if (!id || seen.has(id)) return []
+    const v = byId.get(id)
+    if (!v) return []
+    seen.add(id)
+    const name = (v === m && m.answer?.displayName) || v.modelName || v.model || slot.model || ''
+    return [{
+      id,name,number:slot.index+1,body:v.content,merged:v.merged ?? '',sections:sections(v.blocks),
+      failed:!!v.errorCode,streaming:!!v.streaming,
+    }]
+  })
+  if (!seen.has(m.id)) return []
+  return tabs.map(tab=>({...tab,numbered:!tab.name || tabs.some(t=>t.id!==tab.id && t.name===tab.name)}))
 }
 
 function versions(m: Message, chat: Detail) {
@@ -172,7 +197,9 @@ export const sources: Sources = {
     const visible = chat.messages.filter(m => !m.hidden)
     const last = visible.at(-1)
     const readOnly = chat.readOnly || chat.summary.readOnly
-    const streaming = chat.summary.answering || chat.messages.some(m => m.streaming)
+    const streaming = chat.summary.answering || chat.messages.some(m =>
+      m.streaming || (m.comparison?.length && m.versions?.some(v=>v.streaming)),
+    )
     const suggestions = !readOnly && !streaming && last?.role === 'assistant' && !last.queued && !last.serverRows?.length
       ? last.blocks?.find(b => b.kind === 'followUps')?.followUps ?? [] : []
     return {
@@ -186,9 +213,11 @@ export const sources: Sources = {
       rows: visible.map(m => {
         const report = !!m.serverRows?.length
         const assistant = !report && m.role === 'assistant'
+        const tabs = comparison(m)
         return {
           suggestions: m === last ? suggestions.map((name,i) => ({id:String(i),name})) : [],
-          sections: assistant ? sections(m.blocks) : [],
+          sections: assistant && !tabs.length ? sections(m.blocks) : [],
+          comparison: tabs,
           id: m.id, report, mine: !report && m.role === 'user',
           author: assistant ? m.answer?.displayName || m.modelName || '' : '',
           usage: assistant ? statistics(m.usage) : null,

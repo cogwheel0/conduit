@@ -724,3 +724,39 @@ test('project edits preserve unknown defaults and send only changed fields to th
   await expect(sources.saveProject([base,'tree','Edit',[],[]],...env)).rejects.toThrow()
   expect(writes).toHaveLength(3)
 })
+
+test('comparison slots keep their own answer, status and merge across history updates', async () => {
+  const secondary = {id:'second',modelName:'Elm',content:'Leaves',streaming:true,errorCode:''}
+  const host:NativeModule = {
+    available:true,watch(){},call(){throw Error('Unexpected sync')},
+    async later({method}) {
+      if (method !== 'chats.get') return {result:{}}
+      return {result:{chat:{
+        summary:{title:'Trees',readOnly:false,answering:false}, readOnly:false,
+        abilities:{branch:true,deleteMessages:true,continueResponse:true},
+        messages:[{
+          role:'assistant',id:'first',modelName:'Old label',content:'Bark',merged:'Forest',
+          answer:{displayName:'Elm',canRegenerate:false,footerActions:[{id:'copy',enabled:true}]},
+          versions:[secondary,{id:'old',content:'Old'}],
+          comparison:[{index:0,answerIds:['first']},{index:1,answerIds:['old','second']}],
+        }],
+      }}}
+    },
+  }
+  const read = () => sources.transcript(['forest'],{} as Store,{} as Storage,host)
+  const first = await read()
+  expect(first.streaming).toBe(true)
+  const row = first.rows[0]
+  expect(row.versions).toEqual([])
+  expect(row.editable).toBe(false)
+  expect(row.comparison).toMatchObject([
+    {id:'first',name:'Elm',number:1,numbered:true,merged:'Forest',streaming:false,body:'Bark'},
+    {id:'second',name:'Elm',number:2,numbered:true,merged:'',streaming:true,body:'Leaves'},
+  ])
+  secondary.streaming=false
+  secondary.errorCode='turn.failed'
+  const finished=await read()
+  expect(finished.streaming).toBe(false)
+  expect(finished.rows[0].comparison[1].failed).toBe(true)
+  expect(finished.rows[0].comparison[0].failed).toBe(false)
+})

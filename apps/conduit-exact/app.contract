@@ -284,7 +284,19 @@ shape Part
   failed: bool
   sources: Citation[]
 
+shape ComparedAnswer
+  id: string
+  name: string
+  number: number
+  numbered: bool
+  failed: bool
+  streaming: bool
+  body: string
+  sections: Part[]
+  merged: string
+
 shape Message
+  comparison: ComparedAnswer[]
   suggestions: Choice[]
   sections: Part[]
   editable: bool
@@ -298,6 +310,9 @@ shape Message
   mine: bool
   report: bool
   files: Choice[]
+
+fn displayed(m: Message, picks: string[]): ComparedAnswer = match m.comparison.filter(a => picks.includes(a.id)).at(0) { case some(a) => a, case none => match m.comparison.filter(a => a.id == m.id).at(0) { case some(a) => a, case none => ComparedAnswer(id=m.id, name=m.author, number=0, numbered=false, failed=false, streaming=false, body=m.body, sections=m.sections, merged="") } }
+fn slotLabel(a: ComparedAnswer): string = a.numbered ? t("chatComparisonSlotLabel", model=(a.name == "" ? t("chatComparisonUnnamedModel") : a.name), number=a.number) : a.name
 
 shape Branch
   id: string
@@ -544,6 +559,7 @@ component App
   derive inBranches = top(nav).name == "branches"
   derive canBranch = active != "" and active != "new" and current(thread) and thread.branchable and not thread.readOnly
   resource branches = outline(inBranches ? active : "") as shape Branch[] else empty()
+  state comparePicks: string[] = []
   state expandedMessage = ""
   state expandedPart = ""
   state versionsId = ""
@@ -587,7 +603,7 @@ component App
   derive archiveCount = gateway ? sessions.archived : history.archived
   derive modelName = match catalog.models.filter(m => m.id == targetModel).at(0) { case some(m) => m.name, case none => t("chatCompareChooseModel") }
   // An offline send can move into the outbox without a final stream event.
-  derive liveAnswer = live.streaming and live.id != "" and live.id == last and match thread.rows.at(-1) { case some(m) => match m.queued { case some(q) => false, case none => true }, case none => false }
+  derive liveAnswer = live.streaming and live.id != "" and match thread.rows.at(-1) { case some(m) => (live.id == m.id or m.comparison.map(a => a.id).includes(live.id)) and match m.queued { case some(q) => false, case none => true }, case none => false }
   derive streaming = thread.streaming or liveAnswer
   derive busy = attaching or editingQueue or pending(sent) or pending(restarted) or pending(deleted) or pending(checked) or pending(forked) or pending(selectedVersion) or pending(words) or pending(revised) or streaming
   task appearance when prefs.mode != "" key=prefs.mode
@@ -926,7 +942,13 @@ component App
   action saveDraft
     if touched and active != "" and not privateDraft
       send stored = storeDraft(active, draft)
+  action previewComparison(row: Message, id: string)
+    let ids = row.comparison.map(a => a.id)
+    comparePicks = comparePicks.filter(p => not ids.includes(p)).concat([id])
+    expandedMessage = ""
+    usageId = ""
   action leaveChat
+    comparePicks = []
     overrideProject = false
     draftFolder = ""
     draftFolderAccount = ""
@@ -1688,59 +1710,74 @@ component App
                     text (pending(older) ? t("desktopChannelLoadingOlder") : t("desktopLoadOlderMessages")) overflow-wrap="break-word"
               for m in thread.rows key=m.id
                 column align-items=(m.mine ? "flex-end" : "flex-start") padding="4px 12px"
-                  if m.author != ""
-                    text m.author font="-exact-headline" padding="4px 14px" overflow-wrap="break-word" testId=`author-${m.id}`
-                  for file in m.files key=file.id
-                    text file.name font="-exact-footnote" overflow-wrap="break-word"
-                  if m.mine or m.report
-                    text m.body max-width="80%" white-space="pre-wrap" overflow-wrap="break-word" padding="10px 14px" border-radius=18
-                      background-color="-exact-fill" testId=`message-${m.id}`
-                  else if liveAnswer and live.id == m.id and live.sections.length == 0
-                    text live.body markup="markdown" overflow-wrap="break-word" padding="10px 14px" testId=`message-${m.id}`
-                  else if m.sections.length > 0 or (liveAnswer and live.id == m.id)
-                    for b in (liveAnswer and live.id == m.id ? live.sections : m.sections) key=b.id
-                      if b.kind == "text"
-                        text b.body markup="markdown" overflow-wrap="break-word" padding="10px 14px" testId=`part-${m.id}-${b.id}`
-                      else if b.kind == "alert"
-                        column gap=4 padding=12 border-radius=12 background-color="-exact-fill"
-                          text (b.title == "important" ? t("alertImportant") : b.title == "warning" ? t("alertWarning") : b.title == "caution" ? t("alertCaution") : b.title == "tip" ? t("alertTip") : t("alertNote")) font="-exact-headline"
-                          text b.body markup="markdown" overflow-wrap="break-word"
-                      else if b.kind == "error"
-                        text b.body white-space="pre-wrap" overflow-wrap="break-word" padding=12 role="alert"
-                      else
-                        button min-height=48 padding="4px 14px" press=disclose(m.id, b.id) aria-expanded=(expandedMessage == m.id and expandedPart == b.id) testId=`section-${m.id}-${b.id}`
-                          if b.pending
-                            progress aria-label=t("loadingShort")
-                          if b.kind == "reasoning"
-                            text (b.title == "thinking" ? t("thinking") : b.title == "thoughtFor" and b.seconds != "" ? t("thoughtForDuration", duration=t("thinkingElapsedSeconds", seconds=b.seconds)) : b.title == "summary" and b.label != "" ? b.label : t("thoughts")) overflow-wrap="break-word"
-                          else if b.kind == "sources"
-                            text t("desktopSourcesCount", count=b.count)
-                          else if b.kind == "details"
-                            text (b.label != "" ? b.label : t("markdownDetailsUntitled")) overflow-wrap="break-word"
-                          else if b.kind == "toolCalls"
-                            text (b.label == "" ? t("markdownDetailsGroupUnnamedTool") : b.failed ? t("toolCallFailed", name=b.label) : b.pending ? t("toolCallExecuting", name=b.label) : t("toolCallUsed", name=b.label)) overflow-wrap="break-word"
-                          else
-                            text (b.failed ? t("codeExecutionFailed", label=t("codeExecutionTitle")) : t("codeExecutionTitle")) overflow-wrap="break-word"
-                        if expandedMessage == m.id and expandedPart == b.id
-                          column gap=8 padding=12 border-radius=12 background-color="-exact-fill"
-                            if b.kind == "sources"
-                              for c in b.sources key=c.position
-                                text t("desktopSourceLabel", index=c.position, title=c.label) font="-exact-headline" overflow-wrap="break-word"
-                                if c.snippet != ""
-                                  text c.snippet overflow-wrap="break-word"
-                            else if b.kind == "details" or b.kind == "reasoning"
-                              text b.body markup="markdown" overflow-wrap="break-word" testId=`detail-${m.id}-${b.id}`
+                  for reply in [displayed(m, comparePicks)] key=reply.id
+                    if m.comparison.length > 0
+                      row flex-wrap="wrap" gap=6 padding="4px 12px" aria-label=t("chatComparisonTabsLabel")
+                        for a in m.comparison key=a.id
+                          button press=previewComparison(m, a.id) aria-pressed=(reply.id == a.id) min-height=48 min-width=48 testId=`compare-${a.id}`
+                            if reply.id == a.id
+                              image "symbol:checkmark"
+                            column flex=1 min-width=0
+                              text slotLabel(a) overflow-wrap="break-word"
+                              if a.failed or a.streaming
+                                text (a.failed ? t("chatComparisonSlotFailed") : t("chatComparisonSlotResponding")) font="-exact-footnote" overflow-wrap="break-word"
+                    if m.comparison.length == 0 and m.author != ""
+                      text m.author font="-exact-headline" padding="4px 14px" overflow-wrap="break-word" testId=`author-${reply.id}`
+                    for file in m.files key=file.id
+                      text file.name font="-exact-footnote" overflow-wrap="break-word"
+                    if m.mine or m.report
+                      text reply.body max-width="80%" white-space="pre-wrap" overflow-wrap="break-word" padding="10px 14px" border-radius=18
+                        background-color="-exact-fill" testId=`message-${reply.id}`
+                    else if liveAnswer and live.id == reply.id and live.sections.length == 0
+                      text live.body markup="markdown" overflow-wrap="break-word" padding="10px 14px" testId=`message-${reply.id}`
+                    else if reply.sections.length > 0 or (liveAnswer and live.id == reply.id)
+                      for b in (liveAnswer and live.id == reply.id ? live.sections : reply.sections) key=b.id
+                        if b.kind == "text"
+                          text b.body markup="markdown" overflow-wrap="break-word" padding="10px 14px" testId=`part-${reply.id}-${b.id}`
+                        else if b.kind == "alert"
+                          column gap=4 padding=12 border-radius=12 background-color="-exact-fill"
+                            text (b.title == "important" ? t("alertImportant") : b.title == "warning" ? t("alertWarning") : b.title == "caution" ? t("alertCaution") : b.title == "tip" ? t("alertTip") : t("alertNote")) font="-exact-headline"
+                            text b.body markup="markdown" overflow-wrap="break-word"
+                        else if b.kind == "error"
+                          text b.body white-space="pre-wrap" overflow-wrap="break-word" padding=12 role="alert"
+                        else
+                          button min-height=48 padding="4px 14px" press=disclose(reply.id, b.id) aria-expanded=(expandedMessage == reply.id and expandedPart == b.id) testId=`section-${reply.id}-${b.id}`
+                            if b.pending
+                              progress aria-label=t("loadingShort")
+                            if b.kind == "reasoning"
+                              text (b.title == "thinking" ? t("thinking") : b.title == "thoughtFor" and b.seconds != "" ? t("thoughtForDuration", duration=t("thinkingElapsedSeconds", seconds=b.seconds)) : b.title == "summary" and b.label != "" ? b.label : t("thoughts")) overflow-wrap="break-word"
+                            else if b.kind == "sources"
+                              text t("desktopSourcesCount", count=b.count)
+                            else if b.kind == "details"
+                              text (b.label != "" ? b.label : t("markdownDetailsUntitled")) overflow-wrap="break-word"
+                            else if b.kind == "toolCalls"
+                              text (b.label == "" ? t("markdownDetailsGroupUnnamedTool") : b.failed ? t("toolCallFailed", name=b.label) : b.pending ? t("toolCallExecuting", name=b.label) : t("toolCallUsed", name=b.label)) overflow-wrap="break-word"
                             else
-                              if b.body != ""
-                                text (b.kind == "toolCalls" ? t("toolCallInput") : b.label != "" ? b.label : t("code")) font="-exact-headline" overflow-wrap="break-word"
-                                text b.body white-space="pre-wrap" overflow-wrap="break-word"
-                              if b.output != ""
-                                text t("output") font="-exact-headline"
-                                text b.output white-space="pre-wrap" overflow-wrap="break-word" testId=`output-${m.id}-${b.id}`
-                              if b.error != ""
-                                text b.error role="alert" overflow-wrap="break-word"
-                  else if m.body != ""
-                    text m.body markup="markdown" overflow-wrap="break-word" padding="10px 14px" testId=`message-${m.id}`
+                              text (b.failed ? t("codeExecutionFailed", label=t("codeExecutionTitle")) : t("codeExecutionTitle")) overflow-wrap="break-word"
+                          if expandedMessage == reply.id and expandedPart == b.id
+                            column gap=8 padding=12 border-radius=12 background-color="-exact-fill"
+                              if b.kind == "sources"
+                                for c in b.sources key=c.position
+                                  text t("desktopSourceLabel", index=c.position, title=c.label) font="-exact-headline" overflow-wrap="break-word"
+                                  if c.snippet != ""
+                                    text c.snippet overflow-wrap="break-word"
+                              else if b.kind == "details" or b.kind == "reasoning"
+                                text b.body markup="markdown" overflow-wrap="break-word" testId=`detail-${reply.id}-${b.id}`
+                              else
+                                if b.body != ""
+                                  text (b.kind == "toolCalls" ? t("toolCallInput") : b.label != "" ? b.label : t("code")) font="-exact-headline" overflow-wrap="break-word"
+                                  text b.body white-space="pre-wrap" overflow-wrap="break-word"
+                                if b.output != ""
+                                  text t("output") font="-exact-headline"
+                                  text b.output white-space="pre-wrap" overflow-wrap="break-word" testId=`output-${reply.id}-${b.id}`
+                                if b.error != ""
+                                  text b.error role="alert" overflow-wrap="break-word"
+                    else if reply.body != ""
+                      text reply.body markup="markdown" overflow-wrap="break-word" padding="10px 14px" testId=`message-${reply.id}`
+                    if reply.merged != ""
+                      column gap=6 padding="10px 14px" border-radius=12 background-color="-exact-fill"
+                        text t("chatMergedResponseTitle") font="-exact-headline"
+                        text reply.merged markup="markdown" overflow-wrap="break-word" testId=`merged-${reply.id}`
                   if m.mine and not revising
                     row flex-wrap="wrap" gap=4
                       for a in m.actions key=a.id
@@ -1753,7 +1790,7 @@ component App
                         else if a.id == "delete" and thread.deletable and not thread.readOnly
                           button min-width=48 min-height=48 press=checkDeletion(m.id) disabled=busy aria-label=t("delete") testId=`delete-${m.id}`
                             image "symbol:delete"
-                  else if not m.report and not m.mine
+                  else if not m.report and not m.mine and (m.comparison.length == 0 or displayed(m, comparePicks).id == m.id)
                     match m.queued
                       case some(q)
                         column padding="8px 14px" gap=6
