@@ -1151,6 +1151,7 @@
   "processingRecording": "Verarbeitung...",
   "audioRecordingSaved": "Audioaufnahme gespeichert",
   "microphonePermissionDenied": "Mikrofonzugriff verweigert",
+  "speechRecognitionPermissionDenied": "Zugriff auf Spracherkennung verweigert",
   "recordingFailed": "Aufnahme fehlgeschlagen",
   "removeFileConfirm": "Diese Datei aus der Notiz entfernen?",
   "fileRemoved": "Datei entfernt",

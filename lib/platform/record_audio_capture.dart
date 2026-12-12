@@ -1,8 +1,11 @@
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'package:conduit_core/conduit_core.dart';
 import 'package:meta/meta.dart';
 import 'package:record/record.dart';
+
+import '../features/chat/services/voice_input_permissions.dart';
 
 /// The mobile app's [AudioCapturePort], backed by `record`.
 ///
@@ -16,8 +19,14 @@ class RecordAudioCapture implements AudioCapturePort {
 
   final AudioRecorder _recorder;
 
+  /// Asks for the microphone where it is not granted yet; a refusal is
+  /// noted for dictation to say why it could not listen.
   @override
-  Future<bool> hasPermission() => _recorder.hasPermission();
+  Future<bool> hasPermission() async {
+    final granted = await _recorder.hasPermission();
+    if (!granted) await noteMicrophoneRefused(android: Platform.isAndroid);
+    return granted;
+  }
 
   @override
   Future<void> manageIosAudioSession(bool manage) async {

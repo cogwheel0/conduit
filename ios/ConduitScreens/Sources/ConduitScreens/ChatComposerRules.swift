@@ -128,6 +128,8 @@ public struct ComposerEditing: Equatable, Sendable {
 
   public private(set) var current: Edit?
   private var sessions = 0
+  /// How many edits have begun: it moves on with each, open or ended.
+  public var begun: Int { sessions }
 
   public init() {}
 
@@ -798,6 +800,20 @@ public enum StagedPicks {
 
   public static var directory: URL {
     FileManager.default.temporaryDirectory.appendingPathComponent(directoryName, isDirectory: true)
+  }
+
+  /// Copies `file` into `folder` under a fresh name ending in `name`; nil
+  /// when it cannot.
+  public static func copy(_ file: URL, name: String, in folder: URL = directory) -> URL? {
+    do {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      let safe = name.replacingOccurrences(of: "/", with: "_")
+      let target = folder.appendingPathComponent("\(UUID().uuidString.lowercased())-\(safe)")
+      try FileManager.default.copyItem(at: file, to: target)
+      return target
+    } catch {
+      return nil
+    }
   }
 
   /// Removes `paths` the app did not take: only copies in the staging

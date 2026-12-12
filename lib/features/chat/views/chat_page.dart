@@ -2281,23 +2281,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     return accepted;
   }
 
-  /// What the native chat page's pickers picked and copied ([paths], shown
-  /// as [names]): taken as this page's own picks are, after the same
-  /// Hermes check its plus runs before a picker opens; the copies go when
-  /// they are not taken.
+  /// What the native chat page's pickers picked, or its field had pasted,
+  /// and copied ([paths], shown as [names]) for [owner]: taken as this
+  /// page's own picks are, after the same Hermes check its plus runs
+  /// before a picker opens; the copies go when they are not taken.
   Future<void> _attachNativePicks(
     List<String> paths,
     List<String> names, {
     required bool images,
-    required int token,
+    required _AttachOwner? owner,
   }) async {
     Future<void> discard(String path) async {
       await cleanupTerminalAttachmentFile(path);
     }
 
-    final owner = _nativePickOwner(token);
-    // A picker reports once.
-    _nativePicks.settle(token);
     if (owner == null ||
         !_attachOwnerIsCurrent(owner) ||
         paths.isEmpty ||
@@ -2319,6 +2316,40 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       convertImages: images,
       owner: owner,
       discardStaged: discard,
+    );
+  }
+
+  /// What each attach generation told to the native page was issued for,
+  /// account and session included.
+  final _pastes = PasteOwners<_AttachOwner>();
+
+  /// Images pasted into the native page's field in the attach generation
+  /// [pastedIn] ([_pasteOwner]): as its Photos picks, for the owner that
+  /// generation was issued with, as a pick is for the owner its picker
+  /// opened with. A chat, model, New Chat, account or session since then
+  /// drops them, and their copies. Where the model reads no images any
+  /// more, they go unsaid, as this page's own paste.
+  Future<void> _attachNativePaste(
+    List<String> paths,
+    List<String> names,
+    int pastedIn,
+  ) {
+    if (composerAcceptsImageInput(ref.read)) {
+      final owner = _pastes.owner(pastedIn);
+      return _attachNativePicks(paths, names, images: true, owner: owner);
+    }
+    return Future.wait(paths.map(cleanupTerminalAttachmentFile));
+  }
+
+  /// The attach generation a paste on the native page is taken for, where
+  /// the model reads images; watched from the page's build.
+  int? _pasteOwner() {
+    if (!composerAcceptsImageInput(ref.watch)) return null;
+    _observeAttachOwner();
+    return _pastes.issue(
+      _attachGenerations,
+      capture: _captureAttachOwner,
+      holds: (owner) => chatSendOwnerIsCurrent(ref, owner.send),
     );
   }
 
@@ -2845,6 +2876,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           : error is StateError
           ? error.message.toString()
           : l10n.errorMessage;
+      // Started from the native page, which stays: said there.
+      if (_nativePage?.composerNotice(message) ?? false) return;
       AdaptiveSnackBar.show(
         context,
         message: message,
@@ -4725,11 +4758,19 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
+  /// A voice call's screen shows over this page: the call is up, or did
+  /// not start and says why.
+  static bool _callShown(ChatVoiceModeSnapshot voice) =>
+      voice.isActive || voice.phase == ChatVoiceModePhase.error;
+
   /// Whether this page holds something the native chat page over it cannot
-  /// show: a prompt or approval the composer shows, or a draft with a model
-  /// or a skill picked into it. Files and context in the tray show on the
-  /// page.
+  /// show: a voice call's screen, a prompt or approval the composer shows,
+  /// or a draft with a model or a skill picked into it. Files and context
+  /// in the tray show on the page.
   bool _nativePageNeedsFlutter(WidgetRef watchRef) {
+    if (watchRef.watch(chatVoiceModeControllerProvider.select(_callShown))) {
+      return true;
+    }
     if (_nativePage?.composer?.holdsMentions ?? false) return true;
     final prompts = _watchComposerPrompts(watchRef);
     return prompts.persisted != null ||
@@ -5032,10 +5073,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
     final voiceOverlay = ref.watch(
       chatVoiceModeControllerProvider.select(
-        (voice) => (
-          visible: voice.isActive || voice.phase == ChatVoiceModePhase.error,
-          collapsed: voice.isCollapsed,
-        ),
+        (voice) => (visible: _callShown(voice), collapsed: voice.isCollapsed),
       ),
     );
     final isLoadingConversation = ref.watch(isLoadingConversationProvider);
@@ -5318,6 +5356,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         TtsPlaybackStatus.error => PlatformNativeChatReadAloud.failed,
       },
       readAloudUsable: !speech.initialized || speech.available,
+      pasteOwner: _pasteOwner(),
     );
   }
 
@@ -5372,11 +5411,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         runAttachAction: (id) => link.composer?.runAttachAction(id),
         attachActionNeedsStandardPage: composerActionNeedsStandardPage,
         attachFiles: (paths, names, images, token) {
-          if (mounted) {
-            unawaited(
-              _attachNativePicks(paths, names, images: images, token: token),
-            );
-          }
+          if (!mounted) return;
+          final owner = _nativePickOwner(token);
+          // A picker reports once.
+          _nativePicks.settle(token);
+          unawaited(
+            _attachNativePicks(paths, names, images: images, owner: owner),
+          );
+        },
+        pasteImages: (paths, names, owner) {
+          if (mounted) unawaited(_attachNativePaste(paths, names, owner));
         },
         removeAttachment: (key) {
           if (mounted) _removeTrayItem(key);
@@ -5419,6 +5463,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           if (mounted) {
             unawaited(ref.read(textToSpeechControllerProvider.notifier).stop());
           }
+        },
+        startVoiceCall: () {
+          if (mounted) unawaited(_handleVoiceCall());
         },
         keepReadingPosition: _keepNativeReadingPosition,
       );

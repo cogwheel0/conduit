@@ -2409,6 +2409,10 @@
   "@microphonePermissionDenied": {
     "description": "Error when microphone access is denied."
   },
+  "speechRecognitionPermissionDenied": "Odmowa dostępu do rozpoznawania mowy",
+  "@speechRecognitionPermissionDenied": {
+    "description": "Error when dictation cannot start because speech recognition is turned off for the app in the system's settings; shown with an Open Settings action."
+  },
   "recordingFailed": "Nagrywanie nie powiodło się",
   "@recordingFailed": {
     "description": "Error when audio recording fails."

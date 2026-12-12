@@ -210,6 +210,7 @@ extension ConduitStrings {
         "messageHintText": .text("Zeptat se Conduitu"),
         "send": .text("Odeslat"),
         "stopGenerating": .text("Zastavit generování"),
+        "voiceCallTitle": .text("Hlasový hovor"),
         "attachments": .text("Přílohy"),
         "dictation": .text("Diktování"),
         "stopRecording": .text("Zastavit nahrávání"),
@@ -670,6 +671,7 @@ extension ConduitStrings {
         "messageHintText": .text("Frag Conduit"),
         "send": .text("Senden"),
         "stopGenerating": .text("Generierung stoppen"),
+        "voiceCallTitle": .text("Sprachanruf"),
         "attachments": .text("Anhänge"),
         "dictation": .text("Diktat"),
         "stopRecording": .text("Aufnahme stoppen"),
@@ -1130,6 +1132,7 @@ extension ConduitStrings {
         "messageHintText": .text("Pregunta a Conduit"),
         "send": .text("Enviar"),
         "stopGenerating": .text("Detener generación"),
+        "voiceCallTitle": .text("Llamada de voz"),
         "attachments": .text("Adjuntos"),
         "dictation": .text("Dictado"),
         "stopRecording": .text("Detener grabación"),
@@ -1590,6 +1593,7 @@ extension ConduitStrings {
         "messageHintText": .text("Demander à Conduit"),
         "send": .text("Envoyer"),
         "stopGenerating": .text("Arrêter la génération"),
+        "voiceCallTitle": .text("Appel vocal"),
         "attachments": .text("Pièces jointes"),
         "dictation": .text("Dictée"),
         "stopRecording": .text("Arrêter l'enregistrement"),
@@ -2050,6 +2054,7 @@ extension ConduitStrings {
         "messageHintText": .text("Chiedi a Conduit"),
         "send": .text("Invia"),
         "stopGenerating": .text("Interrompi generazione"),
+        "voiceCallTitle": .text("Chiamata vocale"),
         "attachments": .text("Allegati"),
         "dictation": .text("Dettatura"),
         "stopRecording": .text("Interrompi registrazione"),
@@ -2510,6 +2515,7 @@ extension ConduitStrings {
         "messageHintText": .text("Conduit に質問"),
         "send": .text("送信"),
         "stopGenerating": .text("生成を停止"),
+        "voiceCallTitle": .text("音声通話"),
         "attachments": .text("添付ファイル"),
         "dictation": .text("音声入力"),
         "stopRecording": .text("録音を停止"),
@@ -2970,6 +2976,7 @@ extension ConduitStrings {
         "messageHintText": .text("Conduit에게 물어보기"),
         "send": .text("전송"),
         "stopGenerating": .text("생성 중지"),
+        "voiceCallTitle": .text("음성 통화"),
         "attachments": .text("첨부 파일"),
         "dictation": .text("받아쓰기"),
         "stopRecording": .text("녹음 중지"),
@@ -3430,6 +3437,7 @@ extension ConduitStrings {
         "messageHintText": .text("Vraag Conduit"),
         "send": .text("Verzenden"),
         "stopGenerating": .text("Stop met genereren"),
+        "voiceCallTitle": .text("Spraakoproep"),
         "attachments": .text("Bijlagen"),
         "dictation": .text("Dicteren"),
         "stopRecording": .text("Opname stoppen"),
@@ -3890,6 +3898,7 @@ extension ConduitStrings {
         "messageHintText": .text("Zapytaj Conduit"),
         "send": .text("Wyślij"),
         "stopGenerating": .text("Zatrzymaj generowanie"),
+        "voiceCallTitle": .text("Połączenie głosowe"),
         "attachments": .text("Załączniki"),
         "dictation": .text("Dyktowanie"),
         "stopRecording": .text("Zatrzymaj nagrywanie"),
@@ -4350,6 +4359,7 @@ extension ConduitStrings {
         "messageHintText": .text("Спросите Conduit"),
         "send": .text("Отправить"),
         "stopGenerating": .text("Остановить генерацию"),
+        "voiceCallTitle": .text("Голосовой звонок"),
         "attachments": .text("Вложения"),
         "dictation": .text("Диктовка"),
         "stopRecording": .text("Остановить запись"),
@@ -4810,6 +4820,7 @@ extension ConduitStrings {
         "messageHintText": .text("Opýtať sa Conduitu"),
         "send": .text("Odoslať"),
         "stopGenerating": .text("Zastaviť generovanie"),
+        "voiceCallTitle": .text("Hlasový hovor"),
         "attachments": .text("Prílohy"),
         "dictation": .text("Diktovanie"),
         "stopRecording": .text("Zastaviť nahrávanie"),
@@ -5270,6 +5281,7 @@ extension ConduitStrings {
         "messageHintText": .text("问 Conduit"),
         "send": .text("发送"),
         "stopGenerating": .text("停止生成"),
+        "voiceCallTitle": .text("语音通话"),
         "attachments": .text("附件"),
         "dictation": .text("听写"),
         "stopRecording": .text("停止录音"),
@@ -5730,6 +5742,7 @@ extension ConduitStrings {
         "messageHintText": .text("問 Conduit"),
         "send": .text("發送"),
         "stopGenerating": .text("停止生成"),
+        "voiceCallTitle": .text("語音通話"),
         "attachments": .text("附件"),
         "dictation": .text("聽寫"),
         "stopRecording": .text("停止錄音"),
@@ -6190,6 +6203,7 @@ extension ConduitStrings {
         "messageHintText": .text("Ask Conduit"),
         "send": .text("Send"),
         "stopGenerating": .text("Stop Generating"),
+        "voiceCallTitle": .text("Voice Call"),
         "attachments": .text("Attachments"),
         "dictation": .text("Dictation"),
         "stopRecording": .text("Stop Recording"),
@@ -6635,6 +6649,7 @@ extension ConduitStrings {
     ("messageHintText", \.messageHintText),
     ("send", \.send),
     ("stopGenerating", \.stopGenerating),
+    ("voiceCallTitle", \.voiceCallTitle),
     ("attachments", \.attachments),
     ("dictation", \.dictation),
     ("stopRecording", \.stopRecording),
@@ -7894,6 +7909,11 @@ extension ConduitStrings {
   ///
   /// Action to stop the assistant's response generation.
   public var stopGenerating: String { self.table.text("stopGenerating") }
+
+  /// Voice Call
+  ///
+  /// Title displayed on the voice call screen.
+  public var voiceCallTitle: String { self.table.text("voiceCallTitle") }
 
   /// Attachments
   ///

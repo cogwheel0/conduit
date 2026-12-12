@@ -126,10 +126,12 @@ void main() {
       runAttachAction: (_) {},
       attachActionNeedsStandardPage: (_) => false,
       attachFiles: (_, _, _, _) {},
+      pasteImages: (_, _, _) {},
       removeAttachment: (_) {},
       attachWebPage: (_, _) async => null,
       readAloud: (_, _) => false,
       stopReadAloud: () {},
+      startVoiceCall: () {},
       keepReadingPosition: (_) {},
     ),
   );
@@ -158,6 +160,7 @@ void main() {
     readAloudMessageId: null,
     readAloud: PlatformNativeChatReadAloud.idle,
     readAloudUsable: true,
+    pasteOwner: 3,
   );
 
   PlatformNativeChatPageState told() =>
@@ -178,6 +181,7 @@ void main() {
       check(first.temporaryActionEnabled).isTrue();
       check(first.computer).isTrue();
       check(first.showsNewChat).isTrue();
+      check(first.pasteOwner).equals(3);
 
       linked.update(chosen: true, facts: facts);
       async.flushMicrotasks();
