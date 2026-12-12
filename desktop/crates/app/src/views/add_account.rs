@@ -445,6 +445,57 @@ mod tests {
         }
     }
 
+    /// Add Account is one modal dialog to VoiceOver, its whole window:
+    /// every button and field (Cancel, the kind switch, the form) inside it.
+    #[gpui_kit::test]
+    fn every_control_of_add_account_is_inside_its_modal_dialog(cx: &mut gpui_kit::TestAppContext) {
+        use serde_json::Value;
+        let (_daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let (_, acx) = vcx
+            .cx
+            .add_window_view(move |window, cx| AddAccountSheet::new(stores, window, cx));
+        acx.update(|window, _| {
+            window.simulate_a11y_activation();
+            window.refresh();
+        });
+        acx.run_until_parked();
+        let json = acx
+            .update(|window, _| window.debug_a11y_tree_json())
+            .expect("no tree");
+        let tree: Value = serde_json::from_str(&json).unwrap();
+        let nodes = tree["nodes"].as_object().unwrap();
+        let (modal, _) = nodes
+            .iter()
+            .find(|(_, n)| n["aria"]["role"] == "Dialog" && n["aria"]["modal"] == true)
+            .expect("Add Account is not a modal dialog");
+        let mut inside = std::collections::HashSet::new();
+        let mut next = vec![modal.clone()];
+        while let Some(id) = next.pop() {
+            for c in nodes[&id]["children"].as_array().into_iter().flatten() {
+                let c = c.as_str().unwrap().to_string();
+                inside.insert(c.clone());
+                next.push(c);
+            }
+        }
+        let controls: Vec<(&String, &Value)> = nodes
+            .iter()
+            .filter(|(_, n)| {
+                let role = n["aria"]["role"].as_str().unwrap_or("");
+                ["Button", "TextInput", "RadioButton", "Link", "CheckBox"].contains(&role)
+            })
+            .collect();
+        assert!(controls.iter().any(|(_, n)| n["aria"]["role"] == "Button"));
+        let outside: Vec<&Value> = controls
+            .iter()
+            .filter(|(k, _)| !inside.contains(*k))
+            .map(|(_, n)| &n["aria"])
+            .collect();
+        assert!(
+            outside.is_empty(),
+            "outside Add Account's modal dialog: {outside:?}"
+        );
+    }
+
     /// A sign-in still out keeps its form: the other kind is not shown over
     /// it, and Cancel waits, so a sign-in that can still put its account in
     /// charge is never hidden behind an idle form.

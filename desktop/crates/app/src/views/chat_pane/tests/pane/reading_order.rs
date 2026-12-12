@@ -89,10 +89,80 @@ fn the_model_picker_is_modal_only_while_open(cx: &mut TestAppContext) {
     };
     toggle(vcx);
     assert_eq!(modal_dialogs(vcx), [true], "the open picker is not modal");
+    // Its way out and everything in it (the search field, each model and
+    // its Pin button) are inside the modal dialog.
+    let tree = vcx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("no tree");
+    let tree: Value = serde_json::from_str(&tree).unwrap();
+    let nodes = tree["nodes"].as_object().unwrap();
+    let (modal, _) = nodes
+        .iter()
+        .find(|(_, n)| n["aria"]["modal"] == true)
+        .unwrap();
+    let mut inside = std::collections::HashSet::new();
+    let mut next = vec![modal.clone()];
+    while let Some(id) = next.pop() {
+        for c in nodes[&id]["children"].as_array().into_iter().flatten() {
+            let c = c.as_str().unwrap().to_string();
+            inside.insert(c.clone());
+            next.push(c);
+        }
+    }
+    let label = |n: &Value| n["aria"]["label"].as_str().unwrap_or("").to_string();
+    let picker_controls: Vec<(&String, &Value)> = nodes
+        .iter()
+        .filter(|(_, n)| {
+            let role = n["aria"]["role"].as_str().unwrap_or("");
+            role == "ListBoxOption"
+                || (role == "TextInput" && label(n) == "Search models")
+                || (role == "Button" && label(n).starts_with("Pin "))
+        })
+        .collect();
+    assert!(!picker_controls.is_empty(), "the picker drew no controls");
+    let outside: Vec<String> = picker_controls
+        .iter()
+        .filter(|(k, _)| !inside.contains(*k))
+        .map(|(_, n)| label(n))
+        .collect();
+    assert!(
+        outside.is_empty(),
+        "outside the picker's modal dialog: {outside:?}"
+    );
     toggle(vcx);
     assert_eq!(
         modal_dialogs(vcx),
         Vec::<bool>::new(),
         "a dialog stayed after the picker closed"
+    );
+}
+
+/// The Live Updates popover is information, not a modal dialog: it takes
+/// no focus, and Escape closes it wherever the keyboard is (the message
+/// field, or its toolbar toggle, where focus stays).
+#[gpui_kit::test]
+fn escape_closes_live_updates(cx: &mut TestAppContext) {
+    let (_, stores, pane, vcx) = bench(cx);
+    // The socket down, so the popover stays up until something closes it.
+    stores.app_settings.update(vcx, |s, cx| {
+        s.health = Some(
+            serde_json::from_value(serde_json::json!({"available": true, "connected": false}))
+                .unwrap(),
+        );
+        cx.notify();
+    });
+    pane.update_in(vcx, |p, window, cx| {
+        p.live_anchor = Some(gpui_kit::point(gpui_kit::px(900.), gpui_kit::px(20.)));
+        let input = p.composer.read(cx).input.clone();
+        let focus = gpui_kit::Focusable::focus_handle(input.read(cx), cx);
+        window.focus(&focus, cx);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    vcx.dispatch_action(crate::actions::StopGenerating);
+    vcx.run_until_parked();
+    assert!(
+        pane.read_with(vcx, |p, _| p.live_anchor.is_none()),
+        "Escape left Live Updates open"
     );
 }

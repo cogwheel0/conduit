@@ -515,6 +515,38 @@ mod tests {
         view.update_in(vcx, |v, window, cx| v.open(window, cx));
         vcx.run_until_parked();
         assert_eq!(dialogs(vcx), [true], "the open palette is not modal");
+        // Every way to act or leave (the field, each row) is inside it.
+        let json = vcx
+            .update(|window, _| window.debug_a11y_tree_json())
+            .expect("no tree");
+        let tree: Value = serde_json::from_str(&json).unwrap();
+        let nodes = tree["nodes"].as_object().unwrap();
+        let (modal, _) = nodes
+            .iter()
+            .find(|(_, n)| n["aria"]["modal"] == true)
+            .unwrap();
+        let mut inside = std::collections::HashSet::new();
+        let mut next = vec![modal.clone()];
+        while let Some(id) = next.pop() {
+            for c in nodes[&id]["children"].as_array().into_iter().flatten() {
+                let c = c.as_str().unwrap().to_string();
+                inside.insert(c.clone());
+                next.push(c);
+            }
+        }
+        let outside: Vec<&Value> = nodes
+            .iter()
+            .filter(|(k, n)| {
+                ["TextInput", "ListBoxOption", "Button"]
+                    .contains(&n["aria"]["role"].as_str().unwrap_or(""))
+                    && !inside.contains(*k)
+            })
+            .map(|(_, n)| &n["aria"])
+            .collect();
+        assert!(
+            outside.is_empty(),
+            "outside the palette's modal dialog: {outside:?}"
+        );
         view.update_in(vcx, |v, window, cx| v.close(window, cx));
         vcx.run_until_parked();
         assert_eq!(
