@@ -1,0 +1,183 @@
+//! A comparison the core refuses (`invalidParams` with `reason` and
+//! `models`), and files held for a Hermes agent: the phone's words, the
+//! draft and its comparison given back, and nothing sent again.
+
+use super::*;
+
+fn owl() -> conduit_protocol::ModelSummary {
+    serde_json::from_value(serde_json::json!({"id": "owl", "name": "Owl"})).unwrap()
+}
+
+fn refusal(code: &str, args: &[(&str, &str)]) -> conduit_daemon::RpcError {
+    let mut e = conduit_daemon::protocol::error(code, "refused");
+    for (k, v) in args {
+        e.args.insert((*k).into(), (*v).into());
+    }
+    e
+}
+
+/// Each refusal with the words the window should say. The bench's list
+/// names `k` Kestrel; `owl` is not listed, so it goes by its id.
+fn cases(l10n: &crate::l10n::L10n) -> Vec<(conduit_daemon::RpcError, String)> {
+    let compare = |reason: &str, models: &str| {
+        refusal("invalidParams", &[("reason", reason), ("models", models)])
+    };
+    vec![
+        (
+            compare("unavailable", "k"),
+            l10n.chat_compare_error_unavailable(),
+        ),
+        (
+            refusal("invalidParams", &[("reason", "wrongModelCount")]),
+            l10n.chat_compare_error_unavailable(),
+        ),
+        (
+            compare("modelUnavailable", "owl"),
+            l10n.chat_compare_error_model_unavailable("owl", 1),
+        ),
+        (
+            compare("visionUnsupported", "k,owl"),
+            l10n.chat_compare_error_vision("Kestrel and owl", 2),
+        ),
+        (
+            compare("terminalConflict", "k"),
+            l10n.chat_compare_error_terminal("Kestrel", 1),
+        ),
+        (
+            compare("interpreterUnsupported", "k"),
+            l10n.chat_compare_error_interpreter("Kestrel", 1),
+        ),
+        (
+            refusal(
+                "conflict",
+                &[("reason", "hermesFiles"), ("refusal", "notAHermesModel")],
+            ),
+            l10n.hermes_files_only_for_hermes_models(),
+        ),
+        (
+            refusal(
+                "conflict",
+                &[("reason", "hermesFiles"), ("refusal", "notItsOwnChat")],
+            ),
+            l10n.hermes_files_only_in_hermes_chats(),
+        ),
+    ]
+}
+
+/// Sends "Compare the routes" with Owl chosen beside Kestrel, refused with
+/// `e`, in `c1` or in a new chat; then what the window shows.
+fn refused_send(
+    e: conduit_daemon::RpcError,
+    open_chat: bool,
+    cx: &mut TestAppContext,
+) -> (Vec<String>, String, Vec<String>, usize) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    if open_chat {
+        stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+        vcx.run_until_parked();
+    }
+    daemon.on::<methods::TurnsSend>(move |_| Err(e.clone()));
+    // Only what the send says (the bench's chat does not load).
+    stores.toasts.update(vcx, |t, _| t.toasts.clear());
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer_store
+            .update(cx, |c, cx| c.toggle_compare_with(owl(), cx));
+        p.send_text("Compare the routes".into(), vec![], window, cx);
+    });
+    vcx.run_until_parked();
+    let toasts = stores.toasts.read_with(vcx, |t, _| {
+        t.toasts.iter().map(|t| t.message.clone()).collect()
+    });
+    // Long after: a refusal is not sent again.
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_secs(120));
+    vcx.run_until_parked();
+    let (text, compared) = pane.read_with(vcx, |p, cx| {
+        (
+            p.composer.read(cx).text(cx),
+            p.composer_store
+                .read(cx)
+                .compare_with
+                .iter()
+                .map(|m| m.id.clone())
+                .collect(),
+        )
+    });
+    (
+        toasts,
+        text,
+        compared,
+        daemon.calls::<methods::TurnsSend>().len(),
+    )
+}
+
+#[gpui_kit::test]
+fn an_open_chats_refused_comparison_says_why_in_the_phones_words(cx: &mut TestAppContext) {
+    let l10n = crate::l10n::L10n::new("en");
+    for (e, want) in cases(&l10n) {
+        let reason = e.args.get("reason").cloned();
+        let (toasts, text, compared, sends) = refused_send(e, true, cx);
+        assert_eq!(sends, 1, "{reason:?}: sent once, and not again");
+        assert_eq!(toasts, vec![want], "{reason:?}");
+        assert_eq!(
+            text, "Compare the routes",
+            "{reason:?}: the draft came back"
+        );
+        assert_eq!(compared, vec!["owl"], "{reason:?}: the comparison stayed");
+    }
+}
+
+#[gpui_kit::test]
+fn a_new_chats_refused_comparison_says_why_in_the_phones_words(cx: &mut TestAppContext) {
+    let l10n = crate::l10n::L10n::new("en");
+    for (e, want) in cases(&l10n) {
+        let reason = e.args.get("reason").cloned();
+        let (toasts, text, compared, sends) = refused_send(e, false, cx);
+        assert_eq!(sends, 1, "{reason:?}: sent once, and not again");
+        assert_eq!(toasts, vec![want], "{reason:?}");
+        assert_eq!(
+            text, "Compare the routes",
+            "{reason:?}: the draft came back"
+        );
+        assert_eq!(compared, vec!["owl"], "{reason:?}: the comparison stayed");
+    }
+}
+
+/// A new chat's comparison refused: nothing was stored, so its folder and
+/// its settings stay with the draft, and the next send carries them.
+#[gpui_kit::test]
+fn a_refused_new_chat_keeps_its_folder_and_settings(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    stores
+        .navigation
+        .update(vcx, |n, cx| n.new_chat_in_folder("f-garden".into(), cx));
+    vcx.run_until_parked();
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |c, cx| {
+            c.set_draft_params(serde_json::json!({"temperature": 0.3}), cx)
+        })
+    });
+    daemon.once::<methods::TurnsSend>(Err(refusal(
+        "invalidParams",
+        &[("reason", "visionUnsupported"), ("models", "owl")],
+    )));
+    pane.update_in(vcx, |p, window, cx| {
+        p.composer_store
+            .update(cx, |c, cx| c.toggle_compare_with(owl(), cx));
+        p.send_text("Compare the beds".into(), vec![], window, cx);
+    });
+    vcx.run_until_parked();
+    // Sent again by the person, after the refusal.
+    let held = daemon.hold::<methods::TurnsSend>();
+    pane.update_in(vcx, |p, window, cx| {
+        p.send_text("Compare the beds".into(), vec![], window, cx);
+    });
+    vcx.run_until_parked();
+    drop(held);
+    let calls = daemon.calls::<methods::TurnsSend>();
+    assert_eq!(calls.len(), 2);
+    for call in &calls {
+        assert_eq!(call["folderId"], "f-garden", "{call}");
+        assert_eq!(call["chatParams"]["temperature"], 0.3, "{call}");
+    }
+}
