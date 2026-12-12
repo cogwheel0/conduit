@@ -11,20 +11,29 @@ import 'package:conduit_core/database/database_provider.dart'
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider, durableSend;
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
+    show directModelDiscoveryProvider;
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
+    show DirectModelId;
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart'
     show contextAttachmentsProvider;
 import 'package:conduit_core/features/chat/providers/remap_route_sync_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
     show markHermesFile;
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
         activeChatIdsProvider,
         activeConversationProvider,
+        isManualModelSelectionProvider,
         loadConversationProvider,
         modelsProvider,
+        pendingFolderIdProvider,
         selectedModelProvider,
-        temporaryChatEnabledProvider;
+        temporaryChatEnabledProvider,
+        temporaryChatEnforcedProvider,
+        userPermissionsProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -33,6 +42,7 @@ import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
+import 'support/scripted_openai.dart';
 import 'support/window.dart';
 
 /// What a native page sends in the app's open chat beyond a plain message:
@@ -49,6 +59,9 @@ void main() {
 
   /// What each send did with the app composer's tray, by file name.
   late List<String> trayLog;
+
+  /// Runs before every outbox drain while set.
+  Future<void> Function()? drainGate;
 
   ComposerTraySend Function() traySend(Ref ref) => () {
     final files = <FileUploadState>[
@@ -71,10 +84,12 @@ void main() {
     heard = <EventEnvelope>[];
     waiting = <(bool Function(EventEnvelope), Completer<EventEnvelope>)>[];
     trayLog = <String>[];
+    drainGate = null;
     temporary = Directory.systemTemp.createTempSync('open-chat-send');
     addTearDown(() => temporary.deleteSync(recursive: true));
     runtime = await startTestCore(
       temporary,
+      outboxDrainGate: () async => drainGate?.call(),
       overrides: [composerTraySendProvider.overrideWith(traySend)],
     );
     addTearDown(runtime.dispose);
@@ -144,12 +159,7 @@ void main() {
     if (already != null) return Future<EventEnvelope>.value(already);
     final done = Completer<EventEnvelope>();
     waiting.add((test, done));
-    return done.future.timeout(
-      const Duration(seconds: 20),
-      onTimeout: () => throw StateError(
-        'not heard; heard: ${[for (final e in heard) e.event]}',
-      ),
-    );
+    return done.future;
   }
 
   /// The app's own end of its answers in [chatId], and the pull it asks
@@ -312,6 +322,74 @@ void main() {
           .equals(ConduitErrorCodes.unsupported);
       check(runtime.container.read(temporaryChatEnabledProvider)).isFalse();
     });
+    test('is refused where the bar offers no switch: Save Chat stays for a '
+        'temporary chat with messages, and a stored chat has none', () async {
+      final app = runtime.container;
+      final now = DateTime.utc(2026, 12, 12);
+      app.read(temporaryChatEnabledProvider.notifier).set(true);
+      app
+          .read(activeConversationProvider.notifier)
+          .set(
+            Conversation(
+              id: 'local:kiln-notes',
+              title: 'Kiln notes',
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
+      app.read(chatMessagesProvider.notifier).setMessages(<ChatMessage>[
+        ChatMessage(
+          id: 'kiln-q',
+          role: 'user',
+          content: 'How hot is cone 6?',
+          timestamp: now,
+        ),
+      ]);
+
+      check(() => turns.setTemporary(const ComposerTemporary(on: false)))
+          .throws<RpcError>()
+        ..has((e) => e.code, 'code').equals(ConduitErrorCodes.conflict)
+        ..has((e) => e.args['reason'], 'reason').equals('temporaryNotOffered');
+      check(app.read(temporaryChatEnabledProvider)).isTrue();
+
+      app.read(temporaryChatEnabledProvider.notifier).set(false);
+      await glazeChatOpenInApp();
+      check(() => turns.setTemporary(const ComposerTemporary(on: true)))
+          .throws<RpcError>()
+          .has((e) => e.args['reason'], 'reason')
+          .equals('temporaryNotOffered');
+      check(app.read(temporaryChatEnabledProvider)).isFalse();
+    });
+
+    test(
+      'cannot turn temporary chat off where the server enforces it',
+      () async {
+        final app = runtime.container;
+        owui.permissions = <String, dynamic>{
+          'chat': <String, dynamic>{
+            'temporary': true,
+            'temporary_enforced': true,
+          },
+        };
+        final enforced = Completer<void>();
+        final watch = app.listen<bool>(temporaryChatEnforcedProvider, (
+          _,
+          next,
+        ) {
+          if (next && !enforced.isCompleted) enforced.complete();
+        }, fireImmediately: true);
+        addTearDown(watch.close);
+        app.invalidate(userPermissionsProvider);
+        await enforced.future;
+        check(app.read(temporaryChatEnabledProvider)).isTrue();
+
+        check(() => turns.setTemporary(const ComposerTemporary(on: false)))
+            .throws<RpcError>()
+            .has((e) => e.args['reason'], 'reason')
+            .equals('temporaryNotOffered');
+        check(app.read(temporaryChatEnabledProvider)).isTrue();
+      },
+    );
   });
 
   group('a follow-up', () {
@@ -379,6 +457,48 @@ void main() {
         await refused(turns.send(request), ConduitErrorCodes.invalidParams);
       }
       check(runtime.container.read(chatMessagesProvider)).length.equals(before);
+    });
+
+    test('context the model takes none of is refused as such when the core '
+        'takes it, keeping the tray', () async {
+      final app = runtime.container;
+      final provider = await ScriptedOpenAi.start();
+      addTearDown(provider.close);
+      final direct = DirectService(app);
+      await direct.setPreferred(preferred: true);
+      await direct.setHistory(localOnly: true);
+      final saved = await direct.save(
+        DirectConnectionEdit(
+          name: 'Scripted',
+          kind: DirectKind.openai,
+          baseUrl: provider.baseUrl,
+          manualModelIds: const <String>['scripted-model'],
+        ),
+      );
+      final id = DirectModelId.encode(
+        saved.connections.single.id,
+        'scripted-model',
+      );
+      final discovered = await readSettled(
+        app,
+        directModelDiscoveryProvider.future,
+      );
+      app
+          .read(selectedModelProvider.notifier)
+          .set(discovered.models.firstWhere((m) => m.id == id));
+      app
+          .read(contextAttachmentsProvider.notifier)
+          .addNote(noteId: 'note-glaze', displayName: 'Glaze notes');
+
+      await refused(
+        turns.send(
+          const SendTurn(text: 'And then?', openChat: true, followUp: true),
+        ),
+        ConduitErrorCodes.unsupported,
+        'contextNotOffered',
+      );
+      check(app.read(contextAttachmentsProvider)).length.equals(1);
+      check(app.read(chatMessagesProvider)).isEmpty();
     });
   });
 
@@ -499,5 +619,89 @@ void main() {
     check(owui.chats.completions).isEmpty();
     check(trayNames()).deepEquals(<String>['glaze.png']);
     check(trayLog).deepEquals(<String>['take glaze.png', 'release glaze.png']);
+  });
+
+  test('a comparison retires what it stored once it is stored: its files and '
+      'the context it took, not context added meanwhile', () async {
+    final chatId = await glazeChatOpenInApp();
+    final app = runtime.container;
+    final uploaded = attachUploaded('kiln-log.pdf', 'file-kiln-log');
+    final context = app.read(contextAttachmentsProvider.notifier)
+      ..addNote(noteId: 'note-glaze', displayName: 'Glaze notes');
+    final note = app.read(contextAttachmentsProvider).single;
+    // The person adds a note while the turn is being stored.
+    final shown = app.listen<List<ChatMessage>>(chatMessagesProvider, (
+      _,
+      next,
+    ) {
+      if (next.any((m) => m.content == 'Which glaze, then?') &&
+          app.read(contextAttachmentsProvider).length == 1) {
+        context.addNote(noteId: 'note-kiln', displayName: 'Kiln notes');
+      }
+    });
+    addTearDown(shown.close);
+    // The stored turn's first drain waits.
+    final drained = Completer<void>();
+    final release = Completer<void>();
+    drainGate = () {
+      if (!drained.isCompleted) drained.complete();
+      return release.future;
+    };
+    addTearDown(() {
+      if (!release.isCompleted) release.complete();
+    });
+
+    final sending = turns.send(
+      SendTurn(
+        chatId: chatId,
+        text: 'Which glaze, then?',
+        openChat: true,
+        compareModels: const <String>['harbor-model', 'kiln-model'],
+        shownTray: <String>[
+          composerTrayFileKey(uploaded),
+          composerTrayContextKey(note),
+        ],
+      ),
+    );
+    await drained.future;
+
+    check(trayNames()).isEmpty();
+    check(trayLog)
+        .deepEquals(<String>['take kiln-log.pdf', 'retire kiln-log.pdf']);
+    check(app.read(contextAttachmentsProvider).map((a) => a.displayName))
+        .deepEquals(<String>['Kiln notes']);
+
+    release.complete();
+    await sending;
+    await appIdle(chatId);
+    check(trayLog.last).equals('release kiln-log.pdf');
+  });
+
+  test('a refused comparison in the app\'s new chat leaves the app\'s model '
+      'and its folder for the next chat as they were', () async {
+    final app = runtime.container;
+    final picture = attachUploaded(
+      'glaze.png',
+      'data:image/png;base64,${base64Encode(utf8.encode('glaze'))}',
+    );
+
+    await refused(
+      turns.send(
+        SendTurn(
+          text: 'Which glaze is this?',
+          openChat: true,
+          folderId: 'folder-kiln',
+          compareModels: const <String>['kiln-model', 'harbor-model'],
+          shownTray: <String>[composerTrayFileKey(picture)],
+        ),
+      ),
+      ConduitErrorCodes.invalidParams,
+      'visionUnsupported',
+    );
+
+    check(app.read(selectedModelProvider)?.id).equals('harbor-model');
+    check(app.read(isManualModelSelectionProvider)).isFalse();
+    check(app.read(pendingFolderIdProvider)).isNull();
+    check(trayNames()).deepEquals(<String>['glaze.png']);
   });
 }

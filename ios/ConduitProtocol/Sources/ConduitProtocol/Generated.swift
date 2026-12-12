@@ -12763,9 +12763,11 @@ public struct ChatSettingFieldEdit: Codable, Equatable, Sendable {
   }
 }
 
-/// Params for `chatSettings.check` and `chatSettings.save`: every field
-/// the editor shows, as it holds them. Only what differs from what is saved
-/// is written; the rest stays exactly as stored.
+/// Params for `chatSettings.check` and `chatSettings.save`: only the
+/// fields the person changed, as the editor holds them. A field left out
+/// stays as the chat has it, so a value changed elsewhere meanwhile is kept.
+/// A field cleared to the user's default is still sent, with
+/// [ChatSettingMode.inherit].
 public struct ChatSettingsEdit: Codable, Equatable, Sendable {
   public var chatId: String?
   public var modelId: String?
@@ -49722,7 +49724,10 @@ public enum Methods {
   /// has open (`chats.open`). Refused (`rpc.unsupported`) by a host with no
   /// such chat, such as the desktop's daemon, whose windows send
   /// `SendTurn.temporary`; refused (`conflict`, `temporaryLocked`) while the
-  /// open chat's first message is on its way and its chat is not made yet.
+  /// open chat's first message is on its way and its chat is not made yet,
+  /// and (`conflict`, `temporaryNotOffered`) where the chat page's bar shows
+  /// no switch: Save Chat, a stored or Hermes chat, or a server that keeps
+  /// every chat temporary.
   ///
   /// `composer.setTemporary`: ComposerTemporary -> OkResult.
   public enum ComposerSetTemporary: ConduitMethod {

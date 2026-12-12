@@ -483,7 +483,10 @@ abstract final class ConduitMethods {
   /// has open (`chats.open`). Refused (`rpc.unsupported`) by a host with no
   /// such chat, such as the desktop's daemon, whose windows send
   /// `SendTurn.temporary`; refused (`conflict`, `temporaryLocked`) while the
-  /// open chat's first message is on its way and its chat is not made yet.
+  /// open chat's first message is on its way and its chat is not made yet,
+  /// and (`conflict`, `temporaryNotOffered`) where the chat page's bar shows
+  /// no switch: Save Chat, a stored or Hermes chat, or a server that keeps
+  /// every chat temporary.
   static const String composerSetTemporary = 'composer.setTemporary';
 
   // drafts.*, queue.*, mentions.*, skills.*, context.*, files.* -- what

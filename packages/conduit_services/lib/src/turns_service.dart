@@ -24,6 +24,7 @@ import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show
+        ChatContextNotTakenException,
         ChatSendRoute,
         chatSendRoute,
         chatSendSignalsTurnStart,
@@ -34,7 +35,7 @@ import 'package:conduit_core/features/chat/utils/message_targeting.dart';
 import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
-    show chatTemporarySwitchLocked;
+    show ChatBarTemporaryAction, chatBarActions;
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
@@ -97,6 +98,8 @@ import 'package:conduit_core/services/message_rating.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/features/librechat/models/librechat_model.dart'
+    show isLibreChatModel;
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart'
     show kLibreChatTransport;
@@ -1321,18 +1324,19 @@ final class TurnsService implements ChatTurns, AddressReplies {
             ? request.temporary
             : temporary.contains(request.chatId!),
         appChat: session.root,
-        named: request.model != null || request.compareModels.isNotEmpty,
+        // The app's own comparison leaves its pick as it is.
+        named:
+            request.model != null ||
+            (request.compareModels.isNotEmpty && !session.root),
       );
-      // The context shown beside the files, as [_takeShownTray] found it,
-      // the tray's that a follow-up takes, or named with the message: refused
-      // now if the model takes none.
-      final namedContext = tray != null
-          ? request.shownTray!.toSet().difference(<String>{
+      // The context shown beside the files, as [_takeShownTray] found it, or
+      // named with the message: refused now if the model takes none. A
+      // follow-up's is the tray's as the core takes it, refused then.
+      final namedContext = tray == null
+          ? null
+          : request.shownTray!.toSet().difference(<String>{
               for (final file in tray.files) composerTrayFileKey(file),
-            })
-          : request.followUp
-          ? _shownContextKeys(scope).toSet()
-          : null;
+            });
       if ((namedContext?.isNotEmpty ??
               request.context.isNotEmpty || request.knowledge.isNotEmpty) &&
           !chatSendTakesContext(
@@ -1440,15 +1444,22 @@ final class TurnsService implements ChatTurns, AddressReplies {
         for (final context in request.context) contextFromDto(context),
       ];
       if (request.compareModels.isNotEmpty) {
-        return await _compare(
-          session,
-          request,
-          text,
-          knowledge,
-          account,
-          tray: tray,
-          namedContext: namedContext,
-        );
+        try {
+          return await _compare(
+            session,
+            request,
+            text,
+            knowledge,
+            account,
+            tray: tray,
+            namedContext: namedContext,
+          );
+        } on Object {
+          // Refused before it was stored: the core stores a comparison
+          // before it can fail, and never fails once it has.
+          undoNewChat?.call();
+          rethrow;
+        }
       }
       // Held files go as the phone's own: read on this computer, sent to
       // the gateway with the message.
@@ -1484,7 +1495,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         start: (onPlaceholder) {
           final taken = tray;
           if (taken == null) {
-            return durableSend(
+            final sent = durableSend(
               scope,
               text,
               fileIds.isEmpty ? null : fileIds,
@@ -1502,6 +1513,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
               filesHermesConnection: heldFiles?.hermesConnection,
               onAssistantPlaceholderCreated: onPlaceholder,
             );
+            // A follow-up's context is the tray's as the core takes it.
+            return request.followUp
+                ? sent.onError<ChatContextNotTakenException>(
+                    (_, _) => throw TurnsService._contextNotOffered,
+                  )
+                : sent;
           }
           trayHandedOver = true;
           return _sendShownTray(
@@ -1650,6 +1667,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
         final fileIds = tray == null
             ? request.fileIds
             : <String>[for (final file in tray.files) file.fileId!];
+        // The context the core takes, as it takes it: read here, with no
+        // wait before.
+        final taken = scope.read(contextAttachmentsProvider);
+        final retire = tray == null
+            ? null
+            : _shownTrayRetirer(scope, tray, () => taken);
         return durableCompareSend(
           scope,
           text,
@@ -1657,16 +1680,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
           models: models,
           toolIds: request.toolIds.isEmpty ? null : request.toolIds,
           attachmentStates: tray?.files,
+          // Stored with the turn: they leave the tray then, or once the send
+          // returns when the app showed another chat by then.
+          onCommitted: retire,
           onAssistantPlaceholderCreated: (handle) {
             // The first slot is the turn the windows follow.
             if (first) onPlaceholder(handle);
             first = false;
           },
         ).then(
-          (_) {
-            // Stored with the turn: the files leave the tray.
-            if (tray != null) unawaited(tray.retire());
-          },
+          (_) => retire?.call(),
           onError: (Object error, StackTrace stackTrace) =>
               Error.throwWithStackTrace(switch (error) {
                 HermesFilesRefusedException() =>

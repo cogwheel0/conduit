@@ -52,8 +52,9 @@ extension OpenChatSend on TurnsService {
   }
 
   /// `composer.setTemporary`: the app composer's temporary chat switch, set
-  /// as its bar's switch sets it. Refused while the open chat's first send
-  /// has read it and its chat is not made yet ([chatTemporarySwitchLocked]).
+  /// as its bar's switch sets it, and only where the bar offers the switch
+  /// ([chatBarActions]). Refused while the open chat's first send has read
+  /// it and its chat is not made yet.
   OkResult setTemporary(ComposerTemporary request) {
     if (!_followsAppChat) {
       throw const RpcError(
@@ -61,15 +62,38 @@ extension OpenChatSend on TurnsService {
         debugMessage: 'this host shows no chat of its own',
       );
     }
-    if (chatTemporarySwitchLocked(
-      chat: _container.read(activeConversationProvider),
-      hasMessages: _container.read(hasChatMessagesProvider),
-      temporary: _container.read(temporaryChatEnabledProvider),
-    )) {
+    final app = _container;
+    final chat = app.read(activeConversationProvider);
+    final model = app.read(selectedModelProvider);
+    // The bar as the app's page draws it.
+    final bar = chatBarActions(
+      chat: chat,
+      hasMessages: app.read(hasChatMessagesProvider),
+      temporary: app.read(temporaryChatEnabledProvider),
+      temporaryChatEnforced: app.read(temporaryChatEnforcedProvider),
+      hermes:
+          (model != null && isHermesModel(model)) ||
+          isNativeHermesConversation(chat),
+      libreChat:
+          (model != null && isLibreChatModel(model)) ||
+          isLibreChatConversation(chat),
+      reservedDirect: false,
+      computerAvailable: false,
+    );
+    if (bar.temporaryLocked) {
       throw const RpcError(
         code: ConduitErrorCodes.conflict,
         args: <String, String>{'reason': 'temporaryLocked'},
         debugMessage: 'the open chat\'s first send has read the switch',
+      );
+    }
+    // Save Chat, or nothing (Hermes, a stored chat, a server that keeps
+    // every chat temporary): the page offers no switch.
+    if (bar.temporary != ChatBarTemporaryAction.toggle) {
+      throw const RpcError(
+        code: ConduitErrorCodes.conflict,
+        args: <String, String>{'reason': 'temporaryNotOffered'},
+        debugMessage: 'the open chat offers no temporary chat switch',
       );
     }
     _container.read(temporaryChatEnabledProvider.notifier).set(request.on);
@@ -146,19 +170,7 @@ extension OpenChatSend on TurnsService {
   }) async {
     // What the core takes from the context tray, as it takes it.
     var taken = const <ChatContextAttachment>[];
-    var retired = false;
-    void retire() {
-      if (retired) return;
-      retired = true;
-      unawaited(tray.retire());
-      // The message has them: they leave the tray, and only they do.
-      final context = scope.read(contextAttachmentsProvider.notifier);
-      for (final attachment in taken) {
-        if (scope.read(contextAttachmentsProvider).contains(attachment)) {
-          context.remove(attachment.id);
-        }
-      }
-    }
+    final retire = _shownTrayRetirer(scope, tray, () => taken);
 
     try {
       final fileIds = <String>[for (final file in tray.files) file.fileId!];
@@ -230,6 +242,28 @@ extension OpenChatSend on TurnsService {
       args: <String, String>{'reason': 'composerHolds'},
       debugMessage: 'the app\'s composer holds files or context',
     );
+  }
+
+  /// Retires [tray]'s files and the context the message took ([taken]) once
+  /// the message holding them is stored: they leave the tray, and only they
+  /// do, so context attached meanwhile stays. Its first call does it.
+  void Function() _shownTrayRetirer(
+    ProviderContainer scope,
+    ComposerTraySend tray,
+    List<ChatContextAttachment> Function() taken,
+  ) {
+    var retired = false;
+    return () {
+      if (retired) return;
+      retired = true;
+      unawaited(tray.retire());
+      final context = scope.read(contextAttachmentsProvider.notifier);
+      for (final attachment in taken()) {
+        if (scope.read(contextAttachmentsProvider).contains(attachment)) {
+          context.remove(attachment.id);
+        }
+      }
+    };
   }
 
   /// The tray's files refused as read for Hermes, outside a Hermes chat.
