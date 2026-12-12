@@ -52,8 +52,14 @@ fn screens_4_5_and_8_are_voiceover_operable() {
     let empty = run("main-empty");
     assert!(empty["failures"].as_array().unwrap().is_empty());
     assert_eq!(labels(&empty, "MultilineTextInput"), vec!["Message"]);
+    // The account is a pop-up button named for it, whose menu holds
+    // Settings… and Sync Now.
+    assert_eq!(
+        labels(&empty, "ComboBox"),
+        vec!["Sam Rivera, chat.example.org"]
+    );
     let buttons = labels(&empty, "Button");
-    for expected in ["Send", "New Chat", "Search chats", "Settings"] {
+    for expected in ["Send", "New Chat", "Search chats"] {
         assert!(
             buttons.iter().any(|b| b == expected),
             "missing button {expected}"
