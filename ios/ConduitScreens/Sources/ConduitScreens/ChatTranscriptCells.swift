@@ -35,6 +35,12 @@
       var workingDirectory: () -> String?
       /// An HTML or web page embed, in a sheet; a tool call's or not.
       var openEmbed: (EmbedDto, Bool) -> Void
+      /// A Compare Models answer's column, by the answer it shows; Stop
+      /// This Response, by the answer it stops; Merge and Stop Merging.
+      var showColumn: (String) -> Void
+      var stopAnswer: (String) -> Void
+      var merge: () -> Void
+      var stopMerge: () -> Void
     }
 
     /// The gap above a question's bubble within its item.
@@ -150,6 +156,17 @@
       case .aside(let aside):
         let line = view("aside", AsideLine.init)
         line.show(words.aside(aside), strings: context.strings, tap: actions.stepAside)
+        install(line)
+      case .columns(let columns):
+        top = 6
+        let strip = view("columns", ColumnStrip.init)
+        strip.show(columns, strings: context.strings, select: actions.showColumn, stop: actions.stopAnswer)
+        install(strip)
+      case .merged(let running):
+        let line = view("line", DisclosureLine.init)
+        line.show(
+          title: context.strings.chatMergedResponseTitle, symbol: "arrow.triangle.merge", opens: false, open: false,
+          pending: running, strings: context.strings, tap: {})
         install(line)
       case .embed(let embed, let tool):
         let card = view("embed", EmbedCard.init)
@@ -967,8 +984,10 @@
       case .usage: ("info.circle", strings.usageInfo)
       case .share: ("square.and.arrow.up", strings.shareSystemSheet)
       case .delete: ("trash", strings.delete)
+      case .merge: ("arrow.triangle.merge", strings.chatMergeResponsesAction)
+      case .stopMerge: ("stop.circle", strings.chatMergeStopAction)
       // Not served here (`BarActions.served`): never in a bar.
-      case .retryWithoutEffort, .stopMerge, .merge, .fork, .hermesBranch, .hermesUndo:
+      case .retryWithoutEffort, .fork, .hermesBranch, .hermesUndo:
         ("arrow.up.forward.app", strings.nativeChatPageStepAside)
       }
     }
@@ -986,7 +1005,9 @@
       case .usage: actions.usage(view)
       case .share: actions.share(view)
       case .delete: actions.delete()
-      case .retryWithoutEffort, .stopMerge, .merge, .fork, .hermesBranch, .hermesUndo: actions.stepAside()
+      case .merge: actions.merge()
+      case .stopMerge: actions.stopMerge()
+      case .retryWithoutEffort, .fork, .hermesBranch, .hermesUndo: actions.stepAside()
       }
     }
   }

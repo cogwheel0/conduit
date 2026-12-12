@@ -21,10 +21,12 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'native_stt_service.dart';
+import 'voice_input_permissions.dart';
 
 import 'package:conduit_core/features/chat/services/server_vad_recorder.dart';
 
 export 'package:conduit_core/voice/voice_events.dart' show VoiceTranscriptEvent;
+export 'voice_input_permissions.dart';
 
 part 'voice_input_service.g.dart';
 
@@ -298,13 +300,15 @@ class VoiceInputService implements VoiceModeInput {
   }
 
   @override
-  Future<bool> checkPermissions() async {
-    final micGranted = await _ensureMicrophonePermission();
-    if (!micGranted) {
-      return false;
-    }
-    return true;
-  }
+  Future<bool> checkPermissions() => ensureMicrophonePermission();
+
+  /// Why listening could not start, where the person refused it for the
+  /// app ([readVoiceInputRefusal]).
+  Future<VoiceInputRefusal?> refusal() =>
+      readVoiceInputRefusal(deviceRecognizer: willUseNativeLocalStt);
+
+  /// Opens the app's own page in the system's Settings.
+  Future<bool> openSystemSettings() => openAppSettings();
 
   @override
   bool get isListening => _isListening;
@@ -516,33 +520,6 @@ class VoiceInputService implements VoiceModeInput {
     final transcriptController = _transcriptEventController;
     if (transcriptController != null && !transcriptController.isClosed) {
       transcriptController.addError(error);
-    }
-  }
-
-  Future<bool> _ensureMicrophonePermission() async {
-    try {
-      final status = await Permission.microphone.status;
-      if (status.isGranted) {
-        return true;
-      }
-      // On a fresh install iOS reports the "not determined" state as denied.
-      // Actively request so the system permission dialog is surfaced instead
-      // of silently failing the voice flow. A permanently denied permission
-      // simply returns its current status without re-prompting.
-      return await requestMicrophonePermission();
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Requests microphone permission if not already granted.
-  /// Returns true if permission is granted, false otherwise.
-  Future<bool> requestMicrophonePermission() async {
-    try {
-      final status = await Permission.microphone.request();
-      return status.isGranted;
-    } catch (_) {
-      return false;
     }
   }
 

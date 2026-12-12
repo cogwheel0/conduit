@@ -59,6 +59,9 @@
       /// `names`; photos when `images`.
       /// `token` is the one the app opened the picker with.
       case attachFiles(paths: [String], names: [String], images: Bool, token: Int)
+      /// Attach the images pasted into the field, copied and shown as `names`,
+      /// for the app's attach generation `owner` they were pasted in.
+      case pasteImages(paths: [String], names: [String], owner: Int)
       /// Take the tray item `key` out of the composer's tray.
       case removeAttachment(String)
       /// Read the answer `messageIds` names aloud (a response's in order),
@@ -67,8 +70,11 @@
       /// Stop reading aloud; the page stays.
       case stopReadAloud
       /// The person pressed the action the composer's notice `revision`
-      /// offered (Retry).
+      /// offered (Retry, Open Settings).
       case composerNoticeAction(Int)
+      /// Start a voice call, as the round button does; its screen is the
+      /// standard page's.
+      case voiceCall
     }
 
     /// The page's own drag toward the drawer, in points toward open.
@@ -135,7 +141,7 @@
     private func handOff(_ request: HandOff) {
       switch request {
       case .draft, .readAloud, .stopReadAloud, .stopDictation, .cancelDictation, .sendStarted,
-        .sendSettled, .attachAction, .attachFiles, .removeAttachment, .composerNoticeAction,
+        .sendSettled, .attachAction, .attachFiles, .pasteImages, .removeAttachment, .composerNoticeAction,
         .setTemporary:
         break
       case .dictate:
@@ -144,7 +150,7 @@
       case .stepAside, .attach, .openComputer:
         page.cancelEdit()
         view.endEditing(true)
-      case .sidebar, .pickModel, .newChat, .openSettings, .openChat:
+      case .sidebar, .pickModel, .newChat, .openSettings, .openChat, .voiceCall:
         view.endEditing(true)
       }
       onHandOff?(request)
@@ -467,7 +473,7 @@
     /// The question edited in the composer, and its words when the edit
     /// began. The field is the edit's own meanwhile: nothing typed goes to
     /// Flutter's composer, whose draft comes back when the edit ends.
-    private var edits = ComposerEditing()
+    private(set) var edits = ComposerEditing()
     var editingQuestion: ComposerEditing.Edit? { edits.current }
     let composer = ChatComposerView()
     let stack = UIStackView()
@@ -559,7 +565,9 @@
         transcript.say = { [weak self] in self?.say($0) }
         transcript.workingDirectory = { [weak self] in self?.hermesQueue?.workingDirectory }
         transcript.dressSheet = { [weak self] in self?.dress($0) }
+        transcript.onCompare = { [weak self] in self?.compare($0) }
       }
+      model?.onMergeFailed = { [weak self] in self?.mergeFailed($0) }
       model?.onTextBack = { [weak self] text, chatId in self?.putBack(text, chatId: chatId) }
       notice.numberOfLines = 0
       notice.textAlignment = .center
@@ -591,6 +599,7 @@
       composer.onRemoveAttachment = { [weak self] key in self?.handOff?(.removeAttachment(key)) }
       composer.onSwitchOff = { [weak self] id in self?.handOff?(.attachAction(id)) }
       composer.onShowAttachmentError = { [weak self] words in self?.say(words) }
+      composer.onPasteImages = { [weak self] in self?.pasteImages($0) ?? false }
       picks.onPicked = { [weak self] paths, names, images, token in
         self?.handOff?(.attachFiles(paths: paths, names: names, images: images, token: token))
       }
@@ -774,12 +783,13 @@
 
     // MARK: Attach
 
-    /// The composer's plus, its panel's switches that are on, and its tray,
-    /// as the app says; none of it while a question is edited (the app's
-    /// edit takes no attachments).
+    /// The composer's plus, its panel's switches that are on, its tray and
+    /// an image's paste, as the app says; none of it while a question is
+    /// edited (the app's edit takes no attachments).
     private func showTray() {
       let editing = editingQuestion != nil
       composer.attachOffered = ComposerRules.plusShown(attachOffered: facts.attachOffered) && !editing
+      composer.pastesImages = facts.pasteOwner != nil && !editing
       composer.show(
         tray: editing ? [] : facts.tray, switches: editing ? [] : facts.activeSwitches, strings: strings)
       if editing, composer.panelShown { composer.showPanel(nil) }
@@ -1411,8 +1421,11 @@
     /// What More opened for the chat (Share Chat's sheets, the chat
     /// actions' prompts), which closes when the page's chat changes.
     let chatOpened = OpenedPresentations()
-    /// Chat Settings and Context & Usage, while one is up.
+    /// Chat Settings, Context & Usage and Merge Responses, while one is up.
     let sheets = ChatPageSheets()
+    lazy var compareActions: ChatCompareActions? = client.map { client in
+      ChatCompareActions(client: client) { [weak self] in (self?.model?.chatId, self?.model?.conversation ?? -1) }
+    }
 
     override func viewWillLayoutSubviews() {
       super.viewWillLayoutSubviews()

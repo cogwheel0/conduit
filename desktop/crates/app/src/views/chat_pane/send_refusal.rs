@@ -38,6 +38,15 @@ pub fn send_failure_text(
             let (listed, count) = named();
             l10n.chat_compare_error_interpreter(&listed, count)
         }
+        // The chat's own saved effort names the models; the picker's
+        // values, or no source said, name none (as the phone reads it).
+        Some("settingsConflict") => match args.get("source").map(String::as_str) {
+            Some("chatOverride") => {
+                let (listed, count) = named();
+                l10n.chat_compare_error_effort_override(&listed, count)
+            }
+            _ => l10n.chat_compare_error_effort_picker(),
+        },
         Some("hermesFiles") => match args.get("refusal").map(String::as_str) {
             Some("notAHermesModel") => l10n.hermes_files_only_for_hermes_models(),
             _ => l10n.hermes_files_only_in_hermes_chats(),

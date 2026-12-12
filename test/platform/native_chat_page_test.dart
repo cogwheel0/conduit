@@ -95,6 +95,9 @@ void main() {
     attachFiles: (paths, names, images, token) => did.add(
       'attach ${names.join(',')}${images ? ' as photos' : ''} for $token',
     ),
+    pasteImages: (paths, names, owner) =>
+        did.add('paste ${names.join(',')} for $owner'),
+    startVoiceCall: () => did.add('call'),
     removeAttachment: (key) => did.add('remove $key'),
     attachWebPage: (url, token) async => url.startsWith('https:') && token == 7
         ? null
@@ -681,6 +684,21 @@ void main() {
       });
     });
 
+    test('a call starts with the page up: the page steps aside only once '
+        'the call shows on Flutter\'s page', () {
+      fakeAsync((async) {
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+
+        page
+            .handOff(PlatformNativeChatPageHandOff(kind: _Kind.voiceCall))
+            .ignore();
+        async.flushMicrotasks();
+        check(did).deepEquals(['call']);
+        verifyNever(() => api.dismiss(any()));
+      });
+    });
+
     test('the composer\'s dictation and its notices reach the page with the '
         'chat, and a notice already said is not said again', () {
       fakeAsync((async) {
@@ -908,6 +926,43 @@ void main() {
         'attach shore.png,dune.png as photos for 7',
         'remove file:/tmp/a',
       ]);
+    });
+
+    test('pasted images reach the composer with the attach generation they '
+        'were pasted in; a paste with a name or its generation missing is '
+        'refused', () async {
+      page.handOffs = handOffs();
+      check(
+        await page.handOff(
+          PlatformNativeChatPageHandOff(
+            kind: _Kind.pasteImages,
+            paths: ['/tmp/a', '/tmp/b'],
+            names: ['pasted_1.png', 'pasted_2.png'],
+            images: true,
+            revision: 4,
+          ),
+        ),
+      ).isTrue();
+      check(
+        await page.handOff(
+          PlatformNativeChatPageHandOff(
+            kind: _Kind.pasteImages,
+            paths: ['/tmp/a'],
+            names: [],
+            revision: 4,
+          ),
+        ),
+      ).isFalse();
+      check(
+        await page.handOff(
+          PlatformNativeChatPageHandOff(
+            kind: _Kind.pasteImages,
+            paths: ['/tmp/a'],
+            names: ['pasted_1.png'],
+          ),
+        ),
+      ).isFalse();
+      check(did).deepEquals(['paste pasted_1.png,pasted_2.png for 4']);
     });
 
     test('the composer\'s panel and tray reach the page, the same again '
@@ -1270,6 +1325,7 @@ PlatformNativeChatPageState _state({
   String? composerNoticeAction,
   List<PlatformKeyboardAttachmentActionConfig>? attachActions,
   List<PlatformNativeChatTrayItem> tray = const [],
+  int? pasteOwner,
 }) => PlatformNativeChatPageState(
   chatId: chatId,
   title: title,
@@ -1308,6 +1364,7 @@ PlatformNativeChatPageState _state({
   composerNoticeAction: composerNoticeAction,
   attachActions: attachActions,
   tray: tray,
+  pasteOwner: pasteOwner,
 );
 
 PlatformKeyboardAttachmentActionConfig _action(String id) =>
