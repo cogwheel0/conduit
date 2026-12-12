@@ -266,6 +266,22 @@ extension OpenChatSend on TurnsService {
     };
   }
 
+  /// A comparison the core refused, told with its reason and the models it
+  /// is about; a settings conflict also says where it comes from (`source`:
+  /// `chatOverride`, the chat's own saved value, or `modelPicker`), which
+  /// the windows word differently.
+  static RpcError comparisonRefused(ComparisonAdmissionException error) =>
+      RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        args: <String, String>{
+          'reason': error.reason.name,
+          if (error.modelIds.isNotEmpty) 'models': error.modelIds.join(','),
+          if (error.conflict case final conflict?)
+            'source': conflict.source.name,
+        },
+        debugMessage: 'the comparison was refused: ${error.reason.name}',
+      );
+
   /// The tray's files refused as read for Hermes, outside a Hermes chat.
   static RpcError _hermesFilesRefused(HermesFilesRefusedException error) =>
       RpcError(
