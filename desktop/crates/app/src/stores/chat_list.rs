@@ -1904,12 +1904,14 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use conduit_protocol::{BulkChatsResult, ChatSearchHit, FolderContents, FolderSummary};
+    use conduit_protocol::{BulkChatsResult, ChatSearchHit, FolderSummary};
     use gpui_kit::{Entity, TestAppContext};
     use serde_json::json;
 
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
+
+    mod folders;
 
     fn chat(id: &str, folder: Option<&str>) -> ChatSummary {
         ChatSummary {
@@ -1969,63 +1971,6 @@ mod tests {
             .detach();
         });
         seen
-    }
-
-    #[gpui_kit::test]
-    fn folders_open_as_the_account_left_them_and_load_past_the_page(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ChatsList>(list(
-            vec![chat("a", Some("work"))],
-            vec![folder("work", true), folder("home", false)],
-        ));
-        daemon.on::<methods::ChatsFolder>(|p| {
-            let id = p["folderId"].as_str().unwrap().to_string();
-            Ok(serde_json::to_value(FolderContents {
-                folder: folder(&id, true),
-                chats: vec![chat("a", Some(&id)), chat(&format!("{id}-2"), Some(&id))],
-            })
-            .unwrap())
-        });
-        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
-        store.update(cx, |s, cx| s.refresh(cx));
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| {
-            assert!(s.is_expanded("work"));
-            assert!(!s.is_expanded("home"));
-            let ids: Vec<String> = s
-                .merged()
-                .unwrap()
-                .chats
-                .into_iter()
-                .map(|c| c.id)
-                .collect();
-            assert_eq!(ids, ["a", "work-2"]);
-        });
-        assert_eq!(
-            daemon.calls::<methods::ChatsFolder>(),
-            vec![json!({"folderId": "work"})]
-        );
-
-        // Seeded once: a later list does not reopen what the user closed.
-        store.update(cx, |s, cx| s.toggle_folder("work", cx));
-        store.update(cx, |s, cx| s.refresh(cx));
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| {
-            assert!(!s.is_expanded("work"));
-            assert_eq!(s.merged().unwrap().chats.len(), 1);
-        });
-
-        store.update(cx, |s, cx| s.toggle_folder("home", cx));
-        cx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::ChatsFolder>().len(), 2);
-        store.read_with(cx, |s, _| assert!(s.is_expanded("home")));
-
-        // Another account starts over.
-        store.update(cx, |s, cx| s.reset(cx));
-        store.read_with(cx, |s, _| {
-            assert!(s.list.is_none());
-            assert!(!s.is_expanded("home"));
-        });
     }
 
     /// The sidebar's pinned models are the picker's pinned ones, in its
@@ -2931,88 +2876,6 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(calls(), before + 1);
         unanswered.release();
-    }
-
-    /// A folder that answered with no chat, then fails to answer again,
-    /// stops claiming to be empty (nothing says what it holds now); one that
-    /// answered with chats keeps them, readable as before.
-    #[gpui_kit::test]
-    fn a_failed_refetch_forgets_an_empty_answer_but_keeps_chats(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ChatsList>(list(
-            vec![],
-            vec![folder("empty", true), folder("full", true)],
-        ));
-        daemon.on::<methods::ChatsFolder>(|p| {
-            let id = p["folderId"].as_str().unwrap().to_string();
-            let chats = if id == "full" {
-                vec![chat("x", Some("full"))]
-            } else {
-                vec![]
-            };
-            Ok(serde_json::to_value(FolderContents {
-                folder: folder(&id, true),
-                chats,
-            })
-            .unwrap())
-        });
-        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
-        store.update(cx, |s, cx| s.refresh(cx));
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| {
-            assert_eq!(s.folder_contents().get("empty").map(Vec::len), Some(0));
-        });
-
-        daemon.on::<methods::ChatsFolder>(|_| {
-            Err(conduit_daemon::protocol::error("rpc.internal", "no"))
-        });
-        store.update(cx, |s, cx| s.refresh(cx));
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| {
-            assert_eq!(s.folder_contents().get("empty"), None);
-            assert_eq!(s.folder_contents().get("full").map(Vec::len), Some(1));
-        });
-    }
-
-    #[gpui_kit::test]
-    fn a_refused_folder_delete_leaves_it_open(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ChatsList>(list(vec![], vec![folder("f1", true)]));
-        daemon.on::<methods::ChatsFolder>(|_| Ok(json!({"chats": []})));
-        daemon.once::<methods::FoldersDelete>(Err(conduit_daemon::protocol::error(
-            "rpc.internal",
-            "no",
-        )));
-        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
-        store.update(cx, |s, cx| s.refresh(cx));
-        cx.run_until_parked();
-        assert!(store.read_with(cx, |s, _| s.expanded().contains("f1")));
-        let task = store.update(cx, |s, cx| s.delete_folder("f1", cx));
-        cx.run_until_parked();
-        assert!(cx.foreground_executor().block_test(task).is_err());
-        assert!(store.read_with(cx, |s, _| s.expanded().contains("f1")));
-
-        // Refused after another account's list came: that list is left alone.
-        let held = daemon.hold::<methods::FoldersDelete>();
-        daemon.once::<methods::FoldersDelete>(Err(conduit_daemon::protocol::error(
-            "rpc.internal",
-            "no",
-        )));
-        let task = store.update(cx, |s, cx| s.delete_folder("f1", cx));
-        store.update(cx, |s, cx| {
-            s.reset(cx);
-            s.refresh(cx);
-        });
-        cx.run_until_parked();
-        store.update(cx, |s, cx| s.toggle_folder("f1", cx));
-        let open_after_reset = store.read_with(cx, |s, _| s.expanded().contains("f1"));
-        held.release();
-        cx.run_until_parked();
-        assert!(cx.foreground_executor().block_test(task).is_err());
-        assert_eq!(
-            store.read_with(cx, |s, _| s.expanded().contains("f1")),
-            open_after_reset
-        );
     }
 
     /// The account's list for the Mark All as Read tests: "a" and "b",

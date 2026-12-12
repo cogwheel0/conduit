@@ -16,7 +16,7 @@ files:
   desktop/crates/app/src/shell/sso.rs: 1551
   desktop/crates/app/src/stores/call.rs: 1591
   desktop/crates/app/src/stores/chat.rs: 9421
-  desktop/crates/app/src/stores/chat_list.rs: 3525
+  desktop/crates/app/src/stores/chat_list.rs: 3434
   desktop/crates/app/src/stores/composer.rs: 11159
   desktop/crates/app/src/stores/connection.rs: 1902
   desktop/crates/app/src/stores/hermes_admin.rs: 3021
