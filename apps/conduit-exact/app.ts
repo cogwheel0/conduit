@@ -37,7 +37,7 @@ type ComparisonSlot = {index:number, answerIds:string[], model?:string}
 type Message = Version & {
   role: string, hidden?: boolean, answer?: AnswerInfo, queued?: QueuedAnswer, usage?: Usage,
   questionActions?: string[],
-  versions?: Version[], siblingIds?: string[], comparison?: ComparisonSlot[],
+  versions?: Version[], siblingIds?: string[], comparison?: ComparisonSlot[], mergeableIds?:string[],
   serverRows?: {title: string, body: string}[], files?: {name: string}[],
 }
 type Detail = {
@@ -86,26 +86,48 @@ async function comparisonOptions(host:NativeModule,account:string,chat:string) {
   return modelChoices(list).groups.flatMap(g=>g.items).filter(m=>server.has(m.id))
 }
 
+function mergePreview(body:string) {
+  const flat = body.trim().replace(/\s+/g,' ')
+  if (flat.length <= 200 || typeof Intl.Segmenter !== 'function') return flat
+  let count = 0
+  for (const {index} of new Intl.Segmenter().segment(flat)) {
+    if (++count > 200) return flat.slice(0,index)+'…'
+  }
+  return flat
+}
+
 function comparison(m:Message,canStop:boolean) {
   if (m.role !== 'assistant' || !m.comparison?.length || m.serverRows?.length) return []
   const byId = new Map(m.versions?.map(v=>[v.id,v]))
   byId.set(m.id,m)
   const seen = new Set<string>()
-  const tabs = m.comparison.flatMap(slot => {
-    // The current branch may point to an earlier regeneration in its slot.
-    const id = slot.answerIds.includes(m.id) ? m.id : slot.answerIds.at(-1)
-    if (!id || seen.has(id)) return []
-    const v = byId.get(id)
-    if (!v) return []
-    seen.add(id)
-    const name = (v === m && m.answer?.displayName) || v.modelName || v.model || slot.model || ''
-    return [{
-      id,name,canStop,number:slot.index+1,body:v.content,merged:v.merged ?? '',sections:sections(v.blocks),
-      failed:!!v.errorCode,streaming:!!v.streaming,
-    }]
+  const slots = m.comparison.flatMap(slot => {
+    const runs = slot.answerIds.flatMap(id=>{
+      const v = byId.get(id)
+      if (!id || !v || seen.has(id)) return []
+      seen.add(id)
+      return [v]
+    })
+    const current = runs.includes(m) ? m : runs.at(-1)
+    if (!current) return []
+    const name = (current === m && m.answer?.displayName) || current.modelName || current.model || slot.model || ''
+    return [{runs,current,name,number:slot.index+1}]
   })
   if (!seen.has(m.id)) return []
-  return tabs.map(tab=>({...tab,numbered:!tab.name || tabs.some(t=>t.id!==tab.id && t.name===tab.name)}))
+  const eligible = new Set(m.mergeableIds)
+  return slots.flatMap(({runs,current,name,number}) => {
+    const numbered = !name || slots.some(s=>s.number!==number && s.name===name)
+    return runs.map((v,i) => {
+      const mergeable = v === current && eligible.has(v.id)
+      return {
+        id:v.id,name,number,numbered,current:v === current,position:i+1,total:runs.length,
+        previous:runs[i-1]?.id ?? '',next:runs[i+1]?.id ?? '',
+        canStop:v === current && canStop,body:v.content,merged:v.merged ?? '',sections:sections(v.blocks),
+        failed:!!v.errorCode,streaming:!!v.streaming,mergeable,
+        preview:mergeable && eligible.size > 2 ? mergePreview(v.content) : '',
+      }
+    })
+  })
 }
 
 function versions(m: Message, chat: Detail) {
@@ -340,10 +362,25 @@ export const sources: Sources = {
     const {count} = await call<{count:number}>(host, 'messages.delete', {chatId, messageIds:[id], dryRun})
     return {count}
   },
+  mergeSelected: async ([account,chatId,messageId,chosen], _store, _storage, host) => {
+    await requireAccount(host,account)
+    const {chat} = await call<{chat:Detail|null}>(host,'chats.get',{id:chatId})
+    const row = chat?.messages.find(m=>m.id === messageId && !m.hidden && m.role === 'assistant')
+    const eligible = row?.mergeableIds ?? []
+    const sourceIds = eligible.filter(id=>chosen.includes(id))
+    // Empty sourceIds tells the core to merge everything. Never broaden a
+    // selection if a new generation replaced one of the chosen answers.
+    if (!chat || chat.readOnly || chat.summary.readOnly || chat.summary.answering ||
+        !row?.answer?.footerActions.some(a=>a.id === 'merge' && a.enabled) ||
+        !eligible.includes(messageId) || sourceIds.length < 2 || sourceIds.length !== chosen.length ||
+        new Set(sourceIds).size !== chosen.length) throw Error('Merge selection changed')
+    await requireAccount(host,account)
+    await call(host,'turns.merge',{chatId,messageId,targetId:messageId,sourceIds})
+    return {id:chatId}
+  },
   restartTurn: async ([chatId,messageId,action], _store, _storage, host) => {
-    if (action === 'merge' || action === 'stop-merge') {
-      // The core chooses the mergeable versions in column order.
-      await call(host,'turns.merge',{chatId,messageId,targetId:messageId,stop:action === 'stop-merge'})
+    if (action === 'stop-merge') {
+      await call(host,'turns.merge',{chatId,messageId,targetId:messageId,stop:true})
     } else if (action === 'continue') {
       await call(host,'turns.continue',{chatId,messageId})
     } else if (['regenerate','retry','retry-without-effort'].includes(action)) {

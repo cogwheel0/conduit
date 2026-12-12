@@ -738,7 +738,7 @@ test('comparison slots keep their own answer, status and merge across history up
         messages:[{
           role:'assistant',id:'first',modelName:'Old label',content:'Bark',merged:'Forest',
           answer:{displayName:'Elm',canRegenerate:false,footerActions:[{id:'copy',enabled:true}]},
-          versions:[secondary,{id:'old',content:'Old'}],
+          versions:[secondary,{id:'old',content:'Old',merged:'Before'}],
           comparison:[{index:0,answerIds:['first']},{index:1,answerIds:['old','second']}],
         }],
       }}}
@@ -751,15 +751,17 @@ test('comparison slots keep their own answer, status and merge across history up
   const row = first.rows[0]
   expect(row.versions).toEqual([])
   expect(row.editable).toBe(false)
-  expect(row.comparison).toMatchObject([
+  expect(row.comparison.filter(a=>a.current)).toMatchObject([
     {id:'first',name:'Elm',number:1,numbered:true,merged:'Forest',streaming:false,body:'Bark'},
     {id:'second',name:'Elm',number:2,numbered:true,merged:'',streaming:true,body:'Leaves'},
   ])
+  expect(row.comparison[1]).toMatchObject({id:'old',current:false,position:1,total:2,previous:'',next:'second',merged:'Before',canStop:false})
+  expect(row.comparison[2]).toMatchObject({id:'second',position:2,total:2,previous:'old',next:''})
   secondary.streaming=false
   secondary.errorCode='turn.failed'
   const finished=await read()
   expect(finished.streaming).toBe(false)
-  expect(finished.rows[0].comparison[1].failed).toBe(true)
+  expect(finished.rows[0].comparison[2].failed).toBe(true)
   expect(finished.rows[0].comparison[0].failed).toBe(false)
 })
 
@@ -810,10 +812,13 @@ test('manual comparisons preserve slot order, validate the server and never fall
 test('merge actions use the current answer and progress stays in its chat', async () => {
   const requests:unknown[]=[]
   const payload = {chatId:'wood',messageId:'oak',targetId:'oak',text:'Grove',running:true,error:''}
-  let action = 'merge'
+  let action = 'merge', owner = 'garden'
+  const eligible = ['oak','elm','pine']
+  const long = 'x'.repeat(199)+'👨‍👩‍👧‍👦'
   const host:NativeModule = {
     available:true,watch(){},call(){throw Error('Unexpected sync')},
     async later({method,params}) {
+      if (method === 'accounts.list') return {result:{primary:'openWebUi',activeAccountId:owner}}
       if (method === 'latest') return {result:{event:'messages.merge',payload}}
       if (method === 'turns.merge') {
         requests.push(params)
@@ -825,8 +830,9 @@ test('merge actions use the current answer and progress stays in its chat', asyn
         messages:[{
           role:'assistant',id:'oak',content:'Leaves',
           answer:{canRegenerate:false,footerActions:[{id:action,enabled:true},{id:'usage',enabled:true}]},
-          versions:[{id:'elm',content:'Seeds'}],
-          comparison:[{index:0,answerIds:['oak']},{index:1,answerIds:['elm']}],
+          versions:[{id:'elm',content:'  Small\n seeds '},{id:'pine',content:long+'z'},{id:'ash',content:'Failed',errorCode:'failed'}],
+          mergeableIds:eligible,
+          comparison:['oak','elm','pine','ash'].map((id,index)=>({index,answerIds:[id]})),
         }],
       }}}
       return {result:{}}
@@ -835,13 +841,27 @@ test('merge actions use the current answer and progress stays in its chat', asyn
   const env = [{} as Store,{} as Storage,host] as const
   const read = async () => (await sources.transcript(['wood'],...env)).rows[0].actions.map(a=>a.id)
   expect(await read()).toEqual(['merge','usage'])
-  await sources.restartTurn(['wood','oak','merge'],...env)
+  const choices = (await sources.transcript(['wood'],...env)).rows[0].comparison
+  expect(choices.filter(a=>a.mergeable).map(a=>a.preview)).toEqual(['Leaves','Small seeds',long+'…'])
+  const merge = (ids:string[]) => sources.mergeSelected(['garden','wood','oak',ids],...env)
+  for (const ids of [[],['elm'],['elm','elm'],['elm','ash']]) await expect(merge(ids)).rejects.toThrow()
+  await merge(['pine','elm'])
+  eligible.pop()
+  await expect(merge(['pine','elm'])).rejects.toThrow()
+  owner='other'
+  await expect(merge(['oak','elm'])).rejects.toThrow()
+  owner='garden'
+  await merge(['oak','elm'])
   action = 'stop-merge'
   expect(await read()).toEqual(['stop-merge','usage'])
+  await expect(merge(['oak','elm'])).rejects.toThrow()
   expect(await sources.live(['wood',''],...env)).toMatchObject({mergeId:'oak',body:'Grove',streaming:false})
   expect((await sources.live(['park',''],...env)).mergeId).toBe('')
   await sources.restartTurn(['wood','oak','stop-merge'],...env)
-  expect(requests).toEqual([false,true].map(stop=>({chatId:'wood',messageId:'oak',targetId:'oak',stop})))
+  const target={chatId:'wood',messageId:'oak',targetId:'oak'}
+  expect(requests).toEqual([
+    {...target,sourceIds:['elm','pine']}, {...target,sourceIds:['oak','elm']}, {...target,stop:true},
+  ])
   payload.running=false
   payload.error='unavailable'
   expect(await sources.live(['wood',''],...env)).toMatchObject({mergeId:'oak',mergeError:'unavailable',body:''})

@@ -16,6 +16,7 @@ routes nav
     connections "/connections"
     models "/models"
     comparison "/comparison"
+    merge "/merge"
 
 shape Draft
   id: string
@@ -296,6 +297,13 @@ shape Part
   sources: Citation[]
 
 shape ComparedAnswer
+  current: bool
+  position: number
+  total: number
+  previous: string
+  next: string
+  mergeable: bool
+  preview: string
   canStop: bool
   id: string
   name: string
@@ -323,7 +331,7 @@ shape Message
   report: bool
   files: Choice[]
 
-fn displayed(m: Message, picks: string[]): ComparedAnswer = match m.comparison.filter(a => picks.includes(a.id)).at(0) { case some(a) => a, case none => match m.comparison.filter(a => a.id == m.id).at(0) { case some(a) => a, case none => ComparedAnswer(canStop=false, id=m.id, name=m.author, number=0, numbered=false, failed=false, streaming=false, body=m.body, sections=m.sections, merged="") } }
+fn displayed(m: Message, picks: string[]): ComparedAnswer = match m.comparison.filter(a => picks.includes(a.id)).at(0) { case some(a) => a, case none => match m.comparison.filter(a => a.id == m.id).at(0) { case some(a) => a, case none => ComparedAnswer(current=true, position=1, total=1, previous="", next="", mergeable=false, preview="", canStop=false, id=m.id, name=m.author, number=0, numbered=false, failed=false, streaming=false, body=m.body, sections=m.sections, merged="") } }
 fn slotLabel(a: ComparedAnswer): string = a.numbered ? t("chatComparisonSlotLabel", model=(a.name == "" ? t("chatComparisonUnnamedModel") : a.name), number=a.number) : a.name
 
 shape Branch
@@ -601,6 +609,14 @@ component App
   derive count = match checked { case some(r) => r.count, case none => 0 }
   derive last = match thread.rows.at(-1) { case some(m) => m.id, case none => "" }
   state suggestionFrom = ""
+  state mergeTarget = ""
+  state mergeChat = ""
+  state mergeAccount = ""
+  state chosenSources: string[] = []
+  derive pickingSources = top(nav).name == "merge"
+  derive mergeOwner = pickingSources and mergeAccount != "" and mergeAccount == openAccount and mergeChat == active and current(thread) and not thread.readOnly and not failed(thread)
+  derive mergeOptions = match thread.rows.filter(m => mergeOwner and m.id == mergeTarget and m.actions.filter(a => a.id == "merge" and a.enabled).length > 0).at(0) { case some(m) => m.comparison.filter(a => a.mergeable), case none => [] }
+  derive mergeReady = mergeOptions.map(a => a.id).includes(mergeTarget) and chosenSources.length >= 2 and mergeOptions.filter(a => chosenSources.includes(a.id)).length == chosenSources.length and not busy and not pending(thread)
   state compareChat = ""
   state compareAccount = ""
   state compareFirst = ""
@@ -1239,6 +1255,25 @@ component App
     let body = match copied { case some(r) => r.text, case none => "" }
     if body != ""
       copyText(body)
+  action mergeAnswers(m: Message, kind: string)
+    if kind == "stop-merge"
+      restart(m.id, kind)
+    else if not busy and not thread.readOnly and current(thread) and openAccount != ""
+      let ids = m.comparison.filter(a => a.mergeable).map(a => a.id)
+      if ids.length > 2
+        mergeChat = active
+        mergeAccount = openAccount
+        mergeTarget = m.id
+        chosenSources = ids
+        nav = push(nav, "/merge")
+      else if ids.length == 2
+        send restarted = mergeSelected(openAccount, active, m.id, ids)
+  action chooseSource(id: string)
+    chosenSources = chosenSources.includes(id) ? chosenSources.filter(v => v != id) : chosenSources.concat([id])
+  action confirmMerge
+    if mergeReady
+      send restarted = mergeSelected(mergeAccount, mergeChat, mergeTarget, chosenSources)
+      nav = back(nav)
   action restart(id: string, kind: string)
     if (not busy or (kind == "stop-merge" and merging and not pending(restarted))) and not thread.readOnly
       send restarted = restartTurn(active, id, kind)
@@ -1450,11 +1485,11 @@ component App
               if prefs.notes
                 button press=showNotes aria-label=t("notes") testId="notes" disabled=(inNotes or editingNote or saving)
                   text t("notes")
-              button press=settings aria-keyshortcuts="Meta+," aria-label=t("settingsTitle") testId="settings" disabled=(editingNote or comparing or top(nav).name == "project" or top(nav).name == "login" or top(nav).name == "settings")
+              button press=settings aria-keyshortcuts="Meta+," aria-label=t("settingsTitle") testId="settings" disabled=(editingNote or comparing or pickingSources or top(nav).name == "project" or top(nav).name == "login" or top(nav).name == "settings")
                 image "symbol:settings"
               button press=manage aria-label=t("accountsTitle") testId="accounts" disabled=(busy or saving or editingNote)
                 image "symbol:person"
-              button press=newChat aria-keyshortcuts="Mod+N" aria-label=t("newChat") testId="new" disabled=(revising or sending or editingNote or comparing or top(nav).name == "project" or top(nav).name == "login")
+              button press=newChat aria-keyshortcuts="Mod+N" aria-label=t("newChat") testId="new" disabled=(revising or sending or editingNote or comparing or pickingSources or top(nav).name == "project" or top(nav).name == "login")
                 image "symbol:add"
               input type="search" value=query input=search placeholder=t("searchConversations") aria-label=t("searchConversations") testId="search" width="100%" min-height=48
             if people.gateway != ""
@@ -1794,14 +1829,21 @@ component App
                   for reply in [displayed(m, comparePicks)] key=reply.id
                     if m.comparison.length > 0
                       row flex-wrap="wrap" gap=6 padding="4px 12px" aria-label=t("chatComparisonTabsLabel")
-                        for a in m.comparison key=a.id
-                          button press=previewComparison(m, a.id) aria-pressed=(reply.id == a.id) min-height=48 min-width=48 testId=`compare-${a.id}`
-                            if reply.id == a.id
+                        for a in m.comparison.filter(v => v.current) key=a.id
+                          button press=previewComparison(m, a.id) aria-pressed=(reply.number == a.number) min-height=48 min-width=48 testId=`compare-${a.id}`
+                            if reply.number == a.number
                               image "symbol:checkmark"
                             column flex=1 min-width=0
                               text slotLabel(a) overflow-wrap="break-word"
                               if a.failed or a.streaming or live.runningIds.includes(a.id)
                                 text (a.failed ? t("chatComparisonSlotFailed") : t("chatComparisonSlotResponding")) font="-exact-footnote" overflow-wrap="break-word"
+                      if reply.total > 1
+                        row gap=8 align-items="center" flex-wrap="wrap" padding="0 12px"
+                          button min-height=48 min-width=48 press=previewComparison(m, reply.previous) disabled=(reply.previous == "") testId=`previous-${m.id}`
+                            text t("previousLabel") overflow-wrap="break-word"
+                          text `${reply.position} / ${reply.total}` font="-exact-footnote"
+                          button min-height=48 min-width=48 press=previewComparison(m, reply.next) disabled=(reply.next == "") testId=`next-${m.id}`
+                            text t("nextLabel") overflow-wrap="break-word"
                       if reply.canStop and not thread.readOnly and thread.streaming and (reply.streaming or live.runningIds.includes(reply.id))
                         button min-height=48 press=stopResponseOnly(reply.id) disabled=(pending(interrupted) or pending(stopped)) testId=`stop-answer-${reply.id}`
                           text t("chatComparisonStopAnswerAction") overflow-wrap="break-word"
@@ -1908,7 +1950,7 @@ component App
                               button min-width=48 min-height=48 press=copyMessage(m.id) disabled=(not a.enabled or pending(copied)) aria-label=t("copy") testId=`copy-${m.id}`
                                 image "symbol:copy"
                             else if not thread.readOnly and m.comparison.length > 0 and (a.id == "merge" or a.id == "stop-merge")
-                              button min-height=48 press=restart(m.id, a.id) disabled=(not a.enabled or pending(restarted) or (a.id == "merge" and busy)) testId=`${a.id}-${m.id}`
+                              button min-height=48 press=mergeAnswers(m, a.id) disabled=(not a.enabled or pending(restarted) or (a.id == "merge" and (busy or openAccount == "" or m.comparison.filter(v => v.mergeable).length < 2))) testId=`${a.id}-${m.id}`
                                 text (a.id == "merge" ? t("chatMergeResponsesAction") : t("chatMergeStopAction")) overflow-wrap="break-word"
                             else if a.id == "usage" and m.usage != none
                               button min-width=48 min-height=48 press=statistics(m.id) disabled=(not a.enabled) aria-expanded=(usageId == m.id) aria-label=t("usageInfoTitle") testId=`usage-${m.id}`
@@ -2085,6 +2127,26 @@ component App
                 else
                   button min-width=48 min-height=48 press=post disabled=(not canSend or busy or targetModel == "" or failed(thread) or pending(thread)) buttonStyle="filled" margin="4px 0" retainFocus=true aria-label=t("send") testId="send"
                     image "symbol:send"
+        if e.name == "merge"
+          column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="merge-list" position="absolute" inset=0
+            header display="flex" align-items="center" padding="8px 12px" gap=8 flex-wrap="wrap"
+              button id="back" press=back min-height=48 testId="cancel-merge"
+                text t("cancel")
+              h2 t("chatMergeResponsesAction") flex="1 1 8rem" min-width=0 overflow-wrap="break-word"
+            list id="merge-list" appearance="none" flex=1 min-height=0
+              if mergeOptions.length < 2 or not mergeOptions.map(a => a.id).includes(mergeTarget)
+                text t("chatMergeErrorNotMergeable") role="alert" padding=16 overflow-wrap="break-word"
+              else
+                text t("chatMergeChooseDescription") padding=16 overflow-wrap="break-word"
+                for a in mergeOptions key=a.id
+                  button press=chooseSource(a.id) min-height=48 padding="10px 16px" gap=8 text-align="left" aria-pressed=chosenSources.includes(a.id) testId=`merge-source-${a.id}`
+                    column flex=1 min-width=0 align-items="flex-start" gap=4
+                      text slotLabel(a) font="-exact-headline" overflow-wrap="break-word"
+                      text a.preview font="-exact-footnote" overflow-wrap="break-word"
+                    if chosenSources.includes(a.id)
+                      image "symbol:checkmark"
+            button min-height=48 margin=12 press=confirmMerge disabled=(not mergeReady) buttonStyle="filled" testId="confirm-merge"
+              text t("chatMergeResponsesAction")
         if e.name == "comparison"
           column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="comparison-list" position="absolute" inset=0
             header display="flex" align-items="center" padding="8px 12px" gap=8 flex-wrap="wrap"
