@@ -43,6 +43,8 @@ pub struct MainWindowFrame {
     /// sidebar, before the content, on every page.
     sidebar_edge: Option<AnyElement>,
     overlays: Vec<AnyElement>,
+    /// What the content area is called (default: the chat's name).
+    content_label: Option<SharedString>,
 }
 
 impl MainWindowFrame {
@@ -54,7 +56,14 @@ impl MainWindowFrame {
             content: content.into_any_element(),
             sidebar_edge: None,
             overlays: vec![],
+            content_label: None,
         }
+    }
+    /// What VoiceOver calls the content area: the page it shows ("Notes",
+    /// "Workspace"); a chat's is the default.
+    pub fn content_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.content_label = Some(label.into());
+        self
     }
     pub fn sidebar(mut self, sidebar: impl IntoElement) -> Self {
         self.sidebar = Some(sidebar.into_any_element());
@@ -139,7 +148,7 @@ impl RenderOnce for MainWindowFrame {
                 div()
                     .id("content")
                     .role(Role::Main)
-                    .aria_label(st.conversation.clone())
+                    .aria_label(self.content_label.unwrap_or(st.conversation.clone()))
                     .flex_1()
                     .min_w_0()
                     .h_full()
