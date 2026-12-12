@@ -144,6 +144,14 @@ pub(crate) async fn ax(
             {
                 controls.push(format!("described:{role}:{label}:{}", description.trim()));
             }
+            // Its keyboard shortcut, the same way.
+            if let Some(keys) = aria
+                .get("keyboard_shortcut")
+                .and_then(Value::as_str)
+                .filter(|k| !k.trim().is_empty())
+            {
+                controls.push(format!("shortcut:{role}:{label}:{}", keys.trim()));
+            }
         }
     }
     controls.sort();

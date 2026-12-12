@@ -858,15 +858,14 @@ Future<void> durableSend(
     // folded into the persisted user message + durable rows, so clear them —
     // otherwise they stay attached and are silently re-sent on the next message
     // (mirrors `_sendMessageInternal`). Ones the caller supplied never lived in
-    // the composer, and a draft that moved on keeps its own.
+    // the composer, and a draft that moved on keeps its own. Only the ones
+    // this message took: any attached since stay for the next.
     if (contextAttachments == null &&
         (activeAtSendStart != null || presentingDraft) &&
-        sendHandle._owns(ref, activeConversation) &&
-        identical(
-          ref.read(contextAttachmentsProvider),
-          sentContextAttachments,
-        )) {
-      ref.read(contextAttachmentsProvider.notifier).clear();
+        sendHandle._owns(ref, activeConversation)) {
+      ref
+          .read(contextAttachmentsProvider.notifier)
+          .removeTaken(sentContextAttachments);
     }
 
     // Drive only the database that owns this write. If the user switched

@@ -585,6 +585,7 @@ impl Render for Rows {
             note: None,
             unread: false,
             unread_spoken: None,
+            pinned_spoken: None,
         };
         let hovered = RowState {
             hovered: true,

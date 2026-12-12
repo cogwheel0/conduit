@@ -44,6 +44,40 @@ final class FakeHost: ScreenHostClient {
 
   func reconnect() { reconnects += 1 }
 
+  /// Each fetch, by path and query.
+  private(set) var fetches: [(path: String, query: [String: String])] = []
+  /// Answers by path: the next one each fetch takes; the last stays.
+  var fetchAnswers: [String: [Result<FetchedBytes, Error>]] = [:]
+
+  /// As `call`: held by path with `hold(path:)`, let go with
+  /// `release(path:)`.
+  func fetch(_ path: String, query: [String: String], limit: Int) async throws -> FetchedBytes {
+    fetches.append((path, query))
+    guard var queue = fetchAnswers[path], let answer = queue.first else {
+      throw RpcError(code: .notFound, debugMessage: path)
+    }
+    if queue.count > 1 {
+      queue.removeFirst()
+      fetchAnswers[path] = queue
+    }
+    if held.contains(path) {
+      await withCheckedContinuation { waiting[path, default: []].append($0) }
+    }
+    return try answer.get()
+  }
+
+  func hold(path: String) { held.insert(path) }
+
+  func release(path: String) {
+    guard var queue = waiting[path], !queue.isEmpty else { return }
+    let first = queue.removeFirst()
+    waiting[path] = queue
+    if queue.isEmpty { held.remove(path) }
+    first.resume()
+  }
+
+  func unhold(path: String) { held.remove(path) }
+
   func answer<M: ConduitMethod>(_ method: M.Type, _ results: M.Result...) {
     answers[M.name] = results.map { .success($0) }
   }
