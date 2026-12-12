@@ -81,6 +81,7 @@ impl KeyRow {
             | SidebarItem::Header(..)
             | SidebarItem::Hairline
             | SidebarItem::Hint(_)
+            | SidebarItem::FolderEmpty { .. }
             | SidebarItem::AreaHint { .. }
             | SidebarItem::NewFolder { .. } => None,
         }
@@ -310,8 +311,7 @@ fn is_heading(item: &SidebarItem) -> bool {
         || matches!(item, SidebarItem::Header(s, _) if chats_section(s))
 }
 
-/// What opening or closing the section headed by `item` does, if it is a
-/// heading.
+/// What opening or closing the section headed by `item` does, if it is a heading.
 fn toggle_of(item: &SidebarItem) -> Option<ListMove> {
     match item {
         SidebarItem::AreaHeader { area, .. } => Some(ListMove::ToggleArea(*area)),

@@ -667,7 +667,7 @@ impl Render for TailscalePane {
             div()
                 .text_size(px(11.))
                 .text_color(t.roles.text_subtle)
-                .child(l10n.tailscale_privacy_note())
+                .child(l10n.tailscale_privacy_note_here())
                 .into_any_element(),
         );
 

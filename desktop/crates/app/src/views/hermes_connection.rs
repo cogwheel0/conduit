@@ -1258,7 +1258,7 @@ impl HermesConnectionSheet {
         let l = cx.l10n().clone();
         let spec = SheetSpec::new(
             l.hermes_delete_connection_title(),
-            l.hermes_delete_connection_message(&c.name),
+            l.hermes_delete_connection_message_here(&c.name),
             l.delete(),
             l.cancel(),
         )
@@ -1736,7 +1736,7 @@ impl Render for HermesConnectionSheet {
                 forms::field(
                     l.hermes_memory_key_field_label(),
                     &self.memory_key,
-                    Some(l.hermes_memory_key_description().into()),
+                    Some(l.hermes_memory_key_description_here().into()),
                     None,
                     window,
                     cx,

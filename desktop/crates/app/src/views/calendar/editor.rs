@@ -1057,7 +1057,7 @@ impl Render for EventEditor {
                 ));
             } else if fields.repeat != "none" {
                 when_group = when_group.child(forms::group_footer(
-                    l.calendar_recurrence_timezone_note(),
+                    l.calendar_recurrence_timezone_note_here(),
                     cx,
                 ));
             }
