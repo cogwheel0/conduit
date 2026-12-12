@@ -566,26 +566,32 @@ final class ChatsService {
   static const Duration _retryFloor = Duration(seconds: 3);
 
   DateTime? _lastRefresh;
+  AccountScope? _refreshScope;
   bool _refreshing = false;
 
   void _refreshInBackground() {
     final now = _now();
-    if (_refreshing) return;
-    if (_lastRefresh case final last?
-        when now.difference(last) < _refreshFloor) {
-      return;
+    if (_refreshScope?.isCurrent == true) {
+      if (_refreshing) return;
+      if (_lastRefresh case final last?
+          when now.difference(last) < _refreshFloor) {
+        return;
+      }
     }
+    final scope = _refreshScope = captureAccount();
     _refreshing = true;
     _lastRefresh = now;
     // No announcement of its own. If the pull changes the list, the
     // projection listener above says so, and if it changes nothing there is
     // nothing to say.
-    unawaited(_pullForList());
+    unawaited(_pullForList(scope));
   }
 
-  Future<void> _pullForList() async {
+  Future<void> _pullForList(AccountScope scope) async {
     try {
       final result = await _pull('chats.list');
+      // An older account's pull can finish after its successor has started.
+      if (!identical(scope, _refreshScope)) return;
       // A pull that failed, with the server out of reach, holds the next one
       // back only briefly. The daemon has no trigger of its own for "the
       // server is back", so the window's next list after that is what
@@ -597,7 +603,7 @@ final class ChatsService {
         _lastRefresh = _now().subtract(_refreshFloor - _retryFloor);
       }
     } finally {
-      _refreshing = false;
+      if (identical(scope, _refreshScope)) _refreshing = false;
     }
   }
 
@@ -662,8 +668,7 @@ final class ChatsService {
   Future<ChatList> refresh() async {
     await _conversations.refresh(includeFolders: true);
     // That was the pull: the list answered here asks for no other. The
-    // lists' own throttle is left as it was, whichever account pulled and
-    // whether or not it reached its server.
+    // list's own throttle for this account is left as it was.
     return _listed();
   }
 

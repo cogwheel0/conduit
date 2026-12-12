@@ -27,6 +27,8 @@ import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show primaryAccountKindProvider, PrimaryAccountKind;
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
@@ -112,10 +114,12 @@ final class _Sync implements PrimarySync {
 
   /// What each pull reports.
   PullResult? result;
+  Completer<PullResult>? pending;
 
   @override
   Future<PullResult?> requestPull({required String reason}) async {
     pulls.add(reason);
+    if (pending case final wait?) return wait.future;
     return result;
   }
 
@@ -210,11 +214,14 @@ void main() {
     late _Sync sync;
     late ProviderContainer scoped;
     late ChatsService service;
+    late PrimaryAccountRef account;
 
     setUp(() {
+      account = const PrimaryAccountRef(PrimaryAccountKind.libreChat, 'one');
       sync = _Sync();
       scoped = ProviderContainer(
         overrides: [
+          primaryAccountProvider.overrideWith((_) => account),
           syncEngineProvider.overrideWith(() => engine),
           primarySyncProvider.overrideWithValue(sync),
           conversationsProvider.overrideWith(_Conversations.new),
@@ -229,6 +236,32 @@ void main() {
     Future<void> listLibreChat() async {
       await service.list();
       await pumpEventQueue();
+    }
+
+    for (final inFlight in [false, true]) {
+      test(
+        'another account gets its own first pull (pending: $inFlight)',
+        () async {
+          final first = inFlight ? Completer<PullResult>() : null;
+          sync.pending = first;
+          await listLibreChat();
+          account = const PrimaryAccountRef(
+            PrimaryAccountKind.libreChat,
+            'two',
+          );
+          scoped.invalidate(primaryAccountProvider);
+          sync.pending = null;
+          await listLibreChat();
+          expect(sync.pulls, ['chats.list', 'chats.list']);
+          first?.complete(
+            const PullResult(success: false, watermarkAdvanced: false),
+          );
+          await pumpEventQueue();
+          now = now.add(const Duration(seconds: 5));
+          await listLibreChat();
+          expect(sync.pulls, ['chats.list', 'chats.list']);
+        },
+      );
     }
 
     test('a list after its failed pull pulls again, whatever Open WebUI\'s '
