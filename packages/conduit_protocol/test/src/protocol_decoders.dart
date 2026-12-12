@@ -828,6 +828,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'messageBlockEmbeds': MessageBlockDto.fromJson,
       'toolCallWithEmbeds': ToolCallDto.fromJson,
       'embed': EmbedDto.fromJson,
+      'embedDocumentQuery': EmbedDocumentQuery.fromJson,
+      'embedDocument': EmbedDocument.fromJson,
       'queuedCompletion': QueuedCompletionDto.fromJson,
       'chatTask': ChatTaskDto.fromJson,
       'queuedTurnRef': QueuedTurnRef.fromJson,

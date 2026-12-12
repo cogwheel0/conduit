@@ -4,9 +4,12 @@
 /// WebView runs its scripts, so the documents are composed here where the
 /// rules live in one tested place.
 ///
-/// [wrapSandboxedHtmlDocument] and [wrapSandboxedRemoteDocument] wrap the
+/// [webEmbedPage] is the page an embed is shown as, on every host: the
 /// content in a `sandbox="allow-scripts allow-forms allow-popups"` iframe,
-/// inline in `srcdoc` or remote in `src`, for flutter_inappwebview.
+/// inline in `srcdoc` or remote in `src`, under the host's
+/// [WebEmbedNetwork]. The frame is an opaque origin: no same-origin access,
+/// no top-level navigation, and its links and popups reach the host's
+/// navigation rules (`web_embed_policy.dart`).
 library;
 
 import 'dart:convert';
@@ -80,8 +83,65 @@ String webEmbedInlineArgumentsScript(String argsText) {
 }
 
 // ---------------------------------------------------------------------------
-// Documents (flutter_inappwebview).
+// Documents.
 // ---------------------------------------------------------------------------
+
+/// Whether an embed's page may reach the network: the host's setting.
+enum WebEmbedNetwork {
+  /// The phones: the frame loads what its markup names, from any site.
+  allowed,
+
+  /// Inline markup fetches nothing: its page allows inline scripts and
+  /// styles and `data:`/`blob:` media only, and its frame inherits that. A
+  /// web page's frame may show only that page's origin.
+  blocked,
+}
+
+/// The address an embed's page is loaded at.
+const String kWebEmbedBaseUrl = 'https://embed.conduit.local/';
+
+/// The page [source] is shown as, to load at [kWebEmbedBaseUrl]: a web page
+/// when [source] is an address ([isRemoteWebEmbedSource]), else inline HTML
+/// given [argsText] as `window.args`. Null for an address that names no
+/// page ([resolveRemoteWebEmbedUri]).
+String? webEmbedPage(
+  String source, {
+  String argsText = '',
+  required WebEmbedNetwork network,
+  bool fillAvailableHeight = false,
+}) {
+  if (!isRemoteWebEmbedSource(source)) {
+    return wrapSandboxedHtmlDocument(
+      source,
+      argsText: argsText,
+      network: network,
+      fillAvailableHeight: fillAvailableHeight,
+    );
+  }
+  final uri = resolveRemoteWebEmbedUri(source);
+  return uri == null
+      ? null
+      : wrapSandboxedRemoteDocument(
+          uri,
+          network: network,
+          fillAvailableHeight: fillAvailableHeight,
+        );
+}
+
+const String _blockedInlinePolicy =
+    "default-src 'none'; script-src 'unsafe-inline'; "
+    "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; "
+    // No 'self': the page loads at [kWebEmbedBaseUrl], and its markup must
+    // not be able to frame that origin either.
+    "media-src data: blob:; frame-src about:; child-src about:; "
+    "connect-src 'none'; form-action 'none'; base-uri 'none'";
+
+String _blockedRemotePolicy(Uri source) {
+  final origin = escapeHtmlAttribute(source.origin);
+  return "default-src 'none'; script-src 'unsafe-inline'; "
+      "style-src 'unsafe-inline'; frame-src $origin; child-src $origin; "
+      "connect-src 'none'; form-action 'none'; base-uri 'none'";
+}
 
 /// The Flutter app's user script for every frame: reports the frame's height
 /// to its parent. It reaches remote frames too, so it never carries tool
@@ -128,44 +188,54 @@ $webEmbedAllFrameBootstrapScript
 ''';
 }
 
-/// The Flutter app's document for inline HTML: [source] (with the arguments
-/// script after its `<head>` or `<html>`) in a sandboxed srcdoc iframe.
+/// The page for inline HTML: [source] (with the arguments script after its
+/// `<head>` or `<html>`) in a sandboxed srcdoc iframe.
 String wrapSandboxedHtmlDocument(
   String source, {
   String argsText = '',
+  required WebEmbedNetwork network,
   bool fillAvailableHeight = false,
 }) {
   final sandboxedSource = _injectSandboxBootstrap(source, argsText: argsText);
   final encodedSource = escapeHtmlAttribute(sandboxedSource);
   return _wrapSandboxedFrameDocument(
     sourceAttribute: 'srcdoc="$encodedSource"',
+    policy: network == WebEmbedNetwork.blocked ? _blockedInlinePolicy : null,
     fillAvailableHeight: fillAvailableHeight,
   );
 }
 
-/// The Flutter app's document for a remote embed URL.
+/// The page for a remote embed URL.
 String wrapSandboxedRemoteDocument(
   Uri source, {
+  required WebEmbedNetwork network,
   bool fillAvailableHeight = false,
 }) {
   final encodedSource = escapeHtmlAttribute(source.toString());
   return _wrapSandboxedFrameDocument(
     sourceAttribute: 'src="$encodedSource"',
+    policy: network == WebEmbedNetwork.blocked
+        ? _blockedRemotePolicy(source)
+        : null,
     fillAvailableHeight: fillAvailableHeight,
   );
 }
 
 String _wrapSandboxedFrameDocument({
   required String sourceAttribute,
+  required String? policy,
   required bool fillAvailableHeight,
 }) {
+  final policyMeta = policy == null
+      ? ''
+      : '    <meta http-equiv="Content-Security-Policy" content="$policy" />\n';
   return '''
 <!DOCTYPE html>
 <html>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <style>
+$policyMeta    <style>
       html, body {
         margin: 0;
         padding: 0;

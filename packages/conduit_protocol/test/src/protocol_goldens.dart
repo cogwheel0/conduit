@@ -8927,6 +8927,21 @@ const Map<String, String> protocolGoldens = <String, String>{
   "argsText": ""
 }''',
 
+  'embedDocumentQuery': r'''
+{
+  "embed": {
+    "kind": "html",
+    "source": "<p>Tides</p>",
+    "argsText": ""
+  }
+}''',
+
+  'embedDocument': r'''
+{
+  "html": "<!DOCTYPE html><iframe srcdoc='&lt;p&gt;Tides&lt;/p&gt;'></iframe>",
+  "baseUrl": "https://embed.conduit.local/"
+}''',
+
   'queuedCompletion': r'''
 {
   "failed": true,

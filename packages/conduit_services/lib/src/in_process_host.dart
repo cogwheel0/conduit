@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:conduit_core/features/web_embed/web_embed_document.dart'
+    show WebEmbedNetwork;
 import 'package:conduit_core/ports/flush_scheduler.dart';
 import 'package:conduit_core/ports/paths_port.dart';
 import 'package:conduit_core/ports/post_frame_scheduler.dart';
@@ -61,6 +63,8 @@ final class InProcessProtocolHost {
         sharesAppContainer: true,
         // The app's container follows the app's language.
         offersSettingsPages: true,
+        // As the app's own embeds do.
+        embedNetwork: WebEmbedNetwork.allowed,
         // A protocol chat may stream with no Flutter frame to come: its
         // flushes cannot wait for one.
         chatScopeOverrides: () => <Override>[
