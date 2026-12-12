@@ -9,7 +9,7 @@
 //! transcript while it is open. Every rule (what may be edited, how a value
 //! parses, what a save writes) is the daemon's (`chatSettings.*`, over
 //! core's form); this view draws the form it answers with and sends back
-//! what the fields hold.
+//! the fields the user changed.
 //!
 //! Without Settings › Chat › Advanced, a chat with saved settings shows a
 //! read-only summary instead, with Turn On Advanced to Change Them, as on
@@ -362,18 +362,15 @@ impl ChatSettingsSheet {
             chat_id: self.target.chat_id.clone(),
             model_id: self.target.model_id.clone(),
             draft: self.target.draft.clone(),
-            // The account's defaults are read anew for each save: only what
-            // changed here goes, so a value another window saved since the
-            // sheet opened stays.
-            fields: if self.target.account_defaults {
-                self.edits
-                    .iter()
-                    .filter(|e| !self.initial.contains(e))
-                    .cloned()
-                    .collect()
-            } else {
-                self.edits.clone()
-            },
+            // The daemon applies every field sent over what is saved now:
+            // only what changed here goes, so a value another device or
+            // window saved since the sheet opened stays.
+            fields: self
+                .edits
+                .iter()
+                .filter(|e| !self.initial.contains(e))
+                .cloned()
+                .collect(),
             account_defaults: self.target.account_defaults,
             open_chat: false,
         }
@@ -1294,6 +1291,76 @@ mod tests {
                     .unwrap()
                     .iter()
                     .any(|f| f["key"] == "temperature" && f["text"] == "0.6")
+            );
+        }
+
+        /// `state` with a second field, `top_p`, at `top_p`.
+        fn two_fields(temperature: &str, top_p: &str) -> ChatSettingsState {
+            let mut s = state(temperature);
+            s.parameters.push(
+                serde_json::from_value(serde_json::json!({
+                    "key": "top_p", "kind": "decimal", "mode": "custom", "text": top_p
+                }))
+                .unwrap(),
+            );
+            s
+        }
+
+        fn fields_of(call: &serde_json::Value) -> Vec<ChatSettingFieldEdit> {
+            serde_json::from_value(call["fields"].clone()).unwrap()
+        }
+
+        #[gpui_kit::test]
+        fn only_the_field_the_user_changed_is_checked_and_saved(cx: &mut gpui_kit::TestAppContext) {
+            let (daemon, stores, vcx) = bench(cx);
+            daemon.returns::<methods::ChatSettingsGet>(two_fields("0.3", "0.8"));
+            // Another device sets temperature to 0.9 while the sheet is open.
+            daemon.returns::<methods::ChatSettingsCheck>(two_fields("0.9", "0.5"));
+            daemon.returns::<methods::ChatSettingsSave>(two_fields("0.9", "0.5"));
+            let sheet = open(&stores, vcx);
+            sheet.update(vcx, |s, cx| {
+                s.set_edit("top_p", ChatSettingMode::Custom, "0.5".into(), cx)
+            });
+            vcx.executor().advance_clock(CHECK_DELAY);
+            vcx.run_until_parked();
+            vcx.update(|window, cx| sheet.update(cx, |s, cx| s.save(window, cx)));
+            vcx.run_until_parked();
+            let top_p = vec![ChatSettingFieldEdit {
+                key: "top_p".into(),
+                mode: ChatSettingMode::Custom,
+                text: "0.5".into(),
+            }];
+            let checked = daemon.calls::<methods::ChatSettingsCheck>();
+            assert_eq!(fields_of(checked.last().unwrap()), top_p);
+            let saved = daemon.calls::<methods::ChatSettingsSave>();
+            assert_eq!(saved.len(), 1);
+            assert_eq!(
+                fields_of(&saved[0]),
+                top_p,
+                "temperature went back as loaded"
+            );
+        }
+
+        #[gpui_kit::test]
+        fn a_field_cleared_to_its_default_is_sent_as_cleared(cx: &mut gpui_kit::TestAppContext) {
+            let (daemon, stores, vcx) = bench(cx);
+            daemon.returns::<methods::ChatSettingsGet>(two_fields("0.3", "0.8"));
+            daemon.returns::<methods::ChatSettingsCheck>(two_fields("0.3", "0.8"));
+            daemon.returns::<methods::ChatSettingsSave>(two_fields("0.3", "0.8"));
+            let sheet = open(&stores, vcx);
+            vcx.update(|window, cx| sheet.update(cx, |s, cx| s.inherit("temperature", window, cx)));
+            vcx.executor().advance_clock(CHECK_DELAY);
+            vcx.run_until_parked();
+            vcx.update(|window, cx| sheet.update(cx, |s, cx| s.save(window, cx)));
+            vcx.run_until_parked();
+            let saved = daemon.calls::<methods::ChatSettingsSave>();
+            assert_eq!(
+                fields_of(&saved[0]),
+                vec![ChatSettingFieldEdit {
+                    key: "temperature".into(),
+                    mode: ChatSettingMode::Inherit,
+                    text: String::new(),
+                }]
             );
         }
 
