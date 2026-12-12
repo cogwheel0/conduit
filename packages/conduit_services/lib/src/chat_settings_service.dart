@@ -51,10 +51,8 @@ final class ChatSettingsService {
     this._container, {
     ChatScopeLookup? scopeOf,
     OpenChat Function()? openChat,
-    bool Function()? makingAppChat,
   }) : _scopeOf = scopeOf,
-       _appChat = openChat,
-       _makingAppChat = makingAppChat;
+       _appChat = openChat;
 
   final ProviderContainer _container;
   final ChatScopeLookup? _scopeOf;
@@ -62,10 +60,6 @@ final class ChatSettingsService {
   /// The chat the app's own interface has open (`chats.open`); null on a
   /// host with none.
   final OpenChat Function()? _appChat;
-
-  /// Whether a send is making the app's new chat, having taken the settings
-  /// the app keeps for it.
-  final bool Function()? _makingAppChat;
 
   Future<ChatSettingsState> get(ChatSettingsQuery query) async {
     if (query.accountDefaults) return _defaults(const []);
@@ -452,8 +446,13 @@ final class ChatSettingsService {
           code: ConduitErrorCodes.unsupported,
           debugMessage: 'this host shows no chat of its own',
         ));
+    // A send making the new chat has taken its settings: a change now
+    // would not reach it.
     if (appChat().chatId != chatId ||
-        (chatId == null && (_makingAppChat?.call() ?? false))) {
+        (chatId == null &&
+            _container
+                .read(pendingOpenWebUiChatSettingsProvider.notifier)
+                .taken)) {
       throw const RpcError(
         code: ConduitErrorCodes.conflict,
         args: <String, String>{'reason': 'closed'},

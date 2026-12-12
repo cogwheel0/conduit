@@ -322,7 +322,6 @@ final class ProtocolServices {
       container,
       scopeOf: (chatId) => turns.scopeOf(chatId),
       openChat: turns.openChat,
-      makingAppChat: () => turns.makingAppChat,
     );
     chats.chatSettings = chatSettings;
     _valves = ValvesService(container);

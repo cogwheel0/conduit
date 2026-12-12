@@ -588,15 +588,3 @@ extension on _RemovedDraft {
 final class _QueueHeld implements Exception {
   const _QueueHeld();
 }
-
-/// What other services ask of the app's open chat.
-extension TurnsAppChat on TurnsService {
-  /// A send is making the app's new chat: it took the settings the app keeps
-  /// for that chat as it began (`chatSettings.*` with `openChat`).
-  bool get makingAppChat {
-    final session = _appChat;
-    return session != null &&
-        session.requestedChatId == null &&
-        session.pending != null;
-  }
-}

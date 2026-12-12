@@ -7,7 +7,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show pendingOpenWebUiChatSettingsProvider;
+    show durableSend, pendingOpenWebUiChatSettingsProvider;
 import 'package:conduit_core/features/chat/providers/remap_route_sync_provider.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -126,7 +126,6 @@ void main() {
         runtime.container,
         scopeOf: turns.scopeOf,
         openChat: turns.openChat,
-        makingAppChat: () => turns.makingAppChat,
       );
       owui = await FakeOwuiAuthServer.start(
         users: const {
@@ -244,28 +243,46 @@ void main() {
       check(kept()).isEmpty();
     });
 
-    test('a save made once the first message has taken the new chat\'s '
-        'settings is refused, not answered as saved and lost', () async {
-      await advanced();
-      // The first message's admission waits on the account's defaults,
-      // having taken the settings the app keeps for the new chat.
-      final defaults = owui.holdSettings = Completer<void>();
-      owui.settingsAsked = Completer<void>();
-      addTearDown(() {
-        if (!defaults.isCompleted) defaults.complete();
-      });
-      final sending = turns.send(
-        const SendTurn(model: 'harbor-model', text: 'Hello', openChat: true),
-      );
-      await owui.settingsAsked.future;
+    for (final (sender, send) in <(String, Future<Object?> Function())>[
+      (
+        'the protocol',
+        () => turns.send(
+          const SendTurn(model: 'harbor-model', text: 'Hello', openChat: true),
+        ),
+      ),
+      // As Flutter's page sends.
+      (
+        'the core',
+        () => durableSend(runtime.container, 'Hello', null),
+      ),
+    ]) {
+      test('a save made once a first message sent through $sender has taken '
+          'the new chat\'s settings is refused, not answered as saved and '
+          'lost', () async {
+        await advanced();
+        // The first message's admission waits on the account's defaults,
+        // having taken the settings the app keeps for the new chat.
+        final defaults = owui.holdSettings = Completer<void>();
+        owui.settingsAsked = Completer<void>();
+        addTearDown(() {
+          if (!defaults.isCompleted) defaults.complete();
+        });
+        final sending = send();
+        await owui.settingsAsked.future;
 
-      await refused(settings.save(edit), ConduitErrorCodes.conflict, 'closed');
-      check(kept()).isEmpty();
-      defaults.complete();
-      final accepted = await sending;
-      final chat = owui.chats.stored[accepted.chatId]!['chat'] as Map;
-      check(chat['params'] as Map? ?? const <String, dynamic>{}).isEmpty();
-    });
+        await refused(
+          settings.save(edit),
+          ConduitErrorCodes.conflict,
+          'closed',
+        );
+        check(kept()).isEmpty();
+        defaults.complete();
+        await sending;
+        final chatId = runtime.container.read(activeConversationProvider)!.id;
+        final chat = owui.chats.stored[chatId]!['chat'] as Map;
+        check(chat['params'] as Map? ?? const <String, dynamic>{}).isEmpty();
+      });
+    }
 
     test('once the app has a stored chat open, the new chat\'s settings are '
         'refused and nothing is written', () async {
