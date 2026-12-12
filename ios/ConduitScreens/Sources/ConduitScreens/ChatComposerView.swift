@@ -32,6 +32,12 @@
     var onSwitchOff: ((String) -> Void)?
     /// A failed chip tapped: its words.
     var onShowAttachmentError: ((String) -> Void)?
+    /// A paste holding images, while `pastesImages`: true when it was
+    /// taken; false leaves the paste to the field.
+    var onPasteImages: (([NSItemProvider]) -> Bool)? {
+      get { field.onPasteImages }
+      set { field.onPasteImages = newValue }
+    }
 
     private let pill: UIVisualEffectView
     private let field = ComposerTextView(usingTextLayoutManager: true)
@@ -256,6 +262,12 @@
     var sendOnEnter: Bool {
       get { field.sendOnEnter }
       set { field.sendOnEnter = newValue }
+    }
+
+    /// The field offers to paste an image (the app takes them here).
+    var pastesImages: Bool {
+      get { field.pastesImages }
+      set { field.pastesImages = newValue }
     }
 
     func endEditing() { field.resignFirstResponder() }
@@ -486,6 +498,12 @@
         glyph = .white
         primary.isEnabled = true
         primary.accessibilityLabel = strings?.stopGenerating
+      case .voiceCall:
+        symbol = "waveform"
+        fill = ink
+        glyph = paper
+        primary.isEnabled = true
+        primary.accessibilityLabel = strings?.voiceCallTitle
       case .send(let enabled), .queue(let enabled), .sendNext(let enabled):
         symbol = "arrow.up"
         fill = enabled ? ink : ink.withAlphaComponent(0.25)
@@ -625,6 +643,21 @@
     var sendOnEnter = false
     /// A Return that sends: true when it did.
     var onKey: ((ComposerRules.Key) -> Bool)?
+    var pastesImages = false
+    var onPasteImages: (([NSItemProvider]) -> Bool)?
+
+    // `hasImages` only looks at the types on the pasteboard, which shows no
+    // paste banner; the images are read once the person pastes.
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+      if action == #selector(paste(_:)), pastesImages, isEditable, UIPasteboard.general.hasImages { return true }
+      return super.canPerformAction(action, withSender: sender)
+    }
+
+    override func paste(_ sender: Any?) {
+      let board = UIPasteboard.general
+      if pastesImages, isEditable, board.hasImages, onPasteImages?(board.itemProviders) == true { return }
+      super.paste(sender)
+    }
 
     override var keyCommands: [UIKeyCommand]? {
       // While an input method composes, Return confirms its text: no

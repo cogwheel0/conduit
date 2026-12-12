@@ -87,13 +87,16 @@ public struct ChatPageFacts: Equatable, Sendable {
   /// once per `composerNoticeRevision`.
   public var composerNotice: String?
   public var composerNoticeRevision: Int
-  /// What the notice offers to do about it (Retry), as its button's label.
+  /// What the notice offers to do about it (Retry, Open Settings), as its
+  /// button's label.
   public var composerNoticeAction: String?
   /// The composer's plus offers something (its panel lists anything); nil
   /// until the app has said.
   public var attachOffered: Bool?
   /// The composer's tray: its files and context, as the chips show them.
   public var tray: [TrayItem]
+  /// The composer takes a pasted image (the chat's model reads images).
+  public var pastesImages: Bool
   public struct TrayItem: Equatable, Sendable {
     public enum Status: Equatable, Sendable {
       case pending
@@ -160,7 +163,8 @@ public struct ChatPageFacts: Equatable, Sendable {
     inlineActions: [String]? = nil, readAloudMessageId: String? = nil,
     readAloud: MessageFacts.ReadAloud = .idle, readAloudUsable: Bool = true,
     dictation: Dictation = .idle, composerNotice: String? = nil, composerNoticeRevision: Int = 0,
-    composerNoticeAction: String? = nil, attachOffered: Bool? = nil, tray: [TrayItem] = [], activeSwitches: [ActiveSwitch] = []
+    composerNoticeAction: String? = nil, attachOffered: Bool? = nil, tray: [TrayItem] = [], activeSwitches: [ActiveSwitch] = [],
+    pastesImages: Bool = false
   ) {
     self.chatId = chatId
     self.title = title
@@ -196,6 +200,7 @@ public struct ChatPageFacts: Equatable, Sendable {
     self.attachOffered = attachOffered
     self.tray = tray
     self.activeSwitches = activeSwitches
+    self.pastesImages = pastesImages
   }
 }
 
@@ -215,6 +220,7 @@ extension ChatPageFacts {
     facts.attachOffered = nil
     facts.tray = []
     facts.activeSwitches = []
+    facts.pastesImages = false
     return facts
   }
 }

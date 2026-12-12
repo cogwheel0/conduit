@@ -95,6 +95,8 @@ void main() {
     attachFiles: (paths, names, images, token) => did.add(
       'attach ${names.join(',')}${images ? ' as photos' : ''} for $token',
     ),
+    pasteImages: (paths, names) => did.add('paste ${names.join(',')}'),
+    startVoiceCall: () => did.add('call'),
     removeAttachment: (key) => did.add('remove $key'),
     attachWebPage: (url, token) async => url.startsWith('https:') && token == 7
         ? null
@@ -681,6 +683,21 @@ void main() {
       });
     });
 
+    test('a call starts with the page up: the page steps aside only once '
+        'the call shows on Flutter\'s page', () {
+      fakeAsync((async) {
+        shownOn(page, _state(chatId: 'chat-ebb'));
+        async.flushMicrotasks();
+
+        page
+            .handOff(PlatformNativeChatPageHandOff(kind: _Kind.voiceCall))
+            .ignore();
+        async.flushMicrotasks();
+        check(did).deepEquals(['call']);
+        verifyNever(() => api.dismiss(any()));
+      });
+    });
+
     test('the composer\'s dictation and its notices reach the page with the '
         'chat, and a notice already said is not said again', () {
       fakeAsync((async) {
@@ -908,6 +925,31 @@ void main() {
         'attach shore.png,dune.png as photos for 7',
         'remove file:/tmp/a',
       ]);
+    });
+
+    test('pasted images reach the composer with no picker token; a paste '
+        'with a name missing is refused', () async {
+      page.handOffs = handOffs();
+      check(
+        await page.handOff(
+          PlatformNativeChatPageHandOff(
+            kind: _Kind.pasteImages,
+            paths: ['/tmp/a', '/tmp/b'],
+            names: ['pasted_1.png', 'pasted_2.png'],
+            images: true,
+          ),
+        ),
+      ).isTrue();
+      check(
+        await page.handOff(
+          PlatformNativeChatPageHandOff(
+            kind: _Kind.pasteImages,
+            paths: ['/tmp/a'],
+            names: [],
+          ),
+        ),
+      ).isFalse();
+      check(did).deepEquals(['paste pasted_1.png,pasted_2.png']);
     });
 
     test('the composer\'s panel and tray reach the page, the same again '
@@ -1270,6 +1312,7 @@ PlatformNativeChatPageState _state({
   String? composerNoticeAction,
   List<PlatformKeyboardAttachmentActionConfig>? attachActions,
   List<PlatformNativeChatTrayItem> tray = const [],
+  bool pastesImages = false,
 }) => PlatformNativeChatPageState(
   chatId: chatId,
   title: title,
@@ -1308,6 +1351,7 @@ PlatformNativeChatPageState _state({
   composerNoticeAction: composerNoticeAction,
   attachActions: attachActions,
   tray: tray,
+  pastesImages: pastesImages,
 );
 
 PlatformKeyboardAttachmentActionConfig _action(String id) =>

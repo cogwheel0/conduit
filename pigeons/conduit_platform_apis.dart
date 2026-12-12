@@ -1708,6 +1708,7 @@ class PlatformNativeChatPageState {
     this.composerNoticeAction,
     this.attachActions,
     required this.tray,
+    required this.pastesImages,
   });
 
   /// The app's open chat, as the protocol's `chats.list` names it; null on
@@ -1801,9 +1802,8 @@ class PlatformNativeChatPageState {
   int composerNoticeRevision;
 
   /// What the composer's notice offers to do about it, as its button's
-  /// label (Retry, for a draft that could not be read or saved): pressed,
-  /// it comes back as a `composerNoticeAction` hand-off with the notice's
-  /// revision. Null: the notice only says.
+  /// label (Retry, Open Settings): pressed, it comes back as a
+  /// `composerNoticeAction` hand-off with the notice's revision; null: none.
   String? composerNoticeAction;
 
   /// The composer's attach panel, as the standard page's plus lists it for
@@ -1811,8 +1811,10 @@ class PlatformNativeChatPageState {
   /// yet (plus shows, with the last list the page had).
   List<PlatformKeyboardAttachmentActionConfig>? attachActions;
 
-  /// The composer's tray: its files and context.
+  /// The composer's tray: its files and context; [pastesImages]: it takes
+  /// a pasted image (the model reads images).
   List<PlatformNativeChatTrayItem> tray;
+  bool pastesImages;
 }
 
 /// What the native chat page asks Flutter to do.
@@ -1894,6 +1896,12 @@ enum PlatformNativeChatPageHandOffKind {
   /// The person pressed the action the composer's notice `revision`
   /// offered ([PlatformNativeChatPageState.composerNoticeAction]).
   composerNoticeAction,
+
+  /// Attach the images pasted into the field (`paths`, shown as `names`).
+  pasteImages,
+
+  /// Start a voice call; its screen is Flutter's page's, which shows it.
+  voiceCall,
 }
 
 class PlatformNativeChatPageHandOff {
@@ -1941,7 +1949,7 @@ class PlatformNativeChatPageHandOff {
   /// Whether the send a `sendSettled` names was taken.
   bool? accepted;
 
-  /// The files an `attachFiles` attaches, and their names.
+  /// The files an `attachFiles` or `pasteImages` attaches, and their names.
   List<String>? paths;
   List<String>? names;
 

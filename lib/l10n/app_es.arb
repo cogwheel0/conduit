@@ -1149,6 +1149,7 @@
   "processingRecording": "Procesando...",
   "audioRecordingSaved": "Grabación de audio guardada",
   "microphonePermissionDenied": "Permiso de micrófono denegado",
+  "speechRecognitionPermissionDenied": "Permiso de reconocimiento de voz denegado",
   "recordingFailed": "Grabación fallida",
   "removeFileConfirm": "¿Eliminar este archivo de la nota?",
   "fileRemoved": "Archivo eliminado",

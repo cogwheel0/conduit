@@ -84,10 +84,12 @@ class NativeChatPageHandOffs {
     required this.runAttachAction,
     required this.attachActionNeedsStandardPage,
     required this.attachFiles,
+    required this.pasteImages,
     required this.removeAttachment,
     required this.attachWebPage,
     required this.readAloud,
     required this.stopReadAloud,
+    required this.startVoiceCall,
     required this.keepReadingPosition,
     this.whereShown,
   });
@@ -165,6 +167,10 @@ class NativeChatPageHandOffs {
   )
   attachFiles;
 
+  /// Attaches the images pasted into the page's field and copied ([paths],
+  /// shown as [names]), as photos picked for the chat that shows now.
+  final void Function(List<String> paths, List<String> names) pasteImages;
+
   /// Takes the tray item [key] out of the composer's tray.
   final void Function(String key) removeAttachment;
 
@@ -183,6 +189,10 @@ class NativeChatPageHandOffs {
 
   /// Stops reading aloud.
   final void Function() stopReadAloud;
+
+  /// Starts a voice call, as the composer's round button does: once it is
+  /// up, Flutter's page, which shows it, is needed.
+  final void Function() startVoiceCall;
 
   /// Opens Flutter's transcript at [anchor] once it shows again; at the
   /// latest message when it is null.
@@ -239,13 +249,15 @@ class NativeChatPage implements NativeChatPageFlutterApi {
   int _noticeRevision = 0;
 
   /// What each notice offers to do about it, by its revision: its button's
-  /// label, and what the button does. An alert stays up, or waits its turn,
-  /// after a later notice comes, so each keeps its own until pressed, the
-  /// page goes, or [keptNoticeActions] later ones push it out.
+  /// label, and what the button does (Retry, Open Settings). An alert stays
+  /// up, or waits its turn, after a later notice comes, so each keeps its
+  /// own until pressed, the page goes, or [keptNoticeActions] later ones
+  /// push it out.
   final Map<int, ({String label, void Function() run})> _noticeActions = {};
 
-  /// How many notices' actions are kept: only a draft read or save that
-  /// failed offers one (Retry), and the page says one notice at a time.
+  /// How many notices' actions are kept: few notices offer one (a draft
+  /// read or save that failed, dictation refused), and the page says one
+  /// notice at a time.
   static const keptNoticeActions = 4;
 
   /// The composer's attach panel (null until the composer has listed it;
@@ -483,6 +495,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
       composerNoticeAction: _noticeActions[_noticeRevision]?.label,
       attachActions: _attachActions,
       tray: _tray,
+      pastesImages: state.pastesImages,
     );
   }
 
@@ -785,6 +798,11 @@ class NativeChatPage implements NativeChatPageFlutterApi {
             return false;
           }
           handOffs.attachFiles(paths, names, request.images ?? false, token);
+        case PlatformNativeChatPageHandOffKind.pasteImages:
+          final paths = [...?request.paths];
+          final names = [...?request.names];
+          if (paths.isEmpty || paths.length != names.length) return false;
+          handOffs.pasteImages(paths, names);
         case PlatformNativeChatPageHandOffKind.removeAttachment:
           final key = request.text;
           if (key == null) return false;
@@ -801,6 +819,10 @@ class NativeChatPage implements NativeChatPageFlutterApi {
           final action = _noticeActions.remove(request.revision);
           if (action == null) return false;
           action.run();
+        // The page stays until the call is up (`flutterPageNeeded`); one that
+        // cannot start is said on it.
+        case PlatformNativeChatPageHandOffKind.voiceCall:
+          handOffs.startVoiceCall();
       }
       return true;
     } on Object catch (error, stackTrace) {

@@ -50,12 +50,15 @@ public struct BusyActions: Equatable, Sendable {
   /// Steer (and Send Next) for a Hermes Desktop turn.
   public var steer: Bool
   public var returnKey: BusyReturn
+  /// The round button starts a voice call.
+  public var voiceCall: Bool
 
-  public init(stop: Bool, queue: Bool, steer: Bool, returnKey: BusyReturn) {
+  public init(stop: Bool, queue: Bool, steer: Bool, returnKey: BusyReturn, voiceCall: Bool = false) {
     self.stop = stop
     self.queue = queue
     self.steer = steer
     self.returnKey = returnKey
+    self.voiceCall = voiceCall
   }
 }
 
@@ -68,6 +71,8 @@ public struct ComposerFace: Equatable, Sendable {
     case stop
     case queue(enabled: Bool)
     case sendNext(enabled: Bool)
+    /// A waveform that starts a voice call.
+    case voiceCall
   }
 
   public var disc: Disc
@@ -100,14 +105,16 @@ extension ComposerRules {
     case sendNext(String)
     case steer(String)
     case redirect(String)
+    case voiceCall
   }
 
   /// The core's `composerBusyActions`, held to its shared cases
   /// (`busy_composer.json`): `typed` words, `files` in the tray, one of them
-  /// `uploading` (or failed), and `sendingDraft`, the words on screen being
-  /// sent themselves.
+  /// `uploading` (or failed), `sendingDraft`, the words on screen being
+  /// sent themselves, and `voiceCall`, the chat offers a call from the box.
   public static func busyActions(
-    _ facts: BusyFacts, typed: Bool, files: Bool = false, uploading: Bool = false, sendingDraft: Bool = false
+    _ facts: BusyFacts, typed: Bool, files: Bool = false, uploading: Bool = false, sendingDraft: Bool = false,
+    voiceCall: Bool = false
   ) -> BusyActions {
     let draft = typed || files
     let returnKey: BusyReturn =
@@ -126,16 +133,19 @@ extension ComposerRules {
       stop: facts.answering && facts.stop,
       queue: draft && facts.answering && !sendingDraft && facts.queue,
       steer: typed && facts.hermes == .steer,
-      returnKey: returnKey)
+      returnKey: returnKey,
+      voiceCall: voiceCall && !draft && !facts.answering)
   }
 
   /// `busyActions` for the field's `text` and the app composer's `tray`:
   /// context alone is no message.
-  public static func busyActions(_ facts: BusyFacts, text: String, tray: [ChatPageFacts.TrayItem]) -> BusyActions {
+  public static func busyActions(
+    _ facts: BusyFacts, text: String, tray: [ChatPageFacts.TrayItem], voiceCall: Bool = false
+  ) -> BusyActions {
     let files = tray.filter { !$0.context }
     return busyActions(
       facts, typed: !trimmed(text).isEmpty, files: !files.isEmpty,
-      uploading: files.contains { $0.status != .completed })
+      uploading: files.contains { $0.status != .completed }, voiceCall: voiceCall)
   }
 
   /// The composer for `actions`. `callOut`: a queue or steer call for the
@@ -147,7 +157,7 @@ extension ComposerRules {
       case .send: .send(enabled: !callOut)
       case .queue: .queue(enabled: !callOut)
       case .sendNext: .sendNext(enabled: !callOut)
-      case .nothing: actions.stop ? .stop : .send(enabled: false)
+      case .nothing: actions.stop ? .stop : actions.voiceCall ? .voiceCall : .send(enabled: false)
       }
     let aside = actions.stop && disc != .stop
     return ComposerFace(
@@ -158,6 +168,7 @@ extension ComposerRules {
   public static func tap(_ actions: BusyActions, text: String, callOut: Bool = false) -> Tap {
     switch face(actions, callOut: callOut).disc {
     case .stop: .stop
+    case .voiceCall: .voiceCall
     case .send(false), .queue(false), .sendNext(false): .none
     case .send(true): .send(trimmed(text))
     case .queue(true): .queue(trimmed(text))
@@ -166,10 +177,10 @@ extension ComposerRules {
   }
 
   /// What a Return that sends does: what the round button does, but never
-  /// Stop.
+  /// Stop or a call.
   public static func returnTap(_ actions: BusyActions, text: String, callOut: Bool = false) -> Tap {
     let tap = tap(actions, text: text, callOut: callOut)
-    return tap == .stop ? .none : tap
+    return tap == .stop || tap == .voiceCall ? .none : tap
   }
 
   /// What Steer does: only where the gateway takes it.
@@ -203,10 +214,13 @@ extension ComposerRules {
   /// The page's composer while an answer runs, and its queue: what the busy
   /// rule offers is done here, and the queue's line and sheet are shown.
   extension ChatPageContentController {
-    /// What the busy rule offers for the field and the tray now.
+    /// What the busy rule offers for the field and the tray now. A call is
+    /// offered wherever the composer shows, as Flutter's chat page offers
+    /// it: where one cannot run, the app says why.
     var busyActions: BusyActions {
       ComposerRules.busyActions(
-        BusyFacts(queue?.state, pageAnswering: answering), text: composer.text, tray: facts.tray)
+        BusyFacts(queue?.state, pageAnswering: answering), text: composer.text, tray: facts.tray,
+        voiceCall: true)
     }
 
     /// Words queued or handed to Hermes are on their way.
@@ -257,6 +271,11 @@ extension ComposerRules {
         send(words, typed: composer.text)
       case .queue, .sendNext, .steer, .redirect:
         handOver(tap)
+      case .voiceCall:
+        // The app starts it; its screen is Flutter's page's, which the page
+        // steps aside to once the call is up.
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        handOff?(.voiceCall)
       }
     }
 

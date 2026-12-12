@@ -245,6 +245,7 @@ you
 messageHintText
 send
 stopGenerating
+voiceCallTitle
 attachments
 dictation
 stopRecording

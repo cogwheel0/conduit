@@ -549,7 +549,10 @@ extension NativeScreenBridge: NativeChatPageHostApi {
     private func chatPageHandOff(_ request: NativeChatPageController.HandOff) {
       // Picks the app does not take are not left in the staging folder.
       let staged: [String] =
-        if case .attachFiles(let paths, _, _, _) = request { paths } else { [] }
+        switch request {
+        case .attachFiles(let paths, _, _, _), .pasteImages(let paths, _): paths
+        default: []
+        }
       guard let messenger = host?.messenger else {
         if !staged.isEmpty { DispatchQueue.global(qos: .utility).async { StagedPicks.discard(staged) } }
         return
@@ -580,6 +583,8 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         case .attachFiles(let paths, let names, let images, let token):
           PlatformNativeChatPageHandOff(
             kind: .attachFiles, revision: Int64(token), paths: paths, names: names, images: images)
+        case .pasteImages(let paths, let names):
+          PlatformNativeChatPageHandOff(kind: .pasteImages, paths: paths, names: names, images: true)
         case .removeAttachment(let key): PlatformNativeChatPageHandOff(kind: .removeAttachment, text: key)
         case .readAloud(let messageIds, let version):
           PlatformNativeChatPageHandOff(
@@ -587,11 +592,13 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         case .stopReadAloud: PlatformNativeChatPageHandOff(kind: .stopReadAloud)
         case .composerNoticeAction(let revision):
           PlatformNativeChatPageHandOff(kind: .composerNoticeAction, revision: Int64(revision))
+        case .voiceCall: PlatformNativeChatPageHandOff(kind: .voiceCall)
         }
       // Whatever shows Flutter's page shows it where the person was reading.
-      // An attach action may step aside too (one Flutter's page draws).
+      // An attach action may step aside too (one Flutter's page draws), and
+      // a call does once it is up.
       switch request {
-      case .stepAside, .attach, .attachAction:
+      case .stepAside, .attach, .attachAction, .voiceCall:
         switch chatPage?.readingPlace() {
         case .end:
           platform.anchorAtEnd = true
@@ -715,7 +722,8 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         // The panel's switches that are on show in the pill.
         activeSwitches: (state.attachActions ?? []).filter { $0.kind == .toggle && $0.selected }.map {
           ChatPageFacts.ActiveSwitch(id: $0.id, label: $0.label, symbol: $0.sfSymbol)
-        })
+        },
+        pastesImages: state.pastesImages)
     }
   }
 
