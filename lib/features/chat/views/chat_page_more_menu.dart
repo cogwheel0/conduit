@@ -1,15 +1,16 @@
 part of 'chat_page.dart';
 
-/// A Hermes chat's own items in `chatPageMoreItems`: its session's commands.
-const _hermesSessionItems = {
-  ChatPageMoreItem.pin,
-  ChatPageMoreItem.unpin,
-  ChatPageMoreItem.archive,
-  ChatPageMoreItem.unarchive,
-  ChatPageMoreItem.markRead,
-  ChatPageMoreItem.markUnread,
-  ChatPageMoreItem.rename,
-  ChatPageMoreItem.delete,
+/// Whether [item] is one of a Hermes chat's own items (its session's).
+bool _isHermesSessionItem(ChatPageMoreItem item) => switch (item) {
+  ChatPageMoreItem.pin ||
+  ChatPageMoreItem.unpin ||
+  ChatPageMoreItem.archive ||
+  ChatPageMoreItem.unarchive ||
+  ChatPageMoreItem.markRead ||
+  ChatPageMoreItem.markUnread ||
+  ChatPageMoreItem.rename ||
+  ChatPageMoreItem.delete => true,
+  _ => false,
 };
 
 /// The chat page's More menu, past what the bar folds into it.
@@ -53,19 +54,31 @@ extension _ChatPageMoreMenu on _ChatPageState {
         hermesSessionId.isNotEmpty &&
         hermes is HermesDesktopApiService;
     final settingsEntry = ref.watch(openWebUiChatSettingsMenuEntryProvider);
+    final hermesChat = isNativeHermesConversation(activeConversation);
+    // A Hermes chat's own state is its session's, as the lists have it.
+    final hermesSession = hermesSessionId == null
+        ? null
+        : [
+            ...?ref.watch(hermesSessionsProvider).value,
+            ...?ref.watch(hermesArchivedSessionsProvider).value,
+          ].where((s) => s.id == hermesSessionId).firstOrNull;
     // The core's order: the chat's own actions, its settings, its context,
     // Export, and Delete last.
     final menu = chatPageMoreItems(
       chat: activeConversation != null,
+      // A Hermes session's chat id (`local:hermes_<id>`) reads as temporary
+      // to `isTemporaryChat`; it is not.
       temporary:
-          activeConversation != null && isTemporaryChat(activeConversation.id),
-      hermes: isNativeHermesConversation(activeConversation),
+          !hermesChat &&
+          activeConversation != null &&
+          isTemporaryChat(activeConversation.id),
+      hermes: hermesChat,
       readOnly: isReadOnlySharedConversation(
         activeConversation,
         ref.read(currentUserProvider2)?.id,
       ),
-      pinned: activeConversation?.pinned == true,
-      archived: activeConversation?.archived == true,
+      pinned: hermesSession?.pinned ?? activeConversation?.pinned == true,
+      archived: hermesSession?.archived ?? activeConversation?.archived == true,
       share: byItem.containsKey(ChatPageMoreItem.share),
       generateTitle: byItem.containsKey(ChatPageMoreItem.generateTitle),
       duplicate: byItem.containsKey(ChatPageMoreItem.duplicate),
@@ -73,13 +86,22 @@ extension _ChatPageMoreMenu on _ChatPageState {
       export: ref.watch(chatExportAvailableProvider) || hermesExport,
       chatSettings: settingsEntry,
       hermesContext: hermesContext,
+      unread: hermesSession?.unread,
     );
-    final hermesChat = isNativeHermesConversation(activeConversation);
     for (final item in menu) {
-      // A Hermes session's own commands are not bound on this page yet (its
-      // drawer row runs them): none shows here rather than one that acts on
-      // the Open WebUI chat path.
-      if (hermesChat && _hermesSessionItems.contains(item)) continue;
+      // A Hermes chat's own items are its session's commands, run on the
+      // session as its drawer row runs them (none until the session is
+      // listed).
+      if (hermesChat) {
+        final command = hermesSession == null
+            ? null
+            : hermesSessionCommandAction(context, ref, hermesSession, item);
+        if (command != null) {
+          addConversationAction(command);
+          continue;
+        }
+        if (_isHermesSessionItem(item)) continue;
+      }
       switch (item) {
         case ChatPageMoreItem.chatSettings ||
             ChatPageMoreItem.chatSettingsApplied:
