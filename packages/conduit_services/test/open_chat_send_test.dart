@@ -63,6 +63,9 @@ void main() {
   /// Runs before every outbox drain while set.
   Future<void> Function()? drainGate;
 
+  /// Runs as the tray's files are retired, before anything else, while set.
+  void Function()? onRetire;
+
   ComposerTraySend Function() traySend(Ref ref) => () {
     final files = <FileUploadState>[
       for (final file in ref.read(attachedFilesProvider))
@@ -72,9 +75,11 @@ void main() {
     trayLog.add('take $names'.trim());
     return (
       files: files,
-      retire: () async {
+      retire: () {
+        onRetire?.call();
         trayLog.add('retire $names'.trim());
         ref.read(attachedFilesProvider.notifier).releaseIdentical(files);
+        return Future<void>.value();
       },
       release: () async => trayLog.add('release $names'.trim()),
     );
@@ -85,6 +90,7 @@ void main() {
     waiting = <(bool Function(EventEnvelope), Completer<EventEnvelope>)>[];
     trayLog = <String>[];
     drainGate = null;
+    onRetire = null;
     temporary = Directory.systemTemp.createTempSync('open-chat-send');
     addTearDown(() => temporary.deleteSync(recursive: true));
     runtime = await startTestCore(
@@ -747,6 +753,42 @@ void main() {
     });
     addTearDown(answering.close);
     release.complete();
+    await idle.future;
+  });
+
+  test('a comparison stored in the app\'s new chat never puts back its folder, '
+      'though retiring its tray throws', () async {
+    final app = runtime.container;
+    final remaps = app.listen(remapRouteSyncProvider, (_, _) {});
+    addTearDown(remaps.close);
+    final uploaded = attachUploaded('kiln-log.pdf', 'file-kiln-log');
+    // As the turn is stored, the app goes to New Chat in the same folder,
+    // and retiring the tray's files fails.
+    onRetire = () {
+      app.read(pendingFolderIdProvider.notifier).set('folder-kiln');
+      throw StateError('the files could not be retired');
+    };
+
+    // Stored, the send may be answered either way; the folder is the
+    // app's.
+    await turns
+        .send(
+          SendTurn(
+            text: 'Which glaze, then?',
+            openChat: true,
+            folderId: 'folder-kiln',
+            compareModels: const <String>['harbor-model', 'kiln-model'],
+            shownTray: <String>[composerTrayFileKey(uploaded)],
+          ),
+        )
+        .then<Object?>((accepted) => accepted, onError: (Object _) => null);
+
+    check(app.read(pendingFolderIdProvider)).equals('folder-kiln');
+    final idle = Completer<void>();
+    final answering = app.listen<Set<String>>(activeChatIdsProvider, (_, next) {
+      if (next.isEmpty && !idle.isCompleted) idle.complete();
+    }, fireImmediately: true);
+    addTearDown(answering.close);
     await idle.future;
   });
 }

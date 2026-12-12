@@ -1609,9 +1609,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// gets its files and the context shown beside them ([namedContext]), as
   /// the app's own comparison takes them; they leave the tray once the turn
   /// is stored. [onRefused] runs when the comparison is refused before it
-  /// is stored: before the core's send began, or by that send itself, which
-  /// fails only before it stores the turn. Never on a refusal that comes
-  /// after (the app leaving the chat while the turn's first drain runs).
+  /// is stored: before the core's send began, or by that send itself before
+  /// it reports the turn stored. Never once it has, whatever fails after
+  /// (the app leaving the chat while the turn's first drain runs, the tray's
+  /// retirement throwing).
   Future<SendTurnAccepted> _compare(
     _ChatSession session,
     SendTurn request,
@@ -1704,6 +1705,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
             ? null
             : _shownTrayRetirer(scope, tray, () => taken);
         began();
+        // Set first as the core reports the turn stored: nothing after it,
+        // the retirement below included, may roll the new chat back.
+        var stored = false;
         return durableCompareSend(
           scope,
           text,
@@ -1713,7 +1717,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
           attachmentStates: tray?.files,
           // Stored with the turn: they leave the tray then, or once the send
           // returns when the app showed another chat by then.
-          onCommitted: retire,
+          onCommitted: () {
+            stored = true;
+            retire?.call();
+          },
           onAssistantPlaceholderCreated: (handle) {
             // The first slot is the turn the windows follow.
             if (first) onPlaceholder(handle);
@@ -1722,8 +1729,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
         ).then(
           (_) => retire?.call(),
           onError: (Object error, StackTrace stackTrace) {
-            // The core fails a comparison only before it stores it.
-            onRefused?.call();
+            // The core fails a comparison before it stores it, or later
+            // only through the callback above.
+            if (!stored) onRefused?.call();
             Error.throwWithStackTrace(switch (error) {
               HermesFilesRefusedException() => OpenChatSend._hermesFilesRefused(
                 error,
