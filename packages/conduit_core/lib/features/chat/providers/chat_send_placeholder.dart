@@ -408,7 +408,7 @@ Future<void> durableSend(
   /// throw to refuse the send. Not run by a send that takes none from the
   /// tray: a stored one given [contextAttachments], or a LibreChat one.
   void Function(List<ChatContextAttachment> taken)? onContextTaken,
-}) async {
+}) => _whileNewChatSettingsTaken(ref, () async {
   // The files' states the Hermes check reads are the ones the send takes.
   final sentStates =
       attachmentStates ??
@@ -894,7 +894,7 @@ Future<void> durableSend(
   } finally {
     await databaseLease?.release();
   }
-}
+});
 
 Map<String, dynamic> _buildDurableNewChatBlob({
   required String userMsgId,

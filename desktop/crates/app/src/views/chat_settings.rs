@@ -172,6 +172,7 @@ impl ChatSettingsSheet {
                 model_id: self.target.model_id.clone(),
                 draft: self.target.draft.clone(),
                 account_defaults: self.target.account_defaults,
+                open_chat: false,
             });
         let window_handle = window.window_handle();
         self._load = Some(
@@ -374,6 +375,7 @@ impl ChatSettingsSheet {
                 self.edits.clone()
             },
             account_defaults: self.target.account_defaults,
+            open_chat: false,
         }
     }
 

@@ -9319,7 +9319,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "chat-1",
   "modelId": "fake-model",
   "draft": {},
-  "accountDefaults": false
+  "accountDefaults": false,
+  "openChat": false
 }''',
 
   'chatSettingsQueryDraft': r'''
@@ -9327,7 +9328,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "draft": {
     "temperature": 0.4
   },
-  "accountDefaults": false
+  "accountDefaults": false,
+  "openChat": false
 }''',
 
   'chatSettingField': r'''
@@ -9434,14 +9436,16 @@ const Map<String, String> protocolGoldens = <String, String>{
       "text": ""
     }
   ],
-  "accountDefaults": false
+  "accountDefaults": false,
+  "openChat": false
 }''',
 
   'chatSettingsQueryDefaults': r'''
 {
   "modelId": "fake-model",
   "draft": {},
-  "accountDefaults": true
+  "accountDefaults": true,
+  "openChat": false
 }''',
 
   'chatSettingsEditDefaults': r'''
@@ -9454,7 +9458,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "text": "0.7"
     }
   ],
-  "accountDefaults": true
+  "accountDefaults": true,
+  "openChat": false
 }''',
 
   'folderAutomationDto': r'''

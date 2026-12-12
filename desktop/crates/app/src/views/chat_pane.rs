@@ -3539,6 +3539,7 @@ impl ChatPane {
                 draft
             },
             account_defaults: false,
+            open_chat: false,
         });
         let targets = rpc.call::<methods::ValvesTargets>(&conduit_protocol::ValveTargetsQuery {
             model_id: key.model_id.clone(),

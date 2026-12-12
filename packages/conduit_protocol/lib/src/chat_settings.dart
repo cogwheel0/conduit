@@ -60,6 +60,16 @@ abstract class ChatSettingsQuery with _$ChatSettingsQuery {
     /// chat's: [chatId] and [draft] are ignored, there is no system prompt
     /// field, and a field is either the default (inherit) or a value.
     @Default(false) bool accountDefaults,
+
+    /// The app's open chat (`chats.open`), the one the phone's own
+    /// interface shows: [chatId] is that chat's id, or null while it is a
+    /// new chat, whose settings the app keeps and its first message takes
+    /// (`turns.send` with `openChat`), not [draft], which must be empty
+    /// (`invalidParams`). Refused (`rpc.unsupported`) by a host with no
+    /// such chat, such as the desktop's daemon; refused (`conflict`,
+    /// `closed`) once the app has another chat open, the new one's own
+    /// once its first message made it.
+    @Default(false) bool openChat,
   }) = _ChatSettingsQuery;
 
   factory ChatSettingsQuery.fromJson(Map<String, dynamic> json) =>
@@ -184,6 +194,10 @@ abstract class ChatSettingsEdit with _$ChatSettingsEdit {
 
     /// As [ChatSettingsQuery.accountDefaults].
     @Default(false) bool accountDefaults,
+
+    /// As [ChatSettingsQuery.openChat]: a new chat's save is kept by the
+    /// app for its first message.
+    @Default(false) bool openChat,
   }) = _ChatSettingsEdit;
 
   factory ChatSettingsEdit.fromJson(Map<String, dynamic> json) =>
