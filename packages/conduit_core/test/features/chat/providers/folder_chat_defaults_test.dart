@@ -406,12 +406,25 @@ void main() {
       check(c.read(folderDraftModelNoticeProvider)).isNull();
       check(c.read(folderDraftComparisonNoticeProvider)).isNull();
       check(c.read(pendingFolderIdProvider)).equals('f-1');
+
+      // A separate window's new folder draft does not inherit the model or
+      // the temporary switch of the chat open in this container.
+      c.read(selectedModelProvider.notifier).set(hermesSyntheticModel());
+      c.read(temporaryChatEnabledProvider.notifier).set(true);
+      final draft = await resolveFolderDefaultModels(c, 'f-1');
+      check(draft.usable.map((m) => m.id)).deepEquals(['m-b', 'm-a']);
+      check(draft.compare).isTrue();
+      check(draft.comparisonFallback).isFalse();
+      check(c.read(temporaryChatEnabledProvider)).isTrue();
+      check(c.read(selectedModelProvider)?.id)
+          .equals(hermesSyntheticModel().id);
     });
 
     test('the same model saved twice is two slots', () async {
       final c = await restored(['m-a', 'm-a']);
 
       check(comparing(c)).isNotNull().deepEquals(['m-a', 'm-a']);
+      check((await resolveFolderDefaultModels(c, 'f-1')).compare).isTrue();
     });
 
     // Anything but exactly two usable slots cannot be one comparison. The draft
@@ -444,6 +457,9 @@ void main() {
           check(comparing(c)).isNotNull().deepEquals(expectedComparing);
         }
         check(c.read(folderDraftComparisonNoticeProvider)).equals('f-1');
+        final draft = await resolveFolderDefaultModels(c, 'f-1');
+        check(draft.compare).equals(expectedComparing != null);
+        check(draft.comparisonFallback).isTrue();
         final folders = await c.read(foldersProvider.future);
         check(folders.firstWhere((f) => f.id == 'f-1').projectModelIds)
             .deepEquals(saved);
@@ -630,6 +646,8 @@ void main() {
 
       check(resolved.usable).isEmpty();
       check(resolved.missing).isFalse();
+      check(resolved.compare).isFalse();
+      check(resolved.comparisonFallback).isFalse();
     });
 
     test('an existing chat is never given a folder default', () async {

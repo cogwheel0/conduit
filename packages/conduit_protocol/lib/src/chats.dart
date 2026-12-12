@@ -906,8 +906,7 @@ abstract class FolderKnowledgeItem with _$FolderKnowledgeItem {
       _$FolderKnowledgeItemFromJson(json);
 }
 
-/// Reply to `folders.get` and `folders.update`: a folder's settings, as
-/// its page and settings sheet edit them.
+/// Settings returned by `folders.get` and `folders.update`.
 @freezed
 abstract class FolderSettings with _$FolderSettings {
   const factory FolderSettings({
@@ -931,22 +930,18 @@ abstract class FolderSettings with _$FolderSettings {
     /// The name and icon may be changed (the account owns the folder).
     @Default(false) bool canRename,
 
-    /// The system prompt, models and knowledge may be changed (the owner, or
-    /// a write grant).
+    /// The owner or a writer can change the models and knowledge.
     @Default(false) bool canWrite,
 
-    /// The system prompt may be changed too (a write grant, and the
-    /// account's chat permissions allow system prompts).
+    /// System prompts also require the account's chat permission.
     @Default(false) bool canEditSystemPrompt,
 
     /// Its access may be changed (Share Folder).
     @Default(false) bool canShare,
 
-    /// The icons to choose from.
     @Default(<FolderIconChoice>[]) List<FolderIconChoice> iconChoices,
 
-    /// The models a folder may start its chats on: the server's own, not
-    /// this computer's Direct or Hermes ones.
+    /// Only server models can be folder defaults.
     @Default(<FolderModelChoice>[]) List<FolderModelChoice> modelChoices,
   }) = _FolderSettings;
 
@@ -978,12 +973,14 @@ abstract class FolderDraftModel with _$FolderDraftModel {
   const factory FolderDraftModel({
     required String folderId,
 
-    /// The folder's default models this server offers, in slot order; the
-    /// first is the new chat's. Empty: the account's own default applies.
+    /// Available slots in order. Use the first or the account default if empty.
     @Default(<String>[]) List<String> modelIds,
-
     /// The folder saved models, but the server offers none of them.
     @Default(false) bool missing,
+    /// Start a stored draft with both slots, even with Advanced off.
+    @Default(false) bool compare,
+    /// Warn that some saved slots could not be used, even if two remain.
+    @Default(false) bool comparisonFallback,
   }) = _FolderDraftModel;
 
   factory FolderDraftModel.fromJson(Map<String, dynamic> json) =>

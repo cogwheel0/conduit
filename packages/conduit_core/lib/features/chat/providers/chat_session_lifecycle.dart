@@ -188,21 +188,23 @@ void _startFolderDraftComparison(
   required List<Model> usable,
 }) {
   if (saved.length < 2) return;
-  final comparing =
-      usable.length == kComparisonSlotCount &&
-      (ref.read(comparisonRuntimeAvailableProvider) as bool);
-  if (comparing) {
+  final draft = FolderDefaultModels._resolve(
+    saved,
+    usable,
+    available: () => ref.read(comparisonRuntimeAvailableProvider) as bool,
+  );
+  if (draft.compare) {
     ref
         .read(folderDraftComparisonProvider.notifier)
         .set(
           FolderDraftComparisonSelection(
             folderId: folderId,
             owner: owner,
-            models: List<Model>.unmodifiable(usable),
+            models: draft.usable,
           ),
         );
   }
-  if (!comparing || usable.length != saved.length) {
+  if (draft.comparisonFallback) {
     ref.read(folderDraftComparisonNoticeProvider.notifier).set(folderId);
   }
 }
@@ -380,18 +382,43 @@ Future<FolderDefaultModels> resolveFolderDefaultModels(
   }
   if (!sameAccount()) return none;
   final usable = folderUsableDefaultModels(saved, models);
-  return FolderDefaultModels(
-    usable: List<Model>.unmodifiable(usable),
-    missing: usable.isEmpty && models.isNotEmpty,
+  if (usable.isEmpty) {
+    return FolderDefaultModels(usable: usable, missing: models.isNotEmpty);
+  }
+  return FolderDefaultModels._resolve(
+    saved,
+    usable,
+    available: () => ref.read(_comparisonModelAvailable(usable.first)) as bool,
   );
 }
 
 /// See [resolveFolderDefaultModels].
 final class FolderDefaultModels {
-  const FolderDefaultModels({required this.usable, this.missing = false});
+  const FolderDefaultModels({
+    required this.usable,
+    this.missing = false,
+    this.compare = false,
+    this.comparisonFallback = false,
+  });
+
+  factory FolderDefaultModels._resolve(
+    List<String> saved,
+    List<Model> usable, {
+    required bool Function() available,
+  }) {
+    final compare = usable.length == kComparisonSlotCount && available();
+    return FolderDefaultModels(
+      usable: List<Model>.unmodifiable(usable),
+      compare: compare,
+      comparisonFallback:
+          saved.length > 1 && (!compare || usable.length != saved.length),
+    );
+  }
 
   final List<Model> usable;
   final bool missing;
+  final bool compare;
+  final bool comparisonFallback;
 }
 
 /// Restores the selected model to the user's configured default model.

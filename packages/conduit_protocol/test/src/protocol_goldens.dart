@@ -9939,16 +9939,21 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "folderId": "folder-1",
   "modelIds": [
-    "fake-model"
+    "fake-model",
+    "other-model"
   ],
-  "missing": false
+  "missing": false,
+  "compare": true,
+  "comparisonFallback": true
 }''',
 
   'folderDraftModelMissing': r'''
 {
   "folderId": "folder-1",
   "modelIds": [],
-  "missing": true
+  "missing": true,
+  "compare": false,
+  "comparisonFallback": false
 }''',
 
   'sendTurnInFolder': r'''
