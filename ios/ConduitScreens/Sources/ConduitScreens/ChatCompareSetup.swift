@@ -32,11 +32,16 @@ public struct ComparisonSetup: Equatable, Sendable {
   }
 
   /// The server's own models, as Flutter's `comparisonCandidateModels`
-  /// has them: not a Direct connection's (Apple's are), not a coding
-  /// agent, and not Hermes' entry, whose id prefix (the core's
-  /// `kHermesModelIdPrefix`) no server's model may take.
+  /// has them: not a coding agent, not Hermes' entry, whose id prefix (the
+  /// core's `kHermesModelIdPrefix`) the core strips from a server's list,
+  /// and not a Direct connection's (Apple's are). The list does not say
+  /// which models the core minted, so a Direct model is one with both
+  /// marks the core mints it with, its `direct:` id (`kDirectModelIdPrefix`)
+  /// and a connection named: a server's model that copies both is left out
+  /// too.
   static func comparable(_ model: ModelSummary) -> Bool {
-    model.connection == nil && model.agent == nil && !model.id.hasPrefix("hermes:agent:")
+    let direct = model.connection != nil && model.id.hasPrefix("direct:")
+    return !direct && model.agent == nil && !model.id.hasPrefix("hermes:agent:")
   }
 
   public mutating func pick(_ id: String, slot: Int) {
@@ -58,6 +63,22 @@ public struct ComparisonSetup: Equatable, Sendable {
 /// (`comparisonAdmissionMessage`), its models named as the picker names
 /// them.
 public enum ComparisonRefusal {
+  /// The refused `models` as the comparison `sent` them: the host joins
+  /// them with commas, which an id may hold, and every model a refusal
+  /// names is one that was sent.
+  public static func ids(_ models: [String], sent: [String]) -> [String] {
+    let known = sent.map { $0.split(separator: ",", omittingEmptySubsequences: false).map(String.init) }
+      .sorted { $0.count > $1.count }
+    var ids: [String] = []
+    var at = 0
+    while at < models.count {
+      let match = known.first { $0.count > 1 && Array(models[at...].prefix($0.count)) == $0 }
+      ids.append(match?.joined(separator: ",") ?? models[at])
+      at += match?.count ?? 1
+    }
+    return ids
+  }
+
   /// The core's `ComparisonAdmissionFailure`s, as the host sends them.
   static let reasons: Set<String> = [
     "unavailable", "wrongModelCount", "modelUnavailable", "visionUnsupported", "terminalConflict",
@@ -113,22 +134,34 @@ public final class ChatCompareStart {
   private let client: ScreenHostClient
   /// The page's conversation (`TranscriptModel.conversation`).
   private let current: () -> Int
-  private let accounts: AccountChanges
+  private var accounts = 0
+  private var watching: AnyObject?
   private var loading = false
   private var opened = 0
   /// The sheet whose Compare may still go.
   private var open: Int?
   /// The models the last Compare was set up from, which its refusal names.
   public private(set) var listed: [ModelSummary] = []
+  /// The sheet up was opened for an account no longer in use: the page
+  /// closes it. A new chat keeps its nil id across the change, so the
+  /// page's own watch of its chat does not.
+  public var onOwnerGone: (() -> Void)?
 
   public init(client: ScreenHostClient, current: @escaping () -> Int) {
     self.client = client
     self.current = current
-    accounts = AccountChanges(client)
+    watching = client.watch { [weak self] event in
+      guard let self, case .event(_, .success(.accountsChanged)) = event else { return }
+      accounts += 1
+      if open != nil {
+        open = nil
+        onOwnerGone?()
+      }
+    }
   }
 
   private func owns(_ sheet: Opened) -> Bool {
-    current() == sheet.conversation && accounts.count == sheet.accounts
+    current() == sheet.conversation && accounts == sheet.accounts
   }
 
   /// The setup for the chat `chatId` (nil: a new one), from its own
@@ -138,7 +171,7 @@ public final class ChatCompareStart {
     loading = true
     defer { loading = false }
     opened += 1
-    let sheet = Opened(conversation: current(), accounts: accounts.count, number: opened)
+    let sheet = Opened(conversation: current(), accounts: accounts, number: opened)
     open = nil
     do {
       let list = try await client.call(Methods.ModelsList.self, ModelListQuery(chatId: chatId))
@@ -183,6 +216,7 @@ public final class ChatCompareStart {
             guard !words.isEmpty, start.take(sheet, setup) else { return }
             send(words, typed: composer.text, compare: models)
           }
+          start.onOwnerGone = { [weak setupSheet] in setupSheet?.dismiss(animated: true) }
           composer.endEditing()
           dress(setupSheet)
           sheets.compare = setupSheet
@@ -193,11 +227,12 @@ public final class ChatCompareStart {
     }
 
     /// A comparison the core refused, said while its chat shows.
-    func compareRefused(_ reason: NotSent, _ conversation: Int) {
+    func compareRefused(_ reason: NotSent, sent: [String], _ conversation: Int) {
       guard case .comparison(let why, let models, let source) = reason else { return }
+      let ids = ComparisonRefusal.ids(models, sent: sent)
       let listed = compareStart?.listed ?? []
       say(
-        ComparisonRefusal.words(why, models: models, source: source, listed: listed, strings: strings),
+        ComparisonRefusal.words(why, models: ids, source: source, listed: listed, strings: strings),
         conversation: conversation)
     }
   }

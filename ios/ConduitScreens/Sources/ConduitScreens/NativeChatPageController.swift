@@ -1322,7 +1322,7 @@
           {
             self.putBack(back, chatId: model.chatId)
           }
-          if same { self.compareRefused(reason, conversation) }
+          if same { self.compareRefused(reason, sent: compare, conversation) }
           if SendRecovery.stepsAside(reason, sameConversation: same) { self.handOff?(.stepAside) }
         }
       }

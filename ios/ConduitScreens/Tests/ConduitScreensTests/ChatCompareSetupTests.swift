@@ -41,6 +41,16 @@ final class ChatCompareSetupTests: XCTestCase {
     XCTAssertEqual(ComparisonSetup(direct).slots, [nil, nil], "a chat's model it cannot compare starts nothing")
   }
 
+  /// A Direct model is one the core minted: its id in the core's `direct:`
+  /// namespace and a connection named. A server's model that only says it
+  /// is a connection's is the server's.
+  func testOnlyAModelTheCoreMintedForAConnectionIsLeftOut() {
+    var list = Self.list
+    list.models.append(ModelSummary(id: "harbor-model", name: "Harbor", connection: "Harbor box"))
+    list.moreSections[0].ids.append("harbor-model")
+    XCTAssertEqual(ComparisonSetup(list).candidates.map(\.id), ["birch-model", "maple-model", "harbor-model"])
+  }
+
   func testCompareWaitsForBothSlotsAndOneModelMayFillBoth() {
     var setup = ComparisonSetup(Self.list)
     XCTAssertNil(setup.models)
@@ -145,6 +155,16 @@ final class ChatCompareSetupTests: XCTestCase {
     XCTAssertEqual(words("settingsConflict"), strings.chatCompareErrorEffortPicker, "no source named")
   }
 
+  /// The host joins a refusal's ids with commas, and an id may hold one:
+  /// the ids are read back against the ones the comparison sent.
+  func testARefusalsIdsAreReadBackAgainstTheModelsSent() {
+    let refused = NotSent(
+      RpcError(code: .invalidParams, args: ["reason": "visionUnsupported", "models": "org/a,b,maple-model"]))
+    guard case .comparison(_, let models, _) = refused else { return XCTFail("a comparison's refusal") }
+    XCTAssertEqual(ComparisonRefusal.ids(models, sent: ["maple-model", "org/a,b"]), ["org/a,b", "maple-model"])
+    XCTAssertEqual(ComparisonRefusal.ids(["gone", "maple-model"], sent: ["maple-model"]), ["gone", "maple-model"])
+  }
+
   // MARK: The owner rule
 
   private func start(_ conversation: @escaping () -> Int) -> ChatCompareStart {
@@ -180,6 +200,21 @@ final class ChatCompareSetupTests: XCTestCase {
     guard case .ready(let again, let next) = await start.open(chatId: "c1") else { return XCTFail("opens") }
     conversation = 2
     XCTAssertFalse(start.take(next, again), "the page shows another chat")
+  }
+
+  /// A new chat's id stays nil across an account change, so the page's
+  /// chat watch does not close the sheet: the account change does.
+  func testAnAccountChangeClosesTheSheetAndItsCompareSendsNothing() async {
+    let start = start { 1 }
+    var gone = 0
+    start.onOwnerGone = { gone += 1 }
+    host.answer(Methods.ModelsList.self, Self.list)
+    guard case .ready(let setup, let sheet) = await start.open(chatId: nil) else { return XCTFail("opens") }
+    host.send(.accountsChanged(AccountsChanged(activeAccountId: "account-b")), named: "accounts.changed")
+    XCTAssertEqual(gone, 1)
+    XCTAssertFalse(start.take(sheet, setup))
+    host.send(.accountsChanged(AccountsChanged(activeAccountId: "account-a")), named: "accounts.changed")
+    XCTAssertEqual(gone, 1, "no sheet is up")
   }
 
   func testAListThatFailsIsSaidAndASignOutIsNot() async {
