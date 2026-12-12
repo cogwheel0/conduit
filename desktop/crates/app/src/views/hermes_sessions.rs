@@ -928,6 +928,93 @@ mod tests {
             assert_eq!(shown(vcx).as_ref(), Some(answer), "{name}");
         }
 
+        // Shown again, and unarchived: the answer places the row (a row
+        // hidden after the last read keeps its place from it; one hidden
+        // before it, or one unarchived, comes after the rows listed, in its
+        // half; a pinned one leads), and the sidebar keeps that place.
+        let without_s2 = changed(&|l| {
+            let i = at(l, "s2");
+            l.sessions.remove(i);
+        });
+        let h1 = HermesSessionDto {
+            hidden: false,
+            ..row("h1", false, false)
+        };
+        let shown_after = changed(&|l| l.sessions.push(h1.clone()));
+        let unarchived = changed(&|l| {
+            let mut s = l.archived.remove(0);
+            s.archived = false;
+            l.sessions.push(s);
+        });
+        let pinned_archived = HermesSessions {
+            archived: vec![row("a1", true, true)],
+            ..before.clone()
+        };
+        let unarchived_pinned = changed(&|l| {
+            l.archived.clear();
+            l.sessions.insert(0, row("a1", true, false));
+        });
+        let placed: Vec<(&str, HermesSessions, HermesSessions, Act)> = vec![
+            (
+                "unhide, hidden after the last read",
+                without_s2,
+                before.clone(),
+                Box::new(|st, w, cx| run(st, "s2", HermesCommand::Unhide, w, cx)),
+            ),
+            (
+                "unhide, hidden before the last read",
+                before.clone(),
+                shown_after,
+                Box::new(|st, w, cx| run(st, "h1", HermesCommand::Unhide, w, cx)),
+            ),
+            (
+                "unarchive",
+                before.clone(),
+                unarchived,
+                Box::new(|st, w, cx| run(st, "a1", HermesCommand::Unarchive, w, cx)),
+            ),
+            (
+                "unarchive, pinned",
+                pinned_archived,
+                unarchived_pinned,
+                Box::new(|st, w, cx| run(st, "a1", HermesCommand::Unarchive, w, cx)),
+            ),
+        ];
+        for (name, start, answer, act) in &placed {
+            stores
+                .areas
+                .update(vcx, |a, cx| a.adopt_hermes(start.clone(), cx));
+            daemon.returns::<methods::HermesSessionsUpdate>(answer.clone());
+            vcx.update(|window, cx| act(&stores, window, cx));
+            vcx.run_until_parked();
+            let held = shown(vcx);
+            assert_eq!(held.as_ref(), Some(answer), "{name}");
+            // The sidebar's rows keep the answer's order: pinned ones lead,
+            // in it, and the rest (one date here) follow in it.
+            let held = held.unwrap();
+            let pinned: Vec<&str> = held
+                .sessions
+                .iter()
+                .filter(|s| s.pinned)
+                .map(|s| s.id.as_str())
+                .collect();
+            let rest: Vec<&HermesSessionDto> = held.sessions.iter().filter(|s| !s.pinned).collect();
+            let dated: Vec<&str> =
+                crate::views::sidebar_model::hermes_dated(&rest, &chrono::Local::now())
+                    .into_iter()
+                    .flat_map(|(_, list)| list.into_iter().map(|s| s.id.as_str()))
+                    .collect();
+            let drawn: Vec<&str> = pinned.into_iter().chain(dated).collect();
+            let wanted: Vec<&str> = answer
+                .sessions
+                .iter()
+                .filter(|s| s.pinned)
+                .chain(answer.sessions.iter().filter(|s| !s.pinned))
+                .map(|s| s.id.as_str())
+                .collect();
+            assert_eq!(drawn, wanted, "{name}: the sidebar's order");
+        }
+
         // Refused: the list stays as it was, and the failure is said.
         let refused = || {
             Err(conduit_daemon::protocol::error(
