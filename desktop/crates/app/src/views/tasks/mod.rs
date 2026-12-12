@@ -1193,7 +1193,7 @@ impl TasksPane {
                 setting_row(l.desktop_tasks_last_run(), None, value(last), cx).into_any_element(),
             ])
             .collect(),
-            Some(l.scheduled_task_timezone_note().into()),
+            Some(l.scheduled_task_timezone_note_here().into()),
             cx,
         )
         .into_any_element()

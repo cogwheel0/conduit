@@ -576,10 +576,10 @@ impl CalendarPane {
                         format!(
                             "{} {}",
                             l.desktop_calendar_visibility_footer(),
-                            l.calendar_timezone_note()
+                            l.calendar_timezone_note_here()
                         )
                     } else {
-                        l.calendar_timezone_note()
+                        l.calendar_timezone_note_here()
                     })),
             )
             .into_any_element()

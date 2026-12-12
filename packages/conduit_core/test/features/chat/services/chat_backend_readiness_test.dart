@@ -27,6 +27,7 @@ import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/openwebui_chat_settings.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -34,7 +35,9 @@ import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
@@ -62,6 +65,14 @@ final class _Hermes extends HermesConfigController {
 
   @override
   Future<String> ensureSessionKey() async => 'memory';
+}
+
+final class _NoDrainSync extends SyncEngine {
+  @override
+  SyncStatus build() => const SyncStatus();
+
+  @override
+  Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {}
 }
 
 final class _Auth extends AuthStateManager {
@@ -592,6 +603,10 @@ void main() {
           selectedModelProvider.overrideWith(
             () => _Selected(hermesSyntheticModel()),
           ),
+          openWebUiChatSettingsAccessProvider.overrideWith(
+            (ref) async => OpenWebUiChatSettingsAccess.all,
+          ),
+          syncEngineProvider.overrideWith(_NoDrainSync.new),
         ],
       )..listen(chatMessagesProvider, (_, _) {});
       container.read(chatMessagesProvider.notifier).setMessages([
@@ -622,11 +637,45 @@ void main() {
         pendingOpenWebUiChatSettingsProvider.notifier,
       );
       final sending = durableSend(container, 'Plan the month', null);
-      // It took the new chat's settings as it began; the chat that opens
-      // instead lets them go.
+      // It took the new chat's settings as it began: a change to them now
+      // would not reach it, so it is refused and nothing is kept.
       check(pending.taken).isTrue();
+      await check(
+        saveOpenWebUiChatSettings(
+          container,
+          conversation: null,
+          set: <String, dynamic>{'seed': 4},
+        ),
+      ).throws<OpenWebUiChatSettingsException>(
+        (it) => it
+            .has((error) => error.reason, 'reason')
+            .equals(OpenWebUiChatSettingsFailure.ownerChanged),
+      );
+      check(container.read(pendingOpenWebUiChatSettingsProvider)).isEmpty();
+      // The chat that opens instead lets them go, and takes a save.
       openOther(container);
       check(pending.taken).isFalse();
+      await database
+          .into(database.chats)
+          .insert(
+            ChatsCompanion.insert(
+              id: 'chat-other',
+              title: 'Garden',
+              createdAt: 1,
+              updatedAt: 1,
+              bodySynced: const Value(true),
+            ),
+          );
+      check(
+        await saveOpenWebUiChatSettings(
+          container,
+          conversation: container.read(activeConversationProvider),
+          set: <String, dynamic>{'seed': 4},
+        ),
+      ).deepEquals(<String, dynamic>{'seed': 4});
+      check(await database.chatsDao.getChatParams('chat-other'))
+          .isNotNull()
+          .deepEquals(<String, dynamic>{'seed': 4});
       hydration.complete();
 
       await check(sending).throws<StateError>();

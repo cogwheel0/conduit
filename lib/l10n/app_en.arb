@@ -10420,7 +10420,7 @@
   "@hermesClarifyRecommended": {
     "description": "Badge on the choice Hermes recommends in a question form."
   },
-  "hermesChangedFiles": "{count, plural, =1{1 file changed} other{{count} files changed}}",
+  "hermesChangedFiles": "{count, plural, one{1 file changed} other{{count} files changed}}",
   "@hermesChangedFiles": {
     "description": "Title of the card under a Hermes reply listing the files its tools edited.",
     "placeholders": {
@@ -10429,7 +10429,7 @@
       }
     }
   },
-  "hermesChangedFilesMore": "{count, plural, =1{1 more file} other{{count} more files}}",
+  "hermesChangedFilesMore": "{count, plural, one{1 more file} other{{count} more files}}",
   "@hermesChangedFilesMore": {
     "description": "Last row of the changed-files card under a Hermes reply when it lists only some files; opens the rest.",
     "placeholders": {
@@ -12326,9 +12326,17 @@
   "@nativeChatPageDiagram": {
     "description": "Label of a box on the native iPhone chat page that shows a diagram's source (Mermaid text the model wrote) because the page cannot draw diagrams yet; a button beside it opens the app's usual chat page, which draws it."
   },
-  "nativeChatPageChangedFiles": "Changed Files",
-  "@nativeChatPageChangedFiles": {
-    "description": "Label of a row under a Hermes agent's reply on the native iPhone chat page: the reply changed files on the agent's computer, which the app's usual chat page lists; tapping the row opens that page."
+  "contextCompacted": "Context compacted",
+  "@contextCompacted": {
+    "description": "Line in the transcript of an Open WebUI chat on the native iPhone chat page, on the message where the chat was compacted (its older messages were replaced by a summary in later requests), and inside an answer once the server's compaction is done. Tapping it shows or hides that summary."
+  },
+  "compactingContext": "Compacting context…",
+  "@compactingContext": {
+    "description": "Line inside an answer of an Open WebUI chat on the native iPhone chat page while the server compacts the conversation (replaces its older messages with a summary) before the model goes on."
+  },
+  "contextCompactionFailed": "Context compaction failed",
+  "@contextCompactionFailed": {
+    "description": "Line inside an answer of an Open WebUI chat on the native iPhone chat page when the server tried to compact the conversation (replace its older messages with a summary) and could not; the model went on with the whole conversation."
   },
   "nativeChatPageSources": "{count, plural, one{{count} Source} other{{count} Sources}}",
   "@nativeChatPageSources": {
