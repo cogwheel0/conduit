@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -384,6 +385,11 @@ void main() {
         ),
       );
       saved = RecordingsService(drafts: drafts, dictation: here);
+      final before = runtime.container.read(appSettingsProvider);
+      addTearDown(() async {
+        await settings().setDirectVoiceProvider(before.directVoiceProvider);
+        await settings().setSttLanguageCode(before.sttLanguageCode);
+      });
       // The chat's backend transcribes too: nothing local may reach it.
       await settings().setDirectVoiceProvider(
         DirectVoiceProviderSettings(
@@ -484,12 +490,26 @@ void main() {
       context.store!.recordings.noteFailure(
         id,
         ComposerRecordingFailure.capture,
-        scope: context.scope,
-        chatId: context.chatId,
       );
       expect(await listed(), RecordingFailure.capture);
 
       await saved.discard(RecordingRef(id: id, folderId: 'failing-folder'));
+      expect(context.store!.recordings.failureOf(id), isNull);
+    });
+
+    test('a transcription that fails after its recording was discarded '
+        'leaves no failure behind', () async {
+      final id = await record('gone-folder');
+      device.hold = Completer<void>();
+      device.failNext = StateError('the recognizer stopped');
+      final failing = saved.transcribe(
+        RecordingTranscribe(id: id, folderId: 'gone-folder', engine: 'local'),
+      );
+      await device.entered.future;
+      await saved.discard(RecordingRef(id: id, folderId: 'gone-folder'));
+      device.hold!.complete();
+      await expectLater(failing, throwsA(isA<RpcError>()));
+      final context = await drafts.contextFor(null, 'gone-folder');
       expect(context.store!.recordings.failureOf(id), isNull);
     });
   });
@@ -500,6 +520,10 @@ void main() {
 final class _DeviceTranscriber extends LocalTranscriber {
   LocalTranscriptionUnavailable? reason;
   Object? failNext;
+
+  /// When set, a transcription waits for it, once [entered] says it began.
+  Completer<void>? hold;
+  Completer<void> entered = Completer<void>();
   final List<Uint8List> heard = <Uint8List>[];
   final List<String?> askedFor = <String?>[];
 
@@ -546,6 +570,8 @@ final class _DeviceTranscriber extends LocalTranscriber {
     Uint8List wav, {
     String? language,
   }) async {
+    if (!entered.isCompleted) entered.complete();
+    await hold?.future;
     if (failNext case final error?) {
       failNext = null;
       throw error;

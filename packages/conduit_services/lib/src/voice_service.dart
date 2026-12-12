@@ -465,7 +465,7 @@ final class VoiceService {
     } on Object catch (error) {
       throw RpcError(
         code: ConduitErrorCodes.serverError,
-        debugMessage: 'whisper: $error',
+        debugMessage: 'local transcription: $error',
       );
     }
   }

@@ -5,7 +5,8 @@ import 'package:conduit/platform/device_speech_transcriber.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart'
     show pcm16Wav;
 import 'package:conduit_protocol/conduit_protocol.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:checks/checks.dart';
+import 'package:flutter_test/flutter_test.dart' show setUp, test;
 
 /// The bridge as the phone's transcriber sees it: what it is handed, and
 /// the reason it gives.
@@ -47,38 +48,31 @@ void main() {
       pcm16Wav(pcm),
       language: 'pt_BR',
     );
-    expect(text, 'Words said here.');
-    expect(stt.transcribed.single.pcm, pcm);
-    expect(stt.transcribed.single.localeId, 'pt');
+    check(text).equals('Words said here.');
+    check(stt.transcribed.single.pcm).deepEquals(pcm);
+    check(stt.transcribed.single.localeId).equals('pt');
   });
 
   test('audio the recognizer does not take is refused before the bridge', () {
     final wav = pcm16Wav(Uint8List(64));
-    // 44.1 kHz instead of 16 kHz.
+    // 44.1 kHz instead of 16 kHz; the format's cases are the core's
+    // (`composer_recording_store_test.dart`).
     ByteData.sublistView(wav).setUint32(24, 44100, Endian.little);
-    expect(
-      () => transcriber.transcribe('device', wav),
-      throwsA(isA<FormatException>()),
-    );
-    expect(
-      () => transcriber.transcribe('device', Uint8List.fromList([1, 2, 3])),
-      throwsA(isA<FormatException>()),
-    );
-    expect(stt.transcribed, isEmpty);
+    check(() => transcriber.transcribe('device', wav))
+        .throws<FormatException>();
+    check(stt.transcribed).isEmpty();
   });
 
   test('the bridge says why it cannot run, as the wire names it', () async {
-    expect(await transcriber.whyUnavailable('de-DE'), isNull);
-    expect(stt.askedFor.single, 'de');
+    check(await transcriber.whyUnavailable('de-DE')).isNull();
+    check(stt.askedFor.single).equals('de');
     for (final reason in LocalTranscriptionUnavailable.values) {
       stt.reason = reason.name;
-      expect(await transcriber.whyUnavailable(null), reason);
+      check(await transcriber.whyUnavailable(null)).equals(reason);
     }
     // A reason this build does not know reads as nothing to run here.
     stt.reason = 'somethingNew';
-    expect(
-      await transcriber.whyUnavailable(null),
-      LocalTranscriptionUnavailable.notInThisBuild,
-    );
+    check(await transcriber.whyUnavailable(null))
+        .equals(LocalTranscriptionUnavailable.notInThisBuild);
   });
 }

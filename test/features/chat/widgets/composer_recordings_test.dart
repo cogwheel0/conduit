@@ -251,6 +251,7 @@ void main() {
               ),
         );
         await add('first');
+        store.recordings.noteFailure('first', ComposerRecordingFailure.capture);
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
@@ -280,6 +281,11 @@ void main() {
         await settle();
         expect(replies, isEmpty);
         expect(inserted, isEmpty);
+        // A retry that never ran keeps what went wrong.
+        expect(
+          store.recordings.failureOf('first'),
+          ComposerRecordingFailure.capture,
+        );
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         container.dispose();
@@ -290,8 +296,8 @@ void main() {
     },
   );
 
-  testWidgets('what the core notes beside a recording shows on the row, in '
-      'its own words', (tester) async {
+  testWidgets('the row shows the newest failure the core holds, and what '
+      'is left when another UI clears it', (tester) async {
     final db = AppDatabase(NativeDatabase.memory());
     final store = ComposerDraftStore(db);
     final ComposerDraftContext owner = (
@@ -306,6 +312,14 @@ void main() {
       store: store,
       temporary: false,
     );
+    final heard = <List<int>>[];
+    var asked = Completer<void>();
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'transcribeRecording') return null;
+      heard.add((call.arguments as Map)['pcm'] as List<int>);
+      asked.complete();
+      throw PlatformException(code: 'TRANSCRIPTION_FAILED');
+    });
     final container = ProviderContainer(
       overrides: [
         composerDraftContextProvider.overrideWithValue(owner),
@@ -313,14 +327,6 @@ void main() {
         serverSpeechProviderProvider.overrideWithValue(null),
       ],
     );
-    Future<void> settle() async {
-      for (var i = 0; i < 8; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 1)),
-        );
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-    }
 
     Future<void> showRow() async {
       await tester.pumpWidget(
@@ -335,14 +341,31 @@ void main() {
           ),
         ),
       );
-      await settle();
+      await pumpDatabaseOperation(
+        tester,
+        () => container.read(composerRecordingFailuresProvider(owner).future),
+      );
+      await tester.pump();
     }
 
-    Future<void> expectReason(String words) async {
-      expect(find.text('Error'), findsOneWidget);
+    Future<void> note(String id, ComposerRecordingFailure kind) async {
+      store.recordings.noteFailure(id, kind);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> openError() async {
       await tester.tap(find.byKey(const ValueKey('recording-error')));
       await tester.pumpAndSettle();
-      expect(find.text(words), findsOneWidget);
+    }
+
+    /// The recording the shown error's Transcribe on Device asks for.
+    Future<List<int>> retried() async {
+      asked = Completer<void>();
+      await openError();
+      await tester.tap(find.text('Transcribe on Device').last);
+      await pumpDatabaseOperation(tester, () => asked.future);
+      await tester.pumpAndSettle();
+      return heard.last;
     }
 
     try {
@@ -357,43 +380,54 @@ void main() {
                 updatedAt: 1,
               ),
             );
-        final writer = await store.recordings.begin(
-          id: 'red-kite',
-          scope: 'chat',
-          chatId: 'kites',
-          onFailure: () => fail('Save failed'),
-        );
-        writer.add(Uint8List.fromList([1, 0, 2, 0]));
-        await writer.close();
+        for (final (id, pcm) in [
+          ('red-kite', [1, 0, 2, 0]),
+          ('blue-kite', [3, 0, 4, 0]),
+        ]) {
+          final writer = await store.recordings.begin(
+            id: id,
+            scope: 'chat',
+            chatId: 'kites',
+            onFailure: () => fail('Save failed'),
+          );
+          writer.add(Uint8List.fromList(pcm));
+          await writer.close();
+        }
       });
-      // Noted by a dictation before the row is drawn.
-      store.recordings.noteFailure(
-        'red-kite',
-        ComposerRecordingFailure.capture,
-        scope: 'chat',
-        chatId: 'kites',
-      );
+      // Noted by a dictation before the row is drawn, in its own words.
+      await note('red-kite', ComposerRecordingFailure.capture);
       await showRow();
-      await expectReason(
-        'Recording interrupted. Saved audio may be incomplete.',
+      await openError();
+      expect(
+        find.text('Recording interrupted. Saved audio may be incomplete.'),
+        findsOneWidget,
       );
-
-      // Noted while the row is up, from another UI's transcription.
       await tester.pumpWidget(const SizedBox.shrink());
       await showRow();
-      store.recordings.noteFailure(
-        'red-kite',
-        ComposerRecordingFailure.transcription,
-        scope: 'chat',
-        chatId: 'kites',
-      );
-      await settle();
-      await expectReason('Transcription failed. Recording saved.');
+
+      // Red fails again after blue: red is the newest, though its kind did
+      // not change.
+      await note('red-kite', ComposerRecordingFailure.transcription);
+      await note('blue-kite', ComposerRecordingFailure.transcription);
+      await note('red-kite', ComposerRecordingFailure.transcription);
+      expect(await retried(), [1, 0, 2, 0]);
+
+      // Another UI transcribes red: the row shows what is left, as a row
+      // opened now would.
+      store.recordings.clearFailure('red-kite');
+      await tester.pumpAndSettle();
+      expect(find.text('Error'), findsOneWidget);
+      expect(await retried(), [3, 0, 4, 0]);
+
+      store.recordings.clearFailure('blue-kite');
+      await tester.pumpAndSettle();
+      expect(find.text('Error'), findsNothing);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
       container.dispose();
       await tester.pump();
       await pumpDatabaseOperation(tester, db.close);
+      messenger.setMockMethodCallHandler(channel, null);
     }
   });
 }

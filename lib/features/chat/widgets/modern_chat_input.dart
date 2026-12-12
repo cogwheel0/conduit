@@ -6354,8 +6354,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                           error.code == 'AUDIO_PRESERVATION_FAILED'
                       ? ComposerRecordingFailure.capture
                       : ComposerRecordingFailure.transcription,
-                  scope: origin.scope,
-                  chatId: origin.chatId,
                 );
               }
               if (!saved) {

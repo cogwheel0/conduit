@@ -8,6 +8,12 @@ import '../../../database/app_database.dart';
 /// it was not turned into text.
 enum ComposerRecordingFailure { capture, transcription }
 
+/// A recording's failure, and when it was noted: a larger [noted] is newer.
+typedef ComposerRecordingFailureNote = ({
+  ComposerRecordingFailure kind,
+  int noted,
+});
+
 /// Audio stays in the owning account's local database. No file paths, chat
 /// titles, or audio bytes are included in sync or server chat payloads.
 ///
@@ -17,25 +23,17 @@ class ComposerRecordingStore {
   ComposerRecordingStore(this._database);
 
   final AppDatabase _database;
-  final _failures =
-      <
-        String,
-        ({String scope, String chatId, ComposerRecordingFailure kind})
-      >{};
+  final _failures = <String, ComposerRecordingFailureNote>{};
   final _failureChanges = StreamController<void>.broadcast(sync: true);
+  var _noted = 0;
 
   ComposerRecordingFailure? failureOf(String id) => _failures[id]?.kind;
 
-  /// Notes [kind] for recording [id] of draft [scope]/[chatId], as its
-  /// newest failure.
-  void noteFailure(
-    String id,
-    ComposerRecordingFailure kind, {
-    required String scope,
-    required String chatId,
-  }) {
+  /// Notes [kind] for recording [id] as its newest failure, even when it is
+  /// the kind it already had.
+  void noteFailure(String id, ComposerRecordingFailure kind) {
     _failures.remove(id);
-    _failures[id] = (scope: scope, chatId: chatId, kind: kind);
+    _failures[id] = (kind: kind, noted: ++_noted);
     _failureChanges.add(null);
   }
 
@@ -44,23 +42,38 @@ class ComposerRecordingStore {
   }
 
   /// The failures of draft [scope]/[chatId]'s recordings, oldest noted
-  /// first: now, then on each change.
-  Stream<Map<String, ComposerRecordingFailure>> watchFailures(
+  /// first: once its recordings are read, then on each change. Which
+  /// recordings are the draft's is the database's answer, so a chat that
+  /// gets its server id keeps its recordings' failures.
+  Stream<Map<String, ComposerRecordingFailureNote>> watchFailures(
     String scope,
     String chatId,
   ) {
-    Map<String, ComposerRecordingFailure> current() => {
-      for (final MapEntry(:key, :value) in _failures.entries)
-        if (value.scope == scope && value.chatId == chatId) key: value.kind,
-    };
+    Set<String>? ids;
+    StreamSubscription<List<ComposerRecording>>? rows;
     StreamSubscription<void>? changes;
-    late final StreamController<Map<String, ComposerRecordingFailure>> out;
-    out = StreamController<Map<String, ComposerRecordingFailure>>(
+    late final StreamController<Map<String, ComposerRecordingFailureNote>> out;
+    void emit() {
+      final known = ids;
+      if (known == null) return;
+      out.add({
+        for (final MapEntry(:key, :value) in _failures.entries)
+          if (known.contains(key)) key: value,
+      });
+    }
+
+    out = StreamController<Map<String, ComposerRecordingFailureNote>>(
       onListen: () {
-        out.add(current());
-        changes = _failureChanges.stream.listen((_) => out.add(current()));
+        rows = watch(scope, chatId).listen((list) {
+          ids = {for (final row in list) row.id};
+          emit();
+        }, onError: out.addError);
+        changes = _failureChanges.stream.listen((_) => emit());
       },
-      onCancel: () => changes?.cancel(),
+      onCancel: () async {
+        await rows?.cancel();
+        await changes?.cancel();
+      },
     );
     return out.stream;
   }
@@ -182,4 +195,41 @@ Uint8List pcm16Wav(Uint8List pcm) {
   header.setUint32(40, pcm.length, Endian.little);
   wav.setRange(44, wav.length, pcm);
   return wav;
+}
+
+/// The samples of [wav], which must be 16 kHz mono 16-bit PCM ([pcm16Wav]'s
+/// format): what the device's recognizer takes. A [FormatException] for
+/// anything else.
+Uint8List pcmOfWav(Uint8List wav) {
+  String tag(int at) => String.fromCharCodes(wav, at, at + 4);
+  if (wav.length < 12 || tag(0) != 'RIFF' || tag(8) != 'WAVE') {
+    throw const FormatException('not a WAV file');
+  }
+  final header = ByteData.sublistView(wav);
+  var format = false;
+  var at = 12;
+  while (at + 8 <= wav.length) {
+    final size = header.getUint32(at + 4, Endian.little);
+    final body = at + 8;
+    if (body + size > wav.length) {
+      throw const FormatException('a WAV chunk runs past the end');
+    }
+    switch (tag(at)) {
+      case 'fmt ':
+        format =
+            size >= 16 &&
+            header.getUint16(body, Endian.little) == 1 &&
+            header.getUint16(body + 2, Endian.little) == 1 &&
+            header.getUint32(body + 4, Endian.little) == 16000 &&
+            header.getUint16(body + 14, Endian.little) == 16;
+        if (!format) {
+          throw const FormatException('not 16 kHz mono 16-bit PCM');
+        }
+      case 'data' when format:
+        if (size.isOdd) throw const FormatException('incomplete samples');
+        return Uint8List.sublistView(wav, body, body + size);
+    }
+    at = body + size + size % 2;
+  }
+  throw const FormatException('no PCM data in the WAV file');
 }

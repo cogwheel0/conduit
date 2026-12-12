@@ -258,12 +258,16 @@ final class RecordingsService {
       store.recordings.clearFailure(request.id);
       return transcript;
     } on Object {
-      store.recordings.noteFailure(
-        request.id,
-        ComposerRecordingFailure.transcription,
-        scope: context.scope,
-        chatId: context.chatId,
-      );
+      // Not for a recording discarded meanwhile: nobody could clear it.
+      final rows = await _rows(store, context).catchError((Object _) {
+        return const <RecordingDto>[];
+      });
+      if (rows.any((r) => r.id == request.id)) {
+        store.recordings.noteFailure(
+          request.id,
+          ComposerRecordingFailure.transcription,
+        );
+      }
       rethrow;
     }
   }
