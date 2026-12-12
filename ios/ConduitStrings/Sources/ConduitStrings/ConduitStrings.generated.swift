@@ -349,6 +349,108 @@ extension ConduitStrings {
         "hermesQueueRemoveStarted": .text("Ta zpráva už začala, takže ji Hermes zastavil."),
         "hermesQueueRemoveGone": .text("Ta zpráva už nebyla ve frontě."),
         "hermesQueueRemoveUnknown": .text("Hermes neodpověděl, takže zpráva možná nebyla odebrána. Fronta ukazuje, co má brána."),
+        "reasoningEffort": .text("Úroveň uvažování"),
+        "reasoningEffortLow": .text("Nízká"),
+        "reasoningEffortMedium": .text("Střední"),
+        "reasoningEffortHigh": .text("Vysoká"),
+        "reasoningEffortLight": .text("Lehké"),
+        "reasoningEffortModerate": .text("Střední"),
+        "reasoningEffortDeep": .text("Hluboké"),
+        "reasoningEffortMinimal": .text("Minimální"),
+        "reasoningEffortExtraHigh": .text("Velmi vysoká"),
+        "reasoningEffortMaximum": .text("Maximální"),
+        "reasoningEffortNone": .text("Žádná"),
+        "saved": .text("Uloženo"),
+        "chatSettingsAppliedDescription": .text("Tento chat má uložená nastavení a používají se pro každou odpověď."),
+        "chatSettingsTurnOnAdvanced": .text("Pro změnu zapněte Pokročilé"),
+        "chatSettingsDescription": .text("Tato nastavení platí jen pro tento chat. Vše nastavené na „Vaše výchozí“ používá výchozí hodnotu z vašeho nastavení."),
+        "chatSettingsSystemPrompt": .text("Systémový prompt"),
+        "chatSettingsSystemPromptEmptyNote": .text("Prázdný prompt neodešle žádný systémový prompt, ani když máte výchozí. Zvolte „Vaše výchozí“, aby se použil váš výchozí."),
+        "chatSettingsParameters": .text("Parametry"),
+        "chatSettingsInherit": .text("Vaše výchozí"),
+        "chatSettingsModelDefault": .text("Výchozí modelu"),
+        "chatSettingsCustom": .text("Vlastní"),
+        "chatSettingsResetAll": .text("Obnovit vše"),
+        "chatSettingsOtherKept": .text("Ostatní uložená nastavení zůstanou beze změny."),
+        "chatSettingsSystemPromptLocked": .text("Váš účet nemůže měnit systémový prompt."),
+        "chatSettingsParametersLocked": .text("Váš účet nemůže měnit parametry."),
+        "chatSettingsOwnerChanged": .text("Účet nebo chat se změnil. Otevřete nastavení znovu a zkuste to znovu."),
+        "chatSettingTemperature": .text("Teplota"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Penalizace frekvence"),
+        "chatSettingPresencePenalty": .text("Penalizace přítomnosti"),
+        "chatSettingMaxTokens": .text("Max. počet tokenů"),
+        "chatSettingSeed": .text("Seed"),
+        "chatSettingStop": .text("Zastavovací sekvence"),
+        "chatSettingFunctionCalling": .text("Volání nástrojů"),
+        "chatSettingFunctionCallingNative": .text("Nativní"),
+        "chatSettingFunctionCallingLegacy": .text("Starší"),
+        "chatSettingResponseFormat": .text("Formát odpovědi"),
+        "chatSettingErrorRequired": .text("Zadejte hodnotu."),
+        "chatSettingErrorRange": .format("Zadejte hodnotu od %1$@ do %2$@."),
+        "chatSettingErrorMinimum": .format("Zadejte %1$@ nebo více."),
+        "chatSettingErrorNotJson": .text("Zadejte slovo, např. json, nebo platné schéma JSON."),
+        "chatSettingErrorNotAChoice": .text("Vyberte podporovanou hodnotu."),
+        "enterSystemPrompt": .text("Zadejte systémový prompt"),
+        "ollamaThinkingAutomatic": .text("Automaticky"),
+        "chatSettingsStopHint": .text("Vaše výchozí (oddělené čárkami)"),
+        "chatSettingsUseYourDefault": .text("Použít vaše výchozí"),
+        "hermesContextWindow": .text("Kontextové okno"),
+        "hermesContextUsed": .format("%1$@ z %2$@ tokenů"),
+        "hermesContextPercentFull": .format("zaplněno %1$ld %%"),
+        "hermesContextEstimatedNote": .text("Odhad"),
+        "hermesContextRequestEstimate": .format("Asi %1$@ tokenů na požadavek"),
+        "hermesContextNoWindow": .text("Toto připojení nehlásí kontextové okno."),
+        "hermesContextBreakdown": .text("Co ho zaplňuje"),
+        "hermesContextSystemPrompt": .text("Systémový prompt"),
+        "hermesContextToolDefinitions": .text("Definice nástrojů"),
+        "hermesContextSubagentDefinitions": .text("Definice podagentů"),
+        "hermesContextConversation": .text("Konverzace"),
+        "hermesContextTotals": .text("Tento chat zatím"),
+        "hermesContextInput": .text("Vstupní tokeny"),
+        "hermesContextOutput": .text("Výstupní tokeny"),
+        "hermesContextReasoning": .text("Tokeny uvažování"),
+        "hermesContextCacheRead": .text("Načteno z mezipaměti"),
+        "hermesContextCacheWrite": .text("Zapsáno do mezipaměti"),
+        "hermesContextCacheHits": .text("Zásahy mezipaměti"),
+        "hermesContextCalls": .text("Volání modelu"),
+        "hermesContextCompactions": .text("Zhuštění"),
+        "hermesContextCost": .text("Cena"),
+        "hermesContextCostEstimated": .text("Cena (odhad)"),
+        "hermesContextPlan": .text("Využití plánu"),
+        "hermesContextGaugeDay": .text("Dnes"),
+        "hermesContextGaugeWeek": .text("Tento týden"),
+        "hermesContextGaugeMonth": .text("Tento měsíc"),
+        "hermesContextGaugeTopTier": .text("Nejvyšší modely"),
+        "hermesContextUsedPercent": .format("využito %1$ld %%"),
+        "hermesContextResets": .format("Obnovení: %1$@"),
+        "hermesContextLeftOf": .format("Zbývá %1$@ z %2$@"),
+        "hermesContextRenews": .format("Prodloužení: %1$@"),
+        "hermesContextTopUp": .text("Dobité kredity"),
+        "hermesContextRateLimited": .text("Omezení počtu požadavků"),
+        "hermesContextRateLimitedUntil": .format("Omezení počtu požadavků do %1$@"),
+        "hermesContextUsageLevel": .format("Náročnost tohoto modelu: %1$@"),
+        "hermesContextLevelFree": .text("zdarma"),
+        "hermesContextLevelLow": .text("nízká"),
+        "hermesContextLevelMedium": .text("střední"),
+        "hermesContextLevelTopTier": .text("nejvyšší"),
+        "hermesContextCompactSection": .text("Zhuštění"),
+        "hermesContextCompactHint": .text("Hermes shrne starší zprávy, aby uvolnil kontext. Nedávné zprávy zůstanou beze změny."),
+        "hermesContextCompactFocus": .text("Zaměřit se na (volitelné)"),
+        "hermesContextCompactNow": .text("Zhustit nyní"),
+        "hermesContextCompacted": .text("Chat byl zhuštěn."),
+        "hermesContextCompactedTokens": .format("Tokeny: ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Zprávy: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Zatím není co zhustit."),
+        "hermesContextCompactRefused": .text("Ponecháno beze změny: shrnutí by bylo delší než zprávy, které nahrazuje."),
+        "hermesContextCompactAborted": .text("Zhuštění se nezdařilo. Žádné zprávy nebyly odebrány."),
+        "hermesContextCompactPending": .text("Zhušťování stále probíhá. Chat se po dokončení obnoví."),
+        "hermesContextCompactBusy": .text("Probíhá jiné zhuštění. Zkuste to za chvíli znovu."),
+        "hermesContextCompactWait": .text("Počkejte, až odpověď skončí, a pak chat zhustěte."),
+        "hermesContextCompactFailed": .text("Tento chat nelze zhustit. Zkuste to znovu."),
+        "hermesContextLoadFailed": .text("Kontext a využití se nepodařilo načíst."),
       ])
     case "de":
       return (.oneOther, [
@@ -688,6 +790,108 @@ extension ConduitStrings {
         "hermesQueueRemoveStarted": .text("Diese Nachricht hatte schon begonnen, also hat Hermes sie gestoppt."),
         "hermesQueueRemoveGone": .text("Diese Nachricht war nicht mehr in der Warteschlange."),
         "hermesQueueRemoveUnknown": .text("Hermes hat nicht geantwortet, die Nachricht wurde also vielleicht nicht entfernt. Die Warteschlange zeigt, was das Gateway hat."),
+        "reasoningEffort": .text("Denkaufwand"),
+        "reasoningEffortLow": .text("Niedrig"),
+        "reasoningEffortMedium": .text("Mittel"),
+        "reasoningEffortHigh": .text("Hoch"),
+        "reasoningEffortLight": .text("Gering"),
+        "reasoningEffortModerate": .text("Mittel"),
+        "reasoningEffortDeep": .text("Tief"),
+        "reasoningEffortMinimal": .text("Minimal"),
+        "reasoningEffortExtraHigh": .text("Sehr hoch"),
+        "reasoningEffortMaximum": .text("Maximal"),
+        "reasoningEffortNone": .text("Keine"),
+        "saved": .text("Gespeichert"),
+        "chatSettingsAppliedDescription": .text("Dieser Chat hat gespeicherte Einstellungen, die bei jeder Antwort verwendet werden."),
+        "chatSettingsTurnOnAdvanced": .text("Aktiviere „Erweitert“, um sie zu ändern"),
+        "chatSettingsDescription": .text("Diese Einstellungen gelten nur für diesen Chat. Alles, was auf „Dein Standard“ steht, nutzt den Standardwert aus deinen Einstellungen."),
+        "chatSettingsSystemPrompt": .text("System-Prompt"),
+        "chatSettingsSystemPromptEmptyNote": .text("Ein leerer Prompt sendet gar keinen System-Prompt, auch wenn du einen Standard-Prompt hast. Wähle „Dein Standard“, um deinen Standard zu nutzen."),
+        "chatSettingsParameters": .text("Parameter"),
+        "chatSettingsInherit": .text("Dein Standard"),
+        "chatSettingsModelDefault": .text("Modellstandard"),
+        "chatSettingsCustom": .text("Benutzerdefiniert"),
+        "chatSettingsResetAll": .text("Alle zurücksetzen"),
+        "chatSettingsOtherKept": .text("Weitere gespeicherte Einstellungen bleiben unverändert."),
+        "chatSettingsSystemPromptLocked": .text("Dein Konto darf den System-Prompt nicht ändern."),
+        "chatSettingsParametersLocked": .text("Dein Konto darf Parameter nicht ändern."),
+        "chatSettingsOwnerChanged": .text("Konto oder Chat haben sich geändert. Öffne die Einstellungen erneut und versuche es noch einmal."),
+        "chatSettingTemperature": .text("Temperatur"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Frequenzstrafe"),
+        "chatSettingPresencePenalty": .text("Präsenzstrafe"),
+        "chatSettingMaxTokens": .text("Max. Tokens"),
+        "chatSettingSeed": .text("Seed"),
+        "chatSettingStop": .text("Stoppsequenzen"),
+        "chatSettingFunctionCalling": .text("Tool-Aufruf"),
+        "chatSettingFunctionCallingNative": .text("Nativ"),
+        "chatSettingFunctionCallingLegacy": .text("Klassisch"),
+        "chatSettingResponseFormat": .text("Antwortformat"),
+        "chatSettingErrorRequired": .text("Gib einen Wert ein."),
+        "chatSettingErrorRange": .format("Gib einen Wert von %1$@ bis %2$@ ein."),
+        "chatSettingErrorMinimum": .format("Gib %1$@ oder mehr ein."),
+        "chatSettingErrorNotJson": .text("Gib ein Wort wie json oder ein gültiges JSON-Schema ein."),
+        "chatSettingErrorNotAChoice": .text("Wähle einen unterstützten Wert."),
+        "enterSystemPrompt": .text("System-Prompt eingeben"),
+        "ollamaThinkingAutomatic": .text("Automatisch"),
+        "chatSettingsStopHint": .text("Dein Standard (durch Kommas getrennt)"),
+        "chatSettingsUseYourDefault": .text("Deinen Standard verwenden"),
+        "hermesContextWindow": .text("Kontextfenster"),
+        "hermesContextUsed": .format("%1$@ von %2$@ Tokens"),
+        "hermesContextPercentFull": .format("%1$ld %% belegt"),
+        "hermesContextEstimatedNote": .text("Geschätzt"),
+        "hermesContextRequestEstimate": .format("Etwa %1$@ Tokens pro Anfrage"),
+        "hermesContextNoWindow": .text("Diese Verbindung meldet kein Kontextfenster."),
+        "hermesContextBreakdown": .text("Was es füllt"),
+        "hermesContextSystemPrompt": .text("Systemprompt"),
+        "hermesContextToolDefinitions": .text("Werkzeugdefinitionen"),
+        "hermesContextSubagentDefinitions": .text("Subagent-Definitionen"),
+        "hermesContextConversation": .text("Unterhaltung"),
+        "hermesContextTotals": .text("Dieser Chat bisher"),
+        "hermesContextInput": .text("Eingabe-Tokens"),
+        "hermesContextOutput": .text("Ausgabe-Tokens"),
+        "hermesContextReasoning": .text("Reasoning-Tokens"),
+        "hermesContextCacheRead": .text("Aus dem Cache gelesen"),
+        "hermesContextCacheWrite": .text("In den Cache geschrieben"),
+        "hermesContextCacheHits": .text("Cache-Treffer"),
+        "hermesContextCalls": .text("Modellaufrufe"),
+        "hermesContextCompactions": .text("Komprimierungen"),
+        "hermesContextCost": .text("Kosten"),
+        "hermesContextCostEstimated": .text("Kosten (geschätzt)"),
+        "hermesContextPlan": .text("Tarifnutzung"),
+        "hermesContextGaugeDay": .text("Heute"),
+        "hermesContextGaugeWeek": .text("Diese Woche"),
+        "hermesContextGaugeMonth": .text("Dieser Monat"),
+        "hermesContextGaugeTopTier": .text("Top-Modelle"),
+        "hermesContextUsedPercent": .format("%1$ld %% verbraucht"),
+        "hermesContextResets": .format("Zurücksetzung: %1$@"),
+        "hermesContextLeftOf": .format("%1$@ von %2$@ übrig"),
+        "hermesContextRenews": .format("Verlängerung: %1$@"),
+        "hermesContextTopUp": .text("Aufgeladenes Guthaben"),
+        "hermesContextRateLimited": .text("Ratenlimit erreicht"),
+        "hermesContextRateLimitedUntil": .format("Ratenlimit bis %1$@"),
+        "hermesContextUsageLevel": .format("Verbrauch dieses Modells: %1$@"),
+        "hermesContextLevelFree": .text("kostenlos"),
+        "hermesContextLevelLow": .text("niedrig"),
+        "hermesContextLevelMedium": .text("mittel"),
+        "hermesContextLevelTopTier": .text("Top-Stufe"),
+        "hermesContextCompactSection": .text("Komprimierung"),
+        "hermesContextCompactHint": .text("Hermes fasst ältere Nachrichten zusammen, um Kontext freizugeben. Neuere Nachrichten bleiben unverändert."),
+        "hermesContextCompactFocus": .text("Schwerpunkt (optional)"),
+        "hermesContextCompactNow": .text("Jetzt komprimieren"),
+        "hermesContextCompacted": .text("Chat komprimiert."),
+        "hermesContextCompactedTokens": .format("Tokens: ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Nachrichten: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Noch nichts zu komprimieren."),
+        "hermesContextCompactRefused": .text("Unverändert gelassen: Eine Zusammenfassung wäre länger als die Nachrichten, die sie ersetzt."),
+        "hermesContextCompactAborted": .text("Komprimierung fehlgeschlagen. Es wurden keine Nachrichten entfernt."),
+        "hermesContextCompactPending": .text("Komprimierung läuft noch. Der Chat wird danach aktualisiert."),
+        "hermesContextCompactBusy": .text("Eine andere Komprimierung läuft. Versuche es gleich noch einmal."),
+        "hermesContextCompactWait": .text("Warte, bis die Antwort fertig ist, und komprimiere dann."),
+        "hermesContextCompactFailed": .text("Dieser Chat konnte nicht komprimiert werden. Versuche es erneut."),
+        "hermesContextLoadFailed": .text("Kontext und Nutzung konnten nicht geladen werden."),
       ])
     case "es":
       return (.oneManyOther, [
@@ -1027,6 +1231,108 @@ extension ConduitStrings {
         "hermesQueueRemoveStarted": .text("Ese mensaje ya había empezado, así que Hermes lo detuvo."),
         "hermesQueueRemoveGone": .text("Ese mensaje ya no estaba en la cola."),
         "hermesQueueRemoveUnknown": .text("Hermes no respondió, así que puede que el mensaje no se haya quitado. La cola muestra lo que tiene la pasarela."),
+        "reasoningEffort": .text("Esfuerzo de razonamiento"),
+        "reasoningEffortLow": .text("Bajo"),
+        "reasoningEffortMedium": .text("Medio"),
+        "reasoningEffortHigh": .text("Alto"),
+        "reasoningEffortLight": .text("Ligero"),
+        "reasoningEffortModerate": .text("Moderado"),
+        "reasoningEffortDeep": .text("Profundo"),
+        "reasoningEffortMinimal": .text("Mínimo"),
+        "reasoningEffortExtraHigh": .text("Muy alto"),
+        "reasoningEffortMaximum": .text("Máximo"),
+        "reasoningEffortNone": .text("Ninguno"),
+        "saved": .text("Guardado"),
+        "chatSettingsAppliedDescription": .text("Este chat tiene ajustes guardados y se usan en cada respuesta."),
+        "chatSettingsTurnOnAdvanced": .text("Activa Avanzado para cambiarlos"),
+        "chatSettingsDescription": .text("Estos ajustes se aplican solo a este chat. Todo lo que esté en «Tu predeterminado» usa el valor de tus ajustes."),
+        "chatSettingsSystemPrompt": .text("Prompt del sistema"),
+        "chatSettingsSystemPromptEmptyNote": .text("Un prompt vacío no envía ningún prompt del sistema, aunque tengas uno predeterminado. Elige «Tu predeterminado» para usar el tuyo."),
+        "chatSettingsParameters": .text("Parámetros"),
+        "chatSettingsInherit": .text("Tu predeterminado"),
+        "chatSettingsModelDefault": .text("Predeterminado del modelo"),
+        "chatSettingsCustom": .text("Personalizado"),
+        "chatSettingsResetAll": .text("Restablecer todo"),
+        "chatSettingsOtherKept": .text("El resto de ajustes guardados se mantienen tal cual."),
+        "chatSettingsSystemPromptLocked": .text("Tu cuenta no puede cambiar el prompt del sistema."),
+        "chatSettingsParametersLocked": .text("Tu cuenta no puede cambiar los parámetros."),
+        "chatSettingsOwnerChanged": .text("La cuenta o el chat cambiaron. Vuelve a abrir los ajustes e inténtalo de nuevo."),
+        "chatSettingTemperature": .text("Temperatura"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Penalización de frecuencia"),
+        "chatSettingPresencePenalty": .text("Penalización de presencia"),
+        "chatSettingMaxTokens": .text("Máx. de tokens"),
+        "chatSettingSeed": .text("Semilla"),
+        "chatSettingStop": .text("Secuencias de parada"),
+        "chatSettingFunctionCalling": .text("Llamada a herramientas"),
+        "chatSettingFunctionCallingNative": .text("Nativa"),
+        "chatSettingFunctionCallingLegacy": .text("Antigua"),
+        "chatSettingResponseFormat": .text("Formato de respuesta"),
+        "chatSettingErrorRequired": .text("Introduce un valor."),
+        "chatSettingErrorRange": .format("Introduce un valor entre %1$@ y %2$@."),
+        "chatSettingErrorMinimum": .format("Introduce %1$@ o más."),
+        "chatSettingErrorNotJson": .text("Introduce una palabra como json o un esquema JSON válido."),
+        "chatSettingErrorNotAChoice": .text("Elige un valor compatible."),
+        "enterSystemPrompt": .text("Introduce el prompt del sistema"),
+        "ollamaThinkingAutomatic": .text("Automático"),
+        "chatSettingsStopHint": .text("Tu predeterminado (separado por comas)"),
+        "chatSettingsUseYourDefault": .text("Usar tu predeterminado"),
+        "hermesContextWindow": .text("Ventana de contexto"),
+        "hermesContextUsed": .format("%1$@ de %2$@ tokens"),
+        "hermesContextPercentFull": .format("%1$ld %% lleno"),
+        "hermesContextEstimatedNote": .text("Estimado"),
+        "hermesContextRequestEstimate": .format("Unos %1$@ tokens por solicitud"),
+        "hermesContextNoWindow": .text("Esta conexión no informa de la ventana de contexto."),
+        "hermesContextBreakdown": .text("Qué la ocupa"),
+        "hermesContextSystemPrompt": .text("Prompt del sistema"),
+        "hermesContextToolDefinitions": .text("Definiciones de herramientas"),
+        "hermesContextSubagentDefinitions": .text("Definiciones de subagentes"),
+        "hermesContextConversation": .text("Conversación"),
+        "hermesContextTotals": .text("Este chat hasta ahora"),
+        "hermesContextInput": .text("Tokens de entrada"),
+        "hermesContextOutput": .text("Tokens de salida"),
+        "hermesContextReasoning": .text("Tokens de razonamiento"),
+        "hermesContextCacheRead": .text("Leídos de la caché"),
+        "hermesContextCacheWrite": .text("Escritos en la caché"),
+        "hermesContextCacheHits": .text("Aciertos de caché"),
+        "hermesContextCalls": .text("Llamadas al modelo"),
+        "hermesContextCompactions": .text("Compactaciones"),
+        "hermesContextCost": .text("Coste"),
+        "hermesContextCostEstimated": .text("Coste (estimado)"),
+        "hermesContextPlan": .text("Uso del plan"),
+        "hermesContextGaugeDay": .text("Hoy"),
+        "hermesContextGaugeWeek": .text("Esta semana"),
+        "hermesContextGaugeMonth": .text("Este mes"),
+        "hermesContextGaugeTopTier": .text("Modelos de gama alta"),
+        "hermesContextUsedPercent": .format("%1$ld %% usado"),
+        "hermesContextResets": .format("Se restablece: %1$@"),
+        "hermesContextLeftOf": .format("Quedan %1$@ de %2$@"),
+        "hermesContextRenews": .format("Se renueva: %1$@"),
+        "hermesContextTopUp": .text("Créditos recargados"),
+        "hermesContextRateLimited": .text("Límite de frecuencia alcanzado"),
+        "hermesContextRateLimitedUntil": .format("Límite de frecuencia hasta %1$@"),
+        "hermesContextUsageLevel": .format("Consumo de este modelo: %1$@"),
+        "hermesContextLevelFree": .text("gratis"),
+        "hermesContextLevelLow": .text("bajo"),
+        "hermesContextLevelMedium": .text("medio"),
+        "hermesContextLevelTopTier": .text("máximo"),
+        "hermesContextCompactSection": .text("Compactación"),
+        "hermesContextCompactHint": .text("Hermes resume los mensajes antiguos para liberar contexto. Los mensajes recientes no cambian."),
+        "hermesContextCompactFocus": .text("Centrarse en (opcional)"),
+        "hermesContextCompactNow": .text("Compactar ahora"),
+        "hermesContextCompacted": .text("Chat compactado."),
+        "hermesContextCompactedTokens": .format("Tokens: ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Mensajes: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Aún no hay nada que compactar."),
+        "hermesContextCompactRefused": .text("Se ha dejado igual: un resumen sería más largo que los mensajes que sustituye."),
+        "hermesContextCompactAborted": .text("La compactación falló. No se eliminó ningún mensaje."),
+        "hermesContextCompactPending": .text("Todavía se está compactando. El chat se actualizará al terminar."),
+        "hermesContextCompactBusy": .text("Hay otra compactación en curso. Inténtalo de nuevo en breve."),
+        "hermesContextCompactWait": .text("Espera a que termine la respuesta y después compacta."),
+        "hermesContextCompactFailed": .text("No se pudo compactar este chat. Inténtalo de nuevo."),
+        "hermesContextLoadFailed": .text("No se pudieron cargar el contexto y el uso."),
       ])
     case "fr":
       return (.french, [
@@ -1366,6 +1672,108 @@ extension ConduitStrings {
         "hermesQueueRemoveStarted": .text("Ce message avait déjà commencé : Hermes l’a arrêté."),
         "hermesQueueRemoveGone": .text("Ce message n’était plus dans la file d’attente."),
         "hermesQueueRemoveUnknown": .text("Hermes n’a pas répondu : le message n’a peut-être pas été retiré. La file d’attente affiche ce que contient la passerelle."),
+        "reasoningEffort": .text("Effort de raisonnement"),
+        "reasoningEffortLow": .text("Faible"),
+        "reasoningEffortMedium": .text("Moyen"),
+        "reasoningEffortHigh": .text("Élevé"),
+        "reasoningEffortLight": .text("Léger"),
+        "reasoningEffortModerate": .text("Modéré"),
+        "reasoningEffortDeep": .text("Approfondi"),
+        "reasoningEffortMinimal": .text("Minimal"),
+        "reasoningEffortExtraHigh": .text("Très élevé"),
+        "reasoningEffortMaximum": .text("Maximal"),
+        "reasoningEffortNone": .text("Aucun"),
+        "saved": .text("Enregistré"),
+        "chatSettingsAppliedDescription": .text("Ce chat a des réglages enregistrés, utilisés pour chaque réponse."),
+        "chatSettingsTurnOnAdvanced": .text("Activez Avancé pour les modifier"),
+        "chatSettingsDescription": .text("Ces réglages s’appliquent uniquement à ce chat. Tout ce qui est sur « Votre valeur par défaut » utilise la valeur de vos réglages."),
+        "chatSettingsSystemPrompt": .text("Prompt système"),
+        "chatSettingsSystemPromptEmptyNote": .text("Un prompt vide n’envoie aucun prompt système, même si vous en avez un par défaut. Choisissez « Votre valeur par défaut » pour utiliser le vôtre."),
+        "chatSettingsParameters": .text("Paramètres"),
+        "chatSettingsInherit": .text("Votre valeur par défaut"),
+        "chatSettingsModelDefault": .text("Défaut du modèle"),
+        "chatSettingsCustom": .text("Personnalisé"),
+        "chatSettingsResetAll": .text("Tout réinitialiser"),
+        "chatSettingsOtherKept": .text("Les autres réglages enregistrés restent inchangés."),
+        "chatSettingsSystemPromptLocked": .text("Votre compte ne peut pas modifier le prompt système."),
+        "chatSettingsParametersLocked": .text("Votre compte ne peut pas modifier les paramètres."),
+        "chatSettingsOwnerChanged": .text("Le compte ou le chat a changé. Rouvrez les réglages et réessayez."),
+        "chatSettingTemperature": .text("Température"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Pénalité de fréquence"),
+        "chatSettingPresencePenalty": .text("Pénalité de présence"),
+        "chatSettingMaxTokens": .text("Max. de tokens"),
+        "chatSettingSeed": .text("Seed"),
+        "chatSettingStop": .text("Séquences d’arrêt"),
+        "chatSettingFunctionCalling": .text("Appel d’outils"),
+        "chatSettingFunctionCallingNative": .text("Natif"),
+        "chatSettingFunctionCallingLegacy": .text("Ancien"),
+        "chatSettingResponseFormat": .text("Format de réponse"),
+        "chatSettingErrorRequired": .text("Saisissez une valeur."),
+        "chatSettingErrorRange": .format("Saisissez une valeur de %1$@ à %2$@."),
+        "chatSettingErrorMinimum": .format("Saisissez %1$@ ou plus."),
+        "chatSettingErrorNotJson": .text("Saisissez un mot comme json ou un schéma JSON valide."),
+        "chatSettingErrorNotAChoice": .text("Choisissez une valeur prise en charge."),
+        "enterSystemPrompt": .text("Saisir le prompt système"),
+        "ollamaThinkingAutomatic": .text("Automatique"),
+        "chatSettingsStopHint": .text("Votre défaut (séparé par des virgules)"),
+        "chatSettingsUseYourDefault": .text("Utiliser votre défaut"),
+        "hermesContextWindow": .text("Fenêtre de contexte"),
+        "hermesContextUsed": .format("%1$@ sur %2$@ jetons"),
+        "hermesContextPercentFull": .format("rempli à %1$ld %%"),
+        "hermesContextEstimatedNote": .text("Estimation"),
+        "hermesContextRequestEstimate": .format("Environ %1$@ jetons par requête"),
+        "hermesContextNoWindow": .text("Cette connexion n'indique pas la fenêtre de contexte."),
+        "hermesContextBreakdown": .text("Ce qui la remplit"),
+        "hermesContextSystemPrompt": .text("Prompt système"),
+        "hermesContextToolDefinitions": .text("Définitions des outils"),
+        "hermesContextSubagentDefinitions": .text("Définitions des sous-agents"),
+        "hermesContextConversation": .text("Conversation"),
+        "hermesContextTotals": .text("Cette conversation jusqu'ici"),
+        "hermesContextInput": .text("Jetons d'entrée"),
+        "hermesContextOutput": .text("Jetons de sortie"),
+        "hermesContextReasoning": .text("Jetons de raisonnement"),
+        "hermesContextCacheRead": .text("Lus depuis le cache"),
+        "hermesContextCacheWrite": .text("Écrits dans le cache"),
+        "hermesContextCacheHits": .text("Succès du cache"),
+        "hermesContextCalls": .text("Appels au modèle"),
+        "hermesContextCompactions": .text("Compactages"),
+        "hermesContextCost": .text("Coût"),
+        "hermesContextCostEstimated": .text("Coût (estimation)"),
+        "hermesContextPlan": .text("Utilisation de l'abonnement"),
+        "hermesContextGaugeDay": .text("Aujourd'hui"),
+        "hermesContextGaugeWeek": .text("Cette semaine"),
+        "hermesContextGaugeMonth": .text("Ce mois-ci"),
+        "hermesContextGaugeTopTier": .text("Modèles haut de gamme"),
+        "hermesContextUsedPercent": .format("%1$ld %% utilisé"),
+        "hermesContextResets": .format("Réinitialisation : %1$@"),
+        "hermesContextLeftOf": .format("%1$@ restants sur %2$@"),
+        "hermesContextRenews": .format("Renouvellement : %1$@"),
+        "hermesContextTopUp": .text("Crédits rechargés"),
+        "hermesContextRateLimited": .text("Limite de débit atteinte"),
+        "hermesContextRateLimitedUntil": .format("Limite de débit jusqu'à %1$@"),
+        "hermesContextUsageLevel": .format("Consommation de ce modèle : %1$@"),
+        "hermesContextLevelFree": .text("gratuit"),
+        "hermesContextLevelLow": .text("faible"),
+        "hermesContextLevelMedium": .text("moyen"),
+        "hermesContextLevelTopTier": .text("maximal"),
+        "hermesContextCompactSection": .text("Compactage"),
+        "hermesContextCompactHint": .text("Hermes résume les anciens messages pour libérer du contexte. Les messages récents restent tels quels."),
+        "hermesContextCompactFocus": .text("Thème à conserver (facultatif)"),
+        "hermesContextCompactNow": .text("Compacter maintenant"),
+        "hermesContextCompacted": .text("Conversation compactée."),
+        "hermesContextCompactedTokens": .format("Jetons : ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Messages : %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Rien à compacter pour l'instant."),
+        "hermesContextCompactRefused": .text("Laissée telle quelle : un résumé serait plus long que les messages qu'il remplace."),
+        "hermesContextCompactAborted": .text("Le compactage a échoué. Aucun message n'a été supprimé."),
+        "hermesContextCompactPending": .text("Compactage en cours. La conversation sera actualisée une fois terminé."),
+        "hermesContextCompactBusy": .text("Un autre compactage est en cours. Réessayez dans un instant."),
+        "hermesContextCompactWait": .text("Attendez la fin de la réponse, puis compactez."),
+        "hermesContextCompactFailed": .text("Impossible de compacter cette conversation. Réessayez."),
+        "hermesContextLoadFailed": .text("Impossible de charger le contexte et l'utilisation."),
       ])
     case "it":
       return (.oneManyOther, [
@@ -1705,6 +2113,108 @@ extension ConduitStrings {
         "hermesQueueRemoveStarted": .text("Quel messaggio era già partito, quindi Hermes lo ha fermato."),
         "hermesQueueRemoveGone": .text("Quel messaggio non era più in coda."),
         "hermesQueueRemoveUnknown": .text("Hermes non ha risposto, quindi il messaggio potrebbe non essere stato rimosso. La coda mostra ciò che ha il gateway."),
+        "reasoningEffort": .text("Livello di ragionamento"),
+        "reasoningEffortLow": .text("Basso"),
+        "reasoningEffortMedium": .text("Medio"),
+        "reasoningEffortHigh": .text("Alto"),
+        "reasoningEffortLight": .text("Leggero"),
+        "reasoningEffortModerate": .text("Moderato"),
+        "reasoningEffortDeep": .text("Profondo"),
+        "reasoningEffortMinimal": .text("Minimo"),
+        "reasoningEffortExtraHigh": .text("Extra alto"),
+        "reasoningEffortMaximum": .text("Massimo"),
+        "reasoningEffortNone": .text("Nessuno"),
+        "saved": .text("Salvato"),
+        "chatSettingsAppliedDescription": .text("Questa chat ha impostazioni salvate, usate a ogni risposta."),
+        "chatSettingsTurnOnAdvanced": .text("Attiva Avanzate per modificarle"),
+        "chatSettingsDescription": .text("Queste impostazioni valgono solo per questa chat. Tutto ciò che è su “Il tuo predefinito” usa il valore delle tue impostazioni."),
+        "chatSettingsSystemPrompt": .text("Prompt di sistema"),
+        "chatSettingsSystemPromptEmptyNote": .text("Un prompt vuoto non invia alcun prompt di sistema, anche se ne hai uno predefinito. Scegli “Il tuo predefinito” per usare il tuo."),
+        "chatSettingsParameters": .text("Parametri"),
+        "chatSettingsInherit": .text("Il tuo predefinito"),
+        "chatSettingsModelDefault": .text("Predefinito del modello"),
+        "chatSettingsCustom": .text("Personalizzato"),
+        "chatSettingsResetAll": .text("Ripristina tutto"),
+        "chatSettingsOtherKept": .text("Le altre impostazioni salvate restano invariate."),
+        "chatSettingsSystemPromptLocked": .text("Il tuo account non può modificare il prompt di sistema."),
+        "chatSettingsParametersLocked": .text("Il tuo account non può modificare i parametri."),
+        "chatSettingsOwnerChanged": .text("L’account o la chat sono cambiati. Riapri le impostazioni e riprova."),
+        "chatSettingTemperature": .text("Temperatura"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Penalità di frequenza"),
+        "chatSettingPresencePenalty": .text("Penalità di presenza"),
+        "chatSettingMaxTokens": .text("Max token"),
+        "chatSettingSeed": .text("Seed"),
+        "chatSettingStop": .text("Sequenze di arresto"),
+        "chatSettingFunctionCalling": .text("Chiamata strumenti"),
+        "chatSettingFunctionCallingNative": .text("Nativa"),
+        "chatSettingFunctionCallingLegacy": .text("Classica"),
+        "chatSettingResponseFormat": .text("Formato della risposta"),
+        "chatSettingErrorRequired": .text("Inserisci un valore."),
+        "chatSettingErrorRange": .format("Inserisci un valore da %1$@ a %2$@."),
+        "chatSettingErrorMinimum": .format("Inserisci %1$@ o più."),
+        "chatSettingErrorNotJson": .text("Inserisci una parola come json o uno schema JSON valido."),
+        "chatSettingErrorNotAChoice": .text("Scegli un valore supportato."),
+        "enterSystemPrompt": .text("Inserisci prompt di sistema"),
+        "ollamaThinkingAutomatic": .text("Automatico"),
+        "chatSettingsStopHint": .text("Il tuo predefinito (separato da virgole)"),
+        "chatSettingsUseYourDefault": .text("Usa il tuo predefinito"),
+        "hermesContextWindow": .text("Finestra di contesto"),
+        "hermesContextUsed": .format("%1$@ di %2$@ token"),
+        "hermesContextPercentFull": .format("pieno al %1$ld%%"),
+        "hermesContextEstimatedNote": .text("Stimato"),
+        "hermesContextRequestEstimate": .format("Circa %1$@ token per richiesta"),
+        "hermesContextNoWindow": .text("Questa connessione non indica la finestra di contesto."),
+        "hermesContextBreakdown": .text("Cosa la occupa"),
+        "hermesContextSystemPrompt": .text("Prompt di sistema"),
+        "hermesContextToolDefinitions": .text("Definizioni degli strumenti"),
+        "hermesContextSubagentDefinitions": .text("Definizioni dei subagenti"),
+        "hermesContextConversation": .text("Conversazione"),
+        "hermesContextTotals": .text("Questa chat finora"),
+        "hermesContextInput": .text("Token di input"),
+        "hermesContextOutput": .text("Token di output"),
+        "hermesContextReasoning": .text("Token di ragionamento"),
+        "hermesContextCacheRead": .text("Letti dalla cache"),
+        "hermesContextCacheWrite": .text("Scritti nella cache"),
+        "hermesContextCacheHits": .text("Hit della cache"),
+        "hermesContextCalls": .text("Chiamate al modello"),
+        "hermesContextCompactions": .text("Compattazioni"),
+        "hermesContextCost": .text("Costo"),
+        "hermesContextCostEstimated": .text("Costo (stimato)"),
+        "hermesContextPlan": .text("Utilizzo del piano"),
+        "hermesContextGaugeDay": .text("Oggi"),
+        "hermesContextGaugeWeek": .text("Questa settimana"),
+        "hermesContextGaugeMonth": .text("Questo mese"),
+        "hermesContextGaugeTopTier": .text("Modelli di fascia alta"),
+        "hermesContextUsedPercent": .format("%1$ld%% usato"),
+        "hermesContextResets": .format("Azzeramento: %1$@"),
+        "hermesContextLeftOf": .format("Restano %1$@ su %2$@"),
+        "hermesContextRenews": .format("Rinnovo: %1$@"),
+        "hermesContextTopUp": .text("Crediti ricaricati"),
+        "hermesContextRateLimited": .text("Limite di frequenza raggiunto"),
+        "hermesContextRateLimitedUntil": .format("Limite di frequenza fino a %1$@"),
+        "hermesContextUsageLevel": .format("Consumo di questo modello: %1$@"),
+        "hermesContextLevelFree": .text("gratuito"),
+        "hermesContextLevelLow": .text("basso"),
+        "hermesContextLevelMedium": .text("medio"),
+        "hermesContextLevelTopTier": .text("massimo"),
+        "hermesContextCompactSection": .text("Compattazione"),
+        "hermesContextCompactHint": .text("Hermes riassume i messaggi più vecchi per liberare contesto. I messaggi recenti restano invariati."),
+        "hermesContextCompactFocus": .text("Argomento da mantenere (facoltativo)"),
+        "hermesContextCompactNow": .text("Compatta ora"),
+        "hermesContextCompacted": .text("Chat compattata."),
+        "hermesContextCompactedTokens": .format("Token: ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Messaggi: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Ancora niente da compattare."),
+        "hermesContextCompactRefused": .text("Lasciata invariata: un riassunto sarebbe più lungo dei messaggi che sostituisce."),
+        "hermesContextCompactAborted": .text("Compattazione non riuscita. Nessun messaggio è stato rimosso."),
+        "hermesContextCompactPending": .text("Compattazione in corso. La chat si aggiornerà al termine."),
+        "hermesContextCompactBusy": .text("È in corso un'altra compattazione. Riprova tra poco."),
+        "hermesContextCompactWait": .text("Attendi la fine della risposta, poi compatta."),
+        "hermesContextCompactFailed": .text("Impossibile compattare questa chat. Riprova."),
+        "hermesContextLoadFailed": .text("Impossibile caricare contesto e utilizzo."),
       ])
     case "ja":
       return (.otherOnly, [
@@ -2044,6 +2554,108 @@ extension ConduitStrings {
         "hermesQueueRemoveStarted": .text("そのメッセージはすでに開始されていたため、Hermes が停止しました。"),
         "hermesQueueRemoveGone": .text("そのメッセージはもうキューにありませんでした。"),
         "hermesQueueRemoveUnknown": .text("Hermes から応答がなかったため、メッセージが削除されていない可能性があります。キューにはゲートウェイ上の内容が表示されています。"),
+        "reasoningEffort": .text("推論レベル"),
+        "reasoningEffortLow": .text("低"),
+        "reasoningEffortMedium": .text("中"),
+        "reasoningEffortHigh": .text("高"),
+        "reasoningEffortLight": .text("軽い"),
+        "reasoningEffortModerate": .text("中程度"),
+        "reasoningEffortDeep": .text("深い"),
+        "reasoningEffortMinimal": .text("最小"),
+        "reasoningEffortExtraHigh": .text("非常に高い"),
+        "reasoningEffortMaximum": .text("最大"),
+        "reasoningEffortNone": .text("なし"),
+        "saved": .text("保存しました"),
+        "chatSettingsAppliedDescription": .text("このチャットには保存された設定があり、すべての返信で使用されます。"),
+        "chatSettingsTurnOnAdvanced": .text("変更するには「詳細設定」をオンにしてください"),
+        "chatSettingsDescription": .text("これらの設定はこのチャットにのみ適用されます。「あなたのデフォルト」の項目は、設定のデフォルト値を使用します。"),
+        "chatSettingsSystemPrompt": .text("システムプロンプト"),
+        "chatSettingsSystemPromptEmptyNote": .text("空のプロンプトは、デフォルトのプロンプトがあってもシステムプロンプトを一切送信しません。デフォルトを使うには「あなたのデフォルト」を選んでください。"),
+        "chatSettingsParameters": .text("パラメータ"),
+        "chatSettingsInherit": .text("あなたのデフォルト"),
+        "chatSettingsModelDefault": .text("モデルのデフォルト"),
+        "chatSettingsCustom": .text("カスタム"),
+        "chatSettingsResetAll": .text("すべてリセット"),
+        "chatSettingsOtherKept": .text("その他の保存済み設定はそのまま保持されます。"),
+        "chatSettingsSystemPromptLocked": .text("このアカウントではシステムプロンプトを変更できません。"),
+        "chatSettingsParametersLocked": .text("このアカウントではパラメータを変更できません。"),
+        "chatSettingsOwnerChanged": .text("アカウントまたはチャットが変更されました。設定を開き直してもう一度お試しください。"),
+        "chatSettingTemperature": .text("温度"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("頻度ペナルティ"),
+        "chatSettingPresencePenalty": .text("存在ペナルティ"),
+        "chatSettingMaxTokens": .text("最大トークン数"),
+        "chatSettingSeed": .text("シード"),
+        "chatSettingStop": .text("停止シーケンス"),
+        "chatSettingFunctionCalling": .text("ツール呼び出し"),
+        "chatSettingFunctionCallingNative": .text("ネイティブ"),
+        "chatSettingFunctionCallingLegacy": .text("レガシー"),
+        "chatSettingResponseFormat": .text("応答形式"),
+        "chatSettingErrorRequired": .text("値を入力してください。"),
+        "chatSettingErrorRange": .format("%1$@から%2$@の値を入力してください。"),
+        "chatSettingErrorMinimum": .format("%1$@以上の値を入力してください。"),
+        "chatSettingErrorNotJson": .text("jsonなどの単語、または有効なJSONスキーマを入力してください。"),
+        "chatSettingErrorNotAChoice": .text("サポートされている値を選択してください。"),
+        "enterSystemPrompt": .text("システムプロンプトを入力"),
+        "ollamaThinkingAutomatic": .text("自動"),
+        "chatSettingsStopHint": .text("あなたのデフォルト（カンマ区切り）"),
+        "chatSettingsUseYourDefault": .text("あなたのデフォルトを使用"),
+        "hermesContextWindow": .text("コンテキストウィンドウ"),
+        "hermesContextUsed": .format("%2$@ トークン中 %1$@"),
+        "hermesContextPercentFull": .format("%1$ld%% 使用中"),
+        "hermesContextEstimatedNote": .text("推定値"),
+        "hermesContextRequestEstimate": .format("1 リクエストあたり約 %1$@ トークン"),
+        "hermesContextNoWindow": .text("この接続ではコンテキストウィンドウを取得できません。"),
+        "hermesContextBreakdown": .text("内訳"),
+        "hermesContextSystemPrompt": .text("システムプロンプト"),
+        "hermesContextToolDefinitions": .text("ツール定義"),
+        "hermesContextSubagentDefinitions": .text("サブエージェント定義"),
+        "hermesContextConversation": .text("会話"),
+        "hermesContextTotals": .text("このチャットの累計"),
+        "hermesContextInput": .text("入力トークン"),
+        "hermesContextOutput": .text("出力トークン"),
+        "hermesContextReasoning": .text("推論トークン"),
+        "hermesContextCacheRead": .text("キャッシュから読み込み"),
+        "hermesContextCacheWrite": .text("キャッシュに書き込み"),
+        "hermesContextCacheHits": .text("キャッシュヒット"),
+        "hermesContextCalls": .text("モデル呼び出し"),
+        "hermesContextCompactions": .text("圧縮回数"),
+        "hermesContextCost": .text("コスト"),
+        "hermesContextCostEstimated": .text("コスト（推定）"),
+        "hermesContextPlan": .text("プランの使用量"),
+        "hermesContextGaugeDay": .text("今日"),
+        "hermesContextGaugeWeek": .text("今週"),
+        "hermesContextGaugeMonth": .text("今月"),
+        "hermesContextGaugeTopTier": .text("最上位モデル"),
+        "hermesContextUsedPercent": .format("%1$ld%% 使用済み"),
+        "hermesContextResets": .format("リセット: %1$@"),
+        "hermesContextLeftOf": .format("%2$@ 中 残り %1$@"),
+        "hermesContextRenews": .format("更新日: %1$@"),
+        "hermesContextTopUp": .text("チャージしたクレジット"),
+        "hermesContextRateLimited": .text("レート制限中"),
+        "hermesContextRateLimitedUntil": .format("%1$@ までレート制限中"),
+        "hermesContextUsageLevel": .format("このモデルの消費量: %1$@"),
+        "hermesContextLevelFree": .text("無料"),
+        "hermesContextLevelLow": .text("低"),
+        "hermesContextLevelMedium": .text("中"),
+        "hermesContextLevelTopTier": .text("最上位"),
+        "hermesContextCompactSection": .text("圧縮"),
+        "hermesContextCompactHint": .text("Hermes が古いメッセージを要約してコンテキストを空けます。最近のメッセージはそのまま残ります。"),
+        "hermesContextCompactFocus": .text("重視する内容（任意）"),
+        "hermesContextCompactNow": .text("今すぐ圧縮"),
+        "hermesContextCompacted": .text("チャットを圧縮しました。"),
+        "hermesContextCompactedTokens": .format("トークン: 約%1$@ → 約%2$@"),
+        "hermesContextCompactedMessages": .format("メッセージ: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("まだ圧縮するものはありません。"),
+        "hermesContextCompactRefused": .text("変更しませんでした。要約が元のメッセージより長くなるためです。"),
+        "hermesContextCompactAborted": .text("圧縮に失敗しました。メッセージは削除されていません。"),
+        "hermesContextCompactPending": .text("圧縮中です。完了するとチャットが更新されます。"),
+        "hermesContextCompactBusy": .text("別の圧縮が実行中です。しばらくしてからもう一度お試しください。"),
+        "hermesContextCompactWait": .text("返信が終わるのを待ってから圧縮してください。"),
+        "hermesContextCompactFailed": .text("このチャットを圧縮できませんでした。もう一度お試しください。"),
+        "hermesContextLoadFailed": .text("コンテキストと使用量を読み込めませんでした。"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -2383,6 +2995,108 @@ extension ConduitStrings {
         "hermesQueueRemoveStarted": .text("그 메시지가 이미 시작되어 Hermes가 중지했습니다."),
         "hermesQueueRemoveGone": .text("그 메시지는 더 이상 대기열에 없었습니다."),
         "hermesQueueRemoveUnknown": .text("Hermes가 응답하지 않아 메시지가 제거되지 않았을 수 있습니다. 대기열에는 게이트웨이에 있는 내용이 표시됩니다."),
+        "reasoningEffort": .text("추론 수준"),
+        "reasoningEffortLow": .text("낮음"),
+        "reasoningEffortMedium": .text("중간"),
+        "reasoningEffortHigh": .text("높음"),
+        "reasoningEffortLight": .text("가볍게"),
+        "reasoningEffortModerate": .text("보통"),
+        "reasoningEffortDeep": .text("깊게"),
+        "reasoningEffortMinimal": .text("최소"),
+        "reasoningEffortExtraHigh": .text("매우 높음"),
+        "reasoningEffortMaximum": .text("최대"),
+        "reasoningEffortNone": .text("없음"),
+        "saved": .text("저장됨"),
+        "chatSettingsAppliedDescription": .text("이 채팅에는 저장된 설정이 있으며 모든 답변에 사용됩니다."),
+        "chatSettingsTurnOnAdvanced": .text("변경하려면 고급을 켜세요"),
+        "chatSettingsDescription": .text("이 설정은 이 채팅에만 적용됩니다. ‘내 기본값’으로 둔 항목은 설정의 기본값을 사용합니다."),
+        "chatSettingsSystemPrompt": .text("시스템 프롬프트"),
+        "chatSettingsSystemPromptEmptyNote": .text("비어 있는 프롬프트는 기본 프롬프트가 있어도 시스템 프롬프트를 전혀 보내지 않습니다. 기본값을 사용하려면 ‘내 기본값’을 선택하세요."),
+        "chatSettingsParameters": .text("매개변수"),
+        "chatSettingsInherit": .text("내 기본값"),
+        "chatSettingsModelDefault": .text("모델 기본값"),
+        "chatSettingsCustom": .text("사용자 지정"),
+        "chatSettingsResetAll": .text("모두 초기화"),
+        "chatSettingsOtherKept": .text("그 밖의 저장된 설정은 그대로 유지됩니다."),
+        "chatSettingsSystemPromptLocked": .text("이 계정은 시스템 프롬프트를 변경할 수 없습니다."),
+        "chatSettingsParametersLocked": .text("이 계정은 매개변수를 변경할 수 없습니다."),
+        "chatSettingsOwnerChanged": .text("계정 또는 채팅이 변경되었습니다. 설정을 다시 열고 다시 시도하세요."),
+        "chatSettingTemperature": .text("온도"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("빈도 페널티"),
+        "chatSettingPresencePenalty": .text("존재 페널티"),
+        "chatSettingMaxTokens": .text("최대 토큰 수"),
+        "chatSettingSeed": .text("시드"),
+        "chatSettingStop": .text("중지 시퀀스"),
+        "chatSettingFunctionCalling": .text("도구 호출"),
+        "chatSettingFunctionCallingNative": .text("네이티브"),
+        "chatSettingFunctionCallingLegacy": .text("레거시"),
+        "chatSettingResponseFormat": .text("응답 형식"),
+        "chatSettingErrorRequired": .text("값을 입력하세요."),
+        "chatSettingErrorRange": .format("%1$@에서 %2$@ 사이의 값을 입력하세요."),
+        "chatSettingErrorMinimum": .format("%1$@ 이상을 입력하세요."),
+        "chatSettingErrorNotJson": .text("json 같은 단어 또는 올바른 JSON 스키마를 입력하세요."),
+        "chatSettingErrorNotAChoice": .text("지원되는 값을 선택하세요."),
+        "enterSystemPrompt": .text("시스템 프롬프트 입력"),
+        "ollamaThinkingAutomatic": .text("자동"),
+        "chatSettingsStopHint": .text("내 기본값 (쉼표로 구분)"),
+        "chatSettingsUseYourDefault": .text("내 기본값 사용"),
+        "hermesContextWindow": .text("컨텍스트 창"),
+        "hermesContextUsed": .format("%2$@개 토큰 중 %1$@개"),
+        "hermesContextPercentFull": .format("%1$ld%% 사용 중"),
+        "hermesContextEstimatedNote": .text("추정치"),
+        "hermesContextRequestEstimate": .format("요청당 약 %1$@개 토큰"),
+        "hermesContextNoWindow": .text("이 연결은 컨텍스트 창을 보고하지 않습니다."),
+        "hermesContextBreakdown": .text("구성"),
+        "hermesContextSystemPrompt": .text("시스템 프롬프트"),
+        "hermesContextToolDefinitions": .text("도구 정의"),
+        "hermesContextSubagentDefinitions": .text("하위 에이전트 정의"),
+        "hermesContextConversation": .text("대화"),
+        "hermesContextTotals": .text("이 채팅의 누적"),
+        "hermesContextInput": .text("입력 토큰"),
+        "hermesContextOutput": .text("출력 토큰"),
+        "hermesContextReasoning": .text("추론 토큰"),
+        "hermesContextCacheRead": .text("캐시에서 읽음"),
+        "hermesContextCacheWrite": .text("캐시에 기록함"),
+        "hermesContextCacheHits": .text("캐시 적중"),
+        "hermesContextCalls": .text("모델 호출"),
+        "hermesContextCompactions": .text("압축 횟수"),
+        "hermesContextCost": .text("비용"),
+        "hermesContextCostEstimated": .text("비용(추정)"),
+        "hermesContextPlan": .text("요금제 사용량"),
+        "hermesContextGaugeDay": .text("오늘"),
+        "hermesContextGaugeWeek": .text("이번 주"),
+        "hermesContextGaugeMonth": .text("이번 달"),
+        "hermesContextGaugeTopTier": .text("최상위 모델"),
+        "hermesContextUsedPercent": .format("%1$ld%% 사용됨"),
+        "hermesContextResets": .format("초기화: %1$@"),
+        "hermesContextLeftOf": .format("%2$@ 중 %1$@ 남음"),
+        "hermesContextRenews": .format("갱신: %1$@"),
+        "hermesContextTopUp": .text("충전 크레딧"),
+        "hermesContextRateLimited": .text("속도 제한됨"),
+        "hermesContextRateLimitedUntil": .format("%1$@까지 속도 제한됨"),
+        "hermesContextUsageLevel": .format("이 모델의 사용량: %1$@"),
+        "hermesContextLevelFree": .text("무료"),
+        "hermesContextLevelLow": .text("낮음"),
+        "hermesContextLevelMedium": .text("보통"),
+        "hermesContextLevelTopTier": .text("최상위"),
+        "hermesContextCompactSection": .text("압축"),
+        "hermesContextCompactHint": .text("Hermes가 이전 메시지를 요약해 컨텍스트를 확보합니다. 최근 메시지는 그대로 유지됩니다."),
+        "hermesContextCompactFocus": .text("중점 주제(선택 사항)"),
+        "hermesContextCompactNow": .text("지금 압축"),
+        "hermesContextCompacted": .text("채팅을 압축했습니다."),
+        "hermesContextCompactedTokens": .format("토큰: 약 %1$@ → 약 %2$@"),
+        "hermesContextCompactedMessages": .format("메시지: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("아직 압축할 내용이 없습니다."),
+        "hermesContextCompactRefused": .text("그대로 두었습니다. 요약이 대체할 메시지보다 길어지기 때문입니다."),
+        "hermesContextCompactAborted": .text("압축에 실패했습니다. 메시지는 삭제되지 않았습니다."),
+        "hermesContextCompactPending": .text("아직 압축 중입니다. 완료되면 채팅이 새로 고쳐집니다."),
+        "hermesContextCompactBusy": .text("다른 압축이 진행 중입니다. 잠시 후 다시 시도하세요."),
+        "hermesContextCompactWait": .text("응답이 끝날 때까지 기다린 후 압축하세요."),
+        "hermesContextCompactFailed": .text("이 채팅을 압축하지 못했습니다. 다시 시도하세요."),
+        "hermesContextLoadFailed": .text("컨텍스트 및 사용량을 불러오지 못했습니다."),
       ])
     case "nl":
       return (.oneOther, [
@@ -2722,6 +3436,108 @@ extension ConduitStrings {
         "hermesQueueRemoveStarted": .text("Dat bericht was al begonnen, dus Hermes heeft het gestopt."),
         "hermesQueueRemoveGone": .text("Dat bericht stond niet meer in de wachtrij."),
         "hermesQueueRemoveUnknown": .text("Hermes antwoordde niet, dus het bericht is misschien niet verwijderd. De wachtrij toont wat de gateway heeft."),
+        "reasoningEffort": .text("Redeneerniveau"),
+        "reasoningEffortLow": .text("Laag"),
+        "reasoningEffortMedium": .text("Gemiddeld"),
+        "reasoningEffortHigh": .text("Hoog"),
+        "reasoningEffortLight": .text("Licht"),
+        "reasoningEffortModerate": .text("Gemiddeld"),
+        "reasoningEffortDeep": .text("Diep"),
+        "reasoningEffortMinimal": .text("Minimaal"),
+        "reasoningEffortExtraHigh": .text("Extra hoog"),
+        "reasoningEffortMaximum": .text("Maximaal"),
+        "reasoningEffortNone": .text("Geen"),
+        "saved": .text("Opgeslagen"),
+        "chatSettingsAppliedDescription": .text("Deze chat heeft opgeslagen instellingen, die bij elk antwoord worden gebruikt."),
+        "chatSettingsTurnOnAdvanced": .text("Zet Geavanceerd aan om ze te wijzigen"),
+        "chatSettingsDescription": .text("Deze instellingen gelden alleen voor deze chat. Alles wat op ‘Jouw standaard’ staat, gebruikt de standaardwaarde uit je instellingen."),
+        "chatSettingsSystemPrompt": .text("Systeemprompt"),
+        "chatSettingsSystemPromptEmptyNote": .text("Een lege prompt stuurt helemaal geen systeemprompt mee, ook als je een standaardprompt hebt. Kies ‘Jouw standaard’ om je standaard te gebruiken."),
+        "chatSettingsParameters": .text("Parameters"),
+        "chatSettingsInherit": .text("Jouw standaard"),
+        "chatSettingsModelDefault": .text("Modelstandaard"),
+        "chatSettingsCustom": .text("Aangepast"),
+        "chatSettingsResetAll": .text("Alles resetten"),
+        "chatSettingsOtherKept": .text("Andere opgeslagen instellingen blijven ongewijzigd."),
+        "chatSettingsSystemPromptLocked": .text("Je account mag de systeemprompt niet wijzigen."),
+        "chatSettingsParametersLocked": .text("Je account mag parameters niet wijzigen."),
+        "chatSettingsOwnerChanged": .text("Het account of de chat is gewijzigd. Open de instellingen opnieuw en probeer het nog eens."),
+        "chatSettingTemperature": .text("Temperatuur"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Frequentiestraf"),
+        "chatSettingPresencePenalty": .text("Aanwezigheidsstraf"),
+        "chatSettingMaxTokens": .text("Max. tokens"),
+        "chatSettingSeed": .text("Seed"),
+        "chatSettingStop": .text("Stopreeksen"),
+        "chatSettingFunctionCalling": .text("Tool-aanroep"),
+        "chatSettingFunctionCallingNative": .text("Systeemeigen"),
+        "chatSettingFunctionCallingLegacy": .text("Verouderd"),
+        "chatSettingResponseFormat": .text("Antwoordformaat"),
+        "chatSettingErrorRequired": .text("Voer een waarde in."),
+        "chatSettingErrorRange": .format("Voer een waarde van %1$@ tot %2$@ in."),
+        "chatSettingErrorMinimum": .format("Voer %1$@ of meer in."),
+        "chatSettingErrorNotJson": .text("Voer een woord zoals json of een geldig JSON-schema in."),
+        "chatSettingErrorNotAChoice": .text("Kies een ondersteunde waarde."),
+        "enterSystemPrompt": .text("Voer systeemprompt in"),
+        "ollamaThinkingAutomatic": .text("Automatisch"),
+        "chatSettingsStopHint": .text("Jouw standaard (gescheiden door komma's)"),
+        "chatSettingsUseYourDefault": .text("Jouw standaard gebruiken"),
+        "hermesContextWindow": .text("Contextvenster"),
+        "hermesContextUsed": .format("%1$@ van %2$@ tokens"),
+        "hermesContextPercentFull": .format("%1$ld%% vol"),
+        "hermesContextEstimatedNote": .text("Geschat"),
+        "hermesContextRequestEstimate": .format("Ongeveer %1$@ tokens per verzoek"),
+        "hermesContextNoWindow": .text("Deze verbinding meldt het contextvenster niet."),
+        "hermesContextBreakdown": .text("Waarmee het gevuld is"),
+        "hermesContextSystemPrompt": .text("Systeemprompt"),
+        "hermesContextToolDefinitions": .text("Tooldefinities"),
+        "hermesContextSubagentDefinitions": .text("Subagentdefinities"),
+        "hermesContextConversation": .text("Gesprek"),
+        "hermesContextTotals": .text("Deze chat tot nu toe"),
+        "hermesContextInput": .text("Invoertokens"),
+        "hermesContextOutput": .text("Uitvoertokens"),
+        "hermesContextReasoning": .text("Redeneertokens"),
+        "hermesContextCacheRead": .text("Uit cache gelezen"),
+        "hermesContextCacheWrite": .text("Naar cache geschreven"),
+        "hermesContextCacheHits": .text("Cachetreffers"),
+        "hermesContextCalls": .text("Modelaanroepen"),
+        "hermesContextCompactions": .text("Compacties"),
+        "hermesContextCost": .text("Kosten"),
+        "hermesContextCostEstimated": .text("Kosten (geschat)"),
+        "hermesContextPlan": .text("Abonnementsgebruik"),
+        "hermesContextGaugeDay": .text("Vandaag"),
+        "hermesContextGaugeWeek": .text("Deze week"),
+        "hermesContextGaugeMonth": .text("Deze maand"),
+        "hermesContextGaugeTopTier": .text("Topmodellen"),
+        "hermesContextUsedPercent": .format("%1$ld%% gebruikt"),
+        "hermesContextResets": .format("Reset: %1$@"),
+        "hermesContextLeftOf": .format("%1$@ van %2$@ over"),
+        "hermesContextRenews": .format("Verlengt: %1$@"),
+        "hermesContextTopUp": .text("Opgewaardeerd tegoed"),
+        "hermesContextRateLimited": .text("Snelheidslimiet bereikt"),
+        "hermesContextRateLimitedUntil": .format("Snelheidslimiet tot %1$@"),
+        "hermesContextUsageLevel": .format("Verbruik van dit model: %1$@"),
+        "hermesContextLevelFree": .text("gratis"),
+        "hermesContextLevelLow": .text("laag"),
+        "hermesContextLevelMedium": .text("gemiddeld"),
+        "hermesContextLevelTopTier": .text("hoogste"),
+        "hermesContextCompactSection": .text("Compactie"),
+        "hermesContextCompactHint": .text("Hermes vat oudere berichten samen om context vrij te maken. Recente berichten blijven ongewijzigd."),
+        "hermesContextCompactFocus": .text("Focus op (optioneel)"),
+        "hermesContextCompactNow": .text("Nu compacteren"),
+        "hermesContextCompacted": .text("Chat gecompacteerd."),
+        "hermesContextCompactedTokens": .format("Tokens: ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Berichten: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Nog niets om te compacteren."),
+        "hermesContextCompactRefused": .text("Ongewijzigd gelaten: een samenvatting zou langer zijn dan de berichten die ze vervangt."),
+        "hermesContextCompactAborted": .text("Compacteren mislukt. Er zijn geen berichten verwijderd."),
+        "hermesContextCompactPending": .text("Nog bezig met compacteren. De chat wordt vernieuwd als het klaar is."),
+        "hermesContextCompactBusy": .text("Er loopt al een andere compactie. Probeer het zo opnieuw."),
+        "hermesContextCompactWait": .text("Wacht tot het antwoord klaar is en compacteer dan."),
+        "hermesContextCompactFailed": .text("Kan deze chat niet compacteren. Probeer het opnieuw."),
+        "hermesContextLoadFailed": .text("Kan context en gebruik niet laden."),
       ])
     case "pl":
       return (.polish, [
@@ -3061,6 +3877,108 @@ extension ConduitStrings {
         "hermesQueueRemoveStarted": .text("Ta wiadomość już się zaczęła, więc Hermes ją zatrzymał."),
         "hermesQueueRemoveGone": .text("Tej wiadomości nie było już w kolejce."),
         "hermesQueueRemoveUnknown": .text("Hermes nie odpowiedział, więc wiadomość mogła nie zostać usunięta. Kolejka pokazuje to, co ma brama."),
+        "reasoningEffort": .text("Nakład rozumowania"),
+        "reasoningEffortLow": .text("Niski"),
+        "reasoningEffortMedium": .text("Średni"),
+        "reasoningEffortHigh": .text("Wysoki"),
+        "reasoningEffortLight": .text("Lekki"),
+        "reasoningEffortModerate": .text("Umiarkowany"),
+        "reasoningEffortDeep": .text("Głęboki"),
+        "reasoningEffortMinimal": .text("Minimalny"),
+        "reasoningEffortExtraHigh": .text("Bardzo wysoki"),
+        "reasoningEffortMaximum": .text("Maksymalny"),
+        "reasoningEffortNone": .text("Brak"),
+        "saved": .text("Zapisano"),
+        "chatSettingsAppliedDescription": .text("Ten czat ma zapisane ustawienia, które są używane przy każdej odpowiedzi."),
+        "chatSettingsTurnOnAdvanced": .text("Włącz Zaawansowane, aby je zmienić"),
+        "chatSettingsDescription": .text("Te ustawienia dotyczą tylko tego czatu. Wszystko ustawione na „Twoje domyślne” używa wartości domyślnych z Twoich ustawień."),
+        "chatSettingsSystemPrompt": .text("Prompt systemowy"),
+        "chatSettingsSystemPromptEmptyNote": .text("Pusty prompt nie wysyła żadnego promptu systemowego, nawet jeśli masz domyślny. Wybierz „Twoje domyślne”, aby użyć domyślnego."),
+        "chatSettingsParameters": .text("Parametry"),
+        "chatSettingsInherit": .text("Twoje domyślne"),
+        "chatSettingsModelDefault": .text("Domyślne modelu"),
+        "chatSettingsCustom": .text("Własne"),
+        "chatSettingsResetAll": .text("Resetuj wszystko"),
+        "chatSettingsOtherKept": .text("Pozostałe zapisane ustawienia pozostają bez zmian."),
+        "chatSettingsSystemPromptLocked": .text("Twoje konto nie może zmieniać promptu systemowego."),
+        "chatSettingsParametersLocked": .text("Twoje konto nie może zmieniać parametrów."),
+        "chatSettingsOwnerChanged": .text("Zmieniło się konto lub czat. Otwórz ustawienia ponownie i spróbuj jeszcze raz."),
+        "chatSettingTemperature": .text("Temperatura"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Kara za częstotliwość"),
+        "chatSettingPresencePenalty": .text("Kara za obecność"),
+        "chatSettingMaxTokens": .text("Maks. liczba tokenów"),
+        "chatSettingSeed": .text("Seed"),
+        "chatSettingStop": .text("Sekwencje zatrzymania"),
+        "chatSettingFunctionCalling": .text("Wywoływanie narzędzi"),
+        "chatSettingFunctionCallingNative": .text("Natywne"),
+        "chatSettingFunctionCallingLegacy": .text("Starsze"),
+        "chatSettingResponseFormat": .text("Format odpowiedzi"),
+        "chatSettingErrorRequired": .text("Wpisz wartość."),
+        "chatSettingErrorRange": .format("Wpisz wartość od %1$@ do %2$@."),
+        "chatSettingErrorMinimum": .format("Wpisz %1$@ lub więcej."),
+        "chatSettingErrorNotJson": .text("Wpisz słowo, np. json, lub prawidłowy schemat JSON."),
+        "chatSettingErrorNotAChoice": .text("Wybierz obsługiwaną wartość."),
+        "enterSystemPrompt": .text("Wpisz prompt systemowy"),
+        "ollamaThinkingAutomatic": .text("Automatyczny"),
+        "chatSettingsStopHint": .text("Twoje domyślne (oddzielone przecinkami)"),
+        "chatSettingsUseYourDefault": .text("Użyj swoich domyślnych"),
+        "hermesContextWindow": .text("Okno kontekstu"),
+        "hermesContextUsed": .format("%1$@ z %2$@ tokenów"),
+        "hermesContextPercentFull": .format("zapełnione w %1$ld%%"),
+        "hermesContextEstimatedNote": .text("Szacunkowo"),
+        "hermesContextRequestEstimate": .format("Około %1$@ tokenów na żądanie"),
+        "hermesContextNoWindow": .text("To połączenie nie podaje okna kontekstu."),
+        "hermesContextBreakdown": .text("Co je wypełnia"),
+        "hermesContextSystemPrompt": .text("Prompt systemowy"),
+        "hermesContextToolDefinitions": .text("Definicje narzędzi"),
+        "hermesContextSubagentDefinitions": .text("Definicje podagentów"),
+        "hermesContextConversation": .text("Rozmowa"),
+        "hermesContextTotals": .text("Ten czat do tej pory"),
+        "hermesContextInput": .text("Tokeny wejściowe"),
+        "hermesContextOutput": .text("Tokeny wyjściowe"),
+        "hermesContextReasoning": .text("Tokeny rozumowania"),
+        "hermesContextCacheRead": .text("Odczytane z pamięci podręcznej"),
+        "hermesContextCacheWrite": .text("Zapisane w pamięci podręcznej"),
+        "hermesContextCacheHits": .text("Trafienia w pamięci podręcznej"),
+        "hermesContextCalls": .text("Wywołania modelu"),
+        "hermesContextCompactions": .text("Kompaktowania"),
+        "hermesContextCost": .text("Koszt"),
+        "hermesContextCostEstimated": .text("Koszt (szacunkowy)"),
+        "hermesContextPlan": .text("Wykorzystanie planu"),
+        "hermesContextGaugeDay": .text("Dzisiaj"),
+        "hermesContextGaugeWeek": .text("W tym tygodniu"),
+        "hermesContextGaugeMonth": .text("W tym miesiącu"),
+        "hermesContextGaugeTopTier": .text("Modele najwyższej klasy"),
+        "hermesContextUsedPercent": .format("wykorzystano %1$ld%%"),
+        "hermesContextResets": .format("Odnowienie: %1$@"),
+        "hermesContextLeftOf": .format("Pozostało %1$@ z %2$@"),
+        "hermesContextRenews": .format("Przedłużenie: %1$@"),
+        "hermesContextTopUp": .text("Doładowane środki"),
+        "hermesContextRateLimited": .text("Osiągnięto limit zapytań"),
+        "hermesContextRateLimitedUntil": .format("Limit zapytań do %1$@"),
+        "hermesContextUsageLevel": .format("Zużycie tego modelu: %1$@"),
+        "hermesContextLevelFree": .text("bezpłatne"),
+        "hermesContextLevelLow": .text("niskie"),
+        "hermesContextLevelMedium": .text("średnie"),
+        "hermesContextLevelTopTier": .text("najwyższe"),
+        "hermesContextCompactSection": .text("Kompaktowanie"),
+        "hermesContextCompactHint": .text("Hermes streszcza starsze wiadomości, aby zwolnić kontekst. Najnowsze wiadomości pozostają bez zmian."),
+        "hermesContextCompactFocus": .text("Skup się na (opcjonalnie)"),
+        "hermesContextCompactNow": .text("Kompaktuj teraz"),
+        "hermesContextCompacted": .text("Czat został skompaktowany."),
+        "hermesContextCompactedTokens": .format("Tokeny: ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Wiadomości: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Na razie nie ma czego kompaktować."),
+        "hermesContextCompactRefused": .text("Pozostawiono bez zmian: streszczenie byłoby dłuższe niż zastępowane wiadomości."),
+        "hermesContextCompactAborted": .text("Kompaktowanie nie powiodło się. Nie usunięto żadnych wiadomości."),
+        "hermesContextCompactPending": .text("Kompaktowanie trwa. Czat odświeży się po zakończeniu."),
+        "hermesContextCompactBusy": .text("Trwa inne kompaktowanie. Spróbuj ponownie za chwilę."),
+        "hermesContextCompactWait": .text("Poczekaj na zakończenie odpowiedzi, a potem kompaktuj."),
+        "hermesContextCompactFailed": .text("Nie udało się skompaktować tego czatu. Spróbuj ponownie."),
+        "hermesContextLoadFailed": .text("Nie udało się wczytać kontekstu i użycia."),
       ])
     case "ru":
       return (.russian, [
@@ -3400,6 +4318,108 @@ extension ConduitStrings {
         "hermesQueueRemoveStarted": .text("Это сообщение уже началось, поэтому Hermes его остановил."),
         "hermesQueueRemoveGone": .text("Этого сообщения уже не было в очереди."),
         "hermesQueueRemoveUnknown": .text("Hermes не ответил, поэтому сообщение, возможно, не удалено. Очередь показывает то, что есть на шлюзе."),
+        "reasoningEffort": .text("Уровень рассуждения"),
+        "reasoningEffortLow": .text("Низкий"),
+        "reasoningEffortMedium": .text("Средний"),
+        "reasoningEffortHigh": .text("Высокий"),
+        "reasoningEffortLight": .text("Низкий"),
+        "reasoningEffortModerate": .text("Средний"),
+        "reasoningEffortDeep": .text("Высокий"),
+        "reasoningEffortMinimal": .text("Минимальный"),
+        "reasoningEffortExtraHigh": .text("Очень высокий"),
+        "reasoningEffortMaximum": .text("Максимальный"),
+        "reasoningEffortNone": .text("Нет"),
+        "saved": .text("Сохранено"),
+        "chatSettingsAppliedDescription": .text("У этого чата есть сохранённые настройки, и они используются в каждом ответе."),
+        "chatSettingsTurnOnAdvanced": .text("Включите «Расширенные», чтобы изменить их"),
+        "chatSettingsDescription": .text("Эти настройки действуют только в этом чате. Всё, что установлено на «Ваше по умолчанию», использует значения из ваших настроек."),
+        "chatSettingsSystemPrompt": .text("Системный промпт"),
+        "chatSettingsSystemPromptEmptyNote": .text("Пустой промпт не отправляет системный промпт вообще, даже если у вас есть промпт по умолчанию. Выберите «Ваше по умолчанию», чтобы использовать его."),
+        "chatSettingsParameters": .text("Параметры"),
+        "chatSettingsInherit": .text("Ваше по умолчанию"),
+        "chatSettingsModelDefault": .text("По умолчанию модели"),
+        "chatSettingsCustom": .text("Свой"),
+        "chatSettingsResetAll": .text("Сбросить всё"),
+        "chatSettingsOtherKept": .text("Остальные сохранённые настройки остаются без изменений."),
+        "chatSettingsSystemPromptLocked": .text("Ваша учётная запись не может менять системный промпт."),
+        "chatSettingsParametersLocked": .text("Ваша учётная запись не может менять параметры."),
+        "chatSettingsOwnerChanged": .text("Учётная запись или чат изменились. Откройте настройки снова и повторите попытку."),
+        "chatSettingTemperature": .text("Температура"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Штраф за частоту"),
+        "chatSettingPresencePenalty": .text("Штраф за присутствие"),
+        "chatSettingMaxTokens": .text("Макс. токенов"),
+        "chatSettingSeed": .text("Seed"),
+        "chatSettingStop": .text("Стоп-последовательности"),
+        "chatSettingFunctionCalling": .text("Вызов инструментов"),
+        "chatSettingFunctionCallingNative": .text("Нативный"),
+        "chatSettingFunctionCallingLegacy": .text("Устаревший"),
+        "chatSettingResponseFormat": .text("Формат ответа"),
+        "chatSettingErrorRequired": .text("Введите значение."),
+        "chatSettingErrorRange": .format("Введите значение от %1$@ до %2$@."),
+        "chatSettingErrorMinimum": .format("Введите %1$@ или больше."),
+        "chatSettingErrorNotJson": .text("Введите слово, например json, или корректную схему JSON."),
+        "chatSettingErrorNotAChoice": .text("Выберите поддерживаемое значение."),
+        "enterSystemPrompt": .text("Введите системный промпт"),
+        "ollamaThinkingAutomatic": .text("Автоматически"),
+        "chatSettingsStopHint": .text("Ваше по умолчанию (через запятую)"),
+        "chatSettingsUseYourDefault": .text("Использовать ваше значение по умолчанию"),
+        "hermesContextWindow": .text("Окно контекста"),
+        "hermesContextUsed": .format("%1$@ из %2$@ токенов"),
+        "hermesContextPercentFull": .format("заполнено на %1$ld%%"),
+        "hermesContextEstimatedNote": .text("Оценка"),
+        "hermesContextRequestEstimate": .format("Около %1$@ токенов на запрос"),
+        "hermesContextNoWindow": .text("Это подключение не сообщает размер окна контекста."),
+        "hermesContextBreakdown": .text("Чем оно заполнено"),
+        "hermesContextSystemPrompt": .text("Системный промпт"),
+        "hermesContextToolDefinitions": .text("Описания инструментов"),
+        "hermesContextSubagentDefinitions": .text("Описания субагентов"),
+        "hermesContextConversation": .text("Переписка"),
+        "hermesContextTotals": .text("Этот чат на данный момент"),
+        "hermesContextInput": .text("Входные токены"),
+        "hermesContextOutput": .text("Выходные токены"),
+        "hermesContextReasoning": .text("Токены рассуждений"),
+        "hermesContextCacheRead": .text("Прочитано из кэша"),
+        "hermesContextCacheWrite": .text("Записано в кэш"),
+        "hermesContextCacheHits": .text("Попадания в кэш"),
+        "hermesContextCalls": .text("Вызовы модели"),
+        "hermesContextCompactions": .text("Сжатия"),
+        "hermesContextCost": .text("Стоимость"),
+        "hermesContextCostEstimated": .text("Стоимость (оценка)"),
+        "hermesContextPlan": .text("Использование тарифа"),
+        "hermesContextGaugeDay": .text("Сегодня"),
+        "hermesContextGaugeWeek": .text("На этой неделе"),
+        "hermesContextGaugeMonth": .text("В этом месяце"),
+        "hermesContextGaugeTopTier": .text("Топовые модели"),
+        "hermesContextUsedPercent": .format("использовано %1$ld%%"),
+        "hermesContextResets": .format("Сброс: %1$@"),
+        "hermesContextLeftOf": .format("Осталось %1$@ из %2$@"),
+        "hermesContextRenews": .format("Продление: %1$@"),
+        "hermesContextTopUp": .text("Пополненные кредиты"),
+        "hermesContextRateLimited": .text("Превышен лимит запросов"),
+        "hermesContextRateLimitedUntil": .format("Лимит запросов до %1$@"),
+        "hermesContextUsageLevel": .format("Расход этой модели: %1$@"),
+        "hermesContextLevelFree": .text("бесплатно"),
+        "hermesContextLevelLow": .text("низкий"),
+        "hermesContextLevelMedium": .text("средний"),
+        "hermesContextLevelTopTier": .text("максимальный"),
+        "hermesContextCompactSection": .text("Сжатие"),
+        "hermesContextCompactHint": .text("Hermes кратко пересказывает старые сообщения, чтобы освободить контекст. Недавние сообщения остаются без изменений."),
+        "hermesContextCompactFocus": .text("Сохранить в фокусе (необязательно)"),
+        "hermesContextCompactNow": .text("Сжать сейчас"),
+        "hermesContextCompacted": .text("Чат сжат."),
+        "hermesContextCompactedTokens": .format("Токены: ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Сообщения: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Пока нечего сжимать."),
+        "hermesContextCompactRefused": .text("Оставлено как есть: пересказ был бы длиннее сообщений, которые он заменяет."),
+        "hermesContextCompactAborted": .text("Сжатие не удалось. Сообщения не удалены."),
+        "hermesContextCompactPending": .text("Сжатие ещё идёт. Чат обновится, когда оно завершится."),
+        "hermesContextCompactBusy": .text("Уже идёт другое сжатие. Повторите попытку чуть позже."),
+        "hermesContextCompactWait": .text("Дождитесь окончания ответа, затем сожмите чат."),
+        "hermesContextCompactFailed": .text("Не удалось сжать этот чат. Попробуйте ещё раз."),
+        "hermesContextLoadFailed": .text("Не удалось загрузить контекст и использование."),
       ])
     case "sk":
       return (.czech, [
@@ -3739,6 +4759,108 @@ extension ConduitStrings {
         "hermesQueueRemoveStarted": .text("Tá správa už začala, takže ju Hermes zastavil."),
         "hermesQueueRemoveGone": .text("Tá správa už nebola vo fronte."),
         "hermesQueueRemoveUnknown": .text("Hermes neodpovedal, takže správa možno nebola odstránená. Front zobrazuje, čo má brána."),
+        "reasoningEffort": .text("Úroveň uvažovania"),
+        "reasoningEffortLow": .text("Nízka"),
+        "reasoningEffortMedium": .text("Stredná"),
+        "reasoningEffortHigh": .text("Vysoká"),
+        "reasoningEffortLight": .text("Ľahké"),
+        "reasoningEffortModerate": .text("Stredné"),
+        "reasoningEffortDeep": .text("Hlboké"),
+        "reasoningEffortMinimal": .text("Minimálna"),
+        "reasoningEffortExtraHigh": .text("Veľmi vysoká"),
+        "reasoningEffortMaximum": .text("Maximálna"),
+        "reasoningEffortNone": .text("Žiadna"),
+        "saved": .text("Uložené"),
+        "chatSettingsAppliedDescription": .text("Tento chat má uložené nastavenia a používajú sa pri každej odpovedi."),
+        "chatSettingsTurnOnAdvanced": .text("Na zmenu zapnite Pokročilé"),
+        "chatSettingsDescription": .text("Tieto nastavenia platia len pre tento chat. Všetko nastavené na „Vaše predvolené“ používa predvolenú hodnotu z vašich nastavení."),
+        "chatSettingsSystemPrompt": .text("Systémový prompt"),
+        "chatSettingsSystemPromptEmptyNote": .text("Prázdny prompt neodošle žiadny systémový prompt, ani keď máte predvolený. Zvoľte „Vaše predvolené“, aby sa použil váš predvolený."),
+        "chatSettingsParameters": .text("Parametre"),
+        "chatSettingsInherit": .text("Vaše predvolené"),
+        "chatSettingsModelDefault": .text("Predvolené modelu"),
+        "chatSettingsCustom": .text("Vlastné"),
+        "chatSettingsResetAll": .text("Obnoviť všetko"),
+        "chatSettingsOtherKept": .text("Ostatné uložené nastavenia zostanú bez zmeny."),
+        "chatSettingsSystemPromptLocked": .text("Váš účet nemôže meniť systémový prompt."),
+        "chatSettingsParametersLocked": .text("Váš účet nemôže meniť parametre."),
+        "chatSettingsOwnerChanged": .text("Účet alebo chat sa zmenil. Otvorte nastavenia znova a skúste to znova."),
+        "chatSettingTemperature": .text("Teplota"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Penalizácia frekvencie"),
+        "chatSettingPresencePenalty": .text("Penalizácia prítomnosti"),
+        "chatSettingMaxTokens": .text("Max. počet tokenov"),
+        "chatSettingSeed": .text("Seed"),
+        "chatSettingStop": .text("Zastavovacie sekvencie"),
+        "chatSettingFunctionCalling": .text("Volanie nástrojov"),
+        "chatSettingFunctionCallingNative": .text("Natívne"),
+        "chatSettingFunctionCallingLegacy": .text("Staršie"),
+        "chatSettingResponseFormat": .text("Formát odpovede"),
+        "chatSettingErrorRequired": .text("Zadajte hodnotu."),
+        "chatSettingErrorRange": .format("Zadajte hodnotu od %1$@ do %2$@."),
+        "chatSettingErrorMinimum": .format("Zadajte %1$@ alebo viac."),
+        "chatSettingErrorNotJson": .text("Zadajte slovo, napr. json, alebo platnú schému JSON."),
+        "chatSettingErrorNotAChoice": .text("Vyberte podporovanú hodnotu."),
+        "enterSystemPrompt": .text("Zadajte systémový prompt"),
+        "ollamaThinkingAutomatic": .text("Automaticky"),
+        "chatSettingsStopHint": .text("Vaše predvolené (oddelené čiarkami)"),
+        "chatSettingsUseYourDefault": .text("Použiť vaše predvolené"),
+        "hermesContextWindow": .text("Kontextové okno"),
+        "hermesContextUsed": .format("%1$@ z %2$@ tokenov"),
+        "hermesContextPercentFull": .format("zaplnené na %1$ld %%"),
+        "hermesContextEstimatedNote": .text("Odhad"),
+        "hermesContextRequestEstimate": .format("Asi %1$@ tokenov na požiadavku"),
+        "hermesContextNoWindow": .text("Toto pripojenie nehlási kontextové okno."),
+        "hermesContextBreakdown": .text("Čo ho zapĺňa"),
+        "hermesContextSystemPrompt": .text("Systémový prompt"),
+        "hermesContextToolDefinitions": .text("Definície nástrojov"),
+        "hermesContextSubagentDefinitions": .text("Definície podagentov"),
+        "hermesContextConversation": .text("Konverzácia"),
+        "hermesContextTotals": .text("Tento chat doteraz"),
+        "hermesContextInput": .text("Vstupné tokeny"),
+        "hermesContextOutput": .text("Výstupné tokeny"),
+        "hermesContextReasoning": .text("Tokeny uvažovania"),
+        "hermesContextCacheRead": .text("Načítané z vyrovnávacej pamäte"),
+        "hermesContextCacheWrite": .text("Zapísané do vyrovnávacej pamäte"),
+        "hermesContextCacheHits": .text("Zásahy vyrovnávacej pamäte"),
+        "hermesContextCalls": .text("Volania modelu"),
+        "hermesContextCompactions": .text("Zhustenia"),
+        "hermesContextCost": .text("Cena"),
+        "hermesContextCostEstimated": .text("Cena (odhad)"),
+        "hermesContextPlan": .text("Využitie plánu"),
+        "hermesContextGaugeDay": .text("Dnes"),
+        "hermesContextGaugeWeek": .text("Tento týždeň"),
+        "hermesContextGaugeMonth": .text("Tento mesiac"),
+        "hermesContextGaugeTopTier": .text("Najvyššie modely"),
+        "hermesContextUsedPercent": .format("využité na %1$ld %%"),
+        "hermesContextResets": .format("Obnovenie: %1$@"),
+        "hermesContextLeftOf": .format("Zostáva %1$@ z %2$@"),
+        "hermesContextRenews": .format("Predĺženie: %1$@"),
+        "hermesContextTopUp": .text("Dobité kredity"),
+        "hermesContextRateLimited": .text("Obmedzenie počtu požiadaviek"),
+        "hermesContextRateLimitedUntil": .format("Obmedzenie počtu požiadaviek do %1$@"),
+        "hermesContextUsageLevel": .format("Náročnosť tohto modelu: %1$@"),
+        "hermesContextLevelFree": .text("zadarmo"),
+        "hermesContextLevelLow": .text("nízka"),
+        "hermesContextLevelMedium": .text("stredná"),
+        "hermesContextLevelTopTier": .text("najvyššia"),
+        "hermesContextCompactSection": .text("Zhustenie"),
+        "hermesContextCompactHint": .text("Hermes zhrnie staršie správy, aby uvoľnil kontext. Nedávne správy zostanú bez zmeny."),
+        "hermesContextCompactFocus": .text("Zamerať sa na (voliteľné)"),
+        "hermesContextCompactNow": .text("Zhustiť teraz"),
+        "hermesContextCompacted": .text("Chat bol zhustený."),
+        "hermesContextCompactedTokens": .format("Tokeny: ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Správy: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Zatiaľ nie je čo zhustiť."),
+        "hermesContextCompactRefused": .text("Ponechané bez zmeny: zhrnutie by bolo dlhšie ako správy, ktoré nahrádza."),
+        "hermesContextCompactAborted": .text("Zhustenie zlyhalo. Žiadne správy neboli odstránené."),
+        "hermesContextCompactPending": .text("Zhusťovanie stále prebieha. Chat sa po dokončení obnoví."),
+        "hermesContextCompactBusy": .text("Prebieha iné zhustenie. Skúste to o chvíľu znova."),
+        "hermesContextCompactWait": .text("Počkajte, kým sa odpoveď dokončí, a potom chat zhustite."),
+        "hermesContextCompactFailed": .text("Tento chat sa nepodarilo zhustiť. Skúste to znova."),
+        "hermesContextLoadFailed": .text("Kontext a využitie sa nepodarilo načítať."),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -4078,6 +5200,108 @@ extension ConduitStrings {
         "hermesQueueRemoveStarted": .text("那条消息已经开始，因此 Hermes 已将其停止。"),
         "hermesQueueRemoveGone": .text("那条消息已不在队列中。"),
         "hermesQueueRemoveUnknown": .text("Hermes 没有响应，消息可能未被移除。队列显示的是网关上的内容。"),
+        "reasoningEffort": .text("推理强度"),
+        "reasoningEffortLow": .text("低"),
+        "reasoningEffortMedium": .text("中"),
+        "reasoningEffortHigh": .text("高"),
+        "reasoningEffortLight": .text("轻度"),
+        "reasoningEffortModerate": .text("中度"),
+        "reasoningEffortDeep": .text("深度"),
+        "reasoningEffortMinimal": .text("最低"),
+        "reasoningEffortExtraHigh": .text("极高"),
+        "reasoningEffortMaximum": .text("最高"),
+        "reasoningEffortNone": .text("无"),
+        "saved": .text("已保存"),
+        "chatSettingsAppliedDescription": .text("此聊天有已保存的设置，每次回复都会使用。"),
+        "chatSettingsTurnOnAdvanced": .text("开启“高级”以更改"),
+        "chatSettingsDescription": .text("这些设置仅适用于此聊天。设为“你的默认”的项目使用你设置中的默认值。"),
+        "chatSettingsSystemPrompt": .text("系统提示词"),
+        "chatSettingsSystemPromptEmptyNote": .text("空提示词不会发送任何系统提示词，即使你设置了默认提示词。选择“你的默认”即可使用默认提示词。"),
+        "chatSettingsParameters": .text("参数"),
+        "chatSettingsInherit": .text("你的默认"),
+        "chatSettingsModelDefault": .text("模型默认"),
+        "chatSettingsCustom": .text("自定义"),
+        "chatSettingsResetAll": .text("全部重置"),
+        "chatSettingsOtherKept": .text("其他已保存的设置保持不变。"),
+        "chatSettingsSystemPromptLocked": .text("你的账户无法更改系统提示词。"),
+        "chatSettingsParametersLocked": .text("你的账户无法更改参数。"),
+        "chatSettingsOwnerChanged": .text("账户或聊天已更改。请重新打开设置后再试。"),
+        "chatSettingTemperature": .text("温度"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("频率惩罚"),
+        "chatSettingPresencePenalty": .text("存在惩罚"),
+        "chatSettingMaxTokens": .text("最大 Token 数"),
+        "chatSettingSeed": .text("种子"),
+        "chatSettingStop": .text("停止序列"),
+        "chatSettingFunctionCalling": .text("工具调用"),
+        "chatSettingFunctionCallingNative": .text("原生"),
+        "chatSettingFunctionCallingLegacy": .text("旧版"),
+        "chatSettingResponseFormat": .text("响应格式"),
+        "chatSettingErrorRequired": .text("请输入值。"),
+        "chatSettingErrorRange": .format("请输入 %1$@ 到 %2$@ 之间的值。"),
+        "chatSettingErrorMinimum": .format("请输入不小于 %1$@ 的值。"),
+        "chatSettingErrorNotJson": .text("请输入 json 之类的词，或有效的 JSON 模式。"),
+        "chatSettingErrorNotAChoice": .text("请选择受支持的值。"),
+        "enterSystemPrompt": .text("输入系统提示词"),
+        "ollamaThinkingAutomatic": .text("自动"),
+        "chatSettingsStopHint": .text("你的默认（以逗号分隔）"),
+        "chatSettingsUseYourDefault": .text("使用你的默认"),
+        "hermesContextWindow": .text("上下文窗口"),
+        "hermesContextUsed": .format("%1$@ / %2$@ 个 token"),
+        "hermesContextPercentFull": .format("已用 %1$ld%%"),
+        "hermesContextEstimatedNote": .text("估算值"),
+        "hermesContextRequestEstimate": .format("每次请求约 %1$@ 个 token"),
+        "hermesContextNoWindow": .text("此连接不报告上下文窗口。"),
+        "hermesContextBreakdown": .text("占用构成"),
+        "hermesContextSystemPrompt": .text("系统提示词"),
+        "hermesContextToolDefinitions": .text("工具定义"),
+        "hermesContextSubagentDefinitions": .text("子代理定义"),
+        "hermesContextConversation": .text("对话"),
+        "hermesContextTotals": .text("此聊天累计"),
+        "hermesContextInput": .text("输入 token"),
+        "hermesContextOutput": .text("输出 token"),
+        "hermesContextReasoning": .text("推理 token"),
+        "hermesContextCacheRead": .text("从缓存读取"),
+        "hermesContextCacheWrite": .text("写入缓存"),
+        "hermesContextCacheHits": .text("缓存命中"),
+        "hermesContextCalls": .text("模型调用"),
+        "hermesContextCompactions": .text("压缩次数"),
+        "hermesContextCost": .text("费用"),
+        "hermesContextCostEstimated": .text("费用（估算）"),
+        "hermesContextPlan": .text("套餐用量"),
+        "hermesContextGaugeDay": .text("今天"),
+        "hermesContextGaugeWeek": .text("本周"),
+        "hermesContextGaugeMonth": .text("本月"),
+        "hermesContextGaugeTopTier": .text("顶级模型"),
+        "hermesContextUsedPercent": .format("已用 %1$ld%%"),
+        "hermesContextResets": .format("重置时间：%1$@"),
+        "hermesContextLeftOf": .format("剩余 %1$@ / %2$@"),
+        "hermesContextRenews": .format("续订日期：%1$@"),
+        "hermesContextTopUp": .text("充值额度"),
+        "hermesContextRateLimited": .text("已达速率限制"),
+        "hermesContextRateLimitedUntil": .format("速率限制至 %1$@"),
+        "hermesContextUsageLevel": .format("此模型的消耗：%1$@"),
+        "hermesContextLevelFree": .text("免费"),
+        "hermesContextLevelLow": .text("低"),
+        "hermesContextLevelMedium": .text("中"),
+        "hermesContextLevelTopTier": .text("顶级"),
+        "hermesContextCompactSection": .text("压缩"),
+        "hermesContextCompactHint": .text("Hermes 会总结较早的消息以释放上下文。最近的消息保持不变。"),
+        "hermesContextCompactFocus": .text("重点保留（可选）"),
+        "hermesContextCompactNow": .text("立即压缩"),
+        "hermesContextCompacted": .text("聊天已压缩。"),
+        "hermesContextCompactedTokens": .format("Token：约 %1$@ → 约 %2$@"),
+        "hermesContextCompactedMessages": .format("消息：%1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("暂时没有可压缩的内容。"),
+        "hermesContextCompactRefused": .text("保持不变：摘要会比它替换的消息更长。"),
+        "hermesContextCompactAborted": .text("压缩失败，未删除任何消息。"),
+        "hermesContextCompactPending": .text("仍在压缩，完成后聊天会刷新。"),
+        "hermesContextCompactBusy": .text("另一个压缩正在进行，请稍后再试。"),
+        "hermesContextCompactWait": .text("请等待回复完成后再压缩。"),
+        "hermesContextCompactFailed": .text("无法压缩此聊天，请重试。"),
+        "hermesContextLoadFailed": .text("无法加载上下文与用量。"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -4417,6 +5641,108 @@ extension ConduitStrings {
         "hermesQueueRemoveStarted": .text("那則訊息已經開始，因此 Hermes 已將其停止。"),
         "hermesQueueRemoveGone": .text("那則訊息已不在佇列中。"),
         "hermesQueueRemoveUnknown": .text("Hermes 沒有回應，訊息可能未被移除。佇列顯示的是閘道上的內容。"),
+        "reasoningEffort": .text("推理強度"),
+        "reasoningEffortLow": .text("低"),
+        "reasoningEffortMedium": .text("中"),
+        "reasoningEffortHigh": .text("高"),
+        "reasoningEffortLight": .text("輕度"),
+        "reasoningEffortModerate": .text("中度"),
+        "reasoningEffortDeep": .text("深入"),
+        "reasoningEffortMinimal": .text("最低"),
+        "reasoningEffortExtraHigh": .text("極高"),
+        "reasoningEffortMaximum": .text("最高"),
+        "reasoningEffortNone": .text("無"),
+        "saved": .text("已儲存"),
+        "chatSettingsAppliedDescription": .text("此聊天有已儲存的設定，每次回覆都會使用。"),
+        "chatSettingsTurnOnAdvanced": .text("開啟「進階」以變更"),
+        "chatSettingsDescription": .text("這些設定僅適用於此聊天。設為「你的預設」的項目使用你設定中的預設值。"),
+        "chatSettingsSystemPrompt": .text("系統提示詞"),
+        "chatSettingsSystemPromptEmptyNote": .text("空白提示詞不會傳送任何系統提示詞，即使你設定了預設提示詞。選擇「你的預設」即可使用預設提示詞。"),
+        "chatSettingsParameters": .text("參數"),
+        "chatSettingsInherit": .text("你的預設"),
+        "chatSettingsModelDefault": .text("模型預設"),
+        "chatSettingsCustom": .text("自訂"),
+        "chatSettingsResetAll": .text("全部重設"),
+        "chatSettingsOtherKept": .text("其他已儲存的設定維持不變。"),
+        "chatSettingsSystemPromptLocked": .text("你的帳號無法變更系統提示詞。"),
+        "chatSettingsParametersLocked": .text("你的帳號無法變更參數。"),
+        "chatSettingsOwnerChanged": .text("帳號或聊天已變更。請重新開啟設定後再試。"),
+        "chatSettingTemperature": .text("溫度"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("頻率懲罰"),
+        "chatSettingPresencePenalty": .text("存在懲罰"),
+        "chatSettingMaxTokens": .text("最大 Token 數"),
+        "chatSettingSeed": .text("種子"),
+        "chatSettingStop": .text("停止序列"),
+        "chatSettingFunctionCalling": .text("工具呼叫"),
+        "chatSettingFunctionCallingNative": .text("原生"),
+        "chatSettingFunctionCallingLegacy": .text("舊版"),
+        "chatSettingResponseFormat": .text("回應格式"),
+        "chatSettingErrorRequired": .text("請輸入值。"),
+        "chatSettingErrorRange": .format("請輸入 %1$@ 到 %2$@ 之間的值。"),
+        "chatSettingErrorMinimum": .format("請輸入不小於 %1$@ 的值。"),
+        "chatSettingErrorNotJson": .text("請輸入 json 之類的詞，或有效的 JSON 結構描述。"),
+        "chatSettingErrorNotAChoice": .text("請選擇支援的值。"),
+        "enterSystemPrompt": .text("輸入系統提示詞"),
+        "ollamaThinkingAutomatic": .text("自動"),
+        "chatSettingsStopHint": .text("你的預設（以逗號分隔）"),
+        "chatSettingsUseYourDefault": .text("使用你的預設"),
+        "hermesContextWindow": .text("上下文視窗"),
+        "hermesContextUsed": .format("%1$@ / %2$@ 個 token"),
+        "hermesContextPercentFull": .format("已用 %1$ld%%"),
+        "hermesContextEstimatedNote": .text("估算值"),
+        "hermesContextRequestEstimate": .format("每次請求約 %1$@ 個 token"),
+        "hermesContextNoWindow": .text("此連線不會回報上下文視窗。"),
+        "hermesContextBreakdown": .text("佔用構成"),
+        "hermesContextSystemPrompt": .text("系統提示詞"),
+        "hermesContextToolDefinitions": .text("工具定義"),
+        "hermesContextSubagentDefinitions": .text("子代理定義"),
+        "hermesContextConversation": .text("對話"),
+        "hermesContextTotals": .text("此聊天累計"),
+        "hermesContextInput": .text("輸入 token"),
+        "hermesContextOutput": .text("輸出 token"),
+        "hermesContextReasoning": .text("推理 token"),
+        "hermesContextCacheRead": .text("從快取讀取"),
+        "hermesContextCacheWrite": .text("寫入快取"),
+        "hermesContextCacheHits": .text("快取命中"),
+        "hermesContextCalls": .text("模型呼叫"),
+        "hermesContextCompactions": .text("壓縮次數"),
+        "hermesContextCost": .text("費用"),
+        "hermesContextCostEstimated": .text("費用（估算）"),
+        "hermesContextPlan": .text("方案用量"),
+        "hermesContextGaugeDay": .text("今天"),
+        "hermesContextGaugeWeek": .text("本週"),
+        "hermesContextGaugeMonth": .text("本月"),
+        "hermesContextGaugeTopTier": .text("頂級模型"),
+        "hermesContextUsedPercent": .format("已用 %1$ld%%"),
+        "hermesContextResets": .format("重設時間：%1$@"),
+        "hermesContextLeftOf": .format("剩餘 %1$@ / %2$@"),
+        "hermesContextRenews": .format("續訂日期：%1$@"),
+        "hermesContextTopUp": .text("儲值額度"),
+        "hermesContextRateLimited": .text("已達速率限制"),
+        "hermesContextRateLimitedUntil": .format("速率限制至 %1$@"),
+        "hermesContextUsageLevel": .format("此模型的消耗：%1$@"),
+        "hermesContextLevelFree": .text("免費"),
+        "hermesContextLevelLow": .text("低"),
+        "hermesContextLevelMedium": .text("中"),
+        "hermesContextLevelTopTier": .text("頂級"),
+        "hermesContextCompactSection": .text("壓縮"),
+        "hermesContextCompactHint": .text("Hermes 會摘要較早的訊息以釋放上下文。最近的訊息保持不變。"),
+        "hermesContextCompactFocus": .text("重點保留（選填）"),
+        "hermesContextCompactNow": .text("立即壓縮"),
+        "hermesContextCompacted": .text("聊天已壓縮。"),
+        "hermesContextCompactedTokens": .format("Token：約 %1$@ → 約 %2$@"),
+        "hermesContextCompactedMessages": .format("訊息：%1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("暫時沒有可壓縮的內容。"),
+        "hermesContextCompactRefused": .text("保持不變：摘要會比它取代的訊息更長。"),
+        "hermesContextCompactAborted": .text("壓縮失敗，未移除任何訊息。"),
+        "hermesContextCompactPending": .text("仍在壓縮，完成後聊天會重新整理。"),
+        "hermesContextCompactBusy": .text("另一個壓縮正在進行，請稍後再試。"),
+        "hermesContextCompactWait": .text("請等待回覆完成後再壓縮。"),
+        "hermesContextCompactFailed": .text("無法壓縮此聊天，請再試一次。"),
+        "hermesContextLoadFailed": .text("無法載入上下文與用量。"),
       ])
     default:
       return (.oneOther, [
@@ -4756,6 +6082,108 @@ extension ConduitStrings {
         "hermesQueueRemoveStarted": .text("That message had already started, so Hermes stopped it."),
         "hermesQueueRemoveGone": .text("That message was no longer queued."),
         "hermesQueueRemoveUnknown": .text("Hermes didn't answer, so the message may not have been removed. The queue shows what the gateway has."),
+        "reasoningEffort": .text("Effort"),
+        "reasoningEffortLow": .text("Low"),
+        "reasoningEffortMedium": .text("Medium"),
+        "reasoningEffortHigh": .text("High"),
+        "reasoningEffortLight": .text("Light"),
+        "reasoningEffortModerate": .text("Moderate"),
+        "reasoningEffortDeep": .text("Deep"),
+        "reasoningEffortMinimal": .text("Minimal"),
+        "reasoningEffortExtraHigh": .text("Extra High"),
+        "reasoningEffortMaximum": .text("Maximum"),
+        "reasoningEffortNone": .text("None"),
+        "saved": .text("Saved"),
+        "chatSettingsAppliedDescription": .text("This chat has saved settings and they are used for every reply."),
+        "chatSettingsTurnOnAdvanced": .text("Turn On Advanced to Change Them"),
+        "chatSettingsDescription": .text("These settings apply to this chat only. Anything set to Your Default uses the default from your settings."),
+        "chatSettingsSystemPrompt": .text("System Prompt"),
+        "chatSettingsSystemPromptEmptyNote": .text("Empty sends no system prompt at all, even if you have a default one. Choose Your Default to use it."),
+        "chatSettingsParameters": .text("Parameters"),
+        "chatSettingsInherit": .text("Your Default"),
+        "chatSettingsModelDefault": .text("Model Default"),
+        "chatSettingsCustom": .text("Custom"),
+        "chatSettingsResetAll": .text("Reset All"),
+        "chatSettingsOtherKept": .text("Other saved settings are kept as they are."),
+        "chatSettingsSystemPromptLocked": .text("Your account can't change the system prompt."),
+        "chatSettingsParametersLocked": .text("Your account can't change parameters."),
+        "chatSettingsOwnerChanged": .text("The account or chat changed. Reopen the settings and try again."),
+        "chatSettingTemperature": .text("Temperature"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Frequency Penalty"),
+        "chatSettingPresencePenalty": .text("Presence Penalty"),
+        "chatSettingMaxTokens": .text("Max Tokens"),
+        "chatSettingSeed": .text("Seed"),
+        "chatSettingStop": .text("Stop Sequences"),
+        "chatSettingFunctionCalling": .text("Tool Calling"),
+        "chatSettingFunctionCallingNative": .text("Native"),
+        "chatSettingFunctionCallingLegacy": .text("Legacy"),
+        "chatSettingResponseFormat": .text("Response Format"),
+        "chatSettingErrorRequired": .text("Enter a value."),
+        "chatSettingErrorRange": .format("Enter a value from %1$@ to %2$@."),
+        "chatSettingErrorMinimum": .format("Enter %1$@ or more."),
+        "chatSettingErrorNotJson": .text("Enter a word such as json, or a valid JSON schema."),
+        "chatSettingErrorNotAChoice": .text("Choose a supported value."),
+        "enterSystemPrompt": .text("Enter system prompt"),
+        "ollamaThinkingAutomatic": .text("Automatic"),
+        "chatSettingsStopHint": .text("Your Default (comma-separated)"),
+        "chatSettingsUseYourDefault": .text("Use Your Default"),
+        "hermesContextWindow": .text("Context Window"),
+        "hermesContextUsed": .format("%1$@ of %2$@ tokens"),
+        "hermesContextPercentFull": .format("%1$ld%% full"),
+        "hermesContextEstimatedNote": .text("Estimated"),
+        "hermesContextRequestEstimate": .format("About %1$@ tokens per request"),
+        "hermesContextNoWindow": .text("This connection doesn't report the context window."),
+        "hermesContextBreakdown": .text("What fills it"),
+        "hermesContextSystemPrompt": .text("System Prompt"),
+        "hermesContextToolDefinitions": .text("Tool Definitions"),
+        "hermesContextSubagentDefinitions": .text("Subagent Definitions"),
+        "hermesContextConversation": .text("Conversation"),
+        "hermesContextTotals": .text("This chat so far"),
+        "hermesContextInput": .text("Input Tokens"),
+        "hermesContextOutput": .text("Output Tokens"),
+        "hermesContextReasoning": .text("Reasoning Tokens"),
+        "hermesContextCacheRead": .text("Read from Cache"),
+        "hermesContextCacheWrite": .text("Written to Cache"),
+        "hermesContextCacheHits": .text("Cache Hits"),
+        "hermesContextCalls": .text("Model Calls"),
+        "hermesContextCompactions": .text("Compactions"),
+        "hermesContextCost": .text("Cost"),
+        "hermesContextCostEstimated": .text("Cost (Estimated)"),
+        "hermesContextPlan": .text("Plan Usage"),
+        "hermesContextGaugeDay": .text("Today"),
+        "hermesContextGaugeWeek": .text("This Week"),
+        "hermesContextGaugeMonth": .text("This Month"),
+        "hermesContextGaugeTopTier": .text("Top-Tier Models"),
+        "hermesContextUsedPercent": .format("%1$ld%% used"),
+        "hermesContextResets": .format("Resets %1$@"),
+        "hermesContextLeftOf": .format("%1$@ left of %2$@"),
+        "hermesContextRenews": .format("Renews %1$@"),
+        "hermesContextTopUp": .text("Top-Up Credits"),
+        "hermesContextRateLimited": .text("Rate limited"),
+        "hermesContextRateLimitedUntil": .format("Rate limited until %1$@"),
+        "hermesContextUsageLevel": .format("This model's usage: %1$@"),
+        "hermesContextLevelFree": .text("free"),
+        "hermesContextLevelLow": .text("low"),
+        "hermesContextLevelMedium": .text("medium"),
+        "hermesContextLevelTopTier": .text("top tier"),
+        "hermesContextCompactSection": .text("Compaction"),
+        "hermesContextCompactHint": .text("Hermes summarizes older messages to free up context. Recent messages stay as they are."),
+        "hermesContextCompactFocus": .text("Keep in Focus (Optional)"),
+        "hermesContextCompactNow": .text("Compact Now"),
+        "hermesContextCompacted": .text("Chat compacted."),
+        "hermesContextCompactedTokens": .format("Tokens: ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Messages: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Nothing to compact yet."),
+        "hermesContextCompactRefused": .text("Kept as it is: a summary would be longer than the messages it replaces."),
+        "hermesContextCompactAborted": .text("Compaction failed. No messages were removed."),
+        "hermesContextCompactPending": .text("Still compacting. The chat refreshes when it's done."),
+        "hermesContextCompactBusy": .text("Another compaction is running. Try again shortly."),
+        "hermesContextCompactWait": .text("Wait for the reply to finish, then compact."),
+        "hermesContextCompactFailed": .text("Couldn't compact this chat. Try again."),
+        "hermesContextLoadFailed": .text("Couldn't load context and usage."),
       ])
     }
   }
@@ -5072,6 +6500,95 @@ extension ConduitStrings {
     ("hermesQueueRemoveStarted", \.hermesQueueRemoveStarted),
     ("hermesQueueRemoveGone", \.hermesQueueRemoveGone),
     ("hermesQueueRemoveUnknown", \.hermesQueueRemoveUnknown),
+    ("reasoningEffort", \.reasoningEffort),
+    ("reasoningEffortLow", \.reasoningEffortLow),
+    ("reasoningEffortMedium", \.reasoningEffortMedium),
+    ("reasoningEffortHigh", \.reasoningEffortHigh),
+    ("reasoningEffortLight", \.reasoningEffortLight),
+    ("reasoningEffortModerate", \.reasoningEffortModerate),
+    ("reasoningEffortDeep", \.reasoningEffortDeep),
+    ("reasoningEffortMinimal", \.reasoningEffortMinimal),
+    ("reasoningEffortExtraHigh", \.reasoningEffortExtraHigh),
+    ("reasoningEffortMaximum", \.reasoningEffortMaximum),
+    ("reasoningEffortNone", \.reasoningEffortNone),
+    ("saved", \.saved),
+    ("chatSettingsAppliedDescription", \.chatSettingsAppliedDescription),
+    ("chatSettingsTurnOnAdvanced", \.chatSettingsTurnOnAdvanced),
+    ("chatSettingsDescription", \.chatSettingsDescription),
+    ("chatSettingsSystemPrompt", \.chatSettingsSystemPrompt),
+    ("chatSettingsSystemPromptEmptyNote", \.chatSettingsSystemPromptEmptyNote),
+    ("chatSettingsParameters", \.chatSettingsParameters),
+    ("chatSettingsInherit", \.chatSettingsInherit),
+    ("chatSettingsModelDefault", \.chatSettingsModelDefault),
+    ("chatSettingsCustom", \.chatSettingsCustom),
+    ("chatSettingsResetAll", \.chatSettingsResetAll),
+    ("chatSettingsOtherKept", \.chatSettingsOtherKept),
+    ("chatSettingsSystemPromptLocked", \.chatSettingsSystemPromptLocked),
+    ("chatSettingsParametersLocked", \.chatSettingsParametersLocked),
+    ("chatSettingsOwnerChanged", \.chatSettingsOwnerChanged),
+    ("chatSettingTemperature", \.chatSettingTemperature),
+    ("chatSettingTopP", \.chatSettingTopP),
+    ("chatSettingTopK", \.chatSettingTopK),
+    ("chatSettingMinP", \.chatSettingMinP),
+    ("chatSettingFrequencyPenalty", \.chatSettingFrequencyPenalty),
+    ("chatSettingPresencePenalty", \.chatSettingPresencePenalty),
+    ("chatSettingMaxTokens", \.chatSettingMaxTokens),
+    ("chatSettingSeed", \.chatSettingSeed),
+    ("chatSettingStop", \.chatSettingStop),
+    ("chatSettingFunctionCalling", \.chatSettingFunctionCalling),
+    ("chatSettingFunctionCallingNative", \.chatSettingFunctionCallingNative),
+    ("chatSettingFunctionCallingLegacy", \.chatSettingFunctionCallingLegacy),
+    ("chatSettingResponseFormat", \.chatSettingResponseFormat),
+    ("chatSettingErrorRequired", \.chatSettingErrorRequired),
+    ("chatSettingErrorNotJson", \.chatSettingErrorNotJson),
+    ("chatSettingErrorNotAChoice", \.chatSettingErrorNotAChoice),
+    ("enterSystemPrompt", \.enterSystemPrompt),
+    ("ollamaThinkingAutomatic", \.ollamaThinkingAutomatic),
+    ("chatSettingsStopHint", \.chatSettingsStopHint),
+    ("chatSettingsUseYourDefault", \.chatSettingsUseYourDefault),
+    ("hermesContextWindow", \.hermesContextWindow),
+    ("hermesContextEstimatedNote", \.hermesContextEstimatedNote),
+    ("hermesContextNoWindow", \.hermesContextNoWindow),
+    ("hermesContextBreakdown", \.hermesContextBreakdown),
+    ("hermesContextSystemPrompt", \.hermesContextSystemPrompt),
+    ("hermesContextToolDefinitions", \.hermesContextToolDefinitions),
+    ("hermesContextSubagentDefinitions", \.hermesContextSubagentDefinitions),
+    ("hermesContextConversation", \.hermesContextConversation),
+    ("hermesContextTotals", \.hermesContextTotals),
+    ("hermesContextInput", \.hermesContextInput),
+    ("hermesContextOutput", \.hermesContextOutput),
+    ("hermesContextReasoning", \.hermesContextReasoning),
+    ("hermesContextCacheRead", \.hermesContextCacheRead),
+    ("hermesContextCacheWrite", \.hermesContextCacheWrite),
+    ("hermesContextCacheHits", \.hermesContextCacheHits),
+    ("hermesContextCalls", \.hermesContextCalls),
+    ("hermesContextCompactions", \.hermesContextCompactions),
+    ("hermesContextCost", \.hermesContextCost),
+    ("hermesContextCostEstimated", \.hermesContextCostEstimated),
+    ("hermesContextPlan", \.hermesContextPlan),
+    ("hermesContextGaugeDay", \.hermesContextGaugeDay),
+    ("hermesContextGaugeWeek", \.hermesContextGaugeWeek),
+    ("hermesContextGaugeMonth", \.hermesContextGaugeMonth),
+    ("hermesContextGaugeTopTier", \.hermesContextGaugeTopTier),
+    ("hermesContextTopUp", \.hermesContextTopUp),
+    ("hermesContextRateLimited", \.hermesContextRateLimited),
+    ("hermesContextLevelFree", \.hermesContextLevelFree),
+    ("hermesContextLevelLow", \.hermesContextLevelLow),
+    ("hermesContextLevelMedium", \.hermesContextLevelMedium),
+    ("hermesContextLevelTopTier", \.hermesContextLevelTopTier),
+    ("hermesContextCompactSection", \.hermesContextCompactSection),
+    ("hermesContextCompactHint", \.hermesContextCompactHint),
+    ("hermesContextCompactFocus", \.hermesContextCompactFocus),
+    ("hermesContextCompactNow", \.hermesContextCompactNow),
+    ("hermesContextCompacted", \.hermesContextCompacted),
+    ("hermesContextCompactUnchanged", \.hermesContextCompactUnchanged),
+    ("hermesContextCompactRefused", \.hermesContextCompactRefused),
+    ("hermesContextCompactAborted", \.hermesContextCompactAborted),
+    ("hermesContextCompactPending", \.hermesContextCompactPending),
+    ("hermesContextCompactBusy", \.hermesContextCompactBusy),
+    ("hermesContextCompactWait", \.hermesContextCompactWait),
+    ("hermesContextCompactFailed", \.hermesContextCompactFailed),
+    ("hermesContextLoadFailed", \.hermesContextLoadFailed),
   ]
 
   /// Archived
@@ -6805,4 +8322,540 @@ extension ConduitStrings {
   ///
   /// Notice after deleting a message queued in a Hermes chat when Hermes did not answer, so the message may or may not have been removed; the queue shows what the gateway lists.
   public var hermesQueueRemoveUnknown: String { self.table.text("hermesQueueRemoveUnknown") }
+
+  /// Effort
+  ///
+  /// Label for the model reasoning effort setting.
+  public var reasoningEffort: String { self.table.text("reasoningEffort") }
+
+  /// Low
+  ///
+  /// Low model reasoning effort option.
+  public var reasoningEffortLow: String { self.table.text("reasoningEffortLow") }
+
+  /// Medium
+  ///
+  /// Medium model reasoning effort option.
+  public var reasoningEffortMedium: String { self.table.text("reasoningEffortMedium") }
+
+  /// High
+  ///
+  /// High model reasoning effort option.
+  public var reasoningEffortHigh: String { self.table.text("reasoningEffortHigh") }
+
+  /// Light
+  ///
+  /// Light Apple PCC reasoning effort option.
+  public var reasoningEffortLight: String { self.table.text("reasoningEffortLight") }
+
+  /// Moderate
+  ///
+  /// Moderate Apple PCC reasoning effort option.
+  public var reasoningEffortModerate: String { self.table.text("reasoningEffortModerate") }
+
+  /// Deep
+  ///
+  /// Deep Apple PCC reasoning effort option.
+  public var reasoningEffortDeep: String { self.table.text("reasoningEffortDeep") }
+
+  /// Minimal
+  ///
+  /// Minimal model reasoning effort option.
+  public var reasoningEffortMinimal: String { self.table.text("reasoningEffortMinimal") }
+
+  /// Extra High
+  ///
+  /// Extra-high model reasoning effort option.
+  public var reasoningEffortExtraHigh: String { self.table.text("reasoningEffortExtraHigh") }
+
+  /// Maximum
+  ///
+  /// Maximum model reasoning effort option.
+  public var reasoningEffortMaximum: String { self.table.text("reasoningEffortMaximum") }
+
+  /// None
+  ///
+  /// Option that disables model reasoning.
+  public var reasoningEffortNone: String { self.table.text("reasoningEffortNone") }
+
+  /// Saved
+  ///
+  /// Status text when content is saved.
+  public var saved: String { self.table.text("saved") }
+
+  /// This chat has saved settings and they are used for every reply.
+  ///
+  /// Explains in the read-only chat settings sheet that the chat has saved settings which are used for every reply.
+  public var chatSettingsAppliedDescription: String { self.table.text("chatSettingsAppliedDescription") }
+
+  /// Turn On Advanced to Change Them
+  ///
+  /// Button in the read-only chat settings sheet that turns on the Advanced preference so the settings can be edited.
+  public var chatSettingsTurnOnAdvanced: String { self.table.text("chatSettingsTurnOnAdvanced") }
+
+  /// These settings apply to this chat only. Anything set to Your Default uses the default from your settings.
+  ///
+  /// Explains in the chat settings sheet that settings apply to this chat only and that anything left on the chatSettingsInherit choice ('Your Default') uses the user's defaults. Name that choice exactly as chatSettingsInherit is translated.
+  public var chatSettingsDescription: String { self.table.text("chatSettingsDescription") }
+
+  /// System Prompt
+  ///
+  /// Heading of the system prompt field in the chat settings sheet.
+  public var chatSettingsSystemPrompt: String { self.table.text("chatSettingsSystemPrompt") }
+
+  /// Empty sends no system prompt at all, even if you have a default one. Choose Your Default to use it.
+  ///
+  /// Warns that an empty chat system prompt sends no system prompt at all, even when the user has a default one, and points to the chatSettingsInherit choice ('Your Default'). Name that choice exactly as chatSettingsInherit is translated.
+  public var chatSettingsSystemPromptEmptyNote: String { self.table.text("chatSettingsSystemPromptEmptyNote") }
+
+  /// Parameters
+  ///
+  /// Heading of the model parameters group in the chat settings sheet.
+  public var chatSettingsParameters: String { self.table.text("chatSettingsParameters") }
+
+  /// Your Default
+  ///
+  /// Chat settings: choice that leaves a setting unset for this chat so the user's own default (account/model settings) applies. Also the empty-field hint.
+  public var chatSettingsInherit: String { self.table.text("chatSettingsInherit") }
+
+  /// Model Default
+  ///
+  /// Choice meaning the chat uses the model own default for a setting, ignoring the user default.
+  public var chatSettingsModelDefault: String { self.table.text("chatSettingsModelDefault") }
+
+  /// Custom
+  ///
+  /// Choice meaning the chat uses its own value for a setting.
+  public var chatSettingsCustom: String { self.table.text("chatSettingsCustom") }
+
+  /// Reset All
+  ///
+  /// Button that makes every setting in the chat settings sheet inherit the user default again.
+  public var chatSettingsResetAll: String { self.table.text("chatSettingsResetAll") }
+
+  /// Other saved settings are kept as they are.
+  ///
+  /// Note that saved chat settings this sheet does not show are kept unchanged.
+  public var chatSettingsOtherKept: String { self.table.text("chatSettingsOtherKept") }
+
+  /// Your account can't change the system prompt.
+  ///
+  /// Shown when the signed-in account is not allowed to change the chat system prompt.
+  public var chatSettingsSystemPromptLocked: String { self.table.text("chatSettingsSystemPromptLocked") }
+
+  /// Your account can't change parameters.
+  ///
+  /// Shown when the signed-in account is not allowed to change chat model parameters.
+  public var chatSettingsParametersLocked: String { self.table.text("chatSettingsParametersLocked") }
+
+  /// The account or chat changed. Reopen the settings and try again.
+  ///
+  /// Error shown when the account, server or chat changed while saving chat settings, so nothing was saved.
+  public var chatSettingsOwnerChanged: String { self.table.text("chatSettingsOwnerChanged") }
+
+  /// Temperature
+  ///
+  /// Label of the temperature model parameter.
+  public var chatSettingTemperature: String { self.table.text("chatSettingTemperature") }
+
+  /// Top P
+  ///
+  /// Label of the top P model parameter.
+  public var chatSettingTopP: String { self.table.text("chatSettingTopP") }
+
+  /// Top K
+  ///
+  /// Label of the top K model parameter.
+  public var chatSettingTopK: String { self.table.text("chatSettingTopK") }
+
+  /// Min P
+  ///
+  /// Label of the min P model parameter.
+  public var chatSettingMinP: String { self.table.text("chatSettingMinP") }
+
+  /// Frequency Penalty
+  ///
+  /// Label of the frequency penalty model parameter.
+  public var chatSettingFrequencyPenalty: String { self.table.text("chatSettingFrequencyPenalty") }
+
+  /// Presence Penalty
+  ///
+  /// Label of the presence penalty model parameter.
+  public var chatSettingPresencePenalty: String { self.table.text("chatSettingPresencePenalty") }
+
+  /// Max Tokens
+  ///
+  /// Label of the maximum tokens model parameter.
+  public var chatSettingMaxTokens: String { self.table.text("chatSettingMaxTokens") }
+
+  /// Seed
+  ///
+  /// Label of the random seed model parameter.
+  public var chatSettingSeed: String { self.table.text("chatSettingSeed") }
+
+  /// Stop Sequences
+  ///
+  /// Label of the stop sequences model parameter, entered as a comma separated list.
+  public var chatSettingStop: String { self.table.text("chatSettingStop") }
+
+  /// Tool Calling
+  ///
+  /// Label of the setting that chooses how the model calls tools.
+  public var chatSettingFunctionCalling: String { self.table.text("chatSettingFunctionCalling") }
+
+  /// Native
+  ///
+  /// Tool calling mode where the model calls tools natively.
+  public var chatSettingFunctionCallingNative: String { self.table.text("chatSettingFunctionCallingNative") }
+
+  /// Legacy
+  ///
+  /// Tool calling mode where tools are used through the older prompt based method.
+  public var chatSettingFunctionCallingLegacy: String { self.table.text("chatSettingFunctionCallingLegacy") }
+
+  /// Response Format
+  ///
+  /// Label of the response format parameter, a word such as json or a JSON schema.
+  public var chatSettingResponseFormat: String { self.table.text("chatSettingResponseFormat") }
+
+  /// Enter a value.
+  ///
+  /// Validation error when a chat setting is chosen but no value was entered.
+  public var chatSettingErrorRequired: String { self.table.text("chatSettingErrorRequired") }
+
+  /// Enter a value from {min} to {max}.
+  ///
+  /// Validation error naming the allowed range of a chat setting.
+  public func chatSettingErrorRange(min a1: String, max a2: String) -> String {
+    self.table.format("chatSettingErrorRange", [a1 as NSString, a2 as NSString])
+  }
+
+  /// Enter {min} or more.
+  ///
+  /// Validation error naming the minimum allowed value of a chat setting.
+  public func chatSettingErrorMinimum(min a1: String) -> String {
+    self.table.format("chatSettingErrorMinimum", [a1 as NSString])
+  }
+
+  /// Enter a word such as json, or a valid JSON schema.
+  ///
+  /// Validation error when the response format is neither a word nor valid JSON.
+  public var chatSettingErrorNotJson: String { self.table.text("chatSettingErrorNotJson") }
+
+  /// Choose a supported value.
+  ///
+  /// Validation error when a choice setting holds a value the model or server does not support.
+  public var chatSettingErrorNotAChoice: String { self.table.text("chatSettingErrorNotAChoice") }
+
+  /// Enter system prompt
+  ///
+  /// Hint text for system prompt text fields.
+  public var enterSystemPrompt: String { self.table.text("enterSystemPrompt") }
+
+  /// Automatic
+  ///
+  /// Ollama thinking option that lets the model or service choose.
+  public var ollamaThinkingAutomatic: String { self.table.text("ollamaThinkingAutomatic") }
+
+  /// Your Default (comma-separated)
+  ///
+  /// Chat settings: placeholder in the empty Stop sequences field. Empty means the user's default applies; several values are separated by commas.
+  public var chatSettingsStopHint: String { self.table.text("chatSettingsStopHint") }
+
+  /// Use Your Default
+  ///
+  /// Chat settings: accessibility label/tooltip of the button that clears one setting so the user's default applies again.
+  public var chatSettingsUseYourDefault: String { self.table.text("chatSettingsUseYourDefault") }
+
+  /// Context Window
+  ///
+  /// Section heading for how much of the model's context window the Hermes chat fills.
+  public var hermesContextWindow: String { self.table.text("hermesContextWindow") }
+
+  /// {used} of {max} tokens
+  ///
+  /// How many tokens of the context window the Hermes chat uses; both are formatted numbers.
+  public func hermesContextUsed(used a1: String, max a2: String) -> String {
+    self.table.format("hermesContextUsed", [a1 as NSString, a2 as NSString])
+  }
+
+  /// {percent}% full
+  ///
+  /// How full the Hermes chat's context window is.
+  public func hermesContextPercentFull(percent a1: Int) -> String {
+    self.table.format("hermesContextPercentFull", [a1])
+  }
+
+  /// Estimated
+  ///
+  /// Marks a Hermes context figure as Hermes' estimate rather than the provider's count.
+  public var hermesContextEstimatedNote: String { self.table.text("hermesContextEstimatedNote") }
+
+  /// About {tokens} tokens per request
+  ///
+  /// Hermes' estimate of one request's size when it reports no context window; tokens is a formatted number.
+  public func hermesContextRequestEstimate(tokens a1: String) -> String {
+    self.table.format("hermesContextRequestEstimate", [a1 as NSString])
+  }
+
+  /// This connection doesn't report the context window.
+  ///
+  /// Shown in the Context & usage sheet for a Hermes API server connection, which reports token totals but no context window.
+  public var hermesContextNoWindow: String { self.table.text("hermesContextNoWindow") }
+
+  /// What fills it
+  ///
+  /// Section heading for the categories (system prompt, tools, conversation) that fill the Hermes chat's context.
+  public var hermesContextBreakdown: String { self.table.text("hermesContextBreakdown") }
+
+  /// System Prompt
+  ///
+  /// Context category: Hermes' system prompt.
+  public var hermesContextSystemPrompt: String { self.table.text("hermesContextSystemPrompt") }
+
+  /// Tool Definitions
+  ///
+  /// Context category: the definitions of the tools Hermes can call.
+  public var hermesContextToolDefinitions: String { self.table.text("hermesContextToolDefinitions") }
+
+  /// Subagent Definitions
+  ///
+  /// Context category: the definitions of the subagents Hermes can start.
+  public var hermesContextSubagentDefinitions: String { self.table.text("hermesContextSubagentDefinitions") }
+
+  /// Conversation
+  ///
+  /// Context category: the chat's messages.
+  public var hermesContextConversation: String { self.table.text("hermesContextConversation") }
+
+  /// This chat so far
+  ///
+  /// Section heading for the Hermes chat's token and cost totals.
+  public var hermesContextTotals: String { self.table.text("hermesContextTotals") }
+
+  /// Input Tokens
+  ///
+  /// Row label: tokens the model read.
+  public var hermesContextInput: String { self.table.text("hermesContextInput") }
+
+  /// Output Tokens
+  ///
+  /// Row label: tokens the model wrote.
+  public var hermesContextOutput: String { self.table.text("hermesContextOutput") }
+
+  /// Reasoning Tokens
+  ///
+  /// Row label: tokens the model spent reasoning.
+  public var hermesContextReasoning: String { self.table.text("hermesContextReasoning") }
+
+  /// Read from Cache
+  ///
+  /// Row label: prompt tokens the provider read from its cache.
+  public var hermesContextCacheRead: String { self.table.text("hermesContextCacheRead") }
+
+  /// Written to Cache
+  ///
+  /// Row label: prompt tokens the provider wrote to its cache.
+  public var hermesContextCacheWrite: String { self.table.text("hermesContextCacheWrite") }
+
+  /// Cache Hits
+  ///
+  /// Row label: the share of prompt tokens served from the provider's cache.
+  public var hermesContextCacheHits: String { self.table.text("hermesContextCacheHits") }
+
+  /// Model Calls
+  ///
+  /// Row label: how many times Hermes called the model.
+  public var hermesContextCalls: String { self.table.text("hermesContextCalls") }
+
+  /// Compactions
+  ///
+  /// Row label: how many times the chat was compacted.
+  public var hermesContextCompactions: String { self.table.text("hermesContextCompactions") }
+
+  /// Cost
+  ///
+  /// Row label: what the chat cost so far, as the provider billed it.
+  public var hermesContextCost: String { self.table.text("hermesContextCost") }
+
+  /// Cost (Estimated)
+  ///
+  /// Row label: Hermes' estimate of what the chat cost so far.
+  public var hermesContextCostEstimated: String { self.table.text("hermesContextCostEstimated") }
+
+  /// Plan Usage
+  ///
+  /// Section heading for the account's plan allowances and credits.
+  public var hermesContextPlan: String { self.table.text("hermesContextPlan") }
+
+  /// Today
+  ///
+  /// Plan allowance that resets every day.
+  public var hermesContextGaugeDay: String { self.table.text("hermesContextGaugeDay") }
+
+  /// This Week
+  ///
+  /// Plan allowance that resets every week.
+  public var hermesContextGaugeWeek: String { self.table.text("hermesContextGaugeWeek") }
+
+  /// This Month
+  ///
+  /// Plan allowance that resets every month.
+  public var hermesContextGaugeMonth: String { self.table.text("hermesContextGaugeMonth") }
+
+  /// Top-Tier Models
+  ///
+  /// Plan allowance for the plan's most capable models.
+  public var hermesContextGaugeTopTier: String { self.table.text("hermesContextGaugeTopTier") }
+
+  /// {percent}% used
+  ///
+  /// How much of a plan allowance is used.
+  public func hermesContextUsedPercent(percent a1: Int) -> String {
+    self.table.format("hermesContextUsedPercent", [a1])
+  }
+
+  /// Resets {time}
+  ///
+  /// When a plan allowance resets; time is a formatted time, with a date when not today.
+  public func hermesContextResets(time a1: String) -> String {
+    self.table.format("hermesContextResets", [a1 as NSString])
+  }
+
+  /// {remaining} left of {total}
+  ///
+  /// Balance left on a plan or top-up bar; both are amounts Hermes formats, like $4.20.
+  public func hermesContextLeftOf(remaining a1: String, total a2: String) -> String {
+    self.table.format("hermesContextLeftOf", [a1 as NSString, a2 as NSString])
+  }
+
+  /// Renews {date}
+  ///
+  /// When the plan renews, as Hermes words the date.
+  public func hermesContextRenews(date a1: String) -> String {
+    self.table.format("hermesContextRenews", [a1 as NSString])
+  }
+
+  /// Top-Up Credits
+  ///
+  /// Label of the bar for credits bought on top of the plan.
+  public var hermesContextTopUp: String { self.table.text("hermesContextTopUp") }
+
+  /// Rate limited
+  ///
+  /// The provider is rate limiting the account or the chat's model now.
+  public var hermesContextRateLimited: String { self.table.text("hermesContextRateLimited") }
+
+  /// Rate limited until {time}
+  ///
+  /// The provider rate limits the account or model until this time.
+  public func hermesContextRateLimitedUntil(time a1: String) -> String {
+    self.table.format("hermesContextRateLimitedUntil", [a1 as NSString])
+  }
+
+  /// This model's usage: {level}
+  ///
+  /// How much the chat's model draws on the plan; level is one of the hermesContextLevel words.
+  public func hermesContextUsageLevel(level a1: String) -> String {
+    self.table.format("hermesContextUsageLevel", [a1 as NSString])
+  }
+
+  /// free
+  ///
+  /// Usage level of a model that is free on the plan.
+  public var hermesContextLevelFree: String { self.table.text("hermesContextLevelFree") }
+
+  /// low
+  ///
+  /// Usage level of a model that draws little on the plan.
+  public var hermesContextLevelLow: String { self.table.text("hermesContextLevelLow") }
+
+  /// medium
+  ///
+  /// Usage level of a model that draws moderately on the plan.
+  public var hermesContextLevelMedium: String { self.table.text("hermesContextLevelMedium") }
+
+  /// top tier
+  ///
+  /// Usage level of the plan's most capable models.
+  public var hermesContextLevelTopTier: String { self.table.text("hermesContextLevelTopTier") }
+
+  /// Compaction
+  ///
+  /// Section heading for compacting the Hermes chat.
+  public var hermesContextCompactSection: String { self.table.text("hermesContextCompactSection") }
+
+  /// Hermes summarizes older messages to free up context. Recent messages stay as they are.
+  ///
+  /// Explains what compacting a Hermes chat does.
+  public var hermesContextCompactHint: String { self.table.text("hermesContextCompactHint") }
+
+  /// Keep in Focus (Optional)
+  ///
+  /// Placeholder of the optional topic the compaction summary should keep in view.
+  public var hermesContextCompactFocus: String { self.table.text("hermesContextCompactFocus") }
+
+  /// Compact Now
+  ///
+  /// Button that compacts the Hermes chat on the server.
+  public var hermesContextCompactNow: String { self.table.text("hermesContextCompactNow") }
+
+  /// Chat compacted.
+  ///
+  /// Shown after Hermes compacted the chat.
+  public var hermesContextCompacted: String { self.table.text("hermesContextCompacted") }
+
+  /// Tokens: ~{before} → ~{after}
+  ///
+  /// Hermes' estimate of a request's size before and after compacting; both are formatted numbers.
+  public func hermesContextCompactedTokens(before a1: String, after a2: String) -> String {
+    self.table.format("hermesContextCompactedTokens", [a1 as NSString, a2 as NSString])
+  }
+
+  /// Messages: {before} → {after}
+  ///
+  /// How many messages the Hermes chat had before and after compacting.
+  public func hermesContextCompactedMessages(before a1: Int, after a2: Int) -> String {
+    self.table.format("hermesContextCompactedMessages", [a1, a2])
+  }
+
+  /// Nothing to compact yet.
+  ///
+  /// Compaction removed nothing because the chat is short.
+  public var hermesContextCompactUnchanged: String { self.table.text("hermesContextCompactUnchanged") }
+
+  /// Kept as it is: a summary would be longer than the messages it replaces.
+  ///
+  /// Hermes refused to compact because its summary would have grown the chat.
+  public var hermesContextCompactRefused: String { self.table.text("hermesContextCompactRefused") }
+
+  /// Compaction failed. No messages were removed.
+  ///
+  /// Hermes could not write the summary, so the chat is unchanged.
+  public var hermesContextCompactAborted: String { self.table.text("hermesContextCompactAborted") }
+
+  /// Still compacting. The chat refreshes when it's done.
+  ///
+  /// Hermes is still compacting the chat in the background.
+  public var hermesContextCompactPending: String { self.table.text("hermesContextCompactPending") }
+
+  /// Another compaction is running. Try again shortly.
+  ///
+  /// Another compaction already holds the Hermes chat.
+  public var hermesContextCompactBusy: String { self.table.text("hermesContextCompactBusy") }
+
+  /// Wait for the reply to finish, then compact.
+  ///
+  /// The Hermes chat cannot be compacted while a reply is running.
+  public var hermesContextCompactWait: String { self.table.text("hermesContextCompactWait") }
+
+  /// Couldn't compact this chat. Try again.
+  ///
+  /// Error shown when compacting a Hermes chat fails.
+  public var hermesContextCompactFailed: String { self.table.text("hermesContextCompactFailed") }
+
+  /// Couldn't load context and usage.
+  ///
+  /// Error shown when the Context & usage sheet cannot load.
+  public var hermesContextLoadFailed: String { self.table.text("hermesContextLoadFailed") }
 }

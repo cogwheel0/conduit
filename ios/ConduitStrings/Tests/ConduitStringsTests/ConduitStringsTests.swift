@@ -30,6 +30,10 @@ final class ConduitStringsTests: XCTestCase {
       "nativeChatPagePicksNotCopied", "directMcpContentPromptHeading", "directMcpContentResourceHeading",
       "charCount", "queuedDraftsCount", "hermesChangedFiles", "hermesChangedFilesMore", "hermesDiffLineCounts",
       "workspacePromptHistoryDiffAddedLine", "workspacePromptHistoryDiffRemovedLine",
+      "chatSettingErrorRange", "chatSettingErrorMinimum",
+      "hermesContextUsed", "hermesContextPercentFull", "hermesContextRequestEstimate", "hermesContextUsedPercent",
+      "hermesContextResets", "hermesContextLeftOf", "hermesContextRenews", "hermesContextRateLimitedUntil",
+      "hermesContextUsageLevel", "hermesContextCompactedTokens", "hermesContextCompactedMessages",
     ]
     XCTAssertEqual(
       ConduitStrings.textAccessors.map(\.key),
