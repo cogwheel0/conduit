@@ -91,7 +91,6 @@ void main() {
     sendSettled: (send, accepted) =>
         did.add('send $send ${accepted ? 'taken' : 'refused'}'),
     runAttachAction: (id) => did.add('panel $id'),
-    attachActionNeedsStandardPage: (id) => id == 'compareModels',
     attachFiles: (paths, names, images, token) => did.add(
       'attach ${names.join(',')}${images ? ' as photos' : ''} for $token',
     ),
@@ -851,8 +850,7 @@ void main() {
       });
     });
 
-    test('a panel action runs in place, and one Flutter\'s page draws '
-        'runs once the page has stepped aside', () {
+    test('a panel action runs in place', () {
       fakeAsync((async) {
         shownOn(page, _state(chatId: 'chat-ebb'));
         async.flushMicrotasks();
@@ -868,20 +866,6 @@ void main() {
         async.flushMicrotasks();
         check(did).deepEquals(['panel webSearch']);
         verifyNever(() => api.dismiss(any()));
-
-        page
-            .handOff(
-              PlatformNativeChatPageHandOff(
-                kind: _Kind.attachAction,
-                text: 'compareModels',
-              ),
-            )
-            .ignore();
-        async.flushMicrotasks();
-        verify(() => api.dismiss(true)).called(1);
-        check(did).deepEquals(['panel webSearch']);
-        page.gone();
-        check(did).deepEquals(['panel webSearch', 'panel compareModels']);
       });
     });
 

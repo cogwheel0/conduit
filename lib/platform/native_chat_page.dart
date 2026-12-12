@@ -82,7 +82,6 @@ class NativeChatPageHandOffs {
     required this.sendStarted,
     required this.sendSettled,
     required this.runAttachAction,
-    required this.attachActionNeedsStandardPage,
     required this.attachFiles,
     required this.pasteImages,
     required this.removeAttachment,
@@ -152,10 +151,6 @@ class NativeChatPageHandOffs {
   /// Runs the attach panel's action [id], as the standard page's panel
   /// does.
   final void Function(String id) runAttachAction;
-
-  /// Whether the action [id] is drawn by Flutter's page: it runs once the
-  /// page has stepped aside.
-  final bool Function(String id) attachActionNeedsStandardPage;
 
   /// Attaches the files the page's pickers picked and copied ([paths],
   /// shown as [names]; photos when [images]) for the picker [token].
@@ -786,12 +781,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
         case PlatformNativeChatPageHandOffKind.attachAction:
           final id = request.text;
           if (id == null || id.isEmpty) return false;
-          // What Flutter's page draws runs once the page has gone.
-          if (handOffs.attachActionNeedsStandardPage(id)) {
-            _pressAfterLeaving(handOffs, (owner) => owner.runAttachAction(id));
-          } else {
-            handOffs.runAttachAction(id);
-          }
+          handOffs.runAttachAction(id);
         case PlatformNativeChatPageHandOffKind.attachFiles:
           final paths = [...?request.paths];
           final names = [...?request.names];

@@ -218,6 +218,10 @@ public enum NotSent: Equatable, Sendable {
   case hermesFiles(notAHermesModel: Bool)
   /// Context for a Direct connection on the device, which takes none.
   case contextNotOffered
+  /// A comparison the core refused (`ComparisonRefusal`), with the models
+  /// it names and a settings conflict's source. Nothing was written: no
+  /// row says so, the text goes back, and the page says why.
+  case comparison(reason: String, models: [String], source: String?)
   /// Anything else, a conflict that does not say a reply runs included.
   case failed
 
@@ -257,6 +261,9 @@ public enum NotSent: Equatable, Sendable {
       default: self = .noModels
       }
     case .unauthenticated, .notFound, .sessionExpired: self = .notReady
+    case .invalidParams where ComparisonRefusal.reasons.contains(error.args["reason"] ?? ""):
+      let models = (error.args["models"] ?? "").split(separator: ",").map(String.init)
+      self = .comparison(reason: error.args["reason"] ?? "", models: models, source: error.args["source"])
     default: self = .failed
     }
   }
