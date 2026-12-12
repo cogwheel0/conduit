@@ -18,9 +18,11 @@ extension TranscriptItem.Content {
       switch block.kind {
       case .error: "error"
       case .files: "files"
+      case .changedFiles: "changedFiles"
       default: "line"
       }
-    case .blockBody: "body"
+    // A compaction's summary is plain prose, not a monospace box.
+    case .blockBody(let block): block.kind == .compaction ? "summary" : "body"
     case .aside: "aside"
     case .thinking: "line"
     case .queued: "queued"
@@ -31,7 +33,7 @@ extension TranscriptItem.Content {
 
   static let reuseKinds = [
     "chunk", "question", "files", "held", "notSent", "header", "error", "line", "body", "aside", "queued",
-    "bar", "followUps",
+    "bar", "followUps", "changedFiles", "summary",
   ]
 }
 

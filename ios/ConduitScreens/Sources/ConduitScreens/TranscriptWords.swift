@@ -139,6 +139,9 @@ public struct TranscriptWords {
       let name = block.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
       return name.isEmpty ? strings.codeExecutionTitle : name
     case .error: return error(block)
+    case .compaction:
+      if block.isError == true { return strings.contextCompactionFailed }
+      return block.pending == true ? strings.compactingContext : strings.contextCompacted
     default: return ""
     }
   }
@@ -203,8 +206,6 @@ public struct TranscriptWords {
     switch aside {
     case .embeds: strings.embedPreviewTitle
     case .comparison: strings.chatComparisonTabsLabel
-    case .changedFiles: strings.nativeChatPageChangedFiles
-    case .compaction: strings.hermesContextCompactSection
     }
   }
 

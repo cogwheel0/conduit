@@ -93,7 +93,7 @@ pub fn component_strings(l: &L10n) -> Strings {
         open_webui: s(l.backend_chooser_open_web_ui_title()),
         open_webui_detail: s(l.backend_chooser_open_web_ui_subtitle()),
         direct: s(l.desktop_connect_directly()),
-        direct_detail: s(l.backend_chooser_direct_subtitle()),
+        direct_detail: s(l.backend_chooser_direct_subtitle_here()),
         hermes: s(l.desktop_hermes_agent()),
         hermes_detail: s(l.desktop_hermes_subtitle()),
         librechat: s(l.libre_chat_title()),

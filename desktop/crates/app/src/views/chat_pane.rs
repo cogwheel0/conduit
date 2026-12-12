@@ -1152,7 +1152,7 @@ impl ChatPane {
         } else {
             l10n.hermes_read_only_session_notice_from(&hermes.owner)
         };
-        let explanation = l10n.hermes_continue_choice_explanation();
+        let explanation = l10n.hermes_continue_choice_explanation_here();
         let busy = self.hermes_continuing;
         let button = |id: &'static str, label: String, copy: bool| {
             let pane = cx.entity().downgrade();

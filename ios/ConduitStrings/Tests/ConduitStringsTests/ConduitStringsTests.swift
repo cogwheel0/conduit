@@ -28,7 +28,8 @@ final class ConduitStringsTests: XCTestCase {
       "thinkingElapsedMinutes", "thinkingElapsedSeconds", "deleteMessagesMessage",
       "usageContextWindowValue", "usageTokensPerSecond", "usageTokenCount", "usageSecondsFormat",
       "nativeChatPagePicksNotCopied", "directMcpContentPromptHeading", "directMcpContentResourceHeading",
-      "charCount", "queuedDraftsCount",
+      "charCount", "queuedDraftsCount", "hermesChangedFiles", "hermesChangedFilesMore", "hermesDiffLineCounts",
+      "workspacePromptHistoryDiffAddedLine", "workspacePromptHistoryDiffRemovedLine",
     ]
     XCTAssertEqual(
       ConduitStrings.textAccessors.map(\.key),

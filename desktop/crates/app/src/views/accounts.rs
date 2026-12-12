@@ -95,7 +95,7 @@ pub fn confirm_change(
 pub fn sign_out_sheet(name: &str, l10n: &L10n) -> SheetSpec {
     SheetSpec::new(
         l10n.accounts_sign_out_confirm_title(name),
-        l10n.accounts_sign_out_confirm_message(),
+        l10n.accounts_sign_out_confirm_message_here(),
         l10n.desktop_sign_out(),
         l10n.cancel(),
     )

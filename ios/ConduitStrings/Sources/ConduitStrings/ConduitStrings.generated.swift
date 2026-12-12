@@ -130,7 +130,6 @@ extension ConduitStrings {
         "nativeChatPageSelectText": .text("Vybrat text"),
         "nativeChatPageFormula": .text("Vzorec"),
         "nativeChatPageDiagram": .text("Diagram"),
-        "nativeChatPageChangedFiles": .text("Změněné soubory"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld zdroj", .few: "%1$ld zdroje", .many: "%1$ld zdroje", .other: "%1$ld zdrojů"])]),
         "nativeChatPageLoadFailed": .text("Tento chat se nepodařilo načíst."),
         "nativeChatPageNotSent": .text("Neodesláno"),
@@ -156,7 +155,15 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Starší zprávy se nepodařilo načíst. Zkuste to znovu."),
         "embedPreviewTitle": .text("Vložený náhled"),
         "chatComparisonTabsLabel": .text("Odpovědi modelů"),
-        "hermesContextCompactSection": .text("Zhuštění"),
+        "contextCompacted": .text("Kontext zhuštěn"),
+        "compactingContext": .text("Zhušťuji kontext…"),
+        "contextCompactionFailed": .text("Zhuštění kontextu se nezdařilo"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Změněn 1 soubor", .few: "Změněny %1$ld soubory", .other: "Změněno %1$ld souborů"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Ještě 1 soubor", .few: "Ještě %1$ld soubory", .other: "Ještě %1$ld souborů"])]),
+        "hermesDiffUnnamedFile": .text("Změněný soubor"),
+        "hermesDiffLineCounts": .format("Přidané řádky: %1$ld, odebrané: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Přidáno: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Odebráno: %1$@"),
         "chatQueuedOfflineTitle": .text("Zařazeno offline"),
         "chatQueuedPendingTitle": .text("Zařazeno k odeslání"),
         "chatQueuedFailedTitle": .text("Odeslání se nezdařilo"),
@@ -462,7 +469,6 @@ extension ConduitStrings {
         "nativeChatPageSelectText": .text("Text auswählen"),
         "nativeChatPageFormula": .text("Formel"),
         "nativeChatPageDiagram": .text("Diagramm"),
-        "nativeChatPageChangedFiles": .text("Geänderte Dateien"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld Quelle", .other: "%1$ld Quellen"])]),
         "nativeChatPageLoadFailed": .text("Dieser Chat konnte nicht geladen werden."),
         "nativeChatPageNotSent": .text("Nicht gesendet"),
@@ -488,7 +494,15 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Ältere Nachrichten konnten nicht geladen werden. Versuche es erneut."),
         "embedPreviewTitle": .text("Eingebettete Vorschau"),
         "chatComparisonTabsLabel": .text("Modellantworten"),
-        "hermesContextCompactSection": .text("Komprimierung"),
+        "contextCompacted": .text("Kontext komprimiert"),
+        "compactingContext": .text("Kontext wird komprimiert…"),
+        "contextCompactionFailed": .text("Komprimierung des Kontexts fehlgeschlagen"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 Datei geändert", .other: "%1$ld Dateien geändert"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 weitere Datei", .other: "%1$ld weitere Dateien"])]),
+        "hermesDiffUnnamedFile": .text("Geänderte Datei"),
+        "hermesDiffLineCounts": .format("Zeilen hinzugefügt: %1$ld, entfernt: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Hinzugefügt: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Entfernt: %1$@"),
         "chatQueuedOfflineTitle": .text("Offline eingereiht"),
         "chatQueuedPendingTitle": .text("Zum Senden eingereiht"),
         "chatQueuedFailedTitle": .text("Senden fehlgeschlagen"),
@@ -794,7 +808,6 @@ extension ConduitStrings {
         "nativeChatPageSelectText": .text("Seleccionar texto"),
         "nativeChatPageFormula": .text("Fórmula"),
         "nativeChatPageDiagram": .text("Diagrama"),
-        "nativeChatPageChangedFiles": .text("Archivos modificados"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld fuente", .other: "%1$ld fuentes"])]),
         "nativeChatPageLoadFailed": .text("No se pudo cargar este chat."),
         "nativeChatPageNotSent": .text("No enviado"),
@@ -820,7 +833,15 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("No se pudieron cargar los mensajes anteriores. Inténtalo de nuevo."),
         "embedPreviewTitle": .text("Vista previa incrustada"),
         "chatComparisonTabsLabel": .text("Respuestas de los modelos"),
-        "hermesContextCompactSection": .text("Compactación"),
+        "contextCompacted": .text("Contexto compactado"),
+        "compactingContext": .text("Compactando el contexto…"),
+        "contextCompactionFailed": .text("No se pudo compactar el contexto"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 archivo modificado", .other: "%1$ld archivos modificados"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 archivo más", .other: "%1$ld archivos más"])]),
+        "hermesDiffUnnamedFile": .text("Archivo modificado"),
+        "hermesDiffLineCounts": .format("Líneas añadidas: %1$ld, eliminadas: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Añadido: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Eliminado: %1$@"),
         "chatQueuedOfflineTitle": .text("En cola sin conexión"),
         "chatQueuedPendingTitle": .text("En cola para enviar"),
         "chatQueuedFailedTitle": .text("Error al enviar"),
@@ -1126,7 +1147,6 @@ extension ConduitStrings {
         "nativeChatPageSelectText": .text("Sélectionner le texte"),
         "nativeChatPageFormula": .text("Formule"),
         "nativeChatPageDiagram": .text("Diagramme"),
-        "nativeChatPageChangedFiles": .text("Fichiers modifiés"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld source", .other: "%1$ld sources"])]),
         "nativeChatPageLoadFailed": .text("Impossible de charger cette discussion."),
         "nativeChatPageNotSent": .text("Non envoyé"),
@@ -1152,7 +1172,15 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Impossible de charger les messages précédents. Réessayez."),
         "embedPreviewTitle": .text("Aperçu intégré"),
         "chatComparisonTabsLabel": .text("Réponses des modèles"),
-        "hermesContextCompactSection": .text("Compactage"),
+        "contextCompacted": .text("Contexte compacté"),
+        "compactingContext": .text("Compactage du contexte…"),
+        "contextCompactionFailed": .text("Échec du compactage du contexte"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 fichier modifié", .other: "%1$ld fichiers modifiés"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 autre fichier", .other: "%1$ld autres fichiers"])]),
+        "hermesDiffUnnamedFile": .text("Fichier modifié"),
+        "hermesDiffLineCounts": .format("Lignes ajoutées : %1$ld, supprimées : %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Ajouté : %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Supprimé : %1$@"),
         "chatQueuedOfflineTitle": .text("En file d'attente hors ligne"),
         "chatQueuedPendingTitle": .text("En file d'attente pour l'envoi"),
         "chatQueuedFailedTitle": .text("Échec de l'envoi"),
@@ -1458,7 +1486,6 @@ extension ConduitStrings {
         "nativeChatPageSelectText": .text("Seleziona testo"),
         "nativeChatPageFormula": .text("Formula"),
         "nativeChatPageDiagram": .text("Diagramma"),
-        "nativeChatPageChangedFiles": .text("File modificati"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld fonte", .other: "%1$ld fonti"])]),
         "nativeChatPageLoadFailed": .text("Impossibile caricare questa chat."),
         "nativeChatPageNotSent": .text("Non inviato"),
@@ -1484,7 +1511,15 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Impossibile caricare i messaggi precedenti. Riprova."),
         "embedPreviewTitle": .text("Anteprima incorporata"),
         "chatComparisonTabsLabel": .text("Risposte dei modelli"),
-        "hermesContextCompactSection": .text("Compattazione"),
+        "contextCompacted": .text("Contesto compattato"),
+        "compactingContext": .text("Compattazione del contesto…"),
+        "contextCompactionFailed": .text("Compattazione del contesto non riuscita"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 file modificato", .other: "%1$ld file modificati"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Un altro file", .other: "Altri %1$ld file"])]),
+        "hermesDiffUnnamedFile": .text("File modificato"),
+        "hermesDiffLineCounts": .format("Righe aggiunte: %1$ld, rimosse: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Aggiunto: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Rimosso: %1$@"),
         "chatQueuedOfflineTitle": .text("In coda offline"),
         "chatQueuedPendingTitle": .text("In coda per l'invio"),
         "chatQueuedFailedTitle": .text("Invio non riuscito"),
@@ -1790,7 +1825,6 @@ extension ConduitStrings {
         "nativeChatPageSelectText": .text("テキストを選択"),
         "nativeChatPageFormula": .text("数式"),
         "nativeChatPageDiagram": .text("図"),
-        "nativeChatPageChangedFiles": .text("変更されたファイル"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 件のソース"])]),
         "nativeChatPageLoadFailed": .text("このチャットを読み込めませんでした。"),
         "nativeChatPageNotSent": .text("未送信"),
@@ -1816,7 +1850,15 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("以前のメッセージを読み込めませんでした。もう一度お試しください。"),
         "embedPreviewTitle": .text("埋め込みプレビュー"),
         "chatComparisonTabsLabel": .text("モデルの応答"),
-        "hermesContextCompactSection": .text("圧縮"),
+        "contextCompacted": .text("コンテキストを圧縮しました"),
+        "compactingContext": .text("コンテキストを圧縮しています…"),
+        "contextCompactionFailed": .text("コンテキストを圧縮できませんでした"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 件のファイルを変更"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "他 %1$ld 件のファイル"])]),
+        "hermesDiffUnnamedFile": .text("変更されたファイル"),
+        "hermesDiffLineCounts": .format("追加行: %1$ld、削除行: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("追加: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("削除: %1$@"),
         "chatQueuedOfflineTitle": .text("オフラインでキュー済み"),
         "chatQueuedPendingTitle": .text("送信用にキュー済み"),
         "chatQueuedFailedTitle": .text("送信に失敗しました"),
@@ -2122,7 +2164,6 @@ extension ConduitStrings {
         "nativeChatPageSelectText": .text("텍스트 선택"),
         "nativeChatPageFormula": .text("수식"),
         "nativeChatPageDiagram": .text("다이어그램"),
-        "nativeChatPageChangedFiles": .text("변경된 파일"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "출처 %1$ld개"])]),
         "nativeChatPageLoadFailed": .text("이 채팅을 불러오지 못했습니다."),
         "nativeChatPageNotSent": .text("전송되지 않음"),
@@ -2148,7 +2189,15 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("이전 메시지를 불러오지 못했습니다. 다시 시도하세요."),
         "embedPreviewTitle": .text("임베드 미리보기"),
         "chatComparisonTabsLabel": .text("모델 응답"),
-        "hermesContextCompactSection": .text("압축"),
+        "contextCompacted": .text("컨텍스트 압축됨"),
+        "compactingContext": .text("컨텍스트 압축 중…"),
+        "contextCompactionFailed": .text("컨텍스트 압축 실패"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "파일 %1$ld개 변경됨"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "파일 %1$ld개 더 보기"])]),
+        "hermesDiffUnnamedFile": .text("변경된 파일"),
+        "hermesDiffLineCounts": .format("추가된 줄: %1$ld, 삭제된 줄: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("추가됨: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("삭제됨: %1$@"),
         "chatQueuedOfflineTitle": .text("오프라인으로 대기열에 추가됨"),
         "chatQueuedPendingTitle": .text("전송 대기 중"),
         "chatQueuedFailedTitle": .text("전송 실패"),
@@ -2454,7 +2503,6 @@ extension ConduitStrings {
         "nativeChatPageSelectText": .text("Tekst selecteren"),
         "nativeChatPageFormula": .text("Formule"),
         "nativeChatPageDiagram": .text("Diagram"),
-        "nativeChatPageChangedFiles": .text("Gewijzigde bestanden"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bron", .other: "%1$ld bronnen"])]),
         "nativeChatPageLoadFailed": .text("Deze chat kon niet worden geladen."),
         "nativeChatPageNotSent": .text("Niet verzonden"),
@@ -2480,7 +2528,15 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Eerdere berichten konden niet worden geladen. Probeer het opnieuw."),
         "embedPreviewTitle": .text("Ingesloten voorvertoning"),
         "chatComparisonTabsLabel": .text("Modelreacties"),
-        "hermesContextCompactSection": .text("Compactie"),
+        "contextCompacted": .text("Context gecomprimeerd"),
+        "compactingContext": .text("Context wordt gecomprimeerd…"),
+        "contextCompactionFailed": .text("Comprimeren van context mislukt"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 bestand gewijzigd", .other: "%1$ld bestanden gewijzigd"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Nog 1 bestand", .other: "Nog %1$ld bestanden"])]),
+        "hermesDiffUnnamedFile": .text("Gewijzigd bestand"),
+        "hermesDiffLineCounts": .format("Regels toegevoegd: %1$ld, verwijderd: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Toegevoegd: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Verwijderd: %1$@"),
         "chatQueuedOfflineTitle": .text("Offline in wachtrij"),
         "chatQueuedPendingTitle": .text("In wachtrij voor verzending"),
         "chatQueuedFailedTitle": .text("Verzenden mislukt"),
@@ -2786,7 +2842,6 @@ extension ConduitStrings {
         "nativeChatPageSelectText": .text("Zaznacz tekst"),
         "nativeChatPageFormula": .text("Wzór"),
         "nativeChatPageDiagram": .text("Diagram"),
-        "nativeChatPageChangedFiles": .text("Zmienione pliki"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld źródło", .few: "%1$ld źródła", .many: "%1$ld źródeł", .other: "%1$ld źródła"])]),
         "nativeChatPageLoadFailed": .text("Nie udało się wczytać tego czatu."),
         "nativeChatPageNotSent": .text("Nie wysłano"),
@@ -2812,7 +2867,15 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Nie udało się wczytać wcześniejszych wiadomości. Spróbuj ponownie."),
         "embedPreviewTitle": .text("Osadzony podgląd"),
         "chatComparisonTabsLabel": .text("Odpowiedzi modeli"),
-        "hermesContextCompactSection": .text("Kompaktowanie"),
+        "contextCompacted": .text("Kontekst skompaktowany"),
+        "compactingContext": .text("Kompaktowanie kontekstu…"),
+        "contextCompactionFailed": .text("Nie udało się skompaktować kontekstu"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Zmieniono 1 plik", .few: "Zmieniono %1$ld pliki", .many: "Zmieniono %1$ld plików", .other: "Zmieniono %1$ld pliku"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Jeszcze 1 plik", .few: "Jeszcze %1$ld pliki", .many: "Jeszcze %1$ld plików", .other: "Jeszcze %1$ld pliku"])]),
+        "hermesDiffUnnamedFile": .text("Zmieniony plik"),
+        "hermesDiffLineCounts": .format("Dodane wiersze: %1$ld, usunięte: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Dodano: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Usunięto: %1$@"),
         "chatQueuedOfflineTitle": .text("W kolejce offline"),
         "chatQueuedPendingTitle": .text("Czeka na wysłanie"),
         "chatQueuedFailedTitle": .text("Wysyłanie nie powiodło się"),
@@ -3118,7 +3181,6 @@ extension ConduitStrings {
         "nativeChatPageSelectText": .text("Выбрать текст"),
         "nativeChatPageFormula": .text("Формула"),
         "nativeChatPageDiagram": .text("Диаграмма"),
-        "nativeChatPageChangedFiles": .text("Изменённые файлы"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld источник", .few: "%1$ld источника", .many: "%1$ld источников", .other: "%1$ld источника"])]),
         "nativeChatPageLoadFailed": .text("Не удалось загрузить этот чат."),
         "nativeChatPageNotSent": .text("Не отправлено"),
@@ -3144,7 +3206,15 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Не удалось загрузить предыдущие сообщения. Повторите попытку."),
         "embedPreviewTitle": .text("Встроенный предпросмотр"),
         "chatComparisonTabsLabel": .text("Ответы моделей"),
-        "hermesContextCompactSection": .text("Сжатие"),
+        "contextCompacted": .text("Контекст сжат"),
+        "compactingContext": .text("Сжатие контекста…"),
+        "contextCompactionFailed": .text("Не удалось сжать контекст"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Изменён %1$ld файл", .few: "Изменено %1$ld файла", .many: "Изменено %1$ld файлов", .other: "Изменено %1$ld файла"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Ещё %1$ld файл", .few: "Ещё %1$ld файла", .many: "Ещё %1$ld файлов", .other: "Ещё %1$ld файла"])]),
+        "hermesDiffUnnamedFile": .text("Изменённый файл"),
+        "hermesDiffLineCounts": .format("Добавлено строк: %1$ld, удалено: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Добавлено: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Удалено: %1$@"),
         "chatQueuedOfflineTitle": .text("В очереди офлайн"),
         "chatQueuedPendingTitle": .text("В очереди на отправку"),
         "chatQueuedFailedTitle": .text("Отправка не удалась"),
@@ -3450,7 +3520,6 @@ extension ConduitStrings {
         "nativeChatPageSelectText": .text("Vybrať text"),
         "nativeChatPageFormula": .text("Vzorec"),
         "nativeChatPageDiagram": .text("Diagram"),
-        "nativeChatPageChangedFiles": .text("Zmenené súbory"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld zdroj", .few: "%1$ld zdroje", .many: "%1$ld zdroja", .other: "%1$ld zdrojov"])]),
         "nativeChatPageLoadFailed": .text("Tento chat sa nepodarilo načítať."),
         "nativeChatPageNotSent": .text("Neodoslané"),
@@ -3476,7 +3545,15 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Staršie správy sa nepodarilo načítať. Skúste to znova."),
         "embedPreviewTitle": .text("Vložená ukážka"),
         "chatComparisonTabsLabel": .text("Odpovede modelov"),
-        "hermesContextCompactSection": .text("Zhustenie"),
+        "contextCompacted": .text("Kontext zhustený"),
+        "compactingContext": .text("Zhusťujem kontext…"),
+        "contextCompactionFailed": .text("Zhustenie kontextu zlyhalo"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Zmenený 1 súbor", .few: "Zmenené %1$ld súbory", .other: "Zmenených %1$ld súborov"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Ešte 1 súbor", .few: "Ešte %1$ld súbory", .other: "Ešte %1$ld súborov"])]),
+        "hermesDiffUnnamedFile": .text("Zmenený súbor"),
+        "hermesDiffLineCounts": .format("Pridané riadky: %1$ld, odstránené: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Pridané: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Odstránené: %1$@"),
         "chatQueuedOfflineTitle": .text("Zaradené offline"),
         "chatQueuedPendingTitle": .text("Zaradené na odoslanie"),
         "chatQueuedFailedTitle": .text("Odoslanie zlyhalo"),
@@ -3782,7 +3859,6 @@ extension ConduitStrings {
         "nativeChatPageSelectText": .text("选择文本"),
         "nativeChatPageFormula": .text("公式"),
         "nativeChatPageDiagram": .text("图表"),
-        "nativeChatPageChangedFiles": .text("已更改的文件"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 个来源"])]),
         "nativeChatPageLoadFailed": .text("无法加载此聊天。"),
         "nativeChatPageNotSent": .text("未发送"),
@@ -3808,7 +3884,15 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("无法加载较早的消息。请重试。"),
         "embedPreviewTitle": .text("嵌入预览"),
         "chatComparisonTabsLabel": .text("模型回复"),
-        "hermesContextCompactSection": .text("压缩"),
+        "contextCompacted": .text("上下文已压缩"),
+        "compactingContext": .text("正在压缩上下文…"),
+        "contextCompactionFailed": .text("压缩上下文失败"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "已更改 %1$ld 个文件"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "另外 %1$ld 个文件"])]),
+        "hermesDiffUnnamedFile": .text("已更改的文件"),
+        "hermesDiffLineCounts": .format("新增行：%1$ld，删除行：%2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("已添加：%1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("已删除：%1$@"),
         "chatQueuedOfflineTitle": .text("离线排队中"),
         "chatQueuedPendingTitle": .text("已排队等待发送"),
         "chatQueuedFailedTitle": .text("发送失败"),
@@ -4114,7 +4198,6 @@ extension ConduitStrings {
         "nativeChatPageSelectText": .text("選取文字"),
         "nativeChatPageFormula": .text("公式"),
         "nativeChatPageDiagram": .text("圖表"),
-        "nativeChatPageChangedFiles": .text("已變更的檔案"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 個來源"])]),
         "nativeChatPageLoadFailed": .text("無法載入此聊天。"),
         "nativeChatPageNotSent": .text("未傳送"),
@@ -4140,7 +4223,15 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("無法載入較早的訊息。請再試一次。"),
         "embedPreviewTitle": .text("嵌入預覽"),
         "chatComparisonTabsLabel": .text("模型回覆"),
-        "hermesContextCompactSection": .text("壓縮"),
+        "contextCompacted": .text("上下文已壓縮"),
+        "compactingContext": .text("正在壓縮上下文…"),
+        "contextCompactionFailed": .text("壓縮上下文失敗"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "已變更 %1$ld 個檔案"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "另外 %1$ld 個檔案"])]),
+        "hermesDiffUnnamedFile": .text("已變更的檔案"),
+        "hermesDiffLineCounts": .format("新增行：%1$ld，刪除行：%2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("已新增：%1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("已刪除：%1$@"),
         "chatQueuedOfflineTitle": .text("離線排隊中"),
         "chatQueuedPendingTitle": .text("已排入傳送佇列"),
         "chatQueuedFailedTitle": .text("傳送失敗"),
@@ -4446,7 +4537,6 @@ extension ConduitStrings {
         "nativeChatPageSelectText": .text("Select Text"),
         "nativeChatPageFormula": .text("Formula"),
         "nativeChatPageDiagram": .text("Diagram"),
-        "nativeChatPageChangedFiles": .text("Changed Files"),
         "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld Source", .other: "%1$ld Sources"])]),
         "nativeChatPageLoadFailed": .text("This chat could not be loaded."),
         "nativeChatPageNotSent": .text("Not sent"),
@@ -4472,7 +4562,15 @@ extension ConduitStrings {
         "chatShowEarlierFailed": .text("Could not load earlier messages. Try again."),
         "embedPreviewTitle": .text("Embedded Preview"),
         "chatComparisonTabsLabel": .text("Model responses"),
-        "hermesContextCompactSection": .text("Compaction"),
+        "contextCompacted": .text("Context compacted"),
+        "compactingContext": .text("Compacting context…"),
+        "contextCompactionFailed": .text("Context compaction failed"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 file changed", .other: "%1$ld files changed"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 more file", .other: "%1$ld more files"])]),
+        "hermesDiffUnnamedFile": .text("Changed file"),
+        "hermesDiffLineCounts": .format("Lines added: %1$ld, removed: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Added: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Removed: %1$@"),
         "chatQueuedOfflineTitle": .text("Queued Offline"),
         "chatQueuedPendingTitle": .text("Queued for Sending"),
         "chatQueuedFailedTitle": .text("Send Failed"),
@@ -4778,7 +4876,6 @@ extension ConduitStrings {
     ("nativeChatPageSelectText", \.nativeChatPageSelectText),
     ("nativeChatPageFormula", \.nativeChatPageFormula),
     ("nativeChatPageDiagram", \.nativeChatPageDiagram),
-    ("nativeChatPageChangedFiles", \.nativeChatPageChangedFiles),
     ("nativeChatPageLoadFailed", \.nativeChatPageLoadFailed),
     ("nativeChatPageNotSent", \.nativeChatPageNotSent),
     ("nativeChatPageOpensStandardPage", \.nativeChatPageOpensStandardPage),
@@ -4798,7 +4895,10 @@ extension ConduitStrings {
     ("chatShowEarlierFailed", \.chatShowEarlierFailed),
     ("embedPreviewTitle", \.embedPreviewTitle),
     ("chatComparisonTabsLabel", \.chatComparisonTabsLabel),
-    ("hermesContextCompactSection", \.hermesContextCompactSection),
+    ("contextCompacted", \.contextCompacted),
+    ("compactingContext", \.compactingContext),
+    ("contextCompactionFailed", \.contextCompactionFailed),
+    ("hermesDiffUnnamedFile", \.hermesDiffUnnamedFile),
     ("chatQueuedOfflineTitle", \.chatQueuedOfflineTitle),
     ("chatQueuedPendingTitle", \.chatQueuedPendingTitle),
     ("chatQueuedFailedTitle", \.chatQueuedFailedTitle),
@@ -5565,11 +5665,6 @@ extension ConduitStrings {
   /// Label of a box on the native iPhone chat page that shows a diagram's source (Mermaid text the model wrote) because the page cannot draw diagrams yet; a button beside it opens the app's usual chat page, which draws it.
   public var nativeChatPageDiagram: String { self.table.text("nativeChatPageDiagram") }
 
-  /// Changed Files
-  ///
-  /// Label of a row under a Hermes agent's reply on the native iPhone chat page: the reply changed files on the agent's computer, which the app's usual chat page lists; tapping the row opens that page.
-  public var nativeChatPageChangedFiles: String { self.table.text("nativeChatPageChangedFiles") }
-
   /// {count, plural, one{{count} Source} other{{count} Sources}}
   ///
   /// Button under an answer on the native iPhone chat page that lists the web pages and documents the answer cites. {count} is how many.
@@ -5707,10 +5802,60 @@ extension ConduitStrings {
   /// Accessibility label of the row of tabs that switch between the responses different models gave to the same message.
   public var chatComparisonTabsLabel: String { self.table.text("chatComparisonTabsLabel") }
 
-  /// Compaction
+  /// Context compacted
   ///
-  /// Section heading for compacting the Hermes chat.
-  public var hermesContextCompactSection: String { self.table.text("hermesContextCompactSection") }
+  /// Line in the transcript of an Open WebUI chat on the native iPhone chat page, on the message where the chat was compacted (its older messages were replaced by a summary in later requests), and inside an answer once the server's compaction is done. Tapping it shows or hides that summary.
+  public var contextCompacted: String { self.table.text("contextCompacted") }
+
+  /// Compacting context…
+  ///
+  /// Line inside an answer of an Open WebUI chat on the native iPhone chat page while the server compacts the conversation (replaces its older messages with a summary) before the model goes on.
+  public var compactingContext: String { self.table.text("compactingContext") }
+
+  /// Context compaction failed
+  ///
+  /// Line inside an answer of an Open WebUI chat on the native iPhone chat page when the server tried to compact the conversation (replace its older messages with a summary) and could not; the model went on with the whole conversation.
+  public var contextCompactionFailed: String { self.table.text("contextCompactionFailed") }
+
+  /// {count, plural, one{1 file changed} other{{count} files changed}}
+  ///
+  /// Title of the card under a Hermes reply listing the files its tools edited.
+  public func hermesChangedFiles(count a1: Int) -> String {
+    self.table.format("hermesChangedFiles", [a1])
+  }
+
+  /// {count, plural, one{1 more file} other{{count} more files}}
+  ///
+  /// Last row of the changed-files card under a Hermes reply when it lists only some files; opens the rest.
+  public func hermesChangedFilesMore(count a1: Int) -> String {
+    self.table.format("hermesChangedFilesMore", [a1])
+  }
+
+  /// Changed file
+  ///
+  /// Name shown for an edited file when Hermes did not say which file it was.
+  public var hermesDiffUnnamedFile: String { self.table.text("hermesDiffUnnamedFile") }
+
+  /// Lines added: {added}, removed: {removed}
+  ///
+  /// Screen reader text for how many lines an edit added and removed in a file.
+  public func hermesDiffLineCounts(added a1: Int, removed a2: Int) -> String {
+    self.table.format("hermesDiffLineCounts", [a1, a2])
+  }
+
+  /// Added: {line}
+  ///
+  /// What a screen reader says for a line added in a comparison of two prompt versions; {line} is the line.
+  public func workspacePromptHistoryDiffAddedLine(line a1: String) -> String {
+    self.table.format("workspacePromptHistoryDiffAddedLine", [a1 as NSString])
+  }
+
+  /// Removed: {line}
+  ///
+  /// What a screen reader says for a line removed in a comparison of two prompt versions; {line} is the line.
+  public func workspacePromptHistoryDiffRemovedLine(line a1: String) -> String {
+    self.table.format("workspacePromptHistoryDiffRemovedLine", [a1 as NSString])
+  }
 
   /// Queued Offline
   ///

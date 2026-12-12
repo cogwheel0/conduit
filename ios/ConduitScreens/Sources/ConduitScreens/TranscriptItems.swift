@@ -52,26 +52,30 @@ public enum TranscriptItems {
       func add(_ piece: String, _ content: TranscriptItem.Content) {
         items.append(TranscriptItem(id: "\(row.id)/\(piece)", row: row.id, content: content))
       }
+      func add(block: MessageBlockDto, _ piece: String) {
+        let isOpen = open.contains("\(row.id)/\(piece)") && Self.opens(block)
+        add(piece, .block(block, open: isOpen))
+        guard isOpen else { return }
+        if let body = Self.markdownBody(block) {
+          for (k, chunk) in chunker(body).enumerated() {
+            add("\(piece)/b\(k)", .chunk(chunk, settled: true))
+          }
+        } else {
+          add("\(piece)/x", .blockBody(block))
+        }
+      }
       if !row.files.isEmpty { add("files", .questionFiles(row.files)) }
       if let header = row.header { add("h", .header(header)) }
+      // Where the chat was compacted: above the message, as Open WebUI's
+      // own page has it.
+      if let summary = row.contextSummary { add(block: MessageBlockDto(kind: .compaction, summary: summary), "cs") }
       for (index, part) in row.parts.enumerated() {
         switch part {
         case .plain(let text): add("p\(index)", .question(text))
         case .aside(let aside): add("p\(index)", .aside(aside))
         case .thinking: add("p\(index)", .thinking)
         case .queued(let queued): add("p\(index)", .queued(queued))
-        case .block(let block):
-          let id = "\(row.id)/p\(index)"
-          let isOpen = open.contains(id) && Self.opens(block)
-          add("p\(index)", .block(block, open: isOpen))
-          guard isOpen else { continue }
-          if let body = Self.markdownBody(block) {
-            for (k, chunk) in chunker(body).enumerated() {
-              add("p\(index)/b\(k)", .chunk(chunk, settled: true))
-            }
-          } else {
-            add("p\(index)/x", .blockBody(block))
-          }
+        case .block(let block): add(block: block, "p\(index)")
         case .markdown(let text):
           let chunks: [String]
           if row.live, let pace = paced[row.id], pace.part == index {
@@ -102,6 +106,10 @@ public enum TranscriptItems {
     case .toolCalls: !(block.calls ?? []).isEmpty
     case .status: (block.statuses?.count ?? 0) > 1
     case .codeInterpreter, .codeExecution: true
+    // Done, with a summary to show.
+    case .compaction:
+      block.pending != true && block.isError != true
+        && !(block.summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     default: false
     }
   }

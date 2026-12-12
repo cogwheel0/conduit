@@ -29,6 +29,10 @@
       /// A queued answer's button.
       var queued: (QueuedAnswerAction) -> Void
       var queuedBusy: () -> Bool
+      /// A changed file's diff, in a sheet that steps through all of them.
+      var openDiff: ([ChangedFileDto], Int) -> Void
+      /// The directory a changed file is listed from, when Hermes said.
+      var workingDirectory: () -> String?
     }
 
     /// The gap above a question's bubble within its item.
@@ -117,15 +121,26 @@
           let strip = view("files", FileStrip.init)
           strip.show(block.files ?? [], trailing: false, actions: actions, strings: context.strings)
           install(strip)
+        case .changedFiles:
+          let files = block.changedFiles ?? []
+          let list = view("changedFiles", ChangedFilesBlock.init)
+          list.show(files, workingDirectory: actions.workingDirectory(), strings: context.strings) { index in
+            actions.openDiff(files, index)
+          }
+          install(list)
         default:
           let line = view("line", DisclosureLine.init)
           line.show(
             title: words.title(block), symbol: Self.symbol(block),
             opens: TranscriptItems.opens(block), open: isOpen, pending: block.pending == true,
-            strings: context.strings
+            failed: block.kind == .compaction && block.isError == true, strings: context.strings
           ) { actions.toggle(item.id) }
           install(line)
         }
+      case .blockBody(let block) where block.kind == .compaction:
+        let summary = view("summary") { SummaryText(frame: .zero, textContainer: nil) }
+        summary.text = block.summary
+        install(summary)
       case .blockBody(let block):
         let box = view("body", CodeBox.init)
         box.show(title: nil, text: words.body(block), copy: context.strings.copy)
@@ -314,6 +329,7 @@
       case .toolCalls: "wrench.and.screwdriver"
       case .codeInterpreter, .codeExecution: "chevron.left.forwardslash.chevron.right"
       case .status: "magnifyingglass"
+      case .compaction: "rectangle.compress.vertical"
       default: "text.alignleft"
       }
     }
@@ -574,7 +590,7 @@
   /// A row that acts on a tap. A plain `UIControl` sends no
   /// `.primaryActionTriggered` (only buttons and the like do), and answers
   /// no VoiceOver activation by itself: both are wired here.
-  private class TapRow: UIControl {
+  class TapRow: UIControl {
     var tap: (() -> Void)?
 
     override init(frame: CGRect) {
@@ -651,12 +667,14 @@
     }
 
     func show(
-      title: String, symbol name: String, opens: Bool, open: Bool, pending: Bool,
+      title: String, symbol name: String, opens: Bool, open: Bool, pending: Bool, failed: Bool = false,
       strings: ConduitStrings, tap: @escaping () -> Void
     ) {
       self.tap = tap
       symbol.image = UIImage(systemName: name)
+      symbol.tintColor = failed ? .systemRed : .secondaryLabel
       text.text = title
+      text.textColor = failed ? .systemRed : .secondaryLabel
       wrapForTextSize()
       chevron.image = UIImage(systemName: open ? "chevron.down" : "chevron.forward")
       chevron.isHidden = !opens
