@@ -239,3 +239,30 @@ fn an_open_empty_folder_says_so_once_its_contents_have_come() {
             .any(|r| matches!(r, SidebarItem::FolderEmpty { .. }))
     );
 }
+
+/// A folder whose only chat is pinned or archived (both shown in their own
+/// sections) still holds a chat: it is not called empty. Its count, which
+/// counts what is listed under it, stays 0, so the two never disagree.
+#[test]
+fn a_folder_holding_only_a_pinned_or_archived_chat_is_not_called_empty() {
+    let open = BTreeSet::from(["f".to_string()]);
+    let mut pinned = filed("p", "f");
+    pinned.pinned = true;
+    let mut archived = filed("x", "f");
+    archived.archived = true;
+    for only in [pinned, archived] {
+        let sections = build_sidebar(
+            &list(vec![only.clone()], vec![folder("f", "Seeds", None)]),
+            &now(),
+        );
+        let rows = folder_rows(&sections, &open, |_| true);
+        assert!(
+            !rows
+                .iter()
+                .any(|r| matches!(r, SidebarItem::FolderEmpty { .. })),
+            "{} chat: {rows:?}",
+            if only.pinned { "pinned" } else { "archived" }
+        );
+        assert_eq!(sections.folders[0].total_chats(), 0);
+    }
+}

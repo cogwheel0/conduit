@@ -1473,7 +1473,8 @@ pub fn model_rows(models: &[ModelSummary]) -> Vec<SidebarItem> {
 /// The folder tree's rows, folders opened as `expanded` says. Within an
 /// open folder its subfolders come first, then its chats.
 /// `loaded` says whether a folder's own contents have come (`chats.folder`):
-/// only then does an open, empty one say it is empty.
+/// only then does an open, empty one say it is empty (a pinned or archived
+/// chat filed in it keeps it from being empty).
 pub fn folder_rows(
     sections: &SidebarSections,
     expanded: &BTreeSet<String>,
@@ -1483,7 +1484,7 @@ pub fn folder_rows(
         nodes: &[FolderNode],
         depth: usize,
         expanded: &BTreeSet<String>,
-        loaded: &dyn Fn(&str) -> bool,
+        held: &dyn Fn(&str) -> bool,
         out: &mut Vec<SidebarItem>,
     ) {
         for node in nodes {
@@ -1495,12 +1496,12 @@ pub fn folder_rows(
                 count: node.total_chats(),
             });
             if open {
-                walk(&node.children, depth + 1, expanded, loaded, out);
+                walk(&node.children, depth + 1, expanded, held, out);
                 out.extend(node.chats.iter().map(|c| SidebarItem::Chat {
                     chat: c.clone(),
                     depth: depth + 1,
                 }));
-                if node.children.is_empty() && node.chats.is_empty() && loaded(&node.folder.id) {
+                if node.children.is_empty() && node.chats.is_empty() && !held(&node.folder.id) {
                     out.push(SidebarItem::FolderEmpty {
                         folder: node.folder.id.clone(),
                         depth: depth + 1,
@@ -1509,8 +1510,15 @@ pub fn folder_rows(
             }
         }
     }
+    // Empty only once its contents have come, and with no pinned or
+    // archived chat of its own (those show in their sections).
+    let elsewhere = |id: &str| {
+        (sections.pinned.iter().chain(&sections.archived))
+            .any(|c| c.folder_id.as_deref() == Some(id))
+    };
+    let held = |id: &str| !loaded(id) || elsewhere(id);
     let mut out = vec![];
-    walk(&sections.folders, 0, expanded, &loaded, &mut out);
+    walk(&sections.folders, 0, expanded, &held, &mut out);
     out
 }
 
