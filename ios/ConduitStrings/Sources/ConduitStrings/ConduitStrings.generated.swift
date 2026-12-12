@@ -436,6 +436,7 @@ extension ConduitStrings {
         "hermesContextLevelLow": .text("nízká"),
         "hermesContextLevelMedium": .text("střední"),
         "hermesContextLevelTopTier": .text("nejvyšší"),
+        "hermesContextCompactSection": .text("Zhuštění"),
         "hermesContextCompactHint": .text("Hermes shrne starší zprávy, aby uvolnil kontext. Nedávné zprávy zůstanou beze změny."),
         "hermesContextCompactFocus": .text("Zaměřit se na (volitelné)"),
         "hermesContextCompactNow": .text("Zhustit nyní"),
@@ -876,6 +877,7 @@ extension ConduitStrings {
         "hermesContextLevelLow": .text("niedrig"),
         "hermesContextLevelMedium": .text("mittel"),
         "hermesContextLevelTopTier": .text("Top-Stufe"),
+        "hermesContextCompactSection": .text("Komprimierung"),
         "hermesContextCompactHint": .text("Hermes fasst ältere Nachrichten zusammen, um Kontext freizugeben. Neuere Nachrichten bleiben unverändert."),
         "hermesContextCompactFocus": .text("Schwerpunkt (optional)"),
         "hermesContextCompactNow": .text("Jetzt komprimieren"),
@@ -1316,6 +1318,7 @@ extension ConduitStrings {
         "hermesContextLevelLow": .text("bajo"),
         "hermesContextLevelMedium": .text("medio"),
         "hermesContextLevelTopTier": .text("máximo"),
+        "hermesContextCompactSection": .text("Compactación"),
         "hermesContextCompactHint": .text("Hermes resume los mensajes antiguos para liberar contexto. Los mensajes recientes no cambian."),
         "hermesContextCompactFocus": .text("Centrarse en (opcional)"),
         "hermesContextCompactNow": .text("Compactar ahora"),
@@ -1756,6 +1759,7 @@ extension ConduitStrings {
         "hermesContextLevelLow": .text("faible"),
         "hermesContextLevelMedium": .text("moyen"),
         "hermesContextLevelTopTier": .text("maximal"),
+        "hermesContextCompactSection": .text("Compactage"),
         "hermesContextCompactHint": .text("Hermes résume les anciens messages pour libérer du contexte. Les messages récents restent tels quels."),
         "hermesContextCompactFocus": .text("Thème à conserver (facultatif)"),
         "hermesContextCompactNow": .text("Compacter maintenant"),
@@ -2196,6 +2200,7 @@ extension ConduitStrings {
         "hermesContextLevelLow": .text("basso"),
         "hermesContextLevelMedium": .text("medio"),
         "hermesContextLevelTopTier": .text("massimo"),
+        "hermesContextCompactSection": .text("Compattazione"),
         "hermesContextCompactHint": .text("Hermes riassume i messaggi più vecchi per liberare contesto. I messaggi recenti restano invariati."),
         "hermesContextCompactFocus": .text("Argomento da mantenere (facoltativo)"),
         "hermesContextCompactNow": .text("Compatta ora"),
@@ -2636,6 +2641,7 @@ extension ConduitStrings {
         "hermesContextLevelLow": .text("低"),
         "hermesContextLevelMedium": .text("中"),
         "hermesContextLevelTopTier": .text("最上位"),
+        "hermesContextCompactSection": .text("圧縮"),
         "hermesContextCompactHint": .text("Hermes が古いメッセージを要約してコンテキストを空けます。最近のメッセージはそのまま残ります。"),
         "hermesContextCompactFocus": .text("重視する内容（任意）"),
         "hermesContextCompactNow": .text("今すぐ圧縮"),
@@ -3076,6 +3082,7 @@ extension ConduitStrings {
         "hermesContextLevelLow": .text("낮음"),
         "hermesContextLevelMedium": .text("보통"),
         "hermesContextLevelTopTier": .text("최상위"),
+        "hermesContextCompactSection": .text("압축"),
         "hermesContextCompactHint": .text("Hermes가 이전 메시지를 요약해 컨텍스트를 확보합니다. 최근 메시지는 그대로 유지됩니다."),
         "hermesContextCompactFocus": .text("중점 주제(선택 사항)"),
         "hermesContextCompactNow": .text("지금 압축"),
@@ -3516,6 +3523,7 @@ extension ConduitStrings {
         "hermesContextLevelLow": .text("laag"),
         "hermesContextLevelMedium": .text("gemiddeld"),
         "hermesContextLevelTopTier": .text("hoogste"),
+        "hermesContextCompactSection": .text("Compactie"),
         "hermesContextCompactHint": .text("Hermes vat oudere berichten samen om context vrij te maken. Recente berichten blijven ongewijzigd."),
         "hermesContextCompactFocus": .text("Focus op (optioneel)"),
         "hermesContextCompactNow": .text("Nu compacteren"),
@@ -3956,6 +3964,7 @@ extension ConduitStrings {
         "hermesContextLevelLow": .text("niskie"),
         "hermesContextLevelMedium": .text("średnie"),
         "hermesContextLevelTopTier": .text("najwyższe"),
+        "hermesContextCompactSection": .text("Kompaktowanie"),
         "hermesContextCompactHint": .text("Hermes streszcza starsze wiadomości, aby zwolnić kontekst. Najnowsze wiadomości pozostają bez zmian."),
         "hermesContextCompactFocus": .text("Skup się na (opcjonalnie)"),
         "hermesContextCompactNow": .text("Kompaktuj teraz"),
@@ -4396,6 +4405,7 @@ extension ConduitStrings {
         "hermesContextLevelLow": .text("низкий"),
         "hermesContextLevelMedium": .text("средний"),
         "hermesContextLevelTopTier": .text("максимальный"),
+        "hermesContextCompactSection": .text("Сжатие"),
         "hermesContextCompactHint": .text("Hermes кратко пересказывает старые сообщения, чтобы освободить контекст. Недавние сообщения остаются без изменений."),
         "hermesContextCompactFocus": .text("Сохранить в фокусе (необязательно)"),
         "hermesContextCompactNow": .text("Сжать сейчас"),
@@ -4836,6 +4846,7 @@ extension ConduitStrings {
         "hermesContextLevelLow": .text("nízka"),
         "hermesContextLevelMedium": .text("stredná"),
         "hermesContextLevelTopTier": .text("najvyššia"),
+        "hermesContextCompactSection": .text("Zhustenie"),
         "hermesContextCompactHint": .text("Hermes zhrnie staršie správy, aby uvoľnil kontext. Nedávne správy zostanú bez zmeny."),
         "hermesContextCompactFocus": .text("Zamerať sa na (voliteľné)"),
         "hermesContextCompactNow": .text("Zhustiť teraz"),
@@ -5276,6 +5287,7 @@ extension ConduitStrings {
         "hermesContextLevelLow": .text("低"),
         "hermesContextLevelMedium": .text("中"),
         "hermesContextLevelTopTier": .text("顶级"),
+        "hermesContextCompactSection": .text("压缩"),
         "hermesContextCompactHint": .text("Hermes 会总结较早的消息以释放上下文。最近的消息保持不变。"),
         "hermesContextCompactFocus": .text("重点保留（可选）"),
         "hermesContextCompactNow": .text("立即压缩"),
@@ -5716,6 +5728,7 @@ extension ConduitStrings {
         "hermesContextLevelLow": .text("低"),
         "hermesContextLevelMedium": .text("中"),
         "hermesContextLevelTopTier": .text("頂級"),
+        "hermesContextCompactSection": .text("壓縮"),
         "hermesContextCompactHint": .text("Hermes 會摘要較早的訊息以釋放上下文。最近的訊息保持不變。"),
         "hermesContextCompactFocus": .text("重點保留（選填）"),
         "hermesContextCompactNow": .text("立即壓縮"),
@@ -6156,6 +6169,7 @@ extension ConduitStrings {
         "hermesContextLevelLow": .text("low"),
         "hermesContextLevelMedium": .text("medium"),
         "hermesContextLevelTopTier": .text("top tier"),
+        "hermesContextCompactSection": .text("Compaction"),
         "hermesContextCompactHint": .text("Hermes summarizes older messages to free up context. Recent messages stay as they are."),
         "hermesContextCompactFocus": .text("Keep in Focus (Optional)"),
         "hermesContextCompactNow": .text("Compact Now"),
@@ -6562,6 +6576,7 @@ extension ConduitStrings {
     ("hermesContextLevelLow", \.hermesContextLevelLow),
     ("hermesContextLevelMedium", \.hermesContextLevelMedium),
     ("hermesContextLevelTopTier", \.hermesContextLevelTopTier),
+    ("hermesContextCompactSection", \.hermesContextCompactSection),
     ("hermesContextCompactHint", \.hermesContextCompactHint),
     ("hermesContextCompactFocus", \.hermesContextCompactFocus),
     ("hermesContextCompactNow", \.hermesContextCompactNow),
@@ -8764,6 +8779,11 @@ extension ConduitStrings {
   ///
   /// Usage level of the plan's most capable models.
   public var hermesContextLevelTopTier: String { self.table.text("hermesContextLevelTopTier") }
+
+  /// Compaction
+  ///
+  /// Section heading for compacting the Hermes chat.
+  public var hermesContextCompactSection: String { self.table.text("hermesContextCompactSection") }
 
   /// Hermes summarizes older messages to free up context. Recent messages stay as they are.
   ///
