@@ -680,9 +680,7 @@ LIMIT 1
   Future<void> dropLocalNote(String localId) {
     return transaction(() async {
       await attachedDatabase.syncMetaDao.deleteNoteRemapTarget(localId);
-      await (delete(
-        _outboxDao.outboxOps,
-      )..where((t) => t.chatId.equals(localId))).go();
+      await _outboxDao.purgeFor([localId], OutboxKind.noteDelete);
       await (delete(notes)..where((t) => t.id.equals(localId))).go();
     });
   }
@@ -693,9 +691,7 @@ LIMIT 1
     return transaction(() async {
       await attachedDatabase.syncMetaDao.deleteNoteRemapTarget(id);
       await attachedDatabase.syncMetaDao.deleteNoteRemapTargetsForServer(id);
-      await (delete(
-        _outboxDao.outboxOps,
-      )..where((t) => t.chatId.equals(id))).go();
+      await _outboxDao.purgeFor([id], OutboxKind.noteDelete);
       await (delete(notes)..where((t) => t.id.equals(id))).go();
     });
   }

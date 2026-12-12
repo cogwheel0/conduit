@@ -565,29 +565,53 @@ void main() {
     },
   );
 
-  test('dropLocalNote removes local note remap metadata', () async {
-    const localId = 'local:drop-remap';
-    await db
-        .into(db.notes)
-        .insert(
-          NotesCompanion.insert(
-            id: localId,
-            title: 'Draft',
-            data: Value(
-              jsonEncode({
-                'content': {'md': 'draft'},
-              }),
-            ),
-            createdAt: kT1,
-            updatedAt: kT1,
-          ),
-        );
-    await db.syncMetaDao.setNoteRemapTarget(localId, 'server-drop-remap');
+  for (final local in [true, false]) {
+    final operation = local ? 'dropLocalNote' : 'purgeReconciledNote';
+    test(
+      '$operation clears only the note and its own outbox and remap',
+      () async {
+        const localId = 'local:note-remap';
+        const serverId = 'server-note-remap';
+        final id = local ? localId : serverId;
+        await db
+            .into(db.notes)
+            .insert(
+              NotesCompanion.insert(
+                id: id,
+                title: 'Draft',
+                createdAt: kT1,
+                updatedAt: kT1,
+              ),
+            );
+        await db.syncMetaDao.setNoteRemapTarget(localId, serverId);
+        for (final kind in [
+          OutboxKind.updateChat,
+          OutboxKind.notePin,
+          OutboxKind.folderUpsert,
+        ]) {
+          await db
+              .into(db.outboxOps)
+              .insert(
+                OutboxOpsCompanion.insert(kind: kind.name, chatId: Value(id)),
+              );
+        }
 
-    await db.notesDao.dropLocalNote(localId);
+        if (local) {
+          await db.notesDao.dropLocalNote(id);
+        } else {
+          await db.notesDao.purgeReconciledNote(id);
+        }
 
-    check(await db.syncMetaDao.getNoteRemapTarget(localId)).isNull();
-  });
+        check(await db.notesDao.getNote(id)).isNull();
+        check(await db.syncMetaDao.getNoteRemapTarget(localId)).isNull();
+        final pending = await db.outboxDao.pendingForChat(id);
+        check(pending.map((op) => op.kind)).deepEquals([
+          OutboxKind.updateChat.name,
+          OutboxKind.folderUpsert.name,
+        ]);
+      },
+    );
+  }
 
   test('tombstoneWithOutbox clears dirty axes on tombstoned rows', () async {
     server.seedNote(
@@ -657,31 +681,6 @@ void main() {
       check(remaining).isEmpty();
     },
   );
-
-  test('purgeReconciledNote removes server note remap metadata', () async {
-    const localId = 'local:purge-remap';
-    const serverId = 'server-purge-remap';
-    await db
-        .into(db.notes)
-        .insert(
-          NotesCompanion.insert(
-            id: serverId,
-            title: 'Server note',
-            data: Value(
-              jsonEncode({
-                'content': {'md': 'body'},
-              }),
-            ),
-            createdAt: kT1,
-            updatedAt: kT1,
-          ),
-        );
-    await db.syncMetaDao.setNoteRemapTarget(localId, serverId);
-
-    await db.notesDao.purgeReconciledNote(serverId);
-
-    check(await db.syncMetaDao.getNoteRemapTarget(localId)).isNull();
-  });
 
   test('resolveNoteRemapTarget follows a local→server id remap', () async {
     const localId = 'local:read-remap';
