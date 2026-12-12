@@ -17,6 +17,10 @@ public struct TranscriptWords {
     var header: [String: String] = [:]
     for item in items {
       switch item.content {
+      // A merged response's words are its own, under its line: the
+      // answer's, which the header names, lead.
+      case .chunk where item.id.hasPrefix(item.row + "/m/"):
+        break
       case .question, .chunk, .thinking:
         if lead[item.row] == nil { lead[item.row] = item.id }
       case .header, .questionFiles:
@@ -205,7 +209,21 @@ public struct TranscriptWords {
   public func aside(_ aside: TranscriptRow.Aside) -> String {
     switch aside {
     case .mcpApp(let tool): tool.isEmpty ? strings.embedPreviewTitle : tool
-    case .comparison: strings.chatComparisonTabsLabel
+    }
+  }
+
+  /// A Compare Models column's segment: its model, numbered when another
+  /// column shares the name, then how it stands, as Flutter's tab says it.
+  public func column(_ column: TranscriptColumns.Column, of columns: [TranscriptColumns.Column]) -> String {
+    let shared = columns.filter { $0.name == column.name }.count > 1
+    let name =
+      column.name.isEmpty
+      ? strings.chatComparisonSlotLabel(model: strings.chatComparisonUnnamedModel, number: column.number)
+      : shared ? strings.chatComparisonSlotLabel(model: column.name, number: column.number) : column.name
+    switch column.status {
+    case .responding: return "\(name) · \(strings.chatComparisonSlotResponding)"
+    case .failed: return "\(name) · \(strings.chatComparisonSlotFailed)"
+    case nil: return name
     }
   }
 
