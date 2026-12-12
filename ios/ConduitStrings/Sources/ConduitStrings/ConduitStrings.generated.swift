@@ -488,6 +488,20 @@ extension ConduitStrings {
         "hermesContextCompactWait": .text("Počkejte, až odpověď skončí, a pak chat zhustěte."),
         "hermesContextCompactFailed": .text("Tento chat nelze zhustit. Zkuste to znovu."),
         "hermesContextLoadFailed": .text("Kontext a využití se nepodařilo načíst."),
+        "savedRecording": .text("Uložená nahrávka"),
+        "transcribeOnServer": .text("Přepsat na serveru"),
+        "transcribeOnDevice": .text("Přepsat v zařízení"),
+        "exportRecording": .text("Exportovat nahrávku"),
+        "recordingDiscard": .text("Zahodit nahrávku"),
+        "recordingDiscardConfirmation": .text("Opravdu chcete tuto nahrávku zahodit?"),
+        "recordingExportFailed": .text("Nahrávku se nepodařilo exportovat. Zkuste to znovu."),
+        "recordingTranscriptionFailed": .text("Přepis se nezdařil. Nahrávka je uložená."),
+        "recordingDiscardFailed": .text("Nahrávku se nepodařilo zahodit. Zkuste to znovu."),
+        "recordingCaptureInterrupted": .text("Nahrávání bylo přerušeno. Uložený zvuk nemusí být úplný."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Vyžaduje iOS 26 nebo novější"),
+        "transcribeOnDeviceLanguageNotSupported": .text("Pro tento jazyk není k dispozici"),
+        "transcribeOnDeviceNotAvailable": .text("Na tomto zařízení není k dispozici"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("Rozpoznávání řeči je pro Conduit v Nastavení vypnuté"),
       ])
     case "de":
       return (.oneOther, [
@@ -966,6 +980,20 @@ extension ConduitStrings {
         "hermesContextCompactWait": .text("Warte, bis die Antwort fertig ist, und komprimiere dann."),
         "hermesContextCompactFailed": .text("Dieser Chat konnte nicht komprimiert werden. Versuche es erneut."),
         "hermesContextLoadFailed": .text("Kontext und Nutzung konnten nicht geladen werden."),
+        "savedRecording": .text("Gespeicherte Aufnahme"),
+        "transcribeOnServer": .text("Auf Server transkribieren"),
+        "transcribeOnDevice": .text("Auf Gerät transkribieren"),
+        "exportRecording": .text("Aufnahme exportieren"),
+        "recordingDiscard": .text("Aufnahme verwerfen"),
+        "recordingDiscardConfirmation": .text("Möchtest du diese Aufnahme wirklich verwerfen?"),
+        "recordingExportFailed": .text("Diese Aufnahme konnte nicht exportiert werden. Versuche es erneut."),
+        "recordingTranscriptionFailed": .text("Transkription fehlgeschlagen. Aufnahme gespeichert."),
+        "recordingDiscardFailed": .text("Diese Aufnahme konnte nicht verworfen werden. Versuche es erneut."),
+        "recordingCaptureInterrupted": .text("Aufnahme unterbrochen. Das gespeicherte Audio ist möglicherweise unvollständig."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Erfordert iOS 26 oder neuer"),
+        "transcribeOnDeviceLanguageNotSupported": .text("Für diese Sprache nicht verfügbar"),
+        "transcribeOnDeviceNotAvailable": .text("Auf diesem Gerät nicht verfügbar"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("Spracherkennung ist für Conduit in den Einstellungen deaktiviert"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -1444,6 +1472,20 @@ extension ConduitStrings {
         "hermesContextCompactWait": .text("Espera a que termine la respuesta y después compacta."),
         "hermesContextCompactFailed": .text("No se pudo compactar este chat. Inténtalo de nuevo."),
         "hermesContextLoadFailed": .text("No se pudieron cargar el contexto y el uso."),
+        "savedRecording": .text("Grabación guardada"),
+        "transcribeOnServer": .text("Transcribir en el servidor"),
+        "transcribeOnDevice": .text("Transcribir en el dispositivo"),
+        "exportRecording": .text("Exportar grabación"),
+        "recordingDiscard": .text("Descartar grabación"),
+        "recordingDiscardConfirmation": .text("¿Seguro que quieres descartar esta grabación?"),
+        "recordingExportFailed": .text("No se pudo exportar esta grabación. Vuelve a intentarlo."),
+        "recordingTranscriptionFailed": .text("La transcripción falló. La grabación está guardada."),
+        "recordingDiscardFailed": .text("No se pudo descartar esta grabación. Vuelve a intentarlo."),
+        "recordingCaptureInterrupted": .text("Grabación interrumpida. El audio guardado puede estar incompleto."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Requiere iOS 26 o posterior"),
+        "transcribeOnDeviceLanguageNotSupported": .text("No disponible para este idioma"),
+        "transcribeOnDeviceNotAvailable": .text("No disponible en este dispositivo"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("El reconocimiento de voz está desactivado para Conduit en Ajustes"),
       ])
     case "fr":
       return (.french, [
@@ -1922,6 +1964,20 @@ extension ConduitStrings {
         "hermesContextCompactWait": .text("Attendez la fin de la réponse, puis compactez."),
         "hermesContextCompactFailed": .text("Impossible de compacter cette conversation. Réessayez."),
         "hermesContextLoadFailed": .text("Impossible de charger le contexte et l'utilisation."),
+        "savedRecording": .text("Enregistrement sauvegardé"),
+        "transcribeOnServer": .text("Transcrire sur le serveur"),
+        "transcribeOnDevice": .text("Transcrire sur l’appareil"),
+        "exportRecording": .text("Exporter l’enregistrement"),
+        "recordingDiscard": .text("Supprimer l’enregistrement"),
+        "recordingDiscardConfirmation": .text("Voulez-vous vraiment supprimer cet enregistrement ?"),
+        "recordingExportFailed": .text("Impossible d’exporter cet enregistrement. Réessayez."),
+        "recordingTranscriptionFailed": .text("Échec de la transcription. Enregistrement sauvegardé."),
+        "recordingDiscardFailed": .text("Impossible de supprimer cet enregistrement. Réessayez."),
+        "recordingCaptureInterrupted": .text("Enregistrement interrompu. L’audio enregistré peut être incomplet."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Nécessite iOS 26 ou version ultérieure"),
+        "transcribeOnDeviceLanguageNotSupported": .text("Non disponible pour cette langue"),
+        "transcribeOnDeviceNotAvailable": .text("Non disponible sur cet appareil"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("La reconnaissance vocale est désactivée pour Conduit dans Réglages"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -2400,6 +2456,20 @@ extension ConduitStrings {
         "hermesContextCompactWait": .text("Attendi la fine della risposta, poi compatta."),
         "hermesContextCompactFailed": .text("Impossibile compattare questa chat. Riprova."),
         "hermesContextLoadFailed": .text("Impossibile caricare contesto e utilizzo."),
+        "savedRecording": .text("Registrazione salvata"),
+        "transcribeOnServer": .text("Trascrivi sul server"),
+        "transcribeOnDevice": .text("Trascrivi sul dispositivo"),
+        "exportRecording": .text("Esporta registrazione"),
+        "recordingDiscard": .text("Elimina registrazione"),
+        "recordingDiscardConfirmation": .text("Vuoi davvero eliminare questa registrazione?"),
+        "recordingExportFailed": .text("Impossibile esportare questa registrazione. Riprova."),
+        "recordingTranscriptionFailed": .text("Trascrizione non riuscita. Registrazione salvata."),
+        "recordingDiscardFailed": .text("Impossibile eliminare questa registrazione. Riprova."),
+        "recordingCaptureInterrupted": .text("Registrazione interrotta. L’audio salvato potrebbe essere incompleto."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Richiede iOS 26 o versioni successive"),
+        "transcribeOnDeviceLanguageNotSupported": .text("Non disponibile per questa lingua"),
+        "transcribeOnDeviceNotAvailable": .text("Non disponibile su questo dispositivo"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("Il riconoscimento vocale è disattivato per Conduit in Impostazioni"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -2878,6 +2948,20 @@ extension ConduitStrings {
         "hermesContextCompactWait": .text("返信が終わるのを待ってから圧縮してください。"),
         "hermesContextCompactFailed": .text("このチャットを圧縮できませんでした。もう一度お試しください。"),
         "hermesContextLoadFailed": .text("コンテキストと使用量を読み込めませんでした。"),
+        "savedRecording": .text("保存済みの録音"),
+        "transcribeOnServer": .text("サーバーで文字起こし"),
+        "transcribeOnDevice": .text("デバイスで文字起こし"),
+        "exportRecording": .text("録音を書き出す"),
+        "recordingDiscard": .text("録音を破棄"),
+        "recordingDiscardConfirmation": .text("この録音を破棄してもよろしいですか？"),
+        "recordingExportFailed": .text("この録音を書き出せませんでした。もう一度お試しください。"),
+        "recordingTranscriptionFailed": .text("文字起こしに失敗しました。録音は保存されています。"),
+        "recordingDiscardFailed": .text("この録音を破棄できませんでした。もう一度お試しください。"),
+        "recordingCaptureInterrupted": .text("録音が中断されました。保存された音声は一部が欠けている可能性があります。"),
+        "transcribeOnDeviceNeedsNewerIos": .text("iOS 26 以降が必要です"),
+        "transcribeOnDeviceLanguageNotSupported": .text("この言語では使用できません"),
+        "transcribeOnDeviceNotAvailable": .text("このデバイスでは使用できません"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("設定で Conduit の音声認識がオフになっています"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -3356,6 +3440,20 @@ extension ConduitStrings {
         "hermesContextCompactWait": .text("응답이 끝날 때까지 기다린 후 압축하세요."),
         "hermesContextCompactFailed": .text("이 채팅을 압축하지 못했습니다. 다시 시도하세요."),
         "hermesContextLoadFailed": .text("컨텍스트 및 사용량을 불러오지 못했습니다."),
+        "savedRecording": .text("저장된 녹음"),
+        "transcribeOnServer": .text("서버에서 텍스트로 변환"),
+        "transcribeOnDevice": .text("기기에서 텍스트로 변환"),
+        "exportRecording": .text("녹음 내보내기"),
+        "recordingDiscard": .text("녹음 삭제"),
+        "recordingDiscardConfirmation": .text("이 녹음을 삭제하시겠습니까?"),
+        "recordingExportFailed": .text("이 녹음을 내보내지 못했습니다. 다시 시도하세요."),
+        "recordingTranscriptionFailed": .text("텍스트 변환에 실패했습니다. 녹음은 저장되었습니다."),
+        "recordingDiscardFailed": .text("이 녹음을 삭제하지 못했습니다. 다시 시도하세요."),
+        "recordingCaptureInterrupted": .text("녹음이 중단되었습니다. 저장된 오디오가 완전하지 않을 수 있습니다."),
+        "transcribeOnDeviceNeedsNewerIos": .text("iOS 26 이상이 필요합니다"),
+        "transcribeOnDeviceLanguageNotSupported": .text("이 언어에서는 사용할 수 없습니다"),
+        "transcribeOnDeviceNotAvailable": .text("이 기기에서는 사용할 수 없습니다"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("설정에서 Conduit의 음성 인식이 꺼져 있습니다"),
       ])
     case "nl":
       return (.oneOther, [
@@ -3834,6 +3932,20 @@ extension ConduitStrings {
         "hermesContextCompactWait": .text("Wacht tot het antwoord klaar is en compacteer dan."),
         "hermesContextCompactFailed": .text("Kan deze chat niet compacteren. Probeer het opnieuw."),
         "hermesContextLoadFailed": .text("Kan context en gebruik niet laden."),
+        "savedRecording": .text("Opgeslagen opname"),
+        "transcribeOnServer": .text("Transcriberen op de server"),
+        "transcribeOnDevice": .text("Transcriberen op het apparaat"),
+        "exportRecording": .text("Opname exporteren"),
+        "recordingDiscard": .text("Opname verwijderen"),
+        "recordingDiscardConfirmation": .text("Weet je zeker dat je deze opname wilt verwijderen?"),
+        "recordingExportFailed": .text("Deze opname kon niet worden geëxporteerd. Probeer het opnieuw."),
+        "recordingTranscriptionFailed": .text("Transcriptie mislukt. Opname opgeslagen."),
+        "recordingDiscardFailed": .text("Deze opname kon niet worden verwijderd. Probeer het opnieuw."),
+        "recordingCaptureInterrupted": .text("Opname onderbroken. De opgeslagen audio is mogelijk onvolledig."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Vereist iOS 26 of nieuwer"),
+        "transcribeOnDeviceLanguageNotSupported": .text("Niet beschikbaar voor deze taal"),
+        "transcribeOnDeviceNotAvailable": .text("Niet beschikbaar op dit apparaat"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("Spraakherkenning staat uit voor Conduit in Instellingen"),
       ])
     case "pl":
       return (.polish, [
@@ -4312,6 +4424,20 @@ extension ConduitStrings {
         "hermesContextCompactWait": .text("Poczekaj na zakończenie odpowiedzi, a potem kompaktuj."),
         "hermesContextCompactFailed": .text("Nie udało się skompaktować tego czatu. Spróbuj ponownie."),
         "hermesContextLoadFailed": .text("Nie udało się wczytać kontekstu i użycia."),
+        "savedRecording": .text("Zapisane nagranie"),
+        "transcribeOnServer": .text("Transkrypcja na serwerze"),
+        "transcribeOnDevice": .text("Transkrypcja na urządzeniu"),
+        "exportRecording": .text("Eksportuj nagranie"),
+        "recordingDiscard": .text("Odrzuć nagranie"),
+        "recordingDiscardConfirmation": .text("Czy na pewno chcesz odrzucić to nagranie?"),
+        "recordingExportFailed": .text("Nie udało się wyeksportować nagrania."),
+        "recordingTranscriptionFailed": .text("Nie udało się utworzyć transkrypcji. Nagranie jest zapisane. Spróbuj ponownie lub wybierz inną metodę transkrypcji."),
+        "recordingDiscardFailed": .text("Nie udało się odrzucić nagrania. Spróbuj ponownie."),
+        "recordingCaptureInterrupted": .text("Nagrywanie przerwane. Zapisane nagranie może być niekompletne."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Wymaga systemu iOS 26 lub nowszego"),
+        "transcribeOnDeviceLanguageNotSupported": .text("Niedostępne dla tego języka"),
+        "transcribeOnDeviceNotAvailable": .text("Niedostępne na tym urządzeniu"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("Rozpoznawanie mowy jest wyłączone dla Conduit w Ustawieniach"),
       ])
     case "ru":
       return (.russian, [
@@ -4790,6 +4916,20 @@ extension ConduitStrings {
         "hermesContextCompactWait": .text("Дождитесь окончания ответа, затем сожмите чат."),
         "hermesContextCompactFailed": .text("Не удалось сжать этот чат. Попробуйте ещё раз."),
         "hermesContextLoadFailed": .text("Не удалось загрузить контекст и использование."),
+        "savedRecording": .text("Сохранённая запись"),
+        "transcribeOnServer": .text("Распознать на сервере"),
+        "transcribeOnDevice": .text("Распознать на устройстве"),
+        "exportRecording": .text("Экспортировать запись"),
+        "recordingDiscard": .text("Удалить запись"),
+        "recordingDiscardConfirmation": .text("Вы действительно хотите удалить эту запись?"),
+        "recordingExportFailed": .text("Не удалось экспортировать эту запись. Повторите попытку."),
+        "recordingTranscriptionFailed": .text("Не удалось распознать речь. Запись сохранена."),
+        "recordingDiscardFailed": .text("Не удалось удалить эту запись. Повторите попытку."),
+        "recordingCaptureInterrupted": .text("Запись прервана. Сохранённое аудио может быть неполным."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Требуется iOS 26 или новее"),
+        "transcribeOnDeviceLanguageNotSupported": .text("Недоступно для этого языка"),
+        "transcribeOnDeviceNotAvailable": .text("Недоступно на этом устройстве"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("Распознавание речи для Conduit отключено в Настройках"),
       ])
     case "sk":
       return (.czech, [
@@ -5268,6 +5408,20 @@ extension ConduitStrings {
         "hermesContextCompactWait": .text("Počkajte, kým sa odpoveď dokončí, a potom chat zhustite."),
         "hermesContextCompactFailed": .text("Tento chat sa nepodarilo zhustiť. Skúste to znova."),
         "hermesContextLoadFailed": .text("Kontext a využitie sa nepodarilo načítať."),
+        "savedRecording": .text("Uložená nahrávka"),
+        "transcribeOnServer": .text("Prepísať na serveri"),
+        "transcribeOnDevice": .text("Prepísať v zariadení"),
+        "exportRecording": .text("Exportovať nahrávku"),
+        "recordingDiscard": .text("Zahodiť nahrávku"),
+        "recordingDiscardConfirmation": .text("Naozaj chcete túto nahrávku zahodiť?"),
+        "recordingExportFailed": .text("Túto nahrávku sa nepodarilo exportovať. Skúste to znova."),
+        "recordingTranscriptionFailed": .text("Prepis zlyhal. Nahrávka je uložená."),
+        "recordingDiscardFailed": .text("Túto nahrávku sa nepodarilo zahodiť. Skúste to znova."),
+        "recordingCaptureInterrupted": .text("Nahrávanie bolo prerušené. Uložený zvuk nemusí byť úplný."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Vyžaduje iOS 26 alebo novší"),
+        "transcribeOnDeviceLanguageNotSupported": .text("Pre tento jazyk nie je k dispozícii"),
+        "transcribeOnDeviceNotAvailable": .text("Na tomto zariadení nie je k dispozícii"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("Rozpoznávanie reči je pre Conduit v Nastaveniach vypnuté"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -5746,6 +5900,20 @@ extension ConduitStrings {
         "hermesContextCompactWait": .text("请等待回复完成后再压缩。"),
         "hermesContextCompactFailed": .text("无法压缩此聊天，请重试。"),
         "hermesContextLoadFailed": .text("无法加载上下文与用量。"),
+        "savedRecording": .text("已保存的录音"),
+        "transcribeOnServer": .text("在服务器上转写"),
+        "transcribeOnDevice": .text("在设备上转写"),
+        "exportRecording": .text("导出录音"),
+        "recordingDiscard": .text("丢弃录音"),
+        "recordingDiscardConfirmation": .text("确定要丢弃此录音吗？"),
+        "recordingExportFailed": .text("无法导出此录音。请重试。"),
+        "recordingTranscriptionFailed": .text("转写失败。录音已保存。"),
+        "recordingDiscardFailed": .text("无法丢弃此录音。请重试。"),
+        "recordingCaptureInterrupted": .text("录音已中断。保存的音频可能不完整。"),
+        "transcribeOnDeviceNeedsNewerIos": .text("需要 iOS 26 或更高版本"),
+        "transcribeOnDeviceLanguageNotSupported": .text("此语言不可用"),
+        "transcribeOnDeviceNotAvailable": .text("此设备不可用"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("已在“设置”中为 Conduit 关闭语音识别"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -6224,6 +6392,20 @@ extension ConduitStrings {
         "hermesContextCompactWait": .text("請等待回覆完成後再壓縮。"),
         "hermesContextCompactFailed": .text("無法壓縮此聊天，請再試一次。"),
         "hermesContextLoadFailed": .text("無法載入上下文與用量。"),
+        "savedRecording": .text("已儲存的錄音"),
+        "transcribeOnServer": .text("在伺服器上轉寫"),
+        "transcribeOnDevice": .text("在裝置上轉寫"),
+        "exportRecording": .text("匯出錄音"),
+        "recordingDiscard": .text("捨棄錄音"),
+        "recordingDiscardConfirmation": .text("確定要捨棄此錄音嗎？"),
+        "recordingExportFailed": .text("無法匯出此錄音。請重試。"),
+        "recordingTranscriptionFailed": .text("轉寫失敗。錄音已儲存。"),
+        "recordingDiscardFailed": .text("無法捨棄此錄音。請重試。"),
+        "recordingCaptureInterrupted": .text("錄音已中斷。儲存的音訊可能不完整。"),
+        "transcribeOnDeviceNeedsNewerIos": .text("需要 iOS 26 或以上版本"),
+        "transcribeOnDeviceLanguageNotSupported": .text("此語言無法使用"),
+        "transcribeOnDeviceNotAvailable": .text("此裝置無法使用"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("已在「設定」中為 Conduit 關閉語音辨識"),
       ])
     default:
       return (.oneOther, [
@@ -6702,6 +6884,20 @@ extension ConduitStrings {
         "hermesContextCompactWait": .text("Wait for the reply to finish, then compact."),
         "hermesContextCompactFailed": .text("Couldn't compact this chat. Try again."),
         "hermesContextLoadFailed": .text("Couldn't load context and usage."),
+        "savedRecording": .text("Saved Recording"),
+        "transcribeOnServer": .text("Transcribe on Server"),
+        "transcribeOnDevice": .text("Transcribe on Device"),
+        "exportRecording": .text("Export Recording"),
+        "recordingDiscard": .text("Discard Recording"),
+        "recordingDiscardConfirmation": .text("Are you sure you want to discard this recording?"),
+        "recordingExportFailed": .text("Could not export this recording. Try again."),
+        "recordingTranscriptionFailed": .text("Transcription failed. Recording saved."),
+        "recordingDiscardFailed": .text("Could not discard this recording. Try again."),
+        "recordingCaptureInterrupted": .text("Recording interrupted. Saved audio may be incomplete."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Needs iOS 26 or later"),
+        "transcribeOnDeviceLanguageNotSupported": .text("Not available for this language"),
+        "transcribeOnDeviceNotAvailable": .text("Not available on this device"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("Speech Recognition is off for Conduit in Settings"),
       ])
     }
   }
@@ -7136,6 +7332,20 @@ extension ConduitStrings {
     ("hermesContextCompactWait", \.hermesContextCompactWait),
     ("hermesContextCompactFailed", \.hermesContextCompactFailed),
     ("hermesContextLoadFailed", \.hermesContextLoadFailed),
+    ("savedRecording", \.savedRecording),
+    ("transcribeOnServer", \.transcribeOnServer),
+    ("transcribeOnDevice", \.transcribeOnDevice),
+    ("exportRecording", \.exportRecording),
+    ("recordingDiscard", \.recordingDiscard),
+    ("recordingDiscardConfirmation", \.recordingDiscardConfirmation),
+    ("recordingExportFailed", \.recordingExportFailed),
+    ("recordingTranscriptionFailed", \.recordingTranscriptionFailed),
+    ("recordingDiscardFailed", \.recordingDiscardFailed),
+    ("recordingCaptureInterrupted", \.recordingCaptureInterrupted),
+    ("transcribeOnDeviceNeedsNewerIos", \.transcribeOnDeviceNeedsNewerIos),
+    ("transcribeOnDeviceLanguageNotSupported", \.transcribeOnDeviceLanguageNotSupported),
+    ("transcribeOnDeviceNotAvailable", \.transcribeOnDeviceNotAvailable),
+    ("transcribeOnDeviceSpeechRecognitionOff", \.transcribeOnDeviceSpeechRecognitionOff),
   ]
 
   /// Archived
@@ -9606,4 +9816,74 @@ extension ConduitStrings {
   ///
   /// Error shown when the Context & usage sheet cannot load.
   public var hermesContextLoadFailed: String { self.table.text("hermesContextLoadFailed") }
+
+  /// Saved Recording
+  ///
+  /// Label for locally saved audio attached to an unsent chat draft.
+  public var savedRecording: String { self.table.text("savedRecording") }
+
+  /// Transcribe on Server
+  ///
+  /// Action to transcribe a saved recording using the server.
+  public var transcribeOnServer: String { self.table.text("transcribeOnServer") }
+
+  /// Transcribe on Device
+  ///
+  /// Action to transcribe a saved recording locally on the device.
+  public var transcribeOnDevice: String { self.table.text("transcribeOnDevice") }
+
+  /// Export Recording
+  ///
+  /// Action to export a saved draft recording as an audio file.
+  public var exportRecording: String { self.table.text("exportRecording") }
+
+  /// Discard Recording
+  ///
+  /// Action to discard a saved draft recording.
+  public var recordingDiscard: String { self.table.text("recordingDiscard") }
+
+  /// Are you sure you want to discard this recording?
+  ///
+  /// Confirmation before permanently discarding an unsent audio recording.
+  public var recordingDiscardConfirmation: String { self.table.text("recordingDiscardConfirmation") }
+
+  /// Could not export this recording. Try again.
+  ///
+  /// Error shown when exporting a saved recording fails.
+  public var recordingExportFailed: String { self.table.text("recordingExportFailed") }
+
+  /// Transcription failed. Recording saved.
+  ///
+  /// Explains that transcription failed while the saved recording remains available.
+  public var recordingTranscriptionFailed: String { self.table.text("recordingTranscriptionFailed") }
+
+  /// Could not discard this recording. Try again.
+  ///
+  /// Error shown when discarding a saved recording fails.
+  public var recordingDiscardFailed: String { self.table.text("recordingDiscardFailed") }
+
+  /// Recording interrupted. Saved audio may be incomplete.
+  ///
+  /// Details explaining that a capture failure may have left only part of a saved recording.
+  public var recordingCaptureInterrupted: String { self.table.text("recordingCaptureInterrupted") }
+
+  /// Needs iOS 26 or later
+  ///
+  /// Under a dimmed Transcribe on Device for a saved recording: transcribing on the iPhone needs iOS 26 or later.
+  public var transcribeOnDeviceNeedsNewerIos: String { self.table.text("transcribeOnDeviceNeedsNewerIos") }
+
+  /// Not available for this language
+  ///
+  /// Under a dimmed Transcribe on Device for a saved recording: the device's own recognizer cannot transcribe the chosen language.
+  public var transcribeOnDeviceLanguageNotSupported: String { self.table.text("transcribeOnDeviceLanguageNotSupported") }
+
+  /// Not available on this device
+  ///
+  /// Under a dimmed Transcribe on Device for a saved recording: this build or device has no on-device recognizer.
+  public var transcribeOnDeviceNotAvailable: String { self.table.text("transcribeOnDeviceNotAvailable") }
+
+  /// Speech Recognition is off for Conduit in Settings
+  ///
+  /// Under a dimmed Transcribe on Device for a saved recording: Speech Recognition is refused for the app in the system Settings.
+  public var transcribeOnDeviceSpeechRecognitionOff: String { self.table.text("transcribeOnDeviceSpeechRecognitionOff") }
 }

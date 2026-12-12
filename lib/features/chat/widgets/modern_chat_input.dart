@@ -6364,9 +6364,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                 unawaited(
                   _showVoiceRefused(AppLocalizations.of(context)!.errorMessage),
                 );
-              } else {
-                // The saved recording's repair row is the standard page's.
-                widget.nativePage?.flutterPageNeeded();
               }
             },
           );
