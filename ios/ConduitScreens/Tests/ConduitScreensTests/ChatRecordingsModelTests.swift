@@ -12,12 +12,16 @@ final class ChatRecordingsModelTests: XCTestCase {
   private var model: ChatRecordingsModel!
   private var chatId: String? = "trip-notes"
   private var conversation = 1
+  private var temporary = false
 
   override func setUp() async throws {
     host = FakeHost()
     chatId = "trip-notes"
     conversation = 1
-    model = ChatRecordingsModel(client: host) { [unowned self] in (self.chatId, self.conversation) }
+    temporary = false
+    model = ChatRecordingsModel(client: host) { [unowned self] in (self.chatId, self.conversation) } temporary: {
+      [unowned self] in self.temporary
+    }
     host.answer(Methods.DictationStatus.self, DictationStatus())
   }
 
@@ -263,6 +267,68 @@ final class ChatRecordingsModelTests: XCTestCase {
     listing(recording("blue", .transcription, noted: 4))
     await model.refresh()
     XCTAssertEqual(model.problem?.problem, .transcription, "a failure noted after the Export error shows")
+  }
+
+  /// The page opens straight on a chat: the facts name it while the
+  /// transcript is still on conversation 0, and opening it moves the
+  /// transcript to 1. The draft is the chat's either way: the read counts,
+  /// and so does one taken before the move.
+  func testOpeningTheChatUnderAReadKeepsItsRecordings() async {
+    listing(recording("red"))
+    host.hold(Methods.RecordingsList.self)
+    defer { host.unhold(Methods.RecordingsList.self) }
+    let reading = Task { await model.refresh() }
+    let held = await host.untilHeld(Methods.RecordingsList.self)
+    XCTAssertTrue(held)
+    conversation += 1
+    host.release(Methods.RecordingsList.self)
+    await reading.value
+    XCTAssertEqual(model.recordings.map(\.id), ["red"], "a read answered after the chat opened")
+
+    conversation += 1
+    XCTAssertEqual(model.recordings.map(\.id), ["red"], "a read taken before it")
+  }
+
+  /// A result counts only against a list read after it arrived: a read that
+  /// fails says nothing of whether its recording is still there.
+  func testAResultWithNoFreshListDoesNothing() async {
+    listing(recording("red"))
+    await model.refresh()
+    host.fetchAnswers["/recordings/red"] = [.success(FetchedBytes(body: Data([1]), contentType: "audio/wav"))]
+    host.fail(Methods.RecordingsList.self, .serverError)
+    let bytes = await model.export("red")
+    XCTAssertNil(bytes)
+  }
+
+  func testAnExportThatWorksClearsItsEarlierError() async {
+    listing(recording("red"))
+    await model.refresh()
+    _ = await model.export("red")
+    XCTAssertEqual(model.problem?.problem, .export)
+    host.fetchAnswers["/recordings/red"] = [.success(FetchedBytes(body: Data([1]), contentType: "audio/wav"))]
+    let bytes = await model.export("red")
+    XCTAssertNotNil(bytes)
+    XCTAssertNil(model.problem)
+  }
+
+  /// A temporary chat keeps no recordings: the model lists none for it
+  /// before any read says so, and a result for one does nothing even when
+  /// the read after it fails.
+  func testATemporaryChatHoldsNone() async {
+    listing(recording("red"))
+    await model.refresh()
+    host.answer(Methods.RecordingsTranscribe.self, VoiceTranscript(text: "Words said here."))
+    host.hold(Methods.RecordingsTranscribe.self)
+    defer { host.unhold(Methods.RecordingsTranscribe.self) }
+    let transcribing = Task { await model.transcribe("red", onDevice: false) }
+    let held = await host.untilHeld(Methods.RecordingsTranscribe.self)
+    XCTAssertTrue(held)
+    temporary = true
+    XCTAssertTrue(model.recordings.isEmpty, "none listed for a temporary chat")
+    host.fail(Methods.RecordingsList.self, .serverError)
+    host.release(Methods.RecordingsTranscribe.self)
+    let words = await transcribing.value
+    XCTAssertNil(words)
   }
 
   func testWordsJoinTheFieldAsFlutterJoinsThem() {

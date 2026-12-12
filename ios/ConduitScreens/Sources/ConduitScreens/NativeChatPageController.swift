@@ -517,6 +517,7 @@
       // The app's open chat as the app says it, known before the transcript
       // has opened it: what `openChat` is checked against.
       ChatRecordingsModel(client: client) { [weak self] in (self?.facts.chatId, self?.model?.conversation ?? -1) }
+        temporary: { [weak self] in self?.facts.temporary ?? false }
     }
     let recordingsRow = ChatRecordingsRow()
 
