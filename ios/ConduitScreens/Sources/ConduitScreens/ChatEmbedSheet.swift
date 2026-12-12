@@ -42,6 +42,104 @@ public final class EmbedDocuments {
   }
 }
 
+/// What the embed sheet shows while its page loads, from what the core,
+/// the network and WebKit tell it. A web page loads in a frame inside the
+/// core's page, and WebKit reports no failure of a frame (a name, a
+/// connection, TLS, an address it blocks), only of the page around it,
+/// which finishes only once its frames have. So a web page starts only once
+/// the network's state is known, fails when the device goes offline before
+/// its document answers, and counts as shown only when its document
+/// answered before the page around it finished.
+struct EmbedLoad: Equatable {
+  enum Shown: Equatable {
+    case loading
+    case page
+    case failed(Failure)
+  }
+
+  enum Failure: Equatable {
+    /// The core gave no page.
+    case refused
+    case offline
+    /// The web page's document never answered.
+    case notAnswered
+    /// The web page's document answered an HTTP error.
+    case status(Int)
+    /// The page around it failed, in the web view's words.
+    case said(String)
+  }
+
+  let webPage: Bool
+  private(set) var shown = Shown.loading
+  private(set) var hasDocument = false
+  private var online: Bool?
+  private var started = false
+  private var answered = false
+
+  init(webPage: Bool) { self.webPage = webPage }
+
+  /// The core's page arrived; true when the web view starts now.
+  mutating func documentArrived() -> Bool {
+    hasDocument = true
+    return start()
+  }
+
+  mutating func documentRefused() { shown = .failed(.refused) }
+
+  /// True when the web view starts now.
+  mutating func pathChanged(online: Bool) -> Bool {
+    self.online = online
+    guard webPage else { return false }
+    if !started { return start() }
+    if !online, shown == .loading, !answered { shown = .failed(.offline) }
+    return false
+  }
+
+  private mutating func start() -> Bool {
+    guard hasDocument, !started, shown == .loading else { return false }
+    if webPage {
+      guard let online else { return false }
+      guard online else {
+        shown = .failed(.offline)
+        return false
+      }
+    }
+    started = true
+    return true
+  }
+
+  /// The web page's own document answered.
+  mutating func pageAnswered(status: Int) {
+    guard started else { return }
+    if status >= 400 {
+      if case .failed = shown { return }
+      shown = .failed(.status(status))
+    } else {
+      answered = true
+    }
+  }
+
+  /// The core's page finished, and with it every frame in it.
+  mutating func wrapperFinished() {
+    guard started, shown == .loading else { return }
+    shown = !webPage || answered ? .page : .failed(.notAnswered)
+  }
+
+  mutating func failed(_ failure: Failure) {
+    if case .failed = shown { return }
+    shown = .failed(failure)
+  }
+
+  /// Retry: true when the web view starts again now; false when the core is
+  /// to be asked again (`hasDocument` is false) or the device is offline.
+  mutating func retry() -> Bool {
+    shown = .loading
+    started = false
+    answered = false
+    return start()
+  }
+}
+
 /// A web page embed's address as the card and the sheet show it.
 enum EmbedAddress {
   /// As written, with `//` taken as https, as the core reads it.
@@ -96,27 +194,20 @@ enum EmbedAddress {
       return navigation
     }
 
-    private enum State: Equatable {
-      case loading
-      case shown
-      case failed(String)
-    }
-
     private let embed: EmbedDto
     private let tool: Bool
     private let documents: EmbedDocuments?
     private let strings: ConduitStrings
     private var document: EmbedDocument?
+    private var load: EmbedLoad
     private var webView: WKWebView?
     /// The web page's own documents, whose failures the sheet says
     /// (`webEmbedShouldSurfaceLoadFailure`); its other loads' it does not.
     private var pageDocuments: [String] = []
     private var asking: Task<Void, Never>?
-    /// Whether the device has a way out, once known: a web page cannot load
-    /// without one, and its frame's failure is not reported to the app.
+    /// Whether the device has a way out: a web page waits for the first
+    /// answer, and fails when the way goes before its document answers.
     private var path: NWPathMonitor?
-    private var online: Bool?
-    private var state = State.loading
     private let spinner = UIActivityIndicatorView(style: .large)
     private let failure = UIStackView()
     private let message = PageItemCell.label(.body, .secondaryLabel)
@@ -128,6 +219,7 @@ enum EmbedAddress {
       self.tool = tool
       self.documents = documents
       self.strings = strings
+      load = EmbedLoad(webPage: embed.kind == .url)
       super.init(nibName: nil, bundle: nil)
     }
 
@@ -154,7 +246,7 @@ enum EmbedAddress {
       if embed.kind == .url {
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
-          DispatchQueue.main.async { self?.online = path.status == .satisfied }
+          DispatchQueue.main.async { self?.pathChanged(online: path.status == .satisfied) }
         }
         monitor.start(queue: .global(qos: .utility))
         path = monitor
@@ -198,26 +290,50 @@ enum EmbedAddress {
       path = nil
     }
 
-    private func show(_ next: State) {
-      state = next
-      spinner.isHidden = next != .loading
-      if next == .loading { spinner.startAnimating() } else { spinner.stopAnimating() }
-      webView?.isHidden = next != .shown
-      failure.isHidden = true
-      guard case .failed(let words) = next else { return }
+    private func pathChanged(online: Bool) {
+      if load.pathChanged(online: online) { startPage() } else { show() }
+    }
+
+    /// Draws what `load` says now.
+    private func show() {
+      let shown = load.shown
+      spinner.isHidden = shown != .loading
+      if shown == .loading { spinner.startAnimating() } else { spinner.stopAnimating() }
+      webView?.isHidden = shown != .page
+      guard case .failed(let why) = shown else {
+        failure.isHidden = true
+        return
+      }
       dropWebView()
-      message.text = words
+      message.text = words(why)
+      guard failure.isHidden else { return }
       failure.isHidden = false
       UIAccessibility.post(notification: .layoutChanged, argument: message)
     }
 
+    private func words(_ failure: EmbedLoad.Failure) -> String {
+      switch failure {
+      case .refused, .notAnswered: strings.embedLoadFailed
+      // In the system's words, as a page's own failure is said.
+      case .offline: URLError(.notConnectedToInternet).localizedDescription
+      case .status(let status): strings.embedLoadFailedWithStatus(status: status)
+      case .said(let words): words.isEmpty ? strings.embedLoadFailed : words
+      }
+    }
+
     private func retried() {
-      if document == nil { ask() } else { load() }
+      if load.retry() {
+        startPage()
+      } else if !load.hasDocument {
+        ask()
+      } else {
+        show()
+      }
     }
 
     /// The page, from the core.
     private func ask() {
-      show(.loading)
+      show()
       asking?.cancel()
       asking = Task { [weak self, documents, embed] in
         let outcome = await documents?.document(embed) ?? .failed
@@ -225,8 +341,10 @@ enum EmbedAddress {
         switch outcome {
         case .page(let page):
           self.document = page
-          self.load()
-        case .failed: self.show(.failed(self.strings.embedLoadFailed))
+          if self.load.documentArrived() { self.startPage() } else { self.show() }
+        case .failed:
+          self.load.documentRefused()
+          self.show()
         // Another chat or account: the sheet was for the one before.
         case .ignored: self.presentingViewController?.dismiss(animated: false)
         }
@@ -234,18 +352,13 @@ enum EmbedAddress {
     }
 
     /// A new web view, given the page at the core's address.
-    private func load() {
+    private func startPage() {
       guard let document, let base = URL(string: document.baseUrl) else {
-        show(.failed(strings.embedLoadFailed))
-        return
-      }
-      // In the system's words, as a page's own failure is said.
-      if embed.kind == .url, online == false {
-        show(.failed(URLError(.notConnectedToInternet).localizedDescription))
-        return
+        load.failed(.refused)
+        return show()
       }
       dropWebView()
-      show(.loading)
+      show()
       let configuration = WKWebViewConfiguration()
       configuration.websiteDataStore = .nonPersistent()
       configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -279,7 +392,10 @@ enum EmbedAddress {
       web.removeFromSuperview()
     }
 
-    private func failed(_ words: String) { show(.failed(words)) }
+    private func failed(_ failure: EmbedLoad.Failure) {
+      load.failed(failure)
+      show()
+    }
 
     // MARK: Navigation, by the core's rules
 
@@ -287,25 +403,24 @@ enum EmbedAddress {
       _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
       decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
-      guard webView === self.webView, let target = action.request.url?.absoluteString, !target.isEmpty else {
+      guard webView === self.webView, let target = action.request.url?.absoluteString else {
         return decisionHandler(.cancel)
       }
-      let frame = action.targetFrame?.isMainFrame ?? true
-      if !EmbedPolicy.hasUserActivation(hasGesture: nil, linkActivated: action.navigationType == .linkActivated) {
-        guard EmbedPolicy.allowsAutomaticNavigation(target) else { return decisionHandler(.cancel) }
-        remember(target, mainFrame: frame)
-        return decisionHandler(.allow)
+      // The document of the frame that navigates: a web page's own frame,
+      // not the core's page around it.
+      let frame = action.targetFrame ?? action.sourceFrame
+      switch EmbedPolicy.navigation(
+        target, frameUrl: frame.request.url?.absoluteString, linkActivated: action.navigationType == .linkActivated)
+      {
+      case .allow: decisionHandler(.allow)
+      case .allowAndRemember:
+        remember(target, mainFrame: action.targetFrame?.isMainFrame ?? true)
+        decisionHandler(.allow)
+      case .cancel: decisionHandler(.cancel)
+      case .openOutside:
+        openOutside(target)
+        decisionHandler(.cancel)
       }
-      if EmbedPolicy.allowsInlineFragmentNavigation(target) { return decisionHandler(.allow) }
-      guard EmbedPolicy.allowedExternalLink(target) != nil else { return decisionHandler(.cancel) }
-      guard
-        EmbedPolicy.opensExternally(targetUrl: target, currentUrl: webView.url?.absoluteString, userActivated: true)
-      else {
-        remember(target, mainFrame: frame)
-        return decisionHandler(.allow)
-      }
-      openOutside(target)
-      decisionHandler(.cancel)
     }
 
     private func remember(_ target: String, mainFrame: Bool) {
@@ -316,14 +431,17 @@ enum EmbedAddress {
       _ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
       decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
     ) {
-      if webView === self.webView, let http = response.response as? HTTPURLResponse, http.statusCode >= 400,
-        let url = http.url?.absoluteString,
-        EmbedPolicy.surfacesLoadFailure(
-          isForMainFrame: response.isForMainFrame, remoteEmbedUrls: pageDocuments, requestUrl: url)
+      // A web page's own document answering is the one word the sheet has
+      // of its frame.
+      if webView === self.webView, !response.isForMainFrame, let url = response.response.url?.absoluteString,
+        EmbedPolicy.surfacesLoadFailure(isForMainFrame: false, remoteEmbedUrls: pageDocuments, requestUrl: url)
       {
-        decisionHandler(.cancel)
-        failed(strings.embedLoadFailedWithStatus(status: http.statusCode))
-        return
+        let status = (response.response as? HTTPURLResponse)?.statusCode ?? 200
+        load.pageAnswered(status: status)
+        if status >= 400 {
+          decisionHandler(.cancel)
+          return show()
+        }
       }
       // Nothing the page links to is saved: what a web view cannot show is
       // not downloaded, as on Flutter's page.
@@ -331,8 +449,9 @@ enum EmbedAddress {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-      guard webView === self.webView, state == .loading else { return }
-      show(.shown)
+      guard webView === self.webView else { return }
+      load.wrapperFinished()
+      show()
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -353,14 +472,14 @@ enum EmbedAddress {
         // WebKit's "frame load interrupted", for a navigation cancelled.
         !(error.domain == "WebKitErrorDomain" && error.code == 102)
       else { return }
-      failed(error.localizedDescription.isEmpty ? strings.embedLoadFailed : error.localizedDescription)
+      failed(.said(error.localizedDescription))
     }
 
     /// WebKit ended the page's process (memory, or long in the background):
     /// it says so, and Retry makes the page again.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
       guard webView === self.webView else { return }
-      failed(strings.embedLoadFailed)
+      failed(.said(""))
     }
 
     // MARK: What the page asks of the app

@@ -50,6 +50,29 @@ public enum EmbedPolicy {
     return remoteEmbedUrls.contains { documentKey($0) == request }
   }
 
+  public enum Navigation: Equatable, Sendable {
+    case allow
+    /// Allowed; in a web page's frame, a document of that page, whose
+    /// failure the sheet says.
+    case allowAndRemember
+    case cancel
+    /// Cancelled here, and opened outside the app.
+    case openOutside
+  }
+
+  /// What the sheet does with a navigation, as Flutter's page decides it
+  /// (`_handleNavigationAction`). `frameUrl` is the document of the frame
+  /// that navigates: a fragment of it is the same page, which stays.
+  public static func navigation(_ target: String, frameUrl: String?, linkActivated: Bool) -> Navigation {
+    guard !target.isEmpty else { return .cancel }
+    guard hasUserActivation(hasGesture: nil, linkActivated: linkActivated) else {
+      return allowsAutomaticNavigation(target) ? .allowAndRemember : .cancel
+    }
+    if allowsInlineFragmentNavigation(target) { return .allow }
+    guard allowedExternalLink(target) != nil else { return .cancel }
+    return opensExternally(targetUrl: target, currentUrl: frameUrl, userActivated: true) ? .openOutside : .allowAndRemember
+  }
+
   /// `parseAllowedExternalLink`: http, https and mailto only.
   public static func allowedExternalLink(_ url: String) -> URL? {
     let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
