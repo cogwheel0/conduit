@@ -117,20 +117,13 @@ final class VoiceService {
   }
 
   /// What Settings › Voice shows. Whether the server speaks and transcribes
-  /// is asked of the server again, as its admin may have changed it since,
-  /// and the answer is held for the rest ([BackendConfigNotifier]); with no
-  /// answer, the config held already says.
+  /// is asked of the server again, as its admin may have changed it since.
+  /// The asking is [BackendConfigNotifier.refresh]'s, which holds the answer
+  /// for the rest and drops one that arrives after the session changed; with
+  /// no answer, the config held already says.
   Future<BackendConfig?> _freshConfig() async {
-    final api = _container.read(apiServiceProvider);
-    if (api == null) return null;
     try {
-      final fresh = await api.getBackendConfig();
-      if (fresh != null) {
-        await _container
-            .read(backendConfigProvider.notifier)
-            .cacheForServer(fresh, api.serverConfig.id);
-        if (identical(_container.read(apiServiceProvider), api)) return fresh;
-      }
+      await _container.read(backendConfigProvider.notifier).refresh();
     } on Object {
       // Offline, or the server will not say.
     }
