@@ -20,6 +20,8 @@ import 'package:conduit_core/features/chat/providers/context_attachments_provide
 import 'package:conduit_core/features/chat/providers/remap_route_sync_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
     show markHermesFile;
+import 'package:conduit_core/features/tools/providers/tools_providers.dart'
+    show selectedToolIdsProvider;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -498,13 +500,21 @@ void main() {
 
       await refused(
         turns.send(
-          const SendTurn(text: 'And then?', openChat: true, followUp: true),
+          const SendTurn(
+            text: 'And then?',
+            openChat: true,
+            followUp: true,
+            folderId: 'folder-kiln',
+          ),
         ),
         ConduitErrorCodes.unsupported,
         'contextNotOffered',
       );
       check(app.read(contextAttachmentsProvider)).length.equals(1);
       check(app.read(chatMessagesProvider)).isEmpty();
+      // Refused before anything was written: its folder is not left for the
+      // next new chat.
+      check(app.read(pendingFolderIdProvider)).isNull();
     });
   });
 
@@ -518,6 +528,8 @@ void main() {
         .read(contextAttachmentsProvider.notifier)
         .addNote(noteId: 'note-glaze', displayName: 'Glaze notes');
     final note = app.read(contextAttachmentsProvider).single;
+    // The tools the app's composer has chosen, which the request leaves out.
+    app.read(selectedToolIdsProvider.notifier).set(<String>['tool-kiln']);
 
     final accepted = await turns.send(
       SendTurn(
@@ -548,6 +560,9 @@ void main() {
     ]).deepEquals(<String>['harbor-model', 'kiln-model']);
     check(jsonEncode(sent)).contains('file-kiln-log');
     check(jsonEncode(sent)).contains('note-glaze');
+    check(sent['tool_ids'])
+        .isA<List<Object?>>()
+        .deepEquals(<String>['tool-kiln']);
     check(trayNames()).isEmpty();
     check(app.read(contextAttachmentsProvider)).isEmpty();
     check(trayLog).deepEquals(<String>[
@@ -697,6 +712,7 @@ void main() {
           text: 'Which glaze is this?',
           openChat: true,
           folderId: 'folder-kiln',
+          model: 'kiln-model',
           compareModels: const <String>['kiln-model', 'harbor-model'],
           shownTray: <String>[composerTrayFileKey(picture)],
         ),
@@ -794,5 +810,103 @@ void main() {
     }, fireImmediately: true);
     addTearDown(answering.close);
     await idle.future;
+  });
+
+  test('a refused comparison leaves the folder a newer draft chose, though it '
+      'is the same folder', () async {
+    final app = runtime.container;
+    final picture = attachUploaded(
+      'glaze.png',
+      'data:image/png;base64,${base64Encode(utf8.encode('glaze'))}',
+    );
+    // While the send waits, the person starts New Chat and picks the same
+    // folder again.
+    var chosen = false;
+    final folder = app.listen<String?>(pendingFolderIdProvider, (_, next) {
+      if (next != 'folder-kiln' || chosen) return;
+      chosen = true;
+      scheduleMicrotask(() {
+        app.read(pendingFolderIdProvider.notifier)
+          ..clear()
+          ..set('folder-kiln');
+      });
+    });
+    addTearDown(folder.close);
+
+    await refused(
+      turns.send(
+        SendTurn(
+          text: 'Which glaze is this?',
+          openChat: true,
+          folderId: 'folder-kiln',
+          compareModels: const <String>['kiln-model', 'harbor-model'],
+          shownTray: <String>[composerTrayFileKey(picture)],
+        ),
+      ),
+      ConduitErrorCodes.invalidParams,
+      'visionUnsupported',
+    );
+
+    check(chosen).isTrue();
+    check(app.read(pendingFolderIdProvider)).equals('folder-kiln');
+  });
+
+  test(
+    'a comparison refused for a temporary chat says so as the core does',
+    () async {
+      final app = runtime.container;
+      app.read(temporaryChatEnabledProvider.notifier).set(true);
+
+      await refused(
+        turns.send(
+          const SendTurn(
+            text: 'Which glaze, then?',
+            openChat: true,
+            compareModels: <String>['harbor-model', 'kiln-model'],
+          ),
+        ),
+        ConduitErrorCodes.invalidParams,
+        'unavailable',
+      );
+      check(app.read(chatMessagesProvider)).isEmpty();
+    },
+  );
+
+  test('a follow-up retires the context it stored, not context added while '
+      'it was being stored', () async {
+    final chatId = await glazeChatOpenInApp();
+    final app = runtime.container;
+    final context = app.read(contextAttachmentsProvider.notifier)
+      ..addNote(noteId: 'note-glaze', displayName: 'Glaze notes');
+    // The person adds a note once the message shows, before it is stored.
+    final shown = app.listen<List<ChatMessage>>(chatMessagesProvider, (
+      _,
+      next,
+    ) {
+      if (next.any((m) => m.content == 'How thick should it be?') &&
+          app.read(contextAttachmentsProvider).length == 1) {
+        context.addNote(noteId: 'note-kiln', displayName: 'Kiln notes');
+      }
+    });
+    addTearDown(shown.close);
+
+    final accepted = await turns.send(
+      SendTurn(
+        chatId: chatId,
+        text: 'How thick should it be?',
+        openChat: true,
+        followUp: true,
+      ),
+    );
+    await hears(
+      (e) =>
+          e.event == ConduitEvents.turnFinished &&
+          e.payload['messageId'] == accepted.assistantMessageId,
+    );
+    await appIdle(chatId);
+
+    check(jsonEncode(owui.chats.completions.last)).contains('note-glaze');
+    check(app.read(contextAttachmentsProvider).map((a) => a.displayName))
+        .deepEquals(<String>['Kiln notes']);
   });
 }
