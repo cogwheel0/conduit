@@ -50,13 +50,13 @@ use conduit_protocol::{
     NoteRecordingDto, NoteRecordingRef, NoteRecordingState, NoteRef, NoteSave, NoticeLevel, events,
     methods,
 };
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState, Position, Textarea, TextareaState};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Action, AnyElement, App, AsyncApp, ClickEvent, Context, Entity, EventEmitter, ExternalPaths,
-    FocusHandle, Focusable as _, FontWeight, Role, SharedString, Subscription, Task, WeakEntity,
-    Window, div, px, relative,
+    FocusHandle, Focusable as _, FontWeight, KeyDownEvent, Role, SharedString, Subscription, Task,
+    WeakEntity, Window, div, px, relative,
 };
 use serde_json::Value;
 
@@ -185,7 +185,7 @@ pub struct NotePane {
     pub detail: Option<NoteDetail>,
     pub load: Load,
     pub editor: Entity<NoteEditor>,
-    pub title: Entity<InputState>,
+    pub title: Entity<TextareaState>,
     pub page_id: String,
     /// The page as last loaded or saved (the file-link merge's base).
     base_ops: Vec<Value>,
@@ -292,8 +292,15 @@ impl NotePane {
             });
             e
         });
-        let title = cx
-            .new(|cx| InputState::new(window, cx).placeholder(l.desktop_note_title_placeholder()));
+        let title = cx.new(|cx| {
+            // It wraps, so a long title stays in the text's column; Return
+            // is no line break (it goes on into the text, as from a one-line
+            // field: the title's key handler stops the key it passes on).
+            TextareaState::new(window, cx)
+                .auto_grow(1, 6)
+                .submit_on_enter(true)
+                .placeholder(l.desktop_note_title_placeholder())
+        });
         let dictation = {
             let connection = stores.connection.clone();
             cx.new(|cx| {
@@ -316,9 +323,23 @@ impl NotePane {
             cx.subscribe_in(
                 &title,
                 window,
-                |this, _, e: &InputEvent, window, cx| match e {
-                    InputEvent::Change => this.edited(cx),
-                    InputEvent::PressEnter { .. } => {
+                |this, title, e: &InputEvent, window, cx| match e {
+                    InputEvent::Change => {
+                        // A title is one line: a break typed with Shift or
+                        // pasted becomes a space.
+                        let value = title.read(cx).value();
+                        if value.contains(['\n', '\r']) {
+                            let one = |s: &str| s.replace("\r\n", " ").replace(['\n', '\r'], " ");
+                            title.update(cx, |t, cx| {
+                                let caret = one(&value[..t.cursor().min(value.len())]);
+                                t.set_value(one(&value), window, cx);
+                                let at = caret.encode_utf16().count() as u32;
+                                t.set_cursor_position(Position::new(0, at), window, cx);
+                            });
+                        }
+                        this.edited(cx)
+                    }
+                    InputEvent::PressEnter { shift: false, .. } => {
                         let focus = this.editor.read(cx).focus.clone();
                         window.focus(&focus, cx);
                     }
@@ -1125,15 +1146,17 @@ impl Render for NotePane {
                 let editable = self.editable();
                 let title_size = t.metrics.body + 12.;
                 let hint = cx.l10n().desktop_note_title_placeholder();
-                crate::views::forms::follow_placeholder(&self.title, hint, window, cx);
-                let title_input = Input::new(&self.title)
+                if *self.title.read(cx).presentation().placeholder() != hint {
+                    self.title
+                        .update(cx, |i, cx| i.set_placeholder(hint, window, cx));
+                }
+                let title_input = Textarea::new(&self.title)
                     .appearance(false)
                     .bordered(false)
                     .px_0()
                     // Kit's field sets a 20 pt line whatever the type's
                     // size, which cuts the large title's descenders: give
-                    // it a line (and a box) of its own size.
-                    .h(px((title_size * 1.5).round()))
+                    // it a line of its own size (it grows a line at a time).
                     .line_height(px((title_size * 1.3).round()))
                     .text_size(px(title_size))
                     .font_weight(FontWeight::BOLD)
@@ -1160,7 +1183,21 @@ impl Render for NotePane {
                             .pb(px(4.))
                             .child(date),
                     )
-                    .child(div().pb(px(10.)).child(title_input))
+                    .child(
+                        div()
+                            .pb(px(10.))
+                            // The Return the field passes on (it submits)
+                            // would still arrive as typed text: stop it.
+                            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                                let k = &ev.keystroke;
+                                if k.key == "enter" && !k.modifiers.modified() {
+                                    let focus = this.editor.read(cx).focus.clone();
+                                    window.focus(&focus, cx);
+                                    cx.stop_propagation();
+                                }
+                            }))
+                            .child(title_input),
+                    )
                     .child(self.editor.clone())
                     .children(self.waiting_recordings(&t, cx))
                     .children(self.listed_files(&t, cx))
