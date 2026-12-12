@@ -1,5 +1,6 @@
 {
   "modelId": "fake-model",
   "draft": {},
-  "accountDefaults": true
+  "accountDefaults": true,
+  "openChat": false
 }

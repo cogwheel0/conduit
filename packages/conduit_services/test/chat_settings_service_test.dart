@@ -2,16 +2,26 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show pendingOpenWebUiChatSettingsProvider;
+import 'package:conduit_core/features/chat/providers/remap_route_sync_provider.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/settings_service.dart'
+    show appSettingsProvider;
+import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
-/// `chatSettings.*` across an account change.
+import 'support/core.dart';
+import 'support/fake_owui_auth_server.dart';
+
+/// `chatSettings.*` across an account change, and for the app's new chat.
 void main() {
   test("a chat's settings read under one account are not the next one's",
       () async {
@@ -50,5 +60,208 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('only a host showing a chat of its own serves the app\'s open chat, '
+      'whose draft is the app\'s', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    Future<void> refused(Future<Object?> call, String code) => expectLater(
+      call,
+      throwsA(isA<RpcError>().having((e) => e.code, 'code', code)),
+    );
+
+    final daemon = ChatSettingsService(container);
+    await refused(
+      daemon.get(const ChatSettingsQuery(openChat: true)),
+      ConduitErrorCodes.unsupported,
+    );
+    await refused(
+      daemon.save(const ChatSettingsEdit(openChat: true)),
+      ConduitErrorCodes.unsupported,
+    );
+    final phone = ChatSettingsService(
+      container,
+      openChat: () => const OpenChat(),
+    );
+    await refused(
+      phone.check(
+        const ChatSettingsEdit(
+          openChat: true,
+          draft: <String, dynamic>{'temperature': 0.2},
+        ),
+      ),
+      ConduitErrorCodes.invalidParams,
+    );
+  });
+
+  group("the app's new chat", () {
+    late Directory temporary;
+    late CoreRuntime runtime;
+    late FakeOwuiAuthServer owui;
+    late TurnsService turns;
+    late ChatSettingsService settings;
+
+    setUp(() async {
+      temporary = Directory.systemTemp.createTempSync('chat-settings-open');
+      addTearDown(() => temporary.deleteSync(recursive: true));
+      runtime = await startTestCore(temporary);
+      addTearDown(runtime.dispose);
+      // As the app keeps it from startup: its open chat follows the server's
+      // id for a new chat.
+      final remaps = runtime.container.listen(
+        remapRouteSyncProvider,
+        (_, _) {},
+      );
+      addTearDown(remaps.close);
+      final events = EventBus();
+      turns = TurnsService(runtime.container, events, followsAppChat: true);
+      addTearDown(turns.dispose);
+      settings = ChatSettingsService(
+        runtime.container,
+        scopeOf: turns.scopeOf,
+        openChat: turns.openChat,
+      );
+      owui = await FakeOwuiAuthServer.start(
+        users: const {
+          'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+        },
+      );
+      addTearDown(owui.close);
+      owui.models = const <String>['harbor-model'];
+      final accounts = AccountsService(
+        runtime.container,
+        events: events,
+        turns: turns,
+      );
+      addTearDown(accounts.dispose);
+      final auth = AuthService(runtime.container);
+      addTearDown(auth.dispose);
+      await accounts.add(
+        AddAccount(
+          server: ServerDraft(name: 'Lab', url: owui.url),
+          force: true,
+        ),
+      );
+      await auth.loginWithPassword(
+        const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+      );
+      final id = (await accounts.list()).activeAccountId!;
+      final certified = Completer<void>();
+      final watch = runtime.container.listen<String?>(
+        openWebUiCertifiedDatabaseServerProvider,
+        (_, next) {
+          if (next == id && !certified.isCompleted) certified.complete();
+        },
+        fireImmediately: true,
+      );
+      await certified.future;
+      watch.close();
+      final models = await readSettled(
+        runtime.container,
+        modelsProvider.future,
+      );
+      runtime.container
+          .read(selectedModelProvider.notifier)
+          .set(models.firstWhere((m) => m.id == 'harbor-model'));
+    });
+
+    const french = ChatSettingFieldEdit(
+      key: 'system',
+      mode: ChatSettingMode.custom,
+      text: 'Answer in French.',
+    );
+
+    test('settings saved before the first message are the ones the app\'s '
+        'send makes the chat with', () async {
+      final edit = const ChatSettingsEdit(
+        openChat: true,
+        fields: <ChatSettingFieldEdit>[french],
+      );
+      // Only where the app's own sheet offers its editor.
+      await expectLater(
+        settings.save(edit),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.unsupported,
+          ),
+        ),
+      );
+      expect(
+        runtime.container.read(pendingOpenWebUiChatSettingsProvider),
+        isEmpty,
+      );
+      await runtime.container
+          .read(appSettingsProvider.notifier)
+          .setAdvancedFeaturesEnabled(true);
+
+      final saved = await settings.save(edit);
+      expect(saved.saved, isTrue);
+      expect(saved.chatId, isNull);
+      expect(
+        runtime.container.read(pendingOpenWebUiChatSettingsProvider),
+        <String, dynamic>{'system': 'Answer in French.'},
+      );
+      final read = await settings.get(const ChatSettingsQuery(openChat: true));
+      expect(read.systemPrompt.text, 'Answer in French.');
+      expect(read.params, <String, dynamic>{'system': 'Answer in French.'});
+
+      final accepted = await turns.send(
+        const SendTurn(model: 'harbor-model', text: 'Hello', openChat: true),
+      );
+      final chat = owui.chats.stored[accepted.chatId]!['chat'] as Map;
+      expect(chat['params'], <String, dynamic>{'system': 'Answer in French.'});
+      expect(
+        runtime.container.read(pendingOpenWebUiChatSettingsProvider),
+        isEmpty,
+        reason: 'the chat holds them now',
+      );
+    });
+
+    test('once the app has a stored chat open, the new chat\'s settings are '
+        'refused and nothing is written', () async {
+      const chatId = 'chat-kiln';
+      owui.chats.seed(chatId, userId: 'user-ada', title: 'Kiln schedule');
+      await runtime.container
+          .read(syncEngineProvider.notifier)
+          .pullChatNow(chatId);
+      runtime.container
+          .read(activeConversationProvider.notifier)
+          .set(
+            await readSettled(
+              runtime.container,
+              loadConversationProvider(chatId).future,
+            ),
+          );
+
+      for (final call in <Future<Object?> Function()>[
+        () => settings.get(const ChatSettingsQuery(openChat: true)),
+        () => settings.save(
+          const ChatSettingsEdit(
+            openChat: true,
+            fields: <ChatSettingFieldEdit>[french],
+          ),
+        ),
+      ]) {
+        await expectLater(
+          call(),
+          throwsA(
+            isA<RpcError>()
+                .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+                .having((e) => e.args['reason'], 'reason', 'closed'),
+          ),
+        );
+      }
+      expect(
+        runtime.container.read(pendingOpenWebUiChatSettingsProvider),
+        isEmpty,
+      );
+      final stored = await settings.get(
+        const ChatSettingsQuery(chatId: chatId, openChat: true),
+      );
+      expect(stored.chatId, chatId);
+    });
   });
 }
