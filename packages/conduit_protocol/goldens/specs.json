@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "wire-ba78222515bd",
+  "protocolVersion": "wire-7f0fbff1fd7d",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -900,6 +900,11 @@
       "name": "composer.knowledge",
       "params": "KnowledgeQuery",
       "result": "KnowledgeList"
+    },
+    {
+      "name": "composer.setTemporary",
+      "params": "ComposerTemporary",
+      "result": "OkResult"
     },
     {
       "name": "drafts.get",

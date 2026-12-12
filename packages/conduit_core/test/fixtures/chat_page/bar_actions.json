@@ -1,80 +1,100 @@
 {
-  "about": "Shared cases for the chat page's top bar (the core's chatBarActions): the temporary switch or Save Chat in its place, Computer, and New Chat. `chat` is the open chat's id, null for a new chat (or one held as new through its first send); a `local:` id is a temporary chat. Absent inputs are false. Every id is invented.",
+  "about": "Shared cases for the chat page's top bar (the core's chatBarActions): the temporary switch or Save Chat in its place, Computer, New Chat, and whether the switch is locked. `chat` is the open chat's id, null for a new chat; a `local:` id is a temporary chat, or the placeholder of a chat being stored. `held`: the bar keeps a new chat's actions through its first send. Absent inputs are false. Every id is invented.",
   "cases": [
     {
       "name": "a new Open WebUI chat offers the switch and no New Chat",
       "inputs": { "chat": null },
-      "expected": { "temporary": "toggle", "computer": false, "newChat": false }
+      "expected": { "temporary": "toggle", "computer": false, "newChat": false, "temporaryLocked": false }
     },
     {
       "name": "a new chat with the switch on still offers the switch",
       "inputs": { "chat": null, "temporary": true },
-      "expected": { "temporary": "toggle", "computer": false, "newChat": false }
+      "expected": { "temporary": "toggle", "computer": false, "newChat": false, "temporaryLocked": false }
     },
     {
       "name": "a stored chat offers New Chat and no switch",
       "inputs": { "chat": "c1", "hasMessages": true },
-      "expected": { "temporary": "none", "computer": false, "newChat": true }
+      "expected": { "temporary": "none", "computer": false, "newChat": true, "temporaryLocked": false }
     },
     {
       "name": "a temporary chat with messages offers Save Chat",
       "inputs": { "chat": "local:t1", "hasMessages": true, "temporary": true },
-      "expected": { "temporary": "save", "computer": false, "newChat": true }
+      "expected": { "temporary": "save", "computer": false, "newChat": true, "temporaryLocked": false }
     },
     {
       "name": "a temporary chat being made, still without messages, keeps the switch",
       "inputs": { "chat": "local:t1", "temporary": true },
-      "expected": { "temporary": "toggle", "computer": false, "newChat": true }
+      "expected": { "temporary": "toggle", "computer": false, "newChat": true, "temporaryLocked": false }
     },
     {
       "name": "the server keeping every chat temporary offers neither",
       "inputs": { "chat": null, "temporaryChatEnforced": true },
-      "expected": { "temporary": "none", "computer": false, "newChat": false }
+      "expected": { "temporary": "none", "computer": false, "newChat": false, "temporaryLocked": false }
     },
     {
       "name": "an enforced temporary chat with messages cannot be saved",
       "inputs": { "chat": "local:t1", "hasMessages": true, "temporary": true, "temporaryChatEnforced": true },
-      "expected": { "temporary": "none", "computer": false, "newChat": true }
+      "expected": { "temporary": "none", "computer": false, "newChat": true, "temporaryLocked": false }
     },
     {
       "name": "Hermes offers neither the switch nor Computer",
       "inputs": { "chat": null, "hermes": true, "computerAvailable": true },
-      "expected": { "temporary": "none", "computer": false, "newChat": false }
+      "expected": { "temporary": "none", "computer": false, "newChat": false, "temporaryLocked": false }
     },
     {
       "name": "a new LibreChat chat offers the switch only to turn it off",
       "inputs": { "chat": null, "libreChat": true, "temporary": true },
-      "expected": { "temporary": "toggle", "computer": false, "newChat": false }
+      "expected": { "temporary": "toggle", "computer": false, "newChat": false, "temporaryLocked": false }
     },
     {
       "name": "a new LibreChat chat with the switch off has none",
       "inputs": { "chat": null, "libreChat": true },
-      "expected": { "temporary": "none", "computer": false, "newChat": false }
+      "expected": { "temporary": "none", "computer": false, "newChat": false, "temporaryLocked": false }
     },
     {
       "name": "a saved LibreChat chat has no switch, even with temporary on",
       "inputs": { "chat": "c2", "hasMessages": true, "libreChat": true, "temporary": true },
-      "expected": { "temporary": "none", "computer": false, "newChat": true }
+      "expected": { "temporary": "none", "computer": false, "newChat": true, "temporaryLocked": false }
     },
     {
       "name": "LibreChat offers no Computer",
       "inputs": { "chat": "c2", "hasMessages": true, "libreChat": true, "computerAvailable": true },
-      "expected": { "temporary": "none", "computer": false, "newChat": true }
+      "expected": { "temporary": "none", "computer": false, "newChat": true, "temporaryLocked": false }
     },
     {
       "name": "Computer shows where the terminal offers one",
       "inputs": { "chat": "c1", "hasMessages": true, "computerAvailable": true },
-      "expected": { "temporary": "none", "computer": true, "newChat": true }
+      "expected": { "temporary": "none", "computer": true, "newChat": true, "temporaryLocked": false }
     },
     {
       "name": "a Direct model with a reserved identity offers no Computer",
       "inputs": { "chat": null, "reservedDirect": true, "computerAvailable": true },
-      "expected": { "temporary": "toggle", "computer": false, "newChat": false }
+      "expected": { "temporary": "toggle", "computer": false, "newChat": false, "temporaryLocked": false }
     },
     {
       "name": "a new chat's first message shows New Chat before the chat exists",
       "inputs": { "chat": null, "hasMessages": true },
-      "expected": { "temporary": "toggle", "computer": false, "newChat": true }
+      "expected": { "temporary": "toggle", "computer": false, "newChat": true, "temporaryLocked": true }
+    },
+    {
+      "name": "a first send whose chat does not exist yet locks the switch, while the bar holds the new chat's actions",
+      "inputs": { "chat": null, "hasMessages": true, "held": true },
+      "expected": { "temporary": "toggle", "computer": false, "newChat": false, "temporaryLocked": true }
+    },
+    {
+      "name": "the placeholder of a chat being stored keeps the switch locked",
+      "inputs": { "chat": "local:p1", "hasMessages": true },
+      "expected": { "temporary": "toggle", "computer": false, "newChat": true, "temporaryLocked": true }
+    },
+    {
+      "name": "the placeholder of a chat being stored, held, shows a new chat's actions and stays locked",
+      "inputs": { "chat": "local:p1", "hasMessages": true, "held": true },
+      "expected": { "temporary": "toggle", "computer": false, "newChat": false, "temporaryLocked": true }
+    },
+    {
+      "name": "a temporary chat with messages is its own, held or not: Save Chat, unlocked",
+      "inputs": { "chat": "local:t1", "hasMessages": true, "temporary": true, "held": true },
+      "expected": { "temporary": "save", "computer": false, "newChat": true, "temporaryLocked": false }
     }
   ]
 }

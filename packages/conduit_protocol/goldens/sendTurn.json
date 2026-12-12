@@ -39,5 +39,6 @@
   ],
   "compareModels": [],
   "temporary": false,
-  "openChat": false
+  "openChat": false,
+  "followUp": false
 }

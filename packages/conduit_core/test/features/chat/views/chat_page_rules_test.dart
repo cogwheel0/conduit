@@ -38,6 +38,7 @@ void main() {
                   updatedAt: now,
                 ),
           hasMessages: flag(inputs, 'hasMessages'),
+          held: flag(inputs, 'held'),
           temporary: flag(inputs, 'temporary'),
           temporaryChatEnforced: flag(inputs, 'temporaryChatEnforced'),
           hermes: flag(inputs, 'hermes'),
@@ -49,6 +50,7 @@ void main() {
           'temporary': actions.temporary.name,
           'computer': actions.computer,
           'newChat': actions.newChat,
+          'temporaryLocked': actions.temporaryLocked,
         }).deepEquals(testCase['expected'] as Map<String, dynamic>);
       });
     }

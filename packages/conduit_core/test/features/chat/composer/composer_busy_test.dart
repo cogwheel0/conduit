@@ -47,6 +47,7 @@ void main() {
           files: flag(inputs, 'files'),
           uploading: flag(inputs, 'uploading'),
           sendingDraft: flag(inputs, 'sendingDraft'),
+          voiceCall: flag(inputs, 'voiceCall'),
         );
         check(actions).equals((
           stop: expected['stop'] as bool,
@@ -55,6 +56,7 @@ void main() {
           returnKey: ComposerBusyReturn.values.byName(
             expected['returnKey'] as String,
           ),
+          voiceCall: expected['voiceCall'] as bool,
         ));
       });
     }

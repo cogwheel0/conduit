@@ -14,5 +14,6 @@
     "llama3.2:1b"
   ],
   "temporary": false,
-  "openChat": false
+  "openChat": false,
+  "followUp": false
 }

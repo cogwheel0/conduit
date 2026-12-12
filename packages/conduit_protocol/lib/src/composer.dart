@@ -22,6 +22,16 @@ abstract class ToolSummary with _$ToolSummary {
       _$ToolSummaryFromJson(json);
 }
 
+/// Params for `composer.setTemporary`: the app composer's temporary chat
+/// switch turned [on] or off.
+@freezed
+abstract class ComposerTemporary with _$ComposerTemporary {
+  const factory ComposerTemporary({required bool on}) = _ComposerTemporary;
+
+  factory ComposerTemporary.fromJson(Map<String, dynamic> json) =>
+      _$ComposerTemporaryFromJson(json);
+}
+
 /// What the composer may offer for the next turn.
 ///
 /// Decided by the daemon from the server's permissions and the selected

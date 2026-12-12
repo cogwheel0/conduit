@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-ba78222515bd"
+public let protocolVersion = "wire-7f0fbff1fd7d"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -12763,9 +12763,11 @@ public struct ChatSettingFieldEdit: Codable, Equatable, Sendable {
   }
 }
 
-/// Params for `chatSettings.check` and `chatSettings.save`: every field
-/// the editor shows, as it holds them. Only what differs from what is saved
-/// is written; the rest stays exactly as stored.
+/// Params for `chatSettings.check` and `chatSettings.save`: only the
+/// fields the person changed, as the editor holds them. A field left out
+/// stays as the chat has it, so a value changed elsewhere meanwhile is kept.
+/// A field cleared to the user's default is still sent, with
+/// [ChatSettingMode.inherit].
 public struct ChatSettingsEdit: Codable, Equatable, Sendable {
   public var chatId: String?
   public var modelId: String?
@@ -17049,6 +17051,32 @@ public struct ToolSummary: Codable, Equatable, Sendable {
     try container.encode(self.name, forKey: .name)
     try container.encodeIfPresent(self.description, forKey: .description)
     try container.encode(self.device, forKey: .device)
+  }
+}
+
+/// Params for `composer.setTemporary`: the app composer's temporary chat
+/// switch turned [on] or off.
+public struct ComposerTemporary: Codable, Equatable, Sendable {
+  public var on: Bool
+
+  public init(
+    on: Bool
+  ) {
+    self.on = on
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case on
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.on = try container.decode(Bool.self, forKey: .on)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.on, forKey: .on)
   }
 }
 
@@ -42814,7 +42842,8 @@ public struct SendTurn: Codable, Equatable, Sendable {
   /// Open WebUI toggle filters chosen in the + menu.
   public var filterIds: [String]
   /// "Compare Models": the two models to answer side by side. Empty for an
-  /// ordinary turn; [model] is then ignored.
+  /// ordinary turn; [model] is then ignored. With [shownTray], every model
+  /// gets the tray's files and context.
   public var compareModels: [String]
   /// Start a conversation the server never stores.
   ///
@@ -42849,9 +42878,16 @@ public struct SendTurn: Codable, Equatable, Sendable {
   /// a Direct connection on the device. Null keeps the rule without it: a
   /// send in the open chat is refused (`composerHolds`) while the tray
   /// holds anything.
-  /// Not with [fileIds], [context], [knowledge] or [compareModels], nor
+  /// Not with [fileIds], [context], [knowledge] or [followUp], nor
   /// without [openChat] (`invalidParams`).
   public var shownTray: [String]?
+  /// With [openChat]: a suggested follow-up tapped, sent as the app's own
+  /// follow-up is. It takes the context attachments the app composer's
+  /// tray holds as it is sent, and leaves its files there for the next
+  /// message, so it is not refused (`composerHolds`) for them. Not with
+  /// [shownTray], [fileIds], [context], [knowledge] or [compareModels], nor
+  /// without [openChat] (`invalidParams`).
+  public var followUp: Bool
 
   public init(
     chatId: String? = nil,
@@ -42871,7 +42907,8 @@ public struct SendTurn: Codable, Equatable, Sendable {
     folderId: String? = nil,
     chatParams: [String: JSONValue]? = nil,
     openChat: Bool = false,
-    shownTray: [String]? = nil
+    shownTray: [String]? = nil,
+    followUp: Bool = false
   ) {
     self.chatId = chatId
     self.model = model
@@ -42891,6 +42928,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     self.chatParams = chatParams
     self.openChat = openChat
     self.shownTray = shownTray
+    self.followUp = followUp
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -42912,6 +42950,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     case chatParams
     case openChat
     case shownTray
+    case followUp
   }
 
   public init(from decoder: Decoder) throws {
@@ -42934,6 +42973,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     self.chatParams = try container.decodeIfPresent([String: JSONValue].self, forKey: .chatParams)
     self.openChat = try container.decodeIfPresent(Bool.self, forKey: .openChat) ?? false
     self.shownTray = try container.decodeIfPresent([String].self, forKey: .shownTray)
+    self.followUp = try container.decodeIfPresent(Bool.self, forKey: .followUp) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -42956,6 +42996,7 @@ public struct SendTurn: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.chatParams, forKey: .chatParams)
     try container.encode(self.openChat, forKey: .openChat)
     try container.encodeIfPresent(self.shownTray, forKey: .shownTray)
+    try container.encode(self.followUp, forKey: .followUp)
   }
 }
 
@@ -49679,6 +49720,22 @@ public enum Methods {
     public typealias Result = ConduitProtocol.KnowledgeList
   }
 
+  /// The temporary chat switch of the app's own composer, for the chat it
+  /// has open (`chats.open`). Refused (`rpc.unsupported`) by a host with no
+  /// such chat, such as the desktop's daemon, whose windows send
+  /// `SendTurn.temporary`; refused (`conflict`, `temporaryLocked`) while the
+  /// open chat's first message is on its way and its chat is not made yet,
+  /// and (`conflict`, `temporaryNotOffered`) where the chat page's bar shows
+  /// no switch: Save Chat, a stored or Hermes chat, or a server that keeps
+  /// every chat temporary.
+  ///
+  /// `composer.setTemporary`: ComposerTemporary -> OkResult.
+  public enum ComposerSetTemporary: ConduitMethod {
+    public static let name = "composer.setTemporary"
+    public typealias Params = ConduitProtocol.ComposerTemporary
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
   /// The composer's draft for a chat (or a new chat), as the account's
   /// database keeps it.
   ///
@@ -52975,6 +53032,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "access.principals", params: "AccessPrincipalQuery", result: "AccessPrincipals"),
   MethodSpec(name: "composer.options", params: "ComposerOptionsQuery", result: "ComposerOptions"),
   MethodSpec(name: "composer.knowledge", params: "KnowledgeQuery", result: "KnowledgeList"),
+  MethodSpec(name: "composer.setTemporary", params: "ComposerTemporary", result: "OkResult"),
   MethodSpec(name: "drafts.get", params: "DraftRef", result: "Draft"),
   MethodSpec(name: "drafts.save", params: "DraftSave", result: "Draft"),
   MethodSpec(name: "queue.get", params: "ChatRef", result: "QueueState"),
@@ -54281,6 +54339,7 @@ public enum Conformance {
     "ComposerOptions",
     "ComposerOptionsQuery",
     "ComposerSearch",
+    "ComposerTemporary",
     "ComputerHandleRef",
     "ComputerOpen",
     "ComputerScope",
@@ -55112,6 +55171,7 @@ public enum Conformance {
     case "ComposerOptions": return try json.roundTrip(ComposerOptions.self)
     case "ComposerOptionsQuery": return try json.roundTrip(ComposerOptionsQuery.self)
     case "ComposerSearch": return try json.roundTrip(ComposerSearch.self)
+    case "ComposerTemporary": return try json.roundTrip(ComposerTemporary.self)
     case "ComputerHandleRef": return try json.roundTrip(ComputerHandleRef.self)
     case "ComputerOpen": return try json.roundTrip(ComputerOpen.self)
     case "ComputerScope": return try json.roundTrip(ComputerScope.self)

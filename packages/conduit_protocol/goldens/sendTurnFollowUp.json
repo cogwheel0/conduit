@@ -1,0 +1,17 @@
+{
+  "chatId": "chat-1",
+  "text": "What about the north side?",
+  "toolIds": [],
+  "knowledge": [],
+  "webSearch": false,
+  "imageGeneration": false,
+  "codeInterpreter": false,
+  "fileIds": [],
+  "context": [],
+  "mentions": [],
+  "filterIds": [],
+  "compareModels": [],
+  "temporary": false,
+  "openChat": true,
+  "followUp": true
+}

@@ -272,17 +272,6 @@ bool chatHeaderHoldsNewChatActions({
   required bool holdExpired,
 }) => hasMessages && !hasSettledConversation && !holdExpired;
 
-/// Whether [conversation] is the chat's own: a server chat, or a local one
-/// the user chose to keep temporary. A local placeholder for a chat that is
-/// being saved is not settled yet.
-@visibleForTesting
-bool chatHeaderConversationSettled({
-  required Conversation? conversation,
-  required bool temporaryChatEnabled,
-}) =>
-    conversation != null &&
-    (temporaryChatEnabled || !isTemporaryChat(conversation.id));
-
 @visibleForTesting
 Widget debugBuildChatEmptyStateViewportForTesting({
   required EdgeInsetsGeometry padding,
@@ -5566,9 +5555,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final activeConversation = ref.watch(activeConversationProvider);
     final isTemporary = ref.watch(temporaryChatEnabledProvider);
     final hasMessages = ref.watch(hasChatMessagesProvider);
-    final hasSettledConversation = chatHeaderConversationSettled(
+    final hasSettledConversation = chatConversationSettled(
       conversation: activeConversation,
-      temporaryChatEnabled: isTemporary,
+      temporary: isTemporary,
     );
     // Through a first send the bar keeps the new chat's actions until the
     // conversation exists, then changes once to the chat's own.
@@ -5578,7 +5567,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
     // While held, the actions are a new chat's: no conversation, no messages.
     final actionsConversation = holdsNewChatActions ? null : activeConversation;
-    final actionsSeeMessages = hasMessages && !holdsNewChatActions;
     final tintColor = context.conduitTheme.textPrimary;
     final controlExtent = conduitScaledControlExtent(context);
     final selectedModel = ref.watch(selectedModelProvider);
@@ -5586,8 +5574,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         (selectedModel != null && isHermesModel(selectedModel)) ||
         isNativeHermesConversation(activeConversation);
     final bar = chatBarActions(
-      chat: actionsConversation,
-      hasMessages: actionsSeeMessages,
+      chat: activeConversation,
+      hasMessages: hasMessages,
+      held: holdsNewChatActions,
       temporary: isTemporary,
       temporaryChatEnforced: ref.watch(temporaryChatEnforcedProvider),
       hermes: isHermes,
@@ -5598,9 +5587,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           selectedModel != null && hasReservedDirectIdentity(selectedModel),
       computerAvailable: ref.watch(computerAvailableProvider),
     );
-    // The send has read the setting already, so the switch stays inert until
-    // its chat exists, however long that takes, even after the bar's hold.
-    final temporaryToggleLocked = hasMessages && !hasSettledConversation;
+    // The switch stays inert until its chat exists, however long that takes,
+    // even after the bar's hold.
+    final temporaryToggleLocked = bar.temporaryLocked;
     // The native page's bar shows the same, from this build's facts.
     _nativeBar = (
       actions: bar,

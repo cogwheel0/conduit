@@ -520,6 +520,12 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     text: 'What changed since yesterday?',
     openChat: true,
   ),
+  'sendTurnFollowUp': const SendTurn(
+    chatId: 'chat-1',
+    text: 'What about the north side?',
+    openChat: true,
+    followUp: true,
+  ),
   'sendTurnShownTray': const SendTurn(
     chatId: 'chat-1',
     text: 'Compare these two',
@@ -6316,6 +6322,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     key: 'reasoning_effort',
     value: 'high',
   ),
+  'composerTemporary': const ComposerTemporary(on: true),
   'composerOptionsQuery': const ComposerOptionsQuery(
     chatId: 'chat-1',
     modelId: 'fake-model',
