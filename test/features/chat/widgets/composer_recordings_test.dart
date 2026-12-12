@@ -323,11 +323,16 @@ void main() {
       if (succeed) return 'Words said here.';
       throw PlatformException(code: 'TRANSCRIPTION_FAILED');
     });
+    final shared = Completer<void>();
     final container = ProviderContainer(
       overrides: [
         composerDraftContextProvider.overrideWithValue(owner),
         appSettingsProvider.overrideWith(_Settings.new),
         serverSpeechProviderProvider.overrideWithValue(null),
+        recordingShareProvider.overrideWithValue((_) async {
+          shared.complete();
+          throw StateError('the share sheet could not open');
+        }),
       ],
     );
 
@@ -464,6 +469,27 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Error'), findsOneWidget);
       expect(await retried(), [5, 0, 6, 0]);
+
+      // An Export error here, then a failure noted earlier joins the draft
+      // (another chat's recordings moved into this one): the Export error
+      // is newer, and stays.
+      store.recordings.clearFailure('green-kite');
+      await note('gold-kite', ComposerRecordingFailure.transcription);
+      await tester.tap(find.byIcon(Icons.more_horiz).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Export Recording').last);
+      await pumpDatabaseOperation(tester, () => shared.future);
+      await tester.pumpAndSettle();
+      await pumpDatabaseOperation(
+        tester,
+        () => record('gold-kite', [7, 0, 8, 0]),
+      );
+      await tester.pumpAndSettle();
+      await openError();
+      expect(
+        find.text('Could not export this recording. Try again.'),
+        findsOneWidget,
+      );
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
       container.dispose();

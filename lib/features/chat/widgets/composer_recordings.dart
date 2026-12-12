@@ -79,10 +79,6 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
   bool get _ownsInput =>
       mounted && ref.read(composerDraftContextProvider) == widget.owner;
 
-  Map<String, ComposerRecordingFailureNote> get _failures =>
-      ref.read(composerRecordingFailuresProvider(widget.owner)).value ??
-      const {};
-
   static MapEntry<String, ComposerRecordingFailureNote>? _newest(
     Map<String, ComposerRecordingFailureNote> failures,
   ) {
@@ -119,10 +115,11 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
   }
 
   void _setLocal(_RecordingError kind, String id) => setState(
+    // Every draft's: a failure noted before it may join this draft later.
     () => _local = (
       kind: kind,
       id: id,
-      after: _newest(_failures)?.value.noted ?? 0,
+      after: widget.owner.store?.recordings.lastNoted ?? 0,
     ),
   );
 
