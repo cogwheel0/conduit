@@ -6,7 +6,13 @@ const routes: Record<string,string> = {
 }
 
 type Options = { attachments: {files:boolean}, attachmentRoute?: {destination:string} }
-type FileInfo = { id: string, name: string, size: number, contentType?: string }
+export type FileInfo = { id: string, name: string, size: number, contentType?: string }
+
+export function fileHeaders(name:string,type:string) {
+  const headers: Record<string,string> = {'x-conduit-filename':encodeURIComponent(name)}
+  if (type && /^[a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+$/.test(type)) headers['content-type'] = type
+  return headers
+}
 
 async function destination(host: NativeModule, chat: string, modelId: string) {
   const options = await call<Options>(host,'composer.options',{
@@ -26,8 +32,7 @@ export const attachmentSources: Pick<Sources,'attachmentTarget'|'uploadFile'|'re
       throw Error('No attachment route')
     }
     if (target !== await destination(host,chat,model)) throw Error('Attachment destination changed')
-    const headers: Record<string,string> = {'x-conduit-filename':encodeURIComponent(name)}
-    if (type && /^[a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+$/.test(type)) headers['content-type'] = type
+    const headers = fileHeaders(name,type)
     if (target === 'device' || target === 'libreChat') headers['x-conduit-model'] = encodeURIComponent(model)
     if (target === 'device') {
       if (chat !== 'new') headers['x-conduit-chat'] = encodeURIComponent(chat)

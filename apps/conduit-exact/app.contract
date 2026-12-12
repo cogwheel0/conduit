@@ -63,11 +63,13 @@ shape NotePage
   depth: number
 
 shape SavedNote
+  snapshot: option<Editor>
   id: string
   issue: string
   recovered: bool
 
 shape Editor
+  files: Choice[]
   pages: NotePage[]
   removed: bool
   id: string
@@ -289,13 +291,23 @@ component App
   derive currentPage = match editor { case some(o) => o.page, case none => "" }
   derive pages = match editor { case some(o) => o.pages, case none => [] }
   derive pagePath = match pages.filter(p => p.id == currentPage).at(0) { case some(p) => p.path, case none => "" }
+  state notePick = false
+  state attachingNoteFile = ""
+  state attachingName = ""
+  state attachingType = ""
+  state detachChoice = ""
+  state detachingId = ""
+  state fileAction = ""
+  derive noteFiles = match editor { case some(o) => o.files, case none => [] }
+  derive filePending = attachingNoteFile != "" or detachingId != ""
+  mutation fileUpdate as shape Editor refreshes notebook then finishFile
   mutation opened as shape Editor then enterEditor
   mutation written as shape SavedNote refreshes notebook then finishNote
   mutation erased as shape Reply refreshes notebook
   mutation pinned as shape Reply refreshes notebook
   derive editable = match editor { case some(o) => o.editable, case none => false }
   derive dirty = match editor { case some(o) => noteTitle != o.title or noteBody != o.body or (o.id == "" and noteBody != ""), case none => false }
-  derive saving = pending(opened) or pending(written) or pending(erased) or pending(pinned)
+  derive saving = notePick or pending(fileUpdate) or pending(opened) or pending(written) or pending(erased) or pending(pinned)
   state tray: Attachment[] = []
   state picking = false
   state messageId = ""
@@ -463,7 +475,7 @@ component App
   action submitNoteSearch
     noteTerm = noteQuery.trim()
   action syncNotes
-    if not saving and not pending(notesPull)
+    if not saving and not pending(notebook) and not pending(notesPull)
       send notesPull = pageChats("refresh", false)
   action startNote(id: string, initial: string)
     if not saving
@@ -471,6 +483,8 @@ component App
       noteProblem = ""
       send opened = openNote(id, initial, "", "")
   action enterEditor
+    clearNoteFile()
+    fileAction = ""
     noteWriteAttempted = false
     editor = opened
     noteTitle = match opened { case some(o) => o.title, case none => "" }
@@ -488,6 +502,7 @@ component App
       match editor
         case some(o)
           if o.page != page
+            clearNoteFile()
             nextPage = page
             if dirty
               writeNote(false)
@@ -499,13 +514,15 @@ component App
   action bodyChanged(v: string)
     noteBody = v
   action save
+    clearNoteFile()
     nextPage = ""
     writeNote(false)
   action keepNote
+    clearNoteFile()
     nextPage = ""
     writeNote(true)
   action writeNote(copy: bool)
-    if editable and dirty and not saving
+    if editable and dirty and not pending(written) and not pending(fileUpdate)
       match editor
         case some(o)
           noteWriteAttempted = true
@@ -517,12 +534,67 @@ component App
       if result.recovered
         leaveEditor()
         showModal("recovered-note")
+      else if filePending
+        editor = result.snapshot
+        noteBody = match result.snapshot { case some(o) => o.body, case none => noteBody }
+        noteTitle = match result.snapshot { case some(o) => o.title, case none => noteTitle }
+        applyNoteFile(result.snapshot, detachingId, attachingNoteFile, attachingName, attachingType)
       else if nextPage != ""
         let account = match editor { case some(o) => o.account, case none => "" }
         send opened = openNote(result.id, "", nextPage, account)
       else
         leaveEditor()
+  action selectNoteFile
+    clearNoteFile()
+    if editable and not saving
+      notePick = true
+      showPicker("note-picker")
+  action cancelNoteFile
+    notePick = false
+  action pickedNote(files: Picked[])
+    notePick = false
+    match files.at(0)
+      case some(f)
+        if f.path != "" and top(nav).name == "editor"
+          updateNoteFile("", f.path, f.name, f.type)
+      case none
+  action askDetach(id: string)
+    clearNoteFile()
+    detachChoice = id
+    showModal("detach-note-file")
+  action confirmDetach
+    updateNoteFile(detachChoice, "", "", "")
+  action clearNoteFile
+    detachingId = ""
+    attachingNoteFile = ""
+    attachingName = ""
+    attachingType = ""
+  action updateNoteFile(remove: string, location: string, name: string, mime: string)
+    if dirty
+      nextPage = ""
+      detachingId = remove
+      attachingNoteFile = location
+      attachingName = name
+      attachingType = mime
+      writeNote(false)
+    else
+      applyNoteFile(editor, remove, location, name, mime)
+  action applyNoteFile(snapshot: option<Editor>, remove: string, location: string, name: string, mime: string)
+    match snapshot
+      case some(o)
+        if o.editable and o.id != ""
+          fileAction = remove == "" ? "attach" : "detach"
+          send fileUpdate = noteFile(o.id, o.page, o.account, remove, location, name, mime)
+      case none
+    clearNoteFile()
+  action finishFile
+    editor = fileUpdate
+    noteBody = match fileUpdate { case some(o) => o.body, case none => "" }
+    noteTitle = match fileUpdate { case some(o) => o.title, case none => "" }
+    fileAction = ""
   action leaveEditor
+    clearNoteFile()
+    fileAction = ""
     editor = none
     noteBody = ""
     noteTitle = ""
@@ -1458,7 +1530,7 @@ component App
               button id="back" press=back disabled=saving
                 text t("back")
               h2 t("notes") flex="1 1 5rem" min-width=0 overflow-wrap="break-word"
-              button min-height=48 min-width=48 press=syncNotes disabled=(saving or pending(notesPull)) aria-label=t("desktopWorkspaceKnowledgeRefreshFiles") testId="refresh-notes"
+              button min-height=48 min-width=48 press=syncNotes disabled=(saving or pending(notebook) or pending(notesPull)) aria-label=t("desktopWorkspaceKnowledgeRefreshFiles") testId="refresh-notes"
                 image "symbol:refresh"
               button press=startNote("", "") disabled=saving aria-label=t("createNote") testId="create-note"
                 image "symbol:add"
@@ -1486,10 +1558,12 @@ component App
                       image "symbol:delete"
         if e.name == "editor"
           column navigationKey=`${e.id}` position="absolute" inset=0 padding=12 gap=8
-            header display="flex" align-items="center" justify-content="space-between" gap=8
+            header display="flex" align-items="center" justify-content="space-between" flex-wrap="wrap" gap=8
               button id="back" press=back disabled=saving testId="leave-editor"
                 text t("back")
               if editable
+                button min-width=48 min-height=48 press=selectNoteFile aria-label=t("attach") testId="attach-note" disabled=(saving or noteProblem != "" or (not dirty and match editor { case some(o) => o.id == "", case none => true }))
+                  image "symbol:add"
                 button press=save disabled=(not dirty or saving) testId="save-note"
                   text t("save")
               else
@@ -1508,6 +1582,20 @@ component App
               text t("errorMessage") role="alert"
             else if match editor { case some(o) => o.removed, case none => false }
               text t("notePageRemoved") role="alert"
+            if editable
+              input id="note-picker" type="file" display="none" change=pickedNote cancel=cancelNoteFile aria-label=t("attachments") testId="note-picker"
+            if pending(fileUpdate)
+              progress aria-label=t("queuedDraftUploading")
+            if fileAction != "" and failed(fileUpdate)
+              text (fileAction == "attach" ? t("failedToAttachContent") : t("workspaceKnowledgeFileDetachFailed")) role="alert" testId="note-file-error"
+            if noteFiles.length > 0
+              list id="note-files" appearance="none" max-height=132
+                for f in noteFiles key=f.id
+                  row padding="4px 8px"
+                    text f.name flex=1 min-width=0 overflow-wrap="break-word"
+                    if editable
+                      button press=askDetach(f.id) disabled=saving min-height=48 min-width=48 aria-label=t("removeFile") testId=`detach-${f.id}`
+                        image "symbol:delete"
             input value=noteTitle input=titleChanged aria-label=t("calendarFieldTitle") placeholder=t("untitled") testId="note-title" disabled=(not editable or saving) min-height=48
             if editable
               textarea value=noteBody input=bodyChanged markup="markdown" placeholder=t("writeNote") aria-label=t("writeNote") flex=1 min-height=0 testId="note-body" disabled=saving
@@ -1736,6 +1824,12 @@ component App
           text t("workspaceEditorKeepEditing")
         button commandfor="discard-revision" command="close" press=closeRevision testId="discard-revision-button" destructive=true
           text t("noteDiscardChanges")
+      dialog id="detach-note-file" role="alertdialog" aria-label=t("removeFileConfirm")
+        text t("removeFileConfirm")
+        button commandfor="detach-note-file" command="close" testId="cancel-detach"
+          text t("cancel")
+        button commandfor="detach-note-file" command="close" press=confirmDetach testId="confirm-detach" destructive=true
+          text t("removeFile")
       dialog id="recovered-note" role="alertdialog" aria-label=t("desktopNoteRecovered")
         text t("desktopNoteRecovered")
         button commandfor="recovered-note" command="close"

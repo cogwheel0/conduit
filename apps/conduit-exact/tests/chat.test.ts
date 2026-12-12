@@ -488,3 +488,56 @@ test('note pages use their own edit base and preserve drafts after refusals', as
   expect(await save()).toMatchObject({issue:'account'})
   await expect(sources.openNote(['one','','main','fern'], ...env)).rejects.toThrow()
 })
+
+test('a note upload stays on its page and account through the file picker and upload', async () => {
+  const log: string[] = []
+  let account = 'fern'
+  let changed = false
+  let removed = false
+  let readOnly = false
+  const file = {id:'file',name:'Leaf.txt',size:8,contentType:'text/plain'}
+  const host: NativeModule = {
+    available:true, watch() {}, call() { throw Error('No synchronous RPC') },
+    async later({method,params}) {
+      const detail = {
+        summary:{id:'garden',title:'Tree',canEdit:!readOnly},pageId:removed?'main':'bud',
+        markdown:'Leaf',ops:[{insert:'Leaf'}],pages:[],files:[],
+      }
+      if (method === 'accounts.list') return {result:{activeAccountId:account}}
+      if (method === 'notes.get') return {result:{note:detail}}
+      if (method === 'upload') {
+        expect(params).toMatchObject({route:'/upload',headers:{'x-conduit-filename':'Leaf.txt'}})
+        log.push('upload')
+        if (changed) account = 'oak'
+        return {result:file}
+      }
+      if (method === 'notes.attach') {
+        expect(params).toEqual({noteId:'garden',pageId:'bud',file})
+        log.push('attach')
+        return {result:{...detail,files:[file]}}
+      }
+      if (method === 'notes.detach') {
+        expect(params).toEqual({noteId:'garden',pageId:'bud',fileId:'file'})
+        log.push('detach')
+        return {result:detail}
+      }
+      return {result:{}}
+    },
+  }
+  const env = [{} as Store,{} as Storage,host] as const
+  const add = () => sources.noteFile(['garden','bud','fern','','app:/tmp/picked/leaf','Leaf.txt','text/plain'], ...env)
+  const drop = () => sources.noteFile(['garden','bud','fern','file','','',''], ...env)
+  expect((await add()).files).toEqual([{id:'file',name:'Leaf.txt'}])
+  expect((await drop()).files).toEqual([])
+  readOnly = true
+  await expect(add()).rejects.toThrow()
+  await expect(drop()).rejects.toThrow()
+  readOnly = false
+  removed = true
+  await expect(add()).rejects.toThrow()
+  removed = false
+  changed = true
+  await expect(add()).rejects.toThrow()
+  await expect(add()).rejects.toThrow()
+  expect(log).toEqual(['upload','attach','detach','upload'])
+})

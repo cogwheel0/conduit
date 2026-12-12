@@ -17,7 +17,7 @@ and backends have the feature.
 | Answers | Inline citations and source navigation, math, syntax highlighting, code actions, tool approvals, file previews, status history and interactive content. |
 | Composer | Attachment sources and previews, upload progress and cancellation, file budgets, recordings, mentions, prompt and tool selection, expanded editing, and queue recovery with files. |
 | Voice | Dictation, playback, calls, device routing and background controls where the host provides them. |
-| Notes | Attachments, conflict resolution, sharing, permission changes and offline editing. |
+| Notes | Multiple file selection, previews and downloads, upload progress and cancellation, recordings, conflict resolution, sharing, permission changes and offline editing. |
 | Settings | The core's page descriptions, account and chat data, appearance and accessibility, model defaults, message actions, privacy, notifications and integrations. |
 | Connectivity | Show live-update health from chat as well as Settings, report sync state and surface conflicts and queued sends across conversations. |
 | Navigation | Tablet and split-view layouts, keyboard and focus navigation, deep links, large type, screen-reader navigation and long-list performance across screens. |
