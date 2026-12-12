@@ -211,6 +211,7 @@ shape Branch
   indent: number
 
 shape Thread
+  hasOlder: bool
   branchable: bool
   title: string
   rows: Message[]
@@ -341,6 +342,11 @@ component App
   resource catalog = options(active) as shape Catalog else empty()
   resource reading = showChat(windowState.visibilityState == "visible" and windowState.hasFocus ? active : "") as shape Reply else empty()
   resource thread = transcript(active) as shape Thread else empty()
+  state olderChat = ""
+  state earlierAnchor = ""
+  mutation older as shape Reply refreshes thread
+  task restoreAnchor when olderChat != "" and olderChat == active and current(thread) and not pending(older) and not pending(thread) key=olderChat
+    change(restoreEarlier)
   derive acceptedId = match sent { case some(r) => r.id, case none => "" }
   task savedChat when active != "" and active == acceptedId and history.rows.filter(c => c.id == active).length > 0 key=active
     change(reconcileSent)
@@ -508,6 +514,8 @@ component App
     if touched and active != "" and not privateDraft
       send stored = storeDraft(active, draft)
   action leaveChat
+    earlierAnchor = ""
+    olderChat = ""
     expandedMessage = ""
     suggestionFrom = ""
     revisionChat = ""
@@ -626,6 +634,8 @@ component App
     secret = ""
     recovery = not recovery
   action resetAccount
+    earlierAnchor = ""
+    olderChat = ""
     draftGateway = ""
     showSessions = false
     showArchivedSessions = false
@@ -676,6 +686,15 @@ component App
   action models
     refresh catalog
     nav = push(nav, "/models")
+  action loadOlder
+    if current(thread) and thread.hasOlder and not pending(older) and not pending(thread)
+      olderChat = active
+      earlierAnchor = match thread.rows.at(0) { case some(m) => m.id, case none => "" }
+      send older = earlierMessages(active)
+  action restoreEarlier
+    if earlierAnchor != "" and not failed(older) and not failed(thread) and thread.rows.filter(m => m.id == earlierAnchor).length > 0
+      scrollIntoView("transcript", earlierAnchor, block="center", behavior="instant")
+    earlierAnchor = ""
   action retryDraft
     if failed(restored)
       refresh restored
@@ -999,7 +1018,13 @@ component App
             if failed(thread) or failed(reading)
               button press=retry testId="retry-chat"
                 text t("retry")
-            list id="transcript" appearance="none" virtualized=true scroll-start="end" scrollFollowEnd=true keyboardDismissMode="interactive" flex=1 min-height=0
+            list id="transcript" testId="transcript" appearance="none" virtualized=true scroll-start="end" scrollFollowEnd=true keyboardDismissMode="interactive" flex=1 min-height=0
+              if current(thread) and thread.hasOlder
+                column padding="4px 12px"
+                  if olderChat == active and failed(older)
+                    text t("desktopChannelOlderFailed") testId="older-error"
+                  button min-height=48 press=loadOlder disabled=(pending(older) or pending(thread)) testId="load-older"
+                    text (pending(older) ? t("desktopChannelLoadingOlder") : t("desktopLoadOlderMessages")) overflow-wrap="break-word"
               for m in thread.rows key=m.id
                 column align-items=(m.mine ? "flex-end" : "flex-start") padding="4px 12px"
                   if m.author != ""

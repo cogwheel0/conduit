@@ -32,6 +32,7 @@ type Message = Version & {
   serverRows?: {title: string, body: string}[], files?: {name: string}[],
 }
 type Detail = {
+  hasOlder?: boolean
   summary: Summary, messages: Message[], readOnly: boolean,
   abilities: { deleteMessages: boolean, continueResponse: boolean, branch?: boolean },
 }
@@ -120,8 +121,13 @@ export const sources: Sources = {
       selected: list.selectedId ?? '',
     }
   },
+  earlierMessages: async ([id], _store, _storage, host) => {
+    // The core merges pages, cursor resets and in-flight turns into chats.get.
+    await call(host,'chats.loadOlder',{id})
+    return {id}
+  },
   transcript: async ([id], _store, _storage, host) => {
-    const empty = { title: '', rows: [], branchable: false, deletable: false, continuable: false, streaming: false, readOnly: false, error: false }
+    const empty = { title: '', rows: [], hasOlder: false, branchable: false, deletable: false, continuable: false, streaming: false, readOnly: false, error: false }
     if (!host?.available) return empty
     host.watch('thread')
     const { chatId } = scope(id)
@@ -142,6 +148,7 @@ export const sources: Sources = {
       ? last.blocks?.find(b => b.kind === 'followUps')?.followUps ?? [] : []
     return {
       title: chat.summary.title,
+      hasOlder: !!chat.hasOlder,
       readOnly, streaming,
       branchable: !!chat.abilities.branch,
       deletable: chat.abilities.deleteMessages,
