@@ -2782,6 +2782,12 @@ impl SidebarView {
         } else {
             (None, None, false)
         };
+        // The pin the row shows is said after its date, as a chat row's.
+        let description = match (description, row.pinned) {
+            (Some(d), true) => Some(format!("{d}, {}", l.pinned())),
+            (None, true) => Some(l.pinned()),
+            (d, false) => d,
+        };
         let line = ItemLine {
             id: id.clone().into(),
             icon: row.icon.unwrap_or_else(|| item_icon(&item)),
@@ -2871,6 +2877,7 @@ impl SidebarView {
             status: Some(l.desktop_chat_running().into()),
             unread: self.hermes_shows_unread(session, cx),
             unread_spoken: Some(l.desktop_unread().into()),
+            pinned_spoken: Some(l.pinned().into()),
             ..Default::default()
         };
         let hovered = self.hovered.as_deref() == Some(id.as_str());
@@ -3986,6 +3993,7 @@ impl SidebarView {
             } else {
                 l.desktop_unread().into()
             }),
+            pinned_spoken: Some(l.pinned().into()),
         };
         let state = RowState {
             selected: self.is_selection(&KeyRow::Chat(id.clone())),
@@ -4124,9 +4132,10 @@ impl SidebarView {
         let cursor = self.cursor.as_ref() == Some(&key_row);
         let snippet = visible_snippet(hit);
         let query = hit_query(self.stores.chat_list.read(cx), self.shown_history(cx));
+        // What the row shows: the title, its date, then the snippet.
         let label = match &snippet {
-            Some((text, _)) => format!("{title}, {text}"),
-            None => title.to_string(),
+            Some((text, _)) => format!("{title}, {spoken}, {text}"),
+            None => format!("{title}, {spoken}"),
         };
         let click_id = id.clone();
         let key = selected && self.list_focused;
@@ -4155,7 +4164,6 @@ impl SidebarView {
             .id(ElementId::Name(format!("hit-{id}").into()))
             .role(Role::TreeItem)
             .aria_label(SharedString::from(label))
-            .aria_description(SharedString::from(spoken))
             .aria_selected(spoken_selection(selected, self.list_focused))
             .when(cursor && self.list_focused, |d| d.aria_active_descendant())
             .w_full()
@@ -9971,15 +9979,29 @@ mod selection_tests {
             s.go_to_area(Area::Channels, window, cx)
         });
         vcx.run_until_parked();
-        assert_eq!(
+        let (marked, time) = (
             label(vcx),
-            "Tide tables, Unread",
+            dates::stamp_in(
+                now,
+                &Local::now(),
+                dates::Dated::ByHeading,
+                &L10n::new("en"),
+            )
+            .1,
+        );
+        assert_eq!(
+            marked,
+            format!("Tide tables, {time}, Unread"),
             "the chat on screen marked unread showed no mark"
         );
 
         view.update_in(vcx, |s, window, cx| s.go_to_area(Area::Chats, window, cx));
         vcx.run_until_parked();
-        assert_eq!(label(vcx), "Tide tables", "the selected row drew a mark");
+        assert_eq!(
+            label(vcx),
+            format!("Tide tables, {time}"),
+            "the selected row drew a mark"
+        );
     }
 
     /// A copy made under one account, answered after another signs in, is

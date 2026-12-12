@@ -34,6 +34,9 @@ pub struct ChatRow {
     /// open chat). VoiceOver hears `unread_spoken` after the title.
     pub unread: bool,
     pub unread_spoken: Option<SharedString>,
+    /// What VoiceOver says for the pin after the time ("Pinned"); English
+    /// when unset.
+    pub pinned_spoken: Option<SharedString>,
 }
 
 impl ChatRow {

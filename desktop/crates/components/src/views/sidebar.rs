@@ -248,10 +248,20 @@ pub fn row_spinner(id: &str, size: f32, color: Hsla, still: bool) -> AnyElement 
     }
 }
 
-/// What VoiceOver hears for chat row `chat` drawn in `state`: its title,
-/// then its note, its Unread mark or what its answer is doing.
+/// What VoiceOver hears for chat row `chat` drawn in `state`: what the
+/// row shows (its title, its time or date, "Pinned"), then its note, its
+/// Unread mark or what its answer is doing. All in the name, which
+/// VoiceOver reads with hints off too.
 pub fn chat_row_label(chat: &ChatRow, state: RowState) -> String {
     let mut label = chat.title.to_string();
+    if !chat.time_spoken.is_empty() {
+        label.push_str(", ");
+        label.push_str(&chat.time_spoken);
+    }
+    if chat.pinned {
+        label.push_str(", ");
+        label.push_str(chat.pinned_spoken.as_ref().map_or("Pinned", |s| s.as_ref()));
+    }
     if let Some(note) = &chat.note {
         label.push_str(", ");
         label.push_str(note);
@@ -376,7 +386,6 @@ pub fn chat_row(
         // A row of the sidebar's outline (Finder's and Mail's source lists).
         .role(Role::TreeItem)
         .aria_label(SharedString::from(label))
-        .aria_description(chat.time_spoken.clone())
         .aria_selected(spoken_selection(state.selected, state.keyboard))
         .relative()
         .h(px(m.row_height))
