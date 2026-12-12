@@ -919,6 +919,8 @@ impl DictationStore {
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let status = status.await.unwrap_or_default();
                 let whisper = status.engine == "local" && status.local_ready;
+                // This Mac's recognizer, which the daemon hears nothing of.
+                let here = on_this_mac && !whisper;
                 let result: Result<String, String> = if !on_this_mac || whisper {
                     rpc.call::<methods::RecordingsTranscribe>(&RecordingTranscribe {
                         id: reference.id.clone(),
@@ -937,6 +939,9 @@ impl DictationStore {
                     s.busy = None;
                     match result {
                         Ok(text) if !text.trim().is_empty() => {
+                            if here {
+                                s.transcribed_here(&id);
+                            }
                             cx.emit(DictationEvent::Transcribed(text.trim().to_string()));
                         }
                         Ok(_) => {
@@ -1009,13 +1014,14 @@ impl DictationStore {
                 }
                 match result {
                     Ok(list) => {
-                        s.adopt_recordings(list.recordings);
+                        // Before the list is read: it may say what is left.
                         if matches!(
                             s.notice,
                             Some(Notice::TranscriptionFailed(_)) | Some(Notice::DiscardFailed)
                         ) {
                             s.notice = None;
                         }
+                        s.adopt_recordings(list.recordings);
                     }
                     Err(e) => {
                         log::warn!("recordings.discard: {e}");

@@ -9,6 +9,13 @@ use conduit_protocol::{RecordingDto, RecordingFailure};
 use super::{DictationStore, Notice};
 
 impl DictationStore {
+    /// Recording `id` was transcribed by this Mac's recognizer. The daemon
+    /// heard nothing of it and may still keep an earlier failure, which
+    /// this window no longer says.
+    pub(super) fn transcribed_here(&mut self, id: &str) {
+        self.dismissed_failure = Some(id.to_string());
+    }
+
     /// The draft's recordings as the daemon lists them, with the newest
     /// failed transcription's notice when nothing else is said.
     pub(super) fn adopt_recordings(&mut self, recordings: Vec<RecordingDto>) {
@@ -116,16 +123,42 @@ mod tests {
         assert_eq!(notice(&store, cx), None);
     }
 
-    /// Discarding the failed recording clears what was said of it.
+    /// Discarding the failed recording clears what was said of it, and
+    /// another that failed is then said.
     #[gpui_kit::test]
     fn discarding_the_failed_recording_clears_its_notice(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        daemon.returns::<methods::RecordingsList>(list(vec![failed("a", 1)]));
-        daemon.returns::<methods::RecordingsDiscard>(list(vec![]));
+        daemon.returns::<methods::RecordingsList>(list(vec![failed("a", 1), failed("b", 2)]));
+        daemon.returns::<methods::RecordingsDiscard>(list(vec![failed("a", 1)]));
         let store = opened(&daemon, cx);
-        assert!(notice(&store, cx).is_some());
+        assert_eq!(
+            notice(&store, cx),
+            Some(Notice::TranscriptionFailed(Some("b".into())))
+        );
+        store.update(cx, |s, cx| s.discard("b", cx));
+        cx.run_until_parked();
+        assert_eq!(
+            notice(&store, cx),
+            Some(Notice::TranscriptionFailed(Some("a".into())))
+        );
+        daemon.returns::<methods::RecordingsDiscard>(list(vec![]));
         store.update(cx, |s, cx| s.discard("a", cx));
         cx.run_until_parked();
+        assert_eq!(notice(&store, cx), None);
+    }
+
+    /// A recording this Mac's recognizer transcribed is not said to have
+    /// failed while the daemon still keeps its earlier failure.
+    #[gpui_kit::test]
+    fn a_recording_transcribed_on_this_mac_is_not_said_to_have_failed(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::RecordingsList>(list(vec![failed("a", 1)]));
+        let store = opened(&daemon, cx);
+        store.update(cx, |s, _| {
+            s.notice = None;
+            s.transcribed_here("a");
+        });
+        reread(&store, cx);
         assert_eq!(notice(&store, cx), None);
     }
 
