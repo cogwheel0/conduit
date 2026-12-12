@@ -29,6 +29,17 @@ final class PageNoticesTests: XCTestCase {
     notices.composer(nil, action: nil, revision: 5)
     XCTAssertTrue(notices.isEmpty)
   }
+  /// A notice for one conversation (an edit's refusal) is not said once the
+  /// page shows another, however long it waited for a sheet or an alert.
+  func testANoticeForAConversationThePageLeftIsNotSaid() {
+    var notices = PageNotices()
+    notices.page("The edit could not be sent.", conversation: 3)
+    notices.page("Saved elsewhere.")
+    XCTAssertEqual(notices.next(canPresent: true, conversation: 4)?.text, "Saved elsewhere.")
+    XCTAssertTrue(notices.isEmpty)
+    notices.page("The edit could not be sent.", conversation: 4)
+    XCTAssertEqual(notices.next(canPresent: true, conversation: 4)?.text, "The edit could not be sent.")
+  }
 }
 
 final class WebPageRefusalTests: XCTestCase {

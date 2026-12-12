@@ -131,7 +131,8 @@
       let chatId = model.chatId
       var entry = ChatSettingsEntry.none
       if let client {
-        let query = ChatSettingsQuery(chatId: chatId)
+        // The new chat's settings are the ones the app keeps for it.
+        let query = ChatSettingsQuery(chatId: chatId, openChat: chatId == nil)
         entry = (try? await client.call(Methods.ChatSettingsGet.self, query))?.entry ?? .none
       }
       guard model.conversation == conversation, model.chatId == chatId else { return [] }
@@ -160,11 +161,12 @@
           return UIAction(
             title: item == .chatSettings ? strings.chatSettingsTitle : strings.chatSettingsApplied,
             image: UIImage(systemName: "slider.horizontal.3")
-          ) { [weak self] _ in self?.handOff?(.chatSettings) }
+          ) { [weak self] _ in self?.presentChatSettings(chatId, conversation: conversation) }
         case .hermesContext:
+          guard let chatId else { return nil }
           return UIAction(
             title: strings.hermesContextUsage, image: UIImage(systemName: "gauge.with.dots.needle.33percent")
-          ) { [weak self] _ in self?.handOff?(.hermesContext) }
+          ) { [weak self] _ in self?.presentContext(chatId, conversation: conversation) }
         case .export:
           guard let chatId else { return nil }
           let json = UIAction(title: strings.chatExportJson, image: UIImage(systemName: "curlybraces")) {

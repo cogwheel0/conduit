@@ -74,8 +74,6 @@ class NativeChatPageHandOffs {
     required this.openComputer,
     required this.resolveChat,
     required this.openChat,
-    required this.openChatSettings,
-    required this.openHermesContext,
     required this.applyDraft,
     required this.openAttachments,
     required this.startDictation,
@@ -123,11 +121,6 @@ class NativeChatPageHandOffs {
   /// What Flutter shows, compared by `==`: a lookup that has to wait is
   /// dropped when this changed meanwhile, as `NativeScreens.present` does.
   final Object? Function()? whereShown;
-
-  /// Opens the chat's settings, and a Hermes chat's Context & Usage, in
-  /// Flutter's sheets, which take the page away while they are up.
-  final void Function() openChatSettings;
-  final void Function() openHermesContext;
 
   /// Puts [text], typed on the native page for the chat [chatId] (null: a
   /// new chat), into Flutter's composer, which keeps the draft; false when
@@ -735,14 +728,10 @@ class NativeChatPage implements NativeChatPageFlutterApi {
           final on = request.accepted;
           if (on == null) return false;
           handOffs.setTemporary(on);
-        // Each draws over the chat route, which the page leaves to while it
-        // is up and comes back to after (`watchNavigator`): no step aside.
+        // It draws over the chat route, which the page leaves to while it is
+        // up and comes back to after (`watchNavigator`): no step aside.
         case PlatformNativeChatPageHandOffKind.openComputer:
           handOffs.openComputer();
-        case PlatformNativeChatPageHandOffKind.chatSettings:
-          handOffs.openChatSettings();
-        case PlatformNativeChatPageHandOffKind.hermesContext:
-          handOffs.openHermesContext();
         case PlatformNativeChatPageHandOffKind.openChat:
           final chatId = request.chatId;
           if (chatId == null || chatId.isEmpty) return false;

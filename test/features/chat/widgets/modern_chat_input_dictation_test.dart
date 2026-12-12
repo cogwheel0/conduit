@@ -639,8 +639,6 @@ final _noHandOffs = NativeChatPageHandOffs(
   openComputer: () {},
   resolveChat: (_) => null,
   openChat: (_) async {},
-  openChatSettings: () {},
-  openHermesContext: () {},
   applyDraft: (_, _) => false,
   openAttachments: () {},
   startDictation: () {},

@@ -592,75 +592,65 @@ enum class PlatformNativeChatPageHandOffKind(val raw: Int) {
    * does.
    */
   OPEN_CHAT(7),
-  /**
-   * Open the chat's settings in Flutter's sheet (the editor, or what
-   * applies), which the native page leaves the screen to while it is up.
-   */
-  CHAT_SETTINGS(8),
-  /**
-   * Open the Hermes chat's Context & Usage in Flutter's sheet, which the
-   * native page leaves the screen to while it is up.
-   */
-  HERMES_CONTEXT(9),
   /** Show Flutter's chat page for the same chat until the next chat opens. */
-  STEP_ASIDE(10),
+  STEP_ASIDE(8),
   /**
    * The page's composer now holds `text` for the chat `chatId` (null: a
    * new chat); `revision` counts the page's edits.
    */
-  DRAFT(11),
+  DRAFT(9),
   /** Step aside, then open the composer's attach menu, as its plus does. */
-  ATTACH(12),
+  ATTACH(10),
   /**
    * Start dictation, as the composer's microphone does; the page stays and
    * draws it.
    */
-  DICTATE(13),
+  DICTATE(11),
   /** Stop dictating: the words so far stay in the draft. */
-  STOP_DICTATION(14),
+  STOP_DICTATION(12),
   /**
    * Stop dictating and put the draft back as it was before; the
    * recording is discarded.
    */
-  CANCEL_DICTATION(15),
+  CANCEL_DICTATION(13),
   /**
    * The page is about to send the draft as message `revision`: the
    * draft's saved recordings are noted.
    */
-  SEND_STARTED(16),
+  SEND_STARTED(14),
   /**
    * The send `revision` was taken (`accepted`), or refused: taken, the
    * recordings noted for it are discarded, as the composer's own send
    * discards them.
    */
-  SEND_SETTLED(17),
+  SEND_SETTLED(15),
   /**
    * Run the attach panel's action `text` (an id), as the standard page's
    * panel does: a picker the page presents (`presentPicker`), a switch, or
    * one Flutter draws, which runs once the page has stepped aside.
    */
-  ATTACH_ACTION(18),
+  ATTACH_ACTION(16),
   /**
    * Attach the files the page picked and copied (`paths`, shown as
    * `names`), as the composer's own Files (or, with `images`, Photos and
    * Camera) attaches its picks; `revision` is the picker's token.
    */
-  ATTACH_FILES(19),
+  ATTACH_FILES(17),
   /** Take the tray item `text` (its key) out of the tray. */
-  REMOVE_ATTACHMENT(20),
+  REMOVE_ATTACHMENT(18),
   /**
    * Read the answer `messageIds` names aloud (a grouped response's in
    * order, its last the one the reading goes by), or the version `version`
    * shown in its place, as its bar's Read aloud does; the page stays.
    */
-  READ_ALOUD(21),
+  READ_ALOUD(19),
   /** Stop reading aloud; the page stays. */
-  STOP_READ_ALOUD(22),
+  STOP_READ_ALOUD(20),
   /**
    * The person pressed the action the composer's notice `revision`
    * offered ([PlatformNativeChatPageState.composerNoticeAction]).
    */
-  COMPOSER_NOTICE_ACTION(23);
+  COMPOSER_NOTICE_ACTION(21);
 
   companion object {
     fun ofRaw(raw: Int): PlatformNativeChatPageHandOffKind? {
