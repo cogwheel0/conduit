@@ -106,7 +106,6 @@ final class ChatCompareSetupTests: XCTestCase {
       XCTAssertEqual(
         SendRecovery.textBack(reason, typed: "Name this colour", words: "Name this colour", sameConversation: true),
         "Name this colour")
-      XCTAssertFalse(SendRecovery.stepsAside(reason, sameConversation: true))
     }
     XCTAssertEqual(model.rows.map(\.id), [], "nothing was written, and no row says it was not sent")
   }

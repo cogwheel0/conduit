@@ -694,7 +694,6 @@ final _noHandOffs = NativeChatPageHandOffs(
   pickModel: () {},
   newChat: () {},
   openSettings: () {},
-  setTemporary: (_) {},
   openComputer: () {},
   resolveChat: (_) => null,
   openChat: (_) async {},

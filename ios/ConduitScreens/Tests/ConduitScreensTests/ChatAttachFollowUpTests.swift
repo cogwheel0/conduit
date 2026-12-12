@@ -557,3 +557,59 @@ final class McpContentModelTests: XCTestCase {
     XCTAssertEqual(failed.servers, .failed)
   }
 }
+
+/// A suggested follow-up tapped while the tray holds files: it goes as the
+/// app's own follow-up (`SendTurn.followUp`), and the page keeps it.
+@MainActor
+final class FollowUpSendTests: XCTestCase {
+  private let host = FakeHost()
+  private let tray = [
+    ChatPageFacts.TrayItem(key: "file:/tmp/shore.png", name: "shore.png", image: true, status: .completed),
+    ChatPageFacts.TrayItem(key: "context:w1", name: "Tides", context: true, status: .completed),
+  ]
+
+  private func shown() async -> TranscriptModel {
+    host.answer(Methods.EventsSubscribe.self, EventSubscription())
+    host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "c1"))
+    host.answer(
+      Methods.ChatsGet.self,
+      ChatResult(chat: ChatDetail(summary: ChatSummary(id: "c1", title: "Tides", updatedAtMs: 0))))
+    let model = TranscriptModel(client: host) { _ in }
+    await model.start()
+    for _ in 0..<50 { await Task.yield() }
+    return model
+  }
+
+  private func sendFollowUp(_ model: TranscriptModel, _ words: String) async throws {
+    let taken = ComposerRules.sendTakes(tray, draft: false)
+    _ = try await model.send(
+      words, files: taken.files.map { ChatFileDto(name: $0.name, image: $0.image) }, shownTray: taken.shown,
+      followUp: true)
+  }
+
+  func testItGoesAsAFollowUpWithNoFilesAndItsQuestionStays() async throws {
+    let model = await shown()
+    host.answer(
+      Methods.TurnsSend.self, SendTurnAccepted(chatId: "c1", userMessageId: "q1", assistantMessageId: "a1"))
+    try await sendFollowUp(model, "And tomorrow?")
+    let sent = host.params(Methods.TurnsSend.self)
+    XCTAssertEqual(sent.map(\.followUp), [true])
+    XCTAssertEqual(sent.map(\.shownTray), [nil], "the services take its context; its files stay in the tray")
+    XCTAssertEqual(model.rows.map(\.parts), [[.plain("And tomorrow?")]])
+    XCTAssertEqual(model.rows.first?.files, [], "drawn with none of the tray's files")
+  }
+
+  func testARefusalIsDrawnAsNotSentInPlace() async {
+    let model = await shown()
+    host.answers[Methods.TurnsSend.name] = [
+      .failure(RpcError(code: .unsupported, args: ["reason": "contextNotOffered"]))
+    ]
+    do {
+      try await sendFollowUp(model, "And tomorrow?")
+      XCTFail("refused")
+    } catch {
+      XCTAssertEqual(NotSent(error), .contextNotOffered)
+    }
+    XCTAssertEqual(model.rows.map(\.notSent), [.contextNotOffered])
+  }
+}

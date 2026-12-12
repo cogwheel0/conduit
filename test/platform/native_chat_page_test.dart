@@ -73,7 +73,6 @@ void main() {
     pickModel: () => did.add('model'),
     newChat: () => did.add('new chat'),
     openSettings: () => did.add('settings'),
-    setTemporary: (on) => did.add('temporary ${on ? 'on' : 'off'}'),
     openComputer: () => did.add('computer'),
     resolveChat: resolveChat ?? _chat,
     openChat: (chat) async => did.add('open ${chat.id}'),
@@ -1157,29 +1156,24 @@ void main() {
       });
     });
 
-    test('the bar\'s switch, Computer and a copy run at once, the page '
-        'staying up until what Flutter draws covers it', () {
+    test('Computer and a copy run at once, the page staying up until what '
+        'Flutter draws covers it', () {
       fakeAsync((async) {
         shownOn(page);
         async.flushMicrotasks();
 
         final answers = <bool>[];
         for (final request in [
-          PlatformNativeChatPageHandOff(
-            kind: _Kind.setTemporary,
-            accepted: true,
-          ),
           PlatformNativeChatPageHandOff(kind: _Kind.openComputer),
           PlatformNativeChatPageHandOff(kind: _Kind.openChat, chatId: 'c2'),
           // Nothing to act on: refused, nothing run.
-          PlatformNativeChatPageHandOff(kind: _Kind.setTemporary),
           PlatformNativeChatPageHandOff(kind: _Kind.openChat),
         ]) {
           page.handOff(request).then(answers.add);
           async.flushMicrotasks();
         }
-        check(answers).deepEquals([true, true, true, false, false]);
-        check(did).deepEquals(['temporary on', 'computer', 'open c2']);
+        check(answers).deepEquals([true, true, false]);
+        check(did).deepEquals(['computer', 'open c2']);
         verifyNever(() => api.dismiss(any()));
       });
     });

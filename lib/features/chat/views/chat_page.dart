@@ -688,8 +688,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// The top bar's buttons as this build's bar works them out, for the
   /// native page's bar.
-  ({ChatBarActions actions, bool temporaryLocked, bool temporaryEnabled})?
-  _nativeBar;
+  ({ChatBarActions actions, bool temporaryEnabled})? _nativeBar;
   ProviderSubscription<Object>? _authEpochSub;
   ProviderSubscription<ApiService?>? _apiOwnerSub;
   ProviderSubscription<AppDatabase?>? _databaseOwnerSub;
@@ -5382,12 +5381,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         openSettings: () {
           if (mounted) openAppSettings(ref);
         },
-        setTemporary: (on) {
-          // Until the first message's chat exists the switch no longer
-          // changes the chat, whose send has read it already.
-          if (_nativeBar?.temporaryLocked ?? false) return;
-          _setTemporaryChat(on);
-        },
         openComputer: () {
           if (mounted) unawaited(openComputerWorkspace(context, ref));
         },
@@ -5637,7 +5630,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // The native page's bar shows the same, from this build's facts.
     _nativeBar = (
       actions: bar,
-      temporaryLocked: temporaryToggleLocked,
       temporaryEnabled: !temporaryToggleLocked || holdsNewChatActions,
     );
     final showConnectionIssue =
