@@ -505,16 +505,12 @@ final class ModelsService {
     final found = chatId != null && conversation == null
         ? (agents: const <core.Model>[], asked: false)
         : await _agents(conversation, account, temporary: query.temporary);
-    // The model the next turn runs with, not the first in the list: the
-    // composer shows this, and showing a model the next turn would not
-    // actually use is worse than showing none. The list only reports what
-    // the terminal offers: it never decides the selection (the window keeps
-    // each chat's own pick), so nothing is added to it for the selection.
-    // Decided in one place with `turns.*` ([_resolve]).
+    // List what is usable now. Only a send waits for LibreChat's catalog.
     final resolved = await _resolve(
       chatId,
       account,
       temporary: query.temporary,
+      waitForLibreChat: false,
     );
     // Checked right before the answer is put together, after its last
     // wait: the account it was asked for, and the terminal its agents came
@@ -1037,17 +1033,13 @@ final class ModelsService {
   ///   it is not another chat's coding agent; else the account's default,
   ///   else the first model ([_regularDefault]).
   ///
-  /// An attempt does its first waits, then reads what the answer depends on
-  /// (the pick, the account's selection, the model list, the chat's saved
-  /// model) once, with no wait between, decides from that alone, and after
-  /// its last wait reads them again: if any changed, it starts over. So no
-  /// value read before a wait is answered after it unchecked. An account
-  /// change ends it ([AccountScope.require]); inputs that are still changing
-  /// after [_resolveAttempts] tries end it with a conflict to ask again.
+  /// Recheck the inputs after the last await. Retry changed inputs within
+  /// the same account, and refuse the request across an account change.
   Future<_Resolved> _resolve(
     String? chatId,
     AccountScope account, {
     bool temporary = false,
+    bool waitForLibreChat = true,
   }) async {
     final hermesChat = chatId != null && hermesSessionOf(chatId) != null;
     // Kept alive while it is read, so the chat's saved model is read again
@@ -1092,9 +1084,9 @@ final class ModelsService {
         }
         final pick = read.pick?.model;
         final pickOffered =
-            pick != null && await _stillOffered(pick, models, account);
-        final holds =
-            pickOffered && !(isTerminalAgentModel(pick) && temporary);
+            pick != null &&
+            await _stillOffered(pick, models, account, waitForLibreChat);
+        final holds = pickOffered && !(isTerminalAgentModel(pick) && temporary);
         // A Hermes session's chat: its gateway's model, by the core's rule,
         // whatever the account selected elsewhere or the list answers late.
         if (hermesChat) {
@@ -1119,7 +1111,9 @@ final class ModelsService {
         final savedAgent = savedId != null && isTerminalAgentModelId(savedId)
             ? savedId
             : null;
-        final saved = holds ? null : await _savedModel(savedId, account);
+        final saved = holds
+            ? null
+            : await _savedModel(savedId, account, waitForLibreChat);
         // The account's selection, else its default: with none selected the
         // list shows none, while a turn still runs on the default.
         core.Model? shownFallback;
@@ -1128,10 +1122,15 @@ final class ModelsService {
           final selection = read.selected ?? await currentModel(_container);
           if (selection != null &&
               !isTerminalAgentModel(selection) &&
-              await _stillOffered(selection, models, account)) {
+              await _stillOffered(
+                selection,
+                models,
+                account,
+                waitForLibreChat,
+              )) {
             shownFallback = runFallback = selection;
           } else {
-            runFallback = await _regularDefault(models);
+            runFallback = await _regularDefault(models, waitForLibreChat);
             shownFallback = selection == null ? null : runFallback;
           }
         }
@@ -1179,23 +1178,22 @@ final class ModelsService {
       a.terminal == b.terminal &&
       identical(a.terminals, b.terminals);
 
-  /// Whether the server still offers [model]: listed, a coding agent (its
-  /// terminal's to offer), or hidden from the picker but still offered
-  /// ([modelForId]). A pick or selection on one it no longer has falls
-  /// back, as a chat whose saved model is offered nowhere does.
+  /// A terminal offers its own agents. A server can still offer a model
+  /// it hides from the picker.
   Future<bool> _stillOffered(
     core.Model model,
     List<core.Model> listed,
     AccountScope account,
+    bool waitForLibreChat,
   ) async {
     if (isTerminalAgentModel(model) || listed.any((m) => m.id == model.id)) {
       return true;
     }
     try {
-      // Stops, asking and remembering nothing, once [account] has left.
       return await modelForId(
             _container.read,
             model.id,
+            waitForLibreChat: waitForLibreChat,
             isCurrent: () => account.isCurrent,
           ) !=
           null;
@@ -1204,16 +1202,18 @@ final class ModelsService {
     }
   }
 
-  /// The model a chat saved as [id] runs on when opened with no pick
-  /// ([modelSavedWithChat], as on mobile). Null for none, for a coding
-  /// agent (offered as Switch), and for one offered nowhere now.
-  Future<core.Model?> _savedModel(String? id, AccountScope account) async {
+  /// A saved coding agent is offered as Switch instead.
+  Future<core.Model?> _savedModel(
+    String? id,
+    AccountScope account,
+    bool waitForLibreChat,
+  ) async {
     if (id == null || id.isEmpty || isTerminalAgentModelId(id)) return null;
     try {
-      // Stops, asking and remembering nothing, once [account] has left.
       return await modelSavedWithChat(
         _container.read,
         id,
+        waitForLibreChat: waitForLibreChat,
         isCurrent: () => account.isCurrent,
       );
     } on Object catch (error) {
@@ -1226,17 +1226,12 @@ final class ModelsService {
     }
   }
 
-  /// The account's default model among [models]' regular ones, else the
-  /// one the core takes with none picked: for a chat with no pick while the
-  /// account's selection is another chat's coding agent (or none). Never a
-  /// coding agent.
-  Future<core.Model?> _regularDefault(List<core.Model> models) async {
-    String? id;
-    try {
-      id = _defaultModelId();
-    } on Object {
-      // No default to read: the core's choice.
-    }
+  /// A coding agent selected in another chat is never a fallback.
+  Future<core.Model?> _regularDefault(
+    List<core.Model> models,
+    bool waitForLibreChat,
+  ) async {
+    final id = _defaultIdOrNull();
     final primary = _container.read(primaryAccountKindProvider);
     core.Model? among(List<core.Model> models) {
       final regular = models.where((m) => !isTerminalAgentModel(m));
@@ -1245,10 +1240,12 @@ final class ModelsService {
     }
 
     final now = among(models);
-    if (now != null || primary != PrimaryAccountKind.libreChat) return now;
-    // LibreChat's catalog may still be on its way (the list does not wait
-    // for it): a send waits for it, as mobile's does, then takes the same
-    // order from the list that has it (the default first).
+    if (!waitForLibreChat ||
+        now != null ||
+        primary != PrimaryAccountKind.libreChat) {
+      return now;
+    }
+    // Sends reconsider the default once the catalog arrives.
     try {
       await modelForUnpickedSend(_container.read);
       return among(await _models());
