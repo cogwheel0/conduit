@@ -699,3 +699,65 @@ fn native_controls_take_the_system_accent_on_every_os() {
         assert_eq!(elsewhere.roles.control_accent_foreground, white);
     }
 }
+
+/// A selected row's secondary text (a date, "Pinned", a count) reads at AA
+/// on the selection wherever a list draws one: the sidebar's surface or
+/// material, the page, the window and an overlay (the palette, a picker),
+/// under any system accent, a pale or warm one too.
+#[test]
+fn a_selected_rows_secondary_text_reads_under_any_accent() {
+    let mut failures = vec![];
+    for p in &palettes().palettes {
+        for dark in [false, true] {
+            for sidebar in [SidebarStyle::Material, SidebarStyle::Surface] {
+                for hex in [
+                    DEFAULT_SYSTEM_ACCENT,
+                    0xD8D8D8,
+                    0xE0E0E0,
+                    0x8C8C8C,
+                    0xFFC600,
+                    0xF7821B,
+                ] {
+                    for policy in [AccentPolicy::System, AccentPolicy::Mono] {
+                        let prefs = DesignPrefs {
+                            accent: policy,
+                            sidebar,
+                            ..Default::default()
+                        };
+                        let t = ConduitTheme::new_on(&p.id, dark, prefs, rgb(hex).into(), true);
+                        let (c, r) = (&t.colors, &t.roles);
+                        let mut sidebar_layers = vec![c.sidebar_background];
+                        if sidebar == SidebarStyle::Material {
+                            sidebar_layers.push(material_backdrop(dark));
+                        }
+                        let on = |fill: Hsla, layers: &[Hsla]| -> Vec<Hsla> {
+                            layers.iter().map(|bg| composite(fill, *bg)).collect()
+                        };
+                        let selections = on(r.selected, &[r.content, r.window, r.overlay])
+                            .into_iter()
+                            .chain(on(r.selected, &sidebar_layers))
+                            .chain(on(r.selected_material, &sidebar_layers));
+                        for bg in selections {
+                            let ratio = contrast_ratio(r.selected_text_subtle, bg);
+                            if ratio + 1e-3 < 4.5 {
+                                failures.push(format!(
+                                    "{} {} {policy:?} {sidebar:?} {}: {ratio:.2} on {}",
+                                    p.id,
+                                    if dark { "dark" } else { "light" },
+                                    palette::to_hex(rgb(hex).into()),
+                                    palette::to_hex(bg),
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} below 4.5:1:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}

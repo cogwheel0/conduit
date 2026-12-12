@@ -1,0 +1,61 @@
+//! The chat's reading order in the accessibility tree.
+
+use serde_json::Value;
+
+use super::*;
+
+/// The roles of the window's accessibility tree, in the order a screen
+/// reader goes through them.
+fn reading_order(vcx: &mut VisualTestContext) -> Vec<String> {
+    let tree = vcx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("no tree: accessibility is off");
+    let tree: Value = serde_json::from_str(&tree).unwrap();
+    let nodes = &tree["nodes"];
+    let mut order = vec![];
+    let mut next = vec![tree["root"].as_str().unwrap().to_string()];
+    while let Some(id) = next.pop() {
+        let node = &nodes[&id];
+        order.push(node["aria"]["role"].as_str().unwrap_or("").to_string());
+        if let Some(children) = node["children"].as_array() {
+            next.extend(
+                children
+                    .iter()
+                    .rev()
+                    .filter_map(|c| c.as_str())
+                    .map(String::from),
+            );
+        }
+    }
+    order
+}
+
+/// VoiceOver goes through an open chat as it looks: the header's toolbar,
+/// drawn after the transcript to float over it, comes before the
+/// transcript (a Log) and its messages.
+#[gpui_kit::test]
+fn the_headers_toolbar_is_read_before_the_messages(cx: &mut TestAppContext) {
+    let (daemon, stores, _, vcx) = bench(cx);
+    daemon.returns::<methods::ChatsGet>(chat_a(serde_json::json!([
+        {"id": "u1", "role": "user", "content": "Which beans first?", "timestampMs": 1},
+        {"id": "a1", "role": "assistant", "content": "Broad beans.", "timestampMs": 2,
+            "model": "k"}
+    ])));
+    stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+    vcx.run_until_parked();
+    vcx.update(|window, _| {
+        window.simulate_a11y_activation();
+        window.refresh();
+    });
+    vcx.run_until_parked();
+    let order = reading_order(vcx);
+    let at = |role: &str| order.iter().position(|r| r == role);
+    let (Some(toolbar), Some(transcript)) = (at("Toolbar"), at("Log")) else {
+        panic!("no toolbar or transcript in {order:?}");
+    };
+    assert!(at("Article").is_some(), "no message in {order:?}");
+    assert!(
+        toolbar < transcript,
+        "the toolbar comes after the transcript: {order:?}"
+    );
+}

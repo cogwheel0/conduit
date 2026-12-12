@@ -613,6 +613,13 @@ impl NotesList {
                     .ok();
             })
         };
+        // On the selection, secondary text takes the selected row's colour
+        // (AA on the wash under any accent).
+        let (subtle, faint) = if selected {
+            (r.selected_text_subtle, r.selected_text_subtle)
+        } else {
+            (r.text_subtle, r.text_faint)
+        };
         // The column beside a note: one line, the title and its date (SPEC
         // "Chat Row"); "…" in the date's place on hover. The name keeps
         // the date, pinned and the text.
@@ -627,9 +634,7 @@ impl NotesList {
                 .rounded(px(10.))
                 .when(selected, |d| d.bg(r.selected))
                 .when(hovered && !selected, |d| d.bg(r.hover))
-                .when(note.pinned, |d| {
-                    d.child(icon(IconName::Pin, 10., r.text_faint))
-                })
+                .when(note.pinned, |d| d.child(icon(IconName::Pin, 10., faint)))
                 .child(
                     div()
                         .flex_1()
@@ -653,7 +658,7 @@ impl NotesList {
                     div()
                         .flex_none()
                         .text_size(px(t.metrics.row_meta))
-                        .text_color(r.text_faint)
+                        .text_color(faint)
                         .child(date.clone())
                         .into_any_element()
                 })
@@ -690,7 +695,7 @@ impl NotesList {
                                     .items_center()
                                     .gap(px(6.))
                                     .when(note.pinned, |d| {
-                                        d.child(icon(IconName::Pin, 12., r.text_subtle))
+                                        d.child(icon(IconName::Pin, 12., subtle))
                                     })
                                     .child(
                                         div()
@@ -714,7 +719,7 @@ impl NotesList {
                                             .flex_1()
                                             .min_w_0()
                                             .truncate()
-                                            .text_color(r.text_subtle)
+                                            .text_color(subtle)
                                             .child(if preview.is_empty() {
                                                 l.desktop_note_no_text()
                                             } else {
@@ -742,8 +747,8 @@ impl NotesList {
                                         .items_center()
                                         .gap(px(4.))
                                         .text_size(px(t.metrics.small))
-                                        .text_color(r.text_subtle)
-                                        .child(icon(IconName::Users, 11., r.text_subtle))
+                                        .text_color(subtle)
+                                        .child(icon(IconName::Users, 11., subtle))
                                         .child(line),
                                 )
                             })
@@ -751,7 +756,7 @@ impl NotesList {
                                 d.child(
                                     div()
                                         .text_size(px(t.metrics.small))
-                                        .text_color(r.text_subtle)
+                                        .text_color(subtle)
                                         .child(l.note_conflict_copy_badge()),
                                 )
                             }),
