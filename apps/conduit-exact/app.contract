@@ -296,6 +296,7 @@ shape Part
   sources: Citation[]
 
 shape ComparedAnswer
+  canStop: bool
   id: string
   name: string
   number: number
@@ -322,7 +323,7 @@ shape Message
   report: bool
   files: Choice[]
 
-fn displayed(m: Message, picks: string[]): ComparedAnswer = match m.comparison.filter(a => picks.includes(a.id)).at(0) { case some(a) => a, case none => match m.comparison.filter(a => a.id == m.id).at(0) { case some(a) => a, case none => ComparedAnswer(id=m.id, name=m.author, number=0, numbered=false, failed=false, streaming=false, body=m.body, sections=m.sections, merged="") } }
+fn displayed(m: Message, picks: string[]): ComparedAnswer = match m.comparison.filter(a => picks.includes(a.id)).at(0) { case some(a) => a, case none => match m.comparison.filter(a => a.id == m.id).at(0) { case some(a) => a, case none => ComparedAnswer(canStop=false, id=m.id, name=m.author, number=0, numbered=false, failed=false, streaming=false, body=m.body, sections=m.sections, merged="") } }
 fn slotLabel(a: ComparedAnswer): string = a.numbered ? t("chatComparisonSlotLabel", model=(a.name == "" ? t("chatComparisonUnnamedModel") : a.name), number=a.number) : a.name
 
 shape Branch
@@ -346,6 +347,7 @@ shape Thread
   error: bool
 
 shape Live
+  runningIds: string[]
   mergeId: string
   mergeError: string
   sections: Part[]
@@ -542,7 +544,8 @@ component App
   state acceptedId = ""
   task savedChat when active != "" and active == acceptedId and history.rows.filter(c => c.id == active).length > 0 key=active
     change(reconcileSent)
-  resource live = live(active) as shape Live else empty()
+  derive focusedResponse = match thread.rows.at(-1) { case some(m) => m.comparison.length > 0 ? displayed(m, comparePicks).id : "", case none => "" }
+  resource live = live(active, focusedResponse) as shape Live else empty()
   state draftFolder = ""
   state draftFolderTitle = ""
   state draftFolderAccount = ""
@@ -617,6 +620,8 @@ component App
   derive sending = pending(sent) or pending(compared)
   derive comparisonError = not compareAttempted or pending(compared) ? "" : failed(compared) ? t("errorMessage") : match compared { case some(r) => compareError(r), case none => "" }
   mutation sent as shape Reply refreshes history, thread then accepted
+  state stoppingResponse = ""
+  mutation interrupted as shape Reply refreshes thread, queue
   mutation stopped as shape Reply refreshes thread
   mutation picked as shape Reply refreshes catalog then pickedModel
   mutation pinnedModel as shape Reply refreshes catalog
@@ -1403,6 +1408,10 @@ component App
       nav = active != id ? replace(parent, path("chat", id)) : parent
       if suggestionFrom == ""
         focus("composer")
+  action stopResponseOnly(id: string)
+    if id != "" and not thread.readOnly and not pending(interrupted) and not pending(stopped)
+      stoppingResponse = id
+      send interrupted = stopResponse(active, id)
   action stop
     send stopped = stopMessage(active)
   action setLabel(v: string)
@@ -1791,8 +1800,13 @@ component App
                               image "symbol:checkmark"
                             column flex=1 min-width=0
                               text slotLabel(a) overflow-wrap="break-word"
-                              if a.failed or a.streaming
+                              if a.failed or a.streaming or live.runningIds.includes(a.id)
                                 text (a.failed ? t("chatComparisonSlotFailed") : t("chatComparisonSlotResponding")) font="-exact-footnote" overflow-wrap="break-word"
+                      if reply.canStop and not thread.readOnly and thread.streaming and (reply.streaming or live.runningIds.includes(reply.id))
+                        button min-height=48 press=stopResponseOnly(reply.id) disabled=(pending(interrupted) or pending(stopped)) testId=`stop-answer-${reply.id}`
+                          text t("chatComparisonStopAnswerAction") overflow-wrap="break-word"
+                        if stoppingResponse == reply.id and (failed(interrupted) or (not pending(interrupted) and match interrupted { case some(r) => r.id == "", case none => false }))
+                          text t("chatStopResponseFailed") role="alert" overflow-wrap="break-word"
                     if m.comparison.length == 0 and m.author != ""
                       text m.author font="-exact-headline" padding="4px 14px" overflow-wrap="break-word" testId=`author-${reply.id}`
                     for file in m.files key=file.id
@@ -2066,7 +2080,7 @@ component App
                     button min-width=48 min-height=48 press=queueMessage aria-label=t("queueDraftAction") testId="enqueue" disabled=attaching
                       image "symbol:send"
                   if queue.stop or (pending(queue) and thread.streaming)
-                    button min-width=48 min-height=48 press=stop aria-label=t("stopGenerating") testId="stop" disabled=pending(stopped)
+                    button min-width=48 min-height=48 press=stop aria-label=t("stopGenerating") testId="stop" disabled=(pending(stopped) or pending(interrupted))
                       image "symbol:stop"
                 else
                   button min-width=48 min-height=48 press=post disabled=(not canSend or busy or targetModel == "" or failed(thread) or pending(thread)) buttonStyle="filled" margin="4px 0" retainFocus=true aria-label=t("send") testId="send"

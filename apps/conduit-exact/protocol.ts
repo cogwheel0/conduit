@@ -33,19 +33,41 @@ export function handshake(host: Host) {
   })
 }
 
-const sessions = new WeakMap<NativeModule, Promise<unknown>>()
+type Session = {
+  ready:Promise<unknown>
+  subscription?:{chatId:string|undefined, ready:Promise<unknown>}
+}
+
+const sessions = new WeakMap<NativeModule, Session>()
+function sessionFor(host:NativeModule):Session {
+  let session = sessions.get(host)
+  if (!session) {
+    session = {ready:handshake(host)}
+    sessions.set(host, session)
+  }
+  return session
+}
+
+// Subscribing replays completed companions while the main answer is running.
+// A refresh caused by that completion must not subscribe to the same chat again.
+export function followChat(host:NativeModule, events:string[], chatId?:string) {
+  const session = sessionFor(host)
+  if (!session.subscription || session.subscription.chatId !== chatId) {
+    session.subscription = {
+      chatId,ready:call(host,'events.subscribe',{events,scopes:chatId ? [chatId] : []}),
+    }
+  }
+  return session.subscription.ready
+}
+
 export async function call<T>(host: Host, method: string, params: object = {}): Promise<T> {
   if (!host?.available) throw Error('Core unavailable')
-  let ready = sessions.get(host)
-  if (!ready) {
-    ready = handshake(host)
-    sessions.set(host, ready)
-  }
+  const session = sessionFor(host)
   try {
-    await ready
+    await session.ready
     return await request<T>(host, method, params)
   } catch (error) {
-    if (sessions.get(host) === ready) sessions.delete(host)
+    if (sessions.get(host) === session) sessions.delete(host)
     throw error
   }
 }

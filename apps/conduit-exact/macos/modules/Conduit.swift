@@ -49,6 +49,7 @@ private actor Core {
     private var appleReady = false
     private var apple = AppleSession()
     private var latest: [String: Any]?
+    private var frames: [String: [String: Any]] = [:]
 
     init(context: ExactModuleContext) { self.context = context }
 
@@ -128,7 +129,10 @@ private actor Core {
                 throw CoreError.invalidResponse
             }
             if frame["method"] as? String == "latest" {
-                reply.send(["result": latest as Any? ?? NSNull()])
+                let id = (frame["params"] as? [String: Any])?["messageId"] as? String
+                var selected = id.flatMap { frames[$0] } ?? latest
+                if !frames.isEmpty { selected?["runningIds"] = Array(frames.keys) }
+                reply.send(["result": selected as Any? ?? NSNull()])
                 return
             }
             let ws = try socket ?? open()
@@ -194,16 +198,30 @@ private actor Core {
                         if let payload = envelope["payload"] as? [String: Any] {
                             try apple.command(payload)
                         }
+                    case "turn.started":
+                        frames.removeAll()
+                        latest = nil
+                        context.changed("answer")
                     case "turn.blocks", "turn.delta", "turn.completed", "turn.failed", "messages.merge":
+                        let payload = envelope["payload"] as? [String: Any]
+                        let previous = latest?["payload"] as? [String: Any]
+                        if event == "messages.merge" || previous?["chatId"] as? String != payload?["chatId"] as? String {
+                            frames.removeAll()
+                        }
+                        if let id = payload?["messageId"] as? String {
+                            frames[id] = event == "turn.blocks" || event == "turn.delta" ? envelope : nil
+                        }
                         latest = envelope
                         context.changed("answer")
                         let endedMerge = event == "messages.merge" &&
-                            (envelope["payload"] as? [String: Any])?["running"] as? Bool == false
+                            payload?["running"] as? Bool == false
                         if endedMerge || event == "turn.completed" || event == "turn.failed" {
                             context.changed("thread")
                         }
                     case "accounts.changed":
+                        frames.removeAll()
                         latest = nil
+                        context.changed("answer")
                         context.changed("accounts")
                     case "socket.health": context.changed("connection")
                     case "chats.changed": context.changed("history")
@@ -231,6 +249,7 @@ private actor Core {
         try? input?.close()
         input = nil
         process = nil
+        frames.removeAll()
         latest = nil
         for reply in waiting.values { reply.fail("Core closed") }
         waiting.removeAll()

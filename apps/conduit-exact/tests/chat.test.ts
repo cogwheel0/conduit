@@ -86,8 +86,8 @@ test('a Direct turn streams through the core, then reopens from local history', 
     await sources.transcript([id], ...env)
     await done.promise
     expect(events).toContain('turn.blocks')
-    expect((await sources.live([id], ...env)).body).toBe('A green leaf.')
-    expect((await sources.live(['unrelated'], ...env)).body).toBe('')
+    expect((await sources.live([id,''], ...env)).body).toBe('A green leaf.')
+    expect((await sources.live(['unrelated',''], ...env)).body).toBe('')
     expect((await sources.chats(['',''], ...env)).rows.map(c => c.id)).toContain(id)
     let changed = Promise.withResolvers<void>()
     rpc.notify = event => { if (event === 'chats.changed') changed.resolve() }
@@ -838,11 +838,77 @@ test('merge actions use the current answer and progress stays in its chat', asyn
   await sources.restartTurn(['wood','oak','merge'],...env)
   action = 'stop-merge'
   expect(await read()).toEqual(['stop-merge','usage'])
-  expect(await sources.live(['wood'],...env)).toMatchObject({mergeId:'oak',body:'Grove',streaming:false})
-  expect((await sources.live(['park'],...env)).mergeId).toBe('')
+  expect(await sources.live(['wood',''],...env)).toMatchObject({mergeId:'oak',body:'Grove',streaming:false})
+  expect((await sources.live(['park',''],...env)).mergeId).toBe('')
   await sources.restartTurn(['wood','oak','stop-merge'],...env)
   expect(requests).toEqual([false,true].map(stop=>({chatId:'wood',messageId:'oak',targetId:'oak',stop})))
   payload.running=false
   payload.error='unavailable'
-  expect(await sources.live(['wood'],...env)).toMatchObject({mergeId:'oak',mergeError:'unavailable',body:''})
+  expect(await sources.live(['wood',''],...env)).toMatchObject({mergeId:'oak',mergeError:'unavailable',body:''})
+})
+
+test('the visible comparison follows its own blocks and can stop only its own response', async () => {
+  const stops:unknown[]=[]
+  const host:NativeModule = {
+    available:true,watch(){},call(){throw Error('Unexpected sync')},
+    async later({method,params}) {
+      if(method==='latest'){
+        const id=(params as {messageId?:string}).messageId ?? 'second'
+        return {result:{event:'turn.blocks',runningIds:['first','second'],payload:{
+          chatId:'wood',messageId:id,blocks:[{kind:'text',markdown:id==='first'?'Leaf':'Bark'}],
+        }}}
+      }
+      if(method==='turns.stop') {
+        stops.push(params)
+        return {result:{stopped:true}}
+      }
+      return {result:{}}
+    },
+  }
+  const env=[{} as Store,{} as Storage,host] as const
+  const first=await sources.live(['wood','first'],...env)
+  expect(first.id).toBe('first')
+  expect(first.sections[0].body).toBe('Leaf')
+  expect(first.runningIds).toEqual(['first','second'])
+  expect((await sources.live(['wood','second'],...env)).id).toBe('second')
+  expect((await sources.live(['park','first'],...env)).runningIds).toEqual([])
+  await sources.stopResponse(['wood','second'],...env)
+  await expect(sources.stopResponse(['wood',''],...env)).rejects.toThrow()
+  expect(stops).toEqual([{chatId:'wood',messageId:'second'}])
+})
+
+test('a companion completion can refresh the thread without replaying itself', async () => {
+  let scope='', repeats=0, disconnect=false
+  const scopes:string[]=[]
+  const host:NativeModule={
+    available:true,watch(){},call(){throw Error('Unexpected sync')},
+    async later({method,params}){
+      if(method==='events.subscribe'){
+        const next=(params as {scopes:string[]}).scopes[0] ?? ''
+        if(next && next===scope)repeats++
+        scopes.push(next)
+        scope=next
+      }
+      if(method==='chats.get'){
+        if(disconnect){
+          disconnect=false
+          scope=''
+          throw Error('Closed')
+        }
+        return {result:{chat:{summary:{title:'Trees',readOnly:false,answering:true},messages:[],
+          abilities:{branch:false,deleteMessages:false,continueResponse:false},readOnly:false}}}
+      }
+      return {result:{}}
+    },
+  }
+  const show=(id:string)=>sources.transcript([id],{} as Store,{} as Storage,host)
+  await show('oak')
+  await Promise.all([show('oak'),show('oak')])
+  expect(repeats).toBe(0)
+  await show('new')
+  await show('oak')
+  disconnect=true
+  await expect(show('oak')).rejects.toThrow()
+  await show('oak')
+  expect(scopes).toEqual(['oak','','oak','oak'])
 })

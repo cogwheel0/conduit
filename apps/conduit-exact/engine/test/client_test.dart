@@ -87,17 +87,20 @@ void main() {
       });
       await complete.future;
       final events = (await Future.wait(frames))
-          .map((frame) => jsonDecode(frame)['result'] as Map);
+          .map((frame) => jsonDecode(frame)['result'])
+          .whereType<Map>();
       expect(
         events.any(
           (e) =>
               e['event'] == 'turn.blocks' &&
+              (e['runningIds'] as List).contains(e['payload']['messageId']) &&
               (e['payload']['blocks'] as List).any((b) => b['kind'] == 'text'),
         ),
         isTrue,
       );
       final latest = await call('latest');
       expect(latest['event'], 'turn.completed');
+      expect(latest['runningIds'], isNull);
       expect(jsonEncode(provider.requests), contains('Garden: fern'));
       final page = await call('chats.get', {'id': accepted['chatId']});
       expect(

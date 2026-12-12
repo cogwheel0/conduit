@@ -5,7 +5,7 @@ answer source attachmentTarget with {"compare":false,"id":"","backend":""}
 answer source storeDraft with {"id":"new"}
 answer source accounts with {"adding":false,"rows":[],"hermesEnabled":false,"gateway":""}
 answer source transcript with {"comparable":false,"hasOlder":false,"title":"","rows":[],"branchable":false,"deletable":false,"continuable":false,"readOnly":false,"streaming":false,"error":false}
-answer source live with {"mergeId":"","mergeError":"","sections":[],"id":"","body":"","streaming":false,"error":false}
+answer source live with {"runningIds":[],"mergeId":"","mergeError":"","sections":[],"id":"","body":"","streaming":false,"error":false}
 
 test "search and reopen a conversation"
   answer source chats with {"rows":[{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"a","title":"Garden","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""},{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"b","title":"Plums","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
@@ -49,11 +49,11 @@ test "send a message and display a streaming reply"
   expect text "composer" == ""
   answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"prompt","body":"Name a leaf.","files":[],"report":false,"mine":true,"author":"","actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"comparison":[],"suggestions":[]},{"id":"reply","body":"","files":[],"report":false,"mine":false,"author":"Elm","actions":[{"id":"copy","enabled":false}],"queued":null,"sections":[],"versions":[],"editable":false,"comparison":[],"suggestions":[]}],"branchable":false,"deletable":false,"continuable":false,"readOnly":false,"streaming":true,"error":false}
   answer source queueFor with {"offer":true,"stop":true,"refused":false,"refusal":"","held":false,"sendNow":true,"pending":false,"rows":[]}
-  answer source live with {"mergeId":"","mergeError":"","sections":[],"id":"reply","body":"A green","streaming":true,"error":false}
+  answer source live with {"runningIds":[],"mergeId":"","mergeError":"","sections":[],"id":"reply","body":"A green","streaming":true,"error":false}
   clock data
   expect tree has "stop"
   expect text "message-reply" == "A green"
-  answer source live with {"mergeId":"","mergeError":"","sections":[],"id":"reply","body":"A green leaf.","streaming":false,"error":false}
+  answer source live with {"runningIds":[],"mergeId":"","mergeError":"","sections":[],"id":"reply","body":"A green leaf.","streaming":false,"error":false}
   answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"prompt","body":"Name a leaf.","files":[],"report":false,"mine":true,"author":"","actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"comparison":[],"suggestions":[]},{"id":"reply","body":"A green leaf.","files":[],"report":false,"mine":false,"author":"Elm","actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"comparison":[],"suggestions":[]}],"branchable":false,"deletable":false,"continuable":false,"readOnly":false,"streaming":false,"error":false}
   clock data
   expect text "message-reply" == "A green leaf."
@@ -419,7 +419,7 @@ test "a queued reply with a missing parent can only be canceled"
   clock settle
   answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","author":"Elm","body":"","files":[],"report":false,"mine":false,"actions":[],"queued":{"failed":true,"offline":false,"error":"The question was removed.","parentGone":true,"reasoningEffortRejected":false},"sections":[],"versions":[],"editable":false,"comparison":[],"suggestions":[]}],"branchable":false,"deletable":true,"continuable":true,"readOnly":false,"streaming":false,"error":false}
   clock data
-  answer source live with {"mergeId":"","mergeError":"","sections":[],"id":"leaf","body":"","streaming":true,"error":false}
+  answer source live with {"runningIds":[],"mergeId":"","mergeError":"","sections":[],"id":"leaf","body":"","streaming":true,"error":false}
   answer source queueFor with {"offer":true,"stop":true,"refused":false,"refusal":"","held":false,"sendNow":true,"pending":false,"rows":[]}
   clock data
   expect tree missing "stop"
@@ -1187,7 +1187,7 @@ test "project default missing uses the normal fallback with notice"
 test "comparison tabs keep the saved answer and its commands separate"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
-  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","author":"Elm","body":"Leaves","files":[],"report":false,"mine":false,"actions":[{"id":"copy","enabled":true},{"id":"delete","enabled":true}],"queued":null,"usage":null,"sections":[],"versions":[],"editable":false,"comparison":[{"id":"leaf","name":"Elm","number":1,"numbered":true,"failed":false,"streaming":false,"body":"Leaves","sections":[],"merged":"Forest"},{"id":"root","name":"Elm","number":2,"numbered":true,"failed":false,"streaming":false,"body":"Roots","sections":[],"merged":""}],"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","author":"Elm","body":"Leaves","files":[],"report":false,"mine":false,"actions":[{"id":"copy","enabled":true},{"id":"delete","enabled":true}],"queued":null,"usage":null,"sections":[],"versions":[],"editable":false,"comparison":[{"id":"leaf","name":"Elm","number":1,"numbered":true,"canStop":false,"failed":false,"streaming":false,"body":"Leaves","sections":[],"merged":"Forest"},{"id":"root","name":"Elm","number":2,"numbered":true,"canStop":false,"failed":false,"streaming":false,"body":"Roots","sections":[],"merged":""}],"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
   clock data
   tap "chat-a"
   clock data
@@ -1211,7 +1211,7 @@ test "comparison tabs keep the saved answer and its commands separate"
 test "comparison tabs can show a failed reply without the original actions"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
-  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","author":"Elm","body":"Leaves","files":[],"report":false,"mine":false,"actions":[{"id":"copy","enabled":true},{"id":"delete","enabled":true}],"queued":null,"usage":null,"sections":[],"versions":[],"editable":false,"comparison":[{"id":"leaf","name":"Elm","number":1,"numbered":true,"failed":false,"streaming":false,"body":"Leaves","sections":[],"merged":"Forest"},{"id":"root","name":"Elm","number":2,"numbered":true,"failed":true,"streaming":false,"body":"Roots","sections":[],"merged":""}],"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","author":"Elm","body":"Leaves","files":[],"report":false,"mine":false,"actions":[{"id":"copy","enabled":true},{"id":"delete","enabled":true}],"queued":null,"usage":null,"sections":[],"versions":[],"editable":false,"comparison":[{"id":"leaf","name":"Elm","number":1,"numbered":true,"canStop":false,"failed":false,"streaming":false,"body":"Leaves","sections":[],"merged":"Forest"},{"id":"root","name":"Elm","number":2,"numbered":true,"canStop":false,"failed":true,"streaming":false,"body":"Roots","sections":[],"merged":""}],"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
   clock data
   tap "chat-a"
   clock data
@@ -1351,7 +1351,7 @@ test "manual comparison honors an existing chat that forbids comparing"
 test "merge actions track only the active comparison answer"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
-  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","author":"Elm","body":"Leaves","files":[],"report":false,"mine":false,"actions":[{"id":"copy","enabled":true},{"id":"merge","enabled":true}],"queued":null,"usage":null,"sections":[],"versions":[],"editable":false,"comparison":[{"id":"leaf","name":"Elm","number":1,"numbered":true,"failed":false,"streaming":false,"body":"Leaves","sections":[],"merged":"Forest"},{"id":"root","name":"Elm","number":2,"numbered":true,"failed":false,"streaming":false,"body":"Roots","sections":[],"merged":""}],"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","author":"Elm","body":"Leaves","files":[],"report":false,"mine":false,"actions":[{"id":"copy","enabled":true},{"id":"merge","enabled":true}],"queued":null,"usage":null,"sections":[],"versions":[],"editable":false,"comparison":[{"id":"leaf","name":"Elm","number":1,"numbered":true,"canStop":false,"failed":false,"streaming":false,"body":"Leaves","sections":[],"merged":"Forest"},{"id":"root","name":"Elm","number":2,"numbered":true,"canStop":false,"failed":false,"streaming":false,"body":"Roots","sections":[],"merged":""}],"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
   answer source restartTurn with {"id":"a"}
   clock data
   tap "chat-a"
@@ -1364,8 +1364,8 @@ test "merge actions track only the active comparison answer"
   tap "compare-leaf"
   tap "merge-leaf"
   clock data
-  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","author":"Elm","body":"Leaves","files":[],"report":false,"mine":false,"actions":[{"id":"copy","enabled":true},{"id":"stop-merge","enabled":true}],"queued":null,"usage":null,"sections":[],"versions":[],"editable":false,"comparison":[{"id":"leaf","name":"Elm","number":1,"numbered":true,"failed":false,"streaming":false,"body":"Leaves","sections":[],"merged":"Forest"},{"id":"root","name":"Elm","number":2,"numbered":true,"failed":false,"streaming":false,"body":"Roots","sections":[],"merged":""}],"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
-  answer source live with {"mergeId":"leaf","mergeError":"","sections":[],"id":"","body":"Grove","streaming":false,"error":false}
+  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","author":"Elm","body":"Leaves","files":[],"report":false,"mine":false,"actions":[{"id":"copy","enabled":true},{"id":"stop-merge","enabled":true}],"queued":null,"usage":null,"sections":[],"versions":[],"editable":false,"comparison":[{"id":"leaf","name":"Elm","number":1,"numbered":true,"canStop":false,"failed":false,"streaming":false,"body":"Leaves","sections":[],"merged":"Forest"},{"id":"root","name":"Elm","number":2,"numbered":true,"canStop":false,"failed":false,"streaming":false,"body":"Roots","sections":[],"merged":""}],"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  answer source live with {"runningIds":[],"mergeId":"leaf","mergeError":"","sections":[],"id":"","body":"Grove","streaming":false,"error":false}
   clock data
   clock settle
   expect tree has "stop-merge-leaf"
@@ -1376,11 +1376,36 @@ test "merge actions track only the active comparison answer"
   tap "compare-leaf"
   tap "stop-merge-leaf"
   clock data
-  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","author":"Elm","body":"Leaves","files":[],"report":false,"mine":false,"actions":[{"id":"copy","enabled":true},{"id":"merge","enabled":true}],"queued":null,"usage":null,"sections":[],"versions":[],"editable":false,"comparison":[{"id":"leaf","name":"Elm","number":1,"numbered":true,"failed":false,"streaming":false,"body":"Leaves","sections":[],"merged":"Forest"},{"id":"root","name":"Elm","number":2,"numbered":true,"failed":false,"streaming":false,"body":"Roots","sections":[],"merged":""}],"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
-  answer source live with {"mergeId":"leaf","mergeError":"unavailable","sections":[],"id":"","body":"","streaming":false,"error":false}
+  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","author":"Elm","body":"Leaves","files":[],"report":false,"mine":false,"actions":[{"id":"copy","enabled":true},{"id":"merge","enabled":true}],"queued":null,"usage":null,"sections":[],"versions":[],"editable":false,"comparison":[{"id":"leaf","name":"Elm","number":1,"numbered":true,"canStop":false,"failed":false,"streaming":false,"body":"Leaves","sections":[],"merged":"Forest"},{"id":"root","name":"Elm","number":2,"numbered":true,"canStop":false,"failed":false,"streaming":false,"body":"Roots","sections":[],"merged":""}],"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  answer source live with {"runningIds":[],"mergeId":"leaf","mergeError":"unavailable","sections":[],"id":"","body":"","streaming":false,"error":false}
   clock data
   clock settle
   expect tree has "merged-leaf"
   expect tree has "merge-error-leaf"
   expect tree has "merge-leaf"
   expect tree missing "stop-merge-leaf"
+
+test "stop one comparison answer without stopping its neighbour"
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
+  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","author":"Elm","body":"Leaves","files":[],"report":false,"mine":false,"actions":[{"id":"copy","enabled":true},{"id":"delete","enabled":true}],"queued":null,"usage":null,"sections":[],"versions":[],"editable":false,"comparison":[{"id":"leaf","name":"Elm","number":1,"numbered":true,"canStop":true,"failed":false,"streaming":false,"body":"Leaves","sections":[],"merged":""},{"id":"root","name":"Elm","number":2,"numbered":true,"canStop":true,"failed":false,"streaming":false,"body":"Roots","sections":[],"merged":""}],"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":true,"error":false}
+  answer source stopResponse with {"id":"root"}
+  answer source live with {"runningIds":["leaf","root"],"mergeId":"","mergeError":"","sections":[],"id":"leaf","body":"Leaves","streaming":true,"error":false}
+  clock data
+  tap "chat-a"
+  clock data
+  clock settle
+  expect tree has "stop-answer-leaf"
+  tap "compare-root"
+  clock data
+  expect tree has "stop-answer-root"
+  expect tree missing "stop-answer-leaf"
+  tap "stop-answer-root"
+  clock data
+  answer source live with {"runningIds":["leaf"],"mergeId":"","mergeError":"","sections":[],"id":"leaf","body":"Leaves","streaming":true,"error":false}
+  clock data
+  clock settle
+  expect tree missing "stop-answer-root"
+  tap "compare-leaf"
+  clock data
+  expect tree has "stop-answer-leaf"

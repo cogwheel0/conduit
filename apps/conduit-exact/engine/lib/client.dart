@@ -19,6 +19,7 @@ final class EngineClient {
   final _pending = <int, Completer<String>>{};
   int _id = 0;
   Map<String, dynamic>? _answer;
+  final _frames = <String, Map<String, dynamic>>{};
 
   final CoreRuntime _runtime;
   final Future<void> Function(String topic) _changed;
@@ -77,7 +78,14 @@ final class EngineClient {
       return _uploads.upload(request['params'] as Map<String, dynamic>);
     }
     if (request['method'] == 'latest') {
-      return jsonEncode({'result': _answer});
+      final params = request['params'] as Map?;
+      final latest = _answer;
+      final frame = _frames[params?['messageId']] ?? latest;
+      return jsonEncode({
+        'result': frame == null || _frames.isEmpty
+            ? frame
+            : {...frame, 'runningIds': _frames.keys.toList()},
+      });
     }
     final id = ++_id;
     final result = _pending[id] = Completer<String>();
@@ -127,12 +135,28 @@ final class EngineClient {
     switch (event.event) {
       case ConduitEvents.appleCommand:
         await _apple?.command(event.payload);
+      case ConduitEvents.turnStarted:
+        _frames.clear();
+        _answer = null;
+        await _changed('answer');
       case ConduitEvents.messagesMerge:
       case ConduitEvents.turnBlocks:
       case ConduitEvents.turnDelta:
       case ConduitEvents.turnCompleted:
       case ConduitEvents.turnFailed:
-        _answer = message['params'] as Map<String, dynamic>;
+        if (_answer?['payload']?['chatId'] != event.payload['chatId'] ||
+            event.event == ConduitEvents.messagesMerge) {
+          _frames.clear();
+        }
+        final frame = _answer = message['params'] as Map<String, dynamic>;
+        if (event.payload['messageId'] case final String id) {
+          if (event.event == ConduitEvents.turnBlocks ||
+              event.event == ConduitEvents.turnDelta) {
+            _frames[id] = frame;
+          } else {
+            _frames.remove(id);
+          }
+        }
         await _changed('answer');
         if (event.event == ConduitEvents.turnCompleted ||
             event.event == ConduitEvents.turnFailed ||
@@ -141,7 +165,9 @@ final class EngineClient {
           await _changed('thread');
         }
       case ConduitEvents.accountsChanged:
+        _frames.clear();
         _answer = null;
+        await _changed('answer');
         await _changed('accounts');
       case ConduitEvents.socketHealth:
         await _changed('connection');

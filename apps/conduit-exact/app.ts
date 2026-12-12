@@ -7,7 +7,7 @@ import { folders, requireAccount } from './folders'
 import { preferences } from './preferences'
 import { notes } from './notes'
 import type { Answer, NativeModule, Sources } from './app.contract.d.ts'
-import { call, CoreFailure } from './protocol'
+import { call, CoreFailure, followChat } from './protocol'
 import { attachmentSources, composerTarget } from './attachments'
 import { accountSources } from './accounts'
 
@@ -43,14 +43,15 @@ type Message = Version & {
 type Detail = {
   hasOlder?: boolean
   summary: Summary, messages: Message[], readOnly: boolean,
-  abilities: { deleteMessages: boolean, continueResponse: boolean, branch?: boolean, compare?: boolean },
+  abilities: { deleteMessages: boolean, continueResponse: boolean, branch?: boolean, compare?: boolean, stopAnswer?: boolean },
 }
 type Event = {
   event: string
+  runningIds?: string[]
   payload: { chatId: string, messageId: string, targetId?:string, running?:boolean, error?:string, text?: string, partialText?: string, blocks?: Block[] }
 }
 
-const events = ['accounts.changed','capabilities.changed','socket.health','notes.changed','settings.changed','chats.changed','models.changed','queue.changed','messages.merge','turn.blocks','turn.completed','turn.failed']
+const events = ['accounts.changed','capabilities.changed','socket.health','notes.changed','settings.changed','chats.changed','models.changed','queue.changed','messages.merge','turn.started','turn.blocks','turn.completed','turn.failed']
 const scope = (id: string) => id && id !== 'new' ? { chatId: id } : {}
 const choices = (items: Item[]) => items.map(({ id, name }) => ({ id, name }))
 
@@ -85,7 +86,7 @@ async function comparisonOptions(host:NativeModule,account:string,chat:string) {
   return modelChoices(list).groups.flatMap(g=>g.items).filter(m=>server.has(m.id))
 }
 
-function comparison(m:Message) {
+function comparison(m:Message,canStop:boolean) {
   if (m.role !== 'assistant' || !m.comparison?.length || m.serverRows?.length) return []
   const byId = new Map(m.versions?.map(v=>[v.id,v]))
   byId.set(m.id,m)
@@ -99,7 +100,7 @@ function comparison(m:Message) {
     seen.add(id)
     const name = (v === m && m.answer?.displayName) || v.modelName || v.model || slot.model || ''
     return [{
-      id,name,number:slot.index+1,body:v.content,merged:v.merged ?? '',sections:sections(v.blocks),
+      id,name,canStop,number:slot.index+1,body:v.content,merged:v.merged ?? '',sections:sections(v.blocks),
       failed:!!v.errorCode,streaming:!!v.streaming,
     }]
   })
@@ -233,7 +234,7 @@ export const sources: Sources = {
       host.watch('models')
       host.watch('settings')
     }
-    await call(host, 'events.subscribe', { events, scopes: chatId ? [chatId] : [] })
+    await followChat(host,events,chatId)
     if (!chatId) return empty
     const { chat } = await call<{chat: Detail | null}>(host, 'chats.get', { id })
     if (!chat) throw Error('Missing chat')
@@ -257,7 +258,7 @@ export const sources: Sources = {
       rows: visible.map(m => {
         const report = !!m.serverRows?.length
         const assistant = !report && m.role === 'assistant'
-        const tabs = comparison(m)
+        const tabs = comparison(m,!readOnly && !!chat.abilities.stopAnswer)
         return {
           suggestions: m === last ? suggestions.map((name,i) => ({id:String(i),name})) : [],
           sections: assistant && !tabs.length ? sections(m.blocks) : [],
@@ -281,11 +282,11 @@ export const sources: Sources = {
       }),
     }
   },
-  live: async ([id], _store, _storage, host) => {
+  live: async ([id,messageId], _store, _storage, host) => {
     host?.watch('answer')
-    const empty = { id: '', body: '', sections: [], streaming: false, error: false, mergeId:'', mergeError:'' }
+    const empty = { id: '', body: '', sections: [], runningIds:[], streaming: false, error: false, mergeId:'', mergeError:'' }
     if (!host?.available || !scope(id).chatId) return empty
-    const event = await call<Event | null>(host, 'latest')
+    const event = await call<Event | null>(host, 'latest',{messageId})
     if (event?.payload.chatId !== id) return empty
     if (event.event === 'messages.merge') {
       const {targetId,running,text,error} = event.payload
@@ -293,6 +294,7 @@ export const sources: Sources = {
     }
     return {
       ...empty,
+      runningIds:event.runningIds ?? [],
       id: event.payload.messageId, body: event.payload.text ?? event.payload.partialText ?? '',
       sections: sections(event.payload.blocks),
       streaming: event.event === 'turn.blocks' || event.event === 'turn.delta', error: event.event === 'turn.failed',
@@ -367,6 +369,11 @@ export const sources: Sources = {
       ...scope(id), model, text, fileIds, temporary, folderId:folderId || undefined,
     })
     return { id: accepted.chatId }
+  },
+  stopResponse: async ([chatId,messageId], _store, _storage, host) => {
+    if (!scope(chatId).chatId || !messageId) throw Error('Missing response')
+    const result = await call<{stopped:boolean}>(host,'turns.stop',{chatId,messageId})
+    return {id:result.stopped ? messageId : ''}
   },
   stopMessage: async ([id], _store, _storage, host) => {
     await call(host, 'turns.stop', { chatId: id })
