@@ -2,7 +2,7 @@ import type { NativeModule, Sources } from './app.contract.d.ts'
 import { call } from './protocol'
 
 type Folder = {
-  id:string, name:string, parentId?:string, canWrite:boolean, shared:boolean, ownerName?:string
+  id:string, name:string, icon?:string, parentId?:string, canWrite:boolean, shared:boolean, ownerName?:string
 }
 
 export async function requireAccount(host:NativeModule | null | undefined, expected:string) {
@@ -20,7 +20,7 @@ export const folders: Pick<Sources,'folderOptions'|'changeFolder'> = {
     if (!foldersEnabled) throw Error('Folders unavailable')
     const byId = new Map(folders.map(f => [f.id,f]))
     return folders.map(f => {
-      const names = [f.name]
+      const names = [f.icon ? f.icon+' '+f.name : f.name]
       const ancestors:string[] = []
       // A shared child can arrive before its parent, or without one.
       let parent = f.parentId

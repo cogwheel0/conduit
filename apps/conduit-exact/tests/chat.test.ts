@@ -69,10 +69,9 @@ test('a Direct turn streams through the core, then reopens from local history', 
     const pick = () => sources.uploadFile([
       'new',model.id,target.id,'app:/tmp/picked/1.txt','Garden note.txt','text/plain',[],
     ], ...env)
-    const refused = await sources.uploadFile([
+    await expect(sources.uploadFile([
       'new',model.id,'openWebUi','app:/tmp/picked/1.txt','Note.txt','text/plain',[],
-    ], ...env).then(() => '', error => error.message)
-    expect(refused).toBe('Attachment destination changed')
+    ], ...env)).rejects.toThrow('Attachment destination changed')
     const discarded = await pick()
     await sources.releaseFiles([[discarded.id]], ...env)
     const file = await pick()
@@ -303,7 +302,7 @@ test('Hermes keeps gateway tokens separate from Responses API keys', async () =>
     const env = [{} as Store,{} as Storage,host] as const
     await sources.signIn(['hermes','Garden','http://127.0.0.1:47820','','garden-key'], ...env)
     await sources.signIn(['hermesDesktop','Pond','http://127.0.0.1:47821','','pond-token'], ...env)
-    const {connections} = await rpc.call('hermes.connections.list')
+    const {connections}:{connections:{name:string}[]} = await rpc.call('hermes.connections.list')
     expect(connections).toHaveLength(2)
     expect(connections.find(c => c.name === 'Garden')).toMatchObject({
       mode:'responses', hasApiKey:true, hasLegacyToken:false,
@@ -682,4 +681,46 @@ test('a new chat in a folder cannot silently switch to a different model backend
   expect(sent).toBe('')
   await sources.sendMessage(['new','openWebUi','Leaf',[],false,'pond','garden'],...env)
   expect(sent).toBe('pond')
+})
+
+test('project edits preserve unknown defaults and send only changed fields to the original account', async () => {
+  let account = 'garden'
+  const writes:unknown[] = []
+  const project = {
+    id:'oak', name:'Oak', icon:'tree', systemPrompt:'Original', modelIds:['lost','elm'],
+    knowledge:[{type:'file',id:'1',name:'Map',missing:true}],
+    canWrite:true, canRename:true, canEditSystemPrompt:true,
+    modelChoices:[{id:'elm',name:'Elm'}], iconChoices:[],
+  }
+  const env = [{} as Store, {} as Storage, {
+    available:true, watch() {}, call(){throw Error('Unexpected sync call')},
+    async later({method,params}) {
+      if (method === 'accounts.list') return {result:{primary:'openWebUi',activeAccountId:account}}
+      if (method === 'folders.update') writes.push(params)
+      if (method === 'folders.draftModel') return {result:{folderId:'oak',modelIds:['elm'],missing:false}}
+      if (method === 'notes.list') return {result:{notes:[{id:'1',title:'Plan'}]}}
+      return {result:project}
+    },
+  } as NativeModule] as const
+  const base = await sources.readProject(['garden','oak'],...env)
+  expect(base.models.map(m=>m.missing)).toEqual([true,false])
+  expect(await sources.projectDefault(['garden','oak'],...env)).toEqual({id:'elm',missing:false})
+  const notes = await sources.projectLookup(['garden','note',''],...env)
+  expect(notes[0].key).not.toBe(base.knowledge[0].key)
+  await sources.saveProject([base,'',' Original ',base.models,base.knowledge],...env)
+  await sources.saveProject([base,'tree','',base.models.slice().reverse(),base.knowledge.concat(notes)],...env)
+  await sources.saveProject([base,'tree','Original',[],[]],...env)
+  expect(writes).toEqual([
+    {id:'oak',icon:''},
+    {id:'oak',systemPrompt:'',modelIds:['elm','lost'],knowledge:[
+      {type:'file',id:'1',name:'Map'}, {type:'note',id:'1',name:'Plan'},
+    ]},
+    {id:'oak',modelIds:[],knowledge:[]},
+  ])
+  await expect(sources.saveProject([{...base,canEditPrompt:false},'tree','Edited',[],[]],...env)).rejects.toThrow()
+  await expect(sources.saveProject([{...base,canWrite:false},'tree','Original',[],[]],...env)).rejects.toThrow()
+  await expect(sources.saveProject([{...base,canRename:false},'','Original',[],[]],...env)).rejects.toThrow()
+  account = 'river'
+  await expect(sources.saveProject([base,'tree','Edit',[],[]],...env)).rejects.toThrow()
+  expect(writes).toHaveLength(3)
 })

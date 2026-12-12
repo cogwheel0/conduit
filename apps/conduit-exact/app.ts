@@ -1,3 +1,4 @@
+import { projects } from './projects'
 import { composer } from './composer'
 import { sections, type Block } from './blocks'
 import { branches } from './branches'
@@ -135,6 +136,7 @@ export const sources: Sources = {
   ...attachmentSources,
   ...history,
   ...folders,
+  ...projects,
   ...branches,
   options: async ([id], _store, _storage, host) => {
     if (!host?.available) return {models: [], selected: '', connections: [],groups:[],canPin:false}

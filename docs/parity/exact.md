@@ -12,7 +12,7 @@ and backends have the feature.
 | --- | --- |
 | Sign-in | Server discovery, SSO and proxy authentication, recovery, certificate and connection options, and a way back from connection errors. |
 | Sidebar | Persistent folder expansion, multiple selections, shares, account-scoped search filters, and full archived history. |
-| Folder pages | Icons, sharing and access changes, default models, folder prompts and knowledge, participants, tags and automations. |
+| Folder pages | Sharing and access changes, starting a comparison from two default models, paged knowledge results, participants, tags and automations. |
 | Chat | Model details and controls, terminal agents, ratings, comparison and merge, public links and export. |
 | Answer versions | Inline switching between versions of a question, per-version sources and statistics, and copying and sharing the version being previewed. |
 | Answers | Inline citations and source navigation, math, syntax highlighting, code actions, tool approvals, file previews, status history and interactive content. |

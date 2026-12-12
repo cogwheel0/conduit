@@ -6,6 +6,7 @@ routes nav
     settings "/settings"
       defaults "/defaults"
     folders "/folders"
+    project "/project"
     actions "/actions"
     notes "/notes"
       editor "/note"
@@ -119,6 +120,35 @@ shape Sessions
   archived: number
   archivedFailed: bool
 
+shape ProjectIcon
+  alias: string
+  emoji: string
+
+shape ProjectItem
+  type: string
+  id: string
+  key: string
+  name: string
+  missing: bool
+
+shape Project
+  account: string
+  id: string
+  name: string
+  icon: string
+  prompt: string
+  canRename: bool
+  canWrite: bool
+  canEditPrompt: bool
+  icons: ProjectIcon[]
+  choices: ProjectItem[]
+  models: ProjectItem[]
+  knowledge: ProjectItem[]
+
+shape ProjectDefault
+  id: string
+  missing: bool
+
 shape Folder
   id: string
   name: string
@@ -182,6 +212,8 @@ shape ModelGroup
   label: string
   items: ModelRow[]
 
+fn sameItems(a: ProjectItem[], b: ProjectItem[]): bool = a.length == b.length and a.map(m => `${m.key.length}:${m.key}`).join("") == b.map(m => `${m.key.length}:${m.key}`).join("")
+fn knowledgeKind(kind: string): string = kind == "note" ? t("folderProjectKindNote") : kind == "file" ? t("folderProjectKindFile") : t("folderProjectKindCollection")
 fn matchesModel(m: ModelRow, q: string): bool = q == "" or m.name.toLowerCase().includes(q) or m.subtitle.toLowerCase().includes(q) or m.id.toLowerCase().includes(q)
 
 shape Catalog
@@ -428,6 +460,28 @@ component App
   derive menuProblem = menuAction == "" or menuAction == "generate" or not failed(chatAction) ? "" : menuAction == "duplicate" ? t("libreChatCopyFailed") : t("errorMessage")
   state folderId = ""
   state folderAccount = ""
+  state projectBase: option<Project> = none
+  state projectIcon = ""
+  state projectPrompt = ""
+  state projectModels: ProjectItem[] = []
+  state projectKnowledge: ProjectItem[] = []
+  state projectPicker = ""
+  state projectSearch = ""
+  state projectTerm = ""
+  state projectAttempt = false
+  derive inProject = top(nav).name == "project" and folderAccount != "" and folderAccount == openAccount
+  derive projectReady = inProject and match projectBase { case some(p) => p.account == openAccount and p.id == folderId, case none => false }
+  derive projectDirty = projectReady and match projectBase { case some(p) => projectIcon != p.icon or projectPrompt.trim() != p.prompt.trim() or not sameItems(projectModels, p.models) or not sameItems(projectKnowledge, p.knowledge), case none => false }
+  mutation loadedProject as shape Project then adoptProject
+  mutation savedProject as shape Reply refreshes history then closeProject
+  derive pickingModel = projectPicker == "model"
+  derive lookingUp = projectReady and projectPicker != "" and not pickingModel
+  task searchProjectDelay when projectPicker != "" and projectSearch.trim() != projectTerm key=projectSearch
+    after(180, findProjectItems)
+  resource projectResults = projectLookup(lookingUp ? folderAccount : "", lookingUp ? projectPicker : "", lookingUp ? projectTerm : "") as shape ProjectItem[] else empty()
+  derive modelKeys = projectModels.map(m => m.key)
+  derive knowledgeKeys = projectKnowledge.map(m => m.key)
+  derive projectItems = pickingModel ? match projectBase { case some(p) => p.choices.filter(m => not modelKeys.includes(m.key) and (m.name.toLowerCase().includes(projectTerm.toLowerCase()) or m.id.toLowerCase().includes(projectTerm.toLowerCase()))), case none => [] } : projectResults.filter(k => not knowledgeKeys.includes(k.key))
   state folderMode = ""
   state folderName = ""
   state folderEdit = ""
@@ -464,11 +518,17 @@ component App
   state draftFolderTitle = ""
   state draftFolderAccount = ""
   derive sendFolder = active == "new" and not temporary ? draftFolder : ""
+  state overrideProject = false
+  derive useProject = sendFolder != "" and not overrideProject and draftFolderAccount == openAccount
+  resource folderDefault = projectDefault(useProject ? draftFolderAccount : "", useProject ? sendFolder : "") as shape ProjectDefault else empty()
+  derive resolvingProject = useProject and (not current(folderDefault) or pending(folderDefault) or failed(folderDefault))
+  action retryDefault
+    refresh folderDefault
   state draftGateway = ""
   derive gatewayModel = match catalog.models.filter(m => m.id == "hermes:agent:default").at(0) { case some(m) => m.id, case none => "" }
-  derive targetModel = active == "new" and draftGateway != "" ? (draftGateway == people.gateway ? gatewayModel : "") : catalog.selected
+  derive targetModel = active == "new" and draftGateway != "" ? (draftGateway == people.gateway ? gatewayModel : "") : useProject and current(folderDefault) and folderDefault.id != "" ? folderDefault.id : catalog.selected
   resource destination = attachmentTarget(active, targetModel, sendFolder) as shape ComposerTarget else empty()
-  derive folderMismatch = sendFolder != "" and (draftFolderAccount != openAccount or not current(destination) or destination.backend != "openWebUi")
+  derive folderMismatch = resolvingProject or sendFolder != "" and (draftFolderAccount != openAccount or not current(destination) or destination.backend != "openWebUi")
   mutation uploaded as shape Attachment then addToTray
   mutation released as shape Reply
   derive attaching = pending(uploaded) or picking
@@ -705,6 +765,69 @@ component App
     term = query.trim()
   action clearFolder
     folderId = ""
+  action openProject
+    if folderId != "" and openAccount != "" and not pending(loadedProject)
+      folderAccount = openAccount
+      projectBase = none
+      projectAttempt = false
+      pickProject("")
+      nav = push(nav, "/project")
+      send loadedProject = readProject(openAccount, folderId)
+  action reloadProject
+    if inProject
+      send loadedProject = readProject(folderAccount, folderId)
+  action adoptProject
+    if inProject
+      projectBase = loadedProject
+      projectPrompt = match loadedProject { case some(p) => p.prompt, case none => "" }
+      projectIcon = match loadedProject { case some(p) => p.icon, case none => "" }
+      projectModels = match loadedProject { case some(p) => p.models, case none => [] }
+      projectKnowledge = match loadedProject { case some(p) => p.knowledge, case none => [] }
+  action closeProject
+    if top(nav).name == "project"
+      projectBase = none
+      projectPrompt = ""
+      projectModels = []
+      projectKnowledge = []
+      pickProject("")
+      nav = back(nav)
+  action commitProject
+    if projectDirty and not pending(savedProject)
+      match projectBase
+        case some(p)
+          projectAttempt = true
+          send savedProject = saveProject(p, projectIcon, projectPrompt, projectModels, projectKnowledge)
+        case none
+          projectAttempt = false
+  action setProjectPrompt(v: string)
+    projectPrompt = v
+  action setProjectIcon(v: string)
+    projectIcon = v
+  action pickProject(kind: string)
+    projectPicker = kind
+    projectSearch = ""
+    projectTerm = ""
+  action searchProject(v: string)
+    projectSearch = v
+  action findProjectItems
+    projectTerm = projectSearch.trim()
+  action retryProjectLookup
+    refresh projectResults
+  action addProjectItem(item: ProjectItem)
+    if pickingModel
+      projectModels = projectModels.concat([item])
+    else
+      projectKnowledge = projectKnowledge.concat([item])
+    pickProject("")
+  action removeProjectItem(item: ProjectItem)
+    if item.type == "model"
+      projectModels = projectModels.filter(m => m.key != item.key)
+    else
+      projectKnowledge = projectKnowledge.filter(k => k.key != item.key)
+  action moveProjectModel(item: ProjectItem)
+    let i = modelKeys.indexOf(item.key)
+    if i > 0
+      projectModels = projectModels.slice(0, i - 1).concat([item]).concat(projectModels.slice(i - 1, i)).concat(projectModels.slice(i + 1))
   action openFolders(move: bool)
     folderAccount = openAccount
     folderMode = move ? "move" : "browse"
@@ -804,6 +927,7 @@ component App
     if touched and active != "" and not privateDraft
       send stored = storeDraft(active, draft)
   action leaveChat
+    overrideProject = false
     draftFolder = ""
     draftFolderAccount = ""
     draftFolderTitle = ""
@@ -868,6 +992,14 @@ component App
             showModal("discard-revision")
           else
             closeRevision()
+      else if top(nav).name == "project"
+        if not pending(savedProject)
+          if projectPicker != ""
+            pickProject("")
+          else if projectDirty
+            showModal("discard-project")
+          else
+            closeProject()
       else if top(nav).name == "editor"
         if dirty
           showModal("discard-note")
@@ -978,6 +1110,7 @@ component App
         draftFolderTitle = history.folderName
         draftFolderAccount = openAccount
   action pickedModel
+    overrideProject = true
     draftGateway = ""
     back()
   action connections
@@ -1214,11 +1347,11 @@ component App
               if prefs.notes
                 button press=showNotes aria-label=t("notes") testId="notes" disabled=(inNotes or editingNote or saving)
                   text t("notes")
-              button press=settings aria-keyshortcuts="Meta+," aria-label=t("settingsTitle") testId="settings" disabled=(editingNote or top(nav).name == "login" or top(nav).name == "settings")
+              button press=settings aria-keyshortcuts="Meta+," aria-label=t("settingsTitle") testId="settings" disabled=(editingNote or top(nav).name == "project" or top(nav).name == "login" or top(nav).name == "settings")
                 image "symbol:settings"
               button press=manage aria-label=t("accountsTitle") testId="accounts" disabled=(busy or saving or editingNote)
                 image "symbol:person"
-              button press=newChat aria-keyshortcuts="Mod+N" aria-label=t("newChat") testId="new" disabled=(revising or pending(sent) or editingNote or top(nav).name == "login")
+              button press=newChat aria-keyshortcuts="Mod+N" aria-label=t("newChat") testId="new" disabled=(revising or pending(sent) or editingNote or top(nav).name == "project" or top(nav).name == "login")
                 image "symbol:add"
               input type="search" value=query input=search placeholder=t("searchConversations") aria-label=t("searchConversations") testId="search" width="100%" min-height=48
             if people.gateway != ""
@@ -1233,10 +1366,12 @@ component App
               button press=retry
                 text t("retry")
             if not gateway and term == "" and query == "" and openAccount != "" and (history.folders or folderId != "")
-              row padding="0px 16px" gap=8 flex-wrap="wrap"
-                button press=openFolders(false) disabled=(busy or updating) min-height=48 min-width=0 flex=1 testId="folders"
+              row padding="0px 16px" padding-top=(windowState.platform == "macos" ? 4 : 0) gap=8 flex-wrap="wrap"
+                button press=openFolders(false) disabled=(busy or updating) min-height=48 min-width=0 flex="1 1 7rem" testId="folders"
                   text (folderId == "" or history.folderName == "" ? t("folders") : history.folderName) overflow-wrap="break-word"
                 if folderId != ""
+                  button press=openProject min-height=48 min-width=48 disabled=(updating or pending(loadedProject)) aria-label=t("folderProjectSettings") testId="project"
+                    image "symbol:settings"
                   button press=clearFolder min-height=48 disabled=updating testId="all-chats"
                     text t("sidebarChatsTab")
             if term == "" and archiveCount > 0
@@ -1296,6 +1431,112 @@ component App
                   button press=loadPage("older") disabled=updating
                     text t("archived")
                     text t("workspaceLoadMore")
+        if e.name == "project"
+          column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="project-list" position="absolute" inset=0
+            header display="flex" align-items="center" flex-wrap="wrap" padding="8px 12px" gap=8
+              button id="back" press=back disabled=pending(savedProject) testId="close-project"
+                text (projectPicker == "" ? t("cancel") : t("back"))
+              h2 (projectPicker == "" ? t("folderProjectSettings") : pickingModel ? t("folderProjectAddModel") : t("folderProjectAddKnowledge")) flex="1 1 8rem" min-width=0 overflow-wrap="break-word"
+              if projectPicker == "" and projectReady
+                button press=commitProject disabled=(not projectDirty or pending(savedProject)) testId="save-project"
+                  text t("save")
+            if not inProject
+              text t("folderProjectOwnerChanged") role="alert" padding=16
+            else if pending(loadedProject) or pending(savedProject)
+              progress aria-label=t("loadingShort")
+            else if failed(loadedProject) or not projectReady
+              text t("unableToLoadFolders") role="alert" padding=16
+              button press=reloadProject min-height=48 testId="reload-project"
+                text t("retry")
+            else if projectAttempt and failed(savedProject)
+              text t("errorMessage") role="alert" padding=12 testId="project-error"
+            if projectReady and not pending(savedProject) and projectPicker != ""
+              if not pickingModel
+                row padding="4px 12px" gap=8 flex-wrap="wrap"
+                  for kind in ["collection", "file", "note"] key=kind
+                    button press=pickProject(kind) disabled=(kind == projectPicker) min-height=48 testId=`choose-${kind}`
+                      text knowledgeKind(kind)
+              input type="search" value=projectSearch input=searchProject placeholder=(pickingModel ? t("searchModels") : projectPicker == "note" ? t("searchNotes") : projectPicker == "file" ? t("searchFiles") : t("browseKnowledgeBase")) aria-label=(pickingModel ? t("searchModels") : knowledgeKind(projectPicker)) min-height=48 width="100%" testId="project-search"
+            list id="project-list" appearance="none" flex=1 min-height=0 keyboardDismissMode="interactive"
+              if projectReady and not pending(savedProject)
+                if projectPicker != ""
+                  if lookingUp and failed(projectResults)
+                    text t("errorMessage") role="alert" padding=12
+                    button press=retryProjectLookup min-height=48 testId="retry-lookup"
+                      text t("retry")
+                  else if projectTerm != projectSearch.trim() or (lookingUp and (pending(projectResults) or not current(projectResults)))
+                    progress aria-label=t("loadingShort")
+                  else if projectItems.length == 0
+                    text (projectTerm == "" ? t("folderProjectNothingToAdd") : t("tryDifferentSearch")) padding=16
+                  else
+                    for item in projectItems key=item.key
+                      button press=addProjectItem(item) min-height=48 padding="8px 16px" text-align="left" testId=`add-${item.type}-${item.id}`
+                        text item.name overflow-wrap="break-word"
+                else
+                  match projectBase
+                    case some(p)
+                      column padding="8px 16px" gap=8
+                        text p.name font="-exact-headline" overflow-wrap="break-word"
+                        text t("folderProjectSettingsDescription") font="-exact-footnote" color="-exact-secondary-label" overflow-wrap="break-word"
+                        if not p.canWrite
+                          text t("folderProjectReadOnly") testId="read-only-project" overflow-wrap="break-word"
+                        text t("systemPrompt") font="-exact-headline"
+                        if p.canEditPrompt
+                          textarea value=projectPrompt input=setProjectPrompt aria-label=t("systemPrompt") rows=3 min-height=96 width="100%" testId="project-prompt"
+                        else if projectPrompt != ""
+                          text projectPrompt overflow-wrap="break-word"
+                        else
+                          text "—"
+                      column padding="8px 16px" gap=4
+                        text t("folderProjectModels") font="-exact-headline"
+                        if projectModels.length == 0
+                          text t("folderProjectNoModels") font="-exact-footnote" color="-exact-secondary-label" overflow-wrap="break-word"
+                        else
+                          text t("folderProjectModelsHint") font="-exact-footnote" color="-exact-secondary-label" overflow-wrap="break-word"
+                        for m in projectModels key=m.key
+                          row align-items="center" min-height=48
+                            column flex=1 min-width=0
+                              text m.name overflow-wrap="break-word"
+                              if m.missing
+                                text t("folderProjectNotAvailable") font="-exact-footnote" overflow-wrap="break-word"
+                            if p.canWrite
+                              if modelKeys.indexOf(m.key) > 0
+                                button press=moveProjectModel(m) aria-label=t("folderProjectMoveUp", name=m.name) min-height=48 min-width=48 testId=`up-${m.id}`
+                                  text "↑"
+                              button press=removeProjectItem(m) aria-label=t("folderProjectRemove", name=m.name) min-height=48 min-width=48 testId=`remove-model-${m.id}`
+                                image "symbol:delete"
+                        if p.canWrite
+                          button press=pickProject("model") min-height=48 testId="add-model"
+                            text t("folderProjectAddModel")
+                      column padding="8px 16px" gap=4
+                        text t("workspaceKnowledge") font="-exact-headline"
+                        if projectKnowledge.length == 0
+                          text t("folderProjectNoKnowledge") font="-exact-footnote" color="-exact-secondary-label"
+                        for k in projectKnowledge key=k.key
+                          row align-items="center" min-height=48
+                            column flex=1 min-width=0
+                              text k.name overflow-wrap="break-word"
+                              text (k.missing ? t("folderProjectNotAvailable") : knowledgeKind(k.type)) font="-exact-footnote" color="-exact-secondary-label" overflow-wrap="break-word"
+                            if p.canWrite
+                              button press=removeProjectItem(k) aria-label=t("folderProjectRemove", name=k.name) min-height=48 min-width=48 testId=`remove-${k.type}-${k.id}`
+                                image "symbol:delete"
+                        if p.canWrite
+                          button press=pickProject("collection") min-height=48 testId="add-knowledge"
+                            text t("folderProjectAddKnowledge")
+                      if p.canRename
+                        column padding="8px 16px" gap=4
+                          text t("folderIconGeneric") font="-exact-headline"
+                          row flex-wrap="wrap" gap=4
+                            for icon in p.icons key=icon.alias
+                              button press=setProjectIcon(icon.alias) aria-label=icon.emoji min-height=48 min-width=48 testId=`icon-${icon.alias}`
+                                text icon.emoji
+                                if projectIcon == icon.alias
+                                  image "symbol:checkmark"
+                          if projectIcon != ""
+                            button press=setProjectIcon("") min-height=48 testId="clear-icon"
+                              text t("clear")
+                    case none
+                      text t("folderProjectGone")
         if e.name == "folders"
           column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="folder-list" position="absolute" inset=0
             header
@@ -1420,7 +1661,12 @@ component App
             if active == "new"
               if sendFolder != ""
                 text draftFolderTitle font="-exact-footnote" padding="4px 16px" overflow-wrap="break-word" testId="draft-folder"
-                if folderMismatch and not pending(destination)
+                if useProject and failed(folderDefault)
+                  button press=retryDefault min-height=48 testId="retry-project-default"
+                    text t("retry")
+                else if resolvingProject
+                  progress aria-label=t("loadingModels")
+                else if folderMismatch and not pending(destination)
                   text t("chatCompareChooseModel") role="alert" testId="folder-model"
               button min-width=48 min-height=48 press=toggleTemporary aria-pressed=temporary disabled=(busy or textValue != "" or tray.length > 0) testId="temporary" padding="4px 16px"
                 text t("temporaryChat") flex=1 min-width=0 overflow-wrap="break-word"
@@ -1432,6 +1678,8 @@ component App
               button press=retry testId="retry-chat"
                 text t("retry")
             list id="transcript" testId="transcript" appearance="none" virtualized=true scroll-start="end" scrollFollowEnd=true keyboardDismissMode="interactive" flex=1 min-height=0
+              if useProject and current(folderDefault) and not resolvingProject and folderDefault.missing
+                text t("folderProjectModelFallbackNotice") padding="8px 16px" overflow-wrap="break-word" testId="missing-default"
               if current(thread) and thread.hasOlder
                 column padding="4px 12px"
                   if olderChat == active and failed(older)
@@ -2122,6 +2370,12 @@ component App
         text t("desktopNoteRecovered")
         button commandfor="recovered-note" command="close"
           text t("ok")
+      dialog id="discard-project" testId="discard-project" role="alertdialog" aria-label=t("workspaceEditorDiscardTitle")
+        text t("workspaceEditorDiscardMessage")
+        button commandfor="discard-project" command="close" testId="keep-project"
+          text t("workspaceEditorKeepEditing")
+        button commandfor="discard-project" command="close" press=closeProject testId="drop-project" destructive=true
+          text t("noteDiscardChanges")
       dialog id="discard-note" testId="discard-note" role="alertdialog" aria-label=t("workspaceEditorDiscardTitle")
         text t("workspaceEditorDiscardMessage")
         button commandfor="discard-note" command="close" testId="keep-editing"

@@ -63,11 +63,11 @@ export const history: Pick<Sources,'chats'|'gatewaySessions'|'showChat'|'changeC
       }
     }
     if (folderId) {
-      const {folder,chats} = await call<{folder:{id:string,name:string,canWrite:boolean},chats:Summary[]}>(
+      const {folder,chats} = await call<{folder:{id:string,name:string,icon?:string,canWrite:boolean},chats:Summary[]}>(
         host,'chats.folder',{folderId},
       )
       if (folder.id !== folderId) throw Error('Folder changed')
-      return {...empty,folders:true,folderName:folder.name,folderWritable:!!folder.canWrite,rows:chats.map(c => row(c.id,c.title,c))}
+      return {...empty,folders:true,folderName:folder.icon ? folder.icon+' '+folder.name : folder.name,folderWritable:!!folder.canWrite,rows:chats.map(c => row(c.id,c.title,c))}
     }
     const list = await call<Sidebar>(host, 'chats.list')
     return {
