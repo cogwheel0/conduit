@@ -162,6 +162,15 @@ final class ChatCompareSetupTests: XCTestCase {
     guard case .comparison(_, let models, _) = refused else { return XCTFail("a comparison's refusal") }
     XCTAssertEqual(ComparisonRefusal.ids(models, sent: ["maple-model", "org/a,b"]), ["org/a,b", "maple-model"])
     XCTAssertEqual(ComparisonRefusal.ids(["gone", "maple-model"], sent: ["maple-model"]), ["gone", "maple-model"])
+    // An id may hold commas side by side: its empty pieces are kept.
+    let doubled = NotSent(
+      RpcError(code: .invalidParams, args: ["reason": "modelUnavailable", "models": "org/a,,b"]))
+    guard case .comparison(_, let pieces, _) = doubled else { return XCTFail("a comparison's refusal") }
+    XCTAssertEqual(ComparisonRefusal.ids(pieces, sent: ["org/a,,b", "maple-model"]), ["org/a,,b"])
+    guard case .comparison(_, let none, _) = NotSent(
+      RpcError(code: .invalidParams, args: ["reason": "unavailable"]))
+    else { return XCTFail("a comparison's refusal") }
+    XCTAssertEqual(none, [])
   }
 
   // MARK: The owner rule

@@ -262,7 +262,9 @@ public enum NotSent: Equatable, Sendable {
       }
     case .unauthenticated, .notFound, .sessionExpired: self = .notReady
     case .invalidParams where ComparisonRefusal.reasons.contains(error.args["reason"] ?? ""):
-      let models = (error.args["models"] ?? "").split(separator: ",").map(String.init)
+      let payload = error.args["models"] ?? ""
+      let models =
+        payload.isEmpty ? [] : payload.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
       self = .comparison(reason: error.args["reason"] ?? "", models: models, source: error.args["source"])
     default: self = .failed
     }
