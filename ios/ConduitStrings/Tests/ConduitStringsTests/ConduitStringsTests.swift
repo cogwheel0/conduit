@@ -34,6 +34,7 @@ final class ConduitStringsTests: XCTestCase {
       "hermesContextUsed", "hermesContextPercentFull", "hermesContextRequestEstimate", "hermesContextUsedPercent",
       "hermesContextResets", "hermesContextLeftOf", "hermesContextRenews", "hermesContextRateLimitedUntil",
       "hermesContextUsageLevel", "hermesContextCompactedTokens", "hermesContextCompactedMessages",
+      "chatComparisonSlotLabel",
     ]
     XCTAssertEqual(
       ConduitStrings.textAccessors.map(\.key),

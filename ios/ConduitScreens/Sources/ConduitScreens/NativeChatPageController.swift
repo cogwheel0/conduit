@@ -554,7 +554,9 @@
         transcript.say = { [weak self] in self?.say($0) }
         transcript.workingDirectory = { [weak self] in self?.hermesQueue?.workingDirectory }
         transcript.dressSheet = { [weak self] in self?.dress($0) }
+        transcript.onCompare = { [weak self] in self?.compare($0) }
       }
+      model?.onMergeFailed = { [weak self] in self?.mergeFailed($0) }
       model?.onTextBack = { [weak self] text, chatId in self?.putBack(text, chatId: chatId) }
       notice.numberOfLines = 0
       notice.textAlignment = .center
@@ -1399,8 +1401,11 @@
     /// What More opened for the chat (Share Chat's sheets, the chat
     /// actions' prompts), which closes when the page's chat changes.
     let chatOpened = OpenedPresentations()
-    /// Chat Settings and Context & Usage, while one is up.
+    /// Chat Settings, Context & Usage and Merge Responses, while one is up.
     let sheets = ChatPageSheets()
+    lazy var compareActions: ChatCompareActions? = client.map { client in
+      ChatCompareActions(client: client) { [weak self] in (self?.model?.chatId, self?.model?.conversation ?? -1) }
+    }
 
     override func viewWillLayoutSubviews() {
       super.viewWillLayoutSubviews()
