@@ -1,0 +1,23 @@
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+
+const root = join(import.meta.dir, '../..')
+const source = await Bun.file(join(import.meta.dir, 'app.contract')).text()
+const keys = [...new Set([...source.matchAll(/\bt\("([^"]+)"/g)].map(match => match[1]))].sort()
+const directory = join(import.meta.dir, 'strings')
+await mkdir(directory, { recursive: true })
+for await (const file of new Bun.Glob('app_*.arb').scan(join(root, 'lib/l10n'))) {
+  const arb = await Bun.file(join(root,'lib/l10n',file)).json()
+  const desktop = await Bun.file(join(root,'lib/l10n/desktop',file.replace('app_', 'desktop_'))).json()
+  const locale = file.slice(4,-4).replaceAll('_','-')
+  const table = Object.fromEntries(keys.map(key => {
+    const value = key.startsWith('desktop') ? desktop[key] : arb[key]
+    if (typeof value !== 'string') throw Error(file+' lacks '+key)
+    return [key,value]
+  }))
+  await Bun.write(join(directory,locale+'.json'),JSON.stringify(table,null,2)+'\n')
+}
+const protocol = await Bun.file(join(root,'packages/conduit_protocol/lib/src/protocol_version.dart')).text()
+const version = protocol.match(/const String kConduitProtocolVersion = '([^']+)'/)?.[1]
+if (!version) throw Error('Missing protocol version')
+await Bun.write(join(import.meta.dir,'version.ts'), 'export const protocolVersion = '+JSON.stringify(version)+'\n')

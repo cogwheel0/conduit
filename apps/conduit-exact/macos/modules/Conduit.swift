@@ -1,0 +1,206 @@
+import Foundation
+import Security
+
+private enum CoreError: Error { case unavailable, invalidResponse, storage }
+
+private func randomBytes() throws -> Data {
+    var bytes = [UInt8](repeating: 0, count: 32)
+    guard SecRandomCopyBytes(kSecRandomDefault, 32, &bytes) == errSecSuccess else {
+        throw CoreError.storage
+    }
+    return Data(bytes)
+}
+
+private func storeKey(agent: Bool) throws -> Data {
+    let item: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "app.conduit.exact",
+        kSecAttrAccount as String: agent ? "agent-store" : "store",
+    ]
+    var value: CFTypeRef?
+    var lookup = item
+    lookup[kSecReturnData as String] = true
+    let status = SecItemCopyMatching(lookup as CFDictionary, &value)
+    if status == errSecSuccess, let key = value as? Data, key.count == 32 { return key }
+    guard status == errSecItemNotFound else { throw CoreError.storage }
+    let key = try randomBytes()
+    var newItem = item
+    newItem[kSecValueData as String] = key
+    newItem[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+    guard SecItemAdd(newItem as CFDictionary, nil) == errSecSuccess else { throw CoreError.storage }
+    return key
+}
+
+private func base64url(_ data: Data) -> String {
+    data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+        .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+}
+
+private actor Core {
+    private let context: ExactModuleContext
+    private var process: Process?
+    private var input: FileHandle?
+    private var uploadEndpoint: (URL, String)?
+    private var socket: URLSessionWebSocketTask?
+    private var waiting: [Int: ExactReply] = [:]
+    private var serial = 0
+    private var latest: [String: Any]?
+
+    init(context: ExactModuleContext) { self.context = context }
+
+    private func open() throws -> URLSessionWebSocketTask {
+        let executable = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/conduitd/bin/conduitd")
+        let directory: URL
+        if context.agent {
+            directory = context.data.appendingPathComponent("conduitd", isDirectory: true)
+        } else {
+            directory = try FileManager.default.url(for: .applicationSupportDirectory,
+                in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("app.conduit.exact")
+        }
+        let token = base64url(try randomBytes())
+        var bootstrap = try JSONSerialization.data(withJSONObject: [
+            "userDataDir": directory.path, "sessionToken": token,
+            "masterKey": try storeKey(agent: context.agent).base64EncodedString(), "logLevel": "error",
+        ])
+        bootstrap.append(10)
+        let child = Process()
+        let stdin = Pipe()
+        let stdout = Pipe()
+        child.executableURL = executable
+        child.standardInput = stdin
+        child.standardOutput = stdout
+        child.standardError = FileHandle.nullDevice
+        try child.run()
+        process = child
+        input = stdin.fileHandleForWriting
+        try stdin.fileHandleForWriting.write(contentsOf: bootstrap)
+        let data = stdout.fileHandleForReading.availableData
+        guard let ready = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              ready["ready"] as? Bool == true, let port = ready["port"] as? UInt16,
+              let url = URL(string: "ws://127.0.0.1:\(port)/rpc") else { throw CoreError.unavailable }
+        guard let base = URL(string: "http://127.0.0.1:\(port)") else { throw CoreError.unavailable }
+        uploadEndpoint = (base,token)
+        var request = URLRequest(url: url)
+        request.setValue("app://conduit", forHTTPHeaderField: "Origin")
+        request.setValue("conduit.v1, tk." + base64url(Data(token.utf8)), forHTTPHeaderField: "Sec-WebSocket-Protocol")
+        let ws = URLSession.shared.webSocketTask(with: request)
+        ws.resume()
+        socket = ws
+        Task { await read(ws) }
+        return ws
+    }
+
+    private func upload(_ params: [String: Any], reply: ExactReply) async {
+        guard let (base, token) = uploadEndpoint,
+              let route = params["route"] as? String,
+              ["/direct-files", "/upload", "/librechat-files", "/hermes-files"].contains(route),
+              let headers = params["headers"] as? [String: String],
+              let path = params["picked"] as? String, path.hasPrefix("app:/tmp/picked/"),
+              let file = context.file(path), path == "app:/tmp/picked/" + file.lastPathComponent
+        else { return reply.fail("Invalid file") }
+        var request = URLRequest(url: base.appendingPathComponent(String(route.dropFirst())))
+        request.httpMethod = "POST"
+        request.allHTTPHeaderFields = headers
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.setValue("app://conduit", forHTTPHeaderField: "Origin")
+        do {
+            let (data, response) = try await URLSession.shared.upload(for: request, fromFile: file)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let value = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            else { return reply.fail("Upload refused") }
+            reply.send(["result": value])
+        } catch {
+            reply.fail("Upload failed")
+        }
+    }
+
+    func send(_ data: Data, reply: ExactReply) async {
+        do {
+            guard var frame = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw CoreError.invalidResponse
+            }
+            if frame["method"] as? String == "latest" {
+                reply.send(["result": latest as Any? ?? NSNull()])
+                return
+            }
+            let ws = try socket ?? open()
+            if frame["method"] as? String == "upload" {
+                guard let params = frame["params"] as? [String: Any] else { return reply.fail("Invalid file") }
+                return await upload(params, reply: reply)
+            }
+            serial += 1
+            frame["id"] = serial
+            frame["jsonrpc"] = "2.0"
+            let text = String(decoding: try JSONSerialization.data(withJSONObject: frame), as: UTF8.self)
+            waiting[serial] = reply
+            try await ws.send(.string(text))
+        } catch {
+            if !waiting.values.contains(where: { $0 === reply }) { reply.fail("Core unavailable") }
+            close()
+        }
+    }
+
+    private func read(_ ws: URLSessionWebSocketTask) async {
+        do {
+            while socket === ws {
+                guard case .string(let text) = try await ws.receive(),
+                      let message = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+                else { throw CoreError.invalidResponse }
+                if let id = message["id"] as? Int {
+                    waiting.removeValue(forKey: id)?.send(message)
+                } else if let envelope = message["params"] as? [String: Any],
+                          let event = envelope["event"] as? String {
+                    switch event {
+                    case "turn.blocks", "turn.delta", "turn.completed", "turn.failed":
+                        latest = envelope
+                        context.changed("answer")
+                        if event == "turn.completed" || event == "turn.failed" {
+                            context.changed("thread")
+                        }
+                    case "accounts.changed":
+                        latest = nil
+                        context.changed("accounts")
+                    case "socket.health": context.changed("connection")
+                    case "chats.changed": context.changed("history")
+                    case "queue.changed": context.changed("queue")
+                    case "notes.changed": context.changed("notes")
+                    case "capabilities.changed", "settings.changed": context.changed("settings")
+                    case "models.changed": context.changed("models")
+                    default: break
+                    }
+                }
+            }
+        } catch {
+            if socket === ws { close() }
+        }
+    }
+
+    func close() {
+        socket?.cancel(with: .goingAway, reason: nil)
+        socket = nil
+        uploadEndpoint = nil
+        try? input?.close()
+        input = nil
+        process = nil
+        latest = nil
+        for reply in waiting.values { reply.fail("Core closed") }
+        waiting.removeAll()
+    }
+}
+
+final class Conduit: ExactModule {
+    private lazy var core = Core(context: context)
+
+    override func later(_ request: [String: Any], reply: ExactReply) {
+        guard let frame = try? JSONSerialization.data(withJSONObject: request) else {
+            return reply.fail("Invalid request")
+        }
+        Task { [core] in await core.send(frame, reply: reply) }
+    }
+
+    override func destroy() {
+        Task { [core] in await core.close() }
+    }
+}
+
+let exactModule: ExactModule.Type = Conduit.self

@@ -1,0 +1,1601 @@
+routes nav
+  home "/"
+    chat "/chat/:id"
+    branches "/branches"
+    revision "/revise"
+    settings "/settings"
+    actions "/actions"
+    notes "/notes"
+      editor "/note"
+    accounts "/accounts"
+      login "/login"
+    connections "/connections"
+    models "/models"
+
+shape Draft
+  id: string
+  text: string
+
+shape QueueItem
+  id: string
+  text: string
+  files: string
+  frozen: bool
+
+shape Queue
+  offer: bool
+  stop: bool
+  refused: bool
+  refusal: string
+  held: bool
+  sendNow: bool
+  pending: bool
+  rows: QueueItem[]
+
+shape Queued
+  id: string
+  first: bool
+
+shape Preferences
+  mode: string
+  enter: bool
+  temporary: bool
+  notesButton: bool
+  notes: bool
+
+shape Connection
+  available: bool
+  connected: bool
+
+shape Note
+  id: string
+  title: string
+  preview: string
+  canEdit: bool
+  conflictCopy: bool
+  pinned: bool
+
+shape Editor
+  id: string
+  title: string
+  body: string
+  base: string
+  page: string
+  editable: bool
+  account: string
+
+shape Account
+  id: string
+  kind: string
+  name: string
+  active: bool
+  signedIn: bool
+
+shape Accounts
+  rows: Account[]
+  adding: bool
+  hermesEnabled: bool
+  gateway: string
+
+fn service(kind: string): string = kind == "hermes" or kind == "hermesDesktop" ? t("sidebarHermesTab") : kind == "libreChat" ? t("libreChatTitle") : t("backendChooserOpenWebUITitle")
+
+shape Attachment
+  id: string
+  name: string
+  size: number
+  image: bool
+  model: string
+  chat: string
+  target: string
+
+shape Sessions
+  rows: Chat[]
+  titlesOnly: string
+  archived: number
+  archivedFailed: bool
+
+shape History
+  rows: Chat[]
+  complete: bool
+  more: bool
+  archived: number
+  expanded: bool
+
+shape Chat
+  snippet: string
+  editable: bool
+  archived: bool
+  pinned: bool
+  local: bool
+  unread: bool
+  id: string
+  title: string
+
+shape Choice
+  id: string
+  name: string
+
+shape Catalog
+  models: Choice[]
+  selected: string
+  connections: Choice[]
+
+shape FooterAction
+  id: string
+  enabled: bool
+
+shape WaitingAnswer
+  failed: bool
+  offline: bool
+  error: string
+  reasoningEffortRejected: bool
+  parentGone: bool
+
+shape Recovery
+  id: string
+  effortCleared: bool
+
+shape Usage
+  percent: string
+  used: string
+  total: string
+  generationRate: string
+  generationTokens: string
+  promptRate: string
+  promptTokens: string
+  reasoningTokens: string
+  totalTokens: string
+  totalSeconds: string
+  queueSeconds: string
+  loadSeconds: string
+  incomplete: bool
+
+shape AnswerVersion
+  id: string
+  position: number
+  current: bool
+  body: string
+  author: string
+  selectable: bool
+
+shape Original
+  available: bool
+  text: string
+
+shape Citation
+  position: number
+  label: string
+  snippet: string
+
+shape Part
+  id: string
+  kind: string
+  title: string
+  label: string
+  body: string
+  output: string
+  error: string
+  seconds: string
+  count: number
+  pending: bool
+  failed: bool
+  sources: Citation[]
+
+shape Message
+  suggestions: Choice[]
+  sections: Part[]
+  editable: bool
+  versions: AnswerVersion[]
+  usage: option<Usage>
+  queued: option<WaitingAnswer>
+  id: string
+  body: string
+  author: string
+  actions: FooterAction[]
+  mine: bool
+  report: bool
+  files: Choice[]
+
+shape Branch
+  id: string
+  current: bool
+  mine: bool
+  author: string
+  preview: string
+  indent: number
+
+shape Thread
+  branchable: bool
+  title: string
+  rows: Message[]
+  deletable: bool
+  continuable: bool
+  streaming: bool
+  readOnly: bool
+  error: bool
+
+shape Live
+  sections: Part[]
+  id: string
+  body: string
+  streaming: bool
+  error: bool
+
+shape Copy
+  text: string
+
+shape Count
+  count: number
+
+shape Reply
+  id: string
+
+shape Page
+  visibilityState: string
+  hasFocus: bool
+  canShare: bool
+
+shape Viewport
+  accessibilityTextSize: bool
+
+component App
+  resource viewport = exactViewport() as shape Viewport
+  resource windowState = exactPage() as shape Page
+  state noteQuery = ""
+  state noteTitle = ""
+  state noteBody = ""
+  state deletingNote = ""
+  state deletingName = ""
+  state temporary = false
+  resource prefs = preferences() as shape Preferences else empty()
+  resource socket = connection() as shape Connection else empty()
+  mutation retried as shape Reply refreshes socket, history, catalog
+  mutation styled as shape Reply refreshes prefs
+  mutation toggled as shape Reply refreshes prefs
+  derive changing = pending(styled) or pending(toggled)
+  derive inNotes = stack(nav).filter(e => e.name == "notes").length > 0
+  resource notebook = listNotes(inNotes, noteQuery) as shape Note[] else empty()
+  mutation opened as shape Editor then enterEditor
+  mutation written as shape Reply refreshes notebook then leaveEditor
+  mutation erased as shape Reply refreshes notebook
+  mutation pinned as shape Reply refreshes notebook
+  derive editable = match opened { case some(o) => o.editable, case none => false }
+  derive dirty = match opened { case some(o) => noteTitle != o.title or noteBody != o.body or (o.id == "" and noteBody != ""), case none => false }
+  derive saving = pending(opened) or pending(written) or pending(erased) or pending(pinned)
+  state tray: Attachment[] = []
+  state picking = false
+  state messageId = ""
+  state query = ""
+  state term = ""
+  state chatId = ""
+  state chatTitle = ""
+  state chatPinned = false
+  state chatArchived = false
+  state draft = ""
+  state touched = false
+  state queueNotice = false
+  state queuedId = ""
+  state queuedBody = ""
+  state removedId = ""
+  state removedFrom = ""
+  state provider = "openai"
+  state endpoint = ""
+  state label = ""
+  state modelId = ""
+  state removing = ""
+  state removingName = ""
+  state directKey = ""
+  state kind = "openWebUi"
+  state username = ""
+  state secret = ""
+  state server = ""
+  state flow = ""
+  state recovery = false
+  state targetId = ""
+  state targetKind = ""
+  state targetName = ""
+  resource people = accounts() as shape Accounts else empty()
+  mutation signed as shape Reply refreshes people, catalog, history, prefs then signedIn
+  mutation verified as shape Reply refreshes people, catalog, history, prefs then finishLogin
+  mutation changed as shape Reply refreshes people, catalog, history, prefs then resetAccount
+  derive working = pending(signed) or pending(verified) or pending(changed)
+  derive isHermes = kind == "hermes" or kind == "hermesDesktop"
+  derive needsUser = kind != "apiKey" and not isHermes
+  derive secretLabel = kind == "hermesDesktop" ? t("hermesLegacySessionToken") : needsUser ? t("password") : t("apiKey")
+  derive invalid = server.trim() == "" or (needsUser and username.trim() == "") or (kind != "hermes" and secret == "")
+
+  derive active = match stack(nav).filter(e => e.name == "chat").at(-1) { case some(e) => e.params.id, case none => "" }
+  task searchDelay when query.trim() != term key=query
+    after(180, submitSearch)
+  derive privateDraft = active == "new" and temporary
+  resource restored = draftFor(active, privateDraft) as shape Draft else empty()
+  mutation stored as shape Reply
+  resource queue = queueFor(active) as shape Queue else empty()
+  mutation queued as shape Queued refreshes queue then queuedMessage
+  mutation queueAction as shape Reply refreshes queue, thread
+  derive textValue = touched ? draft : current(restored) and restored.id == active ? restored.text : ""
+  derive editingQueue = pending(queueAction) or pending(queued) or queue.pending
+  task autosave when touched and active != "" and not privateDraft and not pending(sent) and not pending(queued) key=`${active}-${draft}`
+    after(300, saveDraft)
+  task forgetRemoved when removedId != "" key=removedId
+    after(5000, forget)
+  state showSessions = false
+  state showArchivedSessions = false
+  derive gateway = showSessions and people.gateway != ""
+  resource sessions = gatewaySessions(gateway ? people.gateway : "", term, showArchivedSessions) as shape Sessions else empty()
+  resource history = chats(gateway ? "" : term) as shape History else empty()
+  mutation chatAction as shape Reply refreshes history, thread then finishChange
+  mutation paged as shape Reply refreshes history
+  mutation pulled as shape Reply refreshes history, catalog
+  derive updating = pending(chatAction) or pending(paged) or pending(pulled)
+  derive searching = query.trim() != term or (gateway ? pending(sessions) : pending(history))
+  resource catalog = options(active) as shape Catalog else empty()
+  resource reading = showChat(windowState.visibilityState == "visible" and windowState.hasFocus ? active : "") as shape Reply else empty()
+  resource thread = transcript(active) as shape Thread else empty()
+  derive acceptedId = match sent { case some(r) => r.id, case none => "" }
+  task savedChat when active != "" and active == acceptedId and history.rows.filter(c => c.id == active).length > 0 key=active
+    change(reconcileSent)
+  resource live = live(active) as shape Live else empty()
+  state draftGateway = ""
+  derive gatewayModel = match catalog.models.filter(m => m.id == "hermes:agent:default").at(0) { case some(m) => m.id, case none => "" }
+  derive targetModel = active == "new" and draftGateway != "" ? (draftGateway == people.gateway ? gatewayModel : "") : catalog.selected
+  resource destination = attachmentTarget(active, targetModel) as shape Reply else empty()
+  mutation uploaded as shape Attachment then addToTray
+  mutation released as shape Reply
+  derive attaching = pending(uploaded) or picking
+  derive mismatch = tray.filter(f => f.chat != active or f.model != targetModel or f.target != destination.id).length > 0
+  derive canSend = not mismatch and not editingQueue and (textValue.trim() != "" or (tray.length > 0 and destination.id == "hermes"))
+  mutation recovered as shape Recovery refreshes thread, history
+  derive effortWarning = match recovered { case some(r) => r.id == active and not r.effortCleared, case none => false }
+  mutation copied as shape Copy then toClipboard
+  state sharingFrom = ""
+  mutation sharedText as shape Copy then openShareSheet
+  mutation checked as shape Count then confirmDeletion
+  mutation deleted as shape Count refreshes thread, history
+  derive inBranches = top(nav).name == "branches"
+  derive canBranch = active != "" and active != "new" and current(thread) and thread.branchable and not thread.readOnly
+  resource branches = outline(inBranches ? active : "") as shape Branch[] else empty()
+  state expandedMessage = ""
+  state expandedPart = ""
+  state versionsId = ""
+  state selectingFrom = ""
+  mutation selectedVersion as shape Reply refreshes thread, history, catalog then finishSelection
+  state revisionId = ""
+  state revisionChat = ""
+  state question = false
+  state original = ""
+  state replacement = ""
+  state revisionAttempted = false
+  mutation words as shape Original then editAnswer
+  mutation revised as shape Reply refreshes thread, history then finishRevision
+  derive revising = top(nav).name == "revision"
+  derive dirtyRevision = replacement != original
+  derive stillEditable = revising and active == revisionChat and not thread.readOnly and thread.rows.filter(m => m.id == revisionId and (question ? m.mine and m.actions.filter(a => a.id == "edit").length > 0 : m.editable)).length > 0
+  derive canSaveRevision = stillEditable and not busy and replacement.trim() != "" and (question ? targetModel != "" and replacement.trim() != original.trim() : dirtyRevision)
+  state usageId = ""
+  state forkFrom = ""
+  mutation forked as shape Reply refreshes history then openBranch
+  mutation restarted as shape Reply refreshes thread, history
+  derive count = match checked { case some(r) => r.count, case none => 0 }
+  derive last = match thread.rows.at(-1) { case some(m) => m.id, case none => "" }
+  state suggestionFrom = ""
+  mutation sent as shape Reply refreshes history, thread then accepted
+  mutation stopped as shape Reply refreshes thread
+  mutation picked as shape Reply refreshes catalog then pickedModel
+  mutation saved as shape Reply refreshes catalog, history then clearForm
+  mutation removed as shape Reply refreshes catalog, history
+  derive shown = gateway ? sessions.rows : history.rows
+  derive savedTitle = match shown.filter(c => c.id == active).at(0) { case some(c) => c.title, case none => "" }
+  derive chatHeading = active == "new" ? t("newChat") : current(thread) and thread.title != "" ? thread.title : savedTitle != "" ? savedTitle : t("untitled")
+  derive archiveCount = gateway ? sessions.archived : history.archived
+  derive modelName = match catalog.models.filter(m => m.id == targetModel).at(0) { case some(m) => m.name, case none => t("chatCompareChooseModel") }
+  // An offline send can move into the outbox without a final stream event.
+  derive liveAnswer = live.streaming and live.id != "" and live.id == last and match thread.rows.at(-1) { case some(m) => match m.queued { case some(q) => false, case none => true }, case none => false }
+  derive streaming = thread.streaming or liveAnswer
+  derive busy = attaching or editingQueue or pending(sent) or pending(restarted) or pending(deleted) or pending(checked) or pending(forked) or pending(selectedVersion) or pending(words) or pending(revised) or streaming
+  task appearance when prefs.mode != "" key=prefs.mode
+    change(applyTheme)
+  action applyTheme
+    setScheme(prefs.mode)
+  action settings
+    nav = push(nav, "/settings")
+  action retryUpdates
+    if socket.available and not socket.connected and not pending(retried)
+      send retried = reconnect()
+  action setTheme(mode: string)
+    send styled = theme(mode)
+  action toggle(key: string, value: bool)
+    send toggled = toggleSetting(key, value)
+  action composeKey(key: string, e: KeyboardEvent)
+    if key == "Enter" and not e.isComposing and not e.shiftKey and (prefs.enter or e.metaKey or e.ctrlKey)
+      preventDefault()
+      if not e.repeat and not pending(thread) and not failed(thread)
+        post()
+  action showNotes
+    noteQuery = ""
+    nav = push(nav, "/notes")
+  action searchNotes(v: string)
+    noteQuery = v
+  action startNote(id: string, initial: string)
+    if not saving
+      send opened = openNote(id, initial)
+  action enterEditor
+    noteTitle = match opened { case some(o) => o.title, case none => "" }
+    noteBody = match opened { case some(o) => o.body, case none => "" }
+    nav = push(nav, "/note")
+  action titleChanged(v: string)
+    noteTitle = v
+  action bodyChanged(v: string)
+    noteBody = v
+  action save
+    if editable and dirty and not saving
+      let id = match opened { case some(o) => o.id, case none => "" }
+      let page = match opened { case some(o) => o.page, case none => "" }
+      let base = match opened { case some(o) => o.base, case none => "" }
+      let account = match opened { case some(o) => o.account, case none => "" }
+      send written = saveNote(id, noteTitle.trim(), noteBody, page, base, account)
+  action leaveEditor
+    noteBody = ""
+    noteTitle = ""
+    nav = back(nav)
+  action pin(id: string, value: bool)
+    send pinned = pinNote(id, value)
+  action askDeleteNote(id: string, name: string)
+    deletingNote = id
+    deletingName = name
+    showModal("delete-note")
+  action erase
+    send erased = deleteNote(deletingNote)
+  action toggleTemporary
+    temporary = not temporary
+  action search(v: string)
+    query = v
+    if v.trim() == ""
+      term = ""
+  action submitSearch
+    term = query.trim()
+  action showActions(id: string, title: string, pinned: bool, archived: bool)
+    chatId = id
+    chatTitle = title
+    chatPinned = pinned
+    chatArchived = archived
+    nav = push(nav, "/actions")
+  action rename(v: string)
+    chatTitle = v
+  action change(kind: string, value: bool)
+    if not updating
+      send chatAction = changeChat(kind, chatId, chatTitle.trim(), value)
+  action finishChange
+    if top(nav).name == "actions"
+      nav = back(nav)
+  action askDeleteChat
+    showModal("delete-chat")
+  action switchList(value: bool)
+    query = ""
+    term = ""
+    showSessions = value
+  action archiveVisibility(value: bool)
+    if gateway
+      showArchivedSessions = value
+    else
+      send paged = pageChats("archive", value)
+  action loadPage(kind: string)
+    send paged = pageChats(kind, not history.expanded)
+  action refreshList
+    if gateway
+      refresh sessions
+    else if not updating
+      send pulled = pageChats("refresh", false)
+  action refreshModels
+    if people.rows.filter(a => a.active and a.kind == "libreChat").length > 0
+      if not updating
+        send pulled = pageChats("refresh", false)
+    else
+      refresh catalog
+  action edit(v: string)
+    draft = v
+    touched = true
+  action saveDraft
+    if touched and active != "" and not privateDraft
+      send stored = storeDraft(active, draft)
+  action leaveChat
+    expandedMessage = ""
+    suggestionFrom = ""
+    revisionChat = ""
+    revisionId = ""
+    versionsId = ""
+    selectingFrom = ""
+    usageId = ""
+    forkFrom = ""
+    sharingFrom = ""
+    saveDraft()
+    clearTray()
+    draft = ""
+    touched = false
+    queueNotice = false
+    forget()
+  action clearComposer
+    if not privateDraft
+      send stored = storeDraft(active, "")
+    draft = ""
+    touched = true
+    tray = []
+  action queueMessage
+    if canSend and queue.offer and not attaching and not pending(sent)
+      send queued = enqueue(active, textValue.trim(), tray.map(f => f.id))
+  action queuedMessage
+    queueNotice = match queued { case some(q) => q.first, case none => false }
+    clearComposer()
+  action editQueued(id: string, body: string)
+    queuedId = id
+    queuedBody = body
+    showModal("edit-queued")
+  action changeQueued(v: string)
+    queuedBody = v
+  action saveQueued
+    send queueAction = updateQueue("edit", active, queuedId, queuedBody)
+  action queueCommand(kind: string, id: string)
+    if kind == "remove"
+      removedId = id
+      removedFrom = active
+    else
+      forget()
+    send queueAction = updateQueue(kind, active, id, "")
+  action forget
+    removedId = ""
+    removedFrom = ""
+  action follow(url: string)
+    if not revising and not pending(sent) and not pending(queued) and not attaching
+      leaveChat()
+      query = ""
+      term = ""
+      nav = top(nav).name == "chat" ? replace(nav, url) : go(nav, url)
+  action back
+    if not pending(selectedVersion) and not working and not attaching and not pending(sent) and not pending(queued) and not saving
+      if revising
+        if not pending(revised)
+          if dirtyRevision
+            showModal("discard-revision")
+          else
+            closeRevision()
+      else if top(nav).name == "editor"
+        if dirty
+          showModal("discard-note")
+        else
+          leaveEditor()
+      else if top(nav).name == "login"
+        cancelLogin()
+      else
+        if top(nav).name == "chat"
+          leaveChat()
+          if gateway
+            refresh sessions
+        directKey = ""
+        nav = back(nav)
+  action manage
+    if not busy
+      nav = push(nav, "/accounts")
+  action login(v: string)
+    kind = v
+    server = ""
+    username = ""
+    secret = ""
+    flow = ""
+    recovery = false
+    nav = push(nav, "/login")
+  action method(v: string)
+    kind = v
+    secret = ""
+  action setServer(v: string)
+    if server != v
+      secret = ""
+    server = v
+  action setUsername(v: string)
+    username = v
+  action setSecret(v: string)
+    secret = v
+  action setKey(v: string)
+    directKey = v
+  action authenticate
+    if not invalid and not working
+      send signed = signIn(kind, server.trim(), server.trim(), username.trim(), secret)
+      secret = ""
+  action signedIn
+    let nextFlow = match signed { case some(r) => r.id, case none => "" }
+    flow = nextFlow
+    if nextFlow == ""
+      finishLogin()
+  action finishLogin
+    resetAccount()
+    if top(nav).name == "login"
+      nav = back(nav)
+  action secondStep
+    if secret.trim() != "" and not working
+      send verified = verify(flow, secret.trim(), recovery)
+      secret = ""
+  action toggleRecovery
+    secret = ""
+    recovery = not recovery
+  action resetAccount
+    draftGateway = ""
+    showSessions = false
+    showArchivedSessions = false
+    query = ""
+    term = ""
+    draft = ""
+    touched = false
+    secret = ""
+    server = ""
+    username = ""
+    flow = ""
+    targetId = ""
+    targetKind = ""
+    targetName = ""
+  action cancelLogin
+    if people.adding or flow == "openWebUi"
+      send changed = changeAccount("cancel", "", "")
+    finishLogin()
+  action cancelPending
+    send changed = changeAccount("cancel", "", "")
+  action activate(k: string, id: string)
+    send changed = changeAccount("switch", k, id)
+  action disableHermes
+    send changed = changeAccount("disable", "hermes", "")
+  action askSignOut(k: string, id: string, name: string)
+    targetKind = k
+    targetId = id
+    targetName = name
+    showModal("sign-out")
+  action signOut
+    send changed = changeAccount("remove", targetKind, targetId)
+
+  action newChat
+    if not pending(sent) and not pending(queued) and not attaching
+      temporary = prefs.temporary
+      follow("/chat/new")
+      draftGateway = gateway ? people.gateway : ""
+  action pickedModel
+    draftGateway = ""
+    back()
+  action connections
+    nav = push(nav, "/connections")
+  action models
+    refresh catalog
+    nav = push(nav, "/models")
+  action retryDraft
+    if failed(restored)
+      refresh restored
+    else
+      saveDraft()
+  action retry
+    refresh history
+    refresh sessions
+    refresh catalog
+    refresh reading
+    refresh thread
+  action reconcileSent
+    if failed(reading)
+      refresh reading
+    if failed(thread)
+      refresh thread
+  action choose(id: string)
+    send picked = selectModel(active, id)
+  action recover(id: string, kind: string)
+    if not thread.readOnly and not pending(recovered)
+      send recovered = recoverAnswer(active, id, kind)
+  action copyMessage(id: string)
+    send copied = messageText(active, id)
+  action shareMessage(id: string)
+    if windowState.canShare and not pending(sharedText)
+      sharingFrom = active
+      send sharedText = messageText(active, id)
+  action openShareSheet
+    let body = match sharedText { case some(r) => r.text, case none => "" }
+    if body != "" and active == sharingFrom and top(nav).name == "chat" and windowState.canShare
+      share(text=body)
+    sharingFrom = ""
+  action toClipboard
+    let body = match copied { case some(r) => r.text, case none => "" }
+    if body != ""
+      copyText(body)
+  action restart(id: string, kind: string)
+    if not busy and not thread.readOnly
+      send restarted = restartTurn(active, id, kind)
+  action beginRevision(id: string, mine: bool, body: string)
+    if not busy and not thread.readOnly
+      revisionId = id
+      revisionChat = active
+      revisionAttempted = false
+      question = mine
+      if mine
+        enterRevision(body)
+      else
+        send words = answerText(active, id)
+  action editAnswer
+    if revisionChat == active and top(nav).name == "chat" and not thread.readOnly
+      match words
+        case some(w)
+          if w.available
+            enterRevision(w.text)
+        case none
+  action enterRevision(text: string)
+    original = text
+    replacement = text
+    nav = push(nav, "/revise")
+  action changeRevision(text: string)
+    replacement = text
+  action saveRevision(asCopy: bool)
+    if canSaveRevision
+      revisionAttempted = true
+      send revised = revise(active, revisionId, replacement, question, targetModel, asCopy)
+  action finishRevision
+    if revising and active == revisionChat
+      let id = match revised { case some(r) => r.id, case none => "" }
+      expandedMessage = ""
+      clearRevision()
+      nav = id != "" and id != active ? replace(back(nav), path("chat", id)) : back(nav)
+  action closeRevision
+    clearRevision()
+    nav = back(nav)
+  action clearRevision
+    revisionId = ""
+    revisionChat = ""
+    original = ""
+    replacement = ""
+  action disclose(id: string, part: string)
+    expandedPart = expandedMessage == id and expandedPart == part ? "" : part
+    expandedMessage = id
+  action showVersions(id: string)
+    versionsId = versionsId == id ? "" : id
+    usageId = ""
+  action showBranches
+    if canBranch and not busy
+      selectingFrom = ""
+      nav = push(nav, "/branches")
+  action retryBranches
+    refresh branches
+  action chooseBranch(id: string)
+    if inBranches and canBranch and not busy and current(branches) and branches.filter(b => b.id == id and not b.current).length > 0
+      selectingFrom = active
+      send selectedVersion = useVersion(active, "", id)
+  action selectVersion(id: string, other: string)
+    if not busy and not thread.readOnly and versionsId == id
+      selectingFrom = active
+      send selectedVersion = useVersion(active, id, other)
+  action finishSelection
+    if selectingFrom == active
+      expandedMessage = ""
+      versionsId = ""
+      let id = match selectedVersion { case some(r) => r.id, case none => "" }
+      let parent = inBranches ? back(nav) : nav
+      nav = id != "" and id != active ? replace(parent, path("chat", id)) : parent
+    selectingFrom = ""
+  action statistics(id: string)
+    versionsId = ""
+    usageId = usageId == id ? "" : id
+  action branch(id: string)
+    if not busy and not thread.readOnly
+      forkFrom = active
+      send forked = forkChat(active, id)
+  action openBranch
+    let id = match forked { case some(r) => r.id, case none => "" }
+    if id != "" and active == forkFrom and top(nav).name == "chat" and tray.length == 0
+      follow(path("chat", id))
+    forkFrom = ""
+  action checkDeletion(id: string)
+    if not busy and not thread.readOnly and thread.deletable
+      messageId = id
+      send checked = deleteMessages(active, id, true)
+  action confirmDeletion
+    if count > 0
+      showModal("delete-message")
+  action deleteMessage
+    send deleted = deleteMessages(active, messageId, false)
+  action pickFile
+    picking = true
+    showPicker("attachment-picker")
+  action cancelled
+    picking = false
+  action pickedFile(files: Picked[])
+    picking = false
+    let location = match files.at(0) { case some(f) => f.path, case none => "" }
+    let name = match files.at(0) { case some(f) => f.name, case none => "" }
+    let mime = match files.at(0) { case some(f) => f.type, case none => "" }
+    if location != ""
+      send uploaded = uploadFile(active, targetModel, destination.id, location, name, mime, tray)
+  action addToTray
+    tray = match uploaded { case some(f) => tray.concat([f]), case none => tray }
+  action removeFile(id: string)
+    send released = releaseFiles([id])
+    tray = tray.filter(f => f.id != id)
+  action clearTray
+    if tray.length > 0
+      send released = releaseFiles(tray.map(f => f.id))
+      tray = []
+  action suggest(id: string, text: string)
+    if id == last and not busy and targetModel != "" and not thread.readOnly and current(thread) and not pending(thread) and not failed(thread)
+      suggestionFrom = id
+      send sent = sendSuggestion(active, targetModel, text)
+  action post
+    if streaming and queue.offer
+      queueMessage()
+    else if canSend and not busy and targetModel != "" and not thread.readOnly
+      suggestionFrom = ""
+      send sent = sendMessage(active, targetModel, textValue.trim(), tray.map(f => f.id), active == "new" and temporary)
+  action accepted
+    if acceptedId != "" and top(nav).name == "chat"
+      if suggestionFrom == ""
+        clearComposer()
+      if active != acceptedId
+        nav = replace(nav, path("chat", acceptedId))
+      if suggestionFrom == ""
+        focus("composer")
+  action stop
+    send stopped = stopMessage(active)
+  action setLabel(v: string)
+    label = v
+  action setEndpoint(v: string)
+    if endpoint != v
+      directKey = ""
+    endpoint = v
+  action setModel(v: string)
+    modelId = v
+  action setProvider(v: string)
+    directKey = ""
+    provider = v
+  action connect
+    if label.trim() != "" and endpoint.trim() != "" and not pending(saved)
+      send saved = addConnection(provider, label.trim(), endpoint.trim(), modelId.trim(), directKey)
+      directKey = ""
+  action clearForm
+    label = ""
+    endpoint = ""
+    modelId = ""
+  action askRemove(id: string, name: string)
+    removingName = name
+    removing = id
+    showModal("confirm")
+  action remove
+    send removed = removeConnection(removing)
+
+  view
+    main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow width="100%" height="100%" interactive-widget="resizes-content"
+      for e in stack(nav) key=e.id
+        if e.name == "home"
+          column navigationKey=`${e.id}` navigationSplit="split" navigationScroll="history" position="absolute" inset=0
+            header display="flex" align-items="center" flex-wrap="wrap" gap=8 padding="8px 16px"
+              h1 t("appTitle") flex=1
+              if prefs.notes
+                button press=showNotes aria-label=t("notes") testId="notes"
+                  text t("notes")
+              button press=settings aria-keyshortcuts="Meta+," aria-label=t("settingsTitle") testId="settings" disabled=(top(nav).name == "editor" or top(nav).name == "login" or top(nav).name == "settings")
+                image "symbol:settings"
+              button press=manage aria-label=t("accountsTitle") testId="accounts" disabled=busy
+                image "symbol:person"
+              button press=newChat aria-keyshortcuts="Mod+N" aria-label=t("newChat") testId="new" disabled=(revising or pending(sent) or top(nav).name == "editor" or top(nav).name == "login")
+                image "symbol:add"
+              input type="search" value=query input=search placeholder=t("searchConversations") aria-label=t("searchConversations") testId="search" width="100%" min-height=48
+            if people.gateway != ""
+              row padding="4px 12px" gap=8
+                button press=switchList(false) aria-pressed=(not gateway) flex=1 min-height=48 testId="chats-tab"
+                  text t("sidebarChatsTab")
+                button press=switchList(true) aria-pressed=gateway flex=1 min-height=48 testId="sessions-tab"
+                  text t("sidebarHermesTab")
+            if gateway and sessions.titlesOnly != ""
+              text (sessions.titlesOnly == "unreachable" ? t("hermesSearchTitlesOnlyUnreachable") : t("hermesSearchTitlesOnlyNoServerSearch")) padding=12
+            if gateway and sessions.archivedFailed
+              button press=retry
+                text t("retry")
+            if term == "" and archiveCount > 0
+              row padding="4px 16px"
+                text t("archived") flex=1
+                text `${archiveCount}`
+                input type="checkbox" switch checked=(gateway ? showArchivedSessions : history.expanded) change=archiveVisibility disabled=updating aria-label=t("archived") testId="archived"
+            if failed(paged) or failed(pulled)
+              text t("errorMessage") role="alert"
+            if (gateway ? failed(sessions) : failed(history)) or failed(catalog)
+              column align-items="center" justify-content="center" flex=1 gap=12 padding=24
+                text t("failedToLoadChats") testId="unavailable"
+                button press=retry testId="retry"
+                  text t("retry")
+            else if searching and (term != "" or query != "" or shown.length == 0)
+              progress aria-label=t("loadingShort")
+            else if shown.length == 0
+              column align-items="center" justify-content="center" flex=1 gap=12 padding=24
+                text (not gateway and not history.complete ? t("sidebarSyncingChats") : query == "" ? t("noConversationsYet") : t("noResults")) color="-exact-secondary-label" testId="empty"
+                if query == ""
+                  if catalog.models.length == 0
+                    button press=manage buttonStyle="filled" testId="setup"
+                      text t("accountsAddAccount")
+                  else
+                    button press=newChat buttonStyle="filled" testId="begin"
+                      text t("newChat")
+            else
+              list id="history" appearance="none" virtualized=true refresh=refreshList refreshing=(gateway ? pending(sessions) : pending(pulled)) flex=1 min-height=0
+                if not gateway and not history.complete
+                  text t("sidebarSyncingChats") padding=12
+                for c in shown key=c.id
+                  row padding="4px 12px" flex-wrap="wrap" justify-content="flex-end"
+                    button press=follow(path("chat", c.id)) display="flex" align-items="center" text-align="left" min-height=48 flex=(viewport.accessibilityTextSize ? "0 0 100%" : "1 1 0%") min-width=0 testId=`chat-${c.id}`
+                      column align-items="flex-start" flex=1 min-width=0 width="100%"
+                        text (gateway and c.title == "" ? t("hermesSessionUntitled") : c.title) overflow-wrap="break-word"
+                        if c.snippet != ""
+                          text c.snippet color="-exact-secondary-label" font="-exact-footnote" overflow-wrap="break-word"
+                        if c.pinned or c.archived or c.local
+                          row flex-wrap="wrap" gap=6
+                            if c.pinned
+                              text t("pinned") font="-exact-caption1"
+                            if c.archived
+                              text t("archived") font="-exact-caption1"
+                            if c.local
+                              text t("onDevice") font="-exact-caption1"
+                      if c.unread and active != c.id and not viewport.accessibilityTextSize
+                        text "●" color="AccentColor"
+                    if c.unread and active != c.id and viewport.accessibilityTextSize
+                      text "●" color="AccentColor" margin-right="auto"
+                    if c.editable
+                      button min-width=48 min-height=48 press=showActions(c.id, c.title, c.pinned, c.archived) disabled=(busy or updating) aria-label=t("more") testId=`actions-${c.id}`
+                        image "symbol:more"
+                if not gateway and history.more
+                  button press=loadPage("more") disabled=updating testId="more-chats"
+                    text t("workspaceLoadMore")
+                if not gateway and history.expanded and shown.filter(c => c.archived).length < history.archived
+                  button press=loadPage("older") disabled=updating
+                    text t("archived")
+                    text t("workspaceLoadMore")
+        if e.name == "actions"
+          column navigationKey=`${e.id}` navigationPresentation="modal" position="absolute" inset=0
+            header
+              button id="back" press=back disabled=updating
+                text t("cancel")
+              h2 t("renameChat")
+            list appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              section
+                row
+                  input value=chatTitle input=rename disabled=updating aria-label=t("renameChat") testId="rename-chat" min-height=48 width="100%"
+                button press=change("rename", false) disabled=(updating or chatTitle.trim() == "") testId="rename"
+                  text t("rename")
+              section
+                button press=change("pin", not chatPinned) disabled=updating testId="pin-chat"
+                  text (chatPinned ? t("unpin") : t("pin"))
+                button press=change("archive", not chatArchived) disabled=updating testId="archive-chat"
+                  text (chatArchived ? t("unarchive") : t("archive"))
+                button press=askDeleteChat disabled=updating testId="delete-chat-button"
+                  text t("delete")
+                footer
+                  text (failed(chatAction) ? t("errorMessage") : "")
+        if e.name == "chat"
+          column navigationKey=`${e.id}` navigationScroll="transcript" position="absolute" inset=0
+            header display="flex" align-items="center" padding="8px 16px" gap=8
+              button id="back" press=back disabled=(attaching or pending(sent) or pending(queued))
+                text t("back")
+              h2 chatHeading flex=1 min-width=0 overflow-wrap="break-word"
+              if canBranch
+                button min-width=48 min-height=48 press=showBranches disabled=busy aria-label=t("desktopBranchesTitle") testId="branches"
+                  image "symbol:more"
+              button press=models disabled=(busy or tray.length > 0) testId="models"
+                text modelName
+            if active == "new"
+              button min-width=48 min-height=48 press=toggleTemporary aria-pressed=temporary disabled=(busy or textValue != "" or tray.length > 0) testId="temporary" padding="4px 16px"
+                text t("temporaryChat") flex=1 min-width=0 overflow-wrap="break-word"
+                if temporary
+                  image "symbol:checkmark" testId="temporary-selected"
+            if active != "new" and pending(thread) and not current(thread)
+              progress aria-label=t("loadingContent") testId="loading-transcript"
+            if failed(thread) or failed(reading)
+              button press=retry testId="retry-chat"
+                text t("retry")
+            list id="transcript" appearance="none" virtualized=true scroll-start="end" scrollFollowEnd=true keyboardDismissMode="interactive" flex=1 min-height=0
+              for m in thread.rows key=m.id
+                column align-items=(m.mine ? "flex-end" : "flex-start") padding="4px 12px"
+                  if m.author != ""
+                    text m.author font="-exact-headline" padding="4px 14px" overflow-wrap="break-word" testId=`author-${m.id}`
+                  for file in m.files key=file.id
+                    text file.name font="-exact-footnote" overflow-wrap="break-word"
+                  if m.mine or m.report
+                    text m.body max-width="80%" white-space="pre-wrap" overflow-wrap="break-word" padding="10px 14px" border-radius=18
+                      background-color="-exact-fill" testId=`message-${m.id}`
+                  else if liveAnswer and live.id == m.id and live.sections.length == 0
+                    text live.body markup="markdown" overflow-wrap="break-word" padding="10px 14px" testId=`message-${m.id}`
+                  else if m.sections.length > 0 or (liveAnswer and live.id == m.id)
+                    for b in (liveAnswer and live.id == m.id ? live.sections : m.sections) key=b.id
+                      if b.kind == "text"
+                        text b.body markup="markdown" overflow-wrap="break-word" padding="10px 14px" testId=`part-${m.id}-${b.id}`
+                      else if b.kind == "alert"
+                        column gap=4 padding=12 border-radius=12 background-color="-exact-fill"
+                          text (b.title == "important" ? t("alertImportant") : b.title == "warning" ? t("alertWarning") : b.title == "caution" ? t("alertCaution") : b.title == "tip" ? t("alertTip") : t("alertNote")) font="-exact-headline"
+                          text b.body markup="markdown" overflow-wrap="break-word"
+                      else if b.kind == "error"
+                        text b.body white-space="pre-wrap" overflow-wrap="break-word" padding=12 role="alert"
+                      else
+                        button min-height=48 padding="4px 14px" press=disclose(m.id, b.id) aria-expanded=(expandedMessage == m.id and expandedPart == b.id) testId=`section-${m.id}-${b.id}`
+                          if b.pending
+                            progress aria-label=t("loadingShort")
+                          if b.kind == "reasoning"
+                            text (b.title == "thinking" ? t("thinking") : b.title == "thoughtFor" and b.seconds != "" ? t("thoughtForDuration", duration=t("thinkingElapsedSeconds", seconds=b.seconds)) : b.title == "summary" and b.label != "" ? b.label : t("thoughts")) overflow-wrap="break-word"
+                          else if b.kind == "sources"
+                            text t("desktopSourcesCount", count=b.count)
+                          else if b.kind == "details"
+                            text (b.label != "" ? b.label : t("markdownDetailsUntitled")) overflow-wrap="break-word"
+                          else if b.kind == "toolCalls"
+                            text (b.label == "" ? t("markdownDetailsGroupUnnamedTool") : b.failed ? t("toolCallFailed", name=b.label) : b.pending ? t("toolCallExecuting", name=b.label) : t("toolCallUsed", name=b.label)) overflow-wrap="break-word"
+                          else
+                            text (b.failed ? t("codeExecutionFailed", label=t("codeExecutionTitle")) : t("codeExecutionTitle")) overflow-wrap="break-word"
+                        if expandedMessage == m.id and expandedPart == b.id
+                          column gap=8 padding=12 border-radius=12 background-color="-exact-fill"
+                            if b.kind == "sources"
+                              for c in b.sources key=c.position
+                                text t("desktopSourceLabel", index=c.position, title=c.label) font="-exact-headline" overflow-wrap="break-word"
+                                if c.snippet != ""
+                                  text c.snippet overflow-wrap="break-word"
+                            else if b.kind == "details" or b.kind == "reasoning"
+                              text b.body markup="markdown" overflow-wrap="break-word" testId=`detail-${m.id}-${b.id}`
+                            else
+                              if b.body != ""
+                                text (b.kind == "toolCalls" ? t("toolCallInput") : b.label != "" ? b.label : t("code")) font="-exact-headline" overflow-wrap="break-word"
+                                text b.body white-space="pre-wrap" overflow-wrap="break-word"
+                              if b.output != ""
+                                text t("output") font="-exact-headline"
+                                text b.output white-space="pre-wrap" overflow-wrap="break-word" testId=`output-${m.id}-${b.id}`
+                              if b.error != ""
+                                text b.error role="alert" overflow-wrap="break-word"
+                  else if m.body != ""
+                    text m.body markup="markdown" overflow-wrap="break-word" padding="10px 14px" testId=`message-${m.id}`
+                  if m.mine and not revising
+                    row flex-wrap="wrap" gap=4
+                      for a in m.actions key=a.id
+                        if a.id == "edit" and not thread.readOnly
+                          button min-width=48 min-height=48 press=beginRevision(m.id, true, m.body) disabled=busy aria-label=t("edit") testId=`revise-${m.id}`
+                            image "symbol:pencil"
+                        else if a.id == "copy"
+                          button min-width=48 min-height=48 press=copyMessage(m.id) disabled=pending(copied) aria-label=t("copy") testId=`copy-${m.id}`
+                            image "symbol:copy"
+                        else if a.id == "delete" and thread.deletable and not thread.readOnly
+                          button min-width=48 min-height=48 press=checkDeletion(m.id) disabled=busy aria-label=t("delete") testId=`delete-${m.id}`
+                            image "symbol:delete"
+                  else if not m.report and not m.mine
+                    match m.queued
+                      case some(q)
+                        column padding="8px 14px" gap=6
+                          text (q.failed ? t("chatQueuedFailedTitle") : q.offline ? t("chatQueuedOfflineTitle") : t("chatQueuedPendingTitle")) font="-exact-headline" testId=`outbox-${m.id}`
+                          if q.error != ""
+                            text q.error overflow-wrap="break-word" testId=`refusal-${m.id}`
+                          else if not q.parentGone
+                            text (q.failed ? t("chatQueuedFailedMessage") : q.offline ? t("chatQueuedOfflineMessage") : t("chatQueuedPendingMessage")) overflow-wrap="break-word"
+                          if not thread.readOnly
+                            row flex-wrap="wrap" gap=4
+                              if not q.parentGone
+                                button min-height=48 press=recover(m.id, "retry") disabled=pending(recovered) testId=`resend-${m.id}`
+                                  text t("retry")
+                                if q.reasoningEffortRejected
+                                  button min-height=48 press=recover(m.id, "retry-without-effort") disabled=pending(recovered) testId=`automatic-${m.id}`
+                                    text t("retryWithoutReasoningEffort") overflow-wrap="break-word"
+                              button min-height=48 press=recover(m.id, "remove") disabled=pending(recovered) testId=`cancel-outbox-${m.id}`
+                                text t("cancel")
+                      case none
+                        row flex-wrap="wrap" gap=4
+                          for a in m.actions key=a.id
+                            if a.id == "copy"
+                              button min-width=48 min-height=48 press=copyMessage(m.id) disabled=(not a.enabled or pending(copied)) aria-label=t("copy") testId=`copy-${m.id}`
+                                image "symbol:copy"
+                            else if a.id == "usage" and m.usage != none
+                              button min-width=48 min-height=48 press=statistics(m.id) disabled=(not a.enabled) aria-expanded=(usageId == m.id) aria-label=t("usageInfoTitle") testId=`usage-${m.id}`
+                                image "symbol:info"
+                            else if a.id == "fork" and not thread.readOnly
+                              button min-height=48 press=branch(m.id) disabled=(not a.enabled or busy or tray.length > 0) testId=`fork-${m.id}`
+                                text t("chatBranchForkChat") overflow-wrap="break-word"
+                            else if a.id == "share" and windowState.canShare
+                              button min-width=48 min-height=48 press=shareMessage(m.id) disabled=(not a.enabled or pending(sharedText)) aria-label=t("libraryShareTitle") testId=`share-${m.id}`
+                                image "symbol:share"
+                            else if not thread.readOnly and a.id == "delete"
+                              button min-width=48 min-height=48 press=checkDeletion(m.id) disabled=(not a.enabled or busy) aria-label=t("delete") testId=`delete-${m.id}`
+                                image "symbol:delete"
+                            else if not thread.readOnly and a.id == "regenerate"
+                              button min-width=48 min-height=48 press=restart(m.id, a.id) disabled=(not a.enabled or busy) aria-label=t("regenerate") testId=`regenerate-${m.id}`
+                                image "symbol:refresh"
+                            else if not thread.readOnly and (a.id == "retry" or a.id == "retry-without-effort")
+                              button min-width=48 min-height=48 press=restart(m.id, a.id) disabled=(not a.enabled or busy) testId=`${a.id}-${m.id}`
+                                text (a.id == "retry" ? t("retry") : t("retryWithoutReasoningEffort")) overflow-wrap="break-word"
+                          if m.editable and not thread.readOnly and not streaming
+                            button min-width=48 min-height=48 press=beginRevision(m.id, false, "") disabled=busy aria-label=t("desktopEditAnswerLabel") testId=`revise-${m.id}`
+                              image "symbol:pencil"
+                          if not thread.readOnly and not streaming and m.id == last and thread.continuable
+                            button min-width=48 min-height=48 press=restart(m.id, "continue") disabled=busy testId="continue"
+                              text t("continueAction")
+                        if m.id == last and not streaming and not thread.readOnly and (suggestionFrom != last or failed(sent))
+                          for s in m.suggestions key=s.id
+                            button min-height=48 margin="2px 0" padding="4px 14px" press=suggest(m.id, s.name) disabled=(busy or targetModel == "" or pending(thread) or failed(thread)) testId=`suggestion-${s.id}`
+                              text s.name overflow-wrap="break-word"
+                        if m.versions.length > 0
+                          button min-height=48 padding="4px 14px" press=showVersions(m.id) aria-expanded=(versionsId == m.id) testId=`versions-${m.id}`
+                            text t("chatBranchSheetTitle") overflow-wrap="break-word"
+                            text `${m.versions.length}`
+                          if versionsId == m.id
+                            for v in m.versions key=v.position
+                              column gap=6 padding="10px 14px" margin="2px 0" border-radius=14 background-color="-exact-fill"
+                                text t("chatBranchVersionTitle", position=v.position) font="-exact-headline"
+                                if v.current
+                                  text t("chatBranchVersionCurrent") font="-exact-footnote" testId="current-version"
+                                else
+                                  if v.author != ""
+                                    text v.author font="-exact-footnote" overflow-wrap="break-word"
+                                  text v.body markup="markdown" overflow-wrap="break-word" testId=`version-${v.position}`
+                                  if v.selectable and not thread.readOnly
+                                    button min-height=48 press=selectVersion(m.id, v.id) disabled=busy testId=`select-version-${v.position}`
+                                      text t("chatBranchContinueFromResponse") overflow-wrap="break-word"
+                        if usageId == m.id
+                          match m.usage
+                            case some(u)
+                              column padding="12px 14px" gap=6 border-radius=14 background-color="-exact-fill"
+                                text t("usageInfoTitle") font="-exact-headline" testId="statistics"
+                                if u.percent != ""
+                                  text t("usageContextWindow") font="-exact-footnote"
+                                  text t("usageContextWindowValue", percent=u.percent, used=u.used, total=u.total) overflow-wrap="break-word"
+                                if u.generationRate != "" or u.generationTokens != ""
+                                  text t("hermesContextOutput") font="-exact-footnote"
+                                  if u.generationRate != ""
+                                    text t("usageTokensPerSecond", speed=u.generationRate)
+                                  if u.generationTokens != ""
+                                    text u.generationTokens testId="generation-count"
+                                if u.promptRate != "" or u.promptTokens != ""
+                                  text t("hermesContextInput") font="-exact-footnote"
+                                  if u.promptRate != ""
+                                    text t("usageTokensPerSecond", speed=u.promptRate)
+                                  if u.promptTokens != ""
+                                    text u.promptTokens testId="prompt-count"
+                                if u.reasoningTokens != ""
+                                  text t("usageReasoningTokens") font="-exact-footnote"
+                                  text u.reasoningTokens
+                                if u.totalTokens != ""
+                                  text t("usageTotalTokens") font="-exact-footnote"
+                                  text u.totalTokens
+                                if u.totalSeconds != ""
+                                  text t("usageTotalDuration") font="-exact-footnote"
+                                  text t("usageSecondsFormat", seconds=u.totalSeconds)
+                                if u.queueSeconds != ""
+                                  text t("usageQueueTime") font="-exact-footnote"
+                                  text t("usageSecondsFormat", seconds=u.queueSeconds)
+                                if u.loadSeconds != ""
+                                  text t("usageLoadDuration") font="-exact-footnote"
+                                  text t("usageSecondsFormat", seconds=u.loadSeconds)
+                                if u.incomplete
+                                  text t("usageIncomplete") overflow-wrap="break-word" testId="usage-incomplete"
+                            case none
+            if revisionChat == active and not question and not pending(words) and not revising
+              if failed(words)
+                text t("errorMessage") role="alert" padding=12
+              else if match words { case some(w) => not w.available, case none => false }
+                text t("readOnly") role="alert" padding=12 testId="uneditable"
+            if pending(selectedVersion)
+              progress aria-label=t("loadingShort")
+            if failed(selectedVersion) and selectingFrom == active
+              text t("chatBranchUnavailable") role="alert" padding=12
+            if failed(forked) and active == forkFrom
+              text t("chatForkFailed") role="alert" padding=12
+            if effortWarning
+              text t("reasoningEffortClearIncomplete") role="alert" padding=12
+            if failed(recovered) or failed(sent) or failed(stopped) or live.error or failed(checked) or failed(deleted) or failed(copied) or failed(sharedText) or failed(restarted)
+              text t("errorMessage") role="alert" padding=12
+            if thread.readOnly
+              text t("readOnly") padding=16
+            else if catalog.models.length == 0 and not pending(catalog)
+              button press=connections testId="add-provider"
+                text t("addDirectConnection")
+            else
+              if failed(restored) or failed(stored)
+                text (failed(restored) ? t("composerDraftLoadFailed") : t("composerDraftSaveFailed")) role="alert"
+                button press=retryDraft
+                  text t("retry")
+              if queue.refused and queue.refusal != ""
+                text queue.refusal role="alert" overflow-wrap="break-word" testId="queue-refusal"
+              else if failed(queueAction) or failed(queued) or queue.refused or queue.held
+                text (queue.held ? t("queuedDraftsHeldAfterFailure") : t("queuedDraftsSendFailed")) role="alert"
+              if queue.rows.length > 0
+                list id="queued" appearance="none" max-height=184
+                  for q in queue.rows key=q.id
+                    column padding="4px 12px"
+                      text q.text overflow-wrap="break-word" testId=`queued-${q.id}`
+                      if q.files != ""
+                        text q.files font="-exact-footnote"
+                      if not q.frozen
+                        row flex-wrap="wrap" gap=4
+                          button press=editQueued(q.id, q.text) disabled=editingQueue testId=`edit-${q.id}`
+                            text t("edit")
+                          button press=queueCommand("remove", q.id) disabled=editingQueue testId=`remove-queued-${q.id}`
+                            text t("delete")
+                          if queue.sendNow
+                            button press=queueCommand("sendNow", q.id) disabled=editingQueue
+                              text t("queuedDraftSendNow")
+                  if queueNotice
+                    text t("queuedDraftsSessionNote") font="-exact-footnote" padding=8
+                if queue.refused or queue.held
+                  button press=queueCommand("retry", "") disabled=editingQueue testId="retry-queue"
+                    text t("retry")
+              if removedId != "" and removedFrom == active and not failed(queueAction)
+                button press=queueCommand("restore", removedId) disabled=editingQueue testId="undo-queue"
+                  text t("queuedDraftUndo")
+              if prefs.notes and prefs.notesButton and textValue.trim() != ""
+                button min-height=48 press=startNote("", textValue) disabled=(busy or saving) testId="draft-note"
+                  text t("composerSaveDraftAsNote")
+              if tray.length > 0
+                list id="attachments" appearance="none" max-height=132
+                  for file in tray key=file.id
+                    row padding="4px 12px"
+                      text file.name flex=1 overflow-wrap="break-word"
+                      button min-width=48 min-height=48 press=removeFile(file.id) disabled=busy aria-label=t("removeFile") testId=`discard-${file.id}`
+                        image "symbol:delete"
+              if pending(uploaded)
+                progress aria-label=t("queuedDraftUploading")
+              if mismatch
+                text t("attachmentOwnerChanged") role="alert"
+              if failed(uploaded) or failed(released)
+                text t("terminalUploadFailed") role="alert"
+              input id="attachment-picker" type="file" display="none" change=pickedFile cancel=cancelled testId="attachment-picker" aria-label=t("attachments")
+              row align-items="center" margin="6px 12px" padding="0 4px 0 12px" border-radius=20 border="1px solid -exact-separator"
+                if destination.id != ""
+                  button min-width=48 min-height=48 press=pickFile disabled=(busy or mismatch) aria-label=t("attachments") testId="attach"
+                    image "symbol:add"
+                textarea id="composer" value=textValue input=edit key=composeKey rows=1 field-sizing="content" max-height=140
+                  placeholder=t("messageHintText") aria-label=t("messageHintText") testId="composer" flex=1 min-width=0 min-height=48 padding="2px 0"
+                  border="none" background-color="transparent" disabled=(pending(sent) or pending(queued) or failed(restored) or (active != "" and pending(restored) and not touched))
+                if streaming
+                  if queue.offer and canSend
+                    button min-width=48 min-height=48 press=queueMessage aria-label=t("queueDraftAction") testId="enqueue" disabled=attaching
+                      image "symbol:send"
+                  if queue.stop or (pending(queue) and thread.streaming)
+                    button min-width=48 min-height=48 press=stop aria-label=t("stopGenerating") testId="stop" disabled=pending(stopped)
+                      image "symbol:stop"
+                else
+                  button min-width=48 min-height=48 press=post disabled=(not canSend or busy or targetModel == "" or failed(thread) or pending(thread)) buttonStyle="filled" margin="4px 0" retainFocus=true aria-label=t("send") testId="send"
+                    image "symbol:send"
+        if e.name == "branches"
+          column navigationKey=`${e.id}` navigationScroll="branch-list" position="absolute" inset=0
+            header display="flex" align-items="center" gap=8 padding="8px 16px"
+              button id="back" press=back disabled=pending(selectedVersion) testId="close-branches"
+                text t("back")
+              h2 t("desktopBranchesTitle") flex=1
+            if pending(branches) or pending(selectedVersion)
+              progress aria-label=t("loadingShort")
+            else if failed(branches) or branches.length == 0
+              text t("desktopBranchesFailed") role="alert" padding=12
+              button press=retryBranches testId="retry-branches"
+                text t("retry")
+            if failed(selectedVersion) and selectingFrom == active
+              text t("chatBranchUnavailable") role="alert" padding=12
+            if current(branches)
+              list id="branch-list" appearance="none" virtualized=true flex=1 min-height=0
+                text t("desktopOverviewHint") padding="4px 16px" overflow-wrap="break-word"
+                for b in branches key=b.id
+                  row padding="4px 12px" margin-left=b.indent
+                    button press=chooseBranch(b.id) disabled=(busy or b.current or not canBranch) flex=1 min-width=0 min-height=48 text-align="left" testId=`branch-${b.id}`
+                      column align-items="flex-start" flex=1 min-width=0
+                        if b.mine or b.author != ""
+                          text (b.mine ? t("you") : b.author) font="-exact-headline" overflow-wrap="break-word"
+                        text (b.preview == "" ? t("untitled") : b.preview) overflow-wrap="break-word"
+                        if b.current
+                          text t("desktopBranchesCurrent") font="-exact-footnote"
+        if e.name == "revision"
+          column navigationKey=`${e.id}` navigationPresentation="modal" position="absolute" inset=0 padding=12 gap=8
+            header display="flex" align-items="center" gap=8
+              button id="back" press=back disabled=pending(revised) testId="cancel-revision"
+                text t("cancel")
+              h2 t("edit") flex=1
+              button press=saveRevision(false) disabled=(not canSaveRevision) testId="save-revision"
+                text (question ? t("send") : t("save"))
+            if revisionAttempted and failed(revised)
+              text t("errorMessage") role="alert" testId="revision-error"
+            else if not stillEditable and not pending(revised)
+              text t("chatBranchMessageMissing") role="alert"
+            textarea value=replacement input=changeRevision aria-label=(question ? t("messageHintText") : t("desktopEditAnswerLabel")) flex=1 min-height=0 testId="revision-body" disabled=pending(revised)
+            if not question
+              button min-height=48 press=saveRevision(true) disabled=(not canSaveRevision) testId="save-copy"
+                text t("desktopSaveAsCopy")
+        if e.name == "settings"
+          column navigationKey=`${e.id}` navigationScroll="preferences" position="absolute" inset=0
+            header display="flex" align-items="center" gap=8 padding="8px 16px"
+              button id="back" press=back testId="settings-done"
+                text t("back")
+              h2 t("settingsTitle") flex=1 min-width=0 overflow-wrap="break-word"
+            list id="preferences" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              if socket.available
+                section
+                  header
+                    text t("liveConnectionDetailsTitle")
+                  row
+                    text (socket.connected ? t("socketConnected") : t("socketDisconnected")) flex=1 testId="socket-state"
+                    if not socket.connected
+                      if pending(retried)
+                        progress aria-label=t("loadingShort")
+                      else
+                        button press=retryUpdates min-height=48 testId="retry-updates"
+                          text t("retry")
+                  footer
+                    text (socket.connected ? "" : t("liveConnectionDetailsMessage"))
+              section
+                header
+                  text t("settingsAppearance")
+                for mode in ["system", "light", "dark"] key=mode
+                  button press=setTheme(mode) disabled=changing testId=`theme-${mode}`
+                    text (mode == "system" ? t("system") : mode == "light" ? t("themeLight") : t("themeDark")) flex=1
+                    if prefs.mode == mode
+                      image "symbol:checkmark"
+              section
+                row
+                  text t("sendOnEnter") flex=1
+                  input type="checkbox" switch min-height=24 checked=prefs.enter change=toggle("sendOnEnter") disabled=changing aria-label=t("sendOnEnter") testId="enter"
+                row
+                  text t("temporaryChatByDefault") flex=1
+                  input type="checkbox" switch min-height=24 checked=prefs.temporary change=toggle("temporaryChatByDefault") disabled=changing aria-label=t("temporaryChatByDefault") testId="default-temporary"
+                if prefs.notes
+                  row
+                    text t("showComposerNotesButton") flex=1
+                    input type="checkbox" switch min-height=24 checked=prefs.notesButton change=toggle("showComposerNotesButton") disabled=changing aria-label=t("showComposerNotesButton") testId="notes-button"
+              section
+                button press=manage disabled=busy
+                  text t("accountsTitle")
+                button press=connections
+                  text t("directConnectionsTitle")
+                footer
+                  text (failed(styled) or failed(toggled) or failed(prefs) ? t("errorMessage") : "")
+        if e.name == "notes"
+          column navigationKey=`${e.id}` navigationScroll="notes-list" position="absolute" inset=0
+            header display="flex" flex-wrap="wrap" padding=12
+              button id="back" press=back disabled=saving
+                text t("back")
+              h2 t("notes") flex=1
+              button press=startNote("", "") disabled=saving aria-label=t("createNote") testId="create-note"
+                image "symbol:add"
+            row padding="4px 12px"
+              input type="search" value=noteQuery input=searchNotes placeholder=t("searchNotes") aria-label=t("searchNotes") testId="search-notes" flex=1 min-width=0 min-height=48
+            if failed(notebook) or failed(opened) or failed(erased) or failed(pinned)
+              text t("failedToLoadNotes") role="alert"
+            if pending(notebook) or saving
+              progress aria-label=t("loadingNotes")
+            if notebook.length == 0 and not pending(notebook) and not failed(notebook)
+              text (noteQuery == "" ? t("noNotesYet") : t("noNotesFound")) padding=16
+            list id="notes-list" appearance="none" flex=1 min-height=0
+              for n in notebook key=n.id
+                row padding="4px 12px"
+                  button press=startNote(n.id, "") disabled=saving flex=1 min-width=0 min-height=48 text-align="left" testId=`note-${n.id}`
+                    column align-items="flex-start" flex=1 min-width=0
+                      text (n.title == "" ? t("untitled") : n.title) overflow-wrap="break-word"
+                      text n.preview color="-exact-secondary-label" overflow-wrap="break-word"
+                      if n.conflictCopy
+                        text t("noteConflictCopyBadge")
+                  button min-width=48 min-height=48 press=pin(n.id, not n.pinned) disabled=saving aria-label=(n.pinned ? t("unpin") : t("pin")) testId=`pin-${n.id}`
+                    text (n.pinned ? t("unpin") : t("pin"))
+                  if n.canEdit
+                    button min-width=48 min-height=48 press=askDeleteNote(n.id, n.title) disabled=saving aria-label=t("delete") testId=`erase-${n.id}`
+                      image "symbol:delete"
+        if e.name == "editor"
+          column navigationKey=`${e.id}` position="absolute" inset=0 padding=12 gap=8
+            header display="flex" align-items="center" justify-content="space-between" gap=8
+              button id="back" press=back disabled=saving testId="leave-editor"
+                text t("back")
+              if editable
+                button press=save disabled=(not dirty or saving) testId="save-note"
+                  text t("save")
+              else
+                text t("readOnly")
+            if failed(written)
+              text t("errorMessage") role="alert"
+            input value=noteTitle input=titleChanged aria-label=t("calendarFieldTitle") placeholder=t("untitled") testId="note-title" disabled=(not editable or saving) min-height=48
+            if editable
+              textarea value=noteBody input=bodyChanged markup="markdown" placeholder=t("writeNote") aria-label=t("writeNote") flex=1 min-height=0 testId="note-body" disabled=saving
+            else
+              scroll flex=1 min-height=0
+                text noteBody markup="markdown" overflow-wrap="break-word"
+        if e.name == "models"
+          column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="choices" position="absolute" inset=0
+            header
+              h2 t("workspaceModels")
+              button id="back" press=back
+                text t("done")
+            if failed(picked) or failed(pulled)
+              text t("errorMessage") role="alert"
+            if pending(pulled) or pending(catalog)
+              progress aria-label=t("loadingModels")
+            else if targetModel == "" or failed(catalog)
+              button press=refreshModels disabled=updating testId="retry-models" min-height=48
+                text t("retry")
+            list id="choices" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              section
+                for m in catalog.models key=m.id
+                  button press=choose(m.id) disabled=pending(picked) testId=`model-${m.id}`
+                    text m.name flex=1
+                    if m.id == targetModel
+                      image "symbol:checkmark"
+        if e.name == "accounts"
+          column navigationKey=`${e.id}` navigationScroll="account-list" position="absolute" inset=0
+            header display="flex" align-items="center" gap=8 padding="8px 16px"
+              button id="back" press=back disabled=working
+                text t("back")
+              h2 t("accountsTitle") flex=1 min-width=0 overflow-wrap="break-word"
+            list id="account-list" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              if people.rows.length > 0
+                section
+                  for a in people.rows key=`${a.kind}-${a.id}`
+                    row
+                      column flex=1 min-width=0
+                        text a.name overflow-wrap="break-word"
+                        text service(a.kind) color="-exact-secondary-label" font="-exact-footnote"
+                        if not a.signedIn
+                          text t("accountsSignedOut")
+                      if a.active
+                        text t("accountsActive") color="-exact-secondary-label"
+                      else
+                        button min-width=48 min-height=48 press=activate(a.kind, a.id) disabled=working testId=`switch-${a.id}`
+                          text t("accountsSwitch")
+                      button min-width=48 min-height=48 press=askSignOut(a.kind, a.id, a.name) disabled=working aria-label=t("accountsSignOutOf", name=a.name) testId=`sign-out-${a.id}`
+                        image "symbol:delete"
+              if people.adding
+                section
+                  button press=cancelPending disabled=working
+                    text t("cancel")
+              section
+                header
+                  text t("accountsAddAccount")
+                button press=login("openWebUi") disabled=(working or people.adding) testId="open-webui"
+                  text t("backendChooserOpenWebUITitle")
+                button press=login("libreChat") disabled=(working or people.adding) testId="librechat"
+                  text t("libreChatTitle")
+                button press=connections disabled=working testId="connections"
+                  text t("directConnectionsTitle")
+                button press=login("hermes") disabled=working testId="hermes"
+                  text t("sidebarHermesTab")
+                if people.hermesEnabled
+                  button press=disableHermes disabled=working
+                    text t("codeInterpreterTurnOff")
+                footer
+                  text (failed(changed) or failed(people) ? t("errorMessage") : "")
+              section
+                header
+                  text t("backendChooserAppleSectionTitle")
+                row
+                  text t("backendChooserAppleOnDeviceTitle")
+                row
+                  text t("backendChooserApplePccTitle")
+                footer
+                  text t("settingsRowNotAvailable")
+        if e.name == "login"
+          column navigationKey=`${e.id}` navigationScroll="login-fields" position="absolute" inset=0
+            header
+              button id="back" press=back disabled=working testId="cancel-login"
+                text t("cancel")
+              h2 service(kind)
+            list id="login-fields" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              if flow == ""
+                section
+                  row
+                    input type="url" value=server input=setServer placeholder=t("serverUrl") aria-label=t("serverUrl") testId="url" disabled=working min-height=48 width="100%"
+                if isHermes
+                  section
+                    button press=method("hermes") disabled=working aria-pressed=(kind == "hermes") testId="responses"
+                      text t("hermesModeResponsesApi") flex=1
+                      if kind == "hermes"
+                        image "symbol:checkmark"
+                    button press=method("hermesDesktop") disabled=working aria-pressed=(kind == "hermesDesktop") testId="gateway"
+                      text t("hermesDesktopGateway") flex=1
+                      if kind == "hermesDesktop"
+                        image "symbol:checkmark"
+                else if kind != "libreChat"
+                  section
+                    button press=method("openWebUi") disabled=working aria-pressed=(kind == "openWebUi")
+                      text t("password") flex=1
+                      if kind == "openWebUi"
+                        image "symbol:checkmark"
+                    button press=method("ldap") disabled=working aria-pressed=(kind == "ldap")
+                      text t("ldap") flex=1
+                      if kind == "ldap"
+                        image "symbol:checkmark"
+                    button press=method("apiKey") disabled=working aria-pressed=(kind == "apiKey") testId="api-key-login"
+                      text t("apiKey") flex=1
+                      if kind == "apiKey"
+                        image "symbol:checkmark"
+                section
+                  if needsUser
+                    row
+                      input value=username input=setUsername autocomplete="username" placeholder=t("ldapUsername") aria-label=t("ldapUsername") testId="username" disabled=working min-height=48 width="100%"
+                  row
+                    input type="password" value=secret input=setSecret placeholder=secretLabel aria-label=secretLabel testId="secret" disabled=working min-height=48 width="100%"
+                  button press=authenticate disabled=(invalid or working) testId="login"
+                    text t("signIn")
+                  footer
+                    text (failed(signed) ? t("loginFailed") : "")
+              else
+                section
+                  header
+                    text t("twoStepVerifyTitle")
+                  row
+                    input type="password" value=secret input=setSecret autocomplete="one-time-code" aria-label=t("code") placeholder=(recovery ? t("twoStepRecoveryCodeLabel") : t("twoStepCodeLabel")) testId="code" min-height=48 width="100%"
+                  button press=secondStep disabled=(working or secret.trim() == "") testId="verify"
+                    text t("continueAction")
+                  button press=toggleRecovery disabled=working
+                    text (recovery ? t("twoStepUseAuthenticatorCode") : t("twoStepUseRecoveryCode"))
+                  footer
+                    text (failed(verified) ? t("twoStepFailed") : "")
+        if e.name == "connections"
+          column navigationKey=`${e.id}` navigationScroll="providers" position="absolute" inset=0
+            header
+              h2 t("directConnectionsTitle")
+              button id="back" press=back testId="done"
+                text t("done")
+            list id="providers" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              if catalog.connections.length > 0
+                section
+                  for c in catalog.connections key=c.id
+                    row
+                      text c.name flex=1
+                      button min-width=48 min-height=48 press=askRemove(c.id, c.name) disabled=pending(removed) testId=`remove-${c.id}`
+                        text t("delete")
+              section
+                header
+                  text t("addDirectConnection")
+                button press=setProvider("openai") aria-pressed=(provider == "openai")
+                  text t("openAICompatible") flex=1 min-width=0 overflow-wrap="break-word"
+                  if provider == "openai"
+                    image "symbol:checkmark"
+                button press=setProvider("ollama") aria-pressed=(provider == "ollama")
+                  text t("ollama") flex=1 min-width=0 overflow-wrap="break-word"
+                  if provider == "ollama"
+                    image "symbol:checkmark"
+                row
+                  input value=label input=setLabel aria-label=t("name") placeholder=t("name") testId="name" min-height=48 width="100%"
+                row
+                  input value=endpoint input=setEndpoint aria-label=t("directApiBaseUrl") placeholder=t("directApiBaseUrl") testId="endpoint" min-height=48 width="100%"
+                row
+                  input value=modelId input=setModel aria-label=t("workspaceModelIdLabel") placeholder=t("workspaceModelIdLabel") testId="model-id" min-height=48 width="100%"
+                row
+                  input type="password" value=directKey input=setKey aria-label=t("directApiKey") placeholder=t("directApiKey") testId="key" min-height=48 width="100%"
+                button press=connect disabled=(label.trim() == "" or endpoint.trim() == "" or pending(saved)) testId="save"
+                  text t("save")
+                footer
+                  text (failed(saved) or failed(removed) ? t("errorMessage") : "")
+      dialog id="edit-queued" role="dialog" aria-label=t("edit")
+        textarea value=queuedBody input=changeQueued aria-label=t("messageHintText") testId="queued-body"
+        button commandfor="edit-queued" command="close"
+          text t("cancel")
+        button commandfor="edit-queued" command="close" press=saveQueued disabled=(queuedBody.trim() == "") testId="save-queued"
+          text t("save")
+      dialog id="discard-revision" role="alertdialog" aria-label=t("workspaceEditorDiscardTitle")
+        text t("workspaceEditorDiscardMessage")
+        button commandfor="discard-revision" command="close" testId="keep-revision"
+          text t("workspaceEditorKeepEditing")
+        button commandfor="discard-revision" command="close" press=closeRevision testId="discard-revision-button" destructive=true
+          text t("noteDiscardChanges")
+      dialog id="discard-note" testId="discard-note" role="alertdialog" aria-label=t("workspaceEditorDiscardTitle")
+        text t("workspaceEditorDiscardMessage")
+        button commandfor="discard-note" command="close" testId="keep-editing"
+          text t("workspaceEditorKeepEditing")
+        button commandfor="discard-note" command="close" press=leaveEditor testId="discard" destructive=true
+          text t("noteDiscardChanges")
+      dialog id="delete-chat" testId="delete-chat" role="alertdialog" aria-label=t("deleteChatTitle")
+        text t("deleteChatMessage")
+        button commandfor="delete-chat" command="close" testId="cancel-chat-delete"
+          text t("cancel")
+        button commandfor="delete-chat" command="close" press=change("delete", false) testId="confirm-chat-delete" destructive=true
+          text t("delete")
+      dialog id="delete-note" role="alertdialog" aria-label=t("deleteNoteTitle")
+        text t("deleteNoteMessage", title=deletingName)
+        button commandfor="delete-note" command="close"
+          text t("cancel")
+        button commandfor="delete-note" command="close" press=erase testId="confirm-erase" destructive=true
+          text t("delete")
+      dialog id="delete-message" testId="delete-message" role="alertdialog" aria-label=t("deleteMessagesTitle")
+        text `× ${count}`
+        button commandfor="delete-message" command="close" testId="cancel-delete"
+          text t("cancel")
+        button commandfor="delete-message" command="close" press=deleteMessage testId="delete-messages" destructive=true
+          text t("delete")
+      dialog id="confirm" role="alertdialog" aria-label=t("directConnectionDeleteTitle")
+        text t("directConnectionDeleteMessage", name=removingName)
+        button commandfor="confirm" command="close"
+          text t("cancel")
+        button commandfor="confirm" command="close" press=remove testId="confirm-delete" destructive=true
+          text t("delete")
+      dialog id="sign-out" testId="sign-out" role="alertdialog" aria-label=t("accountsSignOutConfirmTitle", name=targetName)
+        text (targetKind == "hermes" ? t("directConnectionDeleteMessage", name=targetName) : t("accountsSignOutConfirmMessage"))
+        button commandfor="sign-out" command="close" testId="cancel-sign-out"
+          text t("cancel")
+        button commandfor="sign-out" command="close" press=signOut testId="confirm-sign-out" destructive=true
+          text t("signOut")

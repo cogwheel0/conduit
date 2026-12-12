@@ -1,0 +1,419 @@
+import { expect, test } from 'bun:test'
+import { sources } from '../app'
+import type { NativeModule, Store, Storage } from '../app.contract.d.ts'
+import { withCore } from './core'
+
+test('appearance and composer settings survive a fresh read and can be reversed', async () => {
+  await withCore(async rpc => {
+    const host: NativeModule = {
+      available: true,
+      watch() {},
+      call() { throw Error('No synchronous RPC') },
+      async later({method,params}) { return { result: await rpc.call(method as string,params as object) } },
+    }
+    const env = [{} as Store,{} as Storage,host] as const
+    expect(await sources.connection([], ...env)).toEqual({available:false,connected:false})
+    const prefs = await sources.preferences([], ...env)
+    await sources.theme(['dark'], ...env)
+    await sources.toggleSetting(['sendOnEnter',!prefs.enter], ...env)
+    expect(await sources.preferences([], ...env)).toMatchObject({mode:'dark',enter:!prefs.enter})
+    await sources.theme([prefs.mode], ...env)
+    await sources.toggleSetting(['sendOnEnter',prefs.enter], ...env)
+    expect(await sources.preferences([], ...env)).toEqual(prefs)
+  })
+},60000)
+
+test('a Direct turn streams through the core, then reopens from local history', async () => {
+  await withCore(async (rpc, baseUrl) => {
+    const done = Promise.withResolvers<void>()
+    let latest: object | null = null
+    const events: string[] = []
+    rpc.notify = (event, payload) => {
+      if (!event.startsWith('turn.')) return
+      events.push(event)
+      latest = { event, payload }
+      if (event === 'turn.completed') done.resolve()
+      if (event === 'turn.failed') done.reject(Error('Turn failed'))
+    }
+    const host: NativeModule = {
+      available: true,
+      watch() {},
+      call() { throw Error('No synchronous RPC') },
+      async later({method,params}) {
+        if (method === 'upload') {
+          return {result: await rpc.upload(params as Parameters<typeof rpc.upload>[0], 'A green leaf.')}
+        }
+        return { result: method === 'latest' ? latest : await rpc.call(method as string,params as object) }
+      },
+    }
+    const env = [{} as Store, {} as Storage, host] as const
+    expect((await sources.accounts([], ...env)).rows).toEqual([])
+    expect((await sources.chats([''], ...env)).rows).toEqual([])
+    await sources.addConnection(['openai','Garden',baseUrl,'',''], ...env)
+    const catalog = await sources.options(['new'], ...env)
+    expect(catalog.models.length).toBe(2)
+    const model = catalog.models.find(m => m.id !== catalog.selected)!
+    await sources.selectModel(['new',model.id], ...env)
+    expect((await sources.options(['new'], ...env)).selected).toEqual(model.id)
+    const target = await sources.attachmentTarget(['new',model.id], ...env)
+    expect(target.id).toBe('device')
+    const pick = () => sources.uploadFile([
+      'new',model.id,target.id,'app:/tmp/picked/1.txt','Garden note.txt','text/plain',[],
+    ], ...env)
+    const refused = await sources.uploadFile([
+      'new',model.id,'openWebUi','app:/tmp/picked/1.txt','Note.txt','text/plain',[],
+    ], ...env).then(() => '', error => error.message)
+    expect(refused).toBe('Attachment destination changed')
+    const discarded = await pick()
+    await sources.releaseFiles([[discarded.id]], ...env)
+    const file = await pick()
+    expect(file.name).toBe('Garden note.txt')
+    expect(file.id).not.toBe(discarded.id)
+    await sources.storeDraft(["new","A new draft"], ...env)
+    expect((await sources.draftFor(["new",false], ...env)).text).toBe("A new draft")
+    expect((await sources.draftFor(["new",true], ...env)).text).toBe("")
+    await sources.storeDraft(["new",""], ...env)
+    await sources.transcript(['new'], ...env)
+    const {id} = await sources.sendMessage(['new',model.id,'Name a leaf.',[file.id],false], ...env)
+    await sources.transcript([id], ...env)
+    await done.promise
+    expect(events).toContain('turn.blocks')
+    expect((await sources.live([id], ...env)).body).toBe('A green leaf.')
+    expect((await sources.live(['unrelated'], ...env)).body).toBe('')
+    expect((await sources.chats([''], ...env)).rows.map(c => c.id)).toContain(id)
+    let changed = Promise.withResolvers<void>()
+    rpc.notify = event => { if (event === 'chats.changed') changed.resolve() }
+    await sources.showChat([id], ...env)
+    // The completed turn can also invalidate the list before the read is stored.
+    while (true) {
+      const row = (await sources.chats([''], ...env)).rows.find(c => c.id === id)
+      expect(row).toBeDefined()
+      if (row?.unread === false) break
+      await changed.promise
+      changed = Promise.withResolvers<void>()
+    }
+    await sources.showChat([''], ...env)
+    const chat = await sources.transcript([id], ...env)
+    expect((await sources.queueFor([id], ...env)).rows).toEqual([])
+    await Promise.all(["one","two",""].map(text => sources.storeDraft([id,text], ...env)))
+    expect((await sources.draftFor([id,false], ...env)).text).toBe("")
+    expect(chat.rows.map(row => row.body)).toEqual(['Name a leaf.','A green leaf.'])
+    expect(chat.rows[0].files.map(f => f.name)).toContain('Garden note.txt')
+    expect(chat.rows[1].actions.some(a => a.id === 'copy' && a.enabled)).toBe(true)
+    expect(chat.streaming).toBe(false)
+    const outline = await sources.outline([id], ...env)
+    expect(outline.map(row => row.id)).toEqual(chat.rows.map(row => row.id))
+    expect(outline.every(row => row.current)).toBe(true)
+    expect((await sources.messageText([id,chat.rows[1].id], ...env)).text).toBe("A green leaf.")
+    expect((await sources.chats(['leaf'], ...env)).rows.map(c => c.id)).toContain(id)
+    await sources.changeChat(['rename',id,'Spring',false], ...env)
+    await sources.changeChat(['pin',id,'',true], ...env)
+    expect((await sources.chats([''], ...env)).rows[0]).toMatchObject({id,title:'Spring',pinned:true})
+    await sources.changeChat(['pin',id,'',false], ...env)
+    await sources.changeChat(['archive',id,'',true], ...env)
+    await sources.pageChats(['archive',true], ...env)
+    expect((await sources.chats([''], ...env)).rows[0]).toMatchObject({id,archived:true})
+    await sources.changeChat(['archive',id,'',false], ...env)
+    await sources.changeChat(['delete',id,'',false], ...env)
+    expect((await sources.chats([''], ...env)).rows).toEqual([])
+    await sources.removeConnection([catalog.connections[0].id], ...env)
+    expect((await sources.options(['new'], ...env)).connections).toEqual([])
+  })
+}, 60000)
+
+test('two-step sign-in, note lifecycle, server switch and inactive account removal', async () => {
+  const servers = Bun.spawn(process.env.CONDUIT_TEST_SERVERS ? [process.env.CONDUIT_TEST_SERVERS] : ['dart','tests/servers.dart'],{cwd:import.meta.dir+'/..',stdin:'pipe',stdout:'pipe',stderr:'inherit'})
+  try {
+    const first = await servers.stdout.getReader().read()
+    if (first.done) throw Error('Test servers did not start')
+    const { open,libre } = JSON.parse(new TextDecoder().decode(first.value))
+    await withCore(async rpc => {
+      const host: NativeModule = {
+        available:true, watch() {}, call() {throw Error('No synchronous RPC')},
+        async later({method,params}) {return { result: await rpc.call(method as string,params as object) }},
+      }
+      const env = [{} as Store, {} as Storage, host] as const
+      const credentials = ['fern@example.test','synthetic-garden'] as const
+      const step = await sources.signIn(['openWebUi','Greenhouse',open,...credentials], ...env)
+      expect(step.id).toBe('openWebUi')
+      await sources.verify([step.id,'123456',false], ...env)
+      expect((await sources.preferences([], ...env)).notes).toBe(true)
+      expect((await sources.connection([], ...env)).available).toBe(true)
+      // The account's notes list follows its database watch. Committing a
+      // write can precede the snapshot that carries it to the window.
+      await sources.transcript(['new'], ...env)
+      let changed = Promise.withResolvers<void>()
+      rpc.notify = event => {
+        if (event === 'notes.changed') changed.resolve()
+      }
+      async function snapshot(query:string, ready:(rows:Awaited<ReturnType<typeof sources.listNotes>>) => boolean) {
+        while (true) {
+          changed = Promise.withResolvers<void>()
+          const rows = await sources.listNotes([true,query], ...env)
+          if (ready(rows)) return rows
+          await changed.promise
+        }
+      }
+      expect(await sources.listNotes([true,''], ...env)).toEqual([])
+      const editor = await sources.openNote(['',''], ...env)
+      await sources.saveNote(['','Orchard','**Plums**',editor.page,editor.base,editor.account], ...env)
+      const created = await snapshot('', rows => rows.some(row => row.title === 'Orchard'))
+      expect(created).toHaveLength(1)
+      const note = await sources.openNote([created[0].id,''], ...env)
+      expect(note.body).toContain('Plums')
+      expect(note.editable).toBe(true)
+      await sources.saveNote([note.id,'Garden','Green leaves',note.page,note.base,note.account], ...env)
+      const savedNotes = await snapshot('Garden', rows => rows.length > 0)
+      expect(savedNotes).toHaveLength(1)
+      await sources.pinNote([savedNotes[0].id,true], ...env)
+      const pinned = await snapshot('Garden', rows => rows.some(note => note.pinned))
+      expect(pinned).toMatchObject([{title:'Garden',pinned:true}])
+      expect(await sources.listNotes([true,'Orchard'], ...env)).toEqual([])
+      await sources.deleteNote([pinned[0].id], ...env)
+      expect(await snapshot('', rows => rows.length === 0)).toEqual([])
+      const initial = await sources.accounts([], ...env)
+      expect(initial.rows).toHaveLength(1)
+      expect(initial.rows[0].active).toBe(true)
+      await sources.signIn(['libreChat','Gardens',libre,...credentials], ...env)
+      const saved = await sources.accounts([], ...env)
+      expect(saved.rows).toHaveLength(2)
+      const other = saved.rows.find(a => a.kind === 'libreChat')!
+      expect(other.active).toBe(true)
+      await sources.changeAccount(['switch','openWebUi',initial.rows[0].id], ...env)
+      expect((await sources.accounts([], ...env)).rows.find(a => a.active)?.kind).toBe('openWebUi')
+      await sources.changeAccount(['remove','libreChat',other.id], ...env)
+      expect((await sources.accounts([], ...env)).rows).toEqual(initial.rows)
+    })
+  } finally {
+    servers.stdin.end()
+    await servers.exited
+  }
+},120000)
+
+test('the transcript respects hidden rows, server reports and a read-only detail', async () => {
+  const host: NativeModule = {
+    available: true,
+    watch() {},
+    call() { throw Error('No synchronous RPC') },
+    async later({method}) {
+      if (method !== 'chats.get') return {result:{}}
+      return {result:{chat:{
+        summary:{title:'Garden',readOnly:false,answering:false}, readOnly:true,
+        abilities:{deleteMessages:true,continueResponse:true},
+        messages:[
+          {id:'old',role:'assistant',content:'Old',hidden:true},
+          {id:'report',role:'user',content:'Internal',serverRows:[{title:'Timer',body:'Water plants'}]},
+          {id:'leaf',role:'assistant',content:'**New**',blocks:[{kind:'followUps',followUps:['More?']}],files:[{name:'leaf.txt'}],
+            versions:[{id:'leaf',content:'Original'}],siblingIds:['leaf'],
+            answer:{displayName:'Elm',canRegenerate:false,footerActions:[
+              {id:'copy',enabled:true},{id:'tts',enabled:true},{id:'share',enabled:true},
+            ]}},
+        ],
+      }}}
+    },
+  }
+  const chat = await sources.transcript(['garden'],{} as Store,{} as Storage,host)
+  expect(chat.readOnly).toBe(true)
+  expect(chat.rows[1].suggestions).toEqual([])
+  expect(chat.rows.map(m => m.body)).toEqual(['Timer\nWater plants','**New**'])
+  expect(chat.rows[0].report).toBe(true)
+  expect(chat.rows[1].files.map(f => f.name)).toEqual(['leaf.txt'])
+  expect(chat.rows[1].author).toBe('Elm')
+  expect(chat.rows[1].editable).toBe(false)
+  expect(chat.rows[1].versions.map(v => [v.body,v.current,v.selectable])).toEqual([
+    ['Original',false,false],['**New**',true,false],
+  ])
+  expect(chat.rows[1].actions).toEqual([{id:'copy',enabled:true},{id:'share',enabled:true}])
+})
+
+test('an older answer can offer a retry and a newer one can lack actions', async () => {
+  const host: NativeModule = {
+    available:true, watch() {}, call() { throw Error('No synchronous RPC') },
+    async later({method}) {
+      if (method !== 'chats.get') return {result:{}}
+      return {result:{chat:{
+        summary:{title:'Forest',readOnly:false,answering:false},readOnly:false,
+        abilities:{deleteMessages:true,continueResponse:false,branch:true},
+        messages:[
+          {id:'early',role:'assistant',content:'First',blocks:[{kind:'followUps',followUps:['Old']}],
+            versions:[{id:'after',content:'Second'},{id:'before',content:'Draft'}],
+            siblingIds:['before','early','after'],
+            usage:{generationTokens:0,queueSeconds:0.005,incomplete:true},answer:{
+            canRegenerate:true,footerActions:[{id:'copy',enabled:false},{id:'retry',enabled:true},
+              {id:'retry-without-effort',enabled:true},{id:'usage',enabled:true},{id:'fork',enabled:true},{id:'delete',enabled:true}],
+          }},
+          {id:'later',role:'assistant',content:'Second',modelName:'Legacy'},
+          {id:'old-question',role:'user',content:'Old question'},
+          {id:'new-question',role:'user',content:'New question',questionActions:['edit','copy','delete']},
+          {id:'last',role:'assistant',content:'Current',blocks:[{kind:'followUps',followUps:['More?','What next?']}]},
+          {id:'hidden',role:'assistant',content:'Hidden',hidden:true},
+        ],
+      }}}
+    },
+  }
+  const {rows} = await sources.transcript(['forest'],{} as Store,{} as Storage,host)
+  expect(rows[0].suggestions).toEqual([])
+  expect(rows[4].suggestions.map(s => s.name)).toEqual(['More?','What next?'])
+  expect(rows[0].actions).toEqual([
+    {id:'copy',enabled:false},{id:'retry',enabled:true},
+    {id:'retry-without-effort',enabled:true},{id:'usage',enabled:true},{id:'fork',enabled:true},{id:'delete',enabled:true},
+  ])
+  expect(rows[0].usage).toMatchObject({generationTokens:'0',promptTokens:'',queueSeconds:'0.005',incomplete:true})
+  expect(rows[0].versions.map(v => [v.id,v.current,v.selectable])).toEqual([
+    ['before',false,true],['early',true,false],['after',false,true],
+  ])
+  expect(rows[1].usage).toBeNull()
+  expect(rows[1].actions).toEqual([])
+  expect(rows[1].author).toBe('Legacy')
+  expect(rows[1].editable).toBe(false)
+  expect(rows[2].actions).toEqual([])
+  expect(rows[3].actions.map(a => a.id)).toEqual(['edit','copy','delete'])
+})
+
+test('the note editor follows the id assigned during sync', async () => {
+  const host: NativeModule = {
+    available:true, watch() {}, call() { throw Error('No synchronous RPC') },
+    async later({method}) {
+      return {result:method === 'notes.get' ? {
+        note:{summary:{id:'server',title:'Garden',canEdit:true},markdown:'Leaves',pageId:'main',ops:[]},
+      } : {}}
+    },
+  }
+  const note = await sources.openNote(['local:seed',''],{} as Store,{} as Storage,host)
+  expect(note.id).toBe('server')
+})
+
+test('Hermes keeps gateway tokens separate from Responses API keys', async () => {
+  await withCore(async rpc => {
+    const host: NativeModule = {
+      available: true,
+      watch() {},
+      call() { throw Error('No synchronous RPC') },
+      async later({method,params}) { return { result: await rpc.call(method as string,params as object) } },
+    }
+    const env = [{} as Store,{} as Storage,host] as const
+    await sources.signIn(['hermes','Garden','http://127.0.0.1:47820','','garden-key'], ...env)
+    await sources.signIn(['hermesDesktop','Pond','http://127.0.0.1:47821','','pond-token'], ...env)
+    const {connections} = await rpc.call('hermes.connections.list')
+    expect(connections).toHaveLength(2)
+    expect(connections.find(c => c.name === 'Garden')).toMatchObject({
+      mode:'responses', hasApiKey:true, hasLegacyToken:false,
+    })
+    expect(connections.find(c => c.name === 'Pond')).toMatchObject({
+      mode:'desktop', hasApiKey:false, hasLegacyToken:true,
+    })
+    expect((await sources.accounts([], ...env)).rows.filter(a => a.kind === 'hermes')).toHaveLength(2)
+  })
+},60000)
+
+test('an open transcript follows late saves before and after the answering flag clears', async () => {
+  let content = 'A green leaf.'
+  let answering = true
+  const watched = new Set<string>()
+  const host: NativeModule = {
+    available: true, watch(topic) { watched.add(topic) },
+    call() { throw Error('No synchronous RPC') },
+    async later({method}) {
+      return {result:method === 'chats.get' ? {chat:{
+        summary:{title:'Garden',readOnly:false,answering},readOnly:false,
+        abilities:{deleteMessages:true,continueResponse:true},
+        messages:[{id:'leaf',role:'assistant',content,streaming:false}],
+      }} : {}}
+    },
+  }
+  const read = () => {
+    watched.clear()
+    return sources.transcript(['garden'],{} as Store,{} as Storage,host)
+  }
+  let chat = await read()
+  expect(chat.streaming).toBe(true)
+  answering = false
+  if (watched.has('history')) chat = await read()
+  expect(chat.streaming).toBe(false)
+  content = 'The orchard is green.'
+  if (watched.has('history')) chat = await read()
+  expect(chat.rows[0].body).toBe(content)
+})
+
+test('gateway sessions open by chat id and title-only matches keep their explanation', async () => {
+  const host: NativeModule = {
+    available:true, watch() {}, call() { throw Error('No synchronous RPC') },
+    async later({method}) {
+      const session = {id:'run',chatId:'chat-leaf',listTitle:'Fern',preview:'Fern with attachment metadata',pinned:true,unread:true}
+      if (method === 'hermes.sessions') return {result:{
+        sessions:[session],archived:[{id:'winter',chatId:'chat-snow',archived:true}],
+      }}
+      if (method === 'hermes.sessions.search') return {result:{
+        hits:[{sessionId:'run',chatId:'chat-leaf',title:'Fern'}],titlesOnly:'unreachable',
+      }}
+      return {result:{}}
+    },
+  }
+  const env = [{} as Store,{} as Storage,host] as const
+  expect((await sources.gatewaySessions(['','',false], ...env)).rows).toEqual([])
+  const active = await sources.gatewaySessions(['pond','',false], ...env)
+  expect(active.rows).toMatchObject([{id:'chat-leaf',title:'Fern',snippet:'',pinned:true,unread:true}])
+  expect(active.archived).toBe(1)
+  const expanded = await sources.gatewaySessions(['pond','',true], ...env)
+  expect(expanded.rows[1]).toMatchObject({id:'chat-snow',archived:true})
+  const search = await sources.gatewaySessions(['pond','Fern',false], ...env)
+  expect(search.rows[0].id).toBe('chat-leaf')
+  expect(search.titlesOnly).toBe('unreachable')
+})
+
+test('a missing model selection does not route a turn to another connection', async () => {
+  const host: NativeModule = {
+    available:true, watch() {}, call() { throw Error('No synchronous RPC') },
+    async later({method}) {
+      if (method === 'models.list') return {result:{models:[{id:'hermes:agent:default',name:'Fern'}]}}
+      return {result:{connections:[]}}
+    },
+  }
+  const catalog = await sources.options(['new'],{} as Store,{} as Storage,host)
+  expect(catalog.selected).toBe('')
+})
+
+test('an unsent answer retains the server refusal and its recovery choices', async () => {
+  const host: NativeModule = {
+    available:true, watch() {}, call() { throw Error('No synchronous RPC') },
+    async later({method}) {
+      if (method !== 'chats.get') return {result:{}}
+      return {result:{chat:{
+        summary:{title:'Forest',readOnly:false,answering:false},readOnly:false,
+        abilities:{deleteMessages:true,continueResponse:true},
+        messages:[
+          {id:'waiting',role:'assistant',content:'',queued:{offline:true}},
+          {id:'gone',role:'assistant',content:'',queued:{failed:true,parentGone:true,error:'The question was removed.'}},
+          {id:'effort',role:'assistant',content:'',queued:{failed:true,reasoningEffortRejected:true}},
+        ],
+      }}}
+    },
+  }
+  const {rows} = await sources.transcript(['forest'],{} as Store,{} as Storage,host)
+  expect(rows[0].queued).toMatchObject({offline:true,failed:false})
+  expect(rows[1].queued).toMatchObject({parentGone:true,error:'The question was removed.'})
+  expect(rows[2].queued).toMatchObject({reasoningEffortRejected:true,failed:true})
+})
+
+test('the outline keeps edited questions with their replies and marks the active path', async () => {
+  const host: NativeModule = {
+    available:true, watch() {}, call() { throw Error('No synchronous RPC') },
+    async later({method}) {
+      if (method !== 'chats.tree') return {result:{}}
+      return {result:{chatId:'garden',currentId:'second',nodes:[
+        {id:'new',role:'user',timestampMs:3,preview:'New'},
+        {id:'old',role:'user',timestampMs:1,preview:'Old'},
+        {id:'first',parentId:'old',role:'assistant',timestampMs:2,preview:'One'},
+        {id:'second',parentId:'new',role:'assistant',timestampMs:4,preview:'Two'},
+        {id:'report',parentId:'missing',role:'user',timestampMs:5,preview:'Internal',
+          serverRows:[{title:'Timer',body:'Water plants'}]},
+        {id:'loop',parentId:'loop',role:'user',timestampMs:6,preview:'Loop'},
+      ]}}
+    },
+  }
+  const rows = await sources.outline(['garden'],{} as Store,{} as Storage,host)
+  expect(rows.map(r => [r.preview,r.current,r.mine])).toEqual([
+    ['Old',false,true],['One',false,false],['New',true,true],['Two',true,false],['Water plants',false,false],
+  ])
+  expect(rows[0].indent).toBe(rows[1].indent)
+})

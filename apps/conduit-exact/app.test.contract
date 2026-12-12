@@ -1,0 +1,609 @@
+answer source showChat with {"id":""}
+answer source draftFor with {"id":"new","text":""}
+answer source queueFor with {"offer":false,"stop":false,"refused":false,"refusal":"","held":false,"sendNow":false,"pending":false,"rows":[]}
+answer source attachmentTarget with {"id":""}
+answer source storeDraft with {"id":"new"}
+answer source accounts with {"adding":false,"rows":[],"hermesEnabled":false,"gateway":""}
+answer source transcript with {"title":"","rows":[],"branchable":false,"deletable":false,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+answer source live with {"sections":[],"id":"","body":"","streaming":false,"error":false}
+
+test "search and reopen a conversation"
+  answer source chats with {"rows":[{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"a","title":"Garden"},{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"b","title":"Plums"}],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  tap "search"
+  clock settle
+  type "search" "leaf"
+  clock +200
+  answer source chats with {"rows":[{"snippet":"A green leaf.","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"a","title":"Garden"}],"complete":true,"more":false,"archived":0,"expanded":false}
+  clock data
+  expect tree has "chat-a"
+  expect tree missing "chat-b"
+  tap "chat-a"
+  clock settle
+  answer source transcript with {"title":"Garden","rows":[{"id":"leaf","body":"A green leaf.","files":[],"report":false,"mine":false,"author":"Elm","actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]}],"branchable":false,"deletable":false,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  expect text "message-leaf" == "A green leaf."
+
+test "empty chats offer a connection"
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source options with {"models":[],"selected":"","connections":[]}
+  tap "setup"
+  clock settle
+  tap "connections"
+  clock settle
+  type "name" "Garden"
+  type "endpoint" "http://127.0.0.1:8844/v1"
+  expect text "name" == "Garden"
+
+test "send a message and display a streaming reply"
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source sendMessage with {"id":"first"}
+  clock data
+  tap "new"
+  clock settle
+  expect disabled "send"
+  type "composer" "Name a leaf."
+  tap "send"
+  clock data
+  clock settle
+  expect text "composer" == ""
+  answer source transcript with {"title":"Garden","rows":[{"id":"prompt","body":"Name a leaf.","files":[],"report":false,"mine":true,"author":"","actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]},{"id":"reply","body":"","files":[],"report":false,"mine":false,"author":"Elm","actions":[{"id":"copy","enabled":false}],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]}],"branchable":false,"deletable":false,"continuable":false,"readOnly":false,"streaming":true,"error":false}
+  answer source queueFor with {"offer":true,"stop":true,"refused":false,"refusal":"","held":false,"sendNow":true,"pending":false,"rows":[]}
+  answer source live with {"sections":[],"id":"reply","body":"A green","streaming":true,"error":false}
+  clock data
+  expect tree has "stop"
+  expect text "message-reply" == "A green"
+  answer source live with {"sections":[],"id":"reply","body":"A green leaf.","streaming":false,"error":false}
+  answer source transcript with {"title":"Garden","rows":[{"id":"prompt","body":"Name a leaf.","files":[],"report":false,"mine":true,"author":"","actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]},{"id":"reply","body":"A green leaf.","files":[],"report":false,"mine":false,"author":"Elm","actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]}],"branchable":false,"deletable":false,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  clock data
+  expect text "message-reply" == "A green leaf."
+  expect tree missing "stop"
+  expect disabled "send"
+
+test "a two-step login clears the password and returns to accounts"
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source options with {"models":[],"selected":"","connections":[]}
+  answer source signIn with {"id":"openWebUi"}
+  answer source verify with {"id":""}
+  clock data
+  tap "accounts"
+  clock settle
+  tap "open-webui"
+  clock settle
+  expect disabled "login"
+  type "url" "https://orchard.example.test"
+  type "username" "fern@example.test"
+  type "secret" "synthetic-garden"
+  expect enabled "login"
+  tap "login"
+  clock data
+  clock settle
+  expect tree has "code"
+  expect disabled "verify"
+  type "code" "123456"
+  tap "verify"
+  clock data
+  clock settle
+  expect tree has "open-webui"
+  expect tree missing "code"
+
+test "account removal requires confirmation"
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source options with {"models":[],"selected":"","connections":[]}
+  answer source accounts with {"adding":false,"rows":[{"id":"fern","name":"Fern","kind":"openWebUi","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  clock data
+  tap "accounts"
+  clock settle
+  tap "sign-out-fern"
+  clock settle
+  expect open "sign-out"
+  tap "cancel-sign-out"
+  clock settle
+  expect closed "sign-out"
+  expect tree has "sign-out-fern"
+
+test "a read-only chat offers copy without composer or mutations"
+  answer source chats with {"rows":[{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"a","title":"Garden"}],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  tap "chat-a"
+  clock settle
+  answer source transcript with {"title":"Garden","rows":[{"id":"leaf","body":"**A green leaf.**","files":[],"report":false,"mine":false,"author":"Elm","actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]}],"branchable":false,"deletable":true,"continuable":true,"readOnly":true,"streaming":false,"error":false}
+  clock data
+  expect tree has "copy-leaf"
+  expect tree missing "composer"
+  expect tree missing "regenerate-leaf"
+  expect tree missing "delete-leaf"
+
+test "cancel deleting a question and its answers"
+  answer source chats with {"rows":[{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"a","title":"Garden"}],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source deleteMessages with {"count":2}
+  tap "chat-a"
+  clock settle
+  answer source transcript with {"title":"Garden","rows":[{"id":"leaf","body":"Name a leaf.","files":[],"report":false,"mine":true,"author":"","actions":[{"id":"copy","enabled":true},{"id":"delete","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  clock data
+  tap "delete-leaf"
+  clock data
+  clock settle
+  expect open "delete-message"
+  tap "cancel-delete"
+  clock settle
+  expect tree has "message-leaf"
+  expect closed "delete-message"
+
+test "a picked file can be discarded before sending"
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source attachmentTarget with {"id":"device"}
+  answer source uploadFile with {"id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"device"}
+  answer source releaseFiles with {"id":""}
+  clock data
+  tap "new"
+  clock settle
+  clock data
+  expect enabled "attach"
+  tap "attach"
+  pick "attachment-picker" "tests/Leaf.txt"
+  clock data
+  clock settle
+  expect tree has "discard-file"
+  expect disabled "models"
+  tap "discard-file"
+  clock data
+  clock settle
+  expect tree missing "discard-file"
+  expect enabled "models"
+
+test "temporary chats follow the setting and can be switched back"
+  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source toggleSetting with {"id":"temporaryChatByDefault"}
+  clock data
+  tap "settings"
+  clock settle
+  tap "default-temporary"
+  answer source preferences with {"mode":"system","enter":false,"temporary":true,"notesButton":true,"notes":true}
+  clock data
+  tap "settings-done"
+  clock settle
+  tap "new"
+  clock settle
+  expect tree has "temporary-selected"
+  tap "temporary"
+  expect tree missing "temporary-selected"
+
+test "closing a changed note lets the author keep editing"
+  answer source preferences with {"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source options with {"models":[],"selected":"","connections":[]}
+  answer source listNotes with []
+  answer source openNote with {"id":"","title":"","body":"","base":"[]","page":"main","editable":true,"account":"fern"}
+  clock data
+  tap "notes"
+  clock settle
+  tap "create-note"
+  clock data
+  clock settle
+  expect disabled "save-note"
+  type "note-title" "Garden"
+  type "note-body" "Spring leaves"
+  expect enabled "save-note"
+  back
+  clock settle
+  expect open "discard-note"
+  tap "keep-editing"
+  clock settle
+  expect closed "discard-note"
+  expect text "note-body" == "Spring leaves"
+
+test "cancel deleting a saved chat"
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":true,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source options with {"models":[],"selected":"","connections":[]}
+  clock data
+  tap "actions-a"
+  clock settle
+  tap "delete-chat-button"
+  clock settle
+  expect open "delete-chat"
+  tap "cancel-chat-delete"
+  clock settle
+  expect closed "delete-chat"
+  expect text "rename-chat" == "Garden"
+
+test "new chats restore the account draft and keep a typed replacement"
+  answer source chats with {"rows":[],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source draftFor with {"id":"new","text":"Spring"}
+  clock data
+  tap "new"
+  clock settle
+  clock data
+  expect text "composer" == "Spring"
+  type "composer" "Spring leaves"
+  clock +310
+  clock data
+  expect text "composer" == "Spring leaves"
+
+test "queueing a follow-up keeps the running reply and clears the composer"
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":true,"unread":false,"editable":false,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source enqueue with {"id":"a","first":true}
+  clock data
+  tap "chat-a"
+  clock settle
+  answer source transcript with {"title":"Garden","rows":[{"id":"reply","body":"A leaf","files":[],"report":false,"mine":false,"author":"Elm","actions":[{"id":"copy","enabled":false}],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]}],"branchable":false,"deletable":false,"continuable":false,"readOnly":false,"streaming":true,"error":false}
+  answer source queueFor with {"offer":true,"stop":true,"refused":false,"refusal":"","held":false,"sendNow":true,"pending":false,"rows":[]}
+  clock data
+  type "composer" "What color?"
+  tap "enqueue"
+  clock data
+  answer source queueFor with {"offer":true,"stop":true,"refused":false,"refusal":"","held":false,"sendNow":true,"pending":false,"rows":[{"id":"next","text":"What color?","files":"","frozen":false}]}
+  clock data
+  expect text "composer" == ""
+  expect text "queued-next" == "What color?"
+  expect tree has "stop"
+  answer source queueFor with {"offer":false,"stop":false,"refused":true,"refusal":"Choose a smaller file.","held":false,"sendNow":false,"pending":false,"rows":[{"id":"next","text":"What color?","files":"","frozen":false}]}
+  clock data
+  expect text "queue-refusal" == "Choose a smaller file."
+  expect tree has "retry-queue"
+
+test "switching Hermes modes discards credentials from the other mode"
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source options with {"models":[],"selected":"","connections":[]}
+  clock data
+  tap "accounts"
+  clock settle
+  tap "hermes"
+  clock settle
+  type "url" "https://garden.example.test"
+  type "secret" "garden-key"
+  tap "gateway"
+  expect disabled "login"
+  type "secret" "pond-token"
+  expect enabled "login"
+  tap "responses"
+  tap "gateway"
+  expect disabled "login"
+
+test "a new Hermes conversation never starts on the selected server model"
+  answer source accounts with {"rows":[],"adding":false,"hermesEnabled":true,"gateway":"pond"}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source gatewaySessions with {"rows":[],"titlesOnly":"","archived":0,"archivedFailed":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"},{"id":"hermes:agent:default","name":"Pond"}],"selected":"elm","connections":[]}
+  clock data
+  tap "sessions-tab"
+  clock data
+  tap "new"
+  clock settle
+  expect state modelName == "Pond"
+  type "composer" "Willow"
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  clock data
+  expect disabled "send"
+
+test "retrying a chat also retries marking it shown"
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":true,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  clock data
+  fail source showChat times 1
+  tap "chat-a"
+  clock settle
+  clock data
+  expect tree has "retry-chat"
+  tap "retry-chat"
+  clock data
+  expect tree missing "retry-chat"
+
+test "a just accepted chat recovers when its history entry arrives"
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source sendMessage with {"id":"spring"}
+  clock data
+  tap "new"
+  clock settle
+  type "composer" "Spring"
+  fail source showChat times 1
+  tap "send"
+  clock data
+  clock settle
+  expect tree has "retry-chat"
+  answer source chats with {"rows":[{"id":"spring","title":"Spring","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
+  clock data
+  clock settle
+  expect tree missing "retry-chat"
+
+test "a slow saved conversation keeps its title while opening" on macos, ios, linux, android, windows
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  clock data
+  hold source transcript
+  tap "chat-a"
+  clock settle
+  expect state chatHeading == "Garden"
+  expect tree has "loading-transcript"
+  answer source transcript with {"title":"Spring garden","rows":[{"id":"leaf","body":"A green leaf.","files":[],"report":false,"mine":false,"author":"Elm","actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]}],"branchable":false,"deletable":false,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  clock data
+  expect tree missing "loading-transcript"
+  expect state chatHeading == "Spring garden"
+  expect text "message-leaf" == "A green leaf."
+
+test "a failed saved chat keeps its title and retries the transcript"
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  clock data
+  fail source transcript times 1
+  tap "chat-a"
+  clock settle
+  clock data
+  expect state chatHeading == "Garden"
+  expect tree has "retry-chat"
+  expect tree missing "loading-transcript"
+  tap "retry-chat"
+  answer source transcript with {"title":"Garden","rows":[{"id":"leaf","body":"A green leaf.","files":[],"report":false,"mine":false,"author":"Elm","actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]}],"branchable":false,"deletable":false,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  clock data
+  expect tree missing "retry-chat"
+  expect text "message-leaf" == "A green leaf."
+
+test "live updates retry only applies to a disconnected socket"
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source options with {"models":[],"selected":"","connections":[]}
+  answer source connection with {"available":false,"connected":false}
+  answer source reconnect with {"id":""}
+  clock data
+  tap "settings"
+  clock settle
+  expect tree missing "socket-state"
+  answer source connection with {"available":true,"connected":false}
+  clock data
+  expect tree has "retry-updates"
+  tap "retry-updates"
+  clock data
+  expect tree has "retry-updates"
+  answer source connection with {"available":true,"connected":true}
+  clock data
+  expect tree has "socket-state"
+  expect tree missing "retry-updates"
+
+test "a LibreChat outage leaves another connection unselected until the user picks"
+  answer source accounts with {"rows":[{"id":"a","name":"Garden","kind":"libreChat","active":true,"signedIn":true}],"adding":false,"hermesEnabled":true,"gateway":"pond"}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false}
+  answer source options with {"models":[{"id":"hermes:agent:default","name":"Pond"}],"selected":"","connections":[]}
+  answer source pageChats with {"id":""}
+  answer source selectModel with {"id":"elm"}
+  clock data
+  tap "new"
+  clock settle
+  type "composer" "Willow"
+  expect disabled "send"
+  tap "models"
+  clock settle
+  clock data
+  tap "retry-models"
+  clock data
+  answer source options with {"models":[{"id":"elm","name":"Elm"},{"id":"hermes:agent:default","name":"Pond"}],"selected":"","connections":[]}
+  clock data
+  tap "model-elm"
+  answer source options with {"models":[{"id":"elm","name":"Elm"},{"id":"hermes:agent:default","name":"Pond"}],"selected":"elm","connections":[]}
+  clock data
+  clock settle
+  expect state modelName == "Elm"
+  expect enabled "send"
+
+test "answer actions belong to the message chosen by the core"
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source restartTurn with {"id":"a"}
+  tap "chat-a"
+  clock settle
+  answer source transcript with {"title":"Garden","rows":[{"id":"leaf","author":"Bamboo","body":"First","files":[],"report":false,"mine":false,"actions":[{"id":"copy","enabled":false},{"id":"retry","enabled":true},{"id":"retry-without-effort","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]},{"id":"seed","author":"Elm","body":"Next","files":[],"report":false,"mine":false,"actions":[],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  clock data
+  expect text "author-leaf" == "Bamboo"
+  expect disabled "copy-leaf"
+  expect enabled "retry-leaf"
+  expect tree missing "delete-leaf"
+  expect tree missing "regenerate-seed"
+  expect tree missing "delete-seed"
+  tap "retry-without-effort-leaf"
+  clock data
+  expect tree has "message-seed"
+
+test "a queued reply with a missing parent can only be canceled"
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source recoverAnswer with {"id":"a","effortCleared":true}
+  tap "chat-a"
+  clock settle
+  answer source transcript with {"title":"Garden","rows":[{"id":"leaf","author":"Elm","body":"","files":[],"report":false,"mine":false,"actions":[],"queued":{"failed":true,"offline":false,"error":"The question was removed.","parentGone":true,"reasoningEffortRejected":false},"sections":[],"versions":[],"editable":false,"suggestions":[]}],"branchable":false,"deletable":true,"continuable":true,"readOnly":false,"streaming":false,"error":false}
+  clock data
+  answer source live with {"sections":[],"id":"leaf","body":"","streaming":true,"error":false}
+  answer source queueFor with {"offer":true,"stop":true,"refused":false,"refusal":"","held":false,"sendNow":true,"pending":false,"rows":[]}
+  clock data
+  expect tree missing "stop"
+  expect text "refusal-leaf" == "The question was removed."
+  expect tree missing "resend-leaf"
+  expect tree missing "continue"
+  tap "cancel-outbox-leaf"
+  answer source transcript with {"title":"Garden","rows":[],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  clock data
+  expect tree missing "outbox-leaf"
+  type "composer" "Fresh question"
+  expect enabled "send"
+
+test "statistics belong to one answer and a branch opens its own conversation"
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source forkChat with {"id":"sapling"}
+  tap "chat-a"
+  clock settle
+  answer source transcript with {"title":"Garden","rows":[{"id":"leaf","author":"Bamboo","body":"First","files":[],"report":false,"mine":false,"actions":[{"id":"usage","enabled":true},{"id":"fork","enabled":true}],"queued":null,"usage":{"percent":"25%","used":"128","total":"512","generationRate":"18.4","generationTokens":"0","promptRate":"","promptTokens":"","reasoningTokens":"","totalTokens":"128","totalSeconds":"0.64","queueSeconds":"0.005","loadSeconds":"","incomplete":true},"sections":[],"versions":[],"editable":false,"suggestions":[]},{"id":"seed","author":"Elm","body":"Next","files":[],"report":false,"mine":false,"actions":[],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  clock data
+  expect tree missing "fork-seed"
+  expect tree missing "usage-seed"
+  tap "usage-leaf"
+  expect text "generation-count" == "0"
+  expect tree missing "prompt-count"
+  expect tree has "usage-incomplete"
+  tap "usage-leaf"
+  expect tree missing "statistics"
+  tap "fork-leaf"
+  clock data
+  clock settle
+  expect state active == "sapling"
+
+test "previewing an earlier answer leaves the conversation intact until selected"
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source useVersion with {"id":"a"}
+  tap "chat-a"
+  clock settle
+  answer source transcript with {"title":"Garden","rows":[{"id":"leaf","author":"Bamboo","body":"First","files":[],"report":false,"mine":false,"actions":[],"queued":null,"sections":[],"versions":[{"id":"old","position":1,"body":"Before","author":"Elm","current":false,"selectable":true},{"id":"leaf","position":2,"body":"First","author":"Bamboo","current":true,"selectable":false}],"editable":false,"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  clock data
+  tap "versions-leaf"
+  expect text "version-1" == "Before"
+  expect tree has "current-version"
+  expect tree missing "select-version-2"
+  expect tree missing "delete-old"
+  tap "versions-leaf"
+  expect tree missing "version-1"
+  expect text "message-leaf" == "First"
+  tap "versions-leaf"
+  tap "select-version-1"
+  answer source transcript with {"title":"Garden","rows":[{"id":"old","author":"Elm","body":"Before","files":[],"report":false,"mine":false,"actions":[],"queued":null,"sections":[],"versions":[{"id":"old","position":1,"body":"Before","author":"Elm","current":true,"selectable":false},{"id":"leaf","position":2,"body":"First","author":"Bamboo","current":false,"selectable":true}],"editable":false,"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  clock data
+  expect text "message-old" == "Before"
+  expect tree missing "version-2"
+  tap "versions-old"
+  expect enabled "select-version-2"
+
+test "an answer starts with the unformatted words and can be saved as a copy"
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source revise with {"id":"a"}
+  tap "chat-a"
+  clock settle
+  answer source transcript with {"title":"Garden","rows":[{"id":"leaf","author":"","body":"Which leaf?","files":[],"report":false,"mine":true,"actions":[{"id":"edit","enabled":true},{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]},{"id":"seed","author":"Elm","body":"Drawn answer","files":[],"report":false,"mine":false,"actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":true,"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  clock data
+  answer source answerText with {"text":"**Original**","available":true}
+  type "composer" "Unsent draft"
+  tap "revise-seed"
+  clock data
+  clock settle
+  expect text "revision-body" == "**Original**"
+  expect disabled "save-copy"
+  type "revision-body" "Replacement"
+  tap "cancel-revision"
+  clock settle
+  tap "keep-revision"
+  clock settle
+  expect text "revision-body" == "Replacement"
+  tap "save-copy"
+  clock data
+  clock settle
+  expect tree missing "revision-body"
+  expect text "composer" == "Unsent draft"
+
+test "a question edit can be discarded or sent without a save-copy action"
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source revise with {"id":"a"}
+  tap "chat-a"
+  clock settle
+  answer source transcript with {"title":"Garden","rows":[{"id":"leaf","author":"","body":"Which leaf?","files":[],"report":false,"mine":true,"actions":[{"id":"edit","enabled":true},{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]},{"id":"seed","author":"Elm","body":"Drawn answer","files":[],"report":false,"mine":false,"actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":true,"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  clock data
+  tap "revise-leaf"
+  clock settle
+  expect tree missing "save-copy"
+  expect text "revision-body" == "Which leaf?"
+  type "revision-body" "Changed question"
+  tap "cancel-revision"
+  clock settle
+  tap "discard-revision-button"
+  clock settle
+  tap "revise-leaf"
+  clock settle
+  expect text "revision-body" == "Which leaf?"
+  type "revision-body" "  "
+  expect disabled "save-revision"
+  type "revision-body" "Which fruit?"
+  tap "save-revision"
+  clock data
+  clock settle
+  expect tree missing "revision-body"
+
+test "a split answer cannot be overwritten with rendered text"
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source revise with {"id":"a"}
+  tap "chat-a"
+  clock settle
+  answer source transcript with {"title":"Garden","rows":[{"id":"leaf","author":"","body":"Which leaf?","files":[],"report":false,"mine":true,"actions":[{"id":"edit","enabled":true},{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]},{"id":"seed","author":"Elm","body":"Drawn answer","files":[],"report":false,"mine":false,"actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":true,"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  clock data
+  answer source answerText with {"text":"","available":false}
+  tap "revise-seed"
+  clock data
+  expect tree missing "revision-body"
+  expect tree has "uneditable"
+
+test "an earlier question opens its own branch and preserves the composer"
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source useVersion with {"id":"a"}
+  tap "chat-a"
+  clock settle
+  answer source transcript with {"title":"Garden","rows":[{"id":"leaf","author":"","body":"Which leaf?","files":[],"report":false,"mine":true,"actions":[],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[]}],"branchable":true,"deletable":false,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  clock data
+  type "composer" "Keep this draft"
+  tap "branches"
+  clock settle
+  answer source outline with [{"id":"old","author":"","preview":"Which branch?","mine":true,"current":false,"indent":12},{"id":"leaf","author":"","preview":"Which leaf?","mine":true,"current":true,"indent":12}]
+  clock data
+  expect disabled "branch-leaf"
+  expect enabled "branch-old"
+  tap "branch-old"
+  clock data
+  clock settle
+  expect tree missing "branch-old"
+  expect text "composer" == "Keep this draft"
+
+test "a follow-up leaves the composer draft and its file alone"
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  answer source sendSuggestion with {"id":"a"}
+  answer source attachmentTarget with {"id":"device"}
+  answer source uploadFile with {"id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"a","target":"device"}
+  tap "chat-a"
+  clock settle
+  answer source transcript with {"title":"Garden","rows":[{"id":"seed","author":"Elm","body":"One leaf","files":[],"report":false,"mine":false,"actions":[],"queued":null,"sections":[],"versions":[],"editable":false,"suggestions":[{"id":"0","name":"Which tree?"}]}],"branchable":false,"deletable":false,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  clock data
+  type "composer" "Another draft"
+  tap "attach"
+  pick "attachment-picker" "tests/Leaf.txt"
+  clock data
+  clock settle
+  expect tree has "discard-file"
+  tap "suggestion-0"
+  clock data
+  clock settle
+  expect tree missing "suggestion-0"
+  expect tree has "discard-file"
+  expect text "composer" == "Another draft"
+
+test "reasoning and code start closed and reveal only the selected section"
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":""}],"more":false,"archived":0,"expanded":false,"complete":true}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[]}
+  tap "chat-a"
+  clock settle
+  answer source transcript with {"title":"Garden","rows":[{"id":"elm","body":"Unparsed","mine":false,"author":"Elm","report":false,"actions":[],"queued":null,"versions":[],"files":[],"editable":false,"sections":[{"id":"0","title":"thoughtFor","label":"","body":"Check the bark.","output":"","error":"","seconds":"0","pending":false,"failed":false,"count":0,"sources":[],"kind":"reasoning"},{"id":"1","title":"thoughtFor","label":"","body":"Birch.","output":"","error":"","seconds":"0","pending":false,"failed":false,"count":0,"sources":[],"kind":"text"},{"id":"2","title":"thoughtFor","label":"","body":"1+1","output":"2","error":"","seconds":"0","pending":false,"failed":false,"count":0,"sources":[],"kind":"codeExecution"},{"id":"3","title":"thoughtFor","label":"","body":"Check the bark.","output":"","error":"","seconds":"0","pending":false,"failed":false,"count":1,"sources":[{"position":1,"label":"Field guide","snippet":"Pale bark"}],"kind":"sources"}],"suggestions":[]}],"branchable":false,"deletable":false,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  clock data
+  expect tree missing "detail-elm-0"
+  expect text "part-elm-1" == "Birch."
+  tap "section-elm-0"
+  expect text "detail-elm-0" == "Check the bark."
+  tap "section-elm-2"
+  expect tree missing "detail-elm-0"
+  expect text "output-elm-2" == "2"
+  tap "section-elm-2"
+  expect tree missing "output-elm-2"
+  tap "section-elm-3"
+  clock settle

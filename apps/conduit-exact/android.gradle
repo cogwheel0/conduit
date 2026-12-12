@@ -1,0 +1,59 @@
+// Only the isolated Gradle home used for the Exact shell loads this file.
+def repo = new File(System.getenv('CONDUIT_ENGINE_REPO'))
+settingsEvaluated { settings ->
+    settings.dependencyResolutionManagement.repositories {
+        maven { url = repo.toURI() }
+        maven {
+            url = 'https://storage.googleapis.com/download.flutter.io'
+            content { includeGroup 'io.flutter' }
+        }
+    }
+}
+beforeProject { project ->
+    if (project.path == ':app') {
+        project.pluginManager.withPlugin('com.android.application') {
+            def variant = project.providers.gradleProperty('conduitPushVariant').getOrElse('foss')
+            if (!(variant in ['play', 'foss'])) {
+                throw new GradleException('conduitPushVariant must be play or foss')
+            }
+            def playOnly = ['com.google.android.gms', 'com.google.firebase', 'com.google.mlkit']
+            project.configurations.configureEach { configuration ->
+                configuration.resolutionStrategy.dependencySubstitution {
+                    substitute(module('com.google.crypto.tink:tink'))
+                        .using(module('com.google.crypto.tink:tink-android:1.23.0'))
+                }
+                if (variant == 'foss') {
+                    playOnly.each { group ->
+                        configuration.exclude(group: group)
+                    }
+                    if (configuration.name == 'releaseRuntimeClasspath') {
+                        configuration.incoming.afterResolve { dependencies ->
+                            def forbidden = dependencies.resolutionResult.allComponents.find {
+                                it.moduleVersion?.group in playOnly
+                            }
+                            if (forbidden) {
+                                throw new GradleException("Play-only dependency in FOSS: ${forbidden.id}")
+                            }
+                        }
+                    }
+                }
+            }
+            project.dependencies.add('implementation', 'app.conduit.conduit_engine:flutter_release:1.0')
+            project.dependencies.add('implementation', 'org.unifiedpush.android:connector:3.3.5')
+            if (variant == 'play') {
+                project.dependencies.add('implementation', 'com.google.mlkit:genai-speech-recognition:1.0.0-alpha1')
+                project.dependencies.add('implementation', project.dependencies.platform('com.google.firebase:firebase-bom:34.19.0'))
+                project.dependencies.add('implementation', 'com.google.firebase:firebase-messaging')
+                project.androidComponents.finalizeDsl { android ->
+                    def manifest = android.sourceSets.release.manifest
+                    if (manifest.srcFile.exists()) {
+                        throw new GradleException('Merge the registration controls with the Exact release manifest')
+                    }
+                    def app = new File(project.providers.gradleProperty('appDir').get())
+                    manifest.srcFile(new File(app, 'android/play/AndroidManifest.xml'))
+                    android.buildTypes.release.proguardFile(new File(app, 'android/play/speech.pro'))
+                }
+            }
+        }
+    }
+}

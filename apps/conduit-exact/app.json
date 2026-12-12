@@ -1,0 +1,43 @@
+{
+  "host": {
+    "web": {},
+    "ios": {
+      "minimumOS": "17.0",
+      "deviceFamily": [
+        "iphone",
+        "ipad"
+      ]
+    },
+    "android": {},
+    "macos": {
+      "minimumOS": "14.0",
+      "window": {
+        "width": 900,
+        "height": 700
+      },
+      "resources": [
+        {
+          "from": "sidecar/bundle",
+          "to": "Helpers/conduitd"
+        }
+      ]
+    }
+  },
+  "deploy": {
+    "store": {
+      "web": "0",
+      "ios": "0",
+      "macos": "0"
+    }
+  },
+  "$schema": ".exact/checkout/scripts/app.schema.json",
+  "name": "Conduit",
+  "short_name": "Conduit",
+  "id": "app.conduit.exact",
+  "start_url": "/",
+  "display": "standalone",
+  "app": {
+    "id": "app.conduit.exact",
+    "name": "Conduit"
+  }
+}

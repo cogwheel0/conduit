@@ -1,0 +1,264 @@
+import { composer } from './composer'
+import { sections, type Block } from './blocks'
+import { branches } from './branches'
+import { history } from './history'
+import { preferences } from './preferences'
+import { notes } from './notes'
+import type { Answer, Sources } from './app.contract.d.ts'
+import { call } from './protocol'
+import { attachmentSources } from './attachments'
+import { accountSources } from './accounts'
+
+export const grants = ''
+
+type Item = { id: string, name: string }
+type Summary = { id: string, title: string, readOnly: boolean, answering: boolean }
+type FooterAction = { id: string, enabled: boolean }
+type AnswerInfo = { displayName?: string, canRegenerate: boolean, footerActions: FooterAction[] }
+type Usage = {
+  generationPerSecond?: number, generationTokens?: number, promptPerSecond?: number, promptTokens?: number,
+  reasoningTokens?: number, totalTokens?: number, totalSeconds?: number, queueSeconds?: number,
+  loadSeconds?: number, contextTokens?: number, contextLength?: number, incomplete?: boolean,
+}
+type QueuedAnswer = {
+  failed: boolean, offline: boolean, error?: string, parentGone: boolean, reasoningEffortRejected: boolean,
+}
+type Version = {id: string, content: string, modelName?: string, streaming?: boolean}
+type Message = Version & {
+  role: string, hidden?: boolean, answer?: AnswerInfo, queued?: QueuedAnswer, usage?: Usage,
+  questionActions?: string[], errorCode?: string,
+  blocks?: Block[],
+  versions?: Version[], siblingIds?: string[], comparison?: unknown[],
+  serverRows?: {title: string, body: string}[], files?: {name: string}[],
+}
+type Detail = {
+  summary: Summary, messages: Message[], readOnly: boolean,
+  abilities: { deleteMessages: boolean, continueResponse: boolean, branch?: boolean },
+}
+type Event = {
+  event: string
+  payload: { chatId: string, messageId: string, text?: string, partialText?: string, blocks?: Block[] }
+}
+
+const events = ['accounts.changed','capabilities.changed','socket.health','notes.changed','settings.changed','chats.changed','models.changed','queue.changed','turn.blocks','turn.completed','turn.failed']
+const scope = (id: string) => id && id !== 'new' ? { chatId: id } : {}
+const choices = (items: Item[]) => items.map(({ id, name }) => ({ id, name }))
+
+function versions(m: Message, chat: Detail) {
+  if (!m.versions?.length || m.comparison?.length) return []
+  const order = new Map(m.siblingIds?.map((id,i) => [id,i]))
+  const entries = [...m.versions,m]
+  // A Direct regeneration may reuse the answer ID. Keep both for reading,
+  // but only a distinct sibling can be selected on the server.
+  const seen = new Set<string>(), repeated = new Set<string>()
+  for (const {id} of entries) {
+    if (seen.has(id)) repeated.add(id)
+    seen.add(id)
+  }
+  const branch = !!chat.abilities.branch && !chat.readOnly && !chat.summary.readOnly
+  const index = (v: Version) => order.get(v.id) ?? order.size
+  return entries.sort((a,b) => index(a) - index(b)).map((v,i) => ({
+    id:v.id, position:i+1, current:v === m, body:v.content,
+    author:v === m ? m.answer?.displayName || m.modelName || '' : v.modelName || '',
+    selectable:branch && v !== m && !!v.id && !v.streaming && !repeated.has(v.id) && order.has(v.id),
+  }))
+}
+
+function statistics(u?: Usage) {
+  if (!u) return null
+  const count = (n?: number) => n == null ? '' : String(n)
+  const fixed = (n?: number, digits = 1) => n == null ? '' : n.toFixed(digits)
+  const percent = u.contextLength && u.contextLength > 0 && u.contextTokens != null
+    ? new Intl.NumberFormat(undefined,{style:'percent'}).format(u.contextTokens/u.contextLength) : ''
+  return {
+    percent, used:count(u.contextTokens), total:count(u.contextLength),
+    generationRate:fixed(u.generationPerSecond), generationTokens:count(u.generationTokens),
+    promptRate:fixed(u.promptPerSecond), promptTokens:count(u.promptTokens),
+    reasoningTokens:count(u.reasoningTokens), totalTokens:count(u.totalTokens),
+    totalSeconds:fixed(u.totalSeconds,2), queueSeconds:fixed(u.queueSeconds,3),
+    loadSeconds:fixed(u.loadSeconds,2), incomplete:!!u.incomplete,
+  }
+}
+
+function footer(answer?: AnswerInfo): FooterAction[] {
+  if (!answer?.footerActions) return []
+  return answer.footerActions.flatMap<FooterAction>(({id,enabled}) => {
+    switch (id) {
+      case 'copy':
+      case 'usage':
+      case 'fork':
+      case 'share':
+      case 'delete':
+        return [{id,enabled}]
+      case 'regenerate':
+      case 'retry':
+      case 'retry-without-effort':
+        return [{id,enabled:enabled && answer.canRegenerate}]
+      default:
+        return []
+    }
+  })
+}
+
+export const sources: Sources = {
+  ...accountSources,
+  ...preferences,
+  ...composer,
+  ...notes,
+  ...attachmentSources,
+  ...history,
+  ...branches,
+  options: async ([id], _store, _storage, host) => {
+    if (!host?.available) return {models: [], selected: '', connections: []}
+    host.watch('models')
+    const [list, direct] = await Promise.all([
+      call<{models: Item[], selectedId?: string}>(host, 'models.list', scope(id)),
+      call<{connections: Item[]}>(host, 'direct.list'),
+    ])
+    return {
+      models: choices(list.models), connections: choices(direct.connections),
+      selected: list.selectedId ?? '',
+    }
+  },
+  transcript: async ([id], _store, _storage, host) => {
+    const empty = { title: '', rows: [], branchable: false, deletable: false, continuable: false, streaming: false, readOnly: false, error: false }
+    if (!host?.available) return empty
+    host.watch('thread')
+    const { chatId } = scope(id)
+    // A synced turn can reach storage after its completion event.
+    if (chatId) {
+      host.watch('history')
+      host.watch('models')
+    }
+    await call(host, 'events.subscribe', { events, scopes: chatId ? [chatId] : [] })
+    if (!chatId) return empty
+    const { chat } = await call<{chat: Detail | null}>(host, 'chats.get', { id })
+    if (!chat) throw Error('Missing chat')
+    const visible = chat.messages.filter(m => !m.hidden)
+    const last = visible.at(-1)
+    const readOnly = chat.readOnly || chat.summary.readOnly
+    const streaming = chat.summary.answering || chat.messages.some(m => m.streaming)
+    const suggestions = !readOnly && !streaming && last?.role === 'assistant' && !last.queued && !last.serverRows?.length
+      ? last.blocks?.find(b => b.kind === 'followUps')?.followUps ?? [] : []
+    return {
+      title: chat.summary.title,
+      readOnly, streaming,
+      branchable: !!chat.abilities.branch,
+      deletable: chat.abilities.deleteMessages,
+      continuable: chat.abilities.continueResponse,
+      error: false,
+      rows: visible.map(m => {
+        const report = !!m.serverRows?.length
+        const assistant = !report && m.role === 'assistant'
+        return {
+          suggestions: m === last ? suggestions.map((name,i) => ({id:String(i),name})) : [],
+          sections: assistant ? sections(m.blocks) : [],
+          id: m.id, report, mine: !report && m.role === 'user',
+          author: assistant ? m.answer?.displayName || m.modelName || '' : '',
+          usage: assistant ? statistics(m.usage) : null,
+          versions: assistant && !m.queued ? versions(m,chat) : [],
+          actions: assistant ? footer(m.answer) : !report && m.role === 'user'
+            ? (m.questionActions ?? []).filter(id => ['edit','copy','delete'].includes(id)).map(id => ({id,enabled:true}))
+            : [],
+          editable: assistant && !!m.answer && !!chat.abilities.branch && !chat.readOnly && !chat.summary.readOnly &&
+            !m.queued && !m.errorCode && !m.streaming && !m.comparison?.length && !!m.id,
+          queued: assistant && m.queued ? {
+            failed: !!m.queued.failed, offline: !!m.queued.offline, error: m.queued.error ?? '',
+            parentGone: !!m.queued.parentGone, reasoningEffortRejected: !!m.queued.reasoningEffortRejected,
+          } : null,
+          files: (m.files ?? []).map((file,i) => ({id:String(i), name:file.name})),
+          body: report ? m.serverRows!.map(r => [r.title,r.body].filter(Boolean).join('\n')).join('\n\n') : m.content,
+        }
+      }),
+    }
+  },
+  live: async ([id], _store, _storage, host) => {
+    host?.watch('answer')
+    const empty = { id: '', body: '', sections: [], streaming: false, error: false }
+    if (!host?.available || !scope(id).chatId) return empty
+    const event = await call<Event | null>(host, 'latest')
+    if (event?.payload.chatId !== id) return empty
+    return {
+      id: event.payload.messageId, body: event.payload.text ?? event.payload.partialText ?? '',
+      sections: sections(event.payload.blocks),
+      streaming: event.event === 'turn.blocks' || event.event === 'turn.delta', error: event.event === 'turn.failed',
+    }
+  },
+  messageText: async ([chatId,id], _store, _storage, host) =>
+    call<{text:string}>(host, 'messages.copyText', {chatId, messageIds:[id]}),
+  answerText: async ([chatId,messageId], _store, _storage, host) => {
+    const {text} = await call<{text:string|null}>(host,'messages.answerText',{chatId,messageId})
+    return {text:text ?? '',available:text != null}
+  },
+  revise: async ([chatId,messageId,text,question,model,asCopy], _store, _storage, host) => {
+    if (question) {
+      if (!model || asCopy) throw Error('A model is required to resend a question')
+      const result = await call<{chatId:string}>(host,'turns.edit',{chatId,messageId,text,model})
+      return {id:result.chatId}
+    }
+    const {chat} = await call<{chat:Detail|null}>(host,'messages.editAnswer',{chatId,messageId,text,asCopy})
+    if (!chat) throw Error('Conversation no longer available')
+    return {id:chat.summary.id}
+  },
+  forkChat: async ([chatId,messageId], _store, _storage, host) => {
+    const fork = await call<{chatId:string}>(host,'chats.fork',{chatId,messageId})
+    return {id:fork.chatId}
+  },
+  useVersion: async ([chatId,alternativeTo,messageId], _store, _storage, host) => {
+    const {chat} = await call<{chat:Detail|null}>(host,'chats.setCurrent',{chatId,messageId,...(alternativeTo ? {alternativeTo} : {})})
+    if (!chat) throw Error('Conversation no longer available')
+    return {id:chat.summary.id}
+  },
+  recoverAnswer: async ([chatId,messageId,action], _store, _storage, host) => {
+    if (action === 'remove') {
+      await call(host,'turns.removeQueued',{chatId,messageId})
+      return {id:chatId,effortCleared:true}
+    }
+    if (action !== 'retry' && action !== 'retry-without-effort') throw Error('Unknown queued action')
+    const result = await call<{effortCleared:boolean}>(host,'turns.retryQueued',{
+      chatId,messageId,withoutReasoningEffort:action === 'retry-without-effort',
+    })
+    return {id:chatId,effortCleared:result.effortCleared}
+  },
+  deleteMessages: async ([chatId,id,dryRun], _store, _storage, host) => {
+    const {count} = await call<{count:number}>(host, 'messages.delete', {chatId, messageIds:[id], dryRun})
+    return {count}
+  },
+  restartTurn: async ([chatId,messageId,action], _store, _storage, host) => {
+    if (action === 'continue') {
+      await call(host,'turns.continue',{chatId,messageId})
+    } else if (['regenerate','retry','retry-without-effort'].includes(action)) {
+      await call(host,'turns.regenerate',{chatId,messageId,withoutReasoningEffort:action === 'retry-without-effort'})
+    } else {
+      throw Error('Unknown answer action')
+    }
+    return {id:chatId}
+  },
+  // Exact owns its tray. The protocol's openChat followUp flag is for
+  // hosts sharing the Flutter composer, where the core owns the tray.
+  sendSuggestion: async ([id,model,text], store, storage, host) =>
+    sources.sendMessage([id,model,text,[],false],store,storage,host),
+  sendMessage: async ([id,model,text,fileIds,temporary], _store, _storage, host) => {
+    const accepted = await call<{chatId:string}>(host, 'turns.send', { ...scope(id), model, text, fileIds, temporary })
+    return { id: accepted.chatId }
+  },
+  stopMessage: async ([id], _store, _storage, host) => {
+    await call(host, 'turns.stop', { chatId: id })
+    return { id }
+  },
+  selectModel: async ([chat,id], _store, _storage, host) => {
+    await call(host, 'models.select', { ...scope(chat), id })
+    return { id }
+  },
+  addConnection: async ([kind,name,baseUrl,model,key], _store, _storage, host) => {
+    await call(host, 'direct.save', { name, kind, baseUrl, apiKey:key || undefined, manualModelIds: model ? [model] : [] })
+    await call(host, "direct.setPreferred", { preferred:true })
+    return { id: '' }
+  },
+  removeConnection: async ([id], _store, _storage, host) => {
+    await call(host, 'direct.remove', { id })
+    return { id }
+  },
+}
+export const answer: Answer = (source, args, store, storage, host) =>
+  sources[source](args, store, storage, host)

@@ -1,0 +1,41 @@
+# What Exact still owes
+
+The shipping [Flutter routes](../../lib/core/router/app_router.dart),
+[chat controls](../../lib/features/chat/widgets/) and
+[settings pages](../../lib/features/settings/pages/) set the baseline.
+Each row names outstanding work. Remove it when the affected platforms
+and backends have the feature.
+
+## Shared screens
+
+| Surface | Owes |
+| --- | --- |
+| Sign-in | Server discovery, SSO and proxy authentication, recovery, certificate and connection options, and a way back from connection errors. |
+| Sidebar | Folders and moves, multiple selections, shares, account-scoped search filters, and full archived history. |
+| Chat | Older messages, model details, ratings, comparison and merge, public links and export. |
+| Answer versions | Inline switching between versions of a question, per-version sources and statistics, and copying and sharing the version being previewed. |
+| Answers | Inline citations and source navigation, math, syntax highlighting, code actions, tool approvals, file previews, status history and interactive content. |
+| Composer | Attachment sources and previews, upload progress and cancellation, file budgets, recordings, mentions, prompt and tool selection, expanded editing, and queue recovery with files. |
+| Voice | Dictation, playback, calls, device routing and background controls where the host provides them. |
+| Notes | Multi-page navigation, attachments, conflicts, sharing, permissions and offline editing. |
+| Settings | The core's page descriptions, account and chat data, appearance and accessibility, model defaults, message actions, privacy, notifications and integrations. |
+| Connectivity | Show live-update health from chat as well as Settings, report sync state and surface conflicts and queued sends across conversations. |
+| Navigation | Tablet and split-view layouts, keyboard and focus navigation, deep links, large type, screen-reader navigation and long-list performance across screens. |
+
+## Backends
+
+| Backend | Owes |
+| --- | --- |
+| Open WebUI | Channels, Workspace, knowledge, prompts, models, skills, tools, personal connections, automations, calendar, webhooks and Terminal including Computer and port previews. |
+| LibreChat | Browser sign-in, agents, memories, presets, tools, files, shared links and endpoint-specific composer controls. |
+| Direct | Provider-specific profile editing and testing, Ollama and OpenRouter options, MCP servers, tools, and local data management. |
+| Apple | On-device and Private Cloud Compute availability and consent on eligible hardware, model selection and host integration. |
+| Hermes | Native and dashboard sign-in, profiles, session actions, group chats, branching, checkpoints, approvals, jobs, tools, administration and voice. |
+
+## Platform entry points
+
+| Platform | Owes |
+| --- | --- |
+| iPhone and iPad | Share extension, widgets, quick actions, App Intents and Shortcuts, CarPlay, notification delivery and opening the target conversation. |
+| Android | Share and Process Text intents, widgets, Quick Settings tiles, assistant and voice services, background streaming, notification handling, UnifiedPush on both builds and the Play messaging and speech bridges. |
+| macOS | Desktop menus and shortcuts, multiwindow behavior, file drops, system sharing, notifications, and full keyboard and accessibility coverage. |
