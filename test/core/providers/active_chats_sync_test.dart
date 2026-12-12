@@ -674,6 +674,23 @@ void main() {
   });
 
   group('ActiveChatIds — token-guarded conditional clear', () {
+    test('a late comparison receipt cannot reactivate a finished chat', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(activeChatIdsProvider.notifier);
+      final sent = notifier.mark();
+
+      notifier.setActive('c1');
+      notifier.setInactive('c1');
+      for (final id in ['c1', 'c2']) {
+        notifier.setActive(id, since: sent);
+      }
+
+      check(container.read(activeChatIdsProvider)).deepEquals({'c2'});
+      notifier.setActive('c1', since: notifier.mark());
+      check(container.read(activeChatIdsProvider)).contains('c1');
+    });
+
     test('setInactiveIfUnchanged clears when not re-activated', () {
       final container = ProviderContainer();
       addTearDown(container.dispose);
