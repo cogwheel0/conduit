@@ -1119,11 +1119,14 @@ fn size_label(bytes: i64) -> String {
 }
 
 /// Text to Speech's engines: this computer's, and the server's.
-/// The server's can't be chosen while the server can't speak.
+/// The server's can't be chosen while the server can't speak, and says
+/// why (on the Mac with this Mac's engine chosen, nothing else does).
 fn tts_engines(l10n: &L10n, server_ok: bool) -> Vec<Segment> {
     vec![
         Segment::new(crate::l10n::on_this_device(l10n)),
-        Segment::new(l10n.tts_engine_server()).disabled(!server_ok),
+        Segment::new(l10n.tts_engine_server())
+            .disabled(!server_ok)
+            .reason((!server_ok).then(|| l10n.desktop_server_does_not_speak())),
     ]
 }
 
@@ -1300,5 +1303,25 @@ mod tests {
         assert_eq!(off, [false, true]);
         let on: Vec<bool> = tts_engines(&l, true).iter().map(|s| s.disabled).collect();
         assert_eq!(on, [false, false]);
+    }
+
+    /// The disabled Server engine says why, whatever the engine and OS: on
+    /// the Mac with this Mac's engine chosen no warning shows under the
+    /// group (#1663), so the segment carries the reason itself.
+    #[test]
+    fn the_disabled_server_engine_carries_its_reason() {
+        use crate::keymap::KeyOs;
+        let l = L10n::new("en");
+        assert!(
+            !warns_server_silent(false, true, KeyOs::Mac),
+            "no warning there"
+        );
+        let engines = tts_engines(&l, false);
+        assert_eq!(
+            engines[1].reason.as_deref(),
+            Some(l.desktop_server_does_not_speak().as_str())
+        );
+        assert_eq!(engines[0].reason, None);
+        assert_eq!(tts_engines(&l, true)[1].reason, None);
     }
 }

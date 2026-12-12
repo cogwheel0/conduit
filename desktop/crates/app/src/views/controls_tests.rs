@@ -218,7 +218,11 @@ impl Render for Loop {
                         ["Compact", "Regular", "Roomy"]
                             .into_iter()
                             .enumerate()
-                            .map(|(i, l)| Segment::new(l).disabled(off == Some(i)))
+                            .map(|(i, l)| {
+                                Segment::new(l)
+                                    .disabled(off == Some(i))
+                                    .reason((off == Some(i)).then_some("Not in this layout"))
+                            })
                             .collect(),
                         self.chosen.get(),
                     )
@@ -311,8 +315,8 @@ fn the_arrows_choose_inside_a_segmented_control(cx: &mut TestAppContext) {
     assert_eq!(chosen.get(), 2);
 }
 
-/// A disabled segment says so to VoiceOver, takes no click, and the arrows
-/// pass over it.
+/// A disabled segment says so to VoiceOver, with its reason, takes no
+/// click, and the arrows pass over it.
 #[gpui_kit::test]
 fn a_disabled_segment_is_announced_and_passed_over(cx: &mut TestAppContext) {
     let (view, vcx, chosen) = loop_bench_with(cx, 0, Some(1));
@@ -327,8 +331,14 @@ fn a_disabled_segment_is_announced_and_passed_over(cx: &mut TestAppContext) {
         .pointer("/frame/scale_factor")
         .and_then(serde_json::Value::as_f64)
         .unwrap_or(1.);
-    // (label, disabled, centre) of each segment.
-    let segments: Vec<(String, bool, Option<gpui_kit::Point<gpui_kit::Pixels>>)> = tree["nodes"]
+    #[derive(Debug)]
+    struct Seg {
+        label: String,
+        disabled: bool,
+        centre: Option<gpui_kit::Point<gpui_kit::Pixels>>,
+        why: Option<String>,
+    }
+    let segments: Vec<Seg> = tree["nodes"]
         .as_object()
         .expect("nodes")
         .values()
@@ -344,23 +354,35 @@ fn a_disabled_segment_is_announced_and_passed_over(cx: &mut TestAppContext) {
                     px(((b[1] + b[3]) / 2. / scale) as f32),
                 )
             });
-            (
-                n["aria"]["label"].as_str().unwrap_or_default().to_string(),
-                n["aria"]["disabled"] == true,
+            Seg {
+                label: n["aria"]["label"].as_str().unwrap_or_default().to_string(),
+                disabled: n["aria"]["disabled"] == true,
                 centre,
-            )
+                why: n["aria"]["description"].as_str().map(str::to_string),
+            }
         })
         .collect();
     let regular = segments
         .iter()
-        .find(|s| s.0 == "Regular")
+        .find(|s| s.label == "Regular")
         .expect("a Regular segment");
-    assert!(regular.1, "Regular is announced as disabled: {segments:?}");
     assert!(
-        segments.iter().filter(|s| s.0 != "Regular").all(|s| !s.1),
+        regular.disabled,
+        "Regular is announced as disabled: {segments:?}"
+    );
+    assert_eq!(
+        regular.why.as_deref(),
+        Some("Not in this layout"),
+        "and says why"
+    );
+    assert!(
+        segments
+            .iter()
+            .filter(|s| s.label != "Regular")
+            .all(|s| !s.disabled && s.why.is_none()),
         "only Regular: {segments:?}"
     );
-    let at = regular.2.expect("Regular's bounds");
+    let at = regular.centre.expect("Regular's bounds");
     vcx.simulate_click(at, Modifiers::none());
     draw(vcx);
     assert_eq!(chosen.get(), 0, "a click on Regular chooses nothing");

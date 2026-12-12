@@ -614,6 +614,8 @@ pub struct Segment {
     /// Shown dimmed and announced as unavailable: a click or an arrow
     /// never chooses it.
     pub disabled: bool,
+    /// Why it is disabled: its tooltip, and its description to VoiceOver.
+    pub reason: Option<SharedString>,
 }
 
 impl Segment {
@@ -623,6 +625,7 @@ impl Segment {
             icon: None,
             dot: None,
             disabled: false,
+            reason: None,
         }
     }
     pub fn icon(mut self, icon: IconName) -> Self {
@@ -636,6 +639,11 @@ impl Segment {
     }
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+    /// Why it is disabled (shown only while it is).
+    pub fn reason(mut self, reason: Option<impl Into<SharedString>>) -> Self {
+        self.reason = reason.map(Into::into);
         self
     }
 }
@@ -702,6 +710,7 @@ impl RenderOnce for Segmented {
             .map(|(i, seg)| {
                 let on = i == self.selected;
                 let disabled = seg.disabled;
+                let why = seg.reason.clone().filter(|_| disabled);
                 let spoken: SharedString = match &seg.dot {
                     Some(dot) => format!("{}, {dot}", seg.label).into(),
                     None => seg.label.clone(),
@@ -738,6 +747,7 @@ impl RenderOnce for Segmented {
                     })
                     .when(!disabled, |d| d.cursor_pointer())
                     .when(disabled, |d| d.opacity(0.45))
+                    .when_some(why, |d, why| d.aria_description(why.clone()).tip(why, None))
                     .when_some(seg.icon, |d, ic| {
                         d.child(icon(ic, 14., if on { r.text } else { r.text_subtle }))
                     })
