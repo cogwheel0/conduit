@@ -4026,6 +4026,9 @@ impl SidebarView {
         let read_only = chat.read_only;
         let (row, state) = self.chat_row_model(chat, depth, now, cx);
         let title = row.title.clone();
+        // In Select Chats the checkbox says what the row says (title, date,
+        // Pinned), so chats with one title stay apart.
+        let spoken = conduit_components::views::sidebar::chat_row_label(&row, state);
         let key_row = KeyRow::Chat(id.clone());
         let cursor = self.cursor.as_ref() == Some(&key_row);
         let hovered = state.hovered;
@@ -4083,7 +4086,7 @@ impl SidebarView {
                 } else {
                     Toggled::False
                 })
-                .aria_label(SharedString::from(l.desktop_select_chat(&title)));
+                .aria_label(SharedString::from(l.desktop_select_chat(&spoken)));
         }
         // A selected chat drags the whole selection along; another drags
         // alone (with checkboxes, only the checked ones drag).
@@ -6890,6 +6893,7 @@ impl Render for SidebarView {
 mod selection_tests {
     mod hermes_footer;
     mod more_menu_cases;
+    mod select_names;
     mod unread_mark;
     use gpui_kit::{TestAppContext, VisualTestContext};
 
