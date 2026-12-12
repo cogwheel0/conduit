@@ -102,6 +102,46 @@ impl gpui_kit::Global for WindowAppId {}
 /// focus is brought (points).
 pub const FOCUS_REVEAL_INSET: f32 = 24.;
 
+/// What [`title_bar_dark`] last asked of a window, with the system
+/// appearance it was asked under.
+pub type TitleBarShown = std::cell::Cell<Option<(bool, gpui_kit::WindowAppearance)>>;
+
+/// A dialog keeps the system's title bar off the Mac, and Windows draws
+/// it light or dark by the system's appearance, not the app's: this asks
+/// DWM for the app's (immersive dark mode) each time it, or the system's
+/// (which GPUI writes over it), changes. Elsewhere it does nothing.
+pub fn title_bar_dark(window: &Window, dark: bool, shown: &TitleBarShown) {
+    let asked = Some((dark, window.appearance()));
+    if shown.get() == asked {
+        return;
+    }
+    shown.set(asked);
+    #[cfg(target_os = "windows")]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
+        use windows::core::BOOL;
+        let Ok(handle) = HasWindowHandle::window_handle(window) else {
+            return;
+        };
+        let RawWindowHandle::Win32(win32) = handle.as_raw() else {
+            return;
+        };
+        let on = BOOL::from(dark);
+        // SAFETY: GPUI hands out its own live window's HWND; the value is
+        // a BOOL of its own size.
+        let _ = unsafe {
+            DwmSetWindowAttribute(
+                HWND(win32.hwnd.get() as *mut _),
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                &on as *const BOOL as *const _,
+                std::mem::size_of::<BOOL>() as u32,
+            )
+        };
+    }
+}
+
 /// `gpui_kit::open_window`, but with the Root's background cleared so
 /// `Transparent` windows and NSVisualEffectViews show through.
 pub fn open_window_clear_root<V: Render>(
