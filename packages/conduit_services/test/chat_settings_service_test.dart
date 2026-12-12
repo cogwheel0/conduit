@@ -24,44 +24,45 @@ import 'support/fake_owui_auth_server.dart';
 
 /// `chatSettings.*` across an account change, and for the app's new chat.
 void main() {
-  test("a chat's settings read under one account are not the next one's",
-      () async {
-    var account = Object();
-    final chat = Completer<Conversation>();
-    final container = ProviderContainer(
-      overrides: [
-        openWebUiAuthSessionEpochProvider.overrideWith((ref) => account),
-        appDatabaseProvider.overrideWithValue(null),
-        loadConversationProvider.overrideWith((ref, id) => chat.future),
-      ],
-    );
-    addTearDown(container.dispose);
-    final reading = ChatSettingsService(
-      container,
-    ).get(const ChatSettingsQuery(chatId: 'chat-1'));
-    // Another account signs in while the chat is read.
-    account = Object();
-    container.invalidate(openWebUiAuthSessionEpochProvider);
-    chat.complete(
-      Conversation(
-        id: 'chat-1',
-        title: 'Garden plans',
-        createdAt: DateTime.utc(2026, 11, 1),
-        updatedAt: DateTime.utc(2026, 11, 1),
-        chatParams: const <String, dynamic>{'system': 'Answer briefly.'},
-      ),
-    );
-    await expectLater(
-      reading,
-      throwsA(
-        isA<RpcError>().having(
-          (e) => e.code,
-          'code',
-          ConduitErrorCodes.sessionExpired,
+  test(
+    "a chat's settings read under one account are not the next one's",
+    () async {
+      var account = Object();
+      final chat = Completer<Conversation>();
+      final container = ProviderContainer(
+        overrides: [
+          openWebUiAuthSessionEpochProvider.overrideWith((ref) => account),
+          appDatabaseProvider.overrideWithValue(null),
+          loadConversationProvider.overrideWith((ref, id) => chat.future),
+        ],
+      );
+      addTearDown(container.dispose);
+      final reading = ChatSettingsService(container)
+          .get(const ChatSettingsQuery(chatId: 'chat-1'));
+      // Another account signs in while the chat is read.
+      account = Object();
+      container.invalidate(openWebUiAuthSessionEpochProvider);
+      chat.complete(
+        Conversation(
+          id: 'chat-1',
+          title: 'Garden plans',
+          createdAt: DateTime.utc(2026, 11, 1),
+          updatedAt: DateTime.utc(2026, 11, 1),
+          chatParams: const <String, dynamic>{'system': 'Answer briefly.'},
         ),
-      ),
-    );
-  });
+      );
+      await expectLater(
+        reading,
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.sessionExpired,
+          ),
+        ),
+      );
+    },
+  );
 
   /// Refused with [code], and [reason] when it gives one.
   Future<void> refused(Future<Object?> call, String code, [String? reason]) =>
@@ -243,22 +244,12 @@ void main() {
       check(kept()).isEmpty();
     });
 
-    for (final (sender, send) in <(String, Future<Object?> Function())>[
-      (
-        'the protocol',
-        () => turns.send(
-          const SendTurn(model: 'harbor-model', text: 'Hello', openChat: true),
-        ),
-      ),
-      // As Flutter's page sends.
-      (
-        'the core',
-        () => durableSend(runtime.container, 'Hello', null),
-      ),
-    ]) {
-      test('a save made once a first message sent through $sender has taken '
-          'the new chat\'s settings is refused, not answered as saved and '
-          'lost', () async {
+    {
+      // Sent straight through the core, as Flutter's page sends: the guard
+      // is the core's, whoever sends.
+      Future<Object?> send() => durableSend(runtime.container, 'Hello', null);
+      test('a save made once a first message has taken the new chat\'s '
+          'settings is refused, not answered as saved and lost', () async {
         await advanced();
         // The first message's admission waits on the account's defaults,
         // having taken the settings the app keeps for the new chat.

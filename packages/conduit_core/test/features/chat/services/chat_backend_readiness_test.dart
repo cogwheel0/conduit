@@ -386,9 +386,8 @@ void main() {
           );
       check(container.read(chatMessagesProvider)).isEmpty();
       // A new chat's settings are free again once its send is refused.
-      check(
-        container.read(pendingOpenWebUiChatSettingsProvider.notifier).taken,
-      ).isFalse();
+      check(container.read(pendingOpenWebUiChatSettingsProvider.notifier).taken)
+          .isFalse();
     });
 
     test('a regenerate', () async {
@@ -619,8 +618,15 @@ void main() {
 
     test('a send goes nowhere', () async {
       final (:container, :hydration) = loading();
+      final pending = container.read(
+        pendingOpenWebUiChatSettingsProvider.notifier,
+      );
       final sending = durableSend(container, 'Plan the month', null);
+      // It took the new chat's settings as it began; the chat that opens
+      // instead lets them go.
+      check(pending.taken).isTrue();
       openOther(container);
+      check(pending.taken).isFalse();
       hydration.complete();
 
       await check(sending).throws<StateError>();
@@ -639,15 +645,6 @@ void main() {
       hydration.complete();
       await sending;
       check(pending(container).taken).isFalse();
-
-      // Another chat opens while it waits.
-      (:container, :hydration) = loading();
-      final leaving = durableSend(container, 'Plan the month', null);
-      check(pending(container).taken).isTrue();
-      openOther(container);
-      check(pending(container).taken).isFalse();
-      hydration.complete();
-      await check(leaving).throws<StateError>();
 
       // The account changes while it waits.
       (:container, :hydration) = loading();
