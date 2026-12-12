@@ -246,6 +246,7 @@ final class ConformanceTests: XCTestCase {
     XCTAssertEqual(routes["file"], .string(Routes.file(serverId: "{serverId}", fileId: "{fileId}")))
     XCTAssertEqual(routes["tts"], .string(Routes.tts(jobId: "{jobId}")))
     XCTAssertEqual(routes["terminal"], .string(Routes.terminal(handle: "{handle}")))
+    XCTAssertEqual(routes["recording"], .string(Routes.recording(id: "{id}")))
   }
 
   private func string(_ value: JSONValue?) -> String? {

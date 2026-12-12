@@ -5562,7 +5562,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'recordingTarget': r'''
 {
-  "folderId": "folder-1"
+  "folderId": "folder-1",
+  "openChat": false
 }''',
 
   'recordingDto': r'''
@@ -5608,7 +5609,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'recordingRef': r'''
 {
   "id": "rec-1",
-  "chatId": "chat-1"
+  "chatId": "chat-1",
+  "openChat": false
 }''',
 
   'recordingTranscribe': r'''
@@ -5616,7 +5618,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "id": "rec-1",
   "chatId": "chat-1",
   "engine": "local",
-  "modelId": "fake-model"
+  "modelId": "fake-model",
+  "openChat": false
 }''',
 
   'libreChatAccountList': r'''

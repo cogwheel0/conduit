@@ -36,7 +36,8 @@ abstract final class ConduitHttpRoutes {
 
   /// `GET /recordings/{id}?chatId=&folderId=` -- a saved recording
   /// (`recordings.*`) as 16 kHz mono WAV, for Export and for transcribing
-  /// it on this computer.
+  /// it on this computer. `&openChat=1`: of the app's open chat's draft, as
+  /// `RecordingRef.openChat`.
   ///
   /// `GET /recordings/{id}?noteId=` -- one of a note's recordings still
   /// waiting to go to the server (`notes.recordings`), as it was recorded
