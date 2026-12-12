@@ -143,8 +143,6 @@ import '../widgets/context_attachment_widget.dart';
 import '../widgets/server_file_picker_sheet.dart';
 import '../services/clipboard_attachment_service.dart';
 import '../services/file_attachment_service.dart';
-import '../widgets/composer_overflow_items.dart'
-    show composerActionNeedsStandardPage;
 import 'package:conduit_core/features/chat/composer/attach_owner.dart';
 import 'package:conduit_core/features/navigation/providers/handed_back_chat.dart'
     show resolveHandedBackChat;
@@ -690,8 +688,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// The top bar's buttons as this build's bar works them out, for the
   /// native page's bar.
-  ({ChatBarActions actions, bool temporaryLocked, bool temporaryEnabled})?
-  _nativeBar;
+  ({ChatBarActions actions, bool temporaryEnabled})? _nativeBar;
   ProviderSubscription<Object>? _authEpochSub;
   ProviderSubscription<ApiService?>? _apiOwnerSub;
   ProviderSubscription<AppDatabase?>? _databaseOwnerSub;
@@ -5384,12 +5381,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         openSettings: () {
           if (mounted) openAppSettings(ref);
         },
-        setTemporary: (on) {
-          // Until the first message's chat exists the switch no longer
-          // changes the chat, whose send has read it already.
-          if (_nativeBar?.temporaryLocked ?? false) return;
-          _setTemporaryChat(on);
-        },
         openComputer: () {
           if (mounted) unawaited(openComputerWorkspace(context, ref));
         },
@@ -5409,7 +5400,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         sendSettled: (send, accepted) =>
             link.composer?.sendSettled(send, accepted),
         runAttachAction: (id) => link.composer?.runAttachAction(id),
-        attachActionNeedsStandardPage: composerActionNeedsStandardPage,
         attachFiles: (paths, names, images, token) {
           if (!mounted) return;
           final owner = _nativePickOwner(token);
@@ -5640,7 +5630,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     // The native page's bar shows the same, from this build's facts.
     _nativeBar = (
       actions: bar,
-      temporaryLocked: temporaryToggleLocked,
       temporaryEnabled: !temporaryToggleLocked || holdsNewChatActions,
     );
     final showConnectionIssue =

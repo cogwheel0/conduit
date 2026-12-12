@@ -61,6 +61,7 @@ Map<String, String> expectedGoldenFiles({
         'file': ConduitHttpRoutes.file('{serverId}', '{fileId}'),
         'tts': ConduitHttpRoutes.tts('{jobId}'),
         'terminal': ConduitHttpRoutes.terminal('{handle}'),
+        'recording': ConduitHttpRoutes.recording('{id}'),
       },
       'methods': <Object?>[
         for (final spec in ConduitMethodSpecs.all)

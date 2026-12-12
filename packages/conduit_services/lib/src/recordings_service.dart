@@ -28,20 +28,63 @@ final class RecordingsService {
   RecordingsService({
     required DraftsService drafts,
     required DictationService dictation,
+    ComposerDraftContext Function()? appDraft,
   }) : _drafts = drafts,
-       _dictation = dictation;
+       _dictation = dictation,
+       _appDraft = appDraft;
 
   final DraftsService _drafts;
+
+  /// The draft of the chat the app's own interface has open, as its
+  /// composer has it (`openChat`); null on a host with none.
+  final ComposerDraftContext Function()? _appDraft;
   final DictationService _dictation;
   final Map<String, _Open> _open = <String, _Open>{};
   final Set<Future<RecordingStarted>> _starting = <Future<RecordingStarted>>{};
   bool _closed = false;
 
+  /// Where the recordings of [chatId]'s draft (a new chat's in [folderId])
+  /// live; with [openChat], of the app's open chat, which [chatId] names as
+  /// the caller sees it (null: its new chat), as `queue.add` and
+  /// `chatSettings.*` take `openChat`.
+  Future<ComposerDraftContext> _contextOf(
+    String? chatId,
+    String? folderId, {
+    required bool openChat,
+  }) async {
+    if (!openChat) return _drafts.contextFor(chatId, folderId);
+    final app =
+        _appDraft ??
+        (throw const RpcError(
+          code: ConduitErrorCodes.unsupported,
+          debugMessage: 'this host shows no chat of its own',
+        ));
+    if (folderId != null) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: "the app knows its open chat's folder",
+      );
+    }
+    final draft = app();
+    if ((draft.chatId.isEmpty ? null : draft.chatId) != chatId) {
+      throw const RpcError(
+        code: ConduitErrorCodes.conflict,
+        args: <String, String>{'reason': 'closed'},
+        debugMessage: 'the app has another chat open',
+      );
+    }
+    return draft;
+  }
+
   /// 16 kHz mono 16-bit: 32 bytes a millisecond.
   static int durationMs(int byteCount) => byteCount ~/ 32;
 
   Future<RecordingList> list(RecordingTarget target) async {
-    final context = await _drafts.contextFor(target.chatId, target.folderId);
+    final context = await _contextOf(
+      target.chatId,
+      target.folderId,
+      openChat: target.openChat,
+    );
     final store = context.store;
     if (store == null) return const RecordingList(stored: false);
     return RecordingList(recordings: await _rows(store, context));
@@ -61,12 +104,13 @@ final class RecordingsService {
           createdAt: row.createdAt,
           byteCount: row.byteCount,
           durationMs: durationMs(row.byteCount),
-          failure: switch (store.recordings.failureOf(row.id)) {
+          failure: switch (store.recordings.noteOf(row.id)?.kind) {
             null => null,
             ComposerRecordingFailure.capture => RecordingFailure.capture,
             ComposerRecordingFailure.transcription =>
               RecordingFailure.transcription,
           },
+          failureNoted: store.recordings.noteOf(row.id)?.noted,
         ),
     ];
   }
@@ -86,7 +130,11 @@ final class RecordingsService {
     RecordingTarget target, {
     required String sessionId,
   }) async {
-    final context = await _drafts.contextFor(target.chatId, target.folderId);
+    final context = await _contextOf(
+      target.chatId,
+      target.folderId,
+      openChat: target.openChat,
+    );
     final store = context.store;
     if (store == null) return const RecordingStarted(stored: false);
     final id = const Uuid().v4();
@@ -199,7 +247,11 @@ final class RecordingsService {
   }
 
   Future<RecordingList> discard(RecordingRef ref) async {
-    final context = await _drafts.contextFor(ref.chatId, ref.folderId);
+    final context = await _contextOf(
+      ref.chatId,
+      ref.folderId,
+      openChat: ref.openChat,
+    );
     final store = context.store;
     if (store == null) return const RecordingList(stored: false);
     final open = _open.remove(ref.id);
@@ -217,7 +269,7 @@ final class RecordingsService {
   /// Recording [ref] as 16 kHz mono WAV.
   Future<Uint8List> wav(RecordingRef ref) async => (await _wav(
     ref.id,
-    await _drafts.contextFor(ref.chatId, ref.folderId),
+    await _contextOf(ref.chatId, ref.folderId, openChat: ref.openChat),
   )).wav;
 
   Future<({Uint8List wav, ComposerDraftStore store})> _wav(
@@ -239,7 +291,11 @@ final class RecordingsService {
   Future<VoiceTranscript> transcribe(RecordingTranscribe request) async {
     // The account it was asked under: its audio goes to no other's backend.
     final session = _dictation.session();
-    final context = await _drafts.contextFor(request.chatId, request.folderId);
+    final context = await _contextOf(
+      request.chatId,
+      request.folderId,
+      openChat: request.openChat,
+    );
     final (:wav, :store) = await _wav(request.id, context);
     try {
       final transcript = await _dictation.transcribe(

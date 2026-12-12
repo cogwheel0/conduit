@@ -70,7 +70,6 @@ class NativeChatPageHandOffs {
     required this.pickModel,
     required this.newChat,
     required this.openSettings,
-    required this.setTemporary,
     required this.openComputer,
     required this.resolveChat,
     required this.openChat,
@@ -82,7 +81,6 @@ class NativeChatPageHandOffs {
     required this.sendStarted,
     required this.sendSettled,
     required this.runAttachAction,
-    required this.attachActionNeedsStandardPage,
     required this.attachFiles,
     required this.pasteImages,
     required this.removeAttachment,
@@ -104,10 +102,6 @@ class NativeChatPageHandOffs {
   final void Function() pickModel;
   final void Function() newChat;
   final void Function() openSettings;
-
-  /// Turns the temporary chat switch on or off, as the top bar's does;
-  /// nothing while the switch cannot change the chat.
-  final void Function(bool on) setTemporary;
 
   /// Opens Computer, as the top bar's button does. What it opens is drawn
   /// over the chat route, which takes the page away while it is up.
@@ -152,10 +146,6 @@ class NativeChatPageHandOffs {
   /// Runs the attach panel's action [id], as the standard page's panel
   /// does.
   final void Function(String id) runAttachAction;
-
-  /// Whether the action [id] is drawn by Flutter's page: it runs once the
-  /// page has stepped aside.
-  final bool Function(String id) attachActionNeedsStandardPage;
 
   /// Attaches the files the page's pickers picked and copied ([paths],
   /// shown as [names]; photos when [images]) for the picker [token].
@@ -739,10 +729,6 @@ class NativeChatPage implements NativeChatPageFlutterApi {
           handOffs.newChat();
         case PlatformNativeChatPageHandOffKind.openSettings:
           handOffs.openSettings();
-        case PlatformNativeChatPageHandOffKind.setTemporary:
-          final on = request.accepted;
-          if (on == null) return false;
-          handOffs.setTemporary(on);
         // It draws over the chat route, which the page leaves to while it is
         // up and comes back to after (`watchNavigator`): no step aside.
         case PlatformNativeChatPageHandOffKind.openComputer:
@@ -786,12 +772,7 @@ class NativeChatPage implements NativeChatPageFlutterApi {
         case PlatformNativeChatPageHandOffKind.attachAction:
           final id = request.text;
           if (id == null || id.isEmpty) return false;
-          // What Flutter's page draws runs once the page has gone.
-          if (handOffs.attachActionNeedsStandardPage(id)) {
-            _pressAfterLeaving(handOffs, (owner) => owner.runAttachAction(id));
-          } else {
-            handOffs.runAttachAction(id);
-          }
+          handOffs.runAttachAction(id);
         case PlatformNativeChatPageHandOffKind.attachFiles:
           final paths = [...?request.paths];
           final names = [...?request.names];

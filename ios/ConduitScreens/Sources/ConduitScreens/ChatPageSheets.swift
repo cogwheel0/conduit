@@ -1,15 +1,17 @@
 #if os(iOS)
   import UIKit
 
-  /// Chat Settings, Context & Usage and Merge Responses while one is up, so
+  /// Chat Settings, Context & Usage, Merge Responses and Compare Models'
+  /// setup while one is up, so
   /// the page dresses them as its look changes.
   @MainActor
   final class ChatPageSheets {
     weak var settings: ChatSettingsSheet?
     weak var context: ChatContextSheet?
     weak var merge: ChatMergeSheet?
+    weak var compare: ChatCompareSetupSheet?
 
-    var shown: [UINavigationController] { [settings, context, merge].compactMap { $0 } }
+    var shown: [UINavigationController] { [settings, context, merge, compare].compactMap { $0 } }
   }
 
   /// The page's own Chat Settings and Context & Usage sheets, opened from

@@ -1830,10 +1830,6 @@ enum PlatformNativeChatPageHandOffKind {
   newChat,
   openSettings,
 
-  /// Turn the temporary chat switch on (`accepted` true) or off, as the
-  /// top bar's switch does.
-  setTemporary,
-
   /// Open Computer, as the top bar's button does: Flutter's page over the
   /// chat, which the native page leaves the screen to while it is up.
   openComputer,

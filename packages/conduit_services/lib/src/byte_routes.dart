@@ -897,6 +897,7 @@ final class ProtocolByteRoutes {
           id: id,
           chatId: _nonEmpty(query['chatId']),
           folderId: _nonEmpty(query['folderId']),
+          openChat: query['openChat'] == '1',
         ),
       );
       return ByteResponse(
@@ -910,7 +911,12 @@ final class ProtocolByteRoutes {
         },
       );
     } on RpcError catch (error) {
-      return _problem(_statusFor(error), error.code, error.debugMessage);
+      return _problem(
+        _statusFor(error),
+        error.code,
+        error.debugMessage,
+        args: error.args,
+      );
     } on Object catch (error, stack) {
       return _problem(
         500,

@@ -209,6 +209,24 @@ chatMergeErrorUnavailable
 chatMergeErrorFailed
 chatMergeErrorNotMergeable
 chatMergeErrorOwnerChanged
+# Starting Compare Models: the setup sheet and why the core refused one
+# (lib/features/chat/widgets/chat_comparison_widgets.dart).
+chatCompareModelsAction
+chatCompareModelsDescription
+chatCompareNeedsMessage
+chatCompareFirstModel
+chatCompareSecondModel
+chatCompareChooseModel
+chatCompareStart
+chatCompareErrorUnavailable
+chatCompareErrorModelUnavailable
+chatCompareErrorVision
+chatCompareErrorTerminal
+chatCompareErrorInterpreter
+chatCompareErrorEffortOverride
+chatCompareErrorEffortPicker
+chatCompareModelPair
+failedToLoadModels
 # A tool's web content: its card and the sheet it opens in
 # (lib/shared/widgets/web_content_embed.dart).
 embedPreviewDescription
@@ -371,6 +389,7 @@ attachmentOwnerChanged
 # lib/features/chat/widgets/chat_share_sheet.dart and chat_export_sheet.dart).
 saveChat
 chatSaved
+temporaryChatTooltip
 chatSaveFailed
 computerTitle
 enabled
