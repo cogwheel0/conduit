@@ -4292,7 +4292,7 @@
   "chatCompareChooseModel": "Выберите модель",
   "chatCompareStart": "Сравнить",
   "chatCompareErrorUnavailable": "Сравнение моделей недоступно в этом чате.",
-  "chatCompareErrorModelUnavailable": "{count, plural, =1{Модель {models} недоступна на этом сервере.} other{Модели {models} недоступны на этом сервере.}}",
+  "chatCompareErrorModelUnavailable": "{count, plural, one{Модель {models} недоступна на этом сервере.} other{Модели {models} недоступны на этом сервере.}}",
   "@chatCompareErrorModelUnavailable": {
     "placeholders": {
       "models": {
@@ -4300,7 +4300,7 @@
       }
     }
   },
-  "chatCompareErrorVision": "{count, plural, =1{Модель {models} не умеет читать изображения. Удалите изображение или выберите другую модель.} other{Модели {models} не умеют читать изображения. Удалите изображение или выберите другие модели.}}",
+  "chatCompareErrorVision": "{count, plural, one{Модель {models} не умеет читать изображения. Удалите изображение или выберите другую модель.} other{Модели {models} не умеют читать изображения. Удалите изображение или выберите другие модели.}}",
   "@chatCompareErrorVision": {
     "placeholders": {
       "models": {
@@ -4308,7 +4308,7 @@
       }
     }
   },
-  "chatCompareErrorTerminal": "{count, plural, =1{Модель {models} не может использовать выбранный терминал. Отключите терминал или выберите другую модель.} other{Модели {models} не могут использовать выбранный терминал. Отключите терминал или выберите другие модели.}}",
+  "chatCompareErrorTerminal": "{count, plural, one{Модель {models} не может использовать выбранный терминал. Отключите терминал или выберите другую модель.} other{Модели {models} не могут использовать выбранный терминал. Отключите терминал или выберите другие модели.}}",
   "@chatCompareErrorTerminal": {
     "placeholders": {
       "models": {
@@ -4316,7 +4316,7 @@
       }
     }
   },
-  "chatCompareErrorInterpreter": "{count, plural, =1{Модель {models} не может запускать интерпретатор кода. Отключите его или выберите другую модель.} other{Модели {models} не могут запускать интерпретатор кода. Отключите его или выберите другие модели.}}",
+  "chatCompareErrorInterpreter": "{count, plural, one{Модель {models} не может запускать интерпретатор кода. Отключите его или выберите другую модель.} other{Модели {models} не могут запускать интерпретатор кода. Отключите его или выберите другие модели.}}",
   "@chatCompareErrorInterpreter": {
     "placeholders": {
       "models": {
@@ -4324,7 +4324,7 @@
       }
     }
   },
-  "chatCompareErrorEffortOverride": "{count, plural, =1{В этом чате сохранён уровень рассуждений, который модель {models} не может использовать. Удалите его в настройках чата или выберите другую модель.} other{В этом чате сохранён уровень рассуждений, который модели {models} не могут использовать. Удалите его в настройках чата или выберите другие модели.}}",
+  "chatCompareErrorEffortOverride": "{count, plural, one{В этом чате сохранён уровень рассуждений, который модель {models} не может использовать. Удалите его в настройках чата или выберите другую модель.} other{В этом чате сохранён уровень рассуждений, который модели {models} не могут использовать. Удалите его в настройках чата или выберите другие модели.}}",
   "@chatCompareErrorEffortOverride": {
     "placeholders": {
       "models": {

@@ -7971,7 +7971,7 @@
   "chatCompareChooseModel": "Wybierz model",
   "chatCompareStart": "Porównaj",
   "chatCompareErrorUnavailable": "Porównywanie modeli nie jest dostępne w tym czacie.",
-  "chatCompareErrorModelUnavailable": "{count, plural, =1{Model {models} jest niedostępny na tym serwerze.} other{Modele {models} są niedostępne na tym serwerze.}}",
+  "chatCompareErrorModelUnavailable": "{count, plural, one{Model {models} jest niedostępny na tym serwerze.} other{Modele {models} są niedostępne na tym serwerze.}}",
   "@chatCompareErrorModelUnavailable": {
     "placeholders": {
       "models": {
@@ -7982,7 +7982,7 @@
       }
     }
   },
-  "chatCompareErrorVision": "{count, plural, =1{Model {models} nie potrafi czytać obrazów. Usuń obraz lub wybierz inny model.} other{Modele {models} nie potrafią czytać obrazów. Usuń obraz lub wybierz inne modele.}}",
+  "chatCompareErrorVision": "{count, plural, one{Model {models} nie potrafi czytać obrazów. Usuń obraz lub wybierz inny model.} other{Modele {models} nie potrafią czytać obrazów. Usuń obraz lub wybierz inne modele.}}",
   "@chatCompareErrorVision": {
     "placeholders": {
       "models": {
@@ -7993,7 +7993,7 @@
       }
     }
   },
-  "chatCompareErrorTerminal": "{count, plural, =1{Model {models} nie może używać wybranego terminala. Wyłącz terminal lub wybierz inny model.} other{Modele {models} nie mogą używać wybranego terminala. Wyłącz terminal lub wybierz inne modele.}}",
+  "chatCompareErrorTerminal": "{count, plural, one{Model {models} nie może używać wybranego terminala. Wyłącz terminal lub wybierz inny model.} other{Modele {models} nie mogą używać wybranego terminala. Wyłącz terminal lub wybierz inne modele.}}",
   "@chatCompareErrorTerminal": {
     "placeholders": {
       "models": {
@@ -8004,7 +8004,7 @@
       }
     }
   },
-  "chatCompareErrorInterpreter": "{count, plural, =1{Model {models} nie może uruchamiać interpretera kodu. Wyłącz go lub wybierz inny model.} other{Modele {models} nie mogą uruchamiać interpretera kodu. Wyłącz go lub wybierz inne modele.}}",
+  "chatCompareErrorInterpreter": "{count, plural, one{Model {models} nie może uruchamiać interpretera kodu. Wyłącz go lub wybierz inny model.} other{Modele {models} nie mogą uruchamiać interpretera kodu. Wyłącz go lub wybierz inne modele.}}",
   "@chatCompareErrorInterpreter": {
     "placeholders": {
       "models": {
@@ -8015,7 +8015,7 @@
       }
     }
   },
-  "chatCompareErrorEffortOverride": "{count, plural, =1{Ten czat zapisuje poziom rozumowania, którego model {models} nie może używać. Usuń go w ustawieniach czatu lub wybierz inny model.} other{Ten czat zapisuje poziom rozumowania, którego modele {models} nie mogą używać. Usuń go w ustawieniach czatu lub wybierz inne modele.}}",
+  "chatCompareErrorEffortOverride": "{count, plural, one{Ten czat zapisuje poziom rozumowania, którego model {models} nie może używać. Usuń go w ustawieniach czatu lub wybierz inny model.} other{Ten czat zapisuje poziom rozumowania, którego modele {models} nie mogą używać. Usuń go w ustawieniach czatu lub wybierz inne modele.}}",
   "@chatCompareErrorEffortOverride": {
     "placeholders": {
       "models": {
