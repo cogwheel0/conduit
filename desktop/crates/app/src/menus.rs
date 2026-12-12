@@ -721,17 +721,17 @@ pub fn menu_state(cx: &App) -> MenuState {
         crate::views::side_pane::OFFERED.then(|| state.layout.read(cx).state.side_pane_open);
     let zoom = ZoomState::of(&state.settings.read(cx).prefs.appearance);
     let chat_list = state.stores.chat_list.read(cx);
-    let branches = state
-        .main_view
-        .as_ref()
-        .is_some_and(|v| v.read(cx).chat_pane.read(cx).branches(cx));
+    // Export for another user's chat: from its detail, its row listed or not.
+    let (branches, read_only_export) = state.main_view.as_ref().map_or((false, false), |v| {
+        let (main, pane) = (v.read(cx), v.read(cx).chat_pane.read(cx));
+        (pane.branches(cx), main.read_only_export(cx).is_some())
+    });
     let open = state
         .stores
         .navigation
         .read(cx)
         .selected_chat()
         .and_then(|id| chat_list.find(id));
-    let read_only_export = open.is_some_and(|c| c.read_only && c.menu.export);
     let chat = open.filter(|c| !c.read_only).map(|c| ChatMenuState {
         pinned: c.pinned,
         archived: c.archived,

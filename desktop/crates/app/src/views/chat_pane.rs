@@ -3840,23 +3840,41 @@ impl ChatPane {
         true
     }
 
-    /// The open chat is a Hermes session whose context window can be read.
-    /// The open chat's menu offers Export (the core's rule: another user's
-    /// chat too), as its sidebar row's does. Only with that row listed:
-    /// More's Export and the Chat menu's are built from it, so without it
-    /// (its folder closed) More would open with no Export.
-    fn exports(&self, cx: &App) -> bool {
-        let Some(chat) = self.chat.as_ref() else {
-            return false;
-        };
-        let id = chat.store.read(cx).chat_id();
-        self.stores
-            .chat_list
-            .read(cx)
-            .find(id)
-            .is_some_and(|c| c.menu.export)
+    /// The open chat when it is another user's whose detail offers Export
+    /// (the core's rule), listed in the sidebar or not (its shared folder
+    /// closed): More and Chat › Export Chat offer it from the detail.
+    pub fn read_only_export(&self, cx: &App) -> Option<String> {
+        let store = self.chat.as_ref()?.store.read(cx);
+        let export = store.detail.as_ref()?.summary.menu.export;
+        (store.read_only() && export).then(|| store.chat_id().to_string())
     }
 
+    /// More's Export items for another user's chat that has no sidebar row
+    /// to build More's menu from, as that row's menu offers them.
+    fn unlisted_export_items(&self, cx: &App) -> Vec<(String, Box<dyn gpui_kit::Action>)> {
+        if self.read_only_export(cx).is_none() {
+            return vec![];
+        }
+        let l = cx.l10n();
+        let item = |label: String, format| -> (String, Box<dyn gpui_kit::Action>) {
+            (
+                format!("{label}…"),
+                Box::new(crate::actions::ExportChatAs { format }),
+            )
+        };
+        vec![
+            item(
+                l.chat_export_json(),
+                conduit_protocol::ChatExportFormat::Json,
+            ),
+            item(
+                l.chat_export_markdown(),
+                conduit_protocol::ChatExportFormat::Markdown,
+            ),
+        ]
+    }
+
+    /// The open chat is a Hermes session whose context window can be read.
     pub fn hermes_context(&self, cx: &App) -> bool {
         self.more_items(cx)
             .contains(&more_items::MoreItem::HermesContext)
@@ -4762,7 +4780,7 @@ impl Render for ChatPane {
                 s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary)
             }),
             read_only,
-            exports: read_only && self.exports(cx),
+            exports: read_only && self.read_only_export(cx).is_some(),
             live_down: live_shown,
             computer: chat_id.as_ref().is_some_and(|id| {
                 self.computer
@@ -5969,8 +5987,10 @@ fn show_chat_menu(
         MoreMenu::Sidebar => sidebar.update(cx, |s, cx| {
             s.context_menu_with(&chat_id, leading, position, window, cx)
         }),
-        // No row to build from: the header's own entries.
+        // No row to build from: the header's own entries, and Export for
+        // another user's chat (from its detail).
         MoreMenu::Own => {
+            leading.extend(pane.read(cx).unlisted_export_items(cx));
             if !leading.is_empty() {
                 with_entries(
                     gpui_kit::component::native_menu::NativeMenu::new(),
@@ -8360,10 +8380,13 @@ mod tests {
         }
 
         /// Another user's chat whose sidebar row is not listed (its shared
-        /// folder is closed, or it was opened before the list was read) has
-        /// no More for Export: More's menu without a row has no Export.
+        /// folder is closed, or it was opened before the list was read)
+        /// still has More, whose own menu offers Export in both formats:
+        /// the chat's detail says it may be exported.
         #[gpui_kit::test]
-        fn export_is_not_offered_without_the_chats_row(cx: &mut TestAppContext) {
+        fn export_is_offered_without_the_chats_row(cx: &mut TestAppContext) {
+            use crate::actions::ExportChatAs;
+            use conduit_protocol::ChatExportFormat;
             let (daemon, stores, pane, vcx) = bench(cx);
             let mut chat = chat_a(serde_json::json!([]));
             if let Some(d) = chat.chat.as_mut() {
@@ -8377,9 +8400,22 @@ mod tests {
                 .chat_list
                 .read_with(vcx, |l, _| l.find("chat-a").is_some());
             assert!(!listed, "the chat has a row in this test");
-            assert!(
-                !pane.read_with(vcx, |p, cx| p.exports(cx)),
-                "More was offered for an Export its menu does not have"
+            assert_eq!(
+                pane.read_with(vcx, |p, cx| p.read_only_export(cx)),
+                Some("chat-a".to_string()),
+                "Export was not offered"
+            );
+            let formats: Vec<ChatExportFormat> = pane.read_with(vcx, |p, cx| {
+                p.unlisted_export_items(cx)
+                    .iter()
+                    .filter_map(|(_, a)| a.as_any().downcast_ref::<ExportChatAs>())
+                    .map(|a| a.format)
+                    .collect()
+            });
+            assert_eq!(
+                formats,
+                [ChatExportFormat::Json, ChatExportFormat::Markdown],
+                "More's own menu has no Export"
             );
         }
 
