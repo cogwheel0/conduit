@@ -59,3 +59,80 @@ fn the_headers_toolbar_is_read_before_the_messages(cx: &mut TestAppContext) {
         "the toolbar comes after the transcript: {order:?}"
     );
 }
+
+/// The model picker is modal to VoiceOver while it is open, and leaves no
+/// modal dialog behind once it closes.
+#[gpui_kit::test]
+fn the_model_picker_is_modal_only_while_open(cx: &mut TestAppContext) {
+    let (_, _, pane, vcx) = bench(cx);
+    vcx.update(|window, _| window.simulate_a11y_activation());
+    let modal_dialogs = |vcx: &mut VisualTestContext| -> Vec<bool> {
+        vcx.update(|window, _| window.refresh());
+        vcx.run_until_parked();
+        let tree = vcx
+            .update(|window, _| window.debug_a11y_tree_json())
+            .expect("no tree");
+        let tree: Value = serde_json::from_str(&tree).unwrap();
+        tree["nodes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .filter(|n| n["aria"]["role"] == "Dialog")
+            .map(|n| n["aria"]["modal"] == true)
+            .collect()
+    };
+    let toggle = |vcx: &mut VisualTestContext| {
+        pane.update_in(vcx, |p, window, cx| {
+            p.composer.update(cx, |c, cx| c.toggle_picker(window, cx))
+        });
+        vcx.run_until_parked();
+    };
+    toggle(vcx);
+    assert_eq!(modal_dialogs(vcx), [true], "the open picker is not modal");
+    // Its way out and everything in it (the search field, each model and
+    // its Pin button) are inside the modal dialog.
+    let tree = vcx
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("no tree");
+    let tree: Value = serde_json::from_str(&tree).unwrap();
+    let nodes = tree["nodes"].as_object().unwrap();
+    let (modal, _) = nodes
+        .iter()
+        .find(|(_, n)| n["aria"]["modal"] == true)
+        .unwrap();
+    let mut inside = std::collections::HashSet::new();
+    let mut next = vec![modal.clone()];
+    while let Some(id) = next.pop() {
+        for c in nodes[&id]["children"].as_array().into_iter().flatten() {
+            let c = c.as_str().unwrap().to_string();
+            inside.insert(c.clone());
+            next.push(c);
+        }
+    }
+    let label = |n: &Value| n["aria"]["label"].as_str().unwrap_or("").to_string();
+    let picker_controls: Vec<(&String, &Value)> = nodes
+        .iter()
+        .filter(|(_, n)| {
+            let role = n["aria"]["role"].as_str().unwrap_or("");
+            role == "ListBoxOption"
+                || (role == "TextInput" && label(n) == "Search models")
+                || (role == "Button" && label(n).starts_with("Pin "))
+        })
+        .collect();
+    assert!(!picker_controls.is_empty(), "the picker drew no controls");
+    let outside: Vec<String> = picker_controls
+        .iter()
+        .filter(|(k, _)| !inside.contains(*k))
+        .map(|(_, n)| label(n))
+        .collect();
+    assert!(
+        outside.is_empty(),
+        "outside the picker's modal dialog: {outside:?}"
+    );
+    toggle(vcx);
+    assert_eq!(
+        modal_dialogs(vcx),
+        Vec::<bool>::new(),
+        "a dialog stayed after the picker closed"
+    );
+}
