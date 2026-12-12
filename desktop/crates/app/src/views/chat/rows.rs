@@ -1705,10 +1705,11 @@ impl AssistantRow {
                     small_action(
                         format!("copy-{key}"),
                         IconName::Copy,
-                        l10n.copy().into(),
+                        l10n.desktop_copy_answer().into(),
                         false,
                         &t,
                     )
+                    .tooltip(l10n.copy())
                     .on_click(std::rc::Rc::new(move |_, _, cx| {
                         copy_text(&copy, &pane, cx)
                     })),
