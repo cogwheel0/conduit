@@ -2794,6 +2794,7 @@ final class ChatsService {
   /// Makes a folder named [CreateFolder.name], at the top level or in
   /// [CreateFolder.parentId].
   Future<FolderCreated> createFolder(CreateFolder request) async {
+    final account = AccountScope.capture(_container);
     final name = _folderName(request.name);
     if (!_container.read(foldersAvailableProvider)) {
       throw const RpcError(
@@ -2802,6 +2803,7 @@ final class ChatsService {
       );
     }
     final folders = await _folders();
+    account.require('creating the folder');
     final parentId = request.parentId;
     if (parentId != null) {
       final parent = folders.where((f) => f.id == parentId).firstOrNull;
@@ -2821,10 +2823,13 @@ final class ChatsService {
     }
     _refuseTakenName(folders, name: name, parentId: parentId);
     final created = await _api.createFolder(name: name, parentId: parentId);
+    account.require('storing the new folder');
     final folder = Folder.fromJson(Map<String, dynamic>.from(created));
     _container.read(foldersProvider.notifier).upsertFolderFromRemote(folder);
     _afterFolderChange();
-    return FolderCreated(folder: folderSummaryOf(folder), list: await list());
+    final updated = await list();
+    account.require('returning the new folder');
+    return FolderCreated(folder: folderSummaryOf(folder), list: updated);
   }
 
   /// Renames a folder the account owns.

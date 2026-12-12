@@ -589,10 +589,14 @@ class PullSync {
     // the chat watermark.
     bool? foldersFeatureEnabled;
     try {
+      final idsBeforePull = await _db.foldersDao.folderIdsBeforePull();
       final (rawFolders, enabled) = await _client.getFoldersRaw();
       foldersFeatureEnabled = enabled;
       if (enabled) {
-        await _db.foldersDao.replaceServerFolders(rawFolders);
+        await _db.foldersDao.replaceServerFolders(
+          rawFolders,
+          idsBeforePull: idsBeforePull,
+        );
       }
     } catch (error, stackTrace) {
       DebugLogger.error(

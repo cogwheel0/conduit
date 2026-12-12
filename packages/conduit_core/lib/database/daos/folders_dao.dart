@@ -46,6 +46,13 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
     )..where((t) => t.id.equals(folderId))).getSingleOrNull();
   }
 
+  /// Only a folder already here when the list was requested can be
+  /// considered deleted because it is missing from that answer.
+  Future<Set<String>> folderIdsBeforePull() async {
+    final query = selectOnly(folders)..addColumns([folders.id]);
+    return {for (final row in await query.get()) row.read(folders.id)!};
+  }
+
   /// DIRTY-AWARE LWW replace of the full server folder set (RFC §7.6). The
   /// folders list endpoint returns ALL folders, so genuine absence from the
   /// payload = a server delete. Unlike the Phase-1 full-replace this respects
@@ -65,7 +72,10 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
   ///     dirty nor deleted (a dirty/absent row is a local-create not yet
   ///     pushed and must survive).
   /// One transaction.
-  Future<void> replaceServerFolders(List<Map<String, dynamic>> rawFolders) {
+  Future<void> replaceServerFolders(
+    List<Map<String, dynamic>> rawFolders, {
+    Set<String>? idsBeforePull,
+  }) {
     return transaction(() async {
       // Local rows whose pending state must win over the server payload.
       final localById = {
@@ -96,6 +106,9 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
       for (final local in localById.values) {
         if (serverIds.contains(local.id)) continue;
         if (local.dirty || local.deleted) continue;
+        if (idsBeforePull != null && !idsBeforePull.contains(local.id)) {
+          continue;
+        }
         await (delete(folders)..where((t) => t.id.equals(local.id))).go();
       }
     });

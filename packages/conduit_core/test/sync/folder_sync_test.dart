@@ -26,6 +26,19 @@ class FakeSyncClock implements SyncClock {
   int nowEpochSeconds() => now;
 }
 
+class _FolderListClient extends FakeSyncApiClient {
+  _FolderListClient(super.server);
+
+  Future<void> Function()? afterList;
+
+  @override
+  Future<(List<Map<String, dynamic>>, bool)> getFoldersRaw() async {
+    final snapshot = await super.getFoldersRaw();
+    await afterList?.call();
+    return snapshot;
+  }
+}
+
 /// Seeds a server-origin folder row (clean) directly.
 Future<void> seedServerFolderRow(
   AppDatabase db, {
@@ -96,6 +109,27 @@ void main() {
   });
 
   group('pull LWW is dirty-aware (§7.6)', () {
+    test(
+      'a delayed list cannot delete a folder created during the read',
+      () async {
+        await seedServerFolderRow(db, id: 'removed');
+        server.seedFolder('listed');
+        final delayed = _FolderListClient(server)
+          ..afterList = () =>
+              db.foldersDao.upsertServerFolder(rawFolder('new'));
+        final pull = PullSync(client: delayed, db: db, locks: chatLocks);
+        await pull.run();
+        check(await db.foldersDao.getFolder('removed')).isNull();
+        check(await db.foldersDao.getFolder('listed')).isNotNull();
+        check(await db.foldersDao.getFolder('new')).isNotNull();
+
+        // A later list is authoritative again.
+        delayed.afterList = null;
+        await pull.run();
+        check(await db.foldersDao.getFolder('new')).isNull();
+      },
+    );
+
     test(
       'a dirty local folder edit is NOT clobbered by the server payload',
       () async {
