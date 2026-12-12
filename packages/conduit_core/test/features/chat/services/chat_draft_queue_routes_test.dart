@@ -88,6 +88,11 @@ void main() {
             temporaryChatEnabledProvider.overrideWith(_TemporaryOn.new),
           ],
         ),
+        'a temporary Direct chat': (
+          chat: chat('local:dt1', metadata: {'backend': kDirectTransport}),
+          model: null,
+          overrides: const <Override>[],
+        ),
         'reviewer mode': (
           chat: chat('chat-r1'),
           model: null,
@@ -216,21 +221,26 @@ void main() {
       });
     }
 
-    test('a temporary chat left while its batch waits to go takes its queue '
-        'with it', () async {
-      final route = routes['a temporary Open WebUI chat']!;
-      final q = _Queue.start(route.chat, overrides: route.overrides)
-        ..admissionWait = Completer();
-      q.queue.enqueue('Keep me');
-      q.finishAnswer();
-      await q.settled();
+    for (final name in [
+      'a temporary Open WebUI chat',
+      'a temporary Direct chat',
+    ]) {
+      test('$name left while its batch waits to go takes its queue with '
+          'it', () async {
+        final route = routes[name]!;
+        final q = _Queue.start(route.chat, overrides: route.overrides)
+          ..admissionWait = Completer();
+        q.queue.enqueue('Keep me');
+        q.finishAnswer();
+        await q.settled();
 
-      q.leaveFor(chat('chat-9'));
-      q.admissionWait!.complete();
-      await pumpEventQueue();
-      check(q.sent).isEmpty();
-      check(q.read(chatDraftQueueProvider)).isEmpty();
-    });
+        q.leaveFor(chat('chat-9'));
+        q.admissionWait!.complete();
+        await pumpEventQueue();
+        check(q.sent).isEmpty();
+        check(q.read(chatDraftQueueProvider)).isEmpty();
+      });
+    }
   });
 
   group('after the answer', () {
@@ -276,6 +286,39 @@ void main() {
 
       check(chatDraftSendNowOffered(q.active!, answering: false)).isFalse();
     });
+
+    for (final failure in ['a refused Stop', 'a failed wait']) {
+      test('$failure after a refused batch says nothing of that batch\'s '
+          'reason', () async {
+        final q = _Queue.start(
+          routes['a Direct connection, kept on the device']!.chat,
+        )..refuseWith = const ChatContextNotTakenException();
+        final first = q.queue.enqueue('Compare these')!;
+        final second = q.queue.enqueue('And these')!;
+        q.finishAnswer();
+        await q.refused;
+        check(q.active!.refusalReason)
+            .equals(ChatDraftRefusalReason.contextNotTaken);
+
+        q.refuseWith = null;
+        if (failure == 'a refused Stop') {
+          q
+            ..startAnswer()
+            ..stopAccepts = false;
+          check(q.read(chatMainAnswerActiveProvider)).isTrue();
+          check(q.queue.removeDraft(second.id)).isTrue();
+          check(await q.queue.sendNow(first.id))
+              .equals(ChatDraftSendNowOutcome.stopFailed);
+        } else {
+          q.admissionFails = true;
+          check(q.queue.removeDraft(second.id)).isTrue();
+          await q.queueWhere((queue) => queue?.admissionFailed ?? false);
+        }
+        check(q.active!.admissionFailed).isTrue();
+        check(q.active!.refusal).isNull();
+        check(q.active!.refusalReason).isNull();
+      });
+    }
 
     test('a later answer that ends well lets a held queue go', () async {
       final q = _Queue.start(routes['LibreChat']!.chat);
@@ -341,20 +384,41 @@ void main() {
       });
     }
 
-    test('a held queue whose only draft is removed and put back stays '
-        'held', () async {
-      final q = _Queue.start(routes['LibreChat']!.chat);
-      q.queue.enqueue('Then the glaze');
-      q.finishAnswer(failed: true);
-      final from = q.active!;
-      check(q.queue.removeDraft(from.drafts.single.id)).isTrue();
-      check(q.active).isNull();
+    for (final answered in [false, true]) {
+      test(
+        answered
+            ? 'a held queue whose only draft is removed, then put back after '
+                  'another answer ended well, goes'
+            : 'a held queue whose only draft is removed and put back stays '
+                  'held',
+        () async {
+          final q = _Queue.start(routes['LibreChat']!.chat);
+          q.queue.enqueue('Then the glaze');
+          q.finishAnswer(failed: true);
+          final from = q.active!;
+          check(q.queue.removeDraft(from.drafts.single.id)).isTrue();
+          check(q.active).isNull();
+          if (answered) {
+            q.startAnswer();
+            check(q.read(chatMainAnswerActiveProvider)).isTrue();
+            q.finishAnswer();
+            check(q.read(chatMainAnswerActiveProvider)).isFalse();
+          }
 
-      check(q.queue.restoreDraft(from, from.drafts.single, 0)).isTrue();
-      await q.settled();
-      check(q.sent).isEmpty();
-      check(q.active!.held).isTrue();
-    });
+          final sending = answered ? q.sentOnce : null;
+          check(q.queue.restoreDraft(from, from.drafts.single, 0)).isTrue();
+          await q.settled();
+          if (!answered) {
+            check(q.sent).isEmpty();
+            check(q.active!.held).isTrue();
+            return;
+          }
+          check(q.active?.held ?? false).isFalse();
+          await sending;
+          check(q.sent).deepEquals(['Then the glaze']);
+        },
+      );
+    }
 
     for (final away in [false, true]) {
       test(
@@ -435,35 +499,40 @@ void main() {
       check(q.read(chatDraftQueueProvider)).length.equals(2);
     });
 
-    test('a temporary chat left goes with its queue; its id changing in '
-        'place keeps it', () {
-      final route = routes['a temporary Open WebUI chat']!;
-      final q = _Queue.start(route.chat, overrides: route.overrides);
-      q.queue.enqueue('Keep me');
-      q.container
-          .read(activeConversationInPlaceRemapProvider.notifier)
-          .mark(fromId: 'local:t1', toId: 'local:t2');
-      q.container
-          .read(activeConversationProvider.notifier)
-          .remapIdInPlace(fromId: 'local:t1', toId: 'local:t2');
-      check(q.active!.drafts.single.text).equals('Keep me');
+    for (final (name, temporary) in [
+      ('a temporary Open WebUI chat', true),
+      ('a temporary Direct chat', true),
+      ('a Direct connection, kept on the device', false),
+    ]) {
+      test(
+        temporary
+            ? '$name left goes with its queue; its id changing in place '
+                  'keeps it'
+            : '$name left keeps its queue',
+        () {
+          final route = routes[name]!;
+          final q = _Queue.start(route.chat, overrides: route.overrides);
+          q.queue.enqueue('Keep me');
+          final id = route.chat.id;
+          q.container
+              .read(activeConversationProvider.notifier)
+              .remapIdInPlace(fromId: id, toId: '$id-renewed');
+          check(q.active!.drafts.single.text).equals('Keep me');
 
-      q.container.read(activeConversationProvider.notifier).set(chat('chat-9'));
-      check(q.read(chatDraftQueueProvider)).isEmpty();
-    });
+          q.container
+              .read(activeConversationProvider.notifier)
+              .set(chat('chat-9'));
+          check(q.read(chatDraftQueueProvider)).length
+              .equals(temporary ? 0 : 1);
+        },
+      );
+    }
 
     test("a Direct chat's queue follows its new id when it is made", () {
       final q = _Queue.start(
         routes['a Direct connection, kept on the device']!.chat,
       );
       q.queue.enqueue('Next');
-      q.container
-          .read(activeConversationInPlaceRemapProvider.notifier)
-          .mark(
-            fromId: 'direct-local:d1',
-            toId: 'direct-local:d2',
-            namespace: ActiveConversationRemapNamespace.direct,
-          );
       q.container
           .read(activeConversationProvider.notifier)
           .remapIdInPlace(fromId: 'direct-local:d1', toId: 'direct-local:d2');
@@ -489,41 +558,59 @@ void main() {
     );
   }
 
-  test('Send Now sends only its draft once a run that outlives its Stop '
-      'ends, and the others after it', () async {
-    final c = routes['LibreChat']!.chat;
-    final q = _Queue.start(c);
-    q.generations.add(c.id);
-    final first = q.queue.enqueue('First')!;
-    q.queue.enqueue('Second');
+  for (final renamed in [false, true]) {
+    test(
+      'Send Now sends only its draft once a run that outlives its Stop '
+      'ends, and the others once its answer has'
+      '${renamed ? ', when a later frame renames the stopped answer' : ''}',
+      () async {
+        final c = routes['LibreChat']!.chat;
+        final q = _Queue.start(c)..sendStartsAnswer = true;
+        q.generations.add(c.id);
+        final first = q.queue.enqueue('First')!;
+        q.queue.enqueue('Second');
 
-    final outcome = q.queue.sendNow(first.id);
-    await pumpEventQueue();
-    check(q.stops).equals(1);
-    check(q.sent).isEmpty();
+        final outcome = q.queue.sendNow(first.id);
+        check(q.stops).equals(1);
+        if (renamed) q.renameAnswer('server-a0');
+        await pumpEventQueue();
+        check(q.sent).isEmpty();
 
-    q.generations.remove(c.id);
-    check(await outcome).equals(ChatDraftSendNowOutcome.admitted);
-    await pumpEventQueue();
-    check(q.sent).deepEquals(['First', 'Second']);
-  });
+        q.generations.remove(c.id);
+        check(await outcome).equals(ChatDraftSendNowOutcome.admitted);
+        await q.settled();
+        check(q.read(chatMainAnswerActiveProvider)).isTrue();
+        check(q.sent).deepEquals(['First']);
 
-  test('a Stop that goes through after a refused one no longer offers Send '
-      'Now, whatever becomes of the batch', () async {
-    final q = _Queue.start(routes['LibreChat']!.chat)..stopAccepts = false;
-    final draft = q.queue.enqueue('Now please')!;
-    check(await q.queue.sendNow(draft.id))
-        .equals(ChatDraftSendNowOutcome.stopFailed);
-    check(q.active!.stopRefused).isTrue();
+        q.finishAnswer();
+        await q.sentOnce;
+        check(q.sent).deepEquals(['First', 'Second']);
+      },
+    );
+  }
 
-    q
-      ..stopAccepts = true
-      ..refuseWith = DirectChatInputException('Attach at most 4 pictures.');
-    check(await q.queue.sendNow(draft.id))
-        .equals(ChatDraftSendNowOutcome.admissionFailed);
-    check(q.active!.stopRefused).isFalse();
-    check(chatDraftSendNowOffered(q.active!, answering: false)).isFalse();
-  });
+  for (final waitFails in [false, true]) {
+    test('a Stop that goes through after a refused one no longer offers Send '
+        'Now, whatever becomes of the batch '
+        '(${waitFails ? 'its wait fails' : 'it is refused'})', () async {
+      final q = _Queue.start(routes['LibreChat']!.chat)..stopAccepts = false;
+      final draft = q.queue.enqueue('Now please')!;
+      check(await q.queue.sendNow(draft.id))
+          .equals(ChatDraftSendNowOutcome.stopFailed);
+      check(q.active!.stopRefused).isTrue();
+
+      q.stopAccepts = true;
+      if (waitFails) {
+        q.admissionFails = true;
+      } else {
+        q.refuseWith = DirectChatInputException('Attach at most 4 pictures.');
+      }
+      check(await q.queue.sendNow(draft.id))
+          .equals(ChatDraftSendNowOutcome.admissionFailed);
+      check(q.active!.stopRefused).isFalse();
+      check(chatDraftSendNowOffered(q.active!, answering: false)).isFalse();
+    });
+  }
 
   test('a file is tried again where it was going when its draft was '
       'queued', () {
@@ -588,6 +675,12 @@ final class _Queue {
   /// What a batch waits for before it is admitted (nothing when null).
   Completer<void>? admissionWait;
 
+  /// Whether that wait fails.
+  bool admissionFails = false;
+
+  /// Whether the send starts the batch's answer before it commits.
+  bool sendStartsAnswer = false;
+
   /// Whether a Stop is accepted.
   bool stopAccepts = true;
 
@@ -638,7 +731,9 @@ final class _Queue {
         ),
         syncEngineProvider.overrideWith(_Engine.new),
         chatDraftQueueAdmissionWaitProvider.overrideWithValue(
-          () => q.admissionWait?.future,
+          () => q.admissionFails
+              ? Future<void>.error(StateError('The chat is busy.'))
+              : q.admissionWait?.future,
         ),
         stopGenerationSettledProvider.overrideWithValue(() async {
           q.stops++;
@@ -662,6 +757,7 @@ final class _Queue {
             if (!q.commits) return;
             await q.commitOn?.future;
             q.sent.add(text);
+            if (q.sendStartsAnswer) q.startAnswer();
             onCommitted?.call();
           } finally {
             q._done.add(null);
@@ -702,6 +798,18 @@ final class _Queue {
   /// Completes once a batch the queue asked for has been refused.
   Future<void> get refused => sentOnce;
 
+  /// Completes once the open chat's queue is one [test] accepts.
+  Future<void> queueWhere(bool Function(ChatDraftQueue? queue) test) {
+    final reached = Completer<void>();
+    final subscription = container.listen(activeChatDraftQueueProvider, (
+      _,
+      queue,
+    ) {
+      if (test(queue) && !reached.isCompleted) reached.complete();
+    }, fireImmediately: true);
+    return reached.future.whenComplete(subscription.close);
+  }
+
   /// The queue's own scheduling (a microtask, then its claim) has run.
   Future<void> settled() =>
       Future<void>.microtask(() {}).then((_) => Future<void>.microtask(() {}));
@@ -723,6 +831,16 @@ final class _Queue {
         timestamp: DateTime.utc(2026, 12, 11),
         isStreaming: true,
       ),
+    ]);
+  }
+
+  /// The chat's last answer takes the id [id], as a later frame of its run
+  /// names it.
+  void renameAnswer(String id) {
+    final messages = container.read(chatMessagesProvider);
+    container.read(chatMessagesProvider.notifier).setMessages([
+      ...messages.take(messages.length - 1),
+      messages.last.copyWith(id: id),
     ]);
   }
 
