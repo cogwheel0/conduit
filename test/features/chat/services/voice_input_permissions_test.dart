@@ -40,7 +40,13 @@ void main() {
       PermissionHandlerPlatform.instance = permissions;
     });
 
-    tearDown(() => PermissionHandlerPlatform.instance = original);
+    // The answer the service keeps is cleared by a granted microphone.
+    tearDown(() async {
+      when(() => permissions.checkPermissionStatus(Permission.microphone))
+          .thenAnswer((_) async => PermissionStatus.granted);
+      await ensureMicrophonePermission();
+      PermissionHandlerPlatform.instance = original;
+    });
 
     void microphone({
       required PermissionStatus status,
