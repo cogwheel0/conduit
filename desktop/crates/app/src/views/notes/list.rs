@@ -240,6 +240,11 @@ pub struct NotesList {
     query: String,
     /// The search's matches (None: not searching, or not answered yet).
     results: Option<Vec<NoteSummary>>,
+    /// The query `results` answers (None while a search is out), and how
+    /// many searches have answered: "No Notes Found" is said once per
+    /// answer, when it comes.
+    answered: Option<String>,
+    answers: u64,
     closed: HashSet<Group>,
     rows: Vec<Row>,
     list: ListState,
@@ -265,7 +270,7 @@ impl NotesList {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let subscriptions = vec![
             cx.observe(&stores.areas, |this, _, cx| {
-                this.refresh_search(cx);
+                this.refresh_search(false, cx);
                 this.rebuild(cx);
             }),
             cx.subscribe_in(&search, window, |this, input, e: &InputEvent, _, cx| {
@@ -290,6 +295,8 @@ impl NotesList {
             search,
             query: String::new(),
             results: None,
+            answered: None,
+            answers: 0,
             closed: HashSet::new(),
             rows: vec![],
             list: ListState::new(0, ListAlignment::Top, px(600.)),
@@ -398,7 +405,7 @@ impl NotesList {
             self.rebuild(cx);
             return;
         }
-        self.refresh_search(cx);
+        self.refresh_search(true, cx);
     }
 
     /// The search field, for the E2E.
@@ -406,9 +413,18 @@ impl NotesList {
         &self.search
     }
 
-    fn refresh_search(&mut self, cx: &mut Context<Self>) {
+    /// Searches again for the query: `asked` by the user (typing), or
+    /// re-read as the notes changed. Only an asked search's answer is
+    /// heard, or a re-read that replaces one still out.
+    fn refresh_search(&mut self, asked: bool, cx: &mut Context<Self>) {
         if !self.is_searching() {
             return;
+        }
+        let heard = asked || self.answered.is_none();
+        if asked {
+            // Until this search's own answer comes, nothing has answered
+            // it (even a query typed back to one answered before).
+            self.answered = None;
         }
         let rpc = self.stores.connection.read(cx).rpc();
         let query = self.query.clone();
@@ -427,7 +443,13 @@ impl NotesList {
                     return;
                 }
                 match result {
-                    Ok(list) => this.results = Some(list.notes),
+                    Ok(list) => {
+                        this.results = Some(list.notes);
+                        this.answered = Some(query);
+                        if heard {
+                            this.answers += 1;
+                        }
+                    }
                     Err(e) => log::warn!("notes.list (search): {e}"),
                 }
                 this.rebuild(cx);
@@ -1025,14 +1047,37 @@ impl Render for NotesList {
                 .gap(px(8.))
                 .pb(px(60.))
                 .child(icon(IconName::NotebookPen, 32., r.text_faint))
-                .child(
+                .child({
+                    // Heard as one line: the title, then the hint; a search
+                    // that empties the list says so as it happens.
+                    let spoken = SharedString::from(format!("{title}, {hint}"));
                     div()
-                        .text_size(px(t.metrics.body + 4.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(r.text)
-                        .child(title),
-                )
-                .child(div().text_color(r.text_subtle).child(hint))
+                        .id("notes-empty-text")
+                        .role(Role::Status)
+                        .aria_label(spoken.clone())
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .text_size(px(t.metrics.body + 4.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(r.text)
+                                .child(title),
+                        )
+                        .child(div().text_color(r.text_subtle).child(hint))
+                        .when(searching, |d| {
+                            // Only this query's own answer speaks: quiet
+                            // while it is still out (typing).
+                            let heard = (self.answered.as_deref() == Some(self.query.as_str()))
+                                .then_some(spoken);
+                            d.child(
+                                live_text("notes-empty-live", heard, Priority::Medium)
+                                    .attempt(self.answers),
+                            )
+                        })
+                })
                 .when(!searching, |d| {
                     d.child(
                         div().pt(px(8.)).child(
@@ -1055,9 +1100,6 @@ impl Render for NotesList {
         div()
             .id("notes-list")
             .key_context(NOTES_LIST_CONTEXT)
-            .track_focus(&self.focus)
-            .role(Role::ListBox)
-            .aria_label(l.desktop_all_notes())
             .size_full()
             .flex()
             .flex_col()
@@ -1082,7 +1124,24 @@ impl Render for NotesList {
                 }
             }))
             .child(header)
-            .child(div().flex_1().min_h_0().flex().flex_col().child(body))
+            // The list's notes, its own stop and its own node: the search
+            // field above it is not one of its items.
+            .child(
+                div()
+                    .id("notes-rows")
+                    .track_focus(&self.focus)
+                    .role(if shown == Shown::Notes && !empty {
+                        Role::ListBox
+                    } else {
+                        Role::Group
+                    })
+                    .aria_label(l.desktop_all_notes())
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(body),
+            )
     }
 }
 
