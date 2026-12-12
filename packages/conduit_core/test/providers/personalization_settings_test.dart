@@ -26,6 +26,28 @@ const _serverConfig = ServerConfig(
 /// PersonalizationSettings over a server with Interface defaults: what each
 /// write stores, and what the provider shows after it.
 void main() {
+  test('a first local pin can be undone before opening settings', () async {
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(null),
+        activeServerProvider.overrideWith((ref) => null),
+        appSettingsProvider.overrideWith(
+          () => _TestAppSettingsNotifier(
+            const AppSettings(pinnedModels: ['oak']),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final pins = container.read(personalizationSettingsProvider.notifier);
+    await pins.togglePinnedModel('elm');
+    check(container.read(effectivePinnedModelIdsProvider))
+        .deepEquals(['oak', 'elm']);
+    await pins.togglePinnedModel('elm');
+    check(container.read(effectivePinnedModelIdsProvider)).deepEquals(['oak']);
+  });
+
   group('PersonalizationSettings with server Interface defaults', () {
     setUp(() {
       PreferencesStore.debugOverride(
