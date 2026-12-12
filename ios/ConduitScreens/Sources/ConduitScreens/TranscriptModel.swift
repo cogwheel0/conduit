@@ -189,17 +189,16 @@ public final class TranscriptModel {
   /// Live answers in the order they started, for those not stored yet.
   private var liveOrder: [String] = []
   private var rowIndex: [String: Int] = [:]
-  /// The ids of stored answers' versions, which draw no row of their own.
-  private var versionIds: Set<String> = []
+  /// Answers stored among another's versions under ids of their own (a
+  /// Compare Models column), with that answer's id: no row of their own.
+  private var columnOwner: [String: String] = [:]
   /// The version each answer shows, by message id: an index into its
   /// versions, or -1 (absent) for the message itself. Chosen here, as
   /// Flutter's pager does, without asking the server.
   private(set) var activeVersions: [String: Int] = [:]
-  /// A Compare Models run's answers, from its start: rows of their own
-  /// until the stored copy holds them as one answer's columns.
+  /// A Compare Models run's answers: rows of their own until stored as columns.
   private var inRun: Set<String> = []
-  /// Merges by message id: running, or ended at the read count kept and not
-  /// yet read back.
+  /// Merges by message id: running, or ended (at the read count) and not read back.
   private var merges: [String: (progress: MergeProgress, since: Int)] = [:]
   /// A merge ended without one, by its reason (`MergeProgress.error`).
   public var onMergeFailed: ((String) -> Void)?
@@ -913,8 +912,13 @@ public final class TranscriptModel {
     // the app's own transcript, which this copy is, says it is done).
     // Only a read sent after the answer started: an older one (a Direct
     // regeneration keeps the answer's id) holds the answer it replaces.
-    // A Compare Models answer stored among another's versions counts too.
-    let finished = stored.flatMap { m in [(m.id, m.streaming)] + m.versions.map { ($0.id, $0.streaming) } }
+    // So does a column stored among another's versions; not a version under
+    // the answer's own id, which is the answer a Direct regeneration replaces.
+    let top = Set(stored.map(\.id))
+    columnOwner = [:]
+    for m in stored { for v in m.versions where !top.contains(v.id) { columnOwner[v.id] = m.id } }
+    let finished = stored.map { ($0.id, $0.streaming) }
+      + stored.flatMap(\.versions).filter { columnOwner[$0.id] != nil }.map { ($0.id, $0.streaming) }
     for (id, streaming) in finished where !streaming {
       guard let answer = live[id], number > answer.since else { continue }
       if !answer.ended { frames.forget([id]) }
@@ -1093,9 +1097,12 @@ public final class TranscriptModel {
   /// A live answer's content changed: its row alone, or every row when it
   /// has none yet.
   private func changed(_ id: String) {
-    // A column stored among another answer's versions is drawn from the
-    // stored copy, read again at its end: its frames lay nothing out.
-    if versionIds.contains(id) { return }
+    // A folded column draws in its answer's row, only while it is shown.
+    if let owner = columnOwner[id] {
+      let message = stored.first { $0.id == owner }
+      if message.map({ TranscriptCompare.shownId($0, version: activeVersions[owner]) }) == id { rebuild() }
+      return
+    }
     guard let index = rowIndex[id], live[id] != nil else {
       if !liveOrder.contains(id) { liveOrder.append(id) }
       rebuild()
@@ -1130,8 +1137,7 @@ public final class TranscriptModel {
   /// keeping where the grouping placed it.
   private func refresh(_ id: String, at index: Int) {
     let message = stored.first { $0.id == id }
-    let fresh = answerRow(
-      id, shown: message.map { Shown($0, version: activeVersions[id]) }, live: live[id])
+    let fresh = message.map(shownRow) ?? answerRow(id, shown: nil, live: live[id])
     rows[index].parts = fresh.parts + (message.map(Self.asides) ?? [])
     // Showing one of its stored versions, the row is not live.
     rows[index].live = fresh.live
@@ -1151,7 +1157,6 @@ public final class TranscriptModel {
     // (`row_layout.json`): skipped for grouping, a row below for follow-ups.
     var hiddenIds = Set<String>()
     var suggestions: [[String]] = []
-    versionIds = []
     // Stop This Response, where the chat offers it (the core's rule).
     let stops = chatFacts?.abilities.stopAnswer == true && !readOnly
     for message in stored {
@@ -1188,7 +1193,7 @@ public final class TranscriptModel {
         continue
       }
       let shown = Shown(message, version: activeVersions[message.id])
-      var row = answerRow(message.id, shown: shown, live: live[message.id])
+      var row = shownRow(message)
       row.parts += Self.asides(message)
       row.usage = shown.usage
       row.contextSummary = Self.contextSummary(message)
@@ -1197,7 +1202,6 @@ public final class TranscriptModel {
         message, id: message.id, version: row.version, running: !row.finished, inRun: inRun.contains(message.id),
         stops: stops, name: { self.name($0, $1) })
       row.merged = TranscriptCompare.merged(message, version: row.version, merge: merges[message.id]?.progress)
-      versionIds.formUnion(message.versions.map(\.id))
       if !message.versions.isEmpty {
         let active = activeVersions[message.id] ?? -1
         let indices = TranscriptRules.pagerIndices(
@@ -1252,7 +1256,7 @@ public final class TranscriptModel {
         sentQuestionId = question.id
       }
     }
-    for id in liveOrder where !storedIds.contains(id) && !versionIds.contains(id) {
+    for id in liveOrder where !storedIds.contains(id) && columnOwner[id] == nil {
       guard let answer = live[id] else { continue }
       var row = answerRow(id, shown: nil, live: answer)
       row.columns = TranscriptCompare.columns(
@@ -1404,6 +1408,15 @@ public final class TranscriptModel {
         rows[member].parts = []
       }
     }
+  }
+
+  /// A stored answer's row: a chosen column from its frames until stored finished.
+  private func shownRow(_ message: ChatMessageDto) -> TranscriptRow {
+    let column = TranscriptCompare.shownId(message, version: activeVersions[message.id])
+    if column != message.id, let running = live[column] {
+      return answerRow(message.id, shown: nil, live: running)
+    }
+    return answerRow(message.id, shown: Shown(message, version: activeVersions[message.id]), live: live[message.id])
   }
 
   /// An answer's row from what is stored (`shown`) and what streams (`live`).

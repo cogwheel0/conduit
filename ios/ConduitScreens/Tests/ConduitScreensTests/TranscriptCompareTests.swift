@@ -74,6 +74,52 @@ final class TranscriptCompareTests: XCTestCase {
     XCTAssertEqual(model.rows.map(\.id), ["q1", "a1"])
   }
 
+  private func delta(_ id: String, _ offset: Int, _ text: String) {
+    send(
+      .turnDelta(TurnDelta(chatId: "c1", messageId: id, text: "", append: TextAppend(offset: offset, text: text))),
+      "turn.delta")
+  }
+
+  /// A Direct regeneration keeps the answer's id and stores the answer it
+  /// replaces as a version under that same id: a read while it runs holds
+  /// the answer streaming and its old self finished. The run goes on, and
+  /// its later frames draw.
+  func testARegenerationKeepingItsIdStreamsOnPastAReadOfItsOldVersion() async {
+    let model = await shown([Self.question, TranscriptModelTests.answer("a1", "Old.")])
+    var regenerating = TranscriptModelTests.answer("a1", "New", streaming: true)
+    regenerating.versions = [ChatMessageVersionDto(id: "a1", content: "Old.", timestampMs: 0)]
+    host.answer(Methods.ChatsGet.self, Self.chat([Self.question, regenerating]))
+    send(.turnStarted(TurnStarted(chatId: "c1", messageId: "a1", model: "maple-model")), "turn.started")
+    delta("a1", 0, "New")
+    await settle()
+    XCTAssertNotNil(model.live["a1"], "the run is not finished by its old version")
+    delta("a1", 3, " words.")
+    await settle()
+    XCTAssertEqual(model.rows[1].parts, [.markdown("New words.")])
+    XCTAssertTrue(model.rows[1].live)
+  }
+
+  /// A column the stored copy holds among another answer's versions while
+  /// it still runs keeps drawing its frames when it is the column shown,
+  /// and draws no row of its own.
+  func testARunningColumnFoldedWhileUnfinishedKeepsDrawing() async {
+    var first = Self.folded(second: "Bl", secondStreaming: true)
+    first.streaming = true
+    let model = await shown([Self.question])
+    host.answer(Methods.ChatsGet.self, Self.chat([Self.question, first]))
+    send(
+      .turnStarted(TurnStarted(chatId: "c1", messageId: "a1", model: "maple-model", companionIds: ["a2"])),
+      "turn.started")
+    delta("a1", 0, "Red.")
+    delta("a2", 0, "Bl")
+    await settle()
+    model.showColumn(of: "a1", answer: "a2")
+    delta("a2", 2, "ue.")
+    await settle()
+    XCTAssertEqual(model.rows.map(\.id), ["q1", "a1"])
+    XCTAssertEqual(model.rows[1].parts, [.markdown("Blue.")])
+  }
+
   private func actions(_ row: TranscriptRow) -> [AnswerAction] { (row.bar.inline + row.bar.more).map(\.action) }
 
   /// The answer's columns are drawn above it, named by their models, in
