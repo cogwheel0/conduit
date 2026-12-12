@@ -69,9 +69,11 @@ test('a Direct turn streams through the core, then reopens from local history', 
     const pick = () => sources.uploadFile([
       'new',model.id,target.id,'app:/tmp/picked/1.txt','Garden note.txt','text/plain',[],
     ], ...env)
-    await expect(sources.uploadFile([
+    // With Bun's rejects matcher the RPC socket can close during this read.
+    const rejectedUpload = await Promise.resolve(sources.uploadFile([
       'new',model.id,'openWebUi','app:/tmp/picked/1.txt','Note.txt','text/plain',[],
-    ], ...env)).rejects.toThrow('Attachment destination changed')
+    ], ...env)).catch((error:unknown) => error)
+    expect(rejectedUpload).toEqual(Error('Attachment destination changed'))
     const discarded = await pick()
     await sources.releaseFiles([[discarded.id]], ...env)
     const file = await pick()
