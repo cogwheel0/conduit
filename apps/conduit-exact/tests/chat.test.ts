@@ -806,3 +806,43 @@ test('manual comparisons preserve slot order, validate the server and never fall
   await expect(send('ash','elm')).rejects.toThrow()
   expect(writes).toHaveLength(3)
 })
+
+test('merge actions use the current answer and progress stays in its chat', async () => {
+  const requests:unknown[]=[]
+  const payload = {chatId:'wood',messageId:'oak',targetId:'oak',text:'Grove',running:true,error:''}
+  let action = 'merge'
+  const host:NativeModule = {
+    available:true,watch(){},call(){throw Error('Unexpected sync')},
+    async later({method,params}) {
+      if (method === 'latest') return {result:{event:'messages.merge',payload}}
+      if (method === 'turns.merge') {
+        requests.push(params)
+        return {result:{targetId:'oak'}}
+      }
+      if (method === 'chats.get') return {result:{chat:{
+        summary:{title:'Wood',readOnly:false,answering:false},readOnly:false,
+        abilities:{branch:true,deleteMessages:true,continueResponse:true,compare:true},
+        messages:[{
+          role:'assistant',id:'oak',content:'Leaves',
+          answer:{canRegenerate:false,footerActions:[{id:action,enabled:true},{id:'usage',enabled:true}]},
+          versions:[{id:'elm',content:'Seeds'}],
+          comparison:[{index:0,answerIds:['oak']},{index:1,answerIds:['elm']}],
+        }],
+      }}}
+      return {result:{}}
+    },
+  }
+  const env = [{} as Store,{} as Storage,host] as const
+  const read = async () => (await sources.transcript(['wood'],...env)).rows[0].actions.map(a=>a.id)
+  expect(await read()).toEqual(['merge','usage'])
+  await sources.restartTurn(['wood','oak','merge'],...env)
+  action = 'stop-merge'
+  expect(await read()).toEqual(['stop-merge','usage'])
+  expect(await sources.live(['wood'],...env)).toMatchObject({mergeId:'oak',body:'Grove',streaming:false})
+  expect((await sources.live(['park'],...env)).mergeId).toBe('')
+  await sources.restartTurn(['wood','oak','stop-merge'],...env)
+  expect(requests).toEqual([false,true].map(stop=>({chatId:'wood',messageId:'oak',targetId:'oak',stop})))
+  payload.running=false
+  payload.error='unavailable'
+  expect(await sources.live(['wood'],...env)).toMatchObject({mergeId:'oak',mergeError:'unavailable',body:''})
+})

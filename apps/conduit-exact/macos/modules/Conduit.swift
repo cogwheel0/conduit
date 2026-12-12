@@ -194,10 +194,12 @@ private actor Core {
                         if let payload = envelope["payload"] as? [String: Any] {
                             try apple.command(payload)
                         }
-                    case "turn.blocks", "turn.delta", "turn.completed", "turn.failed":
+                    case "turn.blocks", "turn.delta", "turn.completed", "turn.failed", "messages.merge":
                         latest = envelope
                         context.changed("answer")
-                        if event == "turn.completed" || event == "turn.failed" {
+                        let endedMerge = event == "messages.merge" &&
+                            (envelope["payload"] as? [String: Any])?["running"] as? Bool == false
+                        if endedMerge || event == "turn.completed" || event == "turn.failed" {
                             context.changed("thread")
                         }
                     case "accounts.changed":

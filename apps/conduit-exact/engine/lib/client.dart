@@ -127,6 +127,7 @@ final class EngineClient {
     switch (event.event) {
       case ConduitEvents.appleCommand:
         await _apple?.command(event.payload);
+      case ConduitEvents.messagesMerge:
       case ConduitEvents.turnBlocks:
       case ConduitEvents.turnDelta:
       case ConduitEvents.turnCompleted:
@@ -134,7 +135,9 @@ final class EngineClient {
         _answer = message['params'] as Map<String, dynamic>;
         await _changed('answer');
         if (event.event == ConduitEvents.turnCompleted ||
-            event.event == ConduitEvents.turnFailed) {
+            event.event == ConduitEvents.turnFailed ||
+            (event.event == ConduitEvents.messagesMerge &&
+                event.payload['running'] == false)) {
           await _changed('thread');
         }
       case ConduitEvents.accountsChanged:

@@ -346,6 +346,8 @@ shape Thread
   error: bool
 
 shape Live
+  mergeId: string
+  mergeError: string
   sections: Part[]
   id: string
   body: string
@@ -635,7 +637,8 @@ component App
   // An offline send can move into the outbox without a final stream event.
   derive liveAnswer = live.streaming and live.id != "" and match thread.rows.at(-1) { case some(m) => (live.id == m.id or m.comparison.map(a => a.id).includes(live.id)) and match m.queued { case some(q) => false, case none => true }, case none => false }
   derive streaming = thread.streaming or liveAnswer
-  derive busy = attaching or editingQueue or sending or pending(restarted) or pending(deleted) or pending(checked) or pending(forked) or pending(selectedVersion) or pending(words) or pending(revised) or streaming
+  derive merging = thread.rows.filter(m => m.actions.map(a => a.id).includes("stop-merge")).length > 0
+  derive busy = merging or attaching or editingQueue or sending or pending(restarted) or pending(deleted) or pending(checked) or pending(forked) or pending(selectedVersion) or pending(words) or pending(revised) or streaming
   task appearance when prefs.mode != "" key=prefs.mode
     change(applyTheme)
   action applyTheme
@@ -1232,7 +1235,7 @@ component App
     if body != ""
       copyText(body)
   action restart(id: string, kind: string)
-    if not busy and not thread.readOnly
+    if (not busy or (kind == "stop-merge" and merging and not pending(restarted))) and not thread.readOnly
       send restarted = restartTurn(active, id, kind)
   action beginRevision(id: string, mine: bool, body: string)
     if not busy and not thread.readOnly
@@ -1843,10 +1846,16 @@ component App
                                   text b.error role="alert" overflow-wrap="break-word"
                     else if reply.body != ""
                       text reply.body markup="markdown" overflow-wrap="break-word" padding="10px 14px" testId=`message-${reply.id}`
-                    if reply.merged != ""
+                    if reply.id == live.mergeId and merging and live.body != ""
+                      column gap=6 padding="10px 14px" border-radius=12 background-color="-exact-fill"
+                        text t("chatMergedResponseTitle") font="-exact-headline"
+                        text live.body markup="markdown" overflow-wrap="break-word" testId=`merging-${reply.id}`
+                    else if reply.merged != ""
                       column gap=6 padding="10px 14px" border-radius=12 background-color="-exact-fill"
                         text t("chatMergedResponseTitle") font="-exact-headline"
                         text reply.merged markup="markdown" overflow-wrap="break-word" testId=`merged-${reply.id}`
+                    if reply.id == live.mergeId and live.mergeError != "" and not merging
+                      text (live.mergeError == "unavailable" ? t("chatMergeErrorUnavailable") : live.mergeError == "notMergeable" ? t("chatMergeErrorNotMergeable") : t("chatMergeErrorFailed")) role="alert" overflow-wrap="break-word" testId=`merge-error-${reply.id}`
                   if m.mine and not revising
                     row flex-wrap="wrap" gap=4
                       for a in m.actions key=a.id
@@ -1884,6 +1893,9 @@ component App
                             if a.id == "copy"
                               button min-width=48 min-height=48 press=copyMessage(m.id) disabled=(not a.enabled or pending(copied)) aria-label=t("copy") testId=`copy-${m.id}`
                                 image "symbol:copy"
+                            else if not thread.readOnly and m.comparison.length > 0 and (a.id == "merge" or a.id == "stop-merge")
+                              button min-height=48 press=restart(m.id, a.id) disabled=(not a.enabled or pending(restarted) or (a.id == "merge" and busy)) testId=`${a.id}-${m.id}`
+                                text (a.id == "merge" ? t("chatMergeResponsesAction") : t("chatMergeStopAction")) overflow-wrap="break-word"
                             else if a.id == "usage" and m.usage != none
                               button min-width=48 min-height=48 press=statistics(m.id) disabled=(not a.enabled) aria-expanded=(usageId == m.id) aria-label=t("usageInfoTitle") testId=`usage-${m.id}`
                                 image "symbol:info"

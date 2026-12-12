@@ -47,10 +47,10 @@ type Detail = {
 }
 type Event = {
   event: string
-  payload: { chatId: string, messageId: string, text?: string, partialText?: string, blocks?: Block[] }
+  payload: { chatId: string, messageId: string, targetId?:string, running?:boolean, error?:string, text?: string, partialText?: string, blocks?: Block[] }
 }
 
-const events = ['accounts.changed','capabilities.changed','socket.health','notes.changed','settings.changed','chats.changed','models.changed','queue.changed','turn.blocks','turn.completed','turn.failed']
+const events = ['accounts.changed','capabilities.changed','socket.health','notes.changed','settings.changed','chats.changed','models.changed','queue.changed','messages.merge','turn.blocks','turn.completed','turn.failed']
 const scope = (id: string) => id && id !== 'new' ? { chatId: id } : {}
 const choices = (items: Item[]) => items.map(({ id, name }) => ({ id, name }))
 
@@ -148,6 +148,8 @@ function footer(answer?: AnswerInfo): FooterAction[] {
   return answer.footerActions.flatMap<FooterAction>(({id,enabled}) => {
     switch (id) {
       case 'copy':
+      case 'merge':
+      case 'stop-merge':
       case 'usage':
       case 'fork':
       case 'share':
@@ -281,11 +283,16 @@ export const sources: Sources = {
   },
   live: async ([id], _store, _storage, host) => {
     host?.watch('answer')
-    const empty = { id: '', body: '', sections: [], streaming: false, error: false }
+    const empty = { id: '', body: '', sections: [], streaming: false, error: false, mergeId:'', mergeError:'' }
     if (!host?.available || !scope(id).chatId) return empty
     const event = await call<Event | null>(host, 'latest')
     if (event?.payload.chatId !== id) return empty
+    if (event.event === 'messages.merge') {
+      const {targetId,running,text,error} = event.payload
+      return {...empty,mergeId:targetId ?? '',mergeError:error ?? '',body:running === false ? '' : text ?? ''}
+    }
     return {
+      ...empty,
       id: event.payload.messageId, body: event.payload.text ?? event.payload.partialText ?? '',
       sections: sections(event.payload.blocks),
       streaming: event.event === 'turn.blocks' || event.event === 'turn.delta', error: event.event === 'turn.failed',
@@ -332,7 +339,10 @@ export const sources: Sources = {
     return {count}
   },
   restartTurn: async ([chatId,messageId,action], _store, _storage, host) => {
-    if (action === 'continue') {
+    if (action === 'merge' || action === 'stop-merge') {
+      // The core chooses the mergeable versions in column order.
+      await call(host,'turns.merge',{chatId,messageId,targetId:messageId,stop:action === 'stop-merge'})
+    } else if (action === 'continue') {
       await call(host,'turns.continue',{chatId,messageId})
     } else if (['regenerate','retry','retry-without-effort'].includes(action)) {
       await call(host,'turns.regenerate',{chatId,messageId,withoutReasoningEffort:action === 'retry-without-effort'})
