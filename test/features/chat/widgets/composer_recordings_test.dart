@@ -251,6 +251,7 @@ void main() {
               ),
         );
         await add('first');
+        store.recordings.noteFailure('first', ComposerRecordingFailure.capture);
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
@@ -280,6 +281,11 @@ void main() {
         await settle();
         expect(replies, isEmpty);
         expect(inserted, isEmpty);
+        // A retry that never ran keeps what went wrong.
+        expect(
+          store.recordings.failureOf('first'),
+          ComposerRecordingFailure.capture,
+        );
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         container.dispose();
@@ -289,4 +295,207 @@ void main() {
       }
     },
   );
+
+  testWidgets('the row shows the newest failure the core holds, and what '
+      'is left when another UI clears it', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    final store = ComposerDraftStore(db);
+    final ComposerDraftContext owner = (
+      owner: (
+        backend: 'account',
+        account: 'sample',
+        principal: 'reader',
+        session: null,
+      ),
+      scope: 'chat',
+      chatId: 'kites',
+      store: store,
+      temporary: false,
+    );
+    final heard = <List<int>>[];
+    final inserted = <String>[];
+    var asked = Completer<void>();
+    var succeed = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'transcribeRecording') return null;
+      heard.add((call.arguments as Map)['pcm'] as List<int>);
+      asked.complete();
+      if (succeed) return 'Words said here.';
+      throw PlatformException(code: 'TRANSCRIPTION_FAILED');
+    });
+    final shared = Completer<void>();
+    final container = ProviderContainer(
+      overrides: [
+        composerDraftContextProvider.overrideWithValue(owner),
+        appSettingsProvider.overrideWith(_Settings.new),
+        serverSpeechProviderProvider.overrideWithValue(null),
+        recordingShareProvider.overrideWithValue((_) async {
+          shared.complete();
+          throw StateError('the share sheet could not open');
+        }),
+      ],
+    );
+
+    Future<void> showRow() async {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: ComposerRecordings(owner: owner, onInsert: inserted.add),
+            ),
+          ),
+        ),
+      );
+      await pumpDatabaseOperation(
+        tester,
+        () => container.read(composerRecordingFailuresProvider(owner).future),
+      );
+      await tester.pump();
+    }
+
+    Future<void> note(String id, ComposerRecordingFailure kind) async {
+      store.recordings.noteFailure(id, kind);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> openError() async {
+      await tester.tap(find.byKey(const ValueKey('recording-error')));
+      await tester.pumpAndSettle();
+    }
+
+    /// The recording the shown error's Transcribe on Device asks for.
+    Future<List<int>> retried() async {
+      asked = Completer<void>();
+      await openError();
+      await tester.tap(find.text('Transcribe on Device').last);
+      await pumpDatabaseOperation(tester, () => asked.future);
+      await tester.pumpAndSettle();
+      return heard.last;
+    }
+
+    Future<void> record(String id, List<int> pcm) async {
+      final writer = await store.recordings.begin(
+        id: id,
+        scope: 'chat',
+        chatId: 'kites',
+        onFailure: () => fail('Save failed'),
+      );
+      writer.add(Uint8List.fromList(pcm));
+      await writer.close();
+    }
+
+    try {
+      await pumpDatabaseOperation(tester, () async {
+        await db
+            .into(db.chats)
+            .insert(
+              ChatsCompanion.insert(
+                id: 'kites',
+                title: 'Kites',
+                createdAt: 1,
+                updatedAt: 1,
+              ),
+            );
+        await record('red-kite', [1, 0, 2, 0]);
+        await record('blue-kite', [3, 0, 4, 0]);
+      });
+      // Noted by a dictation before the row is drawn, in its own words.
+      await note('red-kite', ComposerRecordingFailure.capture);
+      await showRow();
+      await openError();
+      expect(
+        find.text('Recording interrupted. Saved audio may be incomplete.'),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await showRow();
+
+      // Red fails again after blue: red is the newest, though its kind did
+      // not change.
+      await note('red-kite', ComposerRecordingFailure.transcription);
+      await note('blue-kite', ComposerRecordingFailure.transcription);
+      await note('red-kite', ComposerRecordingFailure.transcription);
+      expect(await retried(), [1, 0, 2, 0]);
+
+      // Another UI transcribes red: the row shows what is left, as a row
+      // opened now would.
+      store.recordings.clearFailure('red-kite');
+      await tester.pumpAndSettle();
+      expect(find.text('Error'), findsOneWidget);
+      expect(await retried(), [3, 0, 4, 0]);
+
+      store.recordings.clearFailure('blue-kite');
+      await tester.pumpAndSettle();
+      expect(find.text('Error'), findsNothing);
+
+      // A failure noted before its recording is listed joins as the older
+      // one: the newer stays shown.
+      await note('green-kite', ComposerRecordingFailure.transcription);
+      await note('blue-kite', ComposerRecordingFailure.transcription);
+      await pumpDatabaseOperation(
+        tester,
+        () => record('green-kite', [5, 0, 6, 0]),
+      );
+      await tester.pumpAndSettle();
+      expect(await retried(), [3, 0, 4, 0]);
+
+      // Blue is transcribed here: green, still failed, shows again.
+      succeed = true;
+      expect(await retried(), [3, 0, 4, 0]);
+      succeed = false;
+      expect(inserted, ['Words said here.']);
+      expect(find.text('Error'), findsOneWidget);
+      expect(await retried(), [5, 0, 6, 0]);
+
+      // Red, whose failure another UI cleared, is discarded here: green
+      // stays shown.
+      await note('red-kite', ComposerRecordingFailure.transcription);
+      store.recordings.clearFailure('red-kite');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.more_horiz).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard Recording').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard Recording').last);
+      await pumpDatabaseOperation(
+        tester,
+        () => store.recordings
+            .watch('chat', 'kites')
+            .firstWhere((rows) => rows.every((row) => row.id != 'red-kite')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Error'), findsOneWidget);
+      expect(await retried(), [5, 0, 6, 0]);
+
+      // An Export error here, then a failure noted earlier joins the draft
+      // (another chat's recordings moved into this one): the Export error
+      // is newer, and stays.
+      store.recordings.clearFailure('green-kite');
+      await note('gold-kite', ComposerRecordingFailure.transcription);
+      await tester.tap(find.byIcon(Icons.more_horiz).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Export Recording').last);
+      await pumpDatabaseOperation(tester, () => shared.future);
+      await tester.pumpAndSettle();
+      await pumpDatabaseOperation(
+        tester,
+        () => record('gold-kite', [7, 0, 8, 0]),
+      );
+      await tester.pumpAndSettle();
+      await openError();
+      expect(
+        find.text('Could not export this recording. Try again.'),
+        findsOneWidget,
+      );
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
+      await tester.pump();
+      await pumpDatabaseOperation(tester, db.close);
+      messenger.setMockMethodCallHandler(channel, null);
+    }
+  });
 }

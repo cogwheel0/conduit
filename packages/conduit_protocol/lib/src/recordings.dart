@@ -25,6 +25,13 @@ abstract class RecordingTarget with _$RecordingTarget {
       _$RecordingTargetFromJson(json);
 }
 
+/// What went wrong with a saved recording: its capture was cut short
+/// (`capture`, so the audio may be incomplete), or it was not turned into
+/// text (`transcription`). Kept in memory beside the recording until it is
+/// transcribed, discarded or sent; a relaunch forgets it.
+@JsonEnum(fieldRename: FieldRename.none)
+enum RecordingFailure { capture, transcription }
+
 /// One saved recording: 16 kHz mono 16-bit PCM.
 @freezed
 abstract class RecordingDto with _$RecordingDto {
@@ -37,6 +44,10 @@ abstract class RecordingDto with _$RecordingDto {
 
     /// How long it is, from [byteCount].
     @Default(0) int durationMs,
+
+    /// Its newest failure, from a dictation or a `recordings.transcribe`;
+    /// null when nothing went wrong or it has been transcribed since.
+    RecordingFailure? failure,
   }) = _RecordingDto;
 
   factory RecordingDto.fromJson(Map<String, dynamic> json) =>
@@ -120,8 +131,9 @@ abstract class RecordingTranscribe with _$RecordingTranscribe {
     String? chatId,
     String? folderId,
 
-    /// `server` (the model's backend) or `local` (whisper on this
-    /// computer).
+    /// `server` (the model's backend) or `local` (on this device: whisper
+    /// on a computer, the system's recognizer on a phone). `local` never
+    /// sends the audio anywhere.
     @Default('server') String engine,
 
     /// The chat's model, whose backend transcribes on the server.

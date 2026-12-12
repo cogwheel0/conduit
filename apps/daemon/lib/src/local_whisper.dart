@@ -328,7 +328,7 @@ class WhisperModelStore {
 
 /// The desktop's [LocalTranscriber]: whisper.cpp through [library], with
 /// its models kept in [directory].
-final class WhisperTranscriber implements LocalTranscriber {
+final class WhisperTranscriber extends LocalTranscriber {
   /// [library] defaults to the one this build bundles ([findWhisperLibrary]).
   WhisperTranscriber(Directory directory, {String? library})
     : _library = library ?? findWhisperLibrary(),

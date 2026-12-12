@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-7f0fbff1fd7d"
+public let protocolVersion = "wire-97e4495538a6"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -19055,6 +19055,60 @@ public struct DictationTarget: Codable, Equatable, Sendable {
   }
 }
 
+/// Why transcribing on the device cannot run here now
+/// (`DictationStatus.localUnavailable`), so a UI can show the choice
+/// dimmed and say why:
+/// * `notInThisBuild`: this build has no on-device engine (a computer
+///   without whisper's library, Android without ML Kit's speech).
+/// * `needsNewerSystem`: the system is too old (iOS before 26, Android
+///   before 12).
+/// * `languageNotSupported`: the system's recognizer cannot transcribe the
+///   chosen language on this device.
+/// * `permissionDenied`: speech recognition is refused for the app in the
+///   system's settings.
+/// * `needsModel`: whisper has no model downloaded yet.
+public enum LocalTranscriptionUnavailable: Codable, Hashable, Sendable {
+  case notInThisBuild
+  case needsNewerSystem
+  case languageNotSupported
+  case permissionDenied
+  case needsModel
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "notInThisBuild": self = .notInThisBuild
+    case "needsNewerSystem": self = .needsNewerSystem
+    case "languageNotSupported": self = .languageNotSupported
+    case "permissionDenied": self = .permissionDenied
+    case "needsModel": self = .needsModel
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .notInThisBuild: return "notInThisBuild"
+    case .needsNewerSystem: return "needsNewerSystem"
+    case .languageNotSupported: return "languageNotSupported"
+    case .permissionDenied: return "permissionDenied"
+    case .needsModel: return "needsModel"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
 /// Reply to `dictation.status`: which engine dictation uses now, and what
 /// each one can do. The window records; the daemon only transcribes.
 public struct DictationStatus: Codable, Equatable, Sendable {
@@ -19066,11 +19120,14 @@ public struct DictationStatus: Codable, Equatable, Sendable {
   /// Which backend that is: `openWebUi`, `hermes`, `direct` or
   /// `libreChat`; null when there is none.
   public var serverSource: String?
-  /// Whether this build can run whisper (it has the library).
+  /// Whether this build transcribes on the device at all: whisper's
+  /// library on a computer, the system's recognizer on a phone.
   public var localAvailable: Bool
-  /// Whether whisper can transcribe now: the library, and the chosen
-  /// model downloaded.
+  /// Whether `local` can transcribe now (whisper: the chosen model
+  /// downloaded; a phone: the system, the language and the permission).
   public var localReady: Bool
+  /// Why `local` cannot transcribe now; null when [localReady].
+  public var localUnavailable: LocalTranscriptionUnavailable?
   /// The whisper model chosen, by id (`base.en`).
   public var localModel: String?
   /// The transcription language (`de`, `pt-BR`), or null for automatic.
@@ -19084,6 +19141,7 @@ public struct DictationStatus: Codable, Equatable, Sendable {
     serverSource: String? = nil,
     localAvailable: Bool = false,
     localReady: Bool = false,
+    localUnavailable: LocalTranscriptionUnavailable? = nil,
     localModel: String? = nil,
     language: String? = nil,
     silenceMs: Int = 2000
@@ -19093,6 +19151,7 @@ public struct DictationStatus: Codable, Equatable, Sendable {
     self.serverSource = serverSource
     self.localAvailable = localAvailable
     self.localReady = localReady
+    self.localUnavailable = localUnavailable
     self.localModel = localModel
     self.language = language
     self.silenceMs = silenceMs
@@ -19104,6 +19163,7 @@ public struct DictationStatus: Codable, Equatable, Sendable {
     case serverSource
     case localAvailable
     case localReady
+    case localUnavailable
     case localModel
     case language
     case silenceMs
@@ -19116,6 +19176,7 @@ public struct DictationStatus: Codable, Equatable, Sendable {
     self.serverSource = try container.decodeIfPresent(String.self, forKey: .serverSource)
     self.localAvailable = try container.decodeIfPresent(Bool.self, forKey: .localAvailable) ?? false
     self.localReady = try container.decodeIfPresent(Bool.self, forKey: .localReady) ?? false
+    self.localUnavailable = try container.decodeIfPresent(LocalTranscriptionUnavailable.self, forKey: .localUnavailable)
     self.localModel = try container.decodeIfPresent(String.self, forKey: .localModel)
     self.language = try container.decodeIfPresent(String.self, forKey: .language)
     self.silenceMs = try container.decodeIfPresent(Int.self, forKey: .silenceMs) ?? 2000
@@ -19128,6 +19189,7 @@ public struct DictationStatus: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.serverSource, forKey: .serverSource)
     try container.encode(self.localAvailable, forKey: .localAvailable)
     try container.encode(self.localReady, forKey: .localReady)
+    try container.encodeIfPresent(self.localUnavailable, forKey: .localUnavailable)
     try container.encodeIfPresent(self.localModel, forKey: .localModel)
     try container.encodeIfPresent(self.language, forKey: .language)
     try container.encode(self.silenceMs, forKey: .silenceMs)
@@ -36363,6 +36425,43 @@ public struct RecordingTarget: Codable, Equatable, Sendable {
   }
 }
 
+/// What went wrong with a saved recording: its capture was cut short
+/// (`capture`, so the audio may be incomplete), or it was not turned into
+/// text (`transcription`). Kept in memory beside the recording until it is
+/// transcribed, discarded or sent; a relaunch forgets it.
+public enum RecordingFailure: Codable, Hashable, Sendable {
+  case capture
+  case transcription
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "capture": self = .capture
+    case "transcription": self = .transcription
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .capture: return "capture"
+    case .transcription: return "transcription"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
 /// One saved recording: 16 kHz mono 16-bit PCM.
 public struct RecordingDto: Codable, Equatable, Sendable {
   public var id: String
@@ -36371,17 +36470,22 @@ public struct RecordingDto: Codable, Equatable, Sendable {
   public var byteCount: Int
   /// How long it is, from [byteCount].
   public var durationMs: Int
+  /// Its newest failure, from a dictation or a `recordings.transcribe`;
+  /// null when nothing went wrong or it has been transcribed since.
+  public var failure: RecordingFailure?
 
   public init(
     id: String,
     createdAt: Int = 0,
     byteCount: Int = 0,
-    durationMs: Int = 0
+    durationMs: Int = 0,
+    failure: RecordingFailure? = nil
   ) {
     self.id = id
     self.createdAt = createdAt
     self.byteCount = byteCount
     self.durationMs = durationMs
+    self.failure = failure
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -36389,6 +36493,7 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     case createdAt
     case byteCount
     case durationMs
+    case failure
   }
 
   public init(from decoder: Decoder) throws {
@@ -36397,6 +36502,7 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     self.createdAt = try container.decodeIfPresent(Int.self, forKey: .createdAt) ?? 0
     self.byteCount = try container.decodeIfPresent(Int.self, forKey: .byteCount) ?? 0
     self.durationMs = try container.decodeIfPresent(Int.self, forKey: .durationMs) ?? 0
+    self.failure = try container.decodeIfPresent(RecordingFailure.self, forKey: .failure)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -36405,6 +36511,7 @@ public struct RecordingDto: Codable, Equatable, Sendable {
     try container.encode(self.createdAt, forKey: .createdAt)
     try container.encode(self.byteCount, forKey: .byteCount)
     try container.encode(self.durationMs, forKey: .durationMs)
+    try container.encodeIfPresent(self.failure, forKey: .failure)
   }
 }
 
@@ -36587,8 +36694,9 @@ public struct RecordingTranscribe: Codable, Equatable, Sendable {
   public var id: String
   public var chatId: String?
   public var folderId: String?
-  /// `server` (the model's backend) or `local` (whisper on this
-  /// computer).
+  /// `server` (the model's backend) or `local` (on this device: whisper
+  /// on a computer, the system's recognizer on a phone). `local` never
+  /// sends the audio anywhere.
   public var engine: String
   /// The chat's model, whose backend transcribes on the server.
   public var modelId: String?

@@ -67,7 +67,7 @@ files:
   ios/ConduitScreens/Tests/ConduitScreensTests/TranscriptModelTests.swift: 2073
   ios/Runner/NativePasteBridge.swift: 1587
   ios/Runner/NativeSheetBridge.swift: 10909
-  ios/Runner/NativeSttBridge.swift: 3142
+  ios/Runner/NativeSttBridge.swift: 3121
   ios/RunnerTests/RunnerTests.swift: 4932
   lib/core/providers/app_startup_providers.dart: 1582
   lib/core/services/media_upload_controller.dart: 2938

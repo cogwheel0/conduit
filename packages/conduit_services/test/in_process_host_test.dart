@@ -1837,7 +1837,7 @@ final class _BytePeer {
 }
 
 /// Transcription on the device, which keeps what it was handed.
-final class _Transcriber implements LocalTranscriber {
+final class _Transcriber extends LocalTranscriber {
   final List<Uint8List> heard = <Uint8List>[];
 
   /// When set, a transcription waits for it.
