@@ -194,6 +194,21 @@ chatShowEarlier
 chatShowEarlierFailed
 embedPreviewTitle
 chatComparisonTabsLabel
+# A Compare Models answer: its columns, a column's Stop, and Merge
+# (lib/features/chat/widgets/chat_comparison_widgets.dart).
+chatComparisonSlotLabel
+chatComparisonUnnamedModel
+chatComparisonSlotFailed
+chatComparisonStopAnswerAction
+chatStopResponseFailed
+chatMergedResponseTitle
+chatMergeResponsesAction
+chatMergeStopAction
+chatMergeChooseDescription
+chatMergeErrorUnavailable
+chatMergeErrorFailed
+chatMergeErrorNotMergeable
+chatMergeErrorOwnerChanged
 # A tool's web content: its card and the sheet it opens in
 # (lib/shared/widgets/web_content_embed.dart).
 embedPreviewDescription

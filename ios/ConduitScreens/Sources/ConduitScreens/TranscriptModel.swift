@@ -32,8 +32,6 @@ public struct TranscriptRow: Equatable, Sendable, Identifiable {
     /// An MCP App, by its tool's name: its calls need prompts the page does
     /// not draw.
     case mcpApp(String)
-    /// Compare Models: the shown answer is drawn, its columns are not.
-    case comparison
   }
 
   /// Where the shown answer stands among its versions (`n / m`).
@@ -83,6 +81,10 @@ public struct TranscriptRow: Equatable, Sendable, Identifiable {
   /// The version shown in the answer's place, as an index into its
   /// versions; nil for the answer itself.
   public var version: Int?
+  /// A Compare Models answer's columns, or a running answer's own Stop.
+  public var columns: TranscriptColumns?
+  /// The merged response on the shown answer, above its columns.
+  public var merged: TranscriptMerged?
 
   /// Whether the bar offers Regenerate (Retry on an error answer).
   public var regenerate: RegenerateOffer {
@@ -187,10 +189,20 @@ public final class TranscriptModel {
   /// Live answers in the order they started, for those not stored yet.
   private var liveOrder: [String] = []
   private var rowIndex: [String: Int] = [:]
+  /// The ids of stored answers' versions, which draw no row of their own.
+  private var versionIds: Set<String> = []
   /// The version each answer shows, by message id: an index into its
   /// versions, or -1 (absent) for the message itself. Chosen here, as
   /// Flutter's pager does, without asking the server.
-  private var activeVersions: [String: Int] = [:]
+  private(set) var activeVersions: [String: Int] = [:]
+  /// A Compare Models run's answers, from its start: rows of their own
+  /// until the stored copy holds them as one answer's columns.
+  private var inRun: Set<String> = []
+  /// Merges by message id: running, or ended at the read count kept and not
+  /// yet read back.
+  private var merges: [String: (progress: MergeProgress, since: Int)] = [:]
+  /// A merge ended without one, by its reason (`MergeProgress.error`).
+  public var onMergeFailed: ((String) -> Void)?
   /// The chat is another's (shared) or another app's: no follow-up is
   /// offered.
   public private(set) var readOnly = false
@@ -507,6 +519,15 @@ public final class TranscriptModel {
     let position = TranscriptRules.pagerPosition(indices, active: active) + step
     guard indices.indices.contains(position) else { return }
     activeVersions[id] = indices[position] < 0 ? nil : indices[position]
+    rebuild()
+  }
+
+  /// Shows the Compare Models column whose answer is `answerId`.
+  public func showColumn(of id: String, answer answerId: String) {
+    guard let message = stored.first(where: { $0.id == id }) else { return }
+    let version = message.versions.firstIndex { $0.id == answerId }
+    guard version != nil || answerId == id, activeVersions[id] != version else { return }
+    activeVersions[id] = version
     rebuild()
   }
 
@@ -892,11 +913,14 @@ public final class TranscriptModel {
     // the app's own transcript, which this copy is, says it is done).
     // Only a read sent after the answer started: an older one (a Direct
     // regeneration keeps the answer's id) holds the answer it replaces.
-    for message in stored where !message.streaming {
-      guard let answer = live[message.id], number > answer.since else { continue }
-      if !answer.ended { frames.forget([message.id]) }
-      live[message.id] = nil
+    // A Compare Models answer stored among another's versions counts too.
+    let finished = stored.flatMap { m in [(m.id, m.streaming)] + m.versions.map { ($0.id, $0.streaming) } }
+    for (id, streaming) in finished where !streaming {
+      guard let answer = live[id], number > answer.since else { continue }
+      if !answer.ended { frames.forget([id]) }
+      live[id] = nil
     }
+    merges = merges.filter { $0.value.progress.running || number <= $0.value.since }
     status = .ready
     decideOwner()
     onMilestone?(.fetched(messages: detail?.messages.count ?? 0))
@@ -909,6 +933,8 @@ public final class TranscriptModel {
     awaitingReset = []
     live = [:]
     liveOrder = []
+    inRun = []
+    merges = [:]
   }
 
   // MARK: Events
@@ -943,6 +969,7 @@ public final class TranscriptModel {
       awaitingReset.subtract([e.messageId] + e.companionIds)
       guard live[e.messageId] == nil || live[e.messageId]?.ended == true else { return }
       live[e.messageId] = Live(since: readsSent, model: e.model)
+      if !e.companionIds.isEmpty { inRun.formUnion([e.messageId] + e.companionIds) }
       if !liveOrder.contains(e.messageId) { liveOrder.append(e.messageId) }
       onMilestone?(.started(e.messageId))
       // A Compare Models turn's other answers start with it: each has its
@@ -979,6 +1006,19 @@ public final class TranscriptModel {
         read(.turnEnd)
       } else if live[e.messageId]?.ended == false {
         end(e.messageId) { if !e.ok { $0.failure = e.code ?? "failed" } }
+      }
+    // Its words so far redraw its row alone; its start and end, every bar.
+    case .messagesMerge(let e) where e.chatId == chatId:
+      let going = merges[e.messageId]?.progress
+      merges[e.messageId] = e.error == nil ? (e, readsSent) : nil
+      if let error = e.error, !e.running { onMergeFailed?(error) }
+      if going?.running == true, e.running, going?.targetId == e.targetId, let index = rowIndex[e.messageId],
+        let message = stored.first(where: { $0.id == e.messageId })
+      {
+        rows[index].merged = TranscriptCompare.merged(message, version: activeVersions[e.messageId], merge: e)
+        onLive?(e.messageId)
+      } else {
+        rebuild()
       }
     case .chatsChanged(let e) where e.chatId == nil || e.chatId == chatId:
       read(.changed)
@@ -1053,6 +1093,9 @@ public final class TranscriptModel {
   /// A live answer's content changed: its row alone, or every row when it
   /// has none yet.
   private func changed(_ id: String) {
+    // A column stored among another answer's versions is drawn from the
+    // stored copy, read again at its end: its frames lay nothing out.
+    if versionIds.contains(id) { return }
     guard let index = rowIndex[id], live[id] != nil else {
       if !liveOrder.contains(id) { liveOrder.append(id) }
       rebuild()
@@ -1108,6 +1151,9 @@ public final class TranscriptModel {
     // (`row_layout.json`): skipped for grouping, a row below for follow-ups.
     var hiddenIds = Set<String>()
     var suggestions: [[String]] = []
+    versionIds = []
+    // Stop This Response, where the chat offers it (the core's rule).
+    let stops = chatFacts?.abilities.stopAnswer == true && !readOnly
     for message in stored {
       storedIds.insert(message.id)
       if TranscriptRules.hidden(message) {
@@ -1147,6 +1193,11 @@ public final class TranscriptModel {
       row.usage = shown.usage
       row.contextSummary = Self.contextSummary(message)
       row.version = shown.isVersion ? activeVersions[message.id] : nil
+      row.columns = TranscriptCompare.columns(
+        message, id: message.id, version: row.version, running: !row.finished, inRun: inRun.contains(message.id),
+        stops: stops, name: { self.name($0, $1) })
+      row.merged = TranscriptCompare.merged(message, version: row.version, merge: merges[message.id]?.progress)
+      versionIds.formUnion(message.versions.map(\.id))
       if !message.versions.isEmpty {
         let active = activeVersions[message.id] ?? -1
         let indices = TranscriptRules.pagerIndices(
@@ -1201,9 +1252,12 @@ public final class TranscriptModel {
         sentQuestionId = question.id
       }
     }
-    for id in liveOrder where !storedIds.contains(id) {
+    for id in liveOrder where !storedIds.contains(id) && !versionIds.contains(id) {
       guard let answer = live[id] else { continue }
-      built.append(answerRow(id, shown: nil, live: answer))
+      var row = answerRow(id, shown: nil, live: answer)
+      row.columns = TranscriptCompare.columns(
+        nil, id: id, version: nil, running: !row.finished, inRun: inRun.contains(id), stops: stops, name: { _, _ in nil })
+      built.append(row)
       suggestions.append([])
       let name = name(answer.model, nil)
       names.append(name)
@@ -1225,9 +1279,14 @@ public final class TranscriptModel {
         let row = built[index]
         // The answer drawn: its stored copy (the version shown), else the
         // live one, which names its model from its start.
-        let model =
-          stored.first { $0.id == row.id }.flatMap { Shown($0, version: activeVersions[row.id]).model }
-          ?? live[row.id]?.model
+        let message = stored.first { $0.id == row.id }
+        let model = message.flatMap { Shown($0, version: activeVersions[row.id]).model } ?? live[row.id]?.model
+        let merge =
+          message.map {
+            TranscriptCompare.mergeFacts(
+              $0, version: row.version, merge: merges[row.id]?.progress,
+              allowed: chatFacts?.abilities.merge == true && !readOnly)
+          } ?? (offered: false, running: false)
         // What Share takes: the version shown, else the whole response.
         let shared =
           row.version != nil ? row.text : placement.group.map { built[$0].text }.joined(separator: "\n\n")
@@ -1236,7 +1295,10 @@ public final class TranscriptModel {
           FooterFacts(
             responseCompleted: row.finished, uiStreaming: !row.finished, rowStreaming: row.live,
             chatStreaming: chatStreaming, readOnly: readOnly,
-            allowsRegenerate: RegenerateOffer.allows(chatRegenerates: regenerates, answerModel: model),
+            // `turns.regenerate` names the transcript's message: another
+            // column's answer is not this page's to redo.
+            allowsRegenerate: RegenerateOffer.allows(chatRegenerates: regenerates, answerModel: model)
+              && row.columns.map { $0.columns.isEmpty || $0.columns[$0.shown].answerId == row.id } ?? true,
             deleteAvailable: messageFacts.deletes,
             hasError: row.parts.contains { if case .block(let b) = $0 { b.kind == .error } else { false } },
             // The response reads as one, as Copy takes it: its text may be
@@ -1245,6 +1307,7 @@ public final class TranscriptModel {
             textLooksLikeError: TranscriptRules.contentLooksLikeError(row.text),
             ttsAvailable: messageFacts.readAloudUsable, ttsActiveHere: reading,
             ttsPlaying: reading && [.preparing, .speaking].contains(messageFacts.readAloud),
+            mergeRunningHere: merge.running, canMerge: merge.offered,
             hasUsageReport: row.usage != nil, previewingVersion: row.version != nil,
             hasShareableText: !shared.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty),
           preferred: messageFacts.inlineActions)
@@ -1343,49 +1406,6 @@ public final class TranscriptModel {
     }
   }
 
-  /// What an answer shows: the message, or the version chosen.
-  struct Shown {
-    var blocks: [MessageBlockDto]
-    var content: String
-    var model: String?
-    var modelName: String?
-    var sources: [ChatSourceDto]
-    var streaming: Bool
-    var usage: ChatUsageDto?
-    /// Waiting in the offline queue: its notice is its only status.
-    var queued = false
-    /// One of its versions is shown, not the message itself.
-    var isVersion = false
-
-    init(_ message: ChatMessageDto, version: Int?) {
-      if let version, message.versions.indices.contains(version) {
-        let shown = message.versions[version]
-        isVersion = true
-        blocks = shown.blocks
-        content = shown.content
-        model = shown.model
-        modelName = shown.modelName
-        sources = shown.sources
-        streaming = shown.streaming
-        usage = shown.usage
-      } else {
-        blocks = message.blocks
-        content = message.content
-        model = message.model
-        modelName = message.modelName
-        sources = message.sources
-        streaming = message.streaming
-        usage = message.usage
-        queued = message.queued != nil
-      }
-      if blocks.isEmpty, !content.isEmpty { blocks = [MessageBlockDto(kind: .text, markdown: content)] }
-    }
-
-    var followUps: [String] {
-      blocks.first { $0.kind == .followUps }?.followUps ?? []
-    }
-  }
-
   /// An answer's row from what is stored (`shown`) and what streams (`live`).
   private func answerRow(_ id: String, shown: Shown?, live: Live?) -> TranscriptRow {
     // What streams is the message itself: with another version chosen,
@@ -1430,12 +1450,9 @@ public final class TranscriptModel {
     return row
   }
 
-  /// From the message as a whole: its comparison, named; its wait in the queue.
+  /// From the message as a whole: its wait in the queue.
   static func asides(_ message: ChatMessageDto) -> [TranscriptRow.Part] {
-    var parts: [TranscriptRow.Part] = []
-    if !message.comparison.isEmpty { parts.append(.aside(.comparison)) }
-    if let queued = message.queued { parts.append(.queued(queued)) }
-    return parts
+    message.queued.map { [.queued($0)] } ?? []
   }
 
   static func contextSummary(_ message: ChatMessageDto) -> String? {

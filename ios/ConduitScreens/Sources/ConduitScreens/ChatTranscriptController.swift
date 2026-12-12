@@ -38,6 +38,8 @@
       }
     }
     var say: ((String) -> Void)?
+    /// A Compare Models answer's Stop, Merge or Stop Merging, for the page.
+    var onCompare: ((CompareAsk) -> Void)?
     /// Whether the page thinks a reply runs, for the refusal log.
     var answering: () -> Bool = { false }
     /// A temporary chat: its answers are regenerated in the standard page
@@ -824,7 +826,15 @@
         queuedBusy: { [weak self] in self?.queuedActions?.isBusy(rowId) ?? false },
         openDiff: { [weak self] files, index in self?.openDiff(files, at: index) },
         workingDirectory: { [weak self] in self?.workingDirectory() },
-        openEmbed: { [weak self] embed, tool in self?.openEmbed(embed, tool: tool) })
+        openEmbed: { [weak self] embed, tool in self?.openEmbed(embed, tool: tool) },
+        showColumn: { [weak self] answer in
+          // Another column's blocks share the row's ids: none starts open.
+          self?.open = self?.open.filter { !$0.hasPrefix(rowId + "/") } ?? []
+          self?.model.showColumn(of: rowId, answer: answer)
+        },
+        stopAnswer: { [weak self] answer in self?.onCompare?(.stop(answer)) },
+        merge: { [weak self] in self?.onCompare?(.merge(rowId)) },
+        stopMerge: { [weak self] in self?.onCompare?(.stopMerge(rowId)) })
     }
 
     /// The working directory changed: changed files are listed again.

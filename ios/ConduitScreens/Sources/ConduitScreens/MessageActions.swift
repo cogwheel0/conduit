@@ -268,9 +268,11 @@ public struct BarActions: Equatable, Sendable {
   }
 
   /// What the native page does itself; the rest of the rule's actions
-  /// (Retry without reasoning effort, Merge, Fork, the Hermes history) are
-  /// the standard page's, reached from More.
-  public static let served: Set<AnswerAction> = [.copy, .tts, .regenerate, .retry, .usage, .share, .delete]
+  /// (Retry without reasoning effort, Fork, the Hermes history) are the
+  /// standard page's, reached from More.
+  public static let served: Set<AnswerAction> = [
+    .copy, .tts, .regenerate, .retry, .merge, .stopMerge, .usage, .share, .delete,
+  ]
 
   /// The rule's actions for `facts`, those the page serves, laid out as
   /// `preferred` says.

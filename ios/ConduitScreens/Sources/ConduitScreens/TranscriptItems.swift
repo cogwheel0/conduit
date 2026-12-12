@@ -24,6 +24,10 @@ public struct TranscriptItem: Equatable, Sendable, Identifiable {
     /// the status timeline), in one item.
     case blockBody(MessageBlockDto)
     case aside(TranscriptRow.Aside)
+    /// A Compare Models answer's columns, or a running answer's own Stop.
+    case columns(TranscriptColumns)
+    /// The line over a merged response, whose words follow as chunks.
+    case merged(running: Bool)
     /// An HTML or web page embed's card, an answer's or a tool call's.
     case embed(EmbedDto, tool: Bool)
     case thinking
@@ -76,6 +80,15 @@ public enum TranscriptItems {
       // Where the chat was compacted: above the message, as Open WebUI's
       // own page has it.
       if let summary = row.contextSummary { add(block: MessageBlockDto(kind: .compaction, summary: summary), "cs") }
+      // A merged response above the columns it was made from.
+      if let merged = row.merged {
+        add("m", .merged(running: merged.running))
+        let chunks = chunker(merged.text)
+        for (k, chunk) in chunks.enumerated() {
+          add("m/c\(k)", .chunk(chunk, settled: !merged.running || k < chunks.count - 1))
+        }
+      }
+      if let columns = row.columns { add("cols", .columns(columns)) }
       for (index, part) in row.parts.enumerated() {
         switch part {
         case .plain(let text): add("p\(index)", .question(text))

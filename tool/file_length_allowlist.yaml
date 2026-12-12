@@ -64,7 +64,7 @@ files:
   desktop/crates/daemon/src/secrets.rs: 3413
   ios/ConduitScreens/Sources/ConduitScreens/ChatListScreen.swift: 1771
   ios/ConduitScreens/Tests/ConduitScreensTests/ChatListModelTests.swift: 1638
-  ios/ConduitScreens/Tests/ConduitScreensTests/TranscriptModelTests.swift: 2073
+  ios/ConduitScreens/Tests/ConduitScreensTests/TranscriptModelTests.swift: 2072
   ios/Runner/NativePasteBridge.swift: 1587
   ios/Runner/NativeSheetBridge.swift: 10909
   ios/Runner/NativeSttBridge.swift: 3142
