@@ -1433,6 +1433,11 @@
       }
     }
   },
+  "desktopCopyAnswer": "Kopírovať odpoveď",
+  "desktopCopyMessage": "Kopírovať správu",
+  "desktopEditMessage": "Upraviť správu",
+  "desktopMoreActionsForAnswer": "Ďalšie akcie pre odpoveď",
+  "desktopMoreActionsForMessage": "Ďalšie akcie pre správu",
   "desktopNewFolder": "Nový priečinok",
   "desktopNoAccountInUse": "Nepoužíva sa žiadny účet Open WebUI.",
   "desktopOr": "alebo",

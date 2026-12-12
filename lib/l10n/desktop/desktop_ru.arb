@@ -1433,6 +1433,11 @@
       }
     }
   },
+  "desktopCopyAnswer": "Копировать ответ",
+  "desktopCopyMessage": "Копировать сообщение",
+  "desktopEditMessage": "Редактировать сообщение",
+  "desktopMoreActionsForAnswer": "Другие действия для ответа",
+  "desktopMoreActionsForMessage": "Другие действия для сообщения",
   "desktopNewFolder": "Новая папка",
   "desktopNoAccountInUse": "Аккаунт Open WebUI не используется.",
   "desktopOr": "или",

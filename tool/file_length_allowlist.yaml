@@ -33,7 +33,7 @@ files:
   desktop/crates/app/src/views/chat/blocks.rs: 2261
   desktop/crates/app/src/views/chat/composer.rs: 7569
   desktop/crates/app/src/views/chat/diagrams.rs: 1623
-  desktop/crates/app/src/views/chat/rows.rs: 4941
+  desktop/crates/app/src/views/chat/rows.rs: 4904
   desktop/crates/app/src/views/chat/transcript.rs: 5359
   desktop/crates/app/src/views/chat_pane.rs: 10551
   desktop/crates/app/src/views/direct/form.rs: 1842
