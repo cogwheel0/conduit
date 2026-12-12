@@ -21,11 +21,14 @@ import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart' show DatabaseConnection, driftRuntimeOptions;
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -127,6 +130,74 @@ class _Sessions extends HermesSessionsController {
   }
 }
 
+/// A Hermes server that lists archived sessions and keeps each change, for
+/// the real session list.
+final class _Server extends HermesApiService {
+  _Server(this.rows)
+    : super(
+        config: const HermesConfig(
+          enabled: true,
+          baseUrl: 'https://hermes.example',
+          apiKey: 'synthetic-key',
+        ),
+      );
+
+  final Map<String, Map<String, dynamic>> rows;
+
+  @override
+  Future<List<Map<String, dynamic>>> listSessions({
+    bool excludeScheduledRuns = false,
+  }) async => [
+    for (final row in rows.values)
+      if (row['archived'] != true) row,
+  ];
+
+  @override
+  Future<List<Map<String, dynamic>>?> listArchivedSessions() async => [
+    for (final row in rows.values)
+      if (row['archived'] == true) row,
+  ];
+
+  @override
+  Future<Map<String, dynamic>?> getSession(String id) async => rows[id];
+
+  @override
+  Future<void> setSessionFlags(
+    String id, {
+    bool? pinned,
+    bool? archived,
+    bool? hidden,
+    bool? unread,
+  }) async {
+    rows[id] = {
+      ...?rows[id],
+      'pinned': ?pinned,
+      'archived': ?archived,
+      'hidden': ?hidden,
+      'unread': ?unread,
+    };
+  }
+
+  @override
+  Future<void> renameSession(String id, String title) async {
+    rows[id] = {...?rows[id], 'title': title};
+  }
+
+  @override
+  Future<void> deleteSession(String id, {CancelToken? cancelToken}) async {
+    rows.remove(id);
+  }
+}
+
+_Server _archivedUnreadServer() => _Server({
+  'stored-1': {
+    'id': 'stored-1',
+    'title': 'Synthetic picnic',
+    'archived': true,
+    'unread': true,
+  },
+});
+
 HermesSessionSummary _session({
   bool pinned = false,
   bool archived = false,
@@ -161,18 +232,21 @@ void main() {
   tearDown(() => db.close());
 
   /// The chat page on the Hermes chat of [session], and the calls made of
-  /// its session list.
+  /// its session list; with [server], the real session lists over it.
   Future<(ProviderContainer, List<String>)> mountPage(
     WidgetTester tester,
-    HermesSessionSummary session,
-  ) async {
-    final rest = HermesApiService(
-      config: const HermesConfig(
-        enabled: true,
-        baseUrl: 'https://hermes.example',
-        apiKey: 'synthetic-key',
-      ),
-    );
+    HermesSessionSummary session, {
+    _Server? server,
+  }) async {
+    final rest =
+        server ??
+        HermesApiService(
+          config: const HermesConfig(
+            enabled: true,
+            baseUrl: 'https://hermes.example',
+            apiKey: 'synthetic-key',
+          ),
+        );
     addTearDown(rest.close);
     final calls = <String>[];
     final container = ProviderContainer(
@@ -207,12 +281,14 @@ void main() {
             totals: HermesTokenTotals(input: 900, output: 300),
           ),
         ),
-        hermesSessionsProvider.overrideWith(
-          () => _Sessions(session.archived ? const [] : [session], calls),
-        ),
-        hermesArchivedSessionsProvider.overrideWith(
-          (ref) async => session.archived ? [session] : const [],
-        ),
+        if (server == null) ...[
+          hermesSessionsProvider.overrideWith(
+            () => _Sessions(session.archived ? const [] : [session], calls),
+          ),
+          hermesArchivedSessionsProvider.overrideWith(
+            (ref) async => session.archived ? [session] : const [],
+          ),
+        ],
       ],
     );
     addTearDown(container.dispose);
@@ -344,5 +420,65 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls, ['delete stored-1']);
     expect(container.read(activeConversationProvider), isNull);
+  });
+
+  group('an archived session over the real session list', () {
+    setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
+    tearDown(PreferencesStore.debugReset);
+
+    Future<ProviderContainer> mountArchived(WidgetTester tester) async {
+      final (container, _) = await mountPage(
+        tester,
+        _session(archived: true),
+        server: _archivedUnreadServer(),
+      );
+      return container;
+    }
+
+    Future<void> pick(WidgetTester tester, String label) async {
+      await openOverflow(tester);
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Mark as Read, then More offers Mark as Unread', (
+      tester,
+    ) async {
+      await mountArchived(tester);
+      await pick(tester, _en.markAsRead);
+      await openOverflow(tester);
+      expect(find.text(_en.markAsUnread), findsOneWidget);
+      expect(find.text(_en.markAsRead), findsNothing);
+    });
+
+    testWidgets('Rename, then Rename offers the new name', (tester) async {
+      await mountArchived(tester);
+      await pick(tester, _en.rename);
+      await tester.enterText(find.byType(TextField).last, 'Lakeside lunch');
+      await tester.tap(find.text(_en.save).last);
+      await tester.pumpAndSettle();
+      await pick(tester, _en.rename);
+      expect(
+        tester.widget<TextField>(find.byType(TextField).last).controller?.text,
+        'Lakeside lunch',
+      );
+    });
+
+    testWidgets('Unarchive, then More offers Archive and Pin', (tester) async {
+      await mountArchived(tester);
+      await pick(tester, _en.unarchive);
+      await openOverflow(tester);
+      expect(find.text(_en.archive), findsOneWidget);
+      expect(find.text(_en.pin), findsOneWidget);
+      expect(find.text(_en.unarchive), findsNothing);
+    });
+
+    testWidgets('Delete leaves the page', (tester) async {
+      final container = await mountArchived(tester);
+      await pick(tester, _en.delete);
+      await tester.tap(find.text(_en.delete).last);
+      await tester.pumpAndSettle();
+      expect(container.read(activeConversationProvider), isNull);
+    });
   });
 }
