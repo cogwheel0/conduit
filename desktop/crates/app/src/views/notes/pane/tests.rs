@@ -209,6 +209,11 @@ fn a_title_keeps_its_undo_when_a_line_break_is_kept_out(cx: &mut gpui_kit::TestA
     vcx.simulate_keystrokes(&format!("{m}-z"));
     vcx.run_until_parked();
     assert_eq!(title(vcx), "", "and then the typing before it");
+    // The caret stays where it was, however wide the characters before it.
+    vcx.simulate_input("😀ab");
+    vcx.simulate_keystrokes("home right shift-enter r");
+    vcx.run_until_parked();
+    assert_eq!(title(vcx), "😀 rab");
 }
 
 /// New Note answered after another account signed in: the note made
