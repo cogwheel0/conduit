@@ -2041,9 +2041,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// behind.
   Future<void> deleteLocalOnlyChat(String chatId) {
     return transaction(() async {
-      await (delete(
-        _outboxDao.outboxOps,
-      )..where((t) => t.chatId.equals(chatId))).go();
+      await _outboxDao.purgeFor([chatId], OutboxKind.deleteChat);
       await (delete(chats)..where((t) => t.id.equals(chatId))).go();
       await _deleteChatRemapMetadata(chatId);
     });
@@ -2702,9 +2700,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// chat never existed server-side). Caller holds the chat lock.
   Future<void> dropLocalChat(String localId) {
     return transaction(() async {
-      await (delete(
-        _outboxDao.outboxOps,
-      )..where((t) => t.chatId.equals(localId))).go();
+      await _outboxDao.purgeFor([localId], OutboxKind.deleteChat);
       await (delete(chats)..where((t) => t.id.equals(localId))).go();
       await _deleteChatRemapMetadata(localId);
     });
@@ -2717,9 +2713,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// reconcile proved gone (404/401), so any pending op for it is moot.
   Future<void> purgeReconciledChat(String chatId) {
     return transaction(() async {
-      await (delete(
-        _outboxDao.outboxOps,
-      )..where((t) => t.chatId.equals(chatId))).go();
+      await _outboxDao.purgeFor([chatId], OutboxKind.deleteChat);
       await (delete(chats)..where((t) => t.id.equals(chatId))).go();
       await _deleteChatRemapMetadata(chatId);
     });
@@ -2852,9 +2846,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
           start,
           math.min(start + _bulkBatchSize, ids.length),
         );
-        await (delete(
-          _outboxDao.outboxOps,
-        )..where((t) => t.chatId.isIn(batch))).go();
+        await _outboxDao.purgeFor(batch, OutboxKind.deleteChat);
         await (delete(chats)..where((t) => t.id.isIn(batch))).go();
       }
       for (final id in ids) {

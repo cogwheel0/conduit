@@ -137,9 +137,7 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
   /// outbox op for it in one transaction. Caller holds the folder lock.
   Future<void> purgeReconciledFolder(String folderId) {
     return transaction(() async {
-      await (delete(
-        _outboxDao.outboxOps,
-      )..where((t) => t.chatId.equals(folderId))).go();
+      await _outboxDao.purgeFor([folderId], OutboxKind.folderDelete);
       await (delete(folders)..where((t) => t.id.equals(folderId))).go();
     });
   }
@@ -429,9 +427,7 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
   /// lock.
   Future<void> dropLocalFolder(String localId) {
     return transaction(() async {
-      await (delete(
-        _outboxDao.outboxOps,
-      )..where((t) => t.chatId.equals(localId))).go();
+      await _outboxDao.purgeFor([localId], OutboxKind.folderDelete);
       await (delete(folders)..where((t) => t.id.equals(localId))).go();
     });
   }
