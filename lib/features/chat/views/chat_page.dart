@@ -5371,17 +5371,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           if (mounted) await openSidebarConversation(context, ref, chat);
         },
         whereShown: () => whereFlutterShows(context, ref),
-        openChatSettings: () {
-          if (mounted) unawaited(showOpenWebUiChatSettings(context, ref));
-        },
-        openHermesContext: () {
-          final chat = ref.read(activeConversationProvider);
-          final sessionId = isNativeHermesConversation(chat)
-              ? chat?.metadata['hermesSessionId']?.toString()
-              : null;
-          if (!mounted || sessionId == null || sessionId.isEmpty) return;
-          unawaited(showHermesContextUsageSheet(context, sessionId: sessionId));
-        },
         applyDraft: (chatId, text) =>
             link.composer?.applyDraft(chatId, text) ?? false,
         openAttachments: () => link.composer?.openAttachments(),
