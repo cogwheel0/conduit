@@ -158,12 +158,12 @@ fn the_sidebar_and_palette_are_voiceover_operable() {
     ] {
         missing("palette", "ListBoxOption", label);
     }
-    // A command's shortcut is spoken after its name, as its key-caps show
+    // A command's shortcut is its keyboard shortcut, as its key-caps show
     // it.
     assert!(
         s["palette"]
             .iter()
-            .any(|c| c.starts_with("described:ListBoxOption:New Chat:") && c.ends_with('N')),
+            .any(|c| c.starts_with("shortcut:ListBoxOption:New Chat:") && c.ends_with('N')),
         "New Chat's shortcut is not spoken: {:#?}",
         s["palette"]
     );

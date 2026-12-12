@@ -28,3 +28,25 @@ fn gnomes_header_draws_its_title_whole_or_not_at_all() {
     let three = CHROME_EDGE + 3. * GNOME_CONTROL_STEP;
     assert!(!gnome_title_fits(width, three, search, title));
 }
+
+/// A chat row's name says what the row shows: the title, its time or date,
+/// and "Pinned" when pinned, before an Unread mark (VoiceOver with hints
+/// off reads the name only).
+#[test]
+fn a_chat_rows_name_says_its_date_and_pin() {
+    use super::{RowState, chat_row_label};
+    use crate::views::model::ChatRow;
+    let mut row = ChatRow::new("c1", "Seed order", "Yesterday").pinned();
+    row.pinned_spoken = Some("Pinned".into());
+    assert_eq!(
+        chat_row_label(&row, RowState::default()),
+        "Seed order, Yesterday, Pinned"
+    );
+    let mut row = ChatRow::new("c2", "Tide tables", "4:40 PM");
+    row.unread = true;
+    row.unread_spoken = Some("Unread".into());
+    assert_eq!(
+        chat_row_label(&row, RowState::default()),
+        "Tide tables, 4:40 PM, Unread"
+    );
+}

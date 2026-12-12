@@ -230,3 +230,84 @@ fn each_search_that_finds_nothing_is_heard_once_when_it_answers(cx: &mut gpui_ki
     answer(vcx);
     assert_eq!(heard_none_found(vcx), 4);
 }
+
+/// With Full Keyboard Access on, Tab stops on the notes list between
+/// Search Notes and the note beside it, as it does on the sidebar's Chats
+/// tree; with it off, Tab passes the list as before. A list with nothing
+/// in it (a search with no match) is passed over, and ↓ in the field still
+/// steps into the list.
+#[gpui_kit::test]
+fn tab_stops_on_the_notes_list_with_full_keyboard_access(cx: &mut gpui_kit::TestAppContext) {
+    use conduit_components::views::focus::KeyboardAccess;
+    use gpui_kit::Focusable as _;
+    let (daemon, stores, area, vcx) = bench::open(cx);
+    daemon.on::<methods::NotesList>(|p| {
+        let none = p["query"].as_str().is_some_and(|q| q.contains("zz"));
+        Ok(serde_json::to_value(NoteList {
+            notes: if none {
+                vec![]
+            } else {
+                vec![summary("n1", "Trail log"), summary("n2", "Seed swap")]
+            },
+        })
+        .unwrap())
+    });
+    vcx.update(|_, cx| {
+        cx.set_global(crate::views::main_window::PaneWidth(1000.));
+        cx.bind_keys(crate::views::notes::list::bindings());
+    });
+    stores
+        .areas
+        .update(vcx, |a, cx| a.set_wanted(&[Area::Notes], cx));
+    vcx.run_until_parked();
+    let list = area.read_with(vcx, |a, _| a.list.clone());
+    let (field, rows) = list.read_with(vcx, |l, cx| {
+        (
+            l.search_field().read(cx).focus_handle(cx),
+            l.focus_handle(cx),
+        )
+    });
+    let tab_from_field = |vcx: &mut VisualTestContext| {
+        vcx.update(|window, cx| window.focus(&field, cx));
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.focus_next(cx));
+        vcx.run_until_parked();
+        let on_rows = vcx.update(|window, _| rows.is_focused(window));
+        let on_field = vcx.update(|window, _| field.is_focused(window));
+        (on_rows, on_field)
+    };
+    assert_eq!(tab_from_field(vcx), (true, false), "Tab passed the list");
+    vcx.update(|_, cx| {
+        cx.set_global(KeyboardAccess {
+            all_controls: false,
+        })
+    });
+    assert!(
+        !tab_from_field(vcx).0,
+        "Tab stopped on the list with Full Keyboard Access off"
+    );
+    vcx.update(|_, cx| cx.set_global(KeyboardAccess { all_controls: true }));
+    list.update(vcx, |l, cx| l.set_query("zz".into(), cx));
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_millis(200));
+    vcx.run_until_parked();
+    assert_eq!(
+        tab_from_field(vcx),
+        (false, false),
+        "Tab stopped on an empty list"
+    );
+    // ↓ in the field steps into the list (the open note moves to n2).
+    list.update(vcx, |l, cx| l.set_query(String::new(), cx));
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.focus(&field, cx));
+    vcx.dispatch_action(crate::views::notes::list::SelectNext);
+    vcx.run_until_parked();
+    assert_eq!(
+        stores
+            .navigation
+            .read_with(vcx, |n, _| n.selected_item().cloned()),
+        Some(crate::stores::navigation::AreaItem::Note("n2".into())),
+        "↓ in the field moved nothing"
+    );
+}

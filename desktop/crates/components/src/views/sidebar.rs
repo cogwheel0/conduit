@@ -248,29 +248,6 @@ pub fn row_spinner(id: &str, size: f32, color: Hsla, still: bool) -> AnyElement 
     }
 }
 
-/// What VoiceOver hears for chat row `chat` drawn in `state`: its title,
-/// then its note, its Unread mark or what its answer is doing.
-pub fn chat_row_label(chat: &ChatRow, state: RowState) -> String {
-    let mut label = chat.title.to_string();
-    if let Some(note) = &chat.note {
-        label.push_str(", ");
-        label.push_str(note);
-    }
-    if chat.unread && !chat.streaming && !state.selected {
-        label.push_str(", ");
-        label.push_str(chat.unread_spoken.as_ref().map_or("unread", |s| s.as_ref()));
-    }
-    if chat.streaming {
-        label.push_str(", ");
-        label.push_str(
-            chat.status
-                .as_ref()
-                .map_or("writing an answer", |s| s.as_ref()),
-        );
-    }
-    label
-}
-
 /// What a chat row's lead column holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowMark {
@@ -376,7 +353,6 @@ pub fn chat_row(
         // A row of the sidebar's outline (Finder's and Mail's source lists).
         .role(Role::TreeItem)
         .aria_label(SharedString::from(label))
-        .aria_description(chat.time_spoken.clone())
         .aria_selected(spoken_selection(state.selected, state.keyboard))
         .relative()
         .h(px(m.row_height))
@@ -1700,5 +1676,8 @@ pub fn sync_caption(sync: &SyncState, cx: &App) -> Div {
         .child(div().min_w_0().truncate().child(text.clone()))
 }
 
+mod names;
 #[cfg(test)]
 mod tests;
+
+pub use names::chat_row_label;
