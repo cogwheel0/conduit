@@ -178,7 +178,16 @@ impl PaletteView {
             .update(cx, |p, cx| p.move_selection(down, count, cx));
         let index = self.stores.palette.read(cx).index;
         let label = match self.entries.get(index) {
-            Some(PaletteEntry::Chat { title, .. }) => chat_title(title, cx.l10n()),
+            // As the row's name says it: the title and its date.
+            Some(PaletteEntry::Chat {
+                title,
+                updated_at_ms,
+                ..
+            }) => {
+                let l = cx.l10n();
+                let spoken = dates::stamp(*updated_at_ms, &Local::now(), l).1;
+                format!("{}, {spoken}", chat_title(title, l))
+            }
             Some(PaletteEntry::Command(c)) => c.label.clone(),
             None => return,
         };
@@ -257,9 +266,11 @@ impl PaletteView {
                     updated_at_ms,
                 } => {
                     let title = chat_title(title, &l);
+                    let (date, spoken) = dates::stamp(*updated_at_ms, &now, &l);
                     let mut item =
                         PaletteItem::new(format!("chat-{chat_id}"), IconName::MessageSquare, title)
-                            .trailing(dates::stamp(*updated_at_ms, &now, &l).0)
+                            .trailing(date)
+                            .trailing_spoken(spoken)
                             .matching(&query);
                     if let Some(s) = snippet {
                         let (text, ranges) = parse_snippet(s);
@@ -434,7 +445,8 @@ mod tests {
                 .map(ToString::to_string)
                 .collect()
         });
-        assert_eq!(said, ["New Chat, 2 of 2".to_string()]);
+        let date = dates::stamp(0, &Local::now(), &L10n::new("en")).1;
+        assert_eq!(said, [format!("New Chat, {date}, 2 of 2")]);
     }
 
     #[test]
@@ -480,6 +492,87 @@ mod tests {
             let item = none.iter().find(|i| i.command == c).unwrap();
             assert!(item.shortcut.is_some(), "{c:?} shows no chord");
         }
+    }
+
+    /// VoiceOver hears a row as it shows: a chat's title with its date
+    /// (in the name, which is read with hints off too), a command with its
+    /// shortcut, and the two sections' headings; arrowing onto a chat says
+    /// its date as well.
+    #[gpui_kit::test]
+    fn the_palettes_rows_say_their_date_shortcut_and_section(cx: &mut gpui_kit::TestAppContext) {
+        use conduit_components::announce::AnnouncementLog;
+        use serde_json::Value;
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            AnnouncementLog::install(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        daemon.returns::<conduit_protocol::methods::ChatsList>(
+            serde_json::from_value(serde_json::json!({
+                "chats": [{"id": "c1", "title": "Tide tables", "updatedAtMs": 0}],
+                "folders": [],
+            }))
+            .unwrap(),
+        );
+        stores.chat_list.update(cx, |c, cx| c.refresh(cx));
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| PaletteView::new(s, window, cx));
+        vcx.run_until_parked();
+        view.update_in(vcx, |v, window, cx| v.open(window, cx));
+        vcx.run_until_parked();
+        view.update(vcx, |v, cx| {
+            v.step(true, cx);
+            v.step(false, cx);
+        });
+        let date = dates::stamp(0, &Local::now(), &L10n::new("en")).1;
+        vcx.update(|window, _| {
+            window.simulate_a11y_activation();
+            window.refresh();
+        });
+        vcx.run_until_parked();
+        let json = vcx
+            .update(|window, _| window.debug_a11y_tree_json())
+            .expect("no tree");
+        let tree: Value = serde_json::from_str(&json).unwrap();
+        let nodes: Vec<(String, String, String)> = tree["nodes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .map(|n| {
+                let a = &n["aria"];
+                let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
+                (s("role"), s("label"), s("keyboard_shortcut"))
+            })
+            .collect();
+        let has = |role: &str, label: &str| nodes.iter().any(|n| n.0 == role && n.1 == label);
+        assert!(
+            has("ListBoxOption", &format!("Tide tables, {date}")),
+            "{nodes:?}"
+        );
+        assert!(
+            nodes
+                .iter()
+                .any(|n| n.0 == "ListBoxOption" && n.1 == "New Chat" && !n.2.is_empty()),
+            "{nodes:?}"
+        );
+        assert!(
+            has("Heading", "Recent Chats") && has("Heading", "Commands"),
+            "{nodes:?}"
+        );
+        let said: Vec<String> = vcx.update(|_, cx| {
+            AnnouncementLog::texts(cx)
+                .iter()
+                .map(ToString::to_string)
+                .collect()
+        });
+        assert!(
+            said.last()
+                .is_some_and(|t| t.starts_with(&format!("Tide tables, {date}, 1 of "))),
+            "{said:?}"
+        );
     }
 
     #[gpui_kit::test]

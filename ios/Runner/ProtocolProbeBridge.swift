@@ -18,8 +18,11 @@ import os
 /// it logs `[protocol-probe] open` as the first session opens, then lists the
 /// chats and logs `[protocol-probe] ok N chats`, or `[protocol-probe] failed
 /// <reason>`: again after a restart, not for a second `ready` of the same
-/// start or a session the connection replaces. It logs counts and error
-/// codes only, never a title, an id, an address or any other content.
+/// start or a session the connection replaces. Then it asks the byte routes
+/// for a path none serves and logs `[protocol-probe] bytes ok 404` (the
+/// frames went both ways) or `[protocol-probe] bytes failed <reason>`. It
+/// logs counts, statuses and error codes only, never a title, an id, an
+/// address or any other content.
 @MainActor
 final class ProtocolProbeBridge: ConduitBridge {
   static let shared = ProtocolProbeBridge()
@@ -71,6 +74,7 @@ final class ProtocolProbeBridge: ConduitBridge {
     let connection = HostConnection(
       control: FlutterHostChannel<JSONValue>.control(host.messenger),
       rpc: FlutterHostChannel<String>.rpc(host.messenger),
+      bytes: FlutterHostChannel<Data>.bytes(host.messenger),
       identity: .init(
         clientName: "protocol-probe",
         clientVersion: "1",
@@ -115,6 +119,17 @@ final class ProtocolProbeBridge: ConduitBridge {
           // again under it: this call's result is not the new probe's.
           guard self.connection === connection, connection.hostStart == start else { return }
           self.log(outcome)
+          let bytes: String
+          do {
+            _ = try await connection.fetch("/protocol-probe", query: [:], limit: 1024)
+            bytes = "bytes failed answered"
+          } catch let error as RpcError where error.args["status"] == "404" {
+            bytes = "bytes ok 404"
+          } catch {
+            bytes = "bytes failed \(Self.name((error as? RpcError)?.code))"
+          }
+          guard self.connection === connection, connection.hostStart == start else { return }
+          self.log(bytes)
         }
       case .disconnected(.refused(let refusal)):
         log("failed open \(refusal.rawValue)")

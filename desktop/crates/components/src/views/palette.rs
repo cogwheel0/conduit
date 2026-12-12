@@ -38,6 +38,9 @@ pub struct PaletteItem {
     pub snippet_matches: Vec<Range<usize>>,
     /// Time for chats, a shortcut for commands.
     pub trailing: Option<SharedString>,
+    /// `trailing` as VoiceOver says it, in the row's name (a date spelled
+    /// out); `trailing` itself when unset.
+    pub trailing_spoken: Option<SharedString>,
     /// A command's shortcut, drawn as key-caps.
     pub keys: Option<SharedString>,
 }
@@ -56,11 +59,16 @@ impl PaletteItem {
             snippet: None,
             snippet_matches: vec![],
             trailing: None,
+            trailing_spoken: None,
             keys: None,
         }
     }
     pub fn keys(mut self, keys: impl Into<SharedString>) -> Self {
         self.keys = Some(keys.into());
+        self
+    }
+    pub fn trailing_spoken(mut self, t: impl Into<SharedString>) -> Self {
+        self.trailing_spoken = Some(t.into());
         self
     }
     pub fn trailing(mut self, t: impl Into<SharedString>) -> Self {
@@ -207,9 +215,12 @@ impl Render for CommandPalette {
                     .child(empty.clone()),
             );
         }
-        for section in &self.sections {
+        for (n, section) in self.sections.iter().enumerate() {
             list = list.child(
                 div()
+                    .id(("palette-section", n))
+                    .role(Role::Heading)
+                    .aria_label(section.label.clone())
                     .px(px(10.))
                     .pt(px(8.))
                     .pb(px(2.))
@@ -231,10 +242,14 @@ impl Render for CommandPalette {
                         .map(|rg| (rg.clone(), mark))
                         .collect::<Vec<_>>(),
                 );
-                let label = match &item.snippet {
-                    Some(s) => format!("{}, {s}", item.title),
-                    None => item.title.to_string(),
-                };
+                // What the row shows: its title, its date, the snippet.
+                let mut label = item.title.to_string();
+                if let Some(meta) = item.trailing_spoken.as_ref().or(item.trailing.as_ref()) {
+                    label.push_str(&format!(", {meta}"));
+                }
+                if let Some(snippet) = &item.snippet {
+                    label.push_str(&format!(", {snippet}"));
+                }
                 let (choose, hover) = (self.on_choose.clone(), self.on_hover.clone());
                 let row = index;
                 list = list.child(
@@ -245,17 +260,8 @@ impl Render for CommandPalette {
                         .aria_selected(selected)
                         .aria_position_in_set(index + 1)
                         .aria_size_of_set(total)
-                        // Spoken after the name: the meta, and a command's
-                        // shortcut, as its key-caps show them.
-                        .when_some(
-                            match (item.trailing.clone(), item.keys.clone()) {
-                                (Some(meta), Some(keys)) => {
-                                    Some(SharedString::from(format!("{meta}, {keys}")))
-                                }
-                                (meta, keys) => meta.or(keys),
-                            },
-                            |d, spoken| d.aria_description(spoken),
-                        )
+                        // A command's shortcut, as its key-caps show it.
+                        .when_some(item.keys.clone(), |d, keys| d.aria_keyshortcuts(keys))
                         .h(px(row_h))
                         .px(px(10.))
                         .flex()
