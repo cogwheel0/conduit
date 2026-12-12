@@ -1,0 +1,35 @@
+import 'package:freezed_annotation/freezed_annotation.dart';
+
+part 'answer_presentation.freezed.dart';
+part 'answer_presentation.g.dart';
+
+/// The current answer, with its model resolved against the local catalog.
+@freezed
+abstract class AnswerPresentationDto with _$AnswerPresentationDto {
+  const factory AnswerPresentationDto({
+    String? displayName,
+    String? matchedModelId,
+
+    /// An enabled Regenerate or Retry action is present.
+    required bool canRegenerate,
+
+    /// In display order. Hosts omit unsupported ids and never infer missing actions.
+    required List<AnswerFooterActionDto> footerActions,
+  }) = _AnswerPresentationDto;
+
+  factory AnswerPresentationDto.fromJson(Map<String, dynamic> json) =>
+      _$AnswerPresentationDtoFromJson(json);
+}
+
+@freezed
+abstract class AnswerFooterActionDto with _$AnswerFooterActionDto {
+  const factory AnswerFooterActionDto({
+    /// The action id used by Message Actions, e.g. retry-without-effort.
+    required String id,
+    required bool enabled,
+    required bool showsStop,
+  }) = _AnswerFooterActionDto;
+
+  factory AnswerFooterActionDto.fromJson(Map<String, dynamic> json) =>
+      _$AnswerFooterActionDtoFromJson(json);
+}

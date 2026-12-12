@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-e5e4a0908a1b"
+public let protocolVersion = "wire-ff95eea1589f"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -3981,6 +3981,88 @@ public struct AdminSettingsResult: Codable, Equatable, Sendable, CustomStringCon
     try container.encode(self.notStored, forKey: .notStored)
     try container.encode(self.notKnown, forKey: .notKnown)
     try container.encodeIfPresent(self.read, forKey: .read)
+  }
+}
+
+/// The current answer, with its model resolved against the local catalog.
+public struct AnswerPresentationDto: Codable, Equatable, Sendable {
+  public var displayName: String?
+  public var matchedModelId: String?
+  /// An enabled Regenerate or Retry action is present.
+  public var canRegenerate: Bool
+  /// In display order. Hosts omit unsupported ids and never infer missing actions.
+  public var footerActions: [AnswerFooterActionDto]
+
+  public init(
+    displayName: String? = nil,
+    matchedModelId: String? = nil,
+    canRegenerate: Bool,
+    footerActions: [AnswerFooterActionDto]
+  ) {
+    self.displayName = displayName
+    self.matchedModelId = matchedModelId
+    self.canRegenerate = canRegenerate
+    self.footerActions = footerActions
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case displayName
+    case matchedModelId
+    case canRegenerate
+    case footerActions
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.displayName = try container.decodeIfPresent(String.self, forKey: .displayName)
+    self.matchedModelId = try container.decodeIfPresent(String.self, forKey: .matchedModelId)
+    self.canRegenerate = try container.decode(Bool.self, forKey: .canRegenerate)
+    self.footerActions = try container.decode([AnswerFooterActionDto].self, forKey: .footerActions)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.displayName, forKey: .displayName)
+    try container.encodeIfPresent(self.matchedModelId, forKey: .matchedModelId)
+    try container.encode(self.canRegenerate, forKey: .canRegenerate)
+    try container.encode(self.footerActions, forKey: .footerActions)
+  }
+}
+
+public struct AnswerFooterActionDto: Codable, Equatable, Sendable {
+  /// The action id used by Message Actions, e.g. retry-without-effort.
+  public var id: String
+  public var enabled: Bool
+  public var showsStop: Bool
+
+  public init(
+    id: String,
+    enabled: Bool,
+    showsStop: Bool
+  ) {
+    self.id = id
+    self.enabled = enabled
+    self.showsStop = showsStop
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case enabled
+    case showsStop
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.enabled = try container.decode(Bool.self, forKey: .enabled)
+    self.showsStop = try container.decode(Bool.self, forKey: .showsStop)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.enabled, forKey: .enabled)
+    try container.encode(self.showsStop, forKey: .showsStop)
   }
 }
 
@@ -13205,20 +13287,16 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   public var content: String
   public var timestampMs: Int
   public var model: String?
-  /// The name [model] went by when it answered, as the stored answer keeps
-  /// it (the core's `modelName`): what the header shows when [model] is
-  /// not among the models on offer, as a Hermes answer's agent id after a
-  /// confirmed model switch. Null when the answer kept none.
+  /// The stored model name, independent of the current catalog.
   public var modelName: String?
+  /// Current assistant rows only. Absent means no footer actions.
+  public var answer: AnswerPresentationDto?
   /// True while the daemon is still appending to [content].
   public var streaming: Bool
   /// Set when the turn failed; localized in the UI like every other code.
   public var errorCode: String?
-  /// Other answers to the same prompt, oldest first.
-  ///
-  /// A regenerate creates a sibling on the server instead of replacing
-  /// the answer. Without these, the answer that was regenerated away
-  /// could not be reached from this app at all.
+  /// Earlier answers to the same prompt, oldest first. Regeneration
+  /// creates a sibling on the server and leaves the prior answer in place.
   public var versions: [ChatMessageVersionDto]
   /// What the answer drew on -- web results, files, a knowledge base --
   /// then the sources of earlier answers it cites (Open WebUI numbers
@@ -13301,6 +13379,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     timestampMs: Int,
     model: String? = nil,
     modelName: String? = nil,
+    answer: AnswerPresentationDto? = nil,
     streaming: Bool = false,
     errorCode: String? = nil,
     versions: [ChatMessageVersionDto] = [],
@@ -13329,6 +13408,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.timestampMs = timestampMs
     self.model = model
     self.modelName = modelName
+    self.answer = answer
     self.streaming = streaming
     self.errorCode = errorCode
     self.versions = versions
@@ -13359,6 +13439,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     case timestampMs
     case model
     case modelName
+    case answer
     case streaming
     case errorCode
     case versions
@@ -13390,6 +13471,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.timestampMs = try container.decode(Int.self, forKey: .timestampMs)
     self.model = try container.decodeIfPresent(String.self, forKey: .model)
     self.modelName = try container.decodeIfPresent(String.self, forKey: .modelName)
+    self.answer = try container.decodeIfPresent(AnswerPresentationDto.self, forKey: .answer)
     self.streaming = try container.decodeIfPresent(Bool.self, forKey: .streaming) ?? false
     self.errorCode = try container.decodeIfPresent(String.self, forKey: .errorCode)
     self.versions = try container.decodeIfPresent([ChatMessageVersionDto].self, forKey: .versions) ?? []
@@ -13421,6 +13503,7 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     try container.encode(self.timestampMs, forKey: .timestampMs)
     try container.encodeIfPresent(self.model, forKey: .model)
     try container.encodeIfPresent(self.modelName, forKey: .modelName)
+    try container.encodeIfPresent(self.answer, forKey: .answer)
     try container.encode(self.streaming, forKey: .streaming)
     try container.encodeIfPresent(self.errorCode, forKey: .errorCode)
     try container.encode(self.versions, forKey: .versions)
@@ -54318,7 +54401,9 @@ public enum Conformance {
     "AdminUserQuery",
     "AdminUserRef",
     "AdminUserRow",
+    "AnswerFooterActionDto",
     "AnswerNotice",
+    "AnswerPresentationDto",
     "AnswerRef",
     "AnswerText",
     "ApiKeyCreated",
@@ -55150,7 +55235,9 @@ public enum Conformance {
     case "AdminUserQuery": return try json.roundTrip(AdminUserQuery.self)
     case "AdminUserRef": return try json.roundTrip(AdminUserRef.self)
     case "AdminUserRow": return try json.roundTrip(AdminUserRow.self)
+    case "AnswerFooterActionDto": return try json.roundTrip(AnswerFooterActionDto.self)
     case "AnswerNotice": return try json.roundTrip(AnswerNotice.self)
+    case "AnswerPresentationDto": return try json.roundTrip(AnswerPresentationDto.self)
     case "AnswerRef": return try json.roundTrip(AnswerRef.self)
     case "AnswerText": return try json.roundTrip(AnswerText.self)
     case "ApiKeyCreated": return try json.roundTrip(ApiKeyCreated.self)

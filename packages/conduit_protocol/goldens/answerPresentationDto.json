@@ -1,0 +1,12 @@
+{
+  "displayName": "Example Model",
+  "matchedModelId": "fake-model",
+  "canRegenerate": false,
+  "footerActions": [
+    {
+      "id": "copy",
+      "enabled": true,
+      "showsStop": false
+    }
+  ]
+}

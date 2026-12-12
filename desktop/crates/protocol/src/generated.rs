@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-e5e4a0908a1b";
+pub const PROTOCOL_VERSION: &str = "wire-ff95eea1589f";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -1769,6 +1769,29 @@ impl std::fmt::Debug for AdminSettingsResult {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("AdminSettingsResult(<redacted>)")
     }
+}
+
+/// The current answer, with its model resolved against the local catalog.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnswerPresentationDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched_model_id: Option<String>,
+    /// An enabled Regenerate or Retry action is present.
+    pub can_regenerate: bool,
+    /// In display order. Hosts omit unsupported ids and never infer missing actions.
+    pub footer_actions: Vec<AnswerFooterActionDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnswerFooterActionDto {
+    /// The action id used by Message Actions, e.g. retry-without-effort.
+    pub id: String,
+    pub enabled: bool,
+    pub shows_stop: bool,
 }
 
 /// Apple's Foundation Models: the one on this Mac (`onDevice`), or the one
@@ -5721,23 +5744,20 @@ pub struct ChatMessageDto {
     pub timestamp_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// The name `model` went by when it answered, as the stored answer keeps
-    /// it (the core's `modelName`): what the header shows when `model` is
-    /// not among the models on offer, as a Hermes answer's agent id after a
-    /// confirmed model switch. Null when the answer kept none.
+    /// The stored model name, independent of the current catalog.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_name: Option<String>,
+    /// Current assistant rows only. Absent means no footer actions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<AnswerPresentationDto>,
     /// True while the daemon is still appending to `content`.
     #[serde(default)]
     pub streaming: bool,
     /// Set when the turn failed; localized in the UI like every other code.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
-    /// Other answers to the same prompt, oldest first.
-    ///
-    /// A regenerate creates a sibling on the server instead of replacing
-    /// the answer. Without these, the answer that was regenerated away
-    /// could not be reached from this app at all.
+    /// Earlier answers to the same prompt, oldest first. Regeneration
+    /// creates a sibling on the server and leaves the prior answer in place.
     #[serde(default)]
     pub versions: Vec<ChatMessageVersionDto>,
     /// What the answer drew on -- web results, files, a knowledge base --
@@ -30266,7 +30286,9 @@ pub mod conformance {
         "AdminUserQuery",
         "AdminUserRef",
         "AdminUserRow",
+        "AnswerFooterActionDto",
         "AnswerNotice",
+        "AnswerPresentationDto",
         "AnswerRef",
         "AnswerText",
         "ApiKeyCreated",
@@ -31112,7 +31134,9 @@ pub mod conformance {
             "AdminUserQuery" => roundtrip::<super::AdminUserQuery>(json),
             "AdminUserRef" => roundtrip::<super::AdminUserRef>(json),
             "AdminUserRow" => roundtrip::<super::AdminUserRow>(json),
+            "AnswerFooterActionDto" => roundtrip::<super::AnswerFooterActionDto>(json),
             "AnswerNotice" => roundtrip::<super::AnswerNotice>(json),
+            "AnswerPresentationDto" => roundtrip::<super::AnswerPresentationDto>(json),
             "AnswerRef" => roundtrip::<super::AnswerRef>(json),
             "AnswerText" => roundtrip::<super::AnswerText>(json),
             "ApiKeyCreated" => roundtrip::<super::ApiKeyCreated>(json),

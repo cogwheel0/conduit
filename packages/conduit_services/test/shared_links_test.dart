@@ -136,6 +136,12 @@ void main() {
       check(opened.outcome).equals(SharedLinkOutcome.opened);
       final shown = (await chats.get(opened.chatId!))!;
       check(shown.readOnly).isTrue();
+      final footer = shown.messages.last.answer!;
+      check(footer.canRegenerate).isFalse();
+      check([
+        for (final action in footer.footerActions)
+          if (action.enabled) action.id,
+      ]).deepEquals(['copy', 'share']);
       check(shown.summary.title).equals('Pond liner sizes');
       check([
         for (final m in shown.messages) m.content,

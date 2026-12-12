@@ -594,7 +594,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   /// Whether a merge (Merge Responses) is writing in [chatId].
   @override
-  bool mergeRunning(String chatId) => _sessionOf(chatId)?.merge != null;
+  bool mergeRunning(String chatId) => mergeTarget(chatId) != null;
+
+  @override
+  String? mergeTarget(String chatId) => _sessionOf(chatId)?.merge?.targetId;
 
   @override
   List<ChatMessage>? openMessages(String chatId) {

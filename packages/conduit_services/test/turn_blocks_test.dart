@@ -289,6 +289,16 @@ void main() {
         (m) => m.id == accepted.assistantMessageId,
       );
       expect(question.blocks, isEmpty);
+      expect(question.answer, isNull);
+      final presentation = answer.answer!;
+      expect(presentation.displayName, isNotEmpty);
+      expect(presentation.canRegenerate, isTrue);
+      final actions = presentation.footerActions;
+      expect(
+        actions.map((a) => a.id),
+        containsAllInOrder(['copy', 'tts', 'regenerate', 'share', 'delete']),
+      );
+      expect(actions.firstWhere((a) => a.id == 'tts').enabled, isFalse);
       // The blocks follow the stored copy, which keeps a direct answer's
       // reasoning beside its tool call and text (fix/direct-reasoning-persist),
       // so reopening shows what the live turn ended on.

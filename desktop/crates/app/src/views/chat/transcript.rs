@@ -2242,7 +2242,6 @@ mod tests {
     use crate::views::chat::rows::{self, RowSink};
 
     const VIEWPORT: f32 = 400.;
-
     fn message(id: &str, role: &str, content: &str) -> ChatMessageDto {
         ChatMessageDto {
             context_summary: None,
@@ -2251,6 +2250,7 @@ mod tests {
             parent_id: None,
             slot: None,
             merged: None,
+            answer: None,
             retry_without_effort: false,
             comparison: vec![],
             mergeable_ids: vec![],

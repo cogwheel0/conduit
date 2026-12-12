@@ -1,0 +1,93 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:conduit_core/features/chat/views/transcript_rows.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/src/answer_presentations.dart';
+import 'package:test/test.dart';
+
+void main() {
+  final fixture = File(
+    '../conduit_core/test/fixtures/transcript/protocol_answers.json',
+  );
+  final cases = jsonDecode(fixture.readAsStringSync())['cases'] as List;
+  const models = [Model(id: 'm', name: 'Cedar')];
+  for (final row in cases.cast<Map<String, dynamic>>()) {
+    test(row['name'] as String, () {
+      final hermes = row['hermes'] == true;
+      final held = row['held'] == true;
+      final comparison = row['comparison'] == true;
+      final rejected = row['rejected'] == true;
+      final answer = ChatMessage(
+        id: row['missingId'] == true ? '' : 'a',
+        role: 'assistant',
+        timestamp: DateTime.utc(2026),
+        usage: comparison ? {'total_tokens': 12} : null,
+        content: held
+            ? ''
+            : rejected
+            ? 'Error'
+            : 'A small seedling.',
+        model: row['model'] as String? ?? 'm',
+        isStreaming: row['streaming'] == true,
+        metadata: {
+          if (held) 'completionHeld': true,
+          if (row['voice'] == true) 'voice': {'model': 'm'},
+        },
+      );
+      final messages = [
+        if (row['partial'] != true)
+          ChatMessage(
+            id: 'q',
+            role: 'user',
+            content: 'What grew?',
+            timestamp: DateTime.utc(2026),
+          ),
+        answer,
+      ];
+      final result =
+          AnswerPresentations(
+            messages: messages,
+            models: models,
+            lookup: chatModelLookup(models),
+            chatModel: row['chatModel'] as String?,
+            abilities: ChatAbilities(
+              deleteMessages: !hermes && row['noDelete'] != true,
+              merge: comparison,
+              fork: comparison,
+              branchFromHere: hermes,
+              undoLastTurn: hermes,
+            ),
+            readOnly: row['readOnly'] == true,
+            temporary: row['temporary'] == true,
+            botTitle: hermes ? 'Juniper' : null,
+            mergeTarget: row['mergeTarget'] as String?,
+            answering: row['busy'] == true,
+            includesLatest: row['older'] != true,
+          ).at(
+            messages.length - 1,
+            answer,
+            queued: row['queued'] == true,
+            retryWithoutEffort: rejected,
+            mergeable: comparison,
+          )!;
+      if (row.containsKey('displayName')) {
+        expect(result.displayName, row['displayName']);
+        expect(result.matchedModelId, row['matchedModelId']);
+      }
+      expect(result.canRegenerate, row['canRegenerate']);
+      final actions = result.footerActions;
+      expect(actions.where((a) => a.enabled).map((a) => a.id), row['enabled']);
+      expect(
+        actions.where((a) => !a.enabled).map((a) => a.id),
+        row['disabled'],
+      );
+      expect(actions.any((a) => a.showsStop), isFalse);
+      if (row.containsKey('order')) {
+        expect(actions.map((a) => a.id), row['order']);
+      }
+    });
+  }
+}

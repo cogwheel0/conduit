@@ -62,9 +62,15 @@ import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart'
 import 'package:conduit_core/features/chat/views/transcript_actions.dart'
     show messageCopyText;
 import 'package:conduit_core/features/chat/views/transcript_rows.dart'
-    show transcriptRowIsSkipped;
+    show
+        transcriptRowIsSkipped,
+        chatModelLookup,
+        messageModelNameFallback,
+        assistantContentLooksLikeError;
+import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
+    show chatHermesBotPresentation;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
-    show directContextLengthOverridesProvider;
+    show directContextLengthOverridesProvider, directModelRegistryProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show directModelAdvertisedContextLength;
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart'
@@ -118,7 +124,6 @@ import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageIdentity, ChatStorageKind;
 import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
-import 'package:conduit_core/utils/usage_summary.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesApiServiceProvider;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
@@ -136,6 +141,7 @@ import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
+import 'answer_presentations.dart';
 import 'block_parser_worker.dart';
 import 'chat_settings_service.dart';
 import 'direct_files_service.dart';
@@ -217,6 +223,7 @@ abstract interface class ChatTurns {
   Iterable<String> get activeChatIds;
   bool isRunning(String chatId);
   bool mergeRunning(String chatId);
+  String? mergeTarget(String chatId);
   void forgetIdle(String chatId);
 
   /// Waits (briefly) for [chatId]'s last answer to reach the stored copy, so
@@ -678,7 +685,13 @@ final class ChatsService {
           ? turns?.openMessages(id) ?? page.messages
           : page.messages;
       return ChatOlderResult(
-        messages: await _messages(messages),
+        messages: await _messages(
+          messages,
+          chatId: id,
+          hermes: _hermes.chatState(sessionId),
+          abilities: _hermes.abilities(sessionId),
+          includesLatest: page.reset,
+        ),
         hasOlder: page.hasOlder,
         reset: page.reset,
       );
@@ -705,6 +718,8 @@ final class ChatsService {
       final parsedMessages = await _messages(
         conversation.messages,
         conversation: conversation,
+        readOnly: true,
+        chatId: id,
       );
       if (!account.isCurrent || _sharedLinks.read(id) == null) return null;
       return ChatDetail(
@@ -783,7 +798,14 @@ final class ChatsService {
         final title =
             await hermes.titleOf(sessionId) ??
             (messages.isEmpty ? '' : messages.first.content.split('\n').first);
-        final parsedMessages = await _messages(messages);
+        final state = hermes.chatState(sessionId);
+        final abilities = hermes.abilities(sessionId);
+        final parsedMessages = await _messages(
+          messages,
+          chatId: id,
+          hermes: state,
+          abilities: abilities,
+        );
         // A restore, undo, or gateway reconnect while title or parsing ran:
         // the transcript read above may include removed turns, so read again.
         // So too an older page that came in meanwhile: what this answer says
@@ -803,8 +825,8 @@ final class ChatsService {
           messages: parsedMessages,
           // Its history's actions, its agent's work, and its context
           // window and usage.
-          abilities: hermes.abilities(sessionId),
-          hermes: hermes.chatState(sessionId),
+          abilities: abilities,
+          hermes: state,
           hasOlder: hermes.hasOlder(sessionId),
         );
       }
@@ -827,11 +849,14 @@ final class ChatsService {
         updatedAt: now,
         messages: messages,
       );
+      final abilities = await _abilities(conversation, temporary: true);
       final parsedMessages = await _messages(
         messages,
+        chatId: id,
         conversation: conversation,
+        temporary: true,
+        abilities: abilities,
       );
-      final abilities = await _abilities(conversation, temporary: true);
       if (!account.isCurrent || !_temporary.contains(id)) return null;
       return ChatDetail(
         summary: ChatSummary(
@@ -902,12 +927,17 @@ final class ChatsService {
     final shareId = conversation.shareId;
     final queued =
         await _queued?.forChat(id) ?? const <String, QueuedCompletionDto>{};
+    var abilities = await _abilities(conversation, temporary: appTemporary);
     final parsedMessages = await _messages(
       conversation.messages,
+      chatId: id,
+      readOnly: opened.readOnly,
+      answering: opened.answering,
+      temporary: appTemporary,
+      abilities: abilities,
       conversation: conversation,
       queued: queued,
     );
-    var abilities = await _abilities(conversation, temporary: appTemporary);
     // The app's chat not stored yet has a `local:` id, as a temporary chat
     // does; only a temporary one is saved with Save Chat.
     if (open != null && !appTemporary) {
@@ -3244,12 +3274,15 @@ final class ChatsService {
     menu: chatMenuAbilitiesOf(_container, conversation),
   );
 
-  /// [messages] as the windows draw them. [conversation], when given, is the
-  /// chat they belong to, which decides whether a failed answer offers Retry
-  /// Without Reasoning Effort. [queued] holds the answers waiting to go out,
-  /// by id.
   Future<List<ChatMessageDto>> _messages(
     List<core.ChatMessage> messages, {
+    required String chatId,
+    ChatAbilities abilities = const ChatAbilities(),
+    HermesChatDto? hermes,
+    bool readOnly = false,
+    bool temporary = false,
+    bool answering = false,
+    bool includesLatest = true,
     Conversation? conversation,
     Map<String, QueuedCompletionDto> queued =
         const <String, QueuedCompletionDto>{},
@@ -3257,7 +3290,8 @@ final class ChatsService {
     final byId = <String, core.ChatMessage>{
       for (final message in messages) message.id: message,
     };
-    final models = _modelsById();
+    final catalog = _catalog();
+    final models = {for (final model in catalog) model.id: model};
     final citations = ConversationCitations(messages);
 
     final carriedByMessage = <List<core.ChatSourceReference>>[];
@@ -3306,10 +3340,29 @@ final class ChatsService {
 
     final prepared = await blocks.prepare(entries, _blockParser);
 
+    final answers = AnswerPresentations(
+      messages: messages,
+      models: catalog,
+      abilities: abilities,
+      lookup: chatModelLookup(
+        catalog,
+        directModelRegistry: _container.read(directModelRegistryProvider),
+      ),
+      botTitle:
+          hermes?.bot?.title ?? chatHermesBotPresentation(conversation)?.title,
+      readOnly: readOnly || (hermes?.readOnly ?? false),
+      temporary: temporary,
+      includesLatest: includesLatest,
+      answering: answering || (turns?.isRunning(chatId) ?? false),
+      mergeTarget: turns?.mergeTarget(chatId),
+      chatModel: conversation?.model,
+    );
     return <ChatMessageDto>[
       for (var i = 0; i < messages.length; i++)
         _message(
           messages[i],
+          index: i,
+          answers: answers,
           parent: byId[messages[i].metadata?['parentId']?.toString()],
           conversation: conversation,
           models: models,
@@ -3327,13 +3380,11 @@ final class ChatsService {
     ];
   }
 
-  /// The models on offer, by id, as the account last listed them.
-  Map<String, Model> _modelsById() {
+  List<Model> _catalog() {
     try {
-      final models = _container.read(modelsProvider).value ?? const <Model>[];
-      return <String, Model>{for (final model in models) model.id: model};
+      return _container.read(modelsProvider).value ?? const <Model>[];
     } on Object {
-      return const <String, Model>{};
+      return const <Model>[];
     }
   }
 
@@ -3352,6 +3403,8 @@ final class ChatsService {
 
   ChatMessageDto _message(
     core.ChatMessage message, {
+    required int index,
+    required AnswerPresentations answers,
     core.ChatMessage? parent,
     Conversation? conversation,
     Map<String, Model> models = const <String, Model>{},
@@ -3372,6 +3425,13 @@ final class ChatsService {
           ?.whereType<String>(),
     };
     final merged = message.mergedResponse?.content.trim();
+    final retry = _retryWithoutEffort(message, conversation, models);
+    final mergeableIds = !compared
+        ? const <String>[]
+        : [
+            for (final a in group.mergeableAnswers(shownId: message.id))
+              a.messageId,
+          ];
     return ChatMessageDto(
       id: message.id,
       role: message.role,
@@ -3396,7 +3456,7 @@ final class ChatsService {
               ...version.sources,
               ...versionsCarried[index],
             ]),
-            usage: _usage(
+            usage: answerUsage(
               version.usage,
               contextLength: _contextLength(version.model, models),
             ),
@@ -3404,7 +3464,7 @@ final class ChatsService {
             artifacts:
                 parsedVersions[index]?.artifacts ?? const <ArtifactDto>[],
             slot: compared ? (version.modelIdx ?? 0) : null,
-            merged: _mergedText(version.merged),
+            merged: mergedAnswerText(version.merged),
             streaming: unfinished.contains(version.id),
             errorCode: version.error == null
                 ? null
@@ -3412,7 +3472,7 @@ final class ChatsService {
           ),
       ],
       sources: chatSourceDtos([...message.sources, ...carriedHere]),
-      usage: _usage(
+      usage: answerUsage(
         message.usage,
         contextLength: _contextLength(message.model, models),
       ),
@@ -3426,7 +3486,17 @@ final class ChatsService {
       parentId: message.metadata?['parentId']?.toString(),
       slot: compared ? message.modelSlot : null,
       merged: merged == null || merged.isEmpty ? null : merged,
-      retryWithoutEffort: _retryWithoutEffort(message, conversation, models),
+      retryWithoutEffort: retry,
+      answer: answers.at(
+        index,
+        message,
+        queued: queued != null,
+        retryWithoutEffort: retry,
+        mergeable:
+            group?.parentId != null &&
+            mergeableIds.length >= 2 &&
+            mergeableIds.contains(message.id),
+      ),
       comparison: !compared
           ? const <ComparisonSlotDto>[]
           : <ComparisonSlotDto>[
@@ -3439,22 +3509,11 @@ final class ChatsService {
                   model: slot.current.model,
                 ),
             ],
-      mergeableIds: !compared
-          ? const <String>[]
-          : <String>[
-              for (final answer in group.mergeableAnswers(shownId: message.id))
-                answer.messageId,
-            ],
+      mergeableIds: mergeableIds,
       siblingIds: siblingIdsOf(message, parent),
       queued: assistant ? queued : null,
       held: message.isHeldByServer,
     );
-  }
-
-  /// A saved merge's text, from Open WebUI's `{status, content}`.
-  static String? _mergedText(Map<String, dynamic>? raw) {
-    final text = ChatMergedResponse.tryFrom(raw)?.content.trim();
-    return text == null || text.isEmpty ? null : text;
   }
 
   /// Whether [message], a failed answer of [conversation], was refused over
@@ -3468,13 +3527,7 @@ final class ChatsService {
     if (message.role != 'assistant' || conversation == null) return false;
     final error = message.error?.content;
     final content = message.content;
-    final failed =
-        error != null ||
-        content.contains('⚠️') ||
-        content.contains('Error') ||
-        content.contains('timeout') ||
-        content.contains('retry options');
-    if (!failed) return false;
+    if (error == null && !assistantContentLooksLikeError(content)) return false;
     try {
       return isReasoningEffortRejection(
         _ConversationReader(_container, conversation),
@@ -3485,42 +3538,10 @@ final class ChatsService {
       return false;
     }
   }
-
-  /// The core's reading of whatever shape the provider reported in; null
-  /// when it reported nothing usable.
-  static ChatUsageDto? _usage(
-    Map<String, dynamic>? usage, {
-    int? contextLength,
-  }) {
-    if (usage == null) return null;
-    final summary = UsageSummary.fromUsage(usage);
-    if (summary.isEmpty) return null;
-    return ChatUsageDto(
-      contextLength: contextLength,
-      contextTokens: summary.contextTokens,
-      incomplete: summary.incomplete,
-      generationPerSecond: summary.generationPerSecond,
-      generationTokens: summary.generationTokens,
-      promptPerSecond: summary.promptPerSecond,
-      promptTokens: summary.promptTokens,
-      reasoningTokens: summary.reasoningTokens,
-      totalTokens: summary.totalTokens,
-      totalSeconds: summary.totalSeconds,
-      queueSeconds: summary.queueSeconds,
-      loadSeconds: summary.loadSeconds,
-    );
-  }
 }
 
-/// The name [message]'s model went by when it answered, as the stored
-/// answer keeps it (`modelName`, or `model_name` as some servers write it);
-/// null when it kept none. The phone's header falls back to it when the
-/// model is not among those on offer (a Hermes answer's agent id after a
-/// confirmed model switch), and a window does the same.
-String? answerModelNameOf(core.ChatMessage message) => _nonEmpty(
-  (message.metadata?['modelName'] ?? message.metadata?['model_name'])
-      ?.toString(),
-);
+String? answerModelNameOf(core.ChatMessage message) =>
+    messageModelNameFallback(message);
 
 String? _nonEmpty(String? value) {
   final trimmed = value?.trim();

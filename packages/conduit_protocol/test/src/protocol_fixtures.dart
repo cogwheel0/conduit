@@ -4744,8 +4744,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     answerIds: <String>['msg-b1', 'msg-b2'],
     model: 'fake-model-b',
   ),
+  'answerFooterActionDto': _copyAction,
+  'answerPresentationDto': _answer,
   'chatMessageCompared': const ChatMessageDto(
     id: 'msg-a1',
+    answer: _answer,
     role: 'assistant',
     content: 'Two coats are enough.',
     timestampMs: 1758412800000,
@@ -6416,3 +6419,15 @@ final Map<String, Object> protocolFixtures = <String, Object>{
 /// Every fixture's `toJson`, so the checker can encode without `dynamic`.
 Map<String, dynamic> encodeFixture(Object fixture) =>
     (fixture as dynamic).toJson() as Map<String, dynamic>;
+
+const _copyAction = AnswerFooterActionDto(
+  id: 'copy',
+  enabled: true,
+  showsStop: false,
+);
+const _answer = AnswerPresentationDto(
+  displayName: 'Example Model',
+  matchedModelId: 'fake-model',
+  canRegenerate: false,
+  footerActions: [_copyAction],
+);

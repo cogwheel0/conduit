@@ -65,6 +65,7 @@ fn chat_value() -> Value {
                 parent_id: None,
                 slot: None,
                 merged: None,
+                answer: None,
                 retry_without_effort: false,
                 comparison: vec![],
                 mergeable_ids: vec![],

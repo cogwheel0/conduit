@@ -776,6 +776,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'folderSummaryIcon': FolderSummary.fromJson,
       'chatSummaryUnread': ChatSummary.fromJson,
       'comparisonSlotDto': ComparisonSlotDto.fromJson,
+      'answerFooterActionDto': AnswerFooterActionDto.fromJson,
+      'answerPresentationDto': AnswerPresentationDto.fromJson,
       'chatMessageCompared': ChatMessageDto.fromJson,
       'chatMessageServerWritten': ChatMessageDto.fromJson,
       'serverWrittenRowDto': ServerWrittenRowDto.fromJson,

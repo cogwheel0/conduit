@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'answer_presentation.dart';
 import 'blocks.dart';
 import 'hermes.dart';
 
@@ -193,11 +194,11 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     required int timestampMs,
     String? model,
 
-    /// The name [model] went by when it answered, as the stored answer keeps
-    /// it (the core's `modelName`): what the header shows when [model] is
-    /// not among the models on offer, as a Hermes answer's agent id after a
-    /// confirmed model switch. Null when the answer kept none.
+    /// The stored model name, independent of the current catalog.
     String? modelName,
+
+    /// Current assistant rows only. Absent means no footer actions.
+    AnswerPresentationDto? answer,
 
     /// True while the daemon is still appending to [content].
     @Default(false) bool streaming,
@@ -205,11 +206,8 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// Set when the turn failed; localized in the UI like every other code.
     String? errorCode,
 
-    /// Other answers to the same prompt, oldest first.
-    ///
-    /// A regenerate creates a sibling on the server instead of replacing
-    /// the answer. Without these, the answer that was regenerated away
-    /// could not be reached from this app at all.
+    /// Earlier answers to the same prompt, oldest first. Regeneration
+    /// creates a sibling on the server and leaves the prior answer in place.
     @Default(<ChatMessageVersionDto>[]) List<ChatMessageVersionDto> versions,
 
     /// What the answer drew on -- web results, files, a knowledge base --

@@ -10015,6 +10015,27 @@ const Map<String, String> protocolGoldens = <String, String>{
   "model": "fake-model-b"
 }''',
 
+  'answerFooterActionDto': r'''
+{
+  "id": "copy",
+  "enabled": true,
+  "showsStop": false
+}''',
+
+  'answerPresentationDto': r'''
+{
+  "displayName": "Example Model",
+  "matchedModelId": "fake-model",
+  "canRegenerate": false,
+  "footerActions": [
+    {
+      "id": "copy",
+      "enabled": true,
+      "showsStop": false
+    }
+  ]
+}''',
+
   'chatMessageCompared': r'''
 {
   "id": "msg-a1",
@@ -10022,6 +10043,18 @@ const Map<String, String> protocolGoldens = <String, String>{
   "content": "Two coats are enough.",
   "timestampMs": 1758412800000,
   "model": "fake-model",
+  "answer": {
+    "displayName": "Example Model",
+    "matchedModelId": "fake-model",
+    "canRegenerate": false,
+    "footerActions": [
+      {
+        "id": "copy",
+        "enabled": true,
+        "showsStop": false
+      }
+    ]
+  },
   "streaming": false,
   "versions": [
     {
