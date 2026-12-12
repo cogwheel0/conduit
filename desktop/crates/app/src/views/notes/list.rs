@@ -240,8 +240,9 @@ pub struct NotesList {
     query: String,
     /// The search's matches (None: not searching, or not answered yet).
     results: Option<Vec<NoteSummary>>,
-    /// The query `results` answers, and how many searches have answered:
-    /// "No Notes Found" is said once per answer, when it comes.
+    /// The query `results` answers (None while a search is out), and how
+    /// many searches have answered: "No Notes Found" is said once per
+    /// answer, when it comes.
     answered: Option<String>,
     answers: u64,
     closed: HashSet<Group>,
@@ -269,7 +270,7 @@ impl NotesList {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let subscriptions = vec![
             cx.observe(&stores.areas, |this, _, cx| {
-                this.refresh_search(cx);
+                this.refresh_search(false, cx);
                 this.rebuild(cx);
             }),
             cx.subscribe_in(&search, window, |this, input, e: &InputEvent, _, cx| {
@@ -404,7 +405,7 @@ impl NotesList {
             self.rebuild(cx);
             return;
         }
-        self.refresh_search(cx);
+        self.refresh_search(true, cx);
     }
 
     /// The search field, for the E2E.
@@ -412,9 +413,18 @@ impl NotesList {
         &self.search
     }
 
-    fn refresh_search(&mut self, cx: &mut Context<Self>) {
+    /// Searches again for the query: `asked` by the user (typing), or
+    /// re-read as the notes changed. Only an asked search's answer is
+    /// heard, or a re-read that replaces one still out.
+    fn refresh_search(&mut self, asked: bool, cx: &mut Context<Self>) {
         if !self.is_searching() {
             return;
+        }
+        let heard = asked || self.answered.is_none();
+        if asked {
+            // Until this search's own answer comes, nothing has answered
+            // it (even a query typed back to one answered before).
+            self.answered = None;
         }
         let rpc = self.stores.connection.read(cx).rpc();
         let query = self.query.clone();
@@ -436,7 +446,9 @@ impl NotesList {
                     Ok(list) => {
                         this.results = Some(list.notes);
                         this.answered = Some(query);
-                        this.answers += 1;
+                        if heard {
+                            this.answers += 1;
+                        }
                     }
                     Err(e) => log::warn!("notes.list (search): {e}"),
                 }

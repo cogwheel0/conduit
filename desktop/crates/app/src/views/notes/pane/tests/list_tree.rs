@@ -198,10 +198,35 @@ fn each_search_that_finds_nothing_is_heard_once_when_it_answers(cx: &mut gpui_ki
         3,
         "a third search with no match went unheard"
     );
+    // A key, a frame, then Backspace to the text already answered, before
+    // either answer: quiet until the search now out answers, then once.
+    search("zzqqx", vcx);
+    assert_eq!(heard_none_found(vcx), 3, "said while typing");
+    search("zzqq", vcx);
+    assert_eq!(
+        heard_none_found(vcx),
+        3,
+        "said again after Backspace, before the answer"
+    );
+    answer(vcx);
+    assert_eq!(
+        heard_none_found(vcx),
+        4,
+        "the answer after Backspace went unheard or was said twice"
+    );
+    // The notes read again (a sync) while the search shows nothing: the
+    // same answer again is not news.
+    stores.areas.update(vcx, |a, cx| a.refresh(Area::Notes, cx));
+    answer(vcx);
+    assert_eq!(
+        heard_none_found(vcx),
+        4,
+        "said again when the notes were re-read"
+    );
     // A search that finds a note, then clearing the field: quiet.
     search("trail", vcx);
     answer(vcx);
     search("", vcx);
     answer(vcx);
-    assert_eq!(heard_none_found(vcx), 3);
+    assert_eq!(heard_none_found(vcx), 4);
 }
