@@ -1154,6 +1154,7 @@
   "processingRecording": "Обработка...",
   "audioRecordingSaved": "Аудиозапись сохранена",
   "microphonePermissionDenied": "Доступ к микрофону запрещён",
+  "speechRecognitionPermissionDenied": "Доступ к распознаванию речи запрещён",
   "recordingFailed": "Ошибка записи",
   "removeFileConfirm": "Удалить этот файл из заметки?",
   "fileRemoved": "Файл удалён",

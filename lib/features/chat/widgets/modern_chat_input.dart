@@ -235,6 +235,20 @@ List<IOSSystemContextMenuItem> buildComposerSystemContextMenuItems({
   return items;
 }
 
+/// Whether the composer takes a pasted image for the selected model, read
+/// through [read]: the native chat page offers paste by it too.
+bool composerAcceptsImageInput(ComposerRead read) {
+  final model = read(selectedModelProvider);
+  if (model == null) return false;
+  if (isHermesModel(model)) {
+    // Hermes image input is opt-in. Older servers and capabilities still in
+    // flight must remain text-only rather than accepting an attachment the
+    // transport cannot faithfully deliver.
+    return read(hermesCapabilitiesProvider).asData?.value.inputImages == true;
+  }
+  return read(visionCapableModelsProvider).contains(model.id);
+}
+
 /// Whether the selected model may accept locally pasted/picked images.
 /// Reserved direct identities fail closed when their mutable registry binding
 /// has been removed or replaced.
@@ -3499,18 +3513,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     );
   }
 
-  bool get _selectedModelAcceptsImageInput {
-    final model = ref.read(selectedModelProvider);
-    if (model == null) return false;
-    if (isHermesModel(model)) {
-      // Hermes image input is opt-in. Older servers and capabilities still in
-      // flight must remain text-only rather than accepting an attachment the
-      // transport cannot faithfully deliver.
-      return ref.read(hermesCapabilitiesProvider).asData?.value.inputImages ==
-          true;
-    }
-    return ref.read(visionCapableModelsProvider).contains(model.id);
-  }
+  bool get _selectedModelAcceptsImageInput =>
+      composerAcceptsImageInput(ref.read);
 
   ComposerOverflowAttachmentAvailability get _overflowAttachmentAvailability =>
       _attachmentAvailability(ref.read);
@@ -6367,8 +6371,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                 }
               });
               if (!saved) {
-                _showVoiceUnavailable(
-                  AppLocalizations.of(context)!.errorMessage,
+                unawaited(
+                  _showVoiceRefused(AppLocalizations.of(context)!.errorMessage),
                 );
               } else {
                 // The saved recording's repair row is the standard page's.
@@ -6396,9 +6400,11 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     } catch (_) {
       await _recordingSession?.close().catchError((Object _) {});
       if (!mounted) return;
-      _showVoiceUnavailable(
-        AppLocalizations.of(context)?.errorMessage ??
-            'Failed to start voice input',
+      unawaited(
+        _showVoiceRefused(
+          AppLocalizations.of(context)?.errorMessage ??
+              'Failed to start voice input',
+        ),
       );
       setState(() => _isRecording = false);
     } finally {
@@ -6526,6 +6532,37 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       message: message,
       type: AdaptiveSnackBarType.warning,
       duration: const Duration(seconds: 2),
+    );
+  }
+
+  /// Dictation could not listen: what the person turned off for the app,
+  /// with a way to its Settings, or else [otherwise].
+  Future<void> _showVoiceRefused(String otherwise) async {
+    final refusal = await _voiceInputService.refusal();
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context)!;
+    final message = switch (refusal) {
+      VoiceInputRefusal.microphone => l10n.microphonePermissionDenied,
+      VoiceInputRefusal.speechRecognition =>
+        l10n.speechRecognitionPermissionDenied,
+      null => null,
+    };
+    if (message == null) return _showVoiceUnavailable(otherwise);
+    void open() => unawaited(_voiceInputService.openSystemSettings());
+    if (widget.nativePage?.composerNotice(
+          message,
+          action: l10n.openSettings,
+          onAction: open,
+        ) ??
+        false) {
+      return;
+    }
+    AdaptiveSnackBar.show(
+      context,
+      message: message,
+      type: AdaptiveSnackBarType.warning,
+      action: l10n.openSettings,
+      onActionPressed: open,
     );
   }
 

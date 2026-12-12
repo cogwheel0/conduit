@@ -80,17 +80,11 @@
     /// Copies `file` into the staging folder under a fresh name ending in
     /// `name`; nil when it cannot.
     nonisolated static func stage(_ file: URL, name: String) -> URL? {
-      do {
-        let folder = StagedPicks.directory
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let safe = name.replacingOccurrences(of: "/", with: "_")
-        let target = folder.appendingPathComponent("\(UUID().uuidString.lowercased())-\(safe)")
-        try FileManager.default.copyItem(at: file, to: target)
-        return target
-      } catch {
+      guard let copy = StagedPicks.copy(file, name: name) else {
         log.error("pick-copy-failed")
         return nil
       }
+      return copy
     }
 
     fileprivate func hand(_ staged: [(URL, String)], failed: Int, images: Bool, token: Int) {

@@ -466,6 +466,10 @@ enum PlatformNativeChatPageHandOffKind: Int, CaseIterable {
   /// The person pressed the action the composer's notice `revision`
   /// offered ([PlatformNativeChatPageState.composerNoticeAction]).
   case composerNoticeAction = 21
+  /// Attach the images pasted into the field (`paths`, shown as `names`).
+  case pasteImages = 22
+  /// Start a voice call; its screen is Flutter's page's, which shows it.
+  case voiceCall = 23
 }
 
 /// How a system-browser sign-in ended.
@@ -4559,16 +4563,17 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
   var composerNotice: String? = nil
   var composerNoticeRevision: Int64
   /// What the composer's notice offers to do about it, as its button's
-  /// label (Retry, for a draft that could not be read or saved): pressed,
-  /// it comes back as a `composerNoticeAction` hand-off with the notice's
-  /// revision. Null: the notice only says.
+  /// label (Retry, Open Settings): pressed, it comes back as a
+  /// `composerNoticeAction` hand-off with the notice's revision; null: none.
   var composerNoticeAction: String? = nil
   /// The composer's attach panel, as the standard page's plus lists it for
   /// the chat's backend and model; empty: plus is hidden; null: not listed
   /// yet (plus shows, with the last list the page had).
   var attachActions: [PlatformKeyboardAttachmentActionConfig]? = nil
-  /// The composer's tray: its files and context.
+  /// The composer's tray: its files and context; [pastesImages]: it takes
+  /// a pasted image (the model reads images).
   var tray: [PlatformNativeChatTrayItem]
+  var pastesImages: Bool
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -4606,6 +4611,7 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
     let composerNoticeAction: String? = nilOrValue(pigeonVar_list[30])
     let attachActions: [PlatformKeyboardAttachmentActionConfig]? = nilOrValue(pigeonVar_list[31])
     let tray = pigeonVar_list[32] as! [PlatformNativeChatTrayItem]
+    let pastesImages = pigeonVar_list[33] as! Bool
 
     return PlatformNativeChatPageState(
       chatId: chatId,
@@ -4640,7 +4646,8 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
       composerNoticeRevision: composerNoticeRevision,
       composerNoticeAction: composerNoticeAction,
       attachActions: attachActions,
-      tray: tray
+      tray: tray,
+      pastesImages: pastesImages
     )
   }
   func toList() -> [Any?] {
@@ -4678,13 +4685,14 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
       composerNoticeAction,
       attachActions,
       tray,
+      pastesImages,
     ]
   }
   static func == (lhs: PlatformNativeChatPageState, rhs: PlatformNativeChatPageState) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.model, rhs.model) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.showsModel, rhs.showsModel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readOnly, rhs.readOnly) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.temporary, rhs.temporary) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.hermes, rhs.hermes) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.answering, rhs.answering) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.temporaryAction, rhs.temporaryAction) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.temporaryActionEnabled, rhs.temporaryActionEnabled) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.computer, rhs.computer) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.showsNewChat, rhs.showsNewChat) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.rightToLeft, rhs.rightToLeft) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.languageTag, rhs.languageTag) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageColor, rhs.pageColor) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageTextColor, rhs.pageTextColor) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draft, rhs.draft) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draftChatId, rhs.draftChatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draftRead, rhs.draftRead) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draftRevision, rhs.draftRevision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sendOnEnter, rhs.sendOnEnter) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.regenerates, rhs.regenerates) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.deletes, rhs.deletes) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.inlineActions, rhs.inlineActions) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readAloudMessageId, rhs.readAloudMessageId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readAloud, rhs.readAloud) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readAloudUsable, rhs.readAloudUsable) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.dictation, rhs.dictation) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.composerNotice, rhs.composerNotice) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.composerNoticeRevision, rhs.composerNoticeRevision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.composerNoticeAction, rhs.composerNoticeAction) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.attachActions, rhs.attachActions) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.tray, rhs.tray)
+    return ConduitPlatformApisPigeonInternal.deepEquals(lhs.chatId, rhs.chatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.title, rhs.title) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.model, rhs.model) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.showsModel, rhs.showsModel) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readOnly, rhs.readOnly) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.temporary, rhs.temporary) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.hermes, rhs.hermes) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.answering, rhs.answering) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.temporaryAction, rhs.temporaryAction) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.temporaryActionEnabled, rhs.temporaryActionEnabled) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.computer, rhs.computer) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.showsNewChat, rhs.showsNewChat) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.rightToLeft, rhs.rightToLeft) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.languageTag, rhs.languageTag) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageColor, rhs.pageColor) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pageTextColor, rhs.pageTextColor) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draft, rhs.draft) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draftChatId, rhs.draftChatId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draftRead, rhs.draftRead) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.draftRevision, rhs.draftRevision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.sendOnEnter, rhs.sendOnEnter) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.regenerates, rhs.regenerates) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.deletes, rhs.deletes) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.inlineActions, rhs.inlineActions) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readAloudMessageId, rhs.readAloudMessageId) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readAloud, rhs.readAloud) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.readAloudUsable, rhs.readAloudUsable) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.dictation, rhs.dictation) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.composerNotice, rhs.composerNotice) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.composerNoticeRevision, rhs.composerNoticeRevision) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.composerNoticeAction, rhs.composerNoticeAction) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.attachActions, rhs.attachActions) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.tray, rhs.tray) && ConduitPlatformApisPigeonInternal.deepEquals(lhs.pastesImages, rhs.pastesImages)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -4722,10 +4730,11 @@ struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
     ConduitPlatformApisPigeonInternal.deepHash(value: composerNoticeAction, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: attachActions, hasher: &hasher)
     ConduitPlatformApisPigeonInternal.deepHash(value: tray, hasher: &hasher)
+    ConduitPlatformApisPigeonInternal.deepHash(value: pastesImages, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlatformNativeChatPageState(chatId: \(String(describing: chatId)), title: \(String(describing: title)), model: \(String(describing: model)), showsModel: \(String(describing: showsModel)), readOnly: \(String(describing: readOnly)), temporary: \(String(describing: temporary)), hermes: \(String(describing: hermes)), answering: \(String(describing: answering)), temporaryAction: \(String(describing: temporaryAction)), temporaryActionEnabled: \(String(describing: temporaryActionEnabled)), computer: \(String(describing: computer)), showsNewChat: \(String(describing: showsNewChat)), rightToLeft: \(String(describing: rightToLeft)), languageTag: \(String(describing: languageTag)), pageColor: \(String(describing: pageColor)), pageTextColor: \(String(describing: pageTextColor)), draft: \(String(describing: draft)), draftChatId: \(String(describing: draftChatId)), draftRead: \(String(describing: draftRead)), draftRevision: \(String(describing: draftRevision)), sendOnEnter: \(String(describing: sendOnEnter)), regenerates: \(String(describing: regenerates)), deletes: \(String(describing: deletes)), inlineActions: \(String(describing: inlineActions)), readAloudMessageId: \(String(describing: readAloudMessageId)), readAloud: \(String(describing: readAloud)), readAloudUsable: \(String(describing: readAloudUsable)), dictation: \(String(describing: dictation)), composerNotice: \(String(describing: composerNotice)), composerNoticeRevision: \(String(describing: composerNoticeRevision)), composerNoticeAction: \(String(describing: composerNoticeAction)), attachActions: \(String(describing: attachActions)), tray: \(String(describing: tray)))"
+    return "PlatformNativeChatPageState(chatId: \(String(describing: chatId)), title: \(String(describing: title)), model: \(String(describing: model)), showsModel: \(String(describing: showsModel)), readOnly: \(String(describing: readOnly)), temporary: \(String(describing: temporary)), hermes: \(String(describing: hermes)), answering: \(String(describing: answering)), temporaryAction: \(String(describing: temporaryAction)), temporaryActionEnabled: \(String(describing: temporaryActionEnabled)), computer: \(String(describing: computer)), showsNewChat: \(String(describing: showsNewChat)), rightToLeft: \(String(describing: rightToLeft)), languageTag: \(String(describing: languageTag)), pageColor: \(String(describing: pageColor)), pageTextColor: \(String(describing: pageTextColor)), draft: \(String(describing: draft)), draftChatId: \(String(describing: draftChatId)), draftRead: \(String(describing: draftRead)), draftRevision: \(String(describing: draftRevision)), sendOnEnter: \(String(describing: sendOnEnter)), regenerates: \(String(describing: regenerates)), deletes: \(String(describing: deletes)), inlineActions: \(String(describing: inlineActions)), readAloudMessageId: \(String(describing: readAloudMessageId)), readAloud: \(String(describing: readAloud)), readAloudUsable: \(String(describing: readAloudUsable)), dictation: \(String(describing: dictation)), composerNotice: \(String(describing: composerNotice)), composerNoticeRevision: \(String(describing: composerNoticeRevision)), composerNoticeAction: \(String(describing: composerNoticeAction)), attachActions: \(String(describing: attachActions)), tray: \(String(describing: tray)), pastesImages: \(String(describing: pastesImages)))"
   }
 }
 
@@ -4754,7 +4763,7 @@ struct PlatformNativeChatPageHandOff: Hashable, CustomStringConvertible {
   var version: Int64? = nil
   /// Whether the send a `sendSettled` names was taken.
   var accepted: Bool? = nil
-  /// The files an `attachFiles` attaches, and their names.
+  /// The files an `attachFiles` or `pasteImages` attaches, and their names.
   var paths: [String]? = nil
   var names: [String]? = nil
   /// Whether an `attachFiles`' files are photos.

@@ -1149,6 +1149,7 @@
   "processingRecording": "Traitement...",
   "audioRecordingSaved": "Enregistrement audio sauvegardé",
   "microphonePermissionDenied": "Accès au microphone refusé",
+  "speechRecognitionPermissionDenied": "Accès à la reconnaissance vocale refusé",
   "recordingFailed": "Enregistrement échoué",
   "removeFileConfirm": "Retirer ce fichier de la note ?",
   "fileRemoved": "Fichier retiré",

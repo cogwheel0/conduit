@@ -2281,23 +2281,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     return accepted;
   }
 
-  /// What the native chat page's pickers picked and copied ([paths], shown
-  /// as [names]): taken as this page's own picks are, after the same
-  /// Hermes check its plus runs before a picker opens; the copies go when
-  /// they are not taken.
+  /// What the native chat page's pickers picked, or its field had pasted,
+  /// and copied ([paths], shown as [names]) for [owner]: taken as this
+  /// page's own picks are, after the same Hermes check its plus runs
+  /// before a picker opens; the copies go when they are not taken.
   Future<void> _attachNativePicks(
     List<String> paths,
     List<String> names, {
     required bool images,
-    required int token,
+    required _AttachOwner? owner,
   }) async {
     Future<void> discard(String path) async {
       await cleanupTerminalAttachmentFile(path);
     }
 
-    final owner = _nativePickOwner(token);
-    // A picker reports once.
-    _nativePicks.settle(token);
     if (owner == null ||
         !_attachOwnerIsCurrent(owner) ||
         paths.isEmpty ||
@@ -2320,6 +2317,18 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       owner: owner,
       discardStaged: discard,
     );
+  }
+
+  /// Images pasted into the native page's field: as its Photos picks, for
+  /// what shows now (the page drops a paste whose chat changed while it
+  /// was copied). Where the model reads no images any more, they go
+  /// unsaid, as this page's own paste.
+  Future<void> _attachNativePaste(List<String> paths, List<String> names) {
+    if (composerAcceptsImageInput(ref.read)) {
+      final owner = _captureAttachOwner();
+      return _attachNativePicks(paths, names, images: true, owner: owner);
+    }
+    return Future.wait(paths.map(cleanupTerminalAttachmentFile));
   }
 
   void _handleFileAttachment() async {
@@ -2845,6 +2854,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           : error is StateError
           ? error.message.toString()
           : l10n.errorMessage;
+      // Started from the native page, which stays: said there.
+      if (_nativePage?.composerNotice(message) ?? false) return;
       AdaptiveSnackBar.show(
         context,
         message: message,
@@ -4725,11 +4736,19 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
+  /// A voice call's screen shows over this page: the call is up, or did
+  /// not start and says why.
+  static bool _callShown(ChatVoiceModeSnapshot voice) =>
+      voice.isActive || voice.phase == ChatVoiceModePhase.error;
+
   /// Whether this page holds something the native chat page over it cannot
-  /// show: a prompt or approval the composer shows, or a draft with a model
-  /// or a skill picked into it. Files and context in the tray show on the
-  /// page.
+  /// show: a voice call's screen, a prompt or approval the composer shows,
+  /// or a draft with a model or a skill picked into it. Files and context
+  /// in the tray show on the page.
   bool _nativePageNeedsFlutter(WidgetRef watchRef) {
+    if (watchRef.watch(chatVoiceModeControllerProvider.select(_callShown))) {
+      return true;
+    }
     if (_nativePage?.composer?.holdsMentions ?? false) return true;
     final prompts = _watchComposerPrompts(watchRef);
     return prompts.persisted != null ||
@@ -5032,10 +5051,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
     final voiceOverlay = ref.watch(
       chatVoiceModeControllerProvider.select(
-        (voice) => (
-          visible: voice.isActive || voice.phase == ChatVoiceModePhase.error,
-          collapsed: voice.isCollapsed,
-        ),
+        (voice) => (visible: _callShown(voice), collapsed: voice.isCollapsed),
       ),
     );
     final isLoadingConversation = ref.watch(isLoadingConversationProvider);
@@ -5318,6 +5334,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         TtsPlaybackStatus.error => PlatformNativeChatReadAloud.failed,
       },
       readAloudUsable: !speech.initialized || speech.available,
+      pastesImages: composerAcceptsImageInput(ref.watch),
     );
   }
 
@@ -5372,11 +5389,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         runAttachAction: (id) => link.composer?.runAttachAction(id),
         attachActionNeedsStandardPage: composerActionNeedsStandardPage,
         attachFiles: (paths, names, images, token) {
-          if (mounted) {
-            unawaited(
-              _attachNativePicks(paths, names, images: images, token: token),
-            );
-          }
+          if (!mounted) return;
+          final owner = _nativePickOwner(token);
+          // A picker reports once.
+          _nativePicks.settle(token);
+          unawaited(
+            _attachNativePicks(paths, names, images: images, owner: owner),
+          );
+        },
+        pasteImages: (paths, names) {
+          if (mounted) unawaited(_attachNativePaste(paths, names));
         },
         removeAttachment: (key) {
           if (mounted) _removeTrayItem(key);
@@ -5419,6 +5441,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           if (mounted) {
             unawaited(ref.read(textToSpeechControllerProvider.notifier).stop());
           }
+        },
+        startVoiceCall: () {
+          if (mounted) unawaited(_handleVoiceCall());
         },
         keepReadingPosition: _keepNativeReadingPosition,
       );

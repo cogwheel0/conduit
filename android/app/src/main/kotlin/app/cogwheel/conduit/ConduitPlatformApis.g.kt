@@ -650,7 +650,11 @@ enum class PlatformNativeChatPageHandOffKind(val raw: Int) {
    * The person pressed the action the composer's notice `revision`
    * offered ([PlatformNativeChatPageState.composerNoticeAction]).
    */
-  COMPOSER_NOTICE_ACTION(21);
+  COMPOSER_NOTICE_ACTION(21),
+  /** Attach the images pasted into the field (`paths`, shown as `names`). */
+  PASTE_IMAGES(22),
+  /** Start a voice call; its screen is Flutter's page's, which shows it. */
+  VOICE_CALL(23);
 
   companion object {
     fun ofRaw(raw: Int): PlatformNativeChatPageHandOffKind? {
@@ -4664,9 +4668,8 @@ data class PlatformNativeChatPageState (
   val composerNoticeRevision: Long,
   /**
    * What the composer's notice offers to do about it, as its button's
-   * label (Retry, for a draft that could not be read or saved): pressed,
-   * it comes back as a `composerNoticeAction` hand-off with the notice's
-   * revision. Null: the notice only says.
+   * label (Retry, Open Settings): pressed, it comes back as a
+   * `composerNoticeAction` hand-off with the notice's revision; null: none.
    */
   val composerNoticeAction: String? = null,
   /**
@@ -4675,8 +4678,12 @@ data class PlatformNativeChatPageState (
    * yet (plus shows, with the last list the page had).
    */
   val attachActions: List<PlatformKeyboardAttachmentActionConfig>? = null,
-  /** The composer's tray: its files and context. */
-  val tray: List<PlatformNativeChatTrayItem>
+  /**
+   * The composer's tray: its files and context; [pastesImages]: it takes
+   * a pasted image (the model reads images).
+   */
+  val tray: List<PlatformNativeChatTrayItem>,
+  val pastesImages: Boolean
 )
  {
   companion object {
@@ -4714,7 +4721,8 @@ data class PlatformNativeChatPageState (
       val composerNoticeAction = pigeonVar_list[30] as String?
       val attachActions = pigeonVar_list[31] as List<PlatformKeyboardAttachmentActionConfig>?
       val tray = pigeonVar_list[32] as List<PlatformNativeChatTrayItem>
-      return PlatformNativeChatPageState(chatId, title, model, showsModel, readOnly, temporary, hermes, answering, temporaryAction, temporaryActionEnabled, computer, showsNewChat, rightToLeft, languageTag, pageColor, pageTextColor, draft, draftChatId, draftRead, draftRevision, sendOnEnter, regenerates, deletes, inlineActions, readAloudMessageId, readAloud, readAloudUsable, dictation, composerNotice, composerNoticeRevision, composerNoticeAction, attachActions, tray)
+      val pastesImages = pigeonVar_list[33] as Boolean
+      return PlatformNativeChatPageState(chatId, title, model, showsModel, readOnly, temporary, hermes, answering, temporaryAction, temporaryActionEnabled, computer, showsNewChat, rightToLeft, languageTag, pageColor, pageTextColor, draft, draftChatId, draftRead, draftRevision, sendOnEnter, regenerates, deletes, inlineActions, readAloudMessageId, readAloud, readAloudUsable, dictation, composerNotice, composerNoticeRevision, composerNoticeAction, attachActions, tray, pastesImages)
     }
   }
   fun toList(): List<Any?> {
@@ -4752,6 +4760,7 @@ data class PlatformNativeChatPageState (
       composerNoticeAction,
       attachActions,
       tray,
+      pastesImages,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -4762,7 +4771,7 @@ data class PlatformNativeChatPageState (
       return true
     }
     val other = other as PlatformNativeChatPageState
-    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.model, other.model) && ConduitPlatformApisPigeonUtils.deepEquals(this.showsModel, other.showsModel) && ConduitPlatformApisPigeonUtils.deepEquals(this.readOnly, other.readOnly) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporary, other.temporary) && ConduitPlatformApisPigeonUtils.deepEquals(this.hermes, other.hermes) && ConduitPlatformApisPigeonUtils.deepEquals(this.answering, other.answering) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporaryAction, other.temporaryAction) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporaryActionEnabled, other.temporaryActionEnabled) && ConduitPlatformApisPigeonUtils.deepEquals(this.computer, other.computer) && ConduitPlatformApisPigeonUtils.deepEquals(this.showsNewChat, other.showsNewChat) && ConduitPlatformApisPigeonUtils.deepEquals(this.rightToLeft, other.rightToLeft) && ConduitPlatformApisPigeonUtils.deepEquals(this.languageTag, other.languageTag) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageColor, other.pageColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageTextColor, other.pageTextColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.draft, other.draft) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftChatId, other.draftChatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftRead, other.draftRead) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftRevision, other.draftRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.sendOnEnter, other.sendOnEnter) && ConduitPlatformApisPigeonUtils.deepEquals(this.regenerates, other.regenerates) && ConduitPlatformApisPigeonUtils.deepEquals(this.deletes, other.deletes) && ConduitPlatformApisPigeonUtils.deepEquals(this.inlineActions, other.inlineActions) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloudMessageId, other.readAloudMessageId) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloud, other.readAloud) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloudUsable, other.readAloudUsable) && ConduitPlatformApisPigeonUtils.deepEquals(this.dictation, other.dictation) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNotice, other.composerNotice) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNoticeRevision, other.composerNoticeRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNoticeAction, other.composerNoticeAction) && ConduitPlatformApisPigeonUtils.deepEquals(this.attachActions, other.attachActions) && ConduitPlatformApisPigeonUtils.deepEquals(this.tray, other.tray)
+    return ConduitPlatformApisPigeonUtils.deepEquals(this.chatId, other.chatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.title, other.title) && ConduitPlatformApisPigeonUtils.deepEquals(this.model, other.model) && ConduitPlatformApisPigeonUtils.deepEquals(this.showsModel, other.showsModel) && ConduitPlatformApisPigeonUtils.deepEquals(this.readOnly, other.readOnly) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporary, other.temporary) && ConduitPlatformApisPigeonUtils.deepEquals(this.hermes, other.hermes) && ConduitPlatformApisPigeonUtils.deepEquals(this.answering, other.answering) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporaryAction, other.temporaryAction) && ConduitPlatformApisPigeonUtils.deepEquals(this.temporaryActionEnabled, other.temporaryActionEnabled) && ConduitPlatformApisPigeonUtils.deepEquals(this.computer, other.computer) && ConduitPlatformApisPigeonUtils.deepEquals(this.showsNewChat, other.showsNewChat) && ConduitPlatformApisPigeonUtils.deepEquals(this.rightToLeft, other.rightToLeft) && ConduitPlatformApisPigeonUtils.deepEquals(this.languageTag, other.languageTag) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageColor, other.pageColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.pageTextColor, other.pageTextColor) && ConduitPlatformApisPigeonUtils.deepEquals(this.draft, other.draft) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftChatId, other.draftChatId) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftRead, other.draftRead) && ConduitPlatformApisPigeonUtils.deepEquals(this.draftRevision, other.draftRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.sendOnEnter, other.sendOnEnter) && ConduitPlatformApisPigeonUtils.deepEquals(this.regenerates, other.regenerates) && ConduitPlatformApisPigeonUtils.deepEquals(this.deletes, other.deletes) && ConduitPlatformApisPigeonUtils.deepEquals(this.inlineActions, other.inlineActions) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloudMessageId, other.readAloudMessageId) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloud, other.readAloud) && ConduitPlatformApisPigeonUtils.deepEquals(this.readAloudUsable, other.readAloudUsable) && ConduitPlatformApisPigeonUtils.deepEquals(this.dictation, other.dictation) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNotice, other.composerNotice) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNoticeRevision, other.composerNoticeRevision) && ConduitPlatformApisPigeonUtils.deepEquals(this.composerNoticeAction, other.composerNoticeAction) && ConduitPlatformApisPigeonUtils.deepEquals(this.attachActions, other.attachActions) && ConduitPlatformApisPigeonUtils.deepEquals(this.tray, other.tray) && ConduitPlatformApisPigeonUtils.deepEquals(this.pastesImages, other.pastesImages)
   }
 
   override fun hashCode(): Int {
@@ -4800,10 +4809,11 @@ data class PlatformNativeChatPageState (
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.composerNoticeAction)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.attachActions)
     result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.tray)
+    result = 31 * result + ConduitPlatformApisPigeonUtils.deepHash(this.pastesImages)
     return result
   }
   override fun toString(): String {
-    return "PlatformNativeChatPageState(chatId=$chatId, title=$title, model=$model, showsModel=$showsModel, readOnly=$readOnly, temporary=$temporary, hermes=$hermes, answering=$answering, temporaryAction=$temporaryAction, temporaryActionEnabled=$temporaryActionEnabled, computer=$computer, showsNewChat=$showsNewChat, rightToLeft=$rightToLeft, languageTag=$languageTag, pageColor=$pageColor, pageTextColor=$pageTextColor, draft=$draft, draftChatId=$draftChatId, draftRead=$draftRead, draftRevision=$draftRevision, sendOnEnter=$sendOnEnter, regenerates=$regenerates, deletes=$deletes, inlineActions=$inlineActions, readAloudMessageId=$readAloudMessageId, readAloud=$readAloud, readAloudUsable=$readAloudUsable, dictation=$dictation, composerNotice=$composerNotice, composerNoticeRevision=$composerNoticeRevision, composerNoticeAction=$composerNoticeAction, attachActions=$attachActions, tray=$tray)"
+    return "PlatformNativeChatPageState(chatId=$chatId, title=$title, model=$model, showsModel=$showsModel, readOnly=$readOnly, temporary=$temporary, hermes=$hermes, answering=$answering, temporaryAction=$temporaryAction, temporaryActionEnabled=$temporaryActionEnabled, computer=$computer, showsNewChat=$showsNewChat, rightToLeft=$rightToLeft, languageTag=$languageTag, pageColor=$pageColor, pageTextColor=$pageTextColor, draft=$draft, draftChatId=$draftChatId, draftRead=$draftRead, draftRevision=$draftRevision, sendOnEnter=$sendOnEnter, regenerates=$regenerates, deletes=$deletes, inlineActions=$inlineActions, readAloudMessageId=$readAloudMessageId, readAloud=$readAloud, readAloudUsable=$readAloudUsable, dictation=$dictation, composerNotice=$composerNotice, composerNoticeRevision=$composerNoticeRevision, composerNoticeAction=$composerNoticeAction, attachActions=$attachActions, tray=$tray, pastesImages=$pastesImages)"
   }
 }
 
@@ -4840,7 +4850,7 @@ data class PlatformNativeChatPageHandOff (
   val version: Long? = null,
   /** Whether the send a `sendSettled` names was taken. */
   val accepted: Boolean? = null,
-  /** The files an `attachFiles` attaches, and their names. */
+  /** The files an `attachFiles` or `pasteImages` attaches, and their names. */
   val paths: List<String>? = null,
   val names: List<String>? = null,
   /** Whether an `attachFiles`' files are photos. */

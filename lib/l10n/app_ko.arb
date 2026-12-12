@@ -927,6 +927,7 @@
   "processingRecording": "처리 중...",
   "audioRecordingSaved": "오디오 녹음 저장됨",
   "microphonePermissionDenied": "마이크 권한이 거부되었습니다",
+  "speechRecognitionPermissionDenied": "음성 인식 권한이 거부되었습니다",
   "recordingFailed": "녹음 실패",
   "removeFileConfirm": "이 파일을 노트에서 제거하시겠습니까?",
   "fileRemoved": "파일 제거됨",

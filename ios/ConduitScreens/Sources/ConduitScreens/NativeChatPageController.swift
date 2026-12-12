@@ -59,6 +59,8 @@
       /// `names`; photos when `images`.
       /// `token` is the one the app opened the picker with.
       case attachFiles(paths: [String], names: [String], images: Bool, token: Int)
+      /// Attach the images pasted into the field, copied and shown as `names`.
+      case pasteImages(paths: [String], names: [String])
       /// Take the tray item `key` out of the composer's tray.
       case removeAttachment(String)
       /// Read the answer `messageIds` names aloud (a response's in order),
@@ -67,8 +69,11 @@
       /// Stop reading aloud; the page stays.
       case stopReadAloud
       /// The person pressed the action the composer's notice `revision`
-      /// offered (Retry).
+      /// offered (Retry, Open Settings).
       case composerNoticeAction(Int)
+      /// Start a voice call, as the round button does; its screen is the
+      /// standard page's.
+      case voiceCall
     }
 
     /// The page's own drag toward the drawer, in points toward open.
@@ -135,7 +140,7 @@
     private func handOff(_ request: HandOff) {
       switch request {
       case .draft, .readAloud, .stopReadAloud, .stopDictation, .cancelDictation, .sendStarted,
-        .sendSettled, .attachAction, .attachFiles, .removeAttachment, .composerNoticeAction,
+        .sendSettled, .attachAction, .attachFiles, .pasteImages, .removeAttachment, .composerNoticeAction,
         .setTemporary:
         break
       case .dictate:
@@ -144,7 +149,7 @@
       case .stepAside, .attach, .openComputer:
         page.cancelEdit()
         view.endEditing(true)
-      case .sidebar, .pickModel, .newChat, .openSettings, .openChat:
+      case .sidebar, .pickModel, .newChat, .openSettings, .openChat, .voiceCall:
         view.endEditing(true)
       }
       onHandOff?(request)
@@ -585,6 +590,7 @@
       composer.onRemoveAttachment = { [weak self] key in self?.handOff?(.removeAttachment(key)) }
       composer.onSwitchOff = { [weak self] id in self?.handOff?(.attachAction(id)) }
       composer.onShowAttachmentError = { [weak self] words in self?.say(words) }
+      composer.onPasteImages = { [weak self] in self?.pasteImages($0) ?? false }
       picks.onPicked = { [weak self] paths, names, images, token in
         self?.handOff?(.attachFiles(paths: paths, names: names, images: images, token: token))
       }
@@ -764,12 +770,13 @@
 
     // MARK: Attach
 
-    /// The composer's plus, its panel's switches that are on, and its tray,
-    /// as the app says; none of it while a question is edited (the app's
-    /// edit takes no attachments).
+    /// The composer's plus, its panel's switches that are on, its tray and
+    /// an image's paste, as the app says; none of it while a question is
+    /// edited (the app's edit takes no attachments).
     private func showTray() {
       let editing = editingQuestion != nil
       composer.attachOffered = ComposerRules.plusShown(attachOffered: facts.attachOffered) && !editing
+      composer.pastesImages = facts.pastesImages && !editing
       composer.show(
         tray: editing ? [] : facts.tray, switches: editing ? [] : facts.activeSwitches, strings: strings)
       if editing, composer.panelShown { composer.showPanel(nil) }

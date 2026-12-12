@@ -2149,6 +2149,10 @@
   "@microphonePermissionDenied": {
     "description": "Error when microphone access is denied."
   },
+  "speechRecognitionPermissionDenied": "Prístup k rozpoznávaniu reči bol odmietnutý",
+  "@speechRecognitionPermissionDenied": {
+    "description": "Error when dictation cannot start because speech recognition is turned off for the app in the system's settings; shown with an Open Settings action."
+  },
   "recordingFailed": "Nahrávanie zlyhalo",
   "@recordingFailed": {
     "description": "Error when audio recording fails."

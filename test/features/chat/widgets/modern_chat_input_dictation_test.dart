@@ -461,6 +461,48 @@ void main() {
     expect(voice.stopCalls, 1);
     expect(sends, isEmpty);
   });
+
+  testWidgets('dictation refused in Settings says which permission, with '
+      'Open Settings, which opens them', (tester) async {
+    await pump(tester);
+    voice
+      ..refused = VoiceInputRefusal.speechRecognition
+      ..beginError = Exception('Speech recognition permission was not granted');
+    await tester.tap(find.byIcon(Icons.mic));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Speech recognition permission denied'), findsOneWidget);
+    await tester.tap(find.text('Open Settings'));
+    await tester.pumpAndSettle();
+    expect(voice.settingsOpened, 1);
+  });
+
+  testWidgets('under the native page the refusal is the page\'s notice, and '
+      'its Open Settings opens them', (tester) async {
+    final page = NativeChatPage(api: _PageApi())..covering.value = true;
+    final link = NativeChatPageLink(
+      page: page,
+      onCoveredChanged: () {},
+      handOffs: (_) => _noHandOffs,
+    );
+    addTearDown(link.dispose);
+    await pump(tester, nativePage: link);
+    voice
+      ..refused = VoiceInputRefusal.microphone
+      ..beginError = Exception('Microphone permission not granted');
+    link.composer!.startDictation();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Microphone permission denied'), findsNothing);
+    final pressed = await page.handOff(
+      PlatformNativeChatPageHandOff(
+        kind: PlatformNativeChatPageHandOffKind.composerNoticeAction,
+        revision: 1,
+      ),
+    );
+    expect(pressed, isTrue);
+    expect(voice.settingsOpened, 1);
+  });
 }
 
 /// Server dictation: no text while recording; stopping hands the speech to
@@ -468,6 +510,22 @@ void main() {
 /// returns, as [VoiceInputService.stopListening] does.
 class _DictatingVoiceInput extends VoiceInputService {
   StreamController<String>? _run;
+
+  /// Listening fails to start with this, the person having refused
+  /// [refused] in Settings.
+  Object? beginError;
+  VoiceInputRefusal? refused;
+  int settingsOpened = 0;
+
+  @override
+  Future<VoiceInputRefusal?> refusal() async => refused;
+
+  @override
+  Future<bool> openSystemSettings() async {
+    settingsOpened++;
+    return true;
+  }
+
   String? transcriptOnStop;
   int stopCalls = 0;
   VoiceInputRecording? recording;
@@ -514,6 +572,7 @@ class _DictatingVoiceInput extends VoiceInputService {
     bool holdServerRecorderForResponseWait = false,
     VoiceInputRecording? recording,
   }) async {
+    if (beginError case final error?) throw error;
     final run = StreamController<String>.broadcast();
     _run = run;
     this.recording = recording;
@@ -649,10 +708,12 @@ final _noHandOffs = NativeChatPageHandOffs(
   runAttachAction: (_) {},
   attachActionNeedsStandardPage: (_) => false,
   attachFiles: (_, _, _, _) {},
+  pasteImages: (_, _) {},
   removeAttachment: (_) {},
   attachWebPage: (_, _) async => null,
   readAloud: (_, _) => false,
   stopReadAloud: () {},
+  startVoiceCall: () {},
   keepReadingPosition: (_) {},
 );
 

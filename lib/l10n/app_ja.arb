@@ -2149,6 +2149,10 @@
   "@microphonePermissionDenied": {
     "description": "Error when microphone access is denied."
   },
+  "speechRecognitionPermissionDenied": "音声認識の権限が拒否されました",
+  "@speechRecognitionPermissionDenied": {
+    "description": "Error when dictation cannot start because speech recognition is turned off for the app in the system's settings; shown with an Open Settings action."
+  },
   "recordingFailed": "録音に失敗しました",
   "@recordingFailed": {
     "description": "Error when audio recording fails."
