@@ -36,7 +36,7 @@
         let enabled = facts.temporaryActionEnabled
         let toggle = { [weak self] in
           guard let self, self.facts.temporaryActionEnabled else { return }
-          self.handOff?(.setTemporary(!self.facts.temporary))
+          self.setTemporary(!self.facts.temporary)
         }
         let button = UIBarButtonItem(
           title: nil, image: UIImage(systemName: symbol),
@@ -74,6 +74,29 @@
       }
       // From the edge inward: Computer, then the switch nearest the title.
       return extras.reversed()
+    }
+
+    /// The temporary chat switch, set as the app's bar sets it
+    /// (`composer.setTemporary`). It sends nothing while the core's rule
+    /// says the first message's chat is still being made; the bar, which
+    /// follows the app's, then shows it set. Turned on, it is said aloud.
+    func setTemporary(_ on: Bool) {
+      guard let model, let temporarySwitch else { return }
+      let conversation = model.conversation
+      let locked = chatTemporarySwitchLocked(
+        chatId: facts.chatId, hasMessages: model.rows.contains { $0.notSent == nil }, temporary: facts.temporary)
+      Task { [weak self] in
+        do {
+          guard try await temporarySwitch.set(on, locked: locked, stillShown: { model.conversation == conversation }),
+            let self
+          else { return }
+          UISelectionFeedbackGenerator().selectionChanged()
+          if on { UIAccessibility.post(notification: .announcement, argument: self.strings.temporaryChatTooltip) }
+        } catch {
+          // Locked, or no switch any more: the bar shows the app's switch.
+          PageLog.refused("temporary", error, answering: self?.answering ?? false)
+        }
+      }
     }
 
     /// Save Chat: the services save the app's temporary chat as the app does

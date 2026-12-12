@@ -371,6 +371,7 @@ attachmentOwnerChanged
 # lib/features/chat/widgets/chat_share_sheet.dart and chat_export_sheet.dart).
 saveChat
 chatSaved
+temporaryChatTooltip
 chatSaveFailed
 computerTitle
 enabled

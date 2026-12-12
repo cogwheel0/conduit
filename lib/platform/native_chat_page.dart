@@ -70,7 +70,6 @@ class NativeChatPageHandOffs {
     required this.pickModel,
     required this.newChat,
     required this.openSettings,
-    required this.setTemporary,
     required this.openComputer,
     required this.resolveChat,
     required this.openChat,
@@ -104,10 +103,6 @@ class NativeChatPageHandOffs {
   final void Function() pickModel;
   final void Function() newChat;
   final void Function() openSettings;
-
-  /// Turns the temporary chat switch on or off, as the top bar's does;
-  /// nothing while the switch cannot change the chat.
-  final void Function(bool on) setTemporary;
 
   /// Opens Computer, as the top bar's button does. What it opens is drawn
   /// over the chat route, which takes the page away while it is up.
@@ -739,10 +734,6 @@ class NativeChatPage implements NativeChatPageFlutterApi {
           handOffs.newChat();
         case PlatformNativeChatPageHandOffKind.openSettings:
           handOffs.openSettings();
-        case PlatformNativeChatPageHandOffKind.setTemporary:
-          final on = request.accepted;
-          if (on == null) return false;
-          handOffs.setTemporary(on);
         // It draws over the chat route, which the page leaves to while it is
         // up and comes back to after (`watchNavigator`): no step aside.
         case PlatformNativeChatPageHandOffKind.openComputer:

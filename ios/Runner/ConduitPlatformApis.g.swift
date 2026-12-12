@@ -416,60 +416,57 @@ enum PlatformNativeChatPageHandOffKind: Int, CaseIterable {
   case pickModel = 2
   case newChat = 3
   case openSettings = 4
-  /// Turn the temporary chat switch on (`accepted` true) or off, as the
-  /// top bar's switch does.
-  case setTemporary = 5
   /// Open Computer, as the top bar's button does: Flutter's page over the
   /// chat, which the native page leaves the screen to while it is up.
-  case openComputer = 6
+  case openComputer = 5
   /// Open the chat `chatId` (a copy just made), as a tap in the sidebar
   /// does.
-  case openChat = 7
+  case openChat = 6
   /// Show Flutter's chat page for the same chat until the next chat opens.
-  case stepAside = 8
+  case stepAside = 7
   /// The page's composer now holds `text` for the chat `chatId` (null: a
   /// new chat); `revision` counts the page's edits.
-  case draft = 9
+  case draft = 8
   /// Step aside, then open the composer's attach menu, as its plus does.
-  case attach = 10
+  case attach = 9
   /// Start dictation, as the composer's microphone does; the page stays and
   /// draws it.
-  case dictate = 11
+  case dictate = 10
   /// Stop dictating: the words so far stay in the draft.
-  case stopDictation = 12
+  case stopDictation = 11
   /// Stop dictating and put the draft back as it was before; the
   /// recording is discarded.
-  case cancelDictation = 13
+  case cancelDictation = 12
   /// The page is about to send the draft as message `revision`: the
   /// draft's saved recordings are noted.
-  case sendStarted = 14
+  case sendStarted = 13
   /// The send `revision` was taken (`accepted`), or refused: taken, the
   /// recordings noted for it are discarded, as the composer's own send
   /// discards them.
-  case sendSettled = 15
+  case sendSettled = 14
   /// Run the attach panel's action `text` (an id), as the standard page's
   /// panel does: a picker the page presents (`presentPicker`), a switch, or
   /// one Flutter draws, which runs once the page has stepped aside.
-  case attachAction = 16
+  case attachAction = 15
   /// Attach the files the page picked and copied (`paths`, shown as
   /// `names`), as the composer's own Files (or, with `images`, Photos and
   /// Camera) attaches its picks; `revision` is the picker's token.
-  case attachFiles = 17
+  case attachFiles = 16
   /// Take the tray item `text` (its key) out of the tray.
-  case removeAttachment = 18
+  case removeAttachment = 17
   /// Read the answer `messageIds` names aloud (a grouped response's in
   /// order, its last the one the reading goes by), or the version `version`
   /// shown in its place, as its bar's Read aloud does; the page stays.
-  case readAloud = 19
+  case readAloud = 18
   /// Stop reading aloud; the page stays.
-  case stopReadAloud = 20
+  case stopReadAloud = 19
   /// The person pressed the action the composer's notice `revision`
   /// offered ([PlatformNativeChatPageState.composerNoticeAction]).
-  case composerNoticeAction = 21
+  case composerNoticeAction = 20
   /// Attach images pasted (`paths`, shown as `names`) for `revision`'s owner.
-  case pasteImages = 22
+  case pasteImages = 21
   /// Start a voice call; its screen is Flutter's page's, which shows it.
-  case voiceCall = 23
+  case voiceCall = 22
 }
 
 /// How a system-browser sign-in ended.

@@ -304,6 +304,7 @@ extension ConduitStrings {
         "attachmentOwnerChanged": .text("Chat, účet nebo model se během výběru změnil. Nic nebylo připojeno."),
         "saveChat": .text("Uložit chat"),
         "chatSaved": .text("Chat uložen do historie"),
+        "temporaryChatTooltip": .text("Tento chat se nezobrazí v historii"),
         "chatSaveFailed": .text("Chat se nepodařilo uložit"),
         "computerTitle": .text("Počítač"),
         "enabled": .text("Zapnuto"),
@@ -779,6 +780,7 @@ extension ConduitStrings {
         "attachmentOwnerChanged": .text("Chat, Konto oder Modell haben sich während der Auswahl geändert. Es wurde nichts angehängt."),
         "saveChat": .text("Chat speichern"),
         "chatSaved": .text("Chat im Verlauf gespeichert"),
+        "temporaryChatTooltip": .text("Dieser Chat wird nicht im Verlauf angezeigt"),
         "chatSaveFailed": .text("Chat konnte nicht gespeichert werden"),
         "computerTitle": .text("Computer"),
         "enabled": .text("Ein"),
@@ -1254,6 +1256,7 @@ extension ConduitStrings {
         "attachmentOwnerChanged": .text("El chat, la cuenta o el modelo cambió mientras elegías. No se adjuntó nada."),
         "saveChat": .text("Guardar chat"),
         "chatSaved": .text("Chat guardado en el historial"),
+        "temporaryChatTooltip": .text("Este chat no aparecerá en el historial"),
         "chatSaveFailed": .text("No se pudo guardar el chat"),
         "computerTitle": .text("Ordenador"),
         "enabled": .text("Activado"),
@@ -1729,6 +1732,7 @@ extension ConduitStrings {
         "attachmentOwnerChanged": .text("La discussion, le compte ou le modèle a changé pendant votre choix. Rien n’a été joint."),
         "saveChat": .text("Enregistrer le chat"),
         "chatSaved": .text("Chat enregistré dans l'historique"),
+        "temporaryChatTooltip": .text("Ce chat n'apparaîtra pas dans l'historique"),
         "chatSaveFailed": .text("Échec de l'enregistrement du chat"),
         "computerTitle": .text("Ordinateur"),
         "enabled": .text("Activé"),
@@ -2204,6 +2208,7 @@ extension ConduitStrings {
         "attachmentOwnerChanged": .text("La chat, l’account o il modello è cambiato mentre sceglievi. Non è stato allegato nulla."),
         "saveChat": .text("Salva chat"),
         "chatSaved": .text("Chat salvata nella cronologia"),
+        "temporaryChatTooltip": .text("Questa chat non apparirà nella cronologia"),
         "chatSaveFailed": .text("Impossibile salvare la chat"),
         "computerTitle": .text("Computer"),
         "enabled": .text("Attivo"),
@@ -2679,6 +2684,7 @@ extension ConduitStrings {
         "attachmentOwnerChanged": .text("選択中にチャット、アカウント、またはモデルが変わりました。何も添付されていません。"),
         "saveChat": .text("チャットを保存"),
         "chatSaved": .text("チャットを履歴に保存しました"),
+        "temporaryChatTooltip": .text("このチャットは履歴に表示されません"),
         "chatSaveFailed": .text("チャットの保存に失敗しました"),
         "computerTitle": .text("コンピューター"),
         "enabled": .text("オン"),
@@ -3154,6 +3160,7 @@ extension ConduitStrings {
         "attachmentOwnerChanged": .text("선택하는 동안 채팅, 계정 또는 모델이 바뀌었습니다. 아무것도 첨부되지 않았습니다."),
         "saveChat": .text("채팅 저장"),
         "chatSaved": .text("채팅이 기록에 저장되었습니다"),
+        "temporaryChatTooltip": .text("이 채팅은 기록에 나타나지 않습니다"),
         "chatSaveFailed": .text("채팅 저장에 실패했습니다"),
         "computerTitle": .text("컴퓨터"),
         "enabled": .text("켜짐"),
@@ -3629,6 +3636,7 @@ extension ConduitStrings {
         "attachmentOwnerChanged": .text("De chat, het account of het model is gewijzigd terwijl je koos. Er is niets bijgevoegd."),
         "saveChat": .text("Chat opslaan"),
         "chatSaved": .text("Chat opgeslagen in geschiedenis"),
+        "temporaryChatTooltip": .text("Deze chat verschijnt niet in de geschiedenis"),
         "chatSaveFailed": .text("Chat opslaan mislukt"),
         "computerTitle": .text("Computer"),
         "enabled": .text("Aan"),
@@ -4104,6 +4112,7 @@ extension ConduitStrings {
         "attachmentOwnerChanged": .text("Czat, konto lub model zmienił się podczas wybierania. Nic nie zostało dołączone."),
         "saveChat": .text("Zapisz czat"),
         "chatSaved": .text("Czat zapisany w historii"),
+        "temporaryChatTooltip": .text("Ten czat nie pojawi się w historii"),
         "chatSaveFailed": .text("Nie udało się zapisać czatu"),
         "computerTitle": .text("Komputer"),
         "enabled": .text("Wł."),
@@ -4579,6 +4588,7 @@ extension ConduitStrings {
         "attachmentOwnerChanged": .text("Чат, аккаунт или модель изменились, пока вы выбирали. Ничего не прикреплено."),
         "saveChat": .text("Сохранить чат"),
         "chatSaved": .text("Чат сохранён в истории"),
+        "temporaryChatTooltip": .text("Этот чат не появится в истории"),
         "chatSaveFailed": .text("Не удалось сохранить чат"),
         "computerTitle": .text("Компьютер"),
         "enabled": .text("Вкл."),
@@ -5054,6 +5064,7 @@ extension ConduitStrings {
         "attachmentOwnerChanged": .text("Chat, účet alebo model sa počas výberu zmenil. Nič nebolo pripojené."),
         "saveChat": .text("Uložiť chat"),
         "chatSaved": .text("Chat uložený do histórie"),
+        "temporaryChatTooltip": .text("Tento chat sa nezobrazí v histórii"),
         "chatSaveFailed": .text("Chat sa nepodarilo uložiť"),
         "computerTitle": .text("Počítač"),
         "enabled": .text("Zapnuté"),
@@ -5529,6 +5540,7 @@ extension ConduitStrings {
         "attachmentOwnerChanged": .text("选择期间聊天、账户或模型已更改。未附加任何内容。"),
         "saveChat": .text("保存聊天"),
         "chatSaved": .text("聊天已保存到历史记录"),
+        "temporaryChatTooltip": .text("此聊天不会出现在历史记录中"),
         "chatSaveFailed": .text("无法保存聊天"),
         "computerTitle": .text("电脑"),
         "enabled": .text("开启"),
@@ -6004,6 +6016,7 @@ extension ConduitStrings {
         "attachmentOwnerChanged": .text("選擇期間聊天、帳戶或模型已變更。未附加任何內容。"),
         "saveChat": .text("儲存聊天"),
         "chatSaved": .text("聊天已儲存到歷史記錄"),
+        "temporaryChatTooltip": .text("此聊天不會出現在歷史記錄中"),
         "chatSaveFailed": .text("無法儲存聊天"),
         "computerTitle": .text("電腦"),
         "enabled": .text("開啟"),
@@ -6479,6 +6492,7 @@ extension ConduitStrings {
         "attachmentOwnerChanged": .text("The chat, account or model changed while you were choosing. Nothing was attached."),
         "saveChat": .text("Save Chat"),
         "chatSaved": .text("Chat saved to history"),
+        "temporaryChatTooltip": .text("This chat won't appear in history"),
         "chatSaveFailed": .text("Failed to save chat"),
         "computerTitle": .text("Computer"),
         "enabled": .text("On"),
@@ -6930,6 +6944,7 @@ extension ConduitStrings {
     ("attachmentOwnerChanged", \.attachmentOwnerChanged),
     ("saveChat", \.saveChat),
     ("chatSaved", \.chatSaved),
+    ("temporaryChatTooltip", \.temporaryChatTooltip),
     ("chatSaveFailed", \.chatSaveFailed),
     ("computerTitle", \.computerTitle),
     ("enabled", \.enabled),
@@ -8607,6 +8622,11 @@ extension ConduitStrings {
   ///
   /// Snackbar message shown after saving a temporary chat.
   public var chatSaved: String { self.table.text("chatSaved") }
+
+  /// This chat won't appear in history
+  ///
+  /// Tooltip shown when temporary chat is enabled.
+  public var temporaryChatTooltip: String { self.table.text("temporaryChatTooltip") }
 
   /// Failed to save chat
   ///

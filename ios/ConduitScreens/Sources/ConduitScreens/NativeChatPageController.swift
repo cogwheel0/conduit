@@ -27,8 +27,6 @@
       case pickModel
       case newChat
       case openSettings
-      /// Turn the temporary chat switch on or off, as the top bar's does.
-      case setTemporary(Bool)
       /// Open Computer: Flutter's page over the chat, which the page leaves
       /// the screen to while it is up.
       case openComputer
@@ -141,8 +139,7 @@
     private func handOff(_ request: HandOff) {
       switch request {
       case .draft, .readAloud, .stopReadAloud, .stopDictation, .cancelDictation, .sendStarted,
-        .sendSettled, .attachAction, .attachFiles, .pasteImages, .removeAttachment, .composerNoticeAction,
-        .setTemporary:
+        .sendSettled, .attachAction, .attachFiles, .pasteImages, .removeAttachment, .composerNoticeAction:
         break
       case .dictate:
         // The field takes no typing while dictation writes the draft.
@@ -1299,7 +1296,8 @@
         handOff?(.sendStarted(Self.sends))
       }
       // What the send takes of the tray, as the person saw it at the tap:
-      // the files drawn with its question, and what it names.
+      // the files drawn with its question, and what it names; a follow-up
+      // takes its context and leaves its files (`followUp`).
       let taken = ComposerRules.sendTakes(facts.tray, draft: typed != nil)
       let files = taken.files.map { ChatFileDto(name: $0.name, image: $0.image) }
       let shown = taken.shown
@@ -1312,7 +1310,7 @@
       Task { [weak self] in
         do {
           try await model.send(
-            words, typed: typed, files: files, shownTray: shown)
+            words, typed: typed, files: files, shownTray: shown, followUp: typed == nil)
           settle(true)
         } catch let held as RefusalHeldAside {
           settle(false)
@@ -1335,7 +1333,6 @@
           {
             self.putBack(back, chatId: model.chatId)
           }
-          if SendRecovery.stepsAside(reason, sameConversation: same) { self.handOff?(.stepAside) }
         }
       }
     }
@@ -1418,6 +1415,7 @@
     var lastBar: (content: ChatPageContent, strings: ConduitStrings, text: UIColor)?
     /// Save Chat is on its way.
     var saving = false
+    lazy var temporarySwitch = client.map(ChatTemporarySwitch.init)
     /// The bar's More button, where what its menu opens comes from.
     weak var moreButton: UIBarButtonItem?
     /// What More opened for the chat (Share Chat's sheets, the chat
