@@ -172,6 +172,8 @@
   "desktopHermesChatHidden": "聊天已隱藏。可在 Hermes 部分的「已隱藏的聊天」中找到。",
   "desktopHermesHiddenChatsFooter": "在這台 Mac 上從 Hermes 列表中隱藏的聊天。按一下即可開啟，取消隱藏即可讓它重新出現在列表中。",
   "desktopHermesHiddenChatsFooterPc": "在這台電腦上從 Hermes 列表中隱藏的聊天。按一下即可開啟，取消隱藏即可讓它重新出現在列表中。",
+  "desktopHermesHiddenChatsEmpty": "這台 Mac 上沒有已隱藏的聊天。",
+  "desktopHermesHiddenChatsEmptyPc": "這台電腦上沒有已隱藏的聊天。",
   "desktopHermesSessionsFailed": "無法載入 Hermes 聊天。",
   "desktopLibreChatSignInSubtitle": "使用你的 LibreChat 帳號登入。",
   "desktopHermesConnectionsFooter": "按一下連線即可使用。Hermes 的聊天、排程代理程式和 MCP 伺服器會跟隨正在使用的連線。",

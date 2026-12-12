@@ -172,6 +172,8 @@
   "desktopHermesChatHidden": "Czat ukryty. Znajdziesz go w sekcji Hermes, w pozycji Ukryte czaty.",
   "desktopHermesHiddenChatsFooter": "Czaty ukryte na liście Hermes na tym Macu. Kliknij czat, aby go otworzyć, lub odkryj go, aby wrócił na listę.",
   "desktopHermesHiddenChatsFooterPc": "Czaty ukryte na liście Hermes na tym komputerze. Kliknij czat, aby go otworzyć, lub odkryj go, aby wrócił na listę.",
+  "desktopHermesHiddenChatsEmpty": "Brak czatów ukrytych na tym Macu.",
+  "desktopHermesHiddenChatsEmptyPc": "Brak czatów ukrytych na tym komputerze.",
   "desktopHermesSessionsFailed": "Nie można wczytać czatów Hermes.",
   "desktopLibreChatSignInSubtitle": "Zaloguj się kontem LibreChat.",
   "desktopHermesConnectionsFooter": "Kliknij połączenie, aby go używać. Czaty Hermes, zaplanowani agenci i serwery MCP podążają za używanym połączeniem.",

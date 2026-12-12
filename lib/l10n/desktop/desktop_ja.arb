@@ -172,6 +172,8 @@
   "desktopHermesChatHidden": "チャットを非表示にしました。Hermes セクションの「非表示のチャット」にあります。",
   "desktopHermesHiddenChatsFooter": "この Mac で Hermes の一覧から非表示にしたチャットです。クリックして開くか、再表示して一覧に戻します。",
   "desktopHermesHiddenChatsFooterPc": "このコンピューターで Hermes の一覧から非表示にしたチャットです。クリックして開くか、再表示して一覧に戻します。",
+  "desktopHermesHiddenChatsEmpty": "この Mac で非表示にしたチャットはありません。",
+  "desktopHermesHiddenChatsEmptyPc": "このコンピューターで非表示にしたチャットはありません。",
   "desktopHermesSessionsFailed": "Hermes のチャットを読み込めませんでした。",
   "desktopLibreChatSignInSubtitle": "LibreChat アカウントでサインインしてください。",
   "desktopHermesConnectionsFooter": "接続をクリックすると使用します。Hermes のチャット、スケジュールされたエージェント、MCP サーバーは使用中の接続に従います。",
