@@ -11,18 +11,27 @@ extension OpenChatSend on TurnsService {
   /// may not.
   void _admitOpenChat(SendTurn request) {
     // The app composer's tray is the root's alone, and it is the message's
-    // only files and context then.
+    // only files and context then; a follow-up takes only its context.
+    final ownTray =
+        request.fileIds.isNotEmpty ||
+        request.context.isNotEmpty ||
+        request.knowledge.isNotEmpty;
     if (request.shownTray != null &&
-        (!request.openChat ||
-            request.fileIds.isNotEmpty ||
-            request.context.isNotEmpty ||
-            request.knowledge.isNotEmpty ||
-            request.compareModels.isNotEmpty)) {
+        (!request.openChat || ownTray || request.followUp)) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage:
             'shownTray goes only with openChat, as the message\'s only files '
             'and context',
+      );
+    }
+    if (request.followUp &&
+        (!request.openChat || ownTray || request.compareModels.isNotEmpty)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage:
+            'followUp goes only with openChat, with no files, context or '
+            'models of its own',
       );
     }
     if (request.openChat) {
@@ -40,6 +49,31 @@ extension OpenChatSend on TurnsService {
         );
       }
     }
+  }
+
+  /// `composer.setTemporary`: the app composer's temporary chat switch, set
+  /// as its bar's switch sets it. Refused while the open chat's first send
+  /// has read it and its chat is not made yet ([chatTemporarySwitchLocked]).
+  OkResult setTemporary(ComposerTemporary request) {
+    if (!_followsAppChat) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'this host shows no chat of its own',
+      );
+    }
+    if (chatTemporarySwitchLocked(
+      chat: _container.read(activeConversationProvider),
+      hasMessages: _container.read(hasChatMessagesProvider),
+      temporary: _container.read(temporaryChatEnabledProvider),
+    )) {
+      throw const RpcError(
+        code: ConduitErrorCodes.conflict,
+        args: <String, String>{'reason': 'temporaryLocked'},
+        debugMessage: 'the open chat\'s first send has read the switch',
+      );
+    }
+    _container.read(temporaryChatEnabledProvider.notifier).set(request.on);
+    return const OkResult(ok: true);
   }
 
   /// Takes the app composer's tray for a send in its open chat that names
@@ -176,14 +210,7 @@ extension OpenChatSend on TurnsService {
       if (started || !signalsTurnStart) retire();
     } on HermesFilesRefusedException catch (error) {
       onRefused?.call();
-      throw RpcError(
-        code: ConduitErrorCodes.conflict,
-        args: <String, String>{
-          'reason': 'hermesFiles',
-          'refusal': error.reason.name,
-        },
-        debugMessage: 'files read for Hermes go only to a Hermes chat',
-      );
+      throw _hermesFilesRefused(error);
     } finally {
       unawaited(tray.release());
     }
@@ -204,4 +231,15 @@ extension OpenChatSend on TurnsService {
       debugMessage: 'the app\'s composer holds files or context',
     );
   }
+
+  /// The tray's files refused as read for Hermes, outside a Hermes chat.
+  static RpcError _hermesFilesRefused(HermesFilesRefusedException error) =>
+      RpcError(
+        code: ConduitErrorCodes.conflict,
+        args: <String, String>{
+          'reason': 'hermesFiles',
+          'refusal': error.reason.name,
+        },
+        debugMessage: 'files read for Hermes go only to a Hermes chat',
+      );
 }

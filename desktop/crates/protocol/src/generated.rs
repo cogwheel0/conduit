@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-ba78222515bd";
+pub const PROTOCOL_VERSION: &str = "wire-7f0fbff1fd7d";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -7237,6 +7237,14 @@ pub struct ToolSummary {
     /// lists it under Your Devices.
     #[serde(default)]
     pub device: bool,
+}
+
+/// Params for `composer.setTemporary`: the app composer's temporary chat
+/// switch turned `on` or off.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComposerTemporary {
+    pub on: bool,
 }
 
 /// What the composer may offer for the next turn.
@@ -17996,7 +18004,8 @@ pub struct SendTurn {
     #[serde(default)]
     pub filter_ids: Vec<String>,
     /// "Compare Models": the two models to answer side by side. Empty for an
-    /// ordinary turn; `model` is then ignored.
+    /// ordinary turn; `model` is then ignored. With `shownTray`, every model
+    /// gets the tray's files and context.
     #[serde(default)]
     pub compare_models: Vec<String>,
     /// Start a conversation the server never stores.
@@ -18036,10 +18045,18 @@ pub struct SendTurn {
     /// a Direct connection on the device. Null keeps the rule without it: a
     /// send in the open chat is refused (`composerHolds`) while the tray
     /// holds anything.
-    /// Not with `fileIds`, `context`, `knowledge` or `compareModels`, nor
+    /// Not with `fileIds`, `context`, `knowledge` or `followUp`, nor
     /// without `openChat` (`invalidParams`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shown_tray: Option<Vec<String>>,
+    /// With `openChat`: a suggested follow-up tapped, sent as the app's own
+    /// follow-up is. It takes the context attachments the app composer's
+    /// tray holds as it is sent, and leaves its files there for the next
+    /// message, so it is not refused (`composerHolds`) for them. Not with
+    /// `shownTray`, `fileIds`, `context`, `knowledge` or `compareModels`, nor
+    /// without `openChat` (`invalidParams`).
+    #[serde(default)]
+    pub follow_up: bool,
 }
 
 /// Reply to `turns.send`.
@@ -22349,6 +22366,22 @@ pub mod methods {
         const NAME: &'static str = "composer.knowledge";
         type Params = super::KnowledgeQuery;
         type Result = super::KnowledgeList;
+    }
+
+    /// The temporary chat switch of the app's own composer, for the chat it
+    /// has open (`chats.open`). Refused (`rpc.unsupported`) by a host with no
+    /// such chat, such as the desktop's daemon, whose windows send
+    /// `SendTurn.temporary`; refused (`conflict`, `temporaryLocked`) while the
+    /// open chat's first message is on its way and its chat is not made yet.
+    ///
+    /// `composer.setTemporary`: ComposerTemporary -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ComposerSetTemporary;
+
+    impl RpcMethod for ComposerSetTemporary {
+        const NAME: &'static str = "composer.setTemporary";
+        type Params = super::ComposerTemporary;
+        type Result = super::OkResult;
     }
 
     /// The composer's draft for a chat (or a new chat), as the account's
@@ -27383,6 +27416,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("KnowledgeList"),
     },
     MethodSpec {
+        name: "composer.setTemporary",
+        params: Some("ComposerTemporary"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
         name: "drafts.get",
         params: Some("DraftRef"),
         result: Some("Draft"),
@@ -30312,6 +30350,7 @@ pub mod conformance {
         "ComposerOptions",
         "ComposerOptionsQuery",
         "ComposerSearch",
+        "ComposerTemporary",
         "ComputerHandleRef",
         "ComputerOpen",
         "ComputerScope",
@@ -31157,6 +31196,7 @@ pub mod conformance {
             "ComposerOptions" => roundtrip::<super::ComposerOptions>(json),
             "ComposerOptionsQuery" => roundtrip::<super::ComposerOptionsQuery>(json),
             "ComposerSearch" => roundtrip::<super::ComposerSearch>(json),
+            "ComposerTemporary" => roundtrip::<super::ComposerTemporary>(json),
             "ComputerHandleRef" => roundtrip::<super::ComputerHandleRef>(json),
             "ComputerOpen" => roundtrip::<super::ComputerOpen>(json),
             "ComputerScope" => roundtrip::<super::ComputerScope>(json),

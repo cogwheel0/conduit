@@ -91,6 +91,7 @@ impl TurnOptions {
             // Only the phone's app has an open chat of its own.
             open_chat: false,
             shown_tray: None,
+            follow_up: false,
         }
     }
 

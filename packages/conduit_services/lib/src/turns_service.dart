@@ -33,6 +33,8 @@ import 'package:conduit_core/features/chat/services/historical_message_regenerat
 import 'package:conduit_core/features/chat/utils/message_targeting.dart';
 import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
+import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
+    show chatTemporarySwitchLocked;
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
@@ -1301,7 +1303,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             debugMessage: 'turns.send needs a text or files',
           );
         }
-      } else if (session.root) {
+      } else if (session.root && !request.followUp) {
         _refuseWhileAppComposerHolds(scope);
       }
       _choose(
@@ -1321,13 +1323,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
         appChat: session.root,
         named: request.model != null || request.compareModels.isNotEmpty,
       );
-      // The context shown beside the files, as [_takeShownTray] found it, or
-      // named with the message: refused now if the model takes none.
-      final namedContext = tray == null
-          ? null
-          : request.shownTray!.toSet().difference(<String>{
+      // The context shown beside the files, as [_takeShownTray] found it,
+      // the tray's that a follow-up takes, or named with the message: refused
+      // now if the model takes none.
+      final namedContext = tray != null
+          ? request.shownTray!.toSet().difference(<String>{
               for (final file in tray.files) composerTrayFileKey(file),
-            });
+            })
+          : request.followUp
+          ? _shownContextKeys(scope).toSet()
+          : null;
       if ((namedContext?.isNotEmpty ??
               request.context.isNotEmpty || request.knowledge.isNotEmpty) &&
           !chatSendTakesContext(
@@ -1435,7 +1440,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
         for (final context in request.context) contextFromDto(context),
       ];
       if (request.compareModels.isNotEmpty) {
-        return await _compare(session, request, text, knowledge, account);
+        return await _compare(
+          session,
+          request,
+          text,
+          knowledge,
+          account,
+          tray: tray,
+          namedContext: namedContext,
+        );
       }
       // Held files go as the phone's own: read on this computer, sent to
       // the gateway with the message.
@@ -1476,7 +1489,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
               text,
               fileIds.isEmpty ? null : fileIds,
               toolIds: tools.isEmpty ? null : tools,
-              contextAttachments: knowledge,
+              // A follow-up takes the tray's context, as the app's does.
+              contextAttachments: request.followUp ? null : knowledge,
               attachmentStates: heldFiles?.states ?? directFiles?.states,
               // Files held here, or read from the server, go to the model
               // they were judged for, or nowhere: a model chosen meanwhile by
@@ -1579,13 +1593,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// others as its companions (`turn.started` names them): each streams
   /// under its own id and ends with its own `turn.completed` or
   /// `turn.failed`; the turn ends once every answer has.
+  ///
+  /// With the app composer's [tray] (`SendTurn.shownTray`), every answer
+  /// gets its files and the context shown beside them ([namedContext]), as
+  /// the app's own comparison takes them; they leave the tray once the turn
+  /// is stored.
   Future<SendTurnAccepted> _compare(
     _ChatSession session,
     SendTurn request,
     String text,
     List<ChatContextAttachment> context,
-    AccountScope account,
-  ) async {
+    AccountScope account, {
+    ComposerTraySend? tray,
+    Set<String>? namedContext,
+  }) async {
     final scope = session.scope.container;
     if (!scope.read(comparisonRuntimeAvailableProvider)) {
       throw const RpcError(
@@ -1606,25 +1627,55 @@ final class TurnsService implements ChatTurns, AddressReplies {
         userMessageId: null,
         compare: true,
         start: (onPlaceholder) {
-          // The core reads the knowledge and context from the scope's tray,
-          // which choosing the model emptied: both answers get them, as a
-          // normal send does.
-          final tray = scope.read(contextAttachmentsProvider.notifier)..clear();
-          for (final attachment in context) {
-            tray.add(attachment);
+          if (tray == null) {
+            // The core reads the knowledge and context from the scope's
+            // tray, which choosing the model emptied: both answers get them,
+            // as a normal send does.
+            final shown = scope.read(contextAttachmentsProvider.notifier)
+              ..clear();
+            for (final attachment in context) {
+              shown.add(attachment);
+            }
+          } else if (!const SetEquality<String>().equals(
+            _shownContextKeys(scope).toSet(),
+            namedContext,
+          )) {
+            // The core reads the app's context as it starts, with no wait
+            // before: it must be what the page showed.
+            throw const RpcError(
+              code: ConduitErrorCodes.conflict,
+              args: <String, String>{'reason': 'trayChanged'},
+              debugMessage: 'the context changed before the send took it',
+            );
           }
+          final fileIds = tray == null
+              ? request.fileIds
+              : <String>[for (final file in tray.files) file.fileId!];
           return durableCompareSend(
             scope,
             text,
-            request.fileIds.isEmpty ? null : request.fileIds,
+            fileIds.isEmpty ? null : fileIds,
             models: models,
             toolIds: request.toolIds.isEmpty ? null : request.toolIds,
+            attachmentStates: tray?.files,
             onAssistantPlaceholderCreated: (handle) {
               // The first slot is the turn the windows follow.
               if (first) onPlaceholder(handle);
               first = false;
             },
-          ).then((_) {});
+          ).then(
+            (_) {
+              // Stored with the turn: the files leave the tray.
+              if (tray != null) unawaited(tray.retire());
+            },
+            onError: (Object error, StackTrace stackTrace) =>
+                Error.throwWithStackTrace(
+                  error is HermesFilesRefusedException
+                      ? OpenChatSend._hermesFilesRefused(error)
+                      : error,
+                  stackTrace,
+                ),
+          );
         },
       );
     } on ComparisonAdmissionException catch (error) {
