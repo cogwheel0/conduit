@@ -1,0 +1,53 @@
+{
+  "editor": [
+    {"case":"local provider","source":"local","openRouter":false,"allowed":["bearer","apiKeyHeader","none"]},
+    {"case":"local OpenRouter","source":"local","openRouter":true,"allowed":["bearer"]},
+    {"case":"managed provider","source":"openWebUi","openRouter":false,"allowed":["bearer","none"]},
+    {"case":"managed OpenRouter keeps anonymous option","source":"openWebUi","openRouter":true,"allowed":["bearer","none"]}
+  ],
+  "managedAuth": [
+    {"type":"bearer","mode":"bearer","write":"bearer"},
+    {"type":"none","mode":"none","write":"none"},
+    {"type":"external","mode":"unsupported","write":null}
+  ],
+  "review": [
+    {"case":"same origin","changed":false,"keyDirty":false,"headersDirty":false,"reviewed":true},
+    {"case":"neither reentered","changed":true,"keyDirty":false,"headersDirty":false,"reviewed":false},
+    {"case":"headers still saved","changed":true,"keyDirty":true,"headersDirty":false,"reviewed":false},
+    {"case":"key still saved","changed":true,"keyDirty":false,"headersDirty":true,"reviewed":false},
+    {"case":"both reentered","changed":true,"keyDirty":true,"headersDirty":true,"reviewed":true}
+  ],
+  "origin": [
+    {"case":"path change keeps all settings","next":"https://example.test:443/new","confirmed":false,"keepAuth":true,"keepTls":true},
+    {"case":"host change clears all settings","next":"https://other.test","confirmed":false,"keepAuth":false,"keepTls":false},
+    {"case":"confirmation excludes client TLS","next":"https://other.test","confirmed":true,"keepAuth":true,"keepTls":false},
+    {"case":"port change clears all settings","next":"https://example.test:8443","confirmed":false,"keepAuth":false,"keepTls":false},
+    {"case":"scheme change clears all settings","next":"http://example.test","confirmed":false,"keepAuth":false,"keepTls":false}
+  ],
+  "profiles": [
+    {"case":"anonymous custom header","headers":{"X-Example":"blue"},"issue":null,"request":{"X-Example":"blue"}},
+    {"case":"bearer beside custom api-key","apiKey":" sample ","headers":{"API-Key":"blue"},"issue":null,"request":{"Authorization":"Bearer sample","API-Key":"blue"}},
+    {"case":"api-key mode","apiKeyHeader":true,"apiKey":" sample ","issue":null,"request":{"api-key":"sample"}},
+    {"case":"no generated key","apiKeyHeader":true,"apiKey":"  ","headers":{"api-key":"blue"},"issue":null,"request":{"api-key":"blue"}},
+    {"case":"case insensitive key conflict","apiKeyHeader":true,"apiKey":"sample","headers":{"aPi-KeY":"blue"},"issue":"apiKeyConflict"},
+    {"case":"authorization is always reserved","headers":{"AUTHORIZATION":"blue"},"issue":"reservedHeader"},
+    {"case":"host is reserved","headers":{"Host":"blue"},"issue":"reservedHeader"},
+    {"case":"length is reserved","headers":{"Content-Length":"1"},"issue":"reservedHeader"},
+    {"case":"stored name is not trimmed","headers":{" X-Test":"blue"},"issue":"invalidHeader"},
+    {"case":"invalid value","headers":{"X-Test":"a\nb"},"issue":"invalidHeader"},
+    {"case":"key line break","apiKey":"a\rb","issue":"invalidLineBreak"},
+    {"case":"password line break","client":"incomplete","password":"a\nb","issue":"invalidLineBreak"},
+    {"case":"HTTP without client TLS","http":true,"apiKey":"sample","issue":null,"request":{"Authorization":"Bearer sample"}},
+    {"case":"trust setting alone is not a client credential","http":true,"selfSigned":true,"issue":null,"client":"none"},
+    {"case":"whitespace does not enable TLS","http":true,"certificate":" ","privateKey":"  ","password":" ","issue":null,"client":"none"},
+    {"case":"certificate alone","certificate":"sample-chain","issue":null,"client":"incomplete"},
+    {"case":"key alone","privateKey":"sample-key","issue":null,"client":"incomplete"},
+    {"case":"password alone","password":"sample","issue":null,"client":"incomplete"},
+    {"case":"complete pair","certificate":"sample-chain","privateKey":"sample-key","issue":null,"client":"ready"},
+    {"case":"pair with password","certificate":"sample-chain","privateKey":"sample-key","password":"sample","issue":null,"client":"ready"},
+    {"case":"HTTP certificate","http":true,"certificate":"sample-chain","issue":"httpsRequired","client":"incomplete"},
+    {"case":"HTTP key","http":true,"privateKey":"sample-key","issue":"httpsRequired","client":"incomplete"},
+    {"case":"HTTP password","http":true,"password":"sample","issue":"httpsRequired","client":"incomplete"},
+    {"case":"HTTPS takes precedence over header error","http":true,"certificate":"sample-chain","privateKey":"sample-key","headers":{"Host":""},"issue":"httpsRequired","client":"ready"}
+  ]
+}

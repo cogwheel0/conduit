@@ -1,4 +1,26 @@
-import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+const Set<String> directReservedHeaderNames = {
+  'authorization',
+  'host',
+  'content-length',
+};
+
+/// Mirrors the field-name validation performed by `dart:io`.
+bool isValidDirectHeaderName(String value) =>
+    RegExp(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$").hasMatch(value);
+
+/// Mirrors the field-value validation performed by `dart:io`: printable
+/// ASCII, including spaces, plus horizontal tabs.
+bool isValidDirectHeaderValue(String value) {
+  for (final codeUnit in value.codeUnits) {
+    if (codeUnit != 0x09 && (codeUnit < 0x20 || codeUnit >= 0x7f)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool directHeaderConflictsWithAuth(String name, {required bool apiKeyHeader}) =>
+    apiKeyHeader && name.toLowerCase() == 'api-key';
 
 enum DirectHeaderValidationIssue {
   nameRequired,
@@ -22,19 +44,21 @@ DirectHeaderValidationError? validateDirectCustomHeader(
   Iterable<String> existing, {
   required String name,
   required String value,
-  Set<String> reserved = DirectConnectionProfile.reservedHeaderNames,
+  Set<String> reserved = directReservedHeaderNames,
+  bool apiKeyHeader = false,
 }) {
   if (name.isEmpty) {
     return const DirectHeaderValidationError(
       DirectHeaderValidationIssue.nameRequired,
     );
   }
-  if (!DirectConnectionProfile.isValidCustomHeaderName(name)) {
+  if (!isValidDirectHeaderName(name)) {
     return const DirectHeaderValidationError(
       DirectHeaderValidationIssue.invalidName,
     );
   }
-  if (reserved.contains(name.toLowerCase())) {
+  if (reserved.contains(name.toLowerCase()) ||
+      directHeaderConflictsWithAuth(name, apiKeyHeader: apiKeyHeader)) {
     return DirectHeaderValidationError(
       DirectHeaderValidationIssue.reservedName,
       headerName: name,
@@ -46,7 +70,7 @@ DirectHeaderValidationError? validateDirectCustomHeader(
       headerName: name,
     );
   }
-  if (!DirectConnectionProfile.isValidCustomHeaderValue(value)) {
+  if (!isValidDirectHeaderValue(value)) {
     return const DirectHeaderValidationError(
       DirectHeaderValidationIssue.invalidValue,
     );

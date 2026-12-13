@@ -2,9 +2,32 @@ import 'package:meta/meta.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_custom_header.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 
-enum DirectAuthenticationMode { bearer, apiKeyHeader, none, unsupported }
+enum DirectAuthenticationMode {
+  bearer,
+  apiKeyHeader,
+  none,
+  unsupported;
+
+  bool get usesApiKey => this == bearer || this == apiKeyHeader;
+}
+
+String? directOpenWebUiAuthType(DirectAuthenticationMode authentication) =>
+    switch (authentication) {
+      DirectAuthenticationMode.bearer => 'bearer',
+      DirectAuthenticationMode.none => 'none',
+      DirectAuthenticationMode.apiKeyHeader ||
+      DirectAuthenticationMode.unsupported => null,
+    };
+
+DirectAuthenticationMode directOpenWebUiAuthentication(String authType) =>
+    switch (authType) {
+      'bearer' => DirectAuthenticationMode.bearer,
+      'none' => DirectAuthenticationMode.none,
+      _ => DirectAuthenticationMode.unsupported,
+    };
 
 /// Canonical authentication mode encoded by a locally persisted profile.
 DirectAuthenticationMode directAuthenticationForProfile(
@@ -39,6 +62,18 @@ sealed class DirectConnectionEditorPolicy {
   bool get allowsManagedAnonymousAuth;
   bool get requiresOwnerValidation;
   bool get showsManagedSource;
+
+  bool allowsAuthentication(
+    DirectAuthenticationMode mode, {
+    required bool isOpenRouter,
+  }) => switch (mode) {
+    DirectAuthenticationMode.bearer => true,
+    DirectAuthenticationMode.apiKeyHeader =>
+      allowsApiKeyHeader && !isOpenRouter,
+    DirectAuthenticationMode.none =>
+      allowsManagedAnonymousAuth || !isOpenRouter,
+    DirectAuthenticationMode.unsupported => false,
+  };
 
   bool preservesExistingKeylessBearer({
     required bool isNew,
@@ -192,10 +227,7 @@ bool requiresDirectApiKey({
   required bool apiKeyDirty,
   required bool originChanged,
 }) {
-  if (authentication != DirectAuthenticationMode.bearer &&
-      authentication != DirectAuthenticationMode.apiKeyHeader) {
-    return false;
-  }
+  if (!authentication.usesApiKey) return false;
   final preservesExistingKeylessBearer = mode.policy
       .preservesExistingKeylessBearer(
         isNew: mode.isNew,
@@ -224,13 +256,19 @@ bool requiresDirectOriginCredentialConfirmation({
   required DirectConnectionProfile draft,
 }) {
   if (previous == null || previous.origin == draft.origin) return false;
-  final previousHasCredentials =
-      (previous.apiKey?.isNotEmpty ?? false) ||
-      previous.customHeaders.isNotEmpty;
-  final draftHasCredentials =
-      (draft.apiKey?.isNotEmpty ?? false) || draft.customHeaders.isNotEmpty;
-  return previousHasCredentials && draftHasCredentials;
+  return previous.hasOriginBoundSecrets && draft.hasOriginBoundSecrets;
 }
+
+bool directOriginSecretsReviewed({
+  required DirectConnectionProfile? saved,
+  required bool originChanged,
+  required bool apiKeyDirty,
+  required bool headersDirty,
+}) =>
+    saved == null ||
+    !originChanged ||
+    ((apiKeyDirty || (saved.apiKey ?? '').isEmpty) &&
+        (headersDirty || saved.customHeaders.isEmpty));
 
 final class DirectDraftErrors {
   const DirectDraftErrors({
@@ -360,13 +398,27 @@ final class DirectConnectionDraft {
       apiKey: apiKeyRequired && (effectiveApiKey ?? '').isEmpty
           ? DirectDraftValidationIssue.apiKeyRequired
           : null,
-      form: authentication == DirectAuthenticationMode.unsupported
+      form:
+          !mode.policy.allowsAuthentication(
+            authentication,
+            isOpenRouter: isOpenRouter,
+          )
           ? DirectDraftValidationIssue.unsupportedAuthentication
           : null,
     );
   }
 
-  bool get isReadyToSubmit => !validationErrors.hasAny;
+  bool get isReadyToSubmit =>
+      !validationErrors.hasAny && conflictingHeader == null;
+
+  String? get conflictingHeader => customHeaders.keys
+      .where(
+        (name) => directHeaderConflictsWithAuth(
+          name,
+          apiKeyHeader: authentication == DirectAuthenticationMode.apiKeyHeader,
+        ),
+      )
+      .firstOrNull;
 
   DirectDraftBuildResult build({required String openWebUiFallbackName}) {
     final draftName = !mode.policy.editsName
