@@ -77,6 +77,10 @@ String readAloudTextOfMessages(
 
 enum TtsPlaybackStatus { idle, initializing, loading, speaking, paused, error }
 
+enum ReadAloudToggle { start, stop, resume }
+
+enum PlaybackAction { pause, resume, retry, stop }
+
 class TextToSpeechState {
   final bool initialized;
   final bool available;
@@ -124,6 +128,57 @@ class TextToSpeechState {
   bool get isBusy =>
       status == TtsPlaybackStatus.loading ||
       status == TtsPlaybackStatus.initializing;
+
+  bool get hasPlayback =>
+      status != TtsPlaybackStatus.idle && status != TtsPlaybackStatus.error;
+
+  ReadAloudToggle toggleFor(String messageId) {
+    if (!hasPlayback || activeMessageId != messageId) {
+      return ReadAloudToggle.start;
+    }
+    return status == TtsPlaybackStatus.paused
+        ? ReadAloudToggle.resume
+        : ReadAloudToggle.stop;
+  }
+
+  bool get highlightsSentence =>
+      activeMessageId != null &&
+      activeSentenceIndex >= 0 &&
+      hasPlayback &&
+      status != TtsPlaybackStatus.initializing;
+
+  PlaybackAction? get primaryAction {
+    if (activeMessageId == null) return null;
+    return switch (status) {
+      TtsPlaybackStatus.idle => null,
+      TtsPlaybackStatus.initializing ||
+      TtsPlaybackStatus.loading => PlaybackAction.stop,
+      TtsPlaybackStatus.speaking => PlaybackAction.pause,
+      TtsPlaybackStatus.paused => PlaybackAction.resume,
+      TtsPlaybackStatus.error => PlaybackAction.retry,
+    };
+  }
+
+  bool get offersSkip =>
+      activeMessageId != null && canSeek && hasPlayback && !isBusy;
+  bool get offersScrubbing => offersSkip && duration > Duration.zero;
+
+  /// Live speech has no clip duration. Estimate its progress from the
+  /// sentence and the spoken word's UTF-16 end offset.
+  double get progress {
+    if (duration > Duration.zero) {
+      return (elapsed.inMicroseconds / duration.inMicroseconds).clamp(0.0, 1.0);
+    }
+    if (sentences.isEmpty) return 0;
+    final index = activeSentenceIndex;
+    if (index < 0) return 0;
+    if (index >= sentences.length) return 1;
+    final length = sentences[index].length;
+    final fraction = length == 0
+        ? 0.0
+        : (wordEndInSentence ?? 0).clamp(0, length) / length;
+    return (index + fraction) / sentences.length;
+  }
 
   TextToSpeechState copyWith({
     bool? initialized,
@@ -312,23 +367,15 @@ class TextToSpeechController extends Notifier<TextToSpeechState> {
   }) async {
     final chatId = _chatForNext;
     _chatForNext = null;
-    final isPausedActive =
-        state.activeMessageId == messageId &&
-        state.status == TtsPlaybackStatus.paused;
-    if (isPausedActive) {
-      await resume();
-      return;
-    }
-
-    final isCurrentlyActive =
-        state.activeMessageId == messageId &&
-        state.status != TtsPlaybackStatus.idle &&
-        state.status != TtsPlaybackStatus.error &&
-        state.status != TtsPlaybackStatus.paused;
-
-    if (isCurrentlyActive) {
-      await stop();
-      return;
+    switch (state.toggleFor(messageId)) {
+      case ReadAloudToggle.resume:
+        await resume();
+        return;
+      case ReadAloudToggle.stop:
+        await stop();
+        return;
+      case ReadAloudToggle.start:
+        break;
     }
 
     if (text.trim().isEmpty) {

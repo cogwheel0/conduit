@@ -4782,8 +4782,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   /// A voice call's screen shows over this page: the call is up, or did
   /// not start and says why.
-  static bool _callShown(ChatVoiceModeSnapshot voice) =>
-      voice.isActive || voice.phase == ChatVoiceModePhase.error;
+  static bool _callShown(ChatVoiceModeSnapshot voice) => voice.showsCall;
 
   /// Whether this page holds something the native chat page over it cannot
   /// show: a voice call's screen, a prompt or approval the composer shows,

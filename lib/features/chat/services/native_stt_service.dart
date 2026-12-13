@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:conduit_core/voice/voice_routing.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
@@ -139,7 +140,8 @@ class NativeSttService {
   StreamController<NativeSttEvent>? _eventController;
   bool _eventsDetachedWithoutStop = false;
 
-  bool get isSupportedPlatform => Platform.isAndroid || Platform.isIOS;
+  bool get isSupportedPlatform =>
+      PhoneVoiceHost.forSystem(Platform.operatingSystem).supportsSpeech;
 
   Future<NativeSttAvailability> checkAvailability({
     String? localeId,

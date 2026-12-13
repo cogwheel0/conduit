@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart';
+import 'package:conduit_core/voice/voice_routing.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_callkit_incoming/entities/entities.dart';
@@ -337,19 +338,9 @@ class CallKitService implements VoiceCallKitPort {
     return false;
   }
 
-  static bool _computeCallKitAllowed() {
-    if (!Platform.isIOS) return true;
-
-    final dispatcher = ui.PlatformDispatcher.instance;
-    final locale = dispatcher.locale;
-    return !_isMainlandChinaLocale(locale);
-  }
-
-  static bool _isMainlandChinaLocale(ui.Locale? locale) {
-    if (locale == null) return false;
-    final country = locale.countryCode?.toUpperCase();
-    return country == 'CN';
-  }
+  static bool _computeCallKitAllowed() => PhoneVoiceHost.forSystem(
+    Platform.operatingSystem,
+  ).callKitRegionAllowed(ui.PlatformDispatcher.instance.locale.countryCode);
 }
 
 @Riverpod(keepAlive: true)
