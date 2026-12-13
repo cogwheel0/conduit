@@ -51,7 +51,10 @@ test('a Direct turn streams through the core, then reopens from local history', 
     const env = [{} as Store, {} as Storage, host] as const
     expect((await sources.accounts([], ...env)).rows).toEqual([])
     expect((await sources.chats(['',''], ...env)).rows).toEqual([])
-    await sources.addConnection(['openai','Garden',baseUrl,'',''], ...env)
+    const fresh = await sources.connectionForm([''], ...env)
+    const fields = {...fresh.fields,name:'Garden',endpoint:baseUrl}
+    const create = await sources.saveConnection([fresh,fields,'',false], ...env)
+    expect(create.status).toBe('saved')
     const catalog = await sources.options(['new'], ...env)
     expect(catalog.models.length).toBe(2)
     const model = catalog.models.find(m => m.id !== catalog.selected)!
@@ -144,7 +147,19 @@ test('a Direct turn streams through the core, then reopens from local history', 
     await sources.changeChat(['archive',id,'',false], ...env)
     await sources.changeChat(['delete',id,'',false], ...env)
     expect((await sources.chats(['',''], ...env)).rows).toEqual([])
-    await sources.removeConnection([catalog.connections[0].id], ...env)
+    const connection = catalog.connections[0].id
+    const before = await sources.connectionForm([connection], ...env)
+    expect(before.fields.name).toBe('Garden')
+    const renamed = {...before.fields,name:'Orchard',tags:'green, pine',manual:'spruce\ncedar'}
+    expect((await sources.saveConnection([before,renamed,'',false], ...env)).status).toBe('saved')
+    const revised = await sources.connectionForm([connection], ...env)
+    expect(revised.fields).toMatchObject({name:'Orchard',tags:'green, pine',manual:'spruce\ncedar'})
+    expect((await sources.saveConnection([before,fields,'',false], ...env)).status).toBe('conflict')
+    for (const enabled of [false,true]) {
+      await sources.toggleConnection([connection,enabled], ...env)
+      expect((await sources.connectionForm([connection], ...env)).enabled).toBe(enabled)
+    }
+    await sources.removeConnection([connection], ...env)
     expect((await sources.options(['new'], ...env)).connections).toEqual([])
   })
 }, 60000)
@@ -1161,6 +1176,45 @@ test('ratings stay on the current saved answer and its account through review an
     {method:'turns.rate',params:{chatId:'tree',messageId:'leaf',rating:1,details:{score:9,reason:'attention_to_detail',comment:'Clear'}}},
     {method:'turns.unrate',params:{chatId:'tree',messageId:'leaf'}},
   ])
+})
+
+test('Direct edits require a successful probe and a still-current profile', async () => {
+  let reachable=false
+  let changed=false
+  const writes:Record<string,unknown>[]=[]
+  const local={id:'garden',name:'Garden',kind:'openai',baseUrl:'https://orchard.invalid',
+    hasApiKey:true,apiVersion:'sample',apiKeyHeader:true,enabled:false,tailscaleRouting:'never',
+    customHeaderNames:['X-Plant'],manualModelIds:['oak','ash'],tags:['pine'],modelIdPrefix:'west'}
+  const host:NativeModule={
+    available:true,watch(){},call(){throw Error('No synchronous RPC')},
+    async later({method,params}){
+      if(method==='direct.list')return {result:{connections:[local,{...local,id:'relay',openWebUi:true}]}}
+      if(method==='direct.test'){
+        if(changed)local.name='Other'
+        return {result:{reachable}}
+      }
+      if(method==='direct.save')writes.push(params as Record<string,unknown>)
+      return {result:{}}
+    },
+  }
+  const env=[{} as Store,{} as Storage,host] as const
+  await expect(sources.connectionForm(['relay'],...env)).rejects.toThrow()
+  const before=await sources.connectionForm(['garden'],...env)
+  const fields={...before.fields,name:'Grove'}
+  const save=(clear=false)=>sources.saveConnection([before,fields,'',clear],...env)
+  expect((await save()).status).toBe('unreachable')
+  expect(writes).toHaveLength(0)
+  reachable=true
+  expect((await save()).status).toBe('saved')
+  expect(writes[0]).toMatchObject({id:'garden',name:'Grove',enabled:false,apiVersion:'sample',apiKeyHeader:true,
+    tailscaleRouting:'never',manualModelIds:['oak','ash'],tags:['pine'],modelIdPrefix:'west'})
+  expect(writes[0].apiKey).toBeUndefined()
+  expect(writes[0].customHeaders).toBeUndefined()
+  await save(true)
+  expect(writes[1].apiKey).toBe('')
+  changed=true
+  expect((await save()).status).toBe('conflict')
+  expect(writes).toHaveLength(2)
 })
 
 test('Ollama keeps unknown load state distinct and lets the server choose a duration again', async () => {

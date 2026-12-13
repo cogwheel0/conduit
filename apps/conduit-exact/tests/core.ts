@@ -24,6 +24,7 @@ export async function withCore(run: (rpc: Rpc, base: string) => Promise<void>) {
         { id: 'willow', object: 'model' }, { id: 'elm', object: 'model' }
       ] })
       if (path !== '/v1/chat/completions') return new Response(null, {status: 404})
+      if (req.method === "HEAD") return new Response(null, {status: 405})
       const {model, stream} = await req.json() as { model: string, stream: boolean }
       if (!stream) return Response.json({choices:[{message:{role:'assistant',content:'Garden'}}]})
       const data = ['A ', 'green ', 'leaf.'].map(content =>

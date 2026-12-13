@@ -26,13 +26,67 @@ test "search and reopen a conversation"
 test "empty chats offer a connection"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
+  answer source connectionForm with {"id":"","enabled":true,"hasKey":false,"fields":{"kind":"openai","name":"","endpoint":"","manual":"","tags":"","prefix":"","version":"","header":false,"responses":false}}
   tap "setup"
   clock settle
   tap "connections"
   clock settle
+  tap "new-provider"
+  clock data
+  clock settle
+  tap "provider-options"
+  clock settle
+  expect enabled "api-version"
+  tap "provider-options"
+  clock settle
   type "name" "Garden"
   type "endpoint" "http://127.0.0.1:8844/v1"
   expect text "name" == "Garden"
+
+test "Direct editor keeps unreachable settings editable and refuses a stale save"
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[],"selected":"","connections":[{"id":"garden","name":"Garden","ollama":true,"editable":true,"local":true,"enabled":true},{"id":"relay","name":"Pine","ollama":false,"editable":false,"local":false,"enabled":true}],"canPin":false,"groups":[]}
+  answer source connectionForm with {"id":"garden","enabled":true,"hasKey":true,"fields":{"kind":"ollama","name":"Garden","endpoint":"https://garden.invalid","manual":"","tags":"trees","prefix":"","version":"","header":false,"responses":false}}
+  answer source saveConnection with {"status":"unreachable"}
+  clock data
+  tap "accounts"
+  clock settle
+  tap "connections"
+  clock settle
+  expect tree missing "edit-relay"
+  expect tree missing "toggle-relay"
+  tap "edit-garden"
+  clock settle
+  clock data
+  expect text "name" == "Garden"
+  expect tree missing "api-version"
+  type "name" "Orchard"
+  tap "save"
+  clock data
+  clock settle
+  expect tree has "profile-error"
+  expect text "name" == "Orchard"
+  answer source saveConnection with {"status":"conflict"}
+  tap "save"
+  clock data
+  clock settle
+  expect tree has "profile-error"
+  tap "profile-cancel"
+  clock settle
+  tap "edit-garden"
+  clock data
+  clock settle
+  expect text "name" == "Garden"
+  expect tree missing "profile-error"
+  tap "profile-cancel"
+  clock settle
+  answer source toggleConnection with {"id":"garden"}
+  answer source options with {"models":[],"selected":"","connections":[{"id":"garden","name":"Garden","ollama":true,"editable":true,"local":true,"enabled":false}],"canPin":false,"groups":[]}
+  tap "toggle-garden"
+  clock data
+  clock settle
+  expect tree missing "manage-garden"
+  expect enabled "edit-garden"
 
 test "Direct limits follow the returned choices and keep a failed edit reversible"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
@@ -79,7 +133,7 @@ test "Direct limits follow the returned choices and keep a failed edit reversibl
 
 test "Ollama picker checks the exact model on refresh and keeps the selection"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
-  answer source options with {"models":[{"id":"oak","name":"Oak"},{"id":"elm","name":"Elm"}],"selected":"elm","connections":[{"id":"home","name":"Grove","ollama":true,"editable":true}],"canPin":true,"groups":[{"index":0,"label":"","items":[{"id":"oak","name":"Oak","subtitle":"Grove","pinned":false,"ollama":{"profileId":"home","remoteModelId":"trees/oak:8b"}},{"id":"elm","name":"Elm","subtitle":"Grove","pinned":false}]}]}
+  answer source options with {"models":[{"id":"oak","name":"Oak"},{"id":"elm","name":"Elm"}],"selected":"elm","connections":[{"id":"home","name":"Grove","ollama":true,"editable":true,"local":true,"enabled":true}],"canPin":true,"groups":[{"index":0,"label":"","items":[{"id":"oak","name":"Oak","subtitle":"Grove","pinned":false,"ollama":{"profileId":"home","remoteModelId":"trees/oak:8b"}},{"id":"elm","name":"Elm","subtitle":"Grove","pinned":false}]}]}
   answer source ollamaModels with {"lifecycle":true,"cloud":false,"invalid":false,"models":[{"id":"trees/oak:3b","name":"Oak","loaded":false,"keepAlive":"","thinking":""}]}
   clock data
   tap "new"
@@ -118,7 +172,7 @@ test "Ollama picker checks the exact model on refresh and keeps the selection"
 
 test "Ollama shows only available model actions and confirms unload"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
-  answer source options with {"models":[],"selected":"","connections":[{"id":"local","name":"Garden","ollama":true,"editable":true},{"id":"other","name":"Plain","ollama":false,"editable":true}],"canPin":false,"groups":[]}
+  answer source options with {"models":[],"selected":"","connections":[{"id":"local","name":"Garden","ollama":true,"editable":true,"local":true,"enabled":true},{"id":"other","name":"Plain","ollama":false,"editable":true,"local":true,"enabled":true}],"canPin":false,"groups":[]}
   answer source ollamaModels with {"lifecycle":true,"cloud":false,"invalid":false,"models":[{"id":"elm","name":"Elm","loaded":false,"keepAlive":"","thinking":""},{"id":"pine","name":"Pine","loaded":null,"keepAlive":"","thinking":""}]}
   clock data
   tap "accounts"
@@ -179,7 +233,7 @@ test "Ollama shows only available model actions and confirms unload"
 
 test "Ollama Cloud thinking survives an unavailable list and retry without local memory commands"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
-  answer source options with {"models":[],"selected":"","connections":[{"id":"cloud","name":"Garden","ollama":true,"editable":true}],"canPin":false,"groups":[]}
+  answer source options with {"models":[],"selected":"","connections":[{"id":"cloud","name":"Garden","ollama":true,"editable":true,"local":true,"enabled":true}],"canPin":false,"groups":[]}
   fail source ollamaModels times 1
   clock data
   tap "accounts"

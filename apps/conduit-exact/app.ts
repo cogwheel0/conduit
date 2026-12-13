@@ -1,3 +1,4 @@
+import { direct as directSources } from './direct'
 import { projects } from './projects'
 import { composer } from './composer'
 import { sections, type Block } from './blocks'
@@ -60,7 +61,7 @@ type Event = {
 
 const events = ['accounts.changed','capabilities.changed','socket.health','notes.changed','settings.changed','chats.changed','models.changed','queue.changed','messages.merge','turn.started','turn.blocks','turn.completed','turn.failed']
 const scope = (id: string) => id && id !== 'new' ? { chatId: id } : {}
-type Provider = Item & {kind:string,openWebUi?:boolean,compatible?:boolean}
+type Provider = Item & {kind:string,openWebUi?:boolean,compatible?:boolean,enabled?:boolean}
 type DirectOptions = {
   imagesPerRequest?:number, imagesPerRequestChoices?:number[], contextLimitChoices?:number[],
   contextModels?:Array<Item & {connection?:string,limit:number,ollama?:boolean}>,
@@ -258,6 +259,7 @@ async function loadPicture(host: NativeModule | null | undefined, account: strin
 }
 
 export const sources: Sources = {
+  ...directSources,
   ...accountSources,
   ...preferences,
   ...composer,
@@ -276,7 +278,7 @@ export const sources: Sources = {
     ])
     return {
       ...modelChoices(list), connections: direct.connections.map(c=>({
-        id:c.id, name:c.name, ollama:c.kind==='ollama' && !c.openWebUi, editable:c.compatible!==false,
+        id:c.id, name:c.name, local:!c.openWebUi, enabled:c.enabled!==false, ollama:c.kind==='ollama' && !c.openWebUi, editable:c.compatible!==false,
       })),
       selected: list.selectedId ?? '',
     }
@@ -600,11 +602,6 @@ export const sources: Sources = {
   pinModel: async ([chat,id,pinned], _store, _storage, host) => {
     await call(host,'models.setPinned',{...scope(chat),id,pinned})
     return {id}
-  },
-  addConnection: async ([kind,name,baseUrl,model,key], _store, _storage, host) => {
-    await call(host, 'direct.save', { name, kind, baseUrl, apiKey:key || undefined, manualModelIds: model ? [model] : [] })
-    await call(host, "direct.setPreferred", { preferred:true })
-    return { id: '' }
   },
   removeConnection: async ([id], _store, _storage, host) => {
     await call(host, 'direct.remove', { id })

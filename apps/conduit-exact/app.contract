@@ -17,6 +17,7 @@ routes nav
     accounts "/accounts"
       login "/login"
     connections "/connections"
+    profile "/profile"
     ollama "/ollama"
     directLimits "/direct-limits"
     models "/models"
@@ -311,6 +312,28 @@ shape Provider
   name: string
   ollama: bool
   editable: bool
+  local: bool
+  enabled: bool
+
+shape ProfileFields
+  kind: string
+  name: string
+  endpoint: string
+  manual: string
+  tags: string
+  prefix: string
+  version: string
+  header: bool
+  responses: bool
+
+shape Profile
+  id: string
+  enabled: bool
+  hasKey: bool
+  fields: ProfileFields
+
+shape ProfileResult
+  status: string
 
 shape ContextModel
   id: string
@@ -640,6 +663,19 @@ component App
   state removing = ""
   state removingName = ""
   state directKey = ""
+  state clearDirectKey = false
+  state modelTags = ""
+  state modelPrefix = ""
+  state apiVersion = ""
+  state apiHeader = false
+  state useResponses = false
+  state profileAdvanced = false
+  state profileStatus = ""
+  state profileId = ""
+  mutation prepared as shape Profile then fillProfile
+  mutation enabledProfile as shape Reply refreshes catalog
+  derive profileBusy = pending(prepared) or pending(saved) or pending(enabledProfile)
+  derive canConnect = not profileBusy and not failed(prepared) and endpoint.trim() != "" and label.trim() != ""
   state kind = "openWebUi"
   state username = ""
   state secret = ""
@@ -881,11 +917,11 @@ component App
   derive modelTerm = modelQuery.trim().toLowerCase()
   derive modelGroups = catalog.groups.filter(g => g.items.filter(m => matchesModel(m, modelTerm)).length > 0)
   derive choosingDefault = top(nav).name == "defaults"
-  derive memoryCurrent = memoryTarget == "" or (current(catalog) and catalog.connections.filter(c => c.id == memoryId and c.ollama and c.editable).length > 0)
+  derive memoryCurrent = memoryTarget == "" or (current(catalog) and catalog.connections.filter(c => c.id == memoryId and c.ollama and c.editable and c.enabled).length > 0)
   derive memoryAvailable = memoryTarget == "" or (memoryCurrent and match memoryList { case some(r) => r.lifecycle and not r.cloud and r.models.filter(m => m.id == memoryTarget).length > 0, case none => false })
   derive modelBusy = pending(picked) or pending(pinnedModel) or pending(preferred)
   derive defaultName = match catalog.models.filter(m => m.id == prefs.defaultId).at(0) { case some(m) => m.name, case none => prefs.defaultId == "" ? t("autoSelect") : prefs.defaultId }
-  mutation saved as shape Reply refreshes catalog, history then clearForm
+  mutation saved as shape ProfileResult refreshes catalog, history then profileSaved
   mutation removed as shape Reply refreshes catalog, history
   derive shown = gateway ? sessions.rows : history.rows
   derive savedTitle = match shown.filter(c => c.id == active).at(0) { case some(c) => c.title, case none => "" }
@@ -1311,7 +1347,7 @@ component App
       term = ""
       nav = top(nav).name == "chat" or top(nav).name == "actions" ? replace(nav, url) : go(nav, url)
   action back
-    if not ratingSaving and not folderBusy and not pending(selectedVersion) and not working and not attaching and not sending and not pending(queued) and not saving
+    if not profileBusy and not ratingSaving and not folderBusy and not pending(selectedVersion) and not working and not attaching and not sending and not pending(queued) and not saving
       if revising
         if not pending(revised)
           if dirtyRevision
@@ -1349,7 +1385,8 @@ component App
           leaveChat()
           if gateway
             refresh sessions
-        directKey = ""
+        if top(nav).name == "profile"
+          clearForm()
         nav = back(nav)
   action manage
     if not busy
@@ -1375,6 +1412,8 @@ component App
     secret = v
   action setKey(v: string)
     directKey = v
+    clearDirectKey = false
+    profileStatus = ""
   action authenticate
     if not invalid and not working
       send signed = signIn(kind, server.trim(), server.trim(), username.trim(), secret)
@@ -1471,7 +1510,7 @@ component App
   action setTokens(id: string, value: string)
     send limitsReply = directLimits("context", id, value)
   action manageOllama(c: Provider, target: string)
-    if c.ollama and c.editable and not pending(ollamaReply)
+    if c.ollama and c.editable and c.enabled and not pending(ollamaReply)
       memoryId = c.id
       memoryName = c.name
       memoryTarget = target
@@ -1978,31 +2017,98 @@ component App
       send interrupted = stopResponse(active, id)
   action stop
     send stopped = stopMessage(active)
+  action openProfile(id: string)
+    if not profileBusy
+      clearForm()
+      profileId = id
+      nav = push(nav, "/profile")
+      send prepared = connectionForm(id)
+  action fillProfile
+    match prepared
+      case some(p)
+        provider = p.fields.kind
+        label = p.fields.name
+        endpoint = p.fields.endpoint
+        modelId = p.fields.manual
+        modelTags = p.fields.tags
+        modelPrefix = p.fields.prefix
+        apiVersion = p.fields.version
+        apiHeader = p.fields.header
+        useResponses = p.fields.responses
+        profileAdvanced = p.fields.manual != "" or p.fields.prefix != "" or p.fields.tags != "" or p.fields.version != "" or p.fields.responses or p.fields.header
+      case none
   action setLabel(v: string)
     label = v
+    profileStatus = ""
   action setEndpoint(v: string)
     if endpoint != v
       directKey = ""
     endpoint = v
+    profileStatus = ""
   action setModel(v: string)
     modelId = v
+    profileStatus = ""
+  action setTags(v: string)
+    modelTags = v
+    profileStatus = ""
+  action setPrefix(v: string)
+    modelPrefix = v
+    profileStatus = ""
+  action setVersion(v: string)
+    apiVersion = v
+    profileStatus = ""
+  action showProviderOptions
+    profileAdvanced = not profileAdvanced
+  action setApiHeader(v: bool)
+    apiHeader = v
+    profileStatus = ""
+  action setResponses(v: bool)
+    useResponses = v
+    profileStatus = ""
+  action clearCredential(v: bool)
+    clearDirectKey = v
+    directKey = ""
+    profileStatus = ""
   action setProvider(v: string)
     directKey = ""
     provider = v
+    profileStatus = ""
   action connect
-    if label.trim() != "" and endpoint.trim() != "" and not pending(saved)
-      send saved = addConnection(provider, label.trim(), endpoint.trim(), modelId.trim(), directKey)
-      directKey = ""
+    if canConnect
+      match prepared
+        case some(p)
+          let fields = ProfileFields(kind=provider, name=label.trim(), endpoint=endpoint.trim(), manual=modelId, tags=modelTags, prefix=modelPrefix, version=apiVersion, header=apiHeader, responses=useResponses)
+          send saved = saveConnection(p, fields, directKey, clearDirectKey)
+          directKey = ""
+          profileStatus = "saving"
+        case none
+  action profileSaved
+    match saved
+      case some(result)
+        if result.status == "saved" or result.status == "preferenceFailed"
+          clearForm()
+          nav = back(nav)
+        else
+          profileStatus = result.status
+      case none
   action clearForm
     label = ""
     endpoint = ""
     modelId = ""
+    directKey = ""
+    clearDirectKey = false
+    profileStatus = ""
+  action toggleProvider(c: Provider)
+    if c.local and c.editable and not profileBusy and current(catalog)
+      send enabledProfile = toggleConnection(c.id, not c.enabled)
   action askRemove(id: string, name: string)
     removingName = name
     removing = id
     showModal("confirm")
   action remove
     send removed = removeConnection(removing)
+    removing = ""
+    removingName = ""
 
   view
     main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow width="100%" height="100%" interactive-widget="resizes-content"
@@ -2045,7 +2151,7 @@ component App
               row padding="4px 16px"
                 text t("archived") flex=1
                 text `${archiveCount}`
-                input type="checkbox" switch checked=(gateway ? showArchivedSessions : history.expanded) change=archiveVisibility disabled=updating aria-label=t("archived") testId="archived"
+                input type="checkbox" switch min-height=28 -exact-control-size=(windowState.platform == "macos" ? "large" : "medium") checked=(gateway ? showArchivedSessions : history.expanded) change=archiveVisibility disabled=updating aria-label=t("archived") testId="archived"
             if failed(paged) or failed(pulled)
               text t("errorMessage") role="alert"
             if (gateway ? failed(sessions) : failed(history)) or failed(catalog)
@@ -3239,7 +3345,7 @@ component App
                       if not choosingDefault
                         match m.ollama
                           case some(ref)
-                            for c in catalog.connections.filter(c => c.id == ref.profileId and c.ollama and c.editable) key=c.id
+                            for c in catalog.connections.filter(c => c.id == ref.profileId and c.ollama and c.editable and c.enabled) key=c.id
                               button press=manageOllama(c, ref.remoteModelId) disabled=(modelBusy or not current(catalog) or pending(ollamaReply)) min-width=48 min-height=48 testId=`memory-${m.id}` aria-label=`${t("ollamaModelActions")} ${m.name}`
                                 image "symbol:more"
                           case none
@@ -3504,50 +3610,117 @@ component App
                 case none
         if e.name == "connections"
           column navigationKey=`${e.id}` navigationScroll="providers" position="absolute" inset=0
-            header
-              h2 t("directConnectionsTitle")
-              button id="back" press=back testId="done"
+            header display="flex" align-items="center" gap=8 padding="8px 16px" flex-wrap="wrap"
+              h2 t("directConnectionsTitle") flex="1 1 8rem" min-width=0 overflow-wrap="break-word"
+              button id="back" press=back testId="done" min-height=48 disabled=profileBusy
                 text t("done")
+            if pending(enabledProfile) or pending(removed)
+              progress aria-label=t("loadingShort")
+            else if failed(removed) or failed(enabledProfile) or match saved { case some(r) => r.status == "preferenceFailed", case none => false }
+              text (failed(removed) ? t("directConnectionDeleteFailed") : t("errorMessage")) role="alert" padding=12 overflow-wrap="break-word"
             list id="providers" appearance="auto" listStyle="inset-grouped" background-color="-exact-grouped-background" flex=1 min-height=0
               if catalog.connections.length > 0
                 section
                   for c in catalog.connections key=c.id
-                    row
-                      if c.ollama and c.editable
-                        button min-height=48 flex=1 min-width=0 press=manageOllama(c, "") disabled=(pending(removed) or pending(ollamaReply)) testId=`manage-${c.id}`
+                    row flex-wrap="wrap" gap=6
+                      if c.ollama and c.editable and c.enabled
+                        button min-height=48 flex="1 1 7rem" min-width=0 press=manageOllama(c, "") disabled=(profileBusy or pending(removed) or pending(ollamaReply)) testId=`manage-${c.id}`
                           text c.name flex=1 min-width=0 overflow-wrap="break-word"
                           image "symbol:forward-chevron"
                       else
-                        text c.name flex=1 min-width=0 overflow-wrap="break-word"
-                      button min-width=48 min-height=48 press=askRemove(c.id, c.name) disabled=(not c.editable or pending(removed) or pending(ollamaReply)) testId=`remove-${c.id}`
-                        text t("delete")
+                        text c.name flex="1 1 7rem" min-width=0 overflow-wrap="break-word"
+                      if c.local and c.editable
+                        button min-width=48 min-height=48 press=toggleProvider(c) disabled=(profileBusy or pending(removed) or not current(catalog)) aria-pressed=c.enabled aria-label=`${t("enabledLabel")} ${c.name}` testId=`toggle-${c.id}`
+                          text (c.enabled ? t("enabled") : t("disabled")) overflow-wrap="break-word"
+                        button min-width=48 min-height=48 press=openProfile(c.id) disabled=(profileBusy or pending(removed)) aria-label=`${t("edit")} ${c.name}` testId=`edit-${c.id}`
+                          image "symbol:pencil"
+                      button min-width=48 min-height=48 press=askRemove(c.id, c.name) disabled=(not c.editable or profileBusy or pending(removed) or pending(ollamaReply)) testId=`remove-${c.id}` aria-label=`${t("delete")} ${c.name}`
+                        image "symbol:delete"
               section
-                button min-height=48 press=openLimits disabled=(pending(limitsReply) or pending(saved) or pending(removed)) testId="direct-limits"
+                button min-height=48 press=openProfile("") disabled=(profileBusy or pending(removed)) testId="new-provider"
+                  image "symbol:add"
+                  text t("addDirectConnection") flex=1 min-width=0 overflow-wrap="break-word"
+                button min-height=48 press=openLimits disabled=(pending(limitsReply) or profileBusy or pending(removed)) testId="direct-limits"
                   text t("advancedSettings") flex=1 min-width=0 overflow-wrap="break-word"
                   image "symbol:forward-chevron"
-              section
-                header
-                  text t("addDirectConnection")
-                button press=setProvider("openai") aria-pressed=(provider == "openai")
-                  text t("openAICompatible") flex=1 min-width=0 overflow-wrap="break-word"
+        if e.name == "profile"
+          column navigationKey=`${e.id}` navigationScroll="connection-fields" position="absolute" inset=0
+            header display="flex" align-items="center" gap=8 padding="8px 12px" flex-wrap="wrap"
+              button id="back" press=back disabled=profileBusy min-height=48 testId="profile-cancel"
+                text t("cancel")
+              h2 (profileId == "" ? t("addDirectConnection") : t("editDirectConnection")) flex="1 1 8rem" min-width=0 overflow-wrap="break-word"
+            if profileBusy
+              progress aria-label=t("loadingShort")
+            if failed(prepared)
+              text t("directConnectionError") role="alert" padding=12 overflow-wrap="break-word"
+            else if not pending(prepared)
+              list id="connection-fields" appearance="auto" listStyle="inset-grouped" background-color="-exact-grouped-background" keyboardDismissMode="interactive" flex=1 min-height=0
+                section
+                  header
+                    text t("directProvider")
+                  button press=setProvider("openai") disabled=profileBusy aria-pressed=(provider == "openai") testId="provider-openai" min-height=48
+                    text t("openAICompatible") flex=1 min-width=0 overflow-wrap="break-word"
+                    if provider == "openai"
+                      image "symbol:checkmark"
+                  button press=setProvider("ollama") disabled=profileBusy testId="provider-ollama" aria-pressed=(provider == "ollama") min-height=48
+                    text t("ollama") flex=1 min-width=0 overflow-wrap="break-word"
+                    if provider == "ollama"
+                      image "symbol:checkmark"
+                section
+                  header
+                    text t("directConnectionDetailsTitle")
+                  row
+                    input value=label input=setLabel disabled=profileBusy aria-label=t("directConnectionName") placeholder=t("directConnectionName") testId="name" min-height=48 flex=1 min-width=0
+                  row
+                    input value=endpoint input=setEndpoint disabled=profileBusy aria-label=t("directApiBaseUrl") placeholder=t("directApiBaseUrl") testId="endpoint" min-height=48 flex=1 min-width=0
+                  row
+                    input type="password" value=directKey input=setKey disabled=profileBusy aria-label=t("directApiKey") placeholder=t("directApiKey") testId="key" min-height=48 flex=1 min-width=0
+                  match prepared
+                    case some(p)
+                      if p.hasKey
+                        row
+                          text `${t("clear")} · ${t("directApiKey")}` flex=1 min-width=0 overflow-wrap="break-word"
+                          input type="checkbox" switch min-height=28 -exact-control-size=(windowState.platform == "macos" ? "large" : "medium") checked=clearDirectKey change=clearCredential disabled=profileBusy aria-label=`${t("clear")} ${t("directApiKey")}` testId="clear-key"
+                      if p.id != "" and endpoint.trim() != p.fields.endpoint
+                        row
+                          text t("directConnectionCredentialsReentryRequired") font="-exact-footnote" overflow-wrap="break-word"
+                    case none
+                section
+                  button min-height=48 press=showProviderOptions disabled=profileBusy aria-expanded=profileAdvanced testId="provider-options"
+                    text t("advancedSettings") flex=1 min-width=0 overflow-wrap="break-word"
+                    if not profileAdvanced
+                      image "symbol:forward-chevron"
+                if profileAdvanced
                   if provider == "openai"
-                    image "symbol:checkmark"
-                button press=setProvider("ollama") testId="provider-ollama" aria-pressed=(provider == "ollama")
-                  text t("ollama") flex=1 min-width=0 overflow-wrap="break-word"
-                  if provider == "ollama"
-                    image "symbol:checkmark"
-                row
-                  input value=label input=setLabel aria-label=t("name") placeholder=t("name") testId="name" min-height=48 width="100%"
-                row
-                  input value=endpoint input=setEndpoint aria-label=t("directApiBaseUrl") placeholder=t("directApiBaseUrl") testId="endpoint" min-height=48 width="100%"
-                row
-                  input value=modelId input=setModel aria-label=t("workspaceModelIdLabel") placeholder=t("workspaceModelIdLabel") testId="model-id" min-height=48 width="100%"
-                row
-                  input type="password" value=directKey input=setKey aria-label=t("directApiKey") placeholder=t("directApiKey") testId="key" min-height=48 width="100%"
-                button press=connect disabled=(label.trim() == "" or endpoint.trim() == "" or pending(saved)) testId="save"
-                  text t("save")
-                footer
-                  text (failed(saved) or failed(removed) ? t("errorMessage") : "")
+                    section
+                      row
+                        text t("directResponses") flex=1 min-width=0 overflow-wrap="break-word"
+                        input type="checkbox" switch min-height=28 -exact-control-size=(windowState.platform == "macos" ? "large" : "medium") checked=useResponses change=setResponses disabled=profileBusy aria-label=t("directResponses") testId="responses"
+                      row
+                        text t("directApiKeyHeader") flex=1 min-width=0 overflow-wrap="break-word"
+                        input type="checkbox" switch min-height=28 -exact-control-size=(windowState.platform == "macos" ? "large" : "medium") checked=apiHeader change=setApiHeader disabled=profileBusy aria-label=t("directApiKeyHeader") testId="header-key"
+                      row
+                        input value=apiVersion input=setVersion disabled=profileBusy aria-label=t("directApiVersion") placeholder=t("directApiVersion") testId="api-version" min-height=48 flex=1 min-width=0
+                      footer
+                        text (useResponses ? t("directResponsesDescription") : t("directChatCompletionsDescription"))
+                  section
+                    header
+                      text t("directManualModelIds")
+                    row
+                      textarea value=modelId input=setModel disabled=profileBusy aria-label=t("directManualModelIds") placeholder=t("workspaceModelIdLabel") testId="model-id" min-height=60 flex=1 min-width=0
+                    footer
+                      text t("directManualModelIdsDescription")
+                  section
+                    row
+                      input value=modelPrefix input=setPrefix disabled=profileBusy aria-label=t("directModelIdPrefix") placeholder=t("directModelIdPrefix") testId="model-prefix" min-height=48 flex=1 min-width=0
+                    row
+                      input value=modelTags input=setTags disabled=profileBusy aria-label=t("directModelTags") placeholder=t("directModelTags") testId="model-tags" min-height=48 flex=1 min-width=0
+                    footer
+                      text t("directModelTagsDescription")
+              if profileStatus != "" and (profileStatus != "saving" or failed(saved))
+                text (profileStatus == "unreachable" ? t("directConnectionReachFailed") : profileStatus == "conflict" ? t("directConnectionSaveConflict") : t("directConnectionSaveFailed")) testId="profile-error" role="alert" padding=12 overflow-wrap="break-word"
+              button press=connect disabled=(not canConnect) testId="save" min-height=48
+                text t("directConnectProvider") overflow-wrap="break-word"
       dialog id="edit-queued" role="dialog" aria-label=t("edit")
         textarea value=queuedBody input=changeQueued aria-label=t("messageHintText") testId="queued-body"
         button commandfor="edit-queued" command="close"
