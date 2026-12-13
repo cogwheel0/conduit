@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-6d27160e6098"
+public let protocolVersion = "wire-c5f98dd702d5"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -32870,6 +32870,10 @@ public struct ModelSummary: Codable, Equatable, Sendable {
 /// Reply to `models.list`.
 public struct ModelList: Codable, Equatable, Sendable {
   public var models: [ModelSummary]
+  /// Show the default image generation model setting. One catalog model
+  /// must offer both OpenRouter and image generation. Hidden selections
+  /// and terminal agents do not count. Re-read on `models.changed`.
+  public var showImageGenerationModel: Bool
   /// The one new turns use when the caller does not name another. Null
   /// when the server offers none, which the composer shows rather than
   /// discovering at send time.
@@ -32911,6 +32915,7 @@ public struct ModelList: Codable, Equatable, Sendable {
 
   public init(
     models: [ModelSummary] = [],
+    showImageGenerationModel: Bool = false,
     selectedId: String? = nil,
     featuredIds: [String] = [],
     moreSections: [ModelSection] = [],
@@ -32922,6 +32927,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     revision: Int = 0
   ) {
     self.models = models
+    self.showImageGenerationModel = showImageGenerationModel
     self.selectedId = selectedId
     self.featuredIds = featuredIds
     self.moreSections = moreSections
@@ -32935,6 +32941,7 @@ public struct ModelList: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case models
+    case showImageGenerationModel
     case selectedId
     case featuredIds
     case moreSections
@@ -32949,6 +32956,7 @@ public struct ModelList: Codable, Equatable, Sendable {
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.models = try container.decodeIfPresent([ModelSummary].self, forKey: .models) ?? []
+    self.showImageGenerationModel = try container.decodeIfPresent(Bool.self, forKey: .showImageGenerationModel) ?? false
     self.selectedId = try container.decodeIfPresent(String.self, forKey: .selectedId)
     self.featuredIds = try container.decodeIfPresent([String].self, forKey: .featuredIds) ?? []
     self.moreSections = try container.decodeIfPresent([ModelSection].self, forKey: .moreSections) ?? []
@@ -32963,6 +32971,7 @@ public struct ModelList: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.models, forKey: .models)
+    try container.encode(self.showImageGenerationModel, forKey: .showImageGenerationModel)
     try container.encodeIfPresent(self.selectedId, forKey: .selectedId)
     try container.encode(self.featuredIds, forKey: .featuredIds)
     try container.encode(self.moreSections, forKey: .moreSections)

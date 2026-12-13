@@ -7,6 +7,7 @@
       "capabilities": []
     }
   ],
+  "showImageGenerationModel": false,
   "selectedId": "agent:buildbox:codex:gpt-5.1",
   "featuredIds": [],
   "moreSections": [],

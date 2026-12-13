@@ -6,6 +6,7 @@ that nothing differs: only what was recorded here is listed.
 
 | Feature | Core pull request | Owes |
 | --- | --- | --- |
+| Image generation model setting | `models.list` | Use `showImageGenerationModel` instead of repeating the capability test. |
 | Message Actions | `chats.get` | Use the current answer’s `inlineActionIds` and `moreActionIds` in order, with availability from `footerActions`. Refresh after `settings.changed`. |
 | Folder knowledge search | `composer.knowledge` | Let Add Knowledge search and load later pages independently of Workspace. The menu currently takes only the first results. |
 | A folder's saved comparison | `folders.draftModel` | The composer takes only the first default. Show both models and send to both when `compare` is true, even with Advanced off. Explain a partial fallback when `comparisonFallback` is true. |

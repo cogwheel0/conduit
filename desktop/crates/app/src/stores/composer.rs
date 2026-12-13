@@ -5655,6 +5655,7 @@ mod tests {
 
     fn laid_out() -> ModelList {
         ModelList {
+            show_image_generation_model: false,
             models: vec![
                 summary("a", true),
                 summary("b", false),

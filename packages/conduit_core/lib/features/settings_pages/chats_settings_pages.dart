@@ -54,6 +54,12 @@ String? _modelName(List<Model> models, String? modelId) {
   return modelId;
 }
 
+bool showImageGenerationModel(Iterable<Model> models) => models.any(
+  (model) =>
+      model.capabilities?['openrouter'] == true &&
+      model.capabilities?['image_generation'] == true,
+);
+
 /// Settings › Chats.
 ///
 /// [load] is where the models stand and, with an Open WebUI account, its
@@ -207,11 +213,6 @@ SettingsPage buildChatsPage(
       break;
   }
 
-  final openRouterImages = models.any(
-    (model) =>
-        model.capabilities?['openrouter'] == true &&
-        model.capabilities?['image_generation'] == true,
-  );
   final chosenPills = availableQuickPills(
     settings.quickPills,
     quickPillCandidates(tools: tools, filters: filters),
@@ -230,7 +231,7 @@ SettingsPage buildChatsPage(
             symbol: SettingsSymbol.wandAndStars,
             opens: settingsDefaultModelPageId,
           ),
-          if (openRouterImages)
+          if (showImageGenerationModel(models))
             SettingsRow(
               id: settingsImageGenerationModelPageId,
               title: strings.defaultImageGenerationModel,
