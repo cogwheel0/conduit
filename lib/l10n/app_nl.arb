@@ -3204,6 +3204,8 @@
   "directConnectionsSubtitle": "OpenAI-compatibele API’s en Ollama",
   "directConnectionsDescription": "Maak zonder Open WebUI verbinding met modelaanbieders. Inloggegevens worden veilig op dit apparaat opgeslagen en met verzoeken naar de aanbieder gestuurd.",
   "directConnectionsCombinedDescription": "Maak rechtstreeks verbinding met modelproviders via verbindingen die vanuit Open WebUI worden gesynchroniseerd of alleen op dit apparaat zijn opgeslagen.",
+  "directAccountDisclosure": "Bij het opslaan worden de URL van de provider en een eventuele API-sleutel naar je Open WebUI-server gestuurd. Andere clients die met dit account zijn aangemeld, kunnen de verbinding gebruiken.",
+  "directAccountSaveUnconfirmed": "Open WebUI heeft het opslaan niet bevestigd. Controleer je verbindingen voordat je het opnieuw probeert.",
   "openWebUiDirectConnectionsSectionTitle": "Open WebUI-server",
   "openWebUiDirectConnectionsSectionDescription": "Opgeslagen in je Open WebUI-account en beschikbaar voor andere aangemelde clients.",
   "deviceDirectConnectionsSectionTitle": "Op dit apparaat",

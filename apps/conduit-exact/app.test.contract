@@ -26,7 +26,7 @@ test "search and reopen a conversation"
 test "empty chats offer a connection"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
-  answer source connectionForm with {"id":"","enabled":true,"hasKey":false,"fields":{"kind":"openai","name":"","endpoint":"","manual":"","tags":"","prefix":"","version":"","header":false,"responses":false}}
+  answer source connectionForm with {"owner":"","id":"","enabled":true,"hasKey":false,"fields":{"kind":"openai","name":"","endpoint":"","manual":"","tags":"","prefix":"","version":"","header":false,"responses":false}}
   tap "setup"
   clock settle
   tap "connections"
@@ -46,7 +46,7 @@ test "empty chats offer a connection"
 test "Direct editor keeps unreachable settings editable and refuses a stale save"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[{"id":"garden","name":"Garden","ollama":true,"editable":true,"local":true,"enabled":true},{"id":"relay","name":"Pine","ollama":false,"editable":false,"local":false,"enabled":true}],"canPin":false,"groups":[]}
-  answer source connectionForm with {"id":"garden","enabled":true,"hasKey":true,"fields":{"kind":"ollama","name":"Garden","endpoint":"https://garden.invalid","manual":"","tags":"trees","prefix":"","version":"","header":false,"responses":false}}
+  answer source connectionForm with {"owner":"","id":"garden","enabled":true,"hasKey":true,"fields":{"kind":"ollama","name":"Garden","endpoint":"https://garden.invalid","manual":"","tags":"trees","prefix":"","version":"","header":false,"responses":false}}
   answer source saveConnection with {"status":"unreachable"}
   clock data
   tap "accounts"
@@ -87,6 +87,85 @@ test "Direct editor keeps unreachable settings editable and refuses a stale save
   clock settle
   expect tree missing "manage-garden"
   expect enabled "edit-garden"
+
+test "Direct editor retries account discovery on entry without blocking local setup"
+  answer source accounts with {"adding":false,"rows":[{"id":"fern","name":"Fern","kind":"openWebUi","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"accountStore":"unavailable","models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
+  fail source reloadConnections times 1
+  clock data
+  tap "accounts"
+  clock settle
+  tap "connections"
+  clock settle
+  clock data
+  expect enabled "retry-providers"
+  expect enabled "new-provider"
+  expect tree missing "new-account-provider"
+  answer source reloadConnections with {"id":"fern"}
+  answer source options with {"accountStore":"available","models":[],"selected":"","connections":[{"id":"relay","name":"Garden","ollama":false,"editable":true,"local":false,"enabled":true}],"canPin":false,"groups":[]}
+  tap "retry-providers"
+  clock data
+  clock settle
+  expect enabled "new-account-provider"
+
+test "Direct editor requires a separate account choice and confirmation"
+  answer source accounts with {"adding":false,"rows":[{"id":"fern","name":"Fern","kind":"openWebUi","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"accountStore":"available","models":[],"selected":"","connections":[{"id":"relay","name":"Garden","ollama":false,"editable":true,"local":false,"enabled":true}],"canPin":false,"groups":[]}
+  answer source reloadConnections with {"id":"fern"}
+  answer source connectionForm with {"owner":"fern","id":"","enabled":true,"hasKey":false,"fields":{"kind":"openai","name":"","endpoint":"","manual":"","tags":"","prefix":"","version":"","header":false,"responses":false}}
+  answer source saveConnection with {"status":"saved"}
+  clock data
+  tap "accounts"
+  clock settle
+  tap "connections"
+  clock settle
+  expect enabled "new-provider"
+  expect enabled "edit-relay"
+  tap "new-account-provider"
+  clock data
+  clock settle
+  expect tree missing "name"
+  expect tree missing "provider-ollama"
+  tap "provider-options"
+  clock settle
+  expect tree missing "header-key"
+  type "endpoint" "https://garden.invalid"
+  tap "save"
+  clock settle
+  expect tree has "provider-disclosure"
+  tap "cancel-account-save"
+  clock settle
+  expect text "endpoint" == "https://garden.invalid"
+  tap "save"
+  clock settle
+  tap "confirm-account-save"
+  clock data
+  clock settle
+  expect tree has "new-provider"
+  tap "toggle-relay"
+  clock settle
+  expect tree has "confirm-account-toggle"
+  answer source toggleConnection with {"id":"relay"}
+  tap "confirm-account-toggle"
+  clock data
+  clock settle
+  expect enabled "edit-relay"
+
+test "Direct editor leaves account setup unavailable after migration to Tether"
+  answer source accounts with {"adding":false,"rows":[{"id":"fern","name":"Fern","kind":"openWebUi","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source reloadConnections with {"id":"fern"}
+  answer source options with {"accountStore":"tether","models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
+  clock data
+  tap "accounts"
+  clock settle
+  tap "connections"
+  clock settle
+  expect tree has "provider-tether"
+  expect tree missing "new-account-provider"
+  expect enabled "new-provider"
 
 test "Direct limits follow the returned choices and keep a failed edit reversible"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}

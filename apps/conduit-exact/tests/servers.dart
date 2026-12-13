@@ -11,6 +11,7 @@ Future<void> main() async {
     users: {user: (id: 'fern', name: 'Fern', password: password)},
     twoStep: {user},
   );
+  open.directConnections = true;
   final libre = await FakeLibreChatChat.start();
   libre.fake.addUser(email: user, password: password, name: 'Fern');
   stdout.writeln(jsonEncode({'open': open.url, 'libre': libre.url}));

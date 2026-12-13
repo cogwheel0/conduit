@@ -6171,6 +6171,8 @@
   "@directConnectionsCombinedDescription": {
     "description": "Introductory copy explaining that direct connections can come from Open WebUI or local device storage."
   },
+  "directAccountDisclosure": "Zapisanie spowoduje wysłanie adresu URL dostawcy i ewentualnego klucza API na Twój serwer Open WebUI. Inne aplikacje zalogowane na to konto będą mogły korzystać z tego połączenia.",
+  "directAccountSaveUnconfirmed": "Open WebUI nie potwierdził zapisu. Sprawdź połączenia przed ponowną próbą.",
   "openWebUiDirectConnectionsSectionTitle": "Serwer Open WebUI",
   "@openWebUiDirectConnectionsSectionTitle": {
     "description": "Section title above direct connections synced from the signed-in Open WebUI server."

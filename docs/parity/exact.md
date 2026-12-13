@@ -18,7 +18,7 @@ and backends have the feature.
 | Answer versions | Independent preview action eligibility. |
 | Answers | Inline citations and source navigation, math, syntax highlighting, code actions, tool approvals, status history and interactive content. |
 | Saved chat files | Legacy inline images, documents, previews outside Open WebUI, offline access and Android reconnect checks. |
-| Photo viewer | Standalone Play library save, interactive Mac export, checks for abandoned previews after mobile interruption, Mac photo selection and keeping the viewer open after dismissing Mac sharing. |
+| Photo viewer | Standalone Play library save, checks for abandoned previews after mobile interruption and keeping the viewer open after dismissing Mac sharing. |
 | Composer | Physical camera capture, sending from system photo selection, image conversion, per-file upload progress and cancellation, real provider PDF verification and reasons for server upload failures, recordings, mentions, prompt and tool selection, expanded editing, and queue recovery with files. |
 | Voice | Dictation, playback, calls, device routing and background controls where the host provides them. |
 | Notes | Previews and downloads, upload progress and cancellation, recordings, conflict resolution, sharing, permission changes and offline editing. |
@@ -32,7 +32,7 @@ and backends have the feature.
 | --- | --- |
 | Open WebUI | Channels, Workspace, knowledge, prompts, models, skills, tools, personal connections, automations, calendar, webhooks and Terminal including Computer and port previews. |
 | LibreChat | Browser sign-in, agents, memories, presets, tools, files, shared links and endpoint-specific composer controls. |
-| Direct | Managed Open WebUI profiles, custom headers, TLS and routing, provider-specific validation, real Ollama Cloud verification and OpenRouter options, MCP servers, tools, and local data management. |
+| Direct | Unconfirmed Open WebUI saves after a disconnect, custom headers, TLS and routing, provider-specific validation, real Ollama Cloud verification and OpenRouter options, MCP servers, tools, and local data management. |
 | Apple | Verify real on-device generation on eligible iPhones, iPads and Macs. Private Cloud Compute eligibility, consent and host integration remain outstanding. |
 | Hermes | Native and dashboard sign-in, profiles, session actions, group chats, branching, checkpoints, approvals, jobs, tools, administration and voice. |
 

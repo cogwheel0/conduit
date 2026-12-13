@@ -51,7 +51,7 @@ test('a Direct turn streams through the core, then reopens from local history', 
     const env = [{} as Store, {} as Storage, host] as const
     expect((await sources.accounts([], ...env)).rows).toEqual([])
     expect((await sources.chats(['',''], ...env)).rows).toEqual([])
-    const fresh = await sources.connectionForm([''], ...env)
+    const fresh = await sources.connectionForm(['',''], ...env)
     const fields = {...fresh.fields,name:'Garden',endpoint:baseUrl}
     const create = await sources.saveConnection([fresh,fields,'',false], ...env)
     expect(create.status).toBe('saved')
@@ -148,18 +148,18 @@ test('a Direct turn streams through the core, then reopens from local history', 
     await sources.changeChat(['delete',id,'',false], ...env)
     expect((await sources.chats(['',''], ...env)).rows).toEqual([])
     const connection = catalog.connections[0].id
-    const before = await sources.connectionForm([connection], ...env)
+    const before = await sources.connectionForm([connection,''], ...env)
     expect(before.fields.name).toBe('Garden')
     const renamed = {...before.fields,name:'Orchard',tags:'green, pine',manual:'spruce\ncedar'}
     expect((await sources.saveConnection([before,renamed,'',false], ...env)).status).toBe('saved')
-    const revised = await sources.connectionForm([connection], ...env)
+    const revised = await sources.connectionForm([connection,''], ...env)
     expect(revised.fields).toMatchObject({name:'Orchard',tags:'green, pine',manual:'spruce\ncedar'})
     expect((await sources.saveConnection([before,fields,'',false], ...env)).status).toBe('conflict')
     for (const enabled of [false,true]) {
-      await sources.toggleConnection([connection,enabled], ...env)
-      expect((await sources.connectionForm([connection], ...env)).enabled).toBe(enabled)
+      await sources.toggleConnection([connection,enabled,''], ...env)
+      expect((await sources.connectionForm([connection,''], ...env)).enabled).toBe(enabled)
     }
-    await sources.removeConnection([connection], ...env)
+    await sources.removeConnection([connection,''], ...env)
     expect((await sources.options(['new'], ...env)).connections).toEqual([])
   })
 }, 60000)
@@ -170,7 +170,7 @@ test('two-step sign-in, note lifecycle, server switch and inactive account remov
     const first = await servers.stdout.getReader().read()
     if (first.done) throw Error('Test servers did not start')
     const { open,libre } = JSON.parse(new TextDecoder().decode(first.value))
-    await withCore(async rpc => {
+    await withCore(async (rpc, baseUrl) => {
       const host: NativeModule = {
         available:true, watch() {}, call() {throw Error('No synchronous RPC')},
         async later({method,params}) {return { result: await rpc.call(method as string,params as object) }},
@@ -217,6 +217,26 @@ test('two-step sign-in, note lifecycle, server switch and inactive account remov
       const initial = await sources.accounts([], ...env)
       expect(initial.rows).toHaveLength(1)
       expect(initial.rows[0].active).toBe(true)
+      const owner=initial.rows[0].id
+      const profile=await sources.connectionForm(['',owner], ...env)
+      const fields={...profile.fields,endpoint:baseUrl}
+      expect((await sources.saveConnection([profile,fields,'synthetic',false], ...env)).status).toBe('saved')
+      async function connection() {
+        await sources.reloadConnections([owner], ...env)
+        return (await sources.options(['new'], ...env)).connections.find(c=>!c.local)
+      }
+      const relay=await connection()
+      expect(relay?.enabled).toBe(true)
+      const savedForm=await sources.connectionForm([relay!.id,owner], ...env)
+      expect(savedForm.hasKey).toBe(true)
+      expect((await sources.saveConnection([savedForm,{...savedForm.fields,tags:'wood'},'',true], ...env)).status).toBe('saved')
+      const revised=await connection()
+      expect((await sources.connectionForm([revised!.id,owner], ...env)).hasKey).toBe(false)
+      await sources.toggleConnection([revised!.id,false,owner], ...env)
+      const disabled=await connection()
+      expect(disabled?.enabled).toBe(false)
+      await sources.removeConnection([disabled!.id,owner], ...env)
+      expect(await connection()).toBeUndefined()
       await sources.signIn(['libreChat','Gardens',libre,...credentials], ...env)
       const saved = await sources.accounts([], ...env)
       expect(saved.rows).toHaveLength(2)
@@ -1232,8 +1252,8 @@ test('Direct edits require a successful probe and a still-current profile', asyn
     },
   }
   const env=[{} as Store,{} as Storage,host] as const
-  await expect(sources.connectionForm(['relay'],...env)).rejects.toThrow()
-  const before=await sources.connectionForm(['garden'],...env)
+  await expect(sources.connectionForm(['relay',''],...env)).rejects.toThrow()
+  const before=await sources.connectionForm(['garden',''],...env)
   const fields={...before.fields,name:'Grove'}
   const save=(clear=false)=>sources.saveConnection([before,fields,'',clear],...env)
   expect((await save()).status).toBe('unreachable')
@@ -1478,4 +1498,63 @@ test('a note batch reports a rejected upload and continues on the same page',asy
   account='oak'
   await expect(add()).rejects.toThrow()
   expect(saved).toHaveLength(2)
+})
+
+test('Open WebUI Direct storage stays bound to the account that confirmed the edit', async () => {
+  let active='fern', switched=false, loadFailed=false, tether=false, uncertain=false, reloads=0
+  const remote={id:'garden',name:'Garden',kind:'openai',openWebUi:true,baseUrl:'https://orchard.invalid',hasApiKey:true}
+  const writes:string[]=[]
+  const host:NativeModule={
+    available:true, watch(){}, call(){throw Error('No synchronous RPC')},
+    async later({method,params}){
+      if(method==='accounts.list')return {result:{primary:'openWebUi',activeAccountId:active}}
+      if(method==='direct.reload')reloads++
+      if(method==='direct.list'||method==='direct.reload')return {result:{connections:[remote,{...remote,id:'legacy',compatible:false}],
+        openWebUiAvailable:!tether,openWebUiMovedToTether:tether,openWebUiLoadFailed:loadFailed}}
+      if(method==='direct.test'){
+        if(switched)active='pine'
+        return {result:{reachable:true}}
+      }
+      if(method==='direct.save'){
+        if(uncertain)throw Error('Lost confirmation')
+        expect(params).toMatchObject({openWebUi:true,kind:'openai',baseUrl:remote.baseUrl})
+        expect((params as {apiKey?:string}).apiKey).toBe((params as {id?:string}).id ? undefined : 'synthetic')
+      }
+      if(method==='models.list')return {result:{models:[]}}
+      if(String(method).startsWith('direct.'))writes.push(String(method))
+      return {result:{}}
+    },
+  }
+  const env=[{} as Store,{} as Storage,host] as const
+  const prepare=(id='',owner='fern')=>sources.connectionForm([id,owner],...env)
+  await expect(prepare('garden','')).rejects.toThrow()
+  await expect(prepare('legacy')).rejects.toThrow()
+  const fresh=await prepare()
+  expect(fresh.owner).toBe('fern')
+  const create=()=>sources.saveConnection([fresh,{...fresh.fields,endpoint:remote.baseUrl},'synthetic',false],...env)
+  expect((await create()).status).toBe('saved')
+  const original=await prepare('garden')
+  const edit=()=>sources.saveConnection([original,{...original.fields,tags:'new'},'',false],...env)
+  expect((await edit()).status).toBe('saved')
+  await sources.toggleConnection(['garden',false,'fern'],...env)
+  await sources.removeConnection(['garden','fern'],...env)
+  expect(writes).toEqual(['direct.save','direct.save','direct.setEnabled','direct.remove'])
+  uncertain=true
+  expect((await create()).status).toBe('unconfirmed')
+  expect(reloads).toBe(1)
+  uncertain=false
+  switched=true
+  await expect(create()).rejects.toThrow()
+  await expect(edit()).rejects.toThrow()
+  await expect(sources.toggleConnection(['garden',false,'fern'],...env)).rejects.toThrow()
+  await expect(sources.removeConnection(['garden','fern'],...env)).rejects.toThrow()
+  active='fern'
+  loadFailed=true
+  await expect(prepare()).rejects.toThrow()
+  expect((await sources.options(['new'],...env)).accountStore).toBe('failed')
+  loadFailed=false
+  tether=true
+  await expect(prepare()).rejects.toThrow()
+  expect((await sources.options(['new'],...env)).accountStore).toBe('tether')
+  expect(writes.length).toBe(4)
 })

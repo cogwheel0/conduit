@@ -3205,6 +3205,8 @@
   "directConnectionsSubtitle": "OpenAI 相容 API 和 Ollama",
   "directConnectionsDescription": "不需 Open WebUI 即可連線至模型供應商。憑證會安全地儲存在此裝置上，並隨請求傳送給供應商。",
   "directConnectionsCombinedDescription": "使用從 Open WebUI 同步或僅儲存在本機的連線，直接連線至模型供應商。",
+  "directAccountDisclosure": "儲存時會將供應商網址和已設定的 API 金鑰傳送至你的 Open WebUI 伺服器。登入此帳號的其他用戶端也能使用此連線。",
+  "directAccountSaveUnconfirmed": "Open WebUI 未確認儲存。請先檢查連線清單，再重新嘗試。",
   "openWebUiDirectConnectionsSectionTitle": "Open WebUI 伺服器",
   "openWebUiDirectConnectionsSectionDescription": "儲存在 Open WebUI 帳號中，其他已登入的用戶端也能使用。",
   "deviceDirectConnectionsSectionTitle": "本機",

@@ -339,6 +339,7 @@ shape ProfileFields
   responses: bool
 
 shape Profile
+  owner: string
   id: string
   enabled: bool
   hasKey: bool
@@ -375,6 +376,7 @@ shape OllamaList
   models: OllamaModel[]
 
 shape Catalog
+  accountStore: option<string>
   models: Choice[]
   selected: string
   connections: Provider[]
@@ -674,6 +676,12 @@ component App
   state modelId = ""
   state removing = ""
   state removingName = ""
+  state removingOwner = ""
+  state toggleId = ""
+  state toggleOwner = ""
+  state toggleValue = false
+  state profileOwner = ""
+  mutation reloadedProfiles as shape Reply refreshes catalog
   state directKey = ""
   state clearDirectKey = false
   state modelTags = ""
@@ -687,7 +695,7 @@ component App
   mutation prepared as shape Profile then fillProfile
   mutation enabledProfile as shape Reply refreshes catalog
   derive profileBusy = pending(prepared) or pending(saved) or pending(enabledProfile)
-  derive canConnect = not profileBusy and not failed(prepared) and endpoint.trim() != "" and label.trim() != ""
+  derive canConnect = profileStatus != "unconfirmed" and not profileBusy and not failed(prepared) and endpoint.trim() != "" and (profileOwner == "" ? label.trim() != "" : profileOwner == managedOwner)
   state kind = "openWebUi"
   state username = ""
   state secret = ""
@@ -787,6 +795,9 @@ component App
   derive updating = folderBusy or pending(chatAction) or pending(paged) or pending(pulled)
   derive searching = query.trim() != term or (gateway ? pending(sessions) : pending(history))
   resource catalog = options(active) as shape Catalog else empty()
+  derive storeState = match catalog.accountStore { case some(v) => v, case none => "" }
+  derive managedOwner = not pending(reloadedProfiles) and not failed(reloadedProfiles) and current(people) and current(catalog) and storeState == "available" ? openAccount : ""
+  derive managedName = match people.rows.filter(a => a.id == openAccount and a.kind == "openWebUi").at(0) { case some(a) => a.name, case none => "" }
   resource reading = showChat(windowState.visibilityState == "visible" and windowState.hasFocus ? active : "") as shape Reply else empty()
   resource thread = transcript(active) as shape Thread else empty()
   state olderChat = ""
@@ -1571,6 +1582,7 @@ component App
       case none
   action connections
     nav = push(nav, "/connections")
+    reloadProfiles()
   action revealControl(key: string)
     expandedControl = expandedControl == key ? "" : key
     controlAttempt = ""
@@ -2047,12 +2059,13 @@ component App
       send interrupted = stopResponse(active, id)
   action stop
     send stopped = stopMessage(active)
-  action openProfile(id: string)
+  action openProfile(id: string, owner: string)
     if not profileBusy
       clearForm()
+      profileOwner = owner
       profileId = id
       nav = push(nav, "/profile")
-      send prepared = connectionForm(id)
+      send prepared = connectionForm(id, owner)
   action fillProfile
     match prepared
       case some(p)
@@ -2105,6 +2118,12 @@ component App
     profileStatus = ""
   action connect
     if canConnect
+      if profileOwner == ""
+        saveProfile()
+      else
+        showModal("confirm-account-profile")
+  action saveProfile
+    if canConnect
       match prepared
         case some(p)
           let fields = ProfileFields(kind=provider, name=label.trim(), endpoint=endpoint.trim(), manual=modelId, tags=modelTags, prefix=modelPrefix, version=apiVersion, header=apiHeader, responses=useResponses)
@@ -2122,6 +2141,7 @@ component App
           profileStatus = result.status
       case none
   action clearForm
+    profileOwner = ""
     label = ""
     endpoint = ""
     modelId = ""
@@ -2129,14 +2149,28 @@ component App
     clearDirectKey = false
     profileStatus = ""
   action toggleProvider(c: Provider)
-    if c.local and c.editable and not profileBusy and current(catalog)
-      send enabledProfile = toggleConnection(c.id, not c.enabled)
-  action askRemove(id: string, name: string)
+    if c.editable and not profileBusy and current(catalog)
+      if c.local
+        send enabledProfile = toggleConnection(c.id, not c.enabled, "")
+      else if managedOwner != ""
+        toggleId = c.id
+        toggleOwner = managedOwner
+        toggleValue = not c.enabled
+        showModal("confirm-account-toggle")
+  action confirmToggle
+    if toggleOwner != "" and toggleOwner == managedOwner and not profileBusy
+      send enabledProfile = toggleConnection(toggleId, toggleValue, toggleOwner)
+  action reloadProfiles
+    if current(people) and openAccount != "" and not profileBusy and not pending(reloadedProfiles)
+      send reloadedProfiles = reloadConnections(openAccount)
+  action askRemove(id: string, name: string, owner: string)
+    removingOwner = owner
     removingName = name
     removing = id
     showModal("confirm")
   action remove
-    send removed = removeConnection(removing)
+    if removingOwner == "" or removingOwner == managedOwner
+      send removed = removeConnection(removing, removingOwner)
     removing = ""
     removingName = ""
 
@@ -3676,7 +3710,7 @@ component App
               h2 t("directConnectionsTitle") flex="1 1 8rem" min-width=0 overflow-wrap="break-word"
               button id="back" press=back testId="done" min-height=48 disabled=profileBusy
                 text t("done")
-            if pending(enabledProfile) or pending(removed)
+            if pending(enabledProfile) or pending(removed) or pending(reloadedProfiles)
               progress aria-label=t("loadingShort")
             else if failed(removed) or failed(enabledProfile) or match saved { case some(r) => r.status == "preferenceFailed", case none => false }
               text (failed(removed) ? t("directConnectionDeleteFailed") : t("errorMessage")) role="alert" padding=12 overflow-wrap="break-word"
@@ -3690,18 +3724,48 @@ component App
                           text c.name flex=1 min-width=0 overflow-wrap="break-word"
                           image "symbol:forward-chevron"
                       else
-                        text c.name flex="1 1 7rem" min-width=0 overflow-wrap="break-word"
-                      if c.local and c.editable
+                        column flex="1 1 7rem" min-width=0
+                          text c.name overflow-wrap="break-word"
+                          text (c.local ? t("deviceDirectConnectionSourceLabel") : t("openWebUiDirectConnectionSourceLabel")) font="-exact-footnote" color="-exact-secondary-label"
+                          if not c.editable
+                            text t("openWebUiDirectConnectionUnsupportedAuth") font="-exact-footnote" overflow-wrap="break-word"
+                      if (c.local or managedOwner != "") and c.editable
                         button min-width=48 min-height=48 press=toggleProvider(c) disabled=(profileBusy or pending(removed) or not current(catalog)) aria-pressed=c.enabled aria-label=`${t("enabledLabel")} ${c.name}` testId=`toggle-${c.id}`
                           text (c.enabled ? t("enabled") : t("disabled")) overflow-wrap="break-word"
-                        button min-width=48 min-height=48 press=openProfile(c.id) disabled=(profileBusy or pending(removed)) aria-label=`${t("edit")} ${c.name}` testId=`edit-${c.id}`
+                        button min-width=48 min-height=48 press=openProfile(c.id, c.local ? "" : managedOwner) disabled=(profileBusy or pending(removed)) aria-label=`${t("edit")} ${c.name}` testId=`edit-${c.id}`
                           image "symbol:pencil"
-                      button min-width=48 min-height=48 press=askRemove(c.id, c.name) disabled=(not c.editable or profileBusy or pending(removed) or pending(ollamaReply)) testId=`remove-${c.id}` aria-label=`${t("delete")} ${c.name}`
+                      button min-width=48 min-height=48 press=askRemove(c.id, c.name, c.local ? "" : managedOwner) disabled=(not c.editable or (not c.local and managedOwner == "") or profileBusy or pending(removed) or pending(ollamaReply)) testId=`remove-${c.id}` aria-label=`${t("delete")} ${c.name}`
                         image "symbol:delete"
               section
-                button min-height=48 press=openProfile("") disabled=(profileBusy or pending(removed)) testId="new-provider"
+                header
+                  text t("deviceDirectConnectionsSectionTitle")
+                button min-height=48 press=openProfile("", "") disabled=(profileBusy or pending(removed)) testId="new-provider"
                   image "symbol:add"
                   text t("addDirectConnection") flex=1 min-width=0 overflow-wrap="break-word"
+                footer
+                  text t("deviceDirectConnectionsSectionDescription")
+              if openAccount != "" and current(people)
+                section
+                  header
+                    text t("openWebUiDirectConnectionsSectionTitle")
+                  if managedOwner != ""
+                    button min-height=48 press=openProfile("", managedOwner) disabled=(profileBusy or pending(removed)) testId="new-account-provider"
+                      image "symbol:add"
+                      text t("addDirectConnection") flex=1 min-width=0 overflow-wrap="break-word"
+                    row
+                      text t("openWebUiDirectConnectionsSectionDescription") font="-exact-footnote" overflow-wrap="break-word"
+                  else if storeState == "tether"
+                    row
+                      text t("openWebUiDirectConnectionsMovedToTether") overflow-wrap="break-word" testId="provider-tether"
+                  else if failed(reloadedProfiles) or storeState == "failed"
+                    row
+                      text t("openWebUiDirectConnectionsLoadFailed") role="alert" overflow-wrap="break-word"
+                    button min-height=48 press=reloadProfiles disabled=(profileBusy or pending(reloadedProfiles)) testId="retry-providers"
+                      text t("retry")
+                  else if current(catalog) and not pending(reloadedProfiles)
+                    row
+                      text t("openWebUiDirectConnectionsUnavailable") overflow-wrap="break-word"
+              section
                 button min-height=48 press=openLimits disabled=(pending(limitsReply) or profileBusy or pending(removed)) testId="direct-limits"
                   text t("advancedSettings") flex=1 min-width=0 overflow-wrap="break-word"
                   image "symbol:forward-chevron"
@@ -3713,26 +3777,38 @@ component App
               h2 (profileId == "" ? t("addDirectConnection") : t("editDirectConnection")) flex="1 1 8rem" min-width=0 overflow-wrap="break-word"
             if profileBusy
               progress aria-label=t("loadingShort")
-            if failed(prepared)
+            if profileStatus == "unconfirmed"
+              text t("directAccountSaveUnconfirmed") testId="provider-unconfirmed" role="alert" padding=12 overflow-wrap="break-word"
+            else if failed(prepared)
               text t("directConnectionError") role="alert" padding=12 overflow-wrap="break-word"
             else if not pending(prepared)
               list id="connection-fields" appearance="auto" listStyle="inset-grouped" background-color="-exact-grouped-background" keyboardDismissMode="interactive" flex=1 min-height=0
-                section
-                  header
-                    text t("directProvider")
-                  button press=setProvider("openai") disabled=profileBusy aria-pressed=(provider == "openai") testId="provider-openai" min-height=48
-                    text t("openAICompatible") flex=1 min-width=0 overflow-wrap="break-word"
-                    if provider == "openai"
-                      image "symbol:checkmark"
-                  button press=setProvider("ollama") disabled=profileBusy testId="provider-ollama" aria-pressed=(provider == "ollama") min-height=48
-                    text t("ollama") flex=1 min-width=0 overflow-wrap="break-word"
-                    if provider == "ollama"
-                      image "symbol:checkmark"
+                if profileOwner != ""
+                  section
+                    header
+                      text t("openWebUiDirectConnectionsSectionTitle")
+                    row
+                      text t("openWebUiDirectConnectionProviderDescription") overflow-wrap="break-word"
+                    footer
+                      text (managedOwner == profileOwner ? t("directAccountDisclosure") : t("openWebUiDirectConnectionsUnavailable"))
+                else
+                  section
+                    header
+                      text t("directProvider")
+                    button press=setProvider("openai") disabled=profileBusy aria-pressed=(provider == "openai") testId="provider-openai" min-height=48
+                      text t("openAICompatible") flex=1 min-width=0 overflow-wrap="break-word"
+                      if provider == "openai"
+                        image "symbol:checkmark"
+                    button press=setProvider("ollama") disabled=profileBusy testId="provider-ollama" aria-pressed=(provider == "ollama") min-height=48
+                      text t("ollama") flex=1 min-width=0 overflow-wrap="break-word"
+                      if provider == "ollama"
+                        image "symbol:checkmark"
                 section
                   header
                     text t("directConnectionDetailsTitle")
-                  row
-                    input value=label input=setLabel disabled=profileBusy aria-label=t("directConnectionName") placeholder=t("directConnectionName") testId="name" min-height=48 flex=1 min-width=0
+                  if profileOwner == ""
+                    row
+                      input value=label input=setLabel disabled=profileBusy aria-label=t("directConnectionName") placeholder=t("directConnectionName") testId="name" min-height=48 flex=1 min-width=0
                   row
                     input value=endpoint input=setEndpoint disabled=profileBusy aria-label=t("directApiBaseUrl") placeholder=t("directApiBaseUrl") testId="endpoint" min-height=48 flex=1 min-width=0
                   row
@@ -3758,9 +3834,10 @@ component App
                       row
                         text t("directResponses") flex=1 min-width=0 overflow-wrap="break-word"
                         input type="checkbox" switch min-height=28 -exact-control-size=(windowState.platform == "macos" ? "large" : "medium") checked=useResponses change=setResponses disabled=profileBusy aria-label=t("directResponses") testId="responses"
-                      row
-                        text t("directApiKeyHeader") flex=1 min-width=0 overflow-wrap="break-word"
-                        input type="checkbox" switch min-height=28 -exact-control-size=(windowState.platform == "macos" ? "large" : "medium") checked=apiHeader change=setApiHeader disabled=profileBusy aria-label=t("directApiKeyHeader") testId="header-key"
+                      if profileOwner == ""
+                        row
+                          text t("directApiKeyHeader") flex=1 min-width=0 overflow-wrap="break-word"
+                          input type="checkbox" switch min-height=28 -exact-control-size=(windowState.platform == "macos" ? "large" : "medium") checked=apiHeader change=setApiHeader disabled=profileBusy aria-label=t("directApiKeyHeader") testId="header-key"
                       row
                         input value=apiVersion input=setVersion disabled=profileBusy aria-label=t("directApiVersion") placeholder=t("directApiVersion") testId="api-version" min-height=48 flex=1 min-width=0
                       footer
@@ -3782,7 +3859,7 @@ component App
               if profileStatus != "" and (profileStatus != "saving" or failed(saved))
                 text (profileStatus == "unreachable" ? t("directConnectionReachFailed") : profileStatus == "conflict" ? t("directConnectionSaveConflict") : t("directConnectionSaveFailed")) testId="profile-error" role="alert" padding=12 overflow-wrap="break-word"
               button press=connect disabled=(not canConnect) testId="save" min-height=48
-                text t("directConnectProvider") overflow-wrap="break-word"
+                text (profileOwner == "" ? t("directConnectProvider") : t("save")) overflow-wrap="break-word"
       dialog id="edit-queued" role="dialog" aria-label=t("edit")
         textarea value=queuedBody input=changeQueued aria-label=t("messageHintText") testId="queued-body"
         button commandfor="edit-queued" command="close"
@@ -3847,8 +3924,22 @@ component App
           text t("cancel")
         button commandfor="unload-model" command="close" press=updateOllama("unload", "") testId="confirm-unload"
           text t("ollamaUnloadModel")
+      dialog id="confirm-account-profile" role="alertdialog" aria-label=t("openWebUiDirectConnectionsSectionTitle")
+        text managedName overflow-wrap="break-word"
+        text t("directAccountDisclosure") testId="provider-disclosure"
+        button commandfor="confirm-account-profile" command="close" testId="cancel-account-save"
+          text t("cancel")
+        button commandfor="confirm-account-profile" command="close" press=saveProfile disabled=(not canConnect) testId="confirm-account-save"
+          text t("save")
+      dialog id="confirm-account-toggle" role="alertdialog" aria-label=t("openWebUiDirectConnectionsSectionTitle")
+        text managedName overflow-wrap="break-word"
+        text t("directAccountDisclosure")
+        button commandfor="confirm-account-toggle" command="close"
+          text t("cancel")
+        button commandfor="confirm-account-toggle" command="close" press=confirmToggle disabled=(toggleOwner != managedOwner or profileBusy) testId="confirm-account-toggle"
+          text t("save")
       dialog id="confirm" role="alertdialog" aria-label=t("directConnectionDeleteTitle")
-        text t("directConnectionDeleteMessage", name=removingName)
+        text (removingOwner == "" ? t("directConnectionDeleteMessage", name=removingName) : t("openWebUiDirectConnectionDeleteMessage", name=removingName))
         button commandfor="confirm" command="close"
           text t("cancel")
         button commandfor="confirm" command="close" press=remove testId="confirm-delete" destructive=true

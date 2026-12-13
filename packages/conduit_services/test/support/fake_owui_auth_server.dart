@@ -57,6 +57,8 @@ final class FakeOwuiAuthServer {
   /// it.
   Completer<void>? holdSettings;
   int settingsToPass = 0;
+  bool directConnections = false;
+  final _settings = <String, Map<String, dynamic>>{};
   Completer<void> settingsAsked = Completer<void>();
   Completer<void> sessionChecked = Completer<void>();
 
@@ -198,6 +200,7 @@ final class FakeOwuiAuthServer {
 
   /// `features.enable_context_compaction` in `/api/config`.
   bool contextCompaction = false;
+
   /// `audio.tts.engine` in `/api/config` (`''`: the browser's voices).
   String? ttsEngine;
 
@@ -314,6 +317,7 @@ final class FakeOwuiAuthServer {
           'auth': true,
           'auth_trusted_header': false,
           'enable_ldap': false,
+          if (directConnections) 'enable_direct_connections': true,
           'enable_api_key': true,
           'enable_signup': false,
           'enable_login_form': true,
@@ -322,7 +326,10 @@ final class FakeOwuiAuthServer {
           'enable_context_compaction': contextCompaction,
         },
         if (codeEngine != null) 'code': <String, dynamic>{'engine': codeEngine},
-        if (ttsEngine != null) 'audio': {'tts': {'engine': ttsEngine}},
+        if (ttsEngine != null)
+          'audio': {
+            'tts': {'engine': ttsEngine},
+          },
       });
     }
     if (path == '/api/v1/auths/signin' && request.method == 'POST') {
@@ -457,6 +464,15 @@ final class FakeOwuiAuthServer {
         json,
       );
     }
+    if (directConnections &&
+        path == '/api/v1/users/user/settings/update' &&
+        request.method == 'POST') {
+      final patch =
+          jsonDecode(await utf8.decodeStream(request)) as Map<String, dynamic>;
+      final settings = _settings.putIfAbsent(email, () => <String, dynamic>{});
+      settings.addAll(patch);
+      return json(settings);
+    }
     await request.drain<void>();
     if (path == '/api/v1/auths/' || path == '/api/v1/auths') {
       final hold = holdSessionCheck;
@@ -498,6 +514,9 @@ final class FakeOwuiAuthServer {
           await hold.future;
         }
       }
+    }
+    if (directConnections && path == '/api/v1/users/user/settings') {
+      return json(_settings[email] ?? <String, dynamic>{});
     }
     if (path == '/api/v1/users/permissions') {
       if (holdPermissions case final hold?) {

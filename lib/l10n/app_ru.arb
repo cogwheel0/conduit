@@ -3224,6 +3224,8 @@
   "directConnectionsSubtitle": "Управление прямыми подключениями к провайдерам ИИ",
   "directConnectionsDescription": "Настройте прямое взаимодействие с API OpenAI-совместимых сервисов, Ollama или локальными моделями.",
   "directConnectionsCombinedDescription": "Подключайтесь напрямую к поставщикам моделей через подключения, синхронизированные с Open WebUI или сохранённые только на этом устройстве.",
+  "directAccountDisclosure": "При сохранении URL провайдера и ключ API, если он указан, отправляются на ваш сервер Open WebUI. Другие клиенты, вошедшие в этот аккаунт, смогут использовать подключение.",
+  "directAccountSaveUnconfirmed": "Open WebUI не подтвердил сохранение. Проверьте подключения перед повторной попыткой.",
   "openWebUiDirectConnectionsSectionTitle": "Сервер Open WebUI",
   "openWebUiDirectConnectionsSectionDescription": "Сохранены в вашей учётной записи Open WebUI и доступны в других клиентах, где выполнен вход.",
   "deviceDirectConnectionsSectionTitle": "На этом устройстве",

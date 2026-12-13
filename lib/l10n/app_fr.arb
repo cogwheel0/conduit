@@ -3205,6 +3205,8 @@
   "directConnectionsSubtitle": "Se connecter aux API compatibles avec OpenAI et à Ollama",
   "directConnectionsDescription": "Connectez-vous à des fournisseurs de modèles sans Open WebUI. Les identifiants sont stockés de manière sécurisée sur cet appareil et envoyés au fournisseur avec les requêtes.",
   "directConnectionsCombinedDescription": "Connectez-vous directement aux fournisseurs de modèles à l’aide de connexions synchronisées depuis Open WebUI ou stockées uniquement sur cet appareil.",
+  "directAccountDisclosure": "L’enregistrement envoie l’URL du fournisseur et toute clé API à votre serveur Open WebUI. Les autres clients connectés à ce compte pourront utiliser cette connexion.",
+  "directAccountSaveUnconfirmed": "Open WebUI n’a pas confirmé l’enregistrement. Vérifiez vos connexions avant de réessayer.",
   "openWebUiDirectConnectionsSectionTitle": "Serveur Open WebUI",
   "openWebUiDirectConnectionsSectionDescription": "Enregistrées dans votre compte Open WebUI et disponibles sur les autres clients connectés.",
   "deviceDirectConnectionsSectionTitle": "Sur cet appareil",

@@ -1,4 +1,4 @@
-import { direct as directSources } from './direct'
+import { accountStore, type ConnectionList, direct as directSources } from './direct'
 import { projects } from './projects'
 import { composer } from './composer'
 import { sections, type Block } from './blocks'
@@ -68,7 +68,6 @@ type Event = {
 
 const events = ['accounts.changed','capabilities.changed','socket.health','notes.changed','settings.changed','chats.changed','models.changed','queue.changed','messages.merge','turn.started','turn.blocks','turn.completed','turn.failed']
 const scope = (id: string) => id && id !== 'new' ? { chatId: id } : {}
-type Provider = Item & {kind:string,openWebUi?:boolean,compatible?:boolean,enabled?:boolean}
 type DirectOptions = {
   imagesPerRequest?:number, imagesPerRequestChoices?:number[], contextLimitChoices?:number[],
   contextModels?:Array<Item & {connection?:string,limit:number,ollama?:boolean}>,
@@ -277,14 +276,14 @@ export const sources: Sources = {
   ...projects,
   ...branches,
   options: async ([id], _store, _storage, host) => {
-    if (!host?.available) return {models: [], selected: '', connections: [],groups:[],canPin:false}
+    if (!host?.available) return {models: [], selected: '', accountStore:null, connections: [],groups:[],canPin:false}
     host.watch('models')
     const [list, direct] = await Promise.all([
       call<ModelList>(host, 'models.list', scope(id)),
-      call<{connections: Provider[]}>(host, 'direct.list'),
+      call<ConnectionList>(host, 'direct.list'),
     ])
     return {
-      ...modelChoices(list), connections: direct.connections.map(c=>({
+      ...modelChoices(list), accountStore:accountStore(direct), connections: direct.connections.map(c=>({
         id:c.id, name:c.name, local:!c.openWebUi, enabled:c.enabled!==false, ollama:c.kind==='ollama' && !c.openWebUi, editable:c.compatible!==false,
       })),
       selected: list.selectedId ?? '',
@@ -631,10 +630,6 @@ export const sources: Sources = {
   pinModel: async ([chat,id,pinned], _store, _storage, host) => {
     await call(host,'models.setPinned',{...scope(chat),id,pinned})
     return {id}
-  },
-  removeConnection: async ([id], _store, _storage, host) => {
-    await call(host, 'direct.remove', { id })
-    return { id }
   },
 }
 export const answer: Answer = (source, args, store, storage, host) =>
