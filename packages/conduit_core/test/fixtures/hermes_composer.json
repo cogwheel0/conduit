@@ -1,0 +1,32 @@
+{
+  "about": "The newest eligible composer prompt wins. Each message gives its metadata. The result is a zero-based position or null. Live transitions compare the message, transport, run, approval and current state before updating, with null for no change.",
+  "now":"2031-04-09T08:00:00Z",
+  "prompts":[
+    {"name":"busy approval remains visible","messages":[{"transport":"hermesRun","hermesApproval":{"state":"resolving","runId":"r","approvalId":"a"}}],"expected":0},
+    {"name":"skip archived and incomplete replacements","messages":[{"transport":"hermesRun","hermesApproval":{"runId":"r","approvalId":"a"}},{"transport":"hermesRun","archivedVariant":true,"hermesApproval":{"runId":"s","approvalId":"b"}},{"transport":"hermesRun","hermesApproval":{"runId":"","approvalId":"c"}}],"expected":0},
+    {"name":"restored approval needs its gateway session","messages":[{"transport":"hermesRun","restoredDesktopDecision":true,"hermesApproval":{"runId":"s","approvalId":"a","storedSessionId":""}}],"expected":null},
+    {"name":"gateway approval with session","messages":[{"transport":"hermesRun","restoredDesktopDecision":true,"hermesApproval":{"runId":"r","approvalId":"a","storedSessionId":"gate"}}],"expected":0},
+    {"name":"settled or foreign","messages":[{"transport":"hermesRun","hermesApproval":{"runId":"r","approvalId":"a","state":"settled"}},{"transport":"other","hermesApproval":{"runId":"s","approvalId":"b"}}],"expected":null},
+    {"name":"decision expires at the boundary","messages":[{"transport":"hermesRun","hermesDecision":{"state":"pending","storedSessionId":"gate","runtimeId":"r","requestId":"q","expiresAt":"2031-04-09T08:00:00Z"}}],"expected":null},
+    {"name":"latest decision uses the chat session","messages":[{"transport":"hermesRun","hermesApproval":{"runId":"r","approvalId":"a"}},{"transport":"hermesRun","hermesSessionId":"gate","hermesDecision":{"state":"pending","runtimeId":"r","requestId":"q","expiresAt":"2031-04-09T08:00:01Z"}}],"expected":1},
+    {"name":"a live clarification can use its execution without a session","messages":[{"transport":"hermesRun","hermesDecision":{"kind":"clarification","question":"Which tile?","executionGeneration":2,"state":"pending","runtimeId":"r","requestId":"q","expiresAt":"2031-04-09T08:01:00Z"}}],"expected":0},
+    {"name":"a restored clarification cannot use a live execution","messages":[{"transport":"hermesRun","restoredDesktopDecision":true,"hermesDecision":{"kind":"clarification","question":"Which tile?","executionGeneration":2,"state":"pending","runtimeId":"r","requestId":"q","expiresAt":"2031-04-09T08:01:00Z"}}],"expected":null}
+  ],
+  "choices":[
+    {"input":["always",12,"invalid","once","session","deny","once"],"overLimit":false,"expected":["always","once","session","deny"]},
+    {"input":["deny","always","once","session"],"overLimit":true,"expected":["deny","once"]},
+    {"input":null,"overLimit":false,"expected":[]}
+  ],
+  "owner":{"messageId":"m","runId":"r","approvalId":"a","transport":"hermesRun"},
+  "transitions":[
+    {"from":null,"expectedState":"pending","next":"resolving","expected":"resolving"},
+    {"from":"resolving","expectedState":"resolving","next":"approved","expected":"approved"},
+    {"from":"resolving","expectedState":"resolving","next":"denied","expected":"denied"},
+    {"from":"resolving","expectedState":"pending","next":"resolving","expected":null},
+    {"from":"resolving","expectedState":"resolving","next":"approved","changed":{"messageId":"m2"},"expected":null},
+    {"from":"resolving","expectedState":"resolving","next":"denied","changed":{"runId":"r2"},"expected":null},
+    {"from":"resolving","expectedState":"resolving","next":"pending","changed":{"approvalId":"a2"},"expected":null},
+    {"from":"pending","expectedState":"pending","next":"resolving","changed":{"transport":"other"},"expected":null}
+  ],
+  "failures":{"approval_not_pending":"settled","stale_generation":"settled","unavailable":"pending"}
+}

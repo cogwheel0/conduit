@@ -189,27 +189,21 @@ final class _HermesRunProjectionStore {
     if (projection == null) {
       return (found: false, changed: false, key: null);
     }
-    final message = _materializeContent(projection);
-    if (message.id != messageId ||
-        message.metadata?['transport'] != kHermesTransport) {
+    final updated = transitionHermesApproval(
+      _materializeContent(projection),
+      messageId: messageId,
+      runId: runId,
+      approvalId: approvalId,
+      expectedState: expectedState,
+      nextState: nextState,
+    );
+    if (updated == null) {
       return (found: true, changed: false, key: projection.key);
     }
-    final metadata = Map<String, dynamic>.from(message.metadata ?? const {});
-    final current = metadata[kHermesApprovalMeta];
-    if (current is! Map ||
-        current['runId'] != runId ||
-        current['approvalId'] != approvalId ||
-        (current['state'] ?? 'pending') != expectedState) {
-      return (found: true, changed: false, key: projection.key);
-    }
-    metadata[kHermesApprovalMeta] = <String, dynamic>{
-      ...current.cast<String, dynamic>(),
-      'state': nextState,
-    };
     final retainedForRecovery = _finalized.contains(projection);
     if (retainedForRecovery) _retainedBytes -= projection.retainedBytes;
     projection
-      ..message = message.copyWith(metadata: metadata)
+      ..message = updated
       ..persistenceRevision += 1
       ..durablePersistenceComplete = projection.finalized
           ? !projection.requiresDurablePersistence

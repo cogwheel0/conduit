@@ -51,7 +51,6 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
     show HermesFilesRefusedException, hermesFilesAllowedInChat;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
-import 'package:conduit_core/features/hermes/models/hermes_approval_cost.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
     show HermesSteerUncertain;
@@ -60,7 +59,7 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.d
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
     show mergeHermesTranscriptResetPage;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
-    show kHermesApprovalMeta, kHermesTransport;
+    show kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
     show
@@ -1953,10 +1952,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         final conversation = session.scope.conversation;
         final offered = conversation == null
             ? null
-            : await chatActionAvailability(
-                _actOn(session),
-                conversation,
-              );
+            : await chatActionAvailability(_actOn(session), conversation);
         requireGoing();
         if (offered == null || !offered.continueResponse) {
           throw const RpcError(
@@ -4983,14 +4979,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (hermes != null &&
         session.scope.conversation != null &&
         session.asked.add('hermes:${hermes.approvalId}')) {
-      final approval = answer.metadata?[kHermesApprovalMeta];
-      unawaited(
-        _answerHermesApproval(
-          session,
-          hermes,
-          storedCost: approval is Map ? approval['cost'] : null,
-        ),
-      );
+      unawaited(_answerHermesApproval(session, hermes));
     }
     // A clarify form, a sudo password, a secret or an MCP set-up the agent
     // waits on, docked above the composer until answered (or gone).
@@ -5315,21 +5304,17 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   Future<void> _answerHermesApproval(
     _ChatSession session,
-    HermesPendingApproval approval, {
-    Object? storedCost,
-  }) async {
+    HermesPendingApproval approval,
+  ) async {
     final ask = _uiRequests;
     final choices = approval.choices.isEmpty
         ? const <String>['once', 'deny']
         : approval.choices;
-    // A paid tool's price comes out of the text and shows as chips, as on
-    // mobile's approval card.
-    final shown = hermesApprovalPresentation(approval.summary, storedCost);
-    final cost = shown.cost;
+    final cost = approval.cost;
     final choice = ask == null
         ? 'deny'
         : await ask.askHermesApproval(
-            summary: shown.summary ?? '',
+            summary: approval.summary ?? '',
             choices: choices,
             cost: cost == null
                 ? null
