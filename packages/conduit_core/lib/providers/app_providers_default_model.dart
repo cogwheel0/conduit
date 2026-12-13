@@ -221,7 +221,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       final reviewerRedirect = reviewerRedirectAfterAwait();
       if (reviewerRedirect != null) return await reviewerRedirect;
       final registry = ref.read(directModelRegistryProvider);
-      standalone = _accountlessSelection(
+      standalone = accountlessSelection(
         models: discovery.models.where(
           (model) => registry.resolve(model) != null,
         ),
@@ -234,7 +234,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       if (!ref.mounted) return null;
       final reviewerRedirect = reviewerRedirectAfterAwait();
       if (reviewerRedirect != null) return await reviewerRedirect;
-      standalone = _accountlessSelection(
+      standalone = accountlessSelection(
         models: models,
         current: currentSelected,
         preferredBackend: preferredBackend,
@@ -671,39 +671,38 @@ Model? _modelForPreferredBackend(
   };
 }
 
-/// The default model an accountless selection steers toward, or null to
-/// keep [current]: a model the user chose stays, and with LibreChat a chat
-/// open now steers toward its own model -- the default is for new chats.
-///
-/// An automatic choice made as LibreChat's models arrive or refresh changes
-/// the selection, which makes the open chat's own restore of its model stand
-/// down; steering toward that model here keeps the chat on it either way.
-String? _accountlessDefaultModelId(Ref ref, Model? current) {
-  if (current == null) {
-    return _openLibreChatChatModelId(ref) ??
-        ref.read(appSettingsProvider).defaultModel;
+String? _accountlessDefaultModelId(Ref ref, Model? current) =>
+    accountlessDefaultModelId(
+      current: current,
+      manual: current != null && ref.read(isManualModelSelectionProvider),
+      open: ref.read(preferredBackendProvider) == PreferredBackend.libreChat
+          ? ref.read(activeConversationProvider)
+          : null,
+      configured: ref.read(appSettingsProvider).defaultModel,
+    );
+
+/// [open] is the open chat when LibreChat is primary. A refresh can race
+/// that chat's own restore, so both must prefer the same saved model. A
+/// manual selection stays ahead of either default.
+String? accountlessDefaultModelId({
+  required Model? current,
+  required bool manual,
+  required Conversation? open,
+  required String? configured,
+}) {
+  if (current != null && manual) return null;
+  if (open != null) {
+    final saved = isLibreChatConversation(open) ? open.model?.trim() : null;
+    if (saved != null && saved.isNotEmpty) return saved;
+    if (current != null) return null;
   }
-  if (ref.read(isManualModelSelectionProvider)) return null;
-  if (ref.read(preferredBackendProvider) == PreferredBackend.libreChat &&
-      ref.read(activeConversationProvider) != null) {
-    return _openLibreChatChatModelId(ref);
-  }
-  return ref.read(appSettingsProvider).defaultModel;
+  return configured;
 }
 
-/// The saved model of the LibreChat chat open now while LibreChat is the
-/// primary account, else null.
-String? _openLibreChatChatModelId(Ref ref) {
-  if (ref.read(preferredBackendProvider) != PreferredBackend.libreChat) {
-    return null;
-  }
-  final open = ref.read(activeConversationProvider);
-  if (!isLibreChatConversation(open)) return null;
-  final saved = open?.model?.trim();
-  return saved == null || saved.isEmpty ? null : saved;
-}
-
-Model? _accountlessSelection({
+/// Resolve a preferred id, then rebind the current id, then take the
+/// backend's first available model. Only locally minted entries qualify
+/// for LibreChat, Hermes and Direct.
+Model? accountlessSelection({
   required Iterable<Model> models,
   required Model? current,
   required PreferredBackend preferredBackend,

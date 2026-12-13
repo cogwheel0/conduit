@@ -124,6 +124,42 @@ final class ChatMenuAvailability {
   final bool tags;
 }
 
+/// Revoking a link remains possible after the role loses permission to
+/// publish one. Duplicate is independent of link permission.
+ChatMenuAvailability libreChatConversationMenu({
+  required bool readOnly,
+  required bool temporary,
+  required bool online,
+  required bool sharedLinks,
+  required String? shareId,
+}) => ChatMenuAvailability(
+  share:
+      !temporary &&
+      !readOnly &&
+      (sharedLinks || (shareId?.isNotEmpty ?? false)),
+  duplicate: !readOnly && online,
+);
+
+/// A prompt or share sheet belongs to the account that opened it, even
+/// when the next account happens to have a conversation with the same id.
+bool libreChatActionAccountChanged({
+  required String? openedFor,
+  required String? active,
+}) => openedFor != active;
+
+/// A completed copy stays in the list if a later selection took over.
+/// A fork also requires its source to still be the open chat.
+bool chatCopyMayOpen({
+  required bool sameAccount,
+  required int startedSelection,
+  required int currentSelection,
+  String? forkSource,
+  String? active,
+}) =>
+    sameAccount &&
+    startedSelection == currentSelection &&
+    (forkSource == null || forkSource == active);
+
 /// The one rule behind [ChatMenuAvailability], from what the caller read.
 ChatMenuAvailability _chatMenuRule(
   Conversation conversation, {
@@ -138,36 +174,30 @@ ChatMenuAvailability _chatMenuRule(
   required bool foldersAvailable,
 }) {
   final onDevice = isDirectLocalConversation(conversation);
-  final libreChat = isLibreChatConversation(conversation);
-  // The chat menu's own actions: none on a temporary chat or another user's.
-  final menu = !temporary && !readOnly && !onDevice;
-  final shareId = conversation.shareId;
-  final bool share;
-  if (!menu) {
-    share = false;
-  } else if (!libreChat) {
-    share = true;
-  } else {
-    share = (shareId != null && shareId.isNotEmpty) || libreChatSharedLinks;
+  if (isLibreChatConversation(conversation)) {
+    return libreChatConversationMenu(
+      readOnly: readOnly,
+      temporary: temporary,
+      online: online,
+      sharedLinks: libreChatSharedLinks,
+      shareId: conversation.shareId,
+    );
   }
+  final menu = !temporary && !readOnly && !onDevice;
   final serverChat =
-      menu &&
-      !libreChat &&
-      !isNativeHermesConversation(conversation) &&
-      apiPresent;
+      menu && !isNativeHermesConversation(conversation) && apiPresent;
   return ChatMenuAvailability(
-    share: share,
-    duplicate: libreChat
-        ? !readOnly && online
-        : menu &&
-              online &&
-              apiPresent &&
-              importAllowed &&
-              !isNativeHermesConversation(conversation) &&
-              chatMutationOwnerScopeForConversation(conversation) ==
-                  openWebUiChatMutationOwnerScope(conversation.id),
-    move: menu && !libreChat && foldersAvailable,
-    markUnread: menu && !libreChat && markUnreadSupported,
+    share: menu,
+    duplicate:
+        menu &&
+        online &&
+        apiPresent &&
+        importAllowed &&
+        !isNativeHermesConversation(conversation) &&
+        chatMutationOwnerScopeForConversation(conversation) ==
+            openWebUiChatMutationOwnerScope(conversation.id),
+    move: menu && foldersAvailable,
+    markUnread: menu && markUnreadSupported,
     generateTitle: serverChat,
     tags: serverChat,
     export:
