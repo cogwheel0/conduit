@@ -1,0 +1,68 @@
+{
+  "about": "inputs lists enabled provider results before accountFeaturesProvider. workspace is the Open WebUI workspace permission map. The active server id is active. config is BackendConfig JSON. libreChat carries raw startup, role permissions and endpoints. All absent inputs are off. enabled and libreEnabled are complete sets of true boolean fields, independent of order. Missing libreEnabled means null LibreChat features.",
+  "cases": [
+    {
+      "case":"no account or server",
+      "enabled":[]
+    },
+    {
+      "case":"Open WebUI capabilities override server guesses, Advanced off",
+      "inputs":["openWebUi","notes","channels","calendar","automations","folders","memories","adminPanel"],
+      "workspace":{"prompts":true,"models":false},
+      "config":{"server_id":"active","enable_websocket":false,"enable_message_rating":false},
+      "enabled":["notes","channels","calendar","automations","folders","memories","adminPanel","workspace","workspacePrompts","serverStt","deviceTts","branchNavigation","tags","bulkSelection"]
+    },
+    {
+      "case":"Advanced, mixed Hermes and Open WebUI, named speech engine",
+      "inputs":["openWebUi","advanced","hermes","terminal","automations","webhooks","codeInterpreter","codeExecution","imageGeneration","webSearch","adminPanel","adminGroups"],
+      "workspace":{"models":true,"skills":true,"tools":true,"knowledge":true},
+      "config":{"server_id":"active","enable_direct_connections":true,"stt_provider":"web","tts_provider":"local","enable_websocket":true},
+      "enabled":["hermes","terminal","automations","scheduledTasks","webhooks","codeInterpreter","codeExecution","imageGeneration","webSearch","adminPanel","adminGroups","workspace","workspaceModels","workspaceSkills","workspaceTools","workspaceKnowledge","directConnections","serverTts","deviceTts","branchNavigation","messageRating","tags","bulkSelection"]
+    },
+    {
+      "case":"different server config ignored after switch",
+      "inputs":["openWebUi","advanced","notes"],
+      "config":{"server_id":"previous","enable_direct_connections":true},
+      "enabled":["notes"]
+    },
+    {
+      "case":"untagged config ignored",
+      "inputs":["openWebUi"],
+      "config":{"enable_direct_connections":true},
+      "enabled":[]
+    },
+    {
+      "case":"Hermes only hides account destinations",
+      "inputs":["openWebUi","hermesOnly","advanced","notes","channels","terminal","calendar","automations"],
+      "workspace":{"models":true},
+      "enabled":["hermesOnly","hermes"]
+    },
+    {
+      "case":"device model requires host support and opt in",
+      "inputs":["appleSupported","appleEnabled"],
+      "enabled":["appleOnDeviceModels"]
+    },
+    {
+      "case":"unsupported Apple host",
+      "inputs":["appleEnabled"],
+      "enabled":[]
+    },
+    {
+      "case":"supported Apple host with setting off",
+      "inputs":["appleSupported"],
+      "enabled":[]
+    },
+    {
+      "case":"LibreChat agents, tools and public links",
+      "libreChat":{"permissions":{"SHARED_LINKS":{"SHARE_PUBLIC":true}},"endpoints":{"agents":{"capabilities":["web_search","execute_code","file_search"]}}},
+      "enabled":[],
+      "libreEnabled":["prompts","memories","createMemories","updateMemories","optOutMemories","webSearch","codeInterpreter","fileSearch","mcpServers","agents","sharedLinks","temporaryChat"]
+    },
+    {
+      "case":"LibreChat restricts editing and opts out of tools",
+      "libreChat":{"startup":{"interface":{"webSearch":false,"mcpServers":{"use":false},"agents":false,"prompts":false}},"permissions":{"MEMORIES":{"CREATE":false,"UPDATE":false,"OPT_OUT":false},"RUN_CODE":{"USE":false},"SHARED_LINKS":{"CREATE":true}},"endpoints":{"agents":{"capabilities":["web_search","execute_code"]}}},
+      "enabled":[],
+      "libreEnabled":["memories","temporaryChat"]
+    }
+  ]
+}
