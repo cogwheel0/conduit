@@ -219,6 +219,7 @@ test "image-only models accept photos from the library or camera and preserve dr
   expect disabled "previous-photo"
   expect enabled "next-photo"
   expect tree has "preview-image"
+  expect enabled "share-photo"
   tap "zoom-double"
   clock settle
   expect text "zoom-level" == "200%"

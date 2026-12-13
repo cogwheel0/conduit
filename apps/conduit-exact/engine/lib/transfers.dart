@@ -64,7 +64,7 @@ final class FileTransfers {
     final current = _preview = Object();
     await closing;
     if (_preview != current) return unavailable;
-    final root = Directory(params['localRoot'] as String);
+    final root = Directory('${params['localRoot'] as String}/previews');
     await root.create(recursive: true);
     final random = Random.secure();
     final name =
@@ -103,7 +103,7 @@ final class FileTransfers {
       }
       _image = image;
       return jsonEncode({
-        'result': {'path': 'app:/tmp/$name.$ext'},
+        'result': {'path': 'app:/tmp/previews/$name.$ext'},
       });
     } finally {
       _open.remove(stream);

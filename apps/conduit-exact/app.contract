@@ -469,6 +469,7 @@ shape Page
   visibilityState: string
   hasFocus: bool
   canShare: bool
+  canShareFiles: bool
 
 shape Viewport
   accessibilityTextSize: bool
@@ -2612,7 +2613,7 @@ component App
             else
               match loadedPicture
                 case some(item)
-                  PhotoViewer(source=item.path, name=pictureName)
+                  PhotoViewer(source=item.path, name=pictureName, canShare=windowState.canShareFiles)
                 case none
         if e.name == "draftPhoto"
           column navigationKey=`${e.id}` navigationPresentation="fullscreen" navigationBar="none" position="absolute" inset=0
@@ -2629,7 +2630,7 @@ component App
               text t("attachmentOwnerChanged") role="alert" padding=16 overflow-wrap="break-word"
             else
               for photo in draftPhotos.filter(f => f.id == previewId) key=photo.id
-                PhotoViewer(source=photo.preview, name=photo.name)
+                PhotoViewer(source=photo.preview, name=photo.name, canShare=windowState.canShareFiles)
         if e.name == "fileLimits"
           column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="limit-list" position="absolute" inset=0
             header display="flex" align-items="center" padding="8px 12px" gap=8 flex-wrap="wrap"
@@ -3273,6 +3274,7 @@ component PhotoViewer
   props
     source: string
     name: string
+    canShare: bool
   state zoom = 1
   state unreadable = false
   action zoomed(x: number, y: number, event: ScrollEvent)
@@ -3281,6 +3283,9 @@ component PhotoViewer
     zoom = scale
   action imageFailed(message: string)
     unreadable = true
+  action sharePhoto
+    if canShare and not unreadable
+      share(files=[source])
 
   view
     column flex=1 min-height=0
@@ -3295,3 +3300,6 @@ component PhotoViewer
           text `${round(zoom * 100)}%` testId="zoom-level" font-variant-numeric="tabular-nums"
           button min-width=48 min-height=48 press=zoomTo(2) aria-pressed=(zoom == 2) testId="zoom-double"
             text "2×"
+          if canShare
+            button min-width=48 min-height=48 press=sharePhoto aria-label=t("libraryShareTitle") testId="share-photo"
+              image "symbol:share"

@@ -260,7 +260,7 @@ test('a saved picture opens only from its message and is released on account cha
       if(method==='previewImage'){
         loads++
         active='other'
-        return {result:{path:'app:/tmp/view-123.jpg'}}
+        return {result:{path:'app:/tmp/previews/view-123.jpg'}}
       }
       if(method==='closeImage'){releases++;return {result:{}}}
       throw Error('Unexpected request')

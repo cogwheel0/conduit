@@ -155,7 +155,7 @@ private actor Core {
                   (try temp.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) > 0,
                   let ext = formats[response.mimeType ?? ""]
             else { return reply.fail("Picture unavailable") }
-            let path = "app:/tmp/view-\(id.uuidString).\(ext)"
+            let path = "app:/tmp/previews/view-\(id.uuidString).\(ext)"
             guard let target = context.file(path) else { return reply.fail("No temporary storage") }
             try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
             try FileManager.default.moveItem(at: temp, to: target)

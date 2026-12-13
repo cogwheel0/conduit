@@ -50,20 +50,20 @@ void main() {
     expect(reads, 0);
     final result = await load();
     final path = result['result']['path'] as String;
-    expect(path, matches(r'^app:/tmp/view-[a-z0-9-]+\.png$'));
-    final file = File('${root.path}/${path.split('/').last}');
+    expect(path, matches(r'^app:/tmp/previews/view-[a-z0-9-]+\.png$'));
+    final file = File(path.replaceFirst('app:/tmp', root.path));
     expect(await file.readAsBytes(), [137, 80, 78, 71, 13, 10, 26, 10]);
     await transfers.closeImage();
-    expect(await root.list().isEmpty, isTrue);
+    expect(await file.parent.list().isEmpty, isTrue);
     closeDuringRead = true;
     expect((await load())['error'], isNotNull);
-    expect(await root.list().isEmpty, isTrue);
+    expect(await file.parent.list().isEmpty, isTrue);
     closeDuringRead = false;
     type = 'text/html';
     expect((await load())['error'], isNotNull);
     type = 'image/png';
     status = 404;
     expect((await load())['error'], isNotNull);
-    expect(await root.list().isEmpty, isTrue);
+    expect(await file.parent.list().isEmpty, isTrue);
   });
 }

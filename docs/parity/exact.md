@@ -18,7 +18,8 @@ and backends have the feature.
 | Answer versions | Independent preview action eligibility. |
 | Answers | Inline citations and source navigation, math, syntax highlighting, code actions, tool approvals, status history and interactive content. |
 | Saved chat files | Legacy inline images, documents, previews outside Open WebUI, offline access and Android reconnect checks. |
-| Composer | Real system camera capture and photo library selection checks, swipe paging, preview sharing and saving, previews for files picked from the server, per-file upload progress and cancellation, verification of PDF limits and full attachment trays, recordings, mentions, prompt and tool selection, expanded editing, and queue recovery with files. |
+| Photo viewer | Swipe paging, saving, previews for files picked from the server, Mac photo selection and keeping the viewer open after dismissing Mac sharing. |
+| Composer | System camera capture, sending from system photo selection, image conversion, per-file upload progress and cancellation, verification of PDF limits and full attachment trays, recordings, mentions, prompt and tool selection, expanded editing, and queue recovery with files. |
 | Voice | Dictation, playback, calls, device routing and background controls where the host provides them. |
 | Notes | Previews and downloads, upload progress and cancellation, recordings, conflict resolution, sharing, permission changes and offline editing. |
 | Settings | The core's page descriptions, account and chat data, appearance and accessibility, image model defaults and system prompts, message actions, privacy, notifications and integrations. |

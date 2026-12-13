@@ -11,7 +11,7 @@ import { call, CoreFailure, followChat } from './protocol'
 import { attachmentSources, composerTarget } from './attachments'
 import { accountSources } from './accounts'
 
-export const grants = 'device.camera cameraChatPurpose\nfs.write app:/tmp/picked'
+export const grants = 'device.camera cameraChatPurpose\nfs.write app:/tmp/picked\nfs.read app:/tmp/picked\nfs.read app:/tmp/previews'
 
 type Item = { id: string, name: string }
 type ModelList = {
@@ -322,7 +322,7 @@ export const sources: Sources = {
     const result = await call<{path:string}>(host,'previewImage',{account,file})
     try {
       await requireAccount(host,account)
-      if (!/^app:\/tmp\/view-[a-z0-9-]+\.(png|jpg|gif|webp|bmp)$/i.test(result.path)) throw Error('Invalid preview')
+      if (!/^app:\/tmp\/previews\/view-[a-z0-9-]+\.(png|jpg|gif|webp|bmp)$/i.test(result.path)) throw Error('Invalid preview')
       return result
     } catch (error) {
       await call(host,'closeImage')
