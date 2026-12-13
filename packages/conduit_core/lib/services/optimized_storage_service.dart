@@ -578,38 +578,52 @@ class OptimizedStorageService {
   /// The live slot and the registry are secure, but a restored preference
   /// can select a different account. Check ownership before publishing the
   /// bearer, even to the client used to validate the session itself.
-  Future<String?> getAuthTokenStrict() {
-    return _authStateLock.synchronized(() async {
-      final token = await _retrySecureStorageRead(
-        _getAuthTokenStrictUnlocked,
-        scope: 'storage/optimized/auth-token',
+  Future<String?> getAuthTokenStrict() => _authStateLock.synchronized(
+    () => _readOwnedLiveTokenUnlocked(scope: 'storage/optimized/auth-token'),
+  );
+
+  /// A switch or park can run before bootstrap reads the token. Check the
+  /// same ownership evidence before moving that live slot into a vault.
+  /// Called with the auth lock held and the server config lock free.
+  Future<String?> _readOwnedLiveTokenUnlocked({
+    required String scope,
+    bool bypassReadSuppression = false,
+  }) async {
+    final token = await _retrySecureStorageRead(
+      () => _getAuthTokenStrictUnlocked(
+        bypassReadSuppression: bypassReadSuppression,
+      ),
+      scope: scope,
+    );
+    if (token == null || token.isEmpty) return token;
+    return _serverConfigsLock.synchronized(() async {
+      final configs = await _getServerConfigsStrictRetryingUnlocked();
+      final active = _effectiveActiveServerId(
+        configs: configs,
+        rawActiveServerId: _readActiveServerIdState().rawServerId,
       );
-      if (token == null || token.isEmpty) return token;
-      return _serverConfigsLock.synchronized(() async {
-        final configs = await _getServerConfigsStrictRetryingUnlocked();
-        final active = _effectiveActiveServerId(
-          configs: configs,
-          rawActiveServerId: _readActiveServerIdState().rawServerId,
-        );
-        const markers = PreferencesOpenWebUiAccountOwnerMarkerStore();
-        bool matches(String id) => openWebUiAccountOwnerMarkerMatchesToken(
-          marker: markers.read(id),
-          token: token,
-        );
-        final foreign = configs.where((config) => config.id != active);
-        if (foreign.any((config) => config.isActive) ||
-            (active != null &&
-                !matches(active) &&
-                foreign.any((config) => matches(config.id)))) {
-          // Do not file this ambiguous live slot under the selected account
-          // on a later switch, or overwrite its own saved session.
-          _sessionLeftInVaultFor = active;
-          await _deleteAuthTokenUnlocked();
-          return null;
-        }
-        return token;
-      });
+      if (!_tokenOwnerConflicts(token, active, configs)) return token;
+      _sessionLeftInVaultFor = active;
+      await _deleteAuthTokenUnlocked();
+      return null;
     });
+  }
+
+  bool _tokenOwnerConflicts(
+    String token,
+    String? active,
+    List<ServerConfig> configs,
+  ) {
+    const markers = PreferencesOpenWebUiAccountOwnerMarkerStore();
+    bool matches(String id) => openWebUiAccountOwnerMarkerMatchesToken(
+      marker: markers.read(id),
+      token: token,
+    );
+    final foreign = configs.where((config) => config.id != active);
+    return foreign.any((config) => config.isActive) ||
+        (active != null &&
+            !matches(active) &&
+            foreign.any((config) => matches(config.id)));
   }
 
   Future<String?> _getAuthTokenStrictUnlocked({
@@ -822,15 +836,15 @@ class OptimizedStorageService {
       // user out for re-selecting the server they are on is a quiet enough
       // failure that only a test asking for it would find it.
       if (from == toServerId) {
+        final live = await _readOwnedLiveTokenUnlocked(
+          bypassReadSuppression: true,
+          scope: 'storage/optimized/token-switch-noop',
+        );
         // It may be active only by storage's fallback; name it, so the
         // stricter active id agrees. Its session is already the live one.
         if (_rawStoredActiveServerId() != toServerId) {
           await _setActiveServerIdUnlocked(toServerId);
         }
-        final live = await _retrySecureStorageRead(
-          () => _getAuthTokenStrictUnlocked(bypassReadSuppression: true),
-          scope: 'storage/optimized/token-switch-noop',
-        );
         if (live != null && live.isNotEmpty) return true;
         final credentials = _savedCredentialsReadSuppressed
             ? null
@@ -898,13 +912,13 @@ class OptimizedStorageService {
   ) async {
     // Empty live slots after a park that could not be undone are not a
     // session given up: the vault holds the account's session, and keeps it.
-    final keepVaulted = _sessionLeftInVaultFor == accountId;
     final token = _authTokenReadSuppressed
         ? null
-        : await _retrySecureStorageRead(
-            () => _getAuthTokenStrictUnlocked(bypassReadSuppression: true),
+        : await _readOwnedLiveTokenUnlocked(
+            bypassReadSuppression: true,
             scope: 'storage/optimized/token-stash',
           );
+    final keepVaulted = _sessionLeftInVaultFor == accountId;
     if (token != null && token.isNotEmpty) {
       await _secureCredentialStorage.saveServerToken(accountId, token);
     } else if (!keepVaulted) {
@@ -1018,6 +1032,7 @@ class OptimizedStorageService {
   /// in to one account never signs another out. Each vault slot it writes is
   /// recorded in [undo] first, for a rollback to restore.
   Future<void> _stashForeignSessionUnlocked({
+    required List<ServerConfig> previousConfigs,
     required String targetAccountId,
     required String? previousActiveId,
     required _VaultUndo undo,
@@ -1029,7 +1044,9 @@ class OptimizedStorageService {
         () => _getAuthTokenStrictUnlocked(bypassReadSuppression: true),
         scope: 'storage/optimized/token-stash',
       );
-      if (token != null && token.isNotEmpty) {
+      if (token != null &&
+          token.isNotEmpty &&
+          !_tokenOwnerConflicts(token, previousActiveId, previousConfigs)) {
         await _rememberVaultedTokenUnlocked(undo, previousActiveId);
         await _secureCredentialStorage.saveServerToken(previousActiveId, token);
       }
@@ -1851,6 +1868,7 @@ class OptimizedStorageService {
           // account's own session is not filed; it is signed in to afresh.
           await _stashForeignSessionUnlocked(
             targetAccountId: selected.id,
+            previousConfigs: previousConfigs,
             previousActiveId: previousActiveId,
             undo: vaultUndo,
           );
@@ -2242,6 +2260,7 @@ class OptimizedStorageService {
           persistenceStarted = true;
           await _stashForeignSessionUnlocked(
             targetAccountId: targetConfig.id,
+            previousConfigs: previousConfigs,
             previousActiveId: _effectiveActiveServerId(
               configs: previousConfigs,
               rawActiveServerId: previousActiveServerId,
@@ -2639,6 +2658,7 @@ class OptimizedStorageService {
           // vault before the live slots are handed to the candidate.
           await _stashForeignSessionUnlocked(
             targetAccountId: candidate.id,
+            previousConfigs: staged.baselineConfigs,
             previousActiveId: staged.baselineActiveServerId,
             undo: vaultUndo,
           );
