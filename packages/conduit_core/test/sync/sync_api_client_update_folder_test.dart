@@ -15,6 +15,7 @@ import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
+import 'package:conduit_core/sync/note_sync.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
@@ -615,7 +616,7 @@ void main() {
     });
   });
 
-  group('a chat push drained later', () {
+  group('an outbox push drained later', () {
     // The outbox drains an account's chats as the session that owns the
     // account's database when the push starts. Another account signing in
     // on the same server while the push reads its rows must not get them.
@@ -684,6 +685,37 @@ void main() {
           },
         },
       ),
+    );
+
+    test('a folder move cannot finish under a second session', () async {
+      server.onFetch = () => api.updateAuthToken('session-b');
+      await expectLater(
+        push().pushFolderUpsert({
+          'folderId': 'p',
+          'name': 'Revised',
+          'parentId': 'next',
+        }),
+        throwsA(isA<DioException>()),
+      );
+      expect(bearers(), ['Bearer session-a']);
+    });
+
+    test(
+      'a note pin cannot follow a session change during its probe',
+      () async {
+        server.onFetch = () => api.updateAuthToken('session-b');
+        final notes = NotePushSync(
+          db: db,
+          client: ApiSyncApiClient(api, ownsDatabase: (_) => true),
+          noteLocks: NoteLocks(),
+          remapper: remapper,
+        );
+        await expectLater(
+          notes.pushNotePin('n', desired: true),
+          throwsA(isA<DioException>()),
+        );
+        expect(bearers(), ['Bearer session-a']);
+      },
     );
 
     test('an update goes only as the session it started as', () async {

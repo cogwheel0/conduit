@@ -544,13 +544,13 @@ class PushSync {
     }
   }
 
-  /// The client one chat push sends with, taken as it starts: bound to the
+  /// The client one push sends with, taken as it starts: bound to the
   /// session that owns this account's database then
   /// ([SyncApiClient.ownedBy]). While none does, the push waits, unsent.
-  SyncApiClient _ownedClient(String chatId) {
+  SyncApiClient _ownedClient(String id) {
     final client = _client.ownedBy(_db);
     if (client == null) {
-      throw _OutboxDeferred('no session owns the account of chat $chatId');
+      throw _OutboxDeferred('no session owns the account of $id');
     }
     return client;
   }
@@ -1090,6 +1090,7 @@ class PushSync {
       DebugLogger.warning('folder-upsert-no-id', scope: 'sync/push');
       return;
     }
+    final client = _ownedClient(folderId);
     await _folderLocks.runExclusive(folderId, () async {
       final createIfAbsent = payload['createIfAbsent'] == true;
       final name = payload['name'] is String ? payload['name'] as String : null;
@@ -1117,7 +1118,7 @@ class PushSync {
             'createFolder deferred until parent remap completes: $folderId',
           );
         }
-        final resp = await _client.createFolder(
+        final resp = await client.createFolder(
           name: resolvedName,
           parentId: parentId,
           data: data,
@@ -1143,7 +1144,7 @@ class PushSync {
 
       final hasFolderPatch = name != null || data != null || meta != null;
       if (hasFolderPatch) {
-        final folderResp = await _client.updateFolder(
+        final folderResp = await client.updateFolder(
           folderId,
           name: name,
           data: data,
@@ -1171,7 +1172,7 @@ class PushSync {
             '$folderId',
           );
         }
-        final parentUpdated = await _client.updateFolderParent(
+        final parentUpdated = await client.updateFolderParent(
           folderId,
           parentId,
         );
@@ -1187,7 +1188,7 @@ class PushSync {
       }
       final isExpanded = payload[kFolderExpandedKey];
       if (isExpanded is bool) {
-        final expandedUpdated = await _client.updateFolderExpanded(
+        final expandedUpdated = await client.updateFolderExpanded(
           folderId,
           isExpanded,
         );
@@ -1209,8 +1210,9 @@ class PushSync {
   /// server default `true` would also delete contained chats), then purges the
   /// local folder row. A 404 already-gone response is still a successful delete.
   Future<void> pushFolderDelete(String folderId) async {
+    final client = _ownedClient(folderId);
     await _folderLocks.runExclusive(folderId, () async {
-      await _client.deleteFolder(folderId, deleteContents: false);
+      await client.deleteFolder(folderId, deleteContents: false);
       await _db.foldersDao.purgeReconciledFolder(folderId);
     });
   }
