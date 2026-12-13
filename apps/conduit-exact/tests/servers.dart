@@ -14,6 +14,16 @@ Future<void> main() async {
   );
   open.directConnections = true;
   open.models = const ['elm'];
+  open.tools = const [
+    {
+      'id': 'garden',
+      'name': 'Garden',
+      'meta': {'description': 'Leaves'},
+      'is_active': true,
+      'created_at': 1700000000,
+      'updated_at': 1700000000,
+    },
+  ];
   open.modelRecords['elm'] = {
     'id': 'elm',
     'name': 'Elm',

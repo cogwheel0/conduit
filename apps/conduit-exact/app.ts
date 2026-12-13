@@ -1,3 +1,4 @@
+import { quickActions, quickArgs } from './quick-actions'
 import { chatSettings, draftSettings } from './chat-settings'
 import { accountStore, type ConnectionList, direct as directSources } from './direct'
 import { projects } from './projects'
@@ -288,6 +289,7 @@ async function loadPicture(host: NativeModule | null | undefined, account: strin
 
 export const sources: Sources = {
   ...chatSettings,
+  ...quickActions,
   ...directSources,
   ...accountSources,
   ...preferences,
@@ -363,7 +365,7 @@ export const sources: Sources = {
     host.watch('models')
     return serverChoices(host,account,chat)
   },
-  compareMessage: async ([account,chat,selected,text,fileIds,folderId,first,second,project,effort], store, storage, host) => {
+  compareMessage: async ([account,chat,selected,text,fileIds,folderId,first,second,project,effort,pills], store, storage, host) => {
     if (!host?.available || !chat || !selected || !text.trim() || (chat !== 'new' && folderId)) {
       throw Error('Invalid comparison draft')
     }
@@ -388,6 +390,7 @@ export const sources: Sources = {
     try {
       const result = await call<{chatId:string}>(host,'turns.send',{
         ...scope(chat),text,fileIds,folderId:folderId || undefined,compareModels,
+        ...quickArgs(pills,targets[0]),
         ...draftSettings(account,chat,selected,effort),
       })
       return {id:result.chatId,reason:'',first:'',second:''}
@@ -605,13 +608,15 @@ export const sources: Sources = {
   },
   // Exact owns its tray. The protocol's openChat followUp flag is for
   // hosts sharing the Flutter composer, where the core owns the tray.
-  sendSuggestion: async ([id,model,text], store, storage, host) =>
-    sources.sendMessage([id,model,text,[],false,'','',null],store,storage,host),
-  sendMessage: async ([id,model,text,fileIds,temporary,folderId,account,effort], _store, _storage, host) => {
-    if (folderId || (account && fileIds.length)) {
+  sendSuggestion: async ([id,model,text,account,pills], store, storage, host) =>
+    sources.sendMessage([id,model,text,[],false,'',account,null,pills],store,storage,host),
+  sendMessage: async ([id,model,text,fileIds,temporary,folderId,account,effort,pills], _store, _storage, host) => {
+    let actions={}
+    if (pills?.length || folderId || (account && fileIds.length)) {
       if (!host?.available || (folderId && (id !== 'new' || temporary))) throw Error('Invalid folder draft')
       await requireAccount(host,account)
       const target = await composerTarget(host,id,model,folderId)
+      actions=quickArgs(pills,target)
       if (target.backend !== 'openWebUi') throw Error('Folder model unavailable')
       if (fileIds.length && !target.id) throw Error('Attachment destination changed')
       await requireAccount(host,account)
@@ -621,7 +626,7 @@ export const sources: Sources = {
     if (settings.chatParams) await requireAccount(host,owner)
     const accepted = await call<{chatId:string}>(host, 'turns.send', {
       ...scope(id), model, text, fileIds, temporary, folderId:folderId || undefined,
-      ...settings,
+      ...settings,...actions,
     })
     return { id: accepted.chatId }
   },

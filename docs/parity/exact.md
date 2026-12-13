@@ -23,7 +23,8 @@ and backends have the feature.
 | Composer | Physical camera capture, sending from system photo selection, image conversion, per-file upload progress and cancellation, real provider PDF verification and reasons for server upload failures, recordings, mentions, prompt and tool selection, expanded editing, and queue recovery with files. |
 | Voice | Dictation, playback, calls, device routing and background controls where the host provides them. |
 | Notes | Previews and downloads, upload progress and cancellation, recordings, conflict resolution, sharing, permission changes and offline editing. |
-| Settings | The core's page descriptions, account and chat data, appearance and accessibility, image model defaults, Quick Actions, privacy, notifications and integrations. |
+| Quick Actions | Check web, image and filter toggles with a configured Open WebUI server, their behavior on queued turns and comparisons, and iPad layout. |
+| Settings | The core's page descriptions, account and chat data, appearance and accessibility, image model defaults, privacy, notifications and integrations. |
 | Connectivity | Show live-update health from chat as well as Settings, report sync state and surface conflicts and queued sends across conversations. |
 | Navigation | Tablet and split-view layouts, including two controls reported covered on the unfolded iPhone Duo empty chat list. Keyboard and focus navigation, deep links, large type, screen-reader navigation and long-list performance across screens. |
 

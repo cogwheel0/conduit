@@ -1,3 +1,4 @@
+import { buttons } from './quick-actions'
 import type { NativeModule, Sources } from './app.contract.d.ts'
 import { requireAccount } from './folders'
 import { call, CoreFailure } from './protocol'
@@ -7,6 +8,9 @@ const routes: Record<string,string> = {
 }
 
 type Options = {
+  quickPills?:Parameters<typeof buttons>[0]
+  filters?:{id:string}[]
+  filterDefaults?:string[]
   compareModels?:boolean
   attachments: {files:boolean,images?:boolean,serverFiles?:boolean}
   attachmentRoute?: {destination:string}
@@ -32,8 +36,12 @@ export async function composerTarget(host: NativeModule, chat: string, modelId: 
   const files = supported && !!options.attachments?.files
   const images = supported && !!options.attachments?.images
   const id = files || images ? backend : ''
+  const filters = new Set(options.filters?.map(f=>f.id))
+  const filterDefaults = options.filterDefaults?.filter(id=>filters.has(id)) ?? []
   const limits = id === 'device' ? options.directLimits : undefined
   return {
+    pills:backend==='openWebUi' ? buttons(options.quickPills,filterDefaults) : [],
+    filterDefaults,
     backend,id,files,images,compare:backend === 'openWebUi' && !!options.compareModels,
     limits: limits ? {
       maxImages:limits.maxImages,maxDocuments:limits.maxDocuments,
@@ -75,9 +83,10 @@ function describeFile(file:ServerFile) {
 
 export const attachmentSources: Pick<Sources,'attachmentTarget'|'serverFileList'|'uploadFiles'|'releaseFiles'> = {
   attachmentTarget: async ([chat,model,folderId], _store, _storage, host) => {
-    if (!host?.available || !chat || !model) return {id:'',backend:'',files:false,images:false,compare:false,serverFiles:false,limits:null}
+    if (!host?.available || !chat || !model) return {pills:[],id:'',backend:'',files:false,images:false,compare:false,serverFiles:false,limits:null}
     host.watch('settings')
-    return composerTarget(host,chat,model,folderId)
+    const {filterDefaults:_,...display} = await composerTarget(host,chat,model,folderId)
+    return display
   },
   serverFileList: async ([owner,chat,model,folder,query,tray], _store, _storage, host) => {
     if (!owner || !host?.available) return []

@@ -112,7 +112,7 @@ test('a Direct turn streams through the core, then reopens from local history', 
     expect((await extras()).current).toBe('high')
     await sources.setEffort(['','new',model.id,'automatic',null], ...env)
     expect((await extras()).current).toBe('automatic')
-    const {id} = await sources.sendMessage(['new',model.id,'Name a leaf.',[file.id],false,'','',null], ...env)
+    const {id} = await sources.sendMessage(['new',model.id,'Name a leaf.',[file.id],false,'','',null,[]], ...env)
     await sources.transcript([id], ...env)
     await done.promise
     expect(events).toContain('turn.blocks')
@@ -903,9 +903,9 @@ test('a new chat in a folder cannot silently switch to a different model backend
     },
   }
   const env = [{} as Store,{} as Storage,host] as const
-  await expect(sources.sendMessage(['new','device','Leaf',[],false,'pond','garden',null],...env)).rejects.toThrow()
+  await expect(sources.sendMessage(['new','device','Leaf',[],false,'pond','garden',null,[]],...env)).rejects.toThrow()
   expect(sent).toBe('')
-  await sources.sendMessage(['new','openWebUi','Leaf',[],false,'pond','garden',null],...env)
+  await sources.sendMessage(['new','openWebUi','Leaf',[],false,'pond','garden',null,[]],...env)
   expect(sent).toBe('pond')
 })
 
@@ -1073,7 +1073,7 @@ test('manual and saved comparisons preserve slot order, validate the server and 
   }
   const env=[{} as Store,{} as Storage,host] as const
   expect((await sources.comparisonOptions(['garden','new'],...env)).map(m=>m.id)).toEqual(['elm','ash'])
-  const send=(a:string,b:string,project=false)=>sources.compareMessage(['garden','new','elm','Notes',['paper'],'grove',a,b,project,null],...env)
+  const send=(a:string,b:string,project=false)=>sources.compareMessage(['garden','new','elm','Notes',['paper'],'grove',a,b,project,null,[]],...env)
   expect((await send('ash','elm')).id).toBe('wood')
   expect((await send('elm','elm')).id).toBe('wood')
   expect(writes).toEqual([
@@ -1081,7 +1081,7 @@ test('manual and saved comparisons preserve slot order, validate the server and 
     {text:'Notes',fileIds:['paper'],folderId:'grove',compareModels:['elm','elm']},
   ])
   const override={account:'garden',model:'elm',params:JSON.stringify({reasoning_effort:'medium'})}
-  await sources.compareMessage(['garden','new','elm','Notes',[],'','elm','ash',false,override],...env)
+  await sources.compareMessage(['garden','new','elm','Notes',[],'','elm','ash',false,override,[]],...env)
   expect(writes.pop()).toMatchObject({compareModels:['elm','ash'],chatParams:{reasoning_effort:'medium'}})
   refuse=true
   expect(await send('elm','ash')).toMatchObject({id:'',reason:'chatOverride',first:'Ash'})
@@ -1342,6 +1342,46 @@ test('Ollama keeps unknown load state distinct and lets the server choose a dura
   expect(actions).toHaveLength(3)
 })
 
+test('quick actions use current core targets and refuse a changed offer or account before sending',async()=>{
+  const writes:unknown[]=[]
+  let owner='fern', destination='openWebUi'
+  const tools=[
+    {id:'web',kind:'web'}, {id:'draw',kind:'image'},
+    {id:'garden',kind:'tool',targetId:'garden',name:'Garden'},
+    {id:'filter:leaf',kind:'filter',targetId:'leaf',name:'Leaf'},
+  ]
+  const host:NativeModule={
+    available:true,watch(){},call(){throw Error('No synchronous RPC')},
+    async later({method,params}){
+      if(method==='accounts.list')return {result:{primary:'openWebUi',activeAccountId:owner}}
+      if(method==='composer.options')return {result:{
+        attachmentRoute:{destination},quickPills:tools,filterDefaults:['leaf','ash'],
+        filters:[{id:'leaf'},{id:'ash'}],
+      }}
+      if(method==='turns.send')writes.push(params)
+      return {result:{chatId:'chat'}}
+    },
+  }
+  const env=[{} as Store,{} as Storage,host] as const
+  const target=()=>sources.attachmentTarget(['new','elm',''],...env)
+  const display=await target()
+  expect(display).not.toHaveProperty('filterDefaults')
+  const choices=display.pills
+  expect(choices.map(o=>o.on)).toEqual([false,false,false,true])
+  const send=()=>sources.sendMessage(['new','elm','Pond',[],false,'','fern',null,choices.map(p=>({...p,on:!p.on}))],...env)
+  expect(await send()).toEqual({id:'chat'})
+  expect(writes.pop()).toMatchObject({webSearch:true,imageGeneration:true,toolIds:['garden'],filterIds:['ash']})
+  owner='other'
+  expect(await send().catch(e=>e.message)).toBe('Account changed')
+  owner='fern'
+  tools[2].targetId='changed'
+  expect(await send().catch(e=>e.message)).toBe('Quick actions changed')
+  destination='device'
+  expect((await target()).pills).toEqual([])
+  expect(await send().catch(e=>e.message)).toBe('Quick actions changed')
+  expect(writes).toEqual([])
+})
+
 test('server files belong to one account and send by id without an upload',async()=>{
   let primary='garden',backend='openWebUi',available=true,switchOnList=false
   const writes:unknown[]=[]
@@ -1375,7 +1415,7 @@ test('server files belong to one account and send by id without an upload',async
   const env=[{} as Store,{} as Storage,host] as const
   const list=()=>sources.serverFileList(['garden','new','elm','',' leaf ',['b']],...env)
   const target=()=>sources.attachmentTarget(['new','elm',''],...env)
-  const send=()=>sources.sendMessage(['new','elm','Tree',['a'],false,'','garden',null],...env)
+  const send=()=>sources.sendMessage(['new','elm','Tree',['a'],false,'','garden',null,[]],...env)
   const queue=()=>sources.enqueue(['chat','Tree',['a'],'garden'],...env)
   expect((await target()).serverFiles).toBe(true)
   const rows=await list()
@@ -1629,7 +1669,7 @@ test('a new effort draft follows one model and account into its first turn only'
   expect(options.custom).toBe(true)
   expect(options.fast).toBeNull()
   const draft=await sources.setEffort(['fern','new','elm','light',null],...env)
-  const send=(id:string,model:string)=>sources.sendMessage([id,model,'Notes',[],false,'','',draft],...env)
+  const send=(id:string,model:string)=>sources.sendMessage([id,model,'Notes',[],false,'','',draft,[]],...env)
   await expect(send('new','ash')).rejects.toThrow()
   await expect(send('tree','elm')).rejects.toThrow()
   account='ivy'
@@ -1639,7 +1679,7 @@ test('a new effort draft follows one model and account into its first turn only'
   const prior={...draft,params:JSON.stringify({temperature:0,system:'',reasoning_effort:'light'})}
   const reset=await sources.setEffort(['fern','new','elm','automatic',prior],...env)
   expect(JSON.parse(reset.params)).toEqual({temperature:0,system:'',reasoning_effort:null})
-  await sources.sendMessage(['new','elm','Second',[],true,'','',reset],...env)
+  await sources.sendMessage(['new','elm','Second',[],true,'','',reset,[]],...env)
   expect(writes).toHaveLength(2)
   expect(writes[0]).toMatchObject({chatParams:{reasoning_effort:'light'}})
   expect(writes[1]).toMatchObject({chatParams:{reasoning_effort:null}})
@@ -1716,6 +1756,16 @@ test('Open WebUI settings validate before first send and stay scoped to their ac
     const reset=await sources.saveChatForm([owner,'new','elm',draft,[{...field('temperature',''),mode:'inherit'}],false],...env)
     expect(JSON.parse(reset.draft!.params)).toEqual({system:''})
 
+    const actions=await sources.quickSettings([owner],...env)
+    expect(actions.offered.some(p=>p.id==='garden')).toBe(true)
+    await sources.setQuick([owner,actions,'garden',true],...env)
+    const picked=await sources.quickSettings([owner],...env)
+    expect(picked.selected).toContain('garden')
+    const current=()=>sources.attachmentTarget(['new','elm',''],...env)
+    expect((await current()).pills.some(p=>p.targetId==='garden')).toBe(true)
+    expect(await sources.setQuick([owner,actions,'web',true],...env).catch(e=>e.message)).toBe('Quick actions changed')
+    await sources.setQuick([owner,picked,'',false],...env)
+    expect((await current()).pills).toEqual([])
     const override=async ()=>sources.modelPrompt([owner,'elm'],...env)
     expect(await override()).toEqual({account:owner,model:'elm',editable:true,writable:true,value:''})
     expect(await sources.modelPrompt(['other','elm'],...env).catch(e=>e.message)).toBe('Account changed')

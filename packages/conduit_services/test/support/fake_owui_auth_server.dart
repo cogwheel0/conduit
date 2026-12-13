@@ -102,6 +102,7 @@ final class FakeOwuiAuthServer {
   /// The models the server offers (`/api/models`).
   List<String> models = const <String>[];
 
+  List<Map<String, dynamic>> tools = const [];
   final modelRecords = <String, Map<String, dynamic>>{};
 
   /// What `/api/v1/users/permissions` answers for every user: none set
@@ -502,6 +503,9 @@ final class FakeOwuiAuthServer {
       signedOut.add(email);
       _tokens.remove(token);
       return json(<String, dynamic>{'status': true});
+    }
+    if (path == '/api/v1/tools/' || path == '/api/v1/tools') {
+      return json(tools);
     }
     if (path == '/api/models' || path == '/api/v1/models') {
       if (holdModels case final hold?) {

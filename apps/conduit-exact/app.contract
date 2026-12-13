@@ -8,6 +8,7 @@ routes nav
     revision "/revise"
     settings "/settings"
       defaults "/defaults"
+    quickActions "/quick-actions"
     promptOverrides "/prompt-overrides"
     personalPrompt "/personal-prompt"
     messageActions "/message-actions"
@@ -273,7 +274,24 @@ shape UploadLimits
   pdfTotal: string
   extensions: string
 
+shape QuickAction
+  id: string
+  kind: string
+  targetId: string
+  name: string
+  on: bool
+
+fn quickLabel(q: QuickAction): string = q.kind == "web" ? t("web") : q.kind == "image" ? t("imageGen") : q.name
+
+fn sameQuick(a: QuickAction, b: QuickAction): bool = a.id == b.id and a.kind == b.kind and a.targetId == b.targetId
+fn quickState(q: QuickAction, changed: QuickAction[]): QuickAction = match changed.filter(v => sameQuick(q, v)).at(0) { case some(v) => v, case none => q }
+
+shape QuickSettings
+  offered: QuickAction[]
+  selected: string[]
+
 shape ComposerTarget
+  pills: QuickAction[]
   limits: option<UploadLimits>
   files: bool
   images: bool
@@ -905,6 +923,15 @@ component App
   derive gatewayModel = match catalog.models.filter(m => m.id == "hermes:agent:default").at(0) { case some(m) => m.id, case none => "" }
   derive targetModel = active == "new" and draftGateway != "" ? (draftGateway == people.gateway ? gatewayModel : "") : useProject and current(folderDefault) and folderDefault.id != "" ? folderDefault.id : catalog.selected
   resource destination = attachmentTarget(active, targetModel, sendFolder) as shape ComposerTarget else empty()
+  state quickChat = ""
+  state quickOwner = ""
+  state quickModel = ""
+  state quickPicks: QuickAction[] = []
+  derive quickHere = current(people) and current(destination) and openAccount != "" and active != "" and targetModel != "" and destination.backend == "openWebUi"
+  derive quickEdited = quickOwner == openAccount and quickChat == active and quickModel == targetModel ? quickPicks : []
+  derive quickValid = quickEdited.length == 0 or (quickHere and quickEdited.filter(v => destination.pills.filter(q => sameQuick(q, v)).length != 1).length == 0)
+  derive quickBar = quickHere and quickValid ? destination.pills.map(q => quickState(q, quickEdited)) : []
+  derive quickSend = quickEdited.length > 0 or quickBar.filter(q => q.on).length > 0 ? quickBar : []
   derive folderMismatch = resolvingProject or sendFolder != "" and (draftFolderAccount != openAccount or not current(destination) or destination.backend != "openWebUi")
   state uploadReason = ""
   mutation uploaded as shape UploadBatch then addToTray
@@ -926,7 +953,7 @@ component App
   derive findingFiles = fileQuery.trim() != fileTerm or pending(remoteFiles)
   task fileSearchDelay when browsing and fileQuery.trim() != fileTerm key=fileQuery
     after(250, submitFileSearch)
-  derive canSend = remainingFiles.length == 0 and not folderMismatch and not mismatch and not editingQueue and (textValue.trim() != "" or (tray.length > 0 and destination.id == "hermes"))
+  derive canSend = quickValid and remainingFiles.length == 0 and not folderMismatch and not mismatch and not editingQueue and (textValue.trim() != "" or (tray.length > 0 and destination.id == "hermes"))
   mutation recovered as shape Recovery refreshes thread, history
   derive effortWarning = match recovered { case some(r) => r.id == active and not r.effortCleared, case none => false }
   mutation existingRating as shape Feedback then populateRating
@@ -1049,6 +1076,11 @@ component App
   mutation loadedParams as shape ChatForm then openDefaultParams
   derive loadingAccountSetting = pending(loadedPrompt) or pending(loadedParams)
   derive settingCurrent = settingOwner != "" and current(people) and settingOwner == openAccount
+  derive editingQuick = top(nav).name == "quickActions" and settingCurrent
+  resource shortcuts = quickSettings(editingQuick ? settingOwner : "") as shape QuickSettings else empty()
+  mutation shortcutWrite as shape Reply refreshes shortcuts, destination
+  derive shortcutBusy = pending(shortcutWrite) or not current(shortcuts)
+  state shortcutAttempt = false
   derive inOverrides = top(nav).name == "promptOverrides" and settingCurrent
   resource overrides = promptChoices(inOverrides ? settingOwner : "") as shape ModelRow[] else empty()
   derive matchingOverrides = overrides.filter(m => matchesModel(m, modelTerm))
@@ -1464,6 +1496,7 @@ component App
     expandedMessage = ""
     usageId = ""
   action leaveChat
+    quickPicks = []
     draftPick = none
     comparePicks = []
     compareAttempted = false
@@ -1525,7 +1558,7 @@ component App
       term = ""
       nav = top(nav).name == "chat" or top(nav).name == "actions" ? replace(nav, url) : go(nav, url)
   action back
-    if not pending(actionWrite) and not pending(pickedEffort) and not pending(pickedFast) and not profileBusy and not ratingSaving and not folderBusy and not pending(selectedVersion) and not working and not attaching and not sending and not pending(queued) and not saving
+    if not pending(shortcutWrite) and not pending(actionWrite) and not pending(pickedEffort) and not pending(pickedFast) and not profileBusy and not ratingSaving and not folderBusy and not pending(selectedVersion) and not working and not attaching and not sending and not pending(queued) and not saving
       if top(nav).name == "personalPrompt"
         if not pending(writtenPrompt)
           if promptDirty and settingCurrent
@@ -1678,6 +1711,8 @@ component App
         draftFolderTitle = history.folderName
         draftFolderAccount = openAccount
   action pickedModel
+    if (match picked { case some(m) => m.id, case none => "" }) != quickModel
+      quickPicks = []
     if (match picked { case some(m) => m.id, case none => "" }) != (match draftPick { case some(p) => p.model, case none => "" })
       draftPick = none
     overrideProject = true
@@ -1748,6 +1783,27 @@ component App
   action connections
     nav = push(nav, "/connections")
     reloadProfiles()
+  action showShortcuts
+    settingOwner = openAccount
+    shortcutAttempt = false
+    nav = push(nav, "/quick-actions")
+  action retryShortcuts
+    shortcutAttempt = false
+    refresh shortcuts
+  action changeShortcut(id: string, v: bool)
+    if editingQuick and not shortcutBusy
+      shortcutAttempt = true
+      send shortcutWrite = setQuick(settingOwner, shortcuts, id, v)
+  action resetQuick
+    quickPicks = []
+  action toggleQuick(q: QuickAction)
+    if quickHere and quickValid and not busy
+      let rest = quickEdited.filter(v => v.id != q.id)
+      let amended = QuickAction(id=q.id, kind=q.kind, name=q.name, targetId=q.targetId, on=not q.on)
+      quickPicks = destination.pills.filter(v => sameQuick(amended, v) and v.on == amended.on).length > 0 ? rest : rest.concat([amended])
+      quickChat = active
+      quickOwner = openAccount
+      quickModel = targetModel
   action retryOverrides
     refresh overrides
   action promptOverrides
@@ -2310,9 +2366,9 @@ component App
       send released = releaseFiles(held)
     tray = []
   action suggest(id: string, text: string)
-    if id == last and not busy and targetModel != "" and not thread.readOnly and current(thread) and not pending(thread) and not failed(thread)
+    if quickValid and id == last and not busy and targetModel != "" and not thread.readOnly and current(thread) and not pending(thread) and not failed(thread)
       suggestionFrom = id
-      send sent = sendSuggestion(active, targetModel, text)
+      send sent = sendSuggestion(active, targetModel, text, openAccount, quickSend)
   action openComparison
     if canCompare and canSend and not busy and textValue.trim() != ""
       compareAccount = openAccount
@@ -2341,7 +2397,7 @@ component App
     if comparisonReady and compareSlot == "" and textValue.trim() != ""
       suggestionFrom = ""
       compareAttempted = true
-      send compared = compareMessage(compareAccount, active, targetModel, textValue.trim(), tray.map(f => f.id), sendFolder, compareFirst, compareSecond, false, pendingEffort)
+      send compared = compareMessage(compareAccount, active, targetModel, textValue.trim(), tray.map(f => f.id), sendFolder, compareFirst, compareSecond, false, pendingEffort, quickSend)
   action comparisonAccepted
     let id = match compared { case some(r) => r.id, case none => "" }
     if id != "" and active == compareChat and openAccount == compareAccount and (comparing or (compareFolder != "" and compareFolder == sendFolder))
@@ -2358,9 +2414,9 @@ component App
         compareChat = active
         compareFolder = sendFolder
         compareAttempted = true
-        send compared = compareMessage(openAccount, active, targetModel, textValue.trim(), tray.map(f => f.id), sendFolder, targetModel, folderDefault.second, true, pendingEffort)
+        send compared = compareMessage(openAccount, active, targetModel, textValue.trim(), tray.map(f => f.id), sendFolder, targetModel, folderDefault.second, true, pendingEffort, quickSend)
       else
-        send sent = sendMessage(active, targetModel, textValue.trim(), tray.map(f => f.id), active == "new" and temporary, sendFolder, sendFolder != "" ? draftFolderAccount : trayOwner, pendingEffort)
+        send sent = sendMessage(active, targetModel, textValue.trim(), tray.map(f => f.id), active == "new" and temporary, sendFolder, sendFolder != "" ? draftFolderAccount : trayOwner != "" ? trayOwner : quickSend.length > 0 ? openAccount : "", pendingEffort, quickSend)
   action accepted
     finishTurn(match sent { case some(r) => r.id, case none => "" })
   action finishTurn(id: string)
@@ -2368,6 +2424,7 @@ component App
     if id != "" and top(parent).name == "chat"
       draftPick = none
       acceptedId = id
+      quickPicks = []
       if suggestionFrom == ""
         clearComposer()
       nav = active != id ? replace(parent, path("chat", id)) : parent
@@ -3099,7 +3156,7 @@ component App
                               text t("continueAction")
                         if m.id == last and not streaming and not thread.readOnly and (suggestionFrom != last or failed(sent))
                           for s in m.suggestions key=s.id
-                            button min-height=48 margin="2px 0" padding="4px 14px" press=suggest(m.id, s.name) disabled=(busy or targetModel == "" or pending(thread) or failed(thread)) testId=`suggestion-${s.id}`
+                            button min-height=48 margin="2px 0" padding="4px 14px" press=suggest(m.id, s.name) disabled=(not quickValid or busy or targetModel == "" or pending(thread) or failed(thread)) testId=`suggestion-${s.id}`
                               text s.name overflow-wrap="break-word"
                         if m.versions.length > 0
                           button min-height=48 padding="4px 14px" press=showVersions(m.id) aria-expanded=(versionsId == m.id) testId=`versions-${m.id}`
@@ -3278,6 +3335,18 @@ component App
                   if traySettings and formReady and form.entry != ""
                     button min-height=48 press=editParams disabled=(busy or modelBusy) testId="tray-params"
                       text (form.entry == "editor" ? t("chatSettingsTitle") : t("chatSettingsApplied")) overflow-wrap="break-word"
+              if not quickValid and not pending(destination)
+                row gap=8 padding="0px 12px" align-items="center"
+                  text t("nativeSheetOptionUnavailable") flex=1 min-width=0 overflow-wrap="break-word" role="alert"
+                  button min-height=48 press=resetQuick testId="quick-reset"
+                    text t("clear")
+              if quickBar.length > 0 and not streaming
+                scroll id="quick-bar" display="flex" flex-direction="row" align-items="center" gap=8 padding="0px 12px" overflow-x="auto" overflow-y="hidden" min-height=48
+                  for q in quickBar key=q.id
+                    button min-height=48 min-width=48 flex="0 0 auto" press=toggleQuick(q) disabled=busy aria-pressed=q.on aria-label=quickLabel(q) testId=`quick-${q.id}`
+                      if q.on
+                        image "symbol:checkmark" testId=`quick-on-${q.id}`
+                      text quickLabel(q)
               if pending(uploaded)
                 progress aria-label=t("queuedDraftUploading")
               if mismatch or fileOwnerChanged
@@ -3625,6 +3694,8 @@ component App
                     text (managedName == "" ? t("backendChooserOpenWebUITitle") : managedName) overflow-wrap="break-word"
                   button press=fetchAccountSetting("prompt") disabled=loadingAccountSetting min-height=48 testId="personal-prompt"
                     text t("yourSystemPrompt") overflow-wrap="break-word"
+                  button press=showShortcuts disabled=loadingAccountSetting min-height=48 testId="quick-actions"
+                    text t("quickActionsDescription") overflow-wrap="break-word"
                   button press=promptOverrides disabled=loadingAccountSetting min-height=48 testId="prompt-overrides"
                     text t("promptOverridesTitle") overflow-wrap="break-word"
                   button press=fetchAccountSetting("defaults") disabled=loadingAccountSetting min-height=48 testId="default-params"
@@ -3910,6 +3981,34 @@ component App
               else if not pending(actionPrefs) and not failed(actionPrefs)
                 section
                   text t("settingsRowNotAvailable") overflow-wrap="break-word"
+        if e.name == "quickActions"
+          column navigationKey=`${e.id}` navigationScroll="quick-list" position="absolute" inset=0
+            header display="flex" align-items="center" gap=8 padding="8px 16px" flex-wrap="wrap"
+              button id="back" press=back disabled=pending(shortcutWrite) testId="quick-done"
+                text t("back")
+              h2 t("quickActionsDescription") flex="1 1 7rem" min-width=0 overflow-wrap="break-word"
+            list id="quick-list" appearance="auto" listStyle="inset-grouped" background-color="-exact-grouped-background" flex=1 min-height=0
+              if not settingCurrent
+                section
+                  text t("chatSettingsOwnerChanged") role="alert"
+              else
+                if pending(shortcuts) or pending(shortcutWrite)
+                  section
+                    progress aria-label=t("loadingContent")
+                if failed(shortcuts) or (shortcutAttempt and failed(shortcutWrite))
+                  section
+                    button press=retryShortcuts min-height=48 testId="quick-retry"
+                      text t("retry")
+                if current(shortcuts)
+                  section
+                    for q in shortcuts.offered key=q.id
+                      row min-height=48 gap=8
+                        text quickLabel(q) flex=1 min-width=0 overflow-wrap="break-word"
+                        input type="checkbox" switch min-height=28 -exact-control-size=(windowState.platform == "macos" ? "large" : "medium") checked=shortcuts.selected.includes(q.id) change=changeShortcut(q.id) disabled=shortcutBusy aria-label=quickLabel(q) testId=`shortcut-${q.id}`
+                  if shortcuts.selected.length > 0
+                    section
+                      button press=changeShortcut("", false) disabled=shortcutBusy min-height=48 destructive=true testId="quick-clear"
+                        text t("clear")
         if e.name == "promptOverrides"
           column navigationKey=`${e.id}` navigationScroll="override-list" position="absolute" inset=0
             header display="flex" align-items="center" gap=8 padding="8px 16px" flex-wrap="wrap"
