@@ -1,0 +1,25 @@
+{
+  "methods": [
+    {"name":"unknown discovery", "webView":true, "modes":["credentials","sso","token"], "route":"webView", "initial":"credentials"},
+    {"name":"known server without SSO", "config":{}, "webView":true, "modes":["credentials","token"], "route":"unavailable", "initial":"credentials"},
+    {"name":"LDAP only", "config":{"enable_login_form":false,"enable_ldap":true}, "modes":["ldap","token"], "route":"unavailable", "initial":"ldap"},
+    {"name":"token fallback", "config":{"enable_login_form":false}, "modes":["token"], "route":"unavailable", "initial":"token"},
+    {"name":"one in-app provider", "config":{"oauth":{"providers":{"github":"Synthetic"}},"enable_ldap":true}, "webView":true, "modes":["credentials","sso","ldap","token"], "route":"webView", "initial":"sso"},
+    {"name":"in-app provider without web view", "config":{"oauth":{"providers":{"github":"Synthetic"}}}, "browser":true, "modes":["credentials","token"], "route":"unavailable", "initial":"credentials"},
+    {"name":"token exchange unavailable", "config":{"version":"0.7.9","oauth":{"providers":{"oidc":"Synthetic"}}}, "browser":true, "modes":["credentials","token"], "route":"unavailable", "initial":"credentials"},
+    {"name":"browser setup only", "config":{"version":"0.8.0","oauth":{"providers":{"oidc":"Synthetic"}}}, "browser":true, "modes":["credentials","sso","token"], "route":"browserSetup", "initial":"sso"},
+    {"name":"multiple providers prefer password", "config":{"oauth":{"providers":{"google":"North","oidc":"South"}}}, "webView":true, "browser":true, "modes":["credentials","sso","token"], "route":"webView", "initial":"credentials"},
+    {"name":"multiple providers without password", "config":{"enable_login_form":false,"enable_ldap":true,"oauth":{"providers":{"microsoft":"West","oidc":"East"}}}, "webView":true, "modes":["sso","ldap","token"], "route":"webView", "initial":"ldap"},
+    {"name":"saved browser wins", "config":{}, "browser":true, "configured":true, "modes":["credentials","sso","token"], "route":"browser", "initial":"sso"},
+    {"name":"saved browser unavailable on host", "config":{}, "configured":true, "modes":["credentials","token"], "route":"unavailable", "initial":"credentials"}
+  ],
+  "discovery": [
+    {"health":"healthy","step":"verifyConfig"},
+    {"health":"proxyAuthRequired","embedded":true,"step":"handOffProxy"},
+    {"health":"proxyAuthRequired","webView":true,"step":"signInToProxy"},
+    {"health":"proxyAuthRequired","step":"proxyUnsupported"},
+    {"health":"unreachable","step":"unreachable"},
+    {"health":"notOpenWebUI","step":"notOpenWebUI"},
+    {"health":"unhealthy","step":"unhealthy"}
+  ]
+}
