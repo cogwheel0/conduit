@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/automations/providers/automation_providers.dart'
     show automationsAvailableProvider;
+import 'package:conduit_core/features/calendar/calendar_agenda_layout.dart';
 import 'package:conduit_core/features/calendar/calendar_draft.dart';
 import 'package:conduit_core/features/calendar/calendar_time.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
@@ -734,26 +735,14 @@ class CalendarSettingsPages extends SettingsPageModule {
 
   /// The account's own default calendar when it can take events, otherwise
   /// the first calendar that can.
-  String? _defaultCalendarId() {
-    final data = _data;
-    final access = data?.access;
-    if (data == null || access == null) return null;
-    final writable = data.writableCalendars;
-    return (access.defaultCalendar(writable) ?? writable.firstOrNull)?.id;
-  }
+  String? _defaultCalendarId() => calendarDefaultCalendarId(_data);
 
-  /// The next whole hour when the chosen day is today, else 09:00 on it.
   CalendarWallTime _defaultStart() {
-    final today = _today();
-    final day = _selectedDay;
-    if (day == null || day.sameDate(today)) {
-      final now = _ref.read(calendarClockProvider)().toUtc();
-      final wall = wallTimeAt(now.microsecondsSinceEpoch * 1000, _zone);
-      return CalendarWallTime.fromFields(
-        DateTime.utc(wall.year, wall.month, wall.day, wall.hour + 1),
-      );
-    }
-    return CalendarWallTime(day.year, day.month, day.day, 9);
+    final now = _ref.read(calendarClockProvider)().toUtc();
+    return calendarDefaultStart(
+      day: _selectedDay,
+      now: wallTimeAt(now.microsecondsSinceEpoch * 1000, _zone),
+    );
   }
 
   /// Reads the stored event an editor edits: never an occurrence, whose
@@ -790,17 +779,7 @@ class CalendarSettingsPages extends SettingsPageModule {
     final draft = editor.draft;
     final opened = editor.opened;
     if (draft == null || opened == null) return false;
-    if (!draft.isNew) return draft.isChanged(zone: _zone);
-    return draft.title != opened.title ||
-        draft.description != opened.description ||
-        draft.location != opened.location ||
-        draft.calendarId != opened.calendarId ||
-        draft.allDay != opened.allDay ||
-        draft.start != opened.start ||
-        draft.end != opened.end ||
-        draft.repeat != opened.repeat ||
-        draft.attendees.length != opened.attendees.length ||
-        !draft.attendees.every(opened.attendees.contains);
+    return draft.editedFrom(opened, zone: _zone);
   }
 
   Future<void> _drawEditor(AppLocalizations l10n, _Editor editor) async {
@@ -825,37 +804,6 @@ class CalendarSettingsPages extends SettingsPageModule {
       built.page,
       detailSheets: _unknown(built.leadsTo),
     );
-  }
-
-  /// Moves the start, or the end, to [wall]. A start moved past the end
-  /// takes the end along, keeping the event's length.
-  CalendarEventDraft _withBoundary(
-    CalendarEventDraft draft,
-    CalendarWallTime wall, {
-    required bool end,
-  }) {
-    if (end) return draft.copyWith(end: wall);
-    var next = draft.copyWith(start: wall);
-    final currentEnd = draft.end;
-    if (currentEnd != null) {
-      final before = draft.allDay
-          ? currentEnd.dateOnly.compareTo(wall.dateOnly) < 0
-          : currentEnd.compareTo(wall) < 0;
-      if (before) {
-        final length = draft.allDay
-            ? currentEnd.dateOnly.fields
-                  .difference(draft.start.dateOnly.fields)
-                  .abs()
-            : currentEnd.fields.difference(draft.start.fields).abs();
-        next = next.copyWith(
-          end: draft.allDay
-              // Its days, from the new first one.
-              ? wall.dateOnly.addDays(length.inDays)
-              : CalendarWallTime.fromFields(wall.fields.add(length)),
-        );
-      }
-    }
-    return next;
   }
 
   Future<void> _changeEditor(
@@ -906,7 +854,7 @@ class CalendarSettingsPages extends SettingsPageModule {
                 picked.hour,
                 picked.minute,
               );
-        next = _withBoundary(draft, wall, end: isEnd);
+        next = isEnd ? draft.copyWith(end: wall) : draft.withStart(wall);
       case 'add-end':
         next = draft.copyWith(end: draft.start);
       case 'remove-end':
@@ -943,12 +891,7 @@ class CalendarSettingsPages extends SettingsPageModule {
         _queuedBefore(editor)) {
       return;
     }
-    editor.draft = draft.copyWith(
-      attendees: [
-        for (final person in draft.attendees)
-          if (person.userId != userId) person,
-      ],
-    );
+    editor.draft = draft.removeAttendee(userId);
     await _drawEditor(l10n, editor);
   }
 
@@ -1095,14 +1038,10 @@ class CalendarSettingsPages extends SettingsPageModule {
         .firstOrNull;
     if (editor == null || draft == null || person == null) return;
     if (!_current(_owner) || _queuedBefore(editor)) return;
-    if (!draft.attendees.any((a) => a.userId == userId)) {
+    final next = draft.invite(userId, name: person.name);
+    if (!identical(draft, next)) {
       editor.names[userId] = person.name;
-      editor.draft = draft.copyWith(
-        attendees: [
-          ...draft.attendees,
-          CalendarDraftAttendee(userId: userId, name: person.name),
-        ],
-      );
+      editor.draft = next;
     }
     _people.remove(key);
     await _surface.closeDetail(calendarPeoplePageId(key));
@@ -1133,12 +1072,9 @@ class CalendarSettingsPages extends SettingsPageModule {
   Future<void> _toggle(AppLocalizations l10n, String id) async {
     final owner = _owner;
     final data = _data;
-    if (owner == null || data == null || data.calendars.length < 2) return;
-    final all = {for (final c in data.calendars) c.id};
-    final next = {...calendarVisibleIds(data)};
-    if (!next.remove(id)) next.add(id);
-    if (next.isEmpty) return;
-    final filter = next.containsAll(all) ? <String>{} : next;
+    if (owner == null || data == null || !calendarsFilterable(data)) return;
+    final filter = toggledCalendarFilter(data, id);
+    if (filter == null) return;
     await _notifier.refresh(owner: owner, filter: filter);
     // Read again for another filter and failed: the pages say so, with
     // Retry, rather than load forever.

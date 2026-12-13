@@ -263,7 +263,8 @@ NativeSheetDetailConfig _movedPage(
   PersonalConnectionsSnapshot snapshot,
 ) {
   const pageId = personalConnectionsPageId;
-  final saved = snapshot.toolServers.isNotEmpty || snapshot.terminals.isNotEmpty;
+  final saved =
+      snapshot.toolServers.isNotEmpty || snapshot.terminals.isNotEmpty;
   NativeSheetSectionConfig? section(PersonalConnectionKind kind, String title) {
     final entries = snapshot.entriesOf(kind);
     if (entries.isEmpty) return null;
@@ -292,9 +293,7 @@ NativeSheetDetailConfig _movedPage(
     sections: [
       NativeSheetSectionConfig(
         footer: saved ? l10n.personalConnectionsSavedListUnused : null,
-        items: [
-          _note('$pageId-moved', l10n.personalConnectionsMovedToTether),
-        ],
+        items: [_note('$pageId-moved', l10n.personalConnectionsMovedToTether)],
       ),
       ?section(PersonalConnectionKind.toolServer, l10n.toolServers),
       ?section(
@@ -333,7 +332,11 @@ NativeSheetItemConfig _entryRow(
         : 'terminal',
     pending: pending == null ? null : true,
     rowActions: [
-      if (pending == null)
+      if (canTogglePersonalConnection(
+        advanced: state.advanced,
+        available: state.block == null,
+        pending: pending,
+      ))
         NativeSheetRowAction(
           id: personalConnectionRowId(
             'enabled',
@@ -437,11 +440,18 @@ final class _ConnectionEditor {
         keyMode != PersonalConnectionSecretMode.keep) {
       return false;
     }
-    final edit = patch(opened);
-    return !edit.containsKey('key') &&
-        (mergePersonalConnectionEdit(stored, edit)['key']?.toString() ?? '')
-            .isEmpty;
+    return personalConnectionDropsKey(stored, patch(opened));
   }
+
+  PatchPersonalConnection storedEdit(
+    Map<String, dynamic> opened, {
+    bool stamp = false,
+  }) => PatchPersonalConnection.fromEditor(
+    identity: identity,
+    opened: opened,
+    patch: patch(opened),
+    stampKey: stamp && isTool ? stampKey : null,
+  );
 
   List<Object?> values() => [
     name,
@@ -573,39 +583,17 @@ final class _ConnectionEditor {
     spec = '';
   }
 
-  /// Each field's own issue once the user has tried to save or test.
-  ///
-  /// The draft reports only its first issue, so the URL is checked with a
-  /// stand-in path and the path or document with a stand-in URL: each field
-  /// then shows its own problem whatever the other holds.
   ({String? url, String? path, String? spec}) fieldErrors(
     AppLocalizations l10n,
   ) {
     if (!attempted) return (url: null, path: null, spec: null);
-    const validUrl = 'https://example.com';
-    final PersonalConnectionDraftIssue? urlIssue;
-    final PersonalConnectionDraftIssue? restIssue;
-    if (isTool) {
-      final draft = toolDraft();
-      urlIssue = draft
-          .copyWith(specType: 'url', path: 'openapi.json')
-          .validate();
-      restIssue = draft.copyWith(url: validUrl).validate();
-    } else {
-      final draft = terminalDraft();
-      urlIssue = draft.copyWith(path: '/openapi.json').validate();
-      restIssue = draft.copyWith(url: validUrl).validate();
-    }
+    final issues = isTool ? toolDraft().issues : terminalDraft().issues;
     String? text(PersonalConnectionDraftIssue? issue) =>
         issue == null ? null : personalConnectionIssueText(l10n, issue);
     return (
-      url: text(urlIssue),
-      path: restIssue == PersonalConnectionDraftIssue.pathRequired
-          ? text(restIssue)
-          : null,
-      spec: restIssue == PersonalConnectionDraftIssue.specInvalid
-          ? text(restIssue)
-          : null,
+      url: text(issues.url),
+      path: text(issues.path),
+      spec: text(issues.spec),
     );
   }
 }
@@ -745,7 +733,12 @@ NativeSheetDetailConfig _buildEditorPage(
               sfSymbol: 'power',
               kind: NativeSheetItemKind.toggle,
               value: editor.pendingEnabled ?? existing.enabled,
-              disabled: editor.pendingEnabled != null || editor.deleting,
+              disabled: !canTogglePersonalConnection(
+                advanced: advanced,
+                available: block == null,
+                pending: editor.pendingEnabled,
+                deleting: editor.deleting,
+              ),
             ),
             _note(
               '$pageId-name',
@@ -1153,7 +1146,13 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
   ) async {
     final parsed = _parseKey(key);
     final snapshot = _ref.read(personalConnectionsProvider).asData?.value;
-    if (parsed == null || snapshot == null || _pending.containsKey(key)) {
+    if (parsed == null ||
+        snapshot == null ||
+        !canTogglePersonalConnection(
+          advanced: _advanced,
+          available: _ref.read(personalConnectionsAccessProvider).available,
+          pending: _pending[key],
+        )) {
       return;
     }
     // The row belongs to the list it was drawn from; a switch drawn for an
@@ -1200,21 +1199,15 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
     if (editor.isNew) {
       edit = AddPersonalConnection(editor.newEntry());
     } else if (existing != null && opened != null) {
-      final patch = editor.patch(opened);
-      if (patch.isEmpty) {
+      final change = editor.storedEdit(opened, stamp: true);
+      if (change.patch.isEmpty) {
         _editors.remove(editor.key)?.forget();
         await _surface.closeDetail(
           '$personalConnectionEditorPagePrefix${editor.key}',
         );
         return;
       }
-      edit = PatchPersonalConnection(
-        existing.identity,
-        patch,
-        stampKey: editor.isTool ? editor.stampKey : null,
-        // Refused if the entry changed since this form opened it.
-        fingerprint: personalConnectionFingerprint(opened),
-      );
+      edit = change;
     } else {
       return;
     }
@@ -1287,11 +1280,7 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
     // opened it, so a stale form's key is sent nowhere.
     final edit = existing == null || opened == null
         ? null
-        : PatchPersonalConnection(
-            existing.identity,
-            editor.patch(opened),
-            fingerprint: personalConnectionFingerprint(opened),
-          );
+        : editor.storedEdit(opened);
     editor
       ..attempted = true
       ..test = _TestState.testing
@@ -1381,7 +1370,14 @@ class PersonalConnectionSettingsPages extends SettingsPageModule {
   ) async {
     final owner = _owner(editor);
     final existing = editor.existing;
-    if (owner == null || existing == null || editor.pendingEnabled != null) {
+    if (owner == null ||
+        existing == null ||
+        !canTogglePersonalConnection(
+          advanced: _advanced,
+          available: _ref.read(personalConnectionsAccessProvider).available,
+          pending: editor.pendingEnabled,
+          deleting: editor.deleting,
+        )) {
       return;
     }
     editor

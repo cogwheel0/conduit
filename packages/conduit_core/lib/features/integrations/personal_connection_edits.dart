@@ -183,6 +183,15 @@ Map<String, dynamic> mergePersonalConnectionEdit(
   return merged;
 }
 
+bool personalConnectionDropsKey(
+  Map<String, dynamic> stored,
+  Map<String, dynamic> patch,
+) =>
+    !patch.containsKey('key') &&
+    (stored['key']?.toString() ?? '').trim().isNotEmpty &&
+    (mergePersonalConnectionEdit(stored, patch)['key']?.toString() ?? '')
+        .isEmpty;
+
 /// Where [entry]'s key goes for its OpenAPI document: when the entry
 /// fetches it (any `spec_type` but `json`, as `probePersonalToolServer`
 /// decides), an absolute `path` itself, else the connection's URL (a
@@ -338,6 +347,19 @@ final class PatchPersonalConnection extends PersonalConnectionEdit {
     this.fingerprint,
   });
 
+  /// Both Save and Test must refuse an entry that changed since opening.
+  factory PatchPersonalConnection.fromEditor({
+    required String identity,
+    required Map<String, dynamic> opened,
+    required Map<String, dynamic> patch,
+    String? stampKey,
+  }) => PatchPersonalConnection(
+    identity,
+    patch,
+    stampKey: stampKey,
+    fingerprint: personalConnectionFingerprint(opened),
+  );
+
   final String identity;
   final Map<String, dynamic> patch;
   final String? stampKey;
@@ -407,6 +429,15 @@ final class RemovePersonalConnection extends PersonalConnectionEdit {
     );
   }
 }
+
+/// Unsupported entries still allow an immediate switch. A pending change
+/// owns the switch until the server answers.
+bool canTogglePersonalConnection({
+  required bool advanced,
+  required bool available,
+  required bool? pending,
+  bool deleting = false,
+}) => advanced && available && pending == null && !deleting;
 
 /// Switches an entry on or off without touching its other fields.
 final class SetPersonalConnectionEnabled extends PersonalConnectionEdit {

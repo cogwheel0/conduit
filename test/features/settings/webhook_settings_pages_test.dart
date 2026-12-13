@@ -171,6 +171,16 @@ void main() {
       expect(events, ['chat.finished', 'channel.message']);
     });
 
+    testWidgets('invalid replacement URLs stay in the editor', (tester) async {
+      final session = await _open(tester);
+      await session.openPage(_ops);
+      await session.change(webhookRowId('url', _ops), 'missing-scheme');
+      await session.change(webhookRowId('save', _ops), true);
+      expect(session.wire.writes, isEmpty);
+      expect(session.rows(_ops).first.title, _l10n.invalidUrlFormat);
+      expect(session.closed, isEmpty);
+    });
+
     testWidgets('a typed URL is the only way config is sent', (tester) async {
       final session = await _open(tester);
       await session.openPage(_ops);
@@ -190,20 +200,23 @@ void main() {
         await session.openPage(_ops);
         session.wire.rejectWrites = 'Invalid URL';
 
-        await session.change(webhookRowId('url', _ops), 'nope');
+        await session.change(
+          webhookRowId('url', _ops),
+          'https://rejected.example/relay',
+        );
         await session.change(webhookRowId('save', _ops), true);
 
         final rows = session.rows(_ops);
         expect(rows.first.title, 'Invalid URL');
         expect(
           rows.singleWhere((row) => row.id == webhookRowId('url', _ops)).value,
-          'nope',
+          'https://rejected.example/relay',
         );
 
         session.wire.rejectWrites = null;
         await session.change(webhookRowId('save', _ops), true);
         expect(session.wire.writes.last.data, {
-          'config': {'url': 'nope'},
+          'config': {'url': 'https://rejected.example/relay'},
         });
         // Saved, the page is closed and the list read again.
         expect(session.closed, [_ops]);

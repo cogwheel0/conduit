@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:conduit_core/features/automations/automation_draft.dart';
+import 'package:conduit_core/features/automations/automation_format.dart';
 import 'package:conduit_core/features/automations/automation_run_tracking.dart';
 import 'package:conduit_core/features/automations/automation_schedule.dart';
 import 'package:conduit_core/features/automations/models/automation.dart';
@@ -769,11 +770,8 @@ final class AutomationsService {
   /// What the window says about a refusal: a reason it words itself, or the
   /// server's own explanation (such as the minimum interval).
   static String _failure(Object error) {
-    if (error is AutomationsOwnerChangedException) return 'accountChanged';
-    if (error is AutomationsUnavailableException) return 'unavailable';
-    if (error is DioException && error.response?.statusCode == 404) {
-      return 'notFound';
-    }
+    final failure = automationFailure(error);
+    if (failure != AutomationFailure.other) return failure.name;
     return automationErrorDetail(error) ?? 'failed';
   }
 
@@ -835,7 +833,7 @@ final class AutomationsService {
     schedule: _scheduleDto(AutomationSchedule.parse(task.rrule)),
     nextRunAt: _ms(task.nextRunNs),
     lastRunAt: _ms(task.lastRun?.createdAtNs ?? task.lastRunAtNs),
-    lastRunFailed: task.lastRun?.succeeded == false,
+    lastRunFailed: task.lastRunFailed,
     agent: _agentOf(task.modelId),
   );
 
@@ -881,9 +879,7 @@ final class AutomationsService {
           .map((f) => f.name)
           .firstOrNull,
       terminal: task.terminal != null,
-      nextRuns: task.isActive
-          ? [for (final ns in task.nextRunsNs ?? const <int>[]) ns ~/ 1000000]
-          : const <int>[],
+      nextRuns: [for (final ns in task.upcomingRunsNs) ns ~/ 1000000],
     );
   }
 

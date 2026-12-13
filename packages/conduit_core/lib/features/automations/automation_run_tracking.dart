@@ -78,3 +78,79 @@ List<AutomationRun> mergeAutomationRuns(
       if (known.add(run.id)) run,
   ];
 }
+
+/// Where a Run Now the user asked for on a task's page stands.
+enum ScheduledTaskRunPhase {
+  idle,
+
+  /// The run request is on its way to the server.
+  requesting,
+
+  /// The server accepted the request; history is read until the run shows.
+  waiting,
+  finished,
+  failed,
+
+  /// The run did not show in history in time. It may still finish.
+  timedOut,
+}
+
+/// A manual run is available even on a paused task. Once the request
+/// returns, polling history can overlap a pause or resume, but not another run.
+final class AutomationActions {
+  const AutomationActions({
+    required this.active,
+    this.available = true,
+    this.deleting = false,
+    this.pendingActive,
+    this.phase = ScheduledTaskRunPhase.idle,
+  });
+
+  final bool active;
+  final bool available;
+  final bool deleting;
+  final bool? pendingActive;
+  final ScheduledTaskRunPhase phase;
+
+  bool get runBusy =>
+      phase == ScheduledTaskRunPhase.requesting ||
+      phase == ScheduledTaskRunPhase.waiting;
+  bool get canToggle =>
+      available &&
+      !deleting &&
+      pendingActive == null &&
+      phase != ScheduledTaskRunPhase.requesting;
+  bool get canPause => canToggle && active;
+  bool get canResume => canToggle && !active;
+  bool get canRun => canToggle && !runBusy;
+}
+
+/// The newest run the page knows of, and when it ran: the task's own last
+/// run, unless Run Now or history has shown a newer one since the task was
+/// read, so the Last Run row agrees with history and the run notice.
+({AutomationRun? run, int? at}) latestAutomationRun(
+  Automation task, {
+  AutomationRun? requested,
+  Iterable<AutomationRun> history = const [],
+}) {
+  var run = task.lastRun;
+  var at = run?.createdAtNs ?? task.lastRunAtNs;
+  if (requested != null && requested.id != run?.id) {
+    final requestedAt = requested.createdAtNs;
+    if (requestedAt == null || at == null || requestedAt >= at) {
+      run = requested;
+      at = requestedAt;
+    }
+  }
+  for (final candidate in history) {
+    final candidateAt = candidate.createdAtNs;
+    if (candidateAt == null) continue;
+    // An untimed run cannot be ordered, so a timed one replaces it only when
+    // there was none.
+    if (at == null ? run == null : candidateAt > at) {
+      run = candidate;
+      at = candidateAt;
+    }
+  }
+  return (run: run, at: at);
+}

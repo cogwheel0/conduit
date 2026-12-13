@@ -1,5 +1,6 @@
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/calendar/calendar_access.dart';
+import 'package:conduit_core/features/calendar/calendar_agenda_layout.dart';
 import 'package:conduit_core/features/calendar/calendar_draft.dart';
 import 'package:conduit_core/features/calendar/calendar_time.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
@@ -51,86 +52,19 @@ CalendarWallTime? calendarDayFromKey(Object? value) {
   return day == null ? null : CalendarWallTime(day.year, day.month, day.day);
 }
 
-/// The first day of [day]'s month.
-CalendarWallTime calendarMonthOf(CalendarWallTime day) =>
-    CalendarWallTime(day.year, day.month, 1);
-
-/// How many days [month]'s month has.
-int calendarDaysInMonth(CalendarWallTime month) =>
-    DateTime.utc(month.year, month.month + 1, 0).day;
-
-/// The days an agenda item touches in [zone].
-({CalendarWallTime first, CalendarWallTime last}) calendarItemSpan(
-  CalendarAgendaItem item,
-  CalendarZone zone,
-) => switch (item) {
-  final CalendarEventModel event => daySpan(
-    startNs: event.startAtNs,
-    endNs: event.endAtNs,
-    zone: zone,
-  ),
-  final ScheduledTaskCalendarEntry entry => daySpan(
-    startNs: entry.startAtNs,
-    zone: zone,
-  ),
-};
-
-/// The colour [item] is marked in: its own, else its calendar's.
-int calendarItemColor(CalendarAgendaItem item, CalendarAgendaData data) {
-  final calendar = switch (item) {
-    final CalendarEventModel event =>
-      data.calendars.where((c) => c.id == event.calendarId).firstOrNull,
-    ScheduledTaskCalendarEntry() =>
-      data.calendars.where((c) => c.isVirtual).firstOrNull,
-  };
-  final own = item is CalendarEventModel ? item.color : null;
-  return calendarColorArgb(own) ??
-      calendarColorArgb(calendar?.color) ??
-      _fallbackColor;
-}
-
-/// The items on [day], by start.
-List<CalendarAgendaItem> calendarItemsOn(
-  CalendarAgendaData data,
-  CalendarWallTime day,
-  CalendarZone zone,
-) {
-  final items = [
-    for (final item in data.items)
-      if (_covers(calendarItemSpan(item, zone), day)) item,
-  ]..sort((a, b) => a.startAtNs.compareTo(b.startAtNs));
-  return items;
-}
-
-bool _covers(
-  ({CalendarWallTime first, CalendarWallTime last}) span,
-  CalendarWallTime day,
-) => span.first.compareTo(day) <= 0 && span.last.compareTo(day) >= 0;
-
-/// The days of [month] that hold something, each with up to three colours.
 List<NativeSheetCalendarMark> calendarMonthMarks(
   CalendarAgendaData data,
   CalendarWallTime month,
   CalendarZone zone,
-) {
-  final end = month.addDays(calendarDaysInMonth(month));
-  final colors = <String, List<int>>{};
-  for (final item in data.items) {
-    final span = calendarItemSpan(item, zone);
-    final color = calendarItemColor(item, data);
-    var day = span.first.compareTo(month) < 0 ? month : span.first;
-    while (day.compareTo(span.last) <= 0 && day.compareTo(end) < 0) {
-      final shown = colors.putIfAbsent(calendarDayKey(day), () => <int>[]);
-      if (!shown.contains(color) && shown.length < 3) shown.add(color);
-      day = day.addDays(1);
-    }
-  }
-  final keys = colors.keys.toList()..sort();
-  return [
-    for (final key in keys)
-      NativeSheetCalendarMark(day: key, colors: colors[key]!),
-  ];
-}
+) => [
+  for (final mark in calendarMonthColors(
+    data,
+    month,
+    zone,
+    fallback: _fallbackColor,
+  ).entries)
+    NativeSheetCalendarMark(day: calendarDayKey(mark.key), colors: mark.value),
+];
 
 /// What the month page shows.
 @immutable
@@ -303,7 +237,7 @@ NativeSheetItemConfig _agendaRow(
   CalendarWallTime day,
   CalendarMonthState state,
 ) {
-  final color = calendarItemColor(item, data);
+  final color = calendarItemColor(item, data) ?? _fallbackColor;
   switch (item) {
     case final CalendarEventModel event:
       final time = calendarRowTimeText(
@@ -447,7 +381,9 @@ buildCalendarEventPage(
   final answer = state.answer ?? access?.ownAnswer(shown);
   final answered = answer != null && answer != CalendarRsvp.pending;
   final title = shown.title.isEmpty ? l10n.calendarUntitledEvent : shown.title;
-  final color = data == null ? _fallbackColor : calendarItemColor(shown, data);
+  final color = data == null
+      ? _fallbackColor
+      : calendarItemColor(shown, data) ?? _fallbackColor;
   final busy = state.responding || state.deleting;
   final editorPage = calendarEditorPageId(calendarEditorKey(event.id));
   final description = (shown.description ?? '').trim();
@@ -1009,13 +945,6 @@ class CalendarCalendarsState {
 
   /// Why the agenda, and with it the calendars, could not be read.
   final String? failure;
-}
-
-/// The calendars the agenda shows: all of them when the filter is empty.
-Set<String> calendarVisibleIds(CalendarAgendaData data) {
-  final all = {for (final c in data.calendars) c.id};
-  final chosen = data.filter.intersection(all);
-  return chosen.isEmpty ? all : chosen;
 }
 
 List<String> _badges(
