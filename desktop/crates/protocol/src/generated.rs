@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-c5f98dd702d5";
+pub const PROTOCOL_VERSION: &str = "wire-ea8c5cfbd1e6";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -7290,6 +7290,14 @@ pub struct ComposerTemporary {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ComposerOptions {
+    /// The model display name or native Hermes bot title, already shortened
+    /// for the localized composer hint. A blank bot title falls back to the
+    /// model. Absent without a known model or when the addressed chat or
+    /// model could not be resolved. Independent of showModelNameInComposer.
+    /// Refresh on models.changed and chats.changed. settings.changed only
+    /// affects whether to use this name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placeholder_name: Option<String>,
     #[serde(default)]
     pub web_search: bool,
     #[serde(default)]

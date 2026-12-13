@@ -9,10 +9,10 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 final class _Catalog extends Models {
-  static List<core.Model> _offers(bool images) => [
+  static List<core.Model> _offers(bool images, [String name = 'A']) => [
     core.Model(
       id: 'a',
-      name: 'A',
+      name: name,
       capabilities: {'openrouter': true, 'image_generation': images},
     ),
     const core.Model(
@@ -25,11 +25,13 @@ final class _Catalog extends Models {
   @override
   Future<List<core.Model>> build() async => _offers(false);
 
+  void rename(String name) => state = AsyncData(_offers(false, name));
+
   void updateImages(bool images) => state = AsyncData(_offers(images));
 }
 
 void main() {
-  test('same model ids announce the image model setting appearing and disappearing', () async {
+  test('stable ids announce image support and model name changes', () async {
     final container = ProviderContainer(
       overrides: [modelsProvider.overrideWith(_Catalog.new)],
     );
@@ -55,5 +57,8 @@ void main() {
     catalog.updateImages(false);
     expect(changes, [ConduitEvents.modelsChanged]);
     expect(await offered(), isFalse);
+    changes.clear();
+    catalog.rename('Tide');
+    expect(changes, [ConduitEvents.modelsChanged]);
   });
 }

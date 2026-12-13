@@ -381,7 +381,7 @@ final class ModelsService {
       // A Tether device changed what it offers, its models read again.
       _container.listen<int>(tetherDevicesProvider, (_, _) => _announce()),
     ]);
-    List<String>? last;
+    List<(String, String)>? last;
     var images = false;
     _watches.add(
       _container.listen<AsyncValue<List<core.Model>>>(modelsProvider, (
@@ -390,20 +390,22 @@ final class ModelsService {
       ) {
         final models = next.value;
         if (models == null) return;
-        final ids = models.map((model) => model.id).toList(growable: false);
+        final entries = models
+            .map((model) => (model.id, model.name))
+            .toList(growable: false);
         final previous = last;
-        last = ids;
+        last = entries;
         final offered = showImageGenerationModel(models);
         final changed = images != offered;
         images = offered;
-        if (previous != null && (changed || !_sameIds(previous, ids))) {
+        if (previous != null && (changed || !_sameEntries(previous, entries))) {
           _announce();
         }
       }, fireImmediately: true),
     );
   }
 
-  static bool _sameIds(List<String> a, List<String> b) {
+  static bool _sameEntries(List<(String, String)> a, List<(String, String)> b) {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (a[i] != b[i]) return false;

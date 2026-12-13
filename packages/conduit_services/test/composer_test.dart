@@ -9,6 +9,10 @@ import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart'
     show DirectModelId;
+import 'package:conduit_core/features/hermes/models/hermes_bot.dart'
+    show kHermesBotTitleMetadataKey;
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show markNativeHermesConversation;
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
@@ -82,6 +86,53 @@ void main() {
       expect(options.attachments.images, isFalse);
       expect(options.attachments.serverFiles, isFalse);
       expect(options.hermesFiles, isFalse);
+    },
+  );
+
+  test(
+    'placeholder follows the addressed model and a known Hermes bot only',
+    () async {
+      final container = ProviderContainer(
+        overrides: [apiServiceProvider.overrideWithValue(null)],
+      );
+      addTearDown(container.dispose);
+      final now = DateTime.utc(2026);
+      final service = ComposerService(
+        container,
+        readChat: (id) async {
+          if (id == 'unread') throw StateError('unavailable');
+          return markNativeHermesConversation(
+            Conversation(
+              id: id,
+              title: 'Chat',
+              createdAt: now,
+              updatedAt: now,
+              metadata: {
+                kHermesBotTitleMetadataKey: id == 'blank'
+                    ? '   '
+                    : '  Field   Guide ',
+              },
+            ),
+          );
+        },
+      );
+      Future<String?> hint({String? chat, String? model}) async =>
+          (await service.options(
+            ComposerOptionsQuery(chatId: chat, modelId: model),
+          )).placeholderName;
+      expect(await hint(), isNull);
+      container
+          .read(selectedModelProvider.notifier)
+          .set(const core.Model(id: 'tide', name: 'Tide  Table'));
+      expect(await hint(model: 'tide'), 'Tide Table');
+      expect(await hint(model: 'missing'), isNull);
+      expect(await hint(chat: 'unread'), isNull);
+      container
+          .read(selectedModelProvider.notifier)
+          .set(hermesSyntheticModel());
+      expect(await hint(chat: 'bot'), 'Field Guide');
+      expect(await hint(chat: 'blank'), await hint());
+      expect(await hint(), isNotNull);
     },
   );
 

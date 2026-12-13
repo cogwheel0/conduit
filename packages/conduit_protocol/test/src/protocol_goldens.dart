@@ -6290,6 +6290,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'composerOptions': r'''
 {
+  "placeholderName": "Tide",
   "webSearch": true,
   "imageGeneration": false,
   "tools": [

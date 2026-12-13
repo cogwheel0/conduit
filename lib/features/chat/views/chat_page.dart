@@ -66,6 +66,7 @@ import '../../direct_connections/widgets/direct_mcp_message_interactions.dart';
 import '../../terminal/widgets/computer_page.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/composer/composer_placeholder.dart';
 import 'package:conduit_core/features/chat/composer/openwebui_prompt_answers.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_prompt_resolution.dart';
@@ -200,6 +201,9 @@ import '../widgets/openwebui_task_list.dart';
 import '../widgets/chat_timeline_viewport.dart';
 import '../widgets/chat_scroll_to_latest_button.dart';
 import '../../../platform/frame_profiler.dart';
+
+export 'package:conduit_core/features/chat/composer/composer_placeholder.dart'
+    show kChatComposerPlaceholderMaxNameLength;
 
 part 'chat_page_more_menu.dart';
 
@@ -6340,12 +6344,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 String temporaryChatToolbarSymbol({required bool isTemporary}) =>
     isTemporary ? 'circle.dashed.inset.filled' : 'circle.dashed';
 
-/// The most characters of a model's name the composer's placeholder shows.
-/// A longer name ends in an ellipsis; the header's model pill shows it
-/// whole.
-@visibleForTesting
-const int kChatComposerPlaceholderMaxNameLength = 24;
-
 /// The composer's placeholder for a chat: "Ask" and the name of the model
 /// (or Hermes bot) it talks to, on one line and cut short past
 /// [kChatComposerPlaceholderMaxNameLength] characters. Null when there is
@@ -6355,14 +6353,8 @@ String? chatComposerPlaceholder(
   AppLocalizations l10n, {
   required String? modelName,
 }) {
-  final name = modelName?.replaceAll(RegExp(r'\s+'), ' ').trim();
-  if (name == null || name.isEmpty) return null;
-  final characters = name.characters;
-  const maxLength = kChatComposerPlaceholderMaxNameLength;
-  final shown = characters.length <= maxLength
-      ? name
-      : '${characters.take(maxLength - 1).toString().trimRight()}\u2026';
-  return l10n.messageHintTextForModel(shown);
+  final shown = composerPlaceholderName(modelName);
+  return shown == null ? null : l10n.messageHintTextForModel(shown);
 }
 
 /// The chat title the header shows once the transcript scrolls under it,
