@@ -172,6 +172,74 @@ void main() {
   });
 
   group('on the wire', () {
+    test('unsafe tool arguments leave the following answer intact', () {
+      final deep = '${'[' * 3000}0${']' * 3000}';
+      for (final arguments in [
+        '{"__labels__":"internal","n":1e999}',
+        '{"__approval__":true,"n":$deep}',
+        {'n': jsonDecode(deep)},
+        {'n': double.nan},
+      ]) {
+        final blocks = parseOpenWebUIStructuredOutput([
+          {
+            'type': 'function_call',
+            'call_id': 'sample',
+            'name': 'measure',
+            'arguments': arguments,
+          },
+          {
+            'type': 'message',
+            'content': [
+              {'type': 'output_text', 'text': 'Still visible.'},
+            ],
+          },
+        ]);
+        final content = renderStructuredOutputBlocks(blocks);
+        final dtos = MessageBlocks().forMessage(
+          answer(content: content).copyWith(sources: const []),
+        );
+        expect(dtos.first.calls!.single.arguments, '{}');
+        expect(dtos.last.markdown, contains('Still visible.'));
+      }
+    });
+
+    test(
+      'unsafe MCP fields fall back independently and preserve later blocks',
+      () {
+        final deep = jsonDecode('${'[' * 3000}0${']' * 3000}');
+        for (final value in [
+          double.infinity,
+          double.negativeInfinity,
+          double.nan,
+          deep,
+        ]) {
+          final message = answer(content: '> [!TIP]\n> Still visible.')
+              .copyWith(
+                sources: const [],
+                embeds: [
+                  for (final field in ['arguments', 'result'])
+                    {
+                      'type': 'mcp_app',
+                      'server_id': 'sample',
+                      'tool_name': 'measure',
+                      'binding': 'demo',
+                      'arguments': {'n': 1},
+                      'result': {'n': 2},
+                      field: {'n': value},
+                    },
+                ],
+              );
+          final dtos = MessageBlocks().forMessage(message);
+          final apps = dtos.first.embeds!;
+          expect(apps.first.app!.arguments, '{}');
+          expect(apps.first.app!.result, '{"n":2}');
+          expect(apps.last.app!.arguments, '{"n":1}');
+          expect(apps.last.app!.result, '{}');
+          expect(dtos.last.markdown, 'Still visible.');
+        }
+      },
+    );
+
     test('alerts, embeds and a tool call\'s embeds have kinds of their own', () {
       final message = ChatMessage(
         id: 'msg-rich',

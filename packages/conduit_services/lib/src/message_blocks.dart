@@ -1,5 +1,4 @@
 import 'dart:collection';
-import 'dart:convert';
 
 import 'package:collection/collection.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
@@ -19,6 +18,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
 import 'package:conduit_core/services/structured_output.dart'
     show OutputCompactionStage, displayedChatFiles, outputCompactions;
 import 'package:conduit_core/utils/source_reference_helper.dart';
+import 'package:conduit_core/utils/structured_json.dart';
 import 'package:conduit_markdown/conduit_markdown.dart' as md;
 import 'package:conduit_core/features/tether/tether_relay_failure.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -448,6 +448,10 @@ final class _Cached {
 
 const DeepCollectionEquality _deep = DeepCollectionEquality();
 
+// Unsafe inputs must also survive the cache lookup before DTO conversion.
+int _structuredHash(Object? value) =>
+    isBoundedJson(value) ? _deep.hash(value) : identityHashCode(value);
+
 /// A hash of everything besides the content that [message]'s blocks are
 /// made from: whether it is still streaming, its files, status timeline,
 /// error, code executions, sources and follow-ups. Two messages with the
@@ -457,7 +461,7 @@ int messageBlockInputsHash(core.ChatMessage message) => Object.hash(
   message.metadata?['responseDone'],
   message.metadata?['openwebuiRecoverableError'],
   _deep.hash(message.files),
-  _deep.hash(message.embeds),
+  _structuredHash(message.embeds),
   _deep.hash(displayedChatFiles(message.output)),
   _compactionInputsHash(message.output),
   _deep.hash(message.attachmentIds),
@@ -475,11 +479,11 @@ int messageBlockInputsHash(core.ChatMessage message) => Object.hash(
 /// compactions can change state while the text stays the same. An answer
 /// without a compaction is not cut, so its output is not hashed.
 int _compactionInputsHash(List<Map<String, dynamic>>? output) =>
-    outputCompactions(output).isEmpty ? 0 : _deep.hash(output);
+    outputCompactions(output).isEmpty ? 0 : _structuredHash(output);
 
 int _versionInputsHash(core.ChatMessageVersion version) => Object.hash(
   _deep.hash(version.files),
-  _deep.hash(version.embeds),
+  _structuredHash(version.embeds),
   _deep.hash(displayedChatFiles(version.output)),
   _compactionInputsHash(version.output),
   version.error,
@@ -567,8 +571,8 @@ McpAppDto mcpAppDto(OpenWebUiMcpApp app) => McpAppDto(
   serverId: app.serverId,
   toolName: app.toolName,
   binding: app.binding,
-  arguments: jsonEncode(app.arguments),
-  result: jsonEncode(app.result),
+  arguments: encodeStructuredJson(app.arguments) ?? '{}',
+  result: encodeStructuredJson(app.result) ?? '{}',
 );
 
 /// Open WebUI's file descriptors, reduced to what the window draws.
