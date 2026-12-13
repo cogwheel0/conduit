@@ -909,9 +909,7 @@ NativeSheetDetailConfig buildDirectConnectionEditorPage(
   final unsupported =
       form.authentication == DirectAuthenticationMode.unsupported;
   final attempt = workflow.state.attempt;
-  final showsApiKey =
-      form.authentication == DirectAuthenticationMode.bearer ||
-      form.authentication == DirectAuthenticationMode.apiKeyHeader;
+  final showsApiKey = form.authentication.usesApiKey;
   final problem = notice ?? _editorProblem(l10n, workflow);
   final testing = running == DirectEditorOperation.testing;
   return NativeSheetDetailConfig(

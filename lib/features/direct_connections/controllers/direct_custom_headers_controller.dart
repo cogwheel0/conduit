@@ -10,12 +10,16 @@ enum DirectCustomHeadersChange { input, collection }
 
 /// Owns custom-header input, validation, and collection mutations.
 final class DirectCustomHeadersController {
-  DirectCustomHeadersController({required this.onChanged}) {
+  DirectCustomHeadersController({
+    required this.onChanged,
+    required this.apiKeyHeader,
+  }) {
     name.addListener(_handleInputChanged);
     value.addListener(_handleInputChanged);
   }
 
   final ValueChanged<DirectCustomHeadersChange> onChanged;
+  final bool Function() apiKeyHeader;
   final name = TextEditingController();
   final value = TextEditingController();
   final valueFocusNode = FocusNode();
@@ -69,6 +73,7 @@ final class DirectCustomHeadersController {
     final validationError = validateDirectCustomHeader(
       _headers.keys,
       name: normalizedName,
+      apiKeyHeader: apiKeyHeader(),
       value: value.text,
     );
     if (validationError != null) {
