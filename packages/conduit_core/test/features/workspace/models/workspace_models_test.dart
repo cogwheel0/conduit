@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 
@@ -6,10 +9,80 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/prompt.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
+import 'package:conduit_core/features/workspace/models/workspace_grants.dart';
 import 'package:conduit_core/features/workspace/models/workspace_knowledge.dart';
 import 'package:conduit_core/features/workspace/models/workspace_resources.dart';
 
 void main() {
+  group('sharing editor', () {
+    final fixture = jsonDecode(
+      File('test/fixtures/workspace_grants.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    final grants = normalizeWorkspaceGrants([
+      for (final row in (fixture['grants'] as List).cast<List>())
+        WorkspaceAccessGrantInput(
+          principalType: WorkspacePrincipalType.values.byName(row[0] as String),
+          principalId: row[1] as String,
+          permission: WorkspaceGrantPermission.values.byName(row[2] as String),
+        ),
+    ]);
+
+    test('combine permissions by type and id, preserving server order', () {
+      check(grants).length.equals(5);
+      check([
+        for (final p in workspacePrincipalsInOrder(grants))
+          [p.type.name, p.id, p.canWrite],
+      ]).deepEquals(fixture['inOrder']);
+      check(workspaceSharedPrincipals(grants).first.id).equals('a');
+      final private = setWorkspacePublicGrant(grants, false);
+      check(workspaceGrantsArePublic(private)).isFalse();
+      check(workspaceGrantKeys(setWorkspacePublicGrant(private, true)))
+          .deepEquals(workspaceGrantKeys(grants));
+    });
+
+    for (final edit in (fixture['edits'] as List).cast<Map>()) {
+      final type = WorkspacePrincipalType.values.byName(edit['type'] as String);
+      final id = edit['id'] as String;
+      test('change write access for ${type.name} $id', () {
+        final next = setWorkspacePrincipalWrite(
+          grants,
+          type,
+          id,
+          edit['write'] as bool,
+        );
+        check([
+          for (final row in next)
+            if (row.principalType == type && row.principalId == id)
+              row.permission.name,
+        ]).deepEquals(edit['permissions']);
+        final rest = removeWorkspacePrincipal(next, type, id);
+        check(workspaceGrantKeys(rest)).deepEquals(
+          workspaceGrantKeys(removeWorkspacePrincipal(grants, type, id)),
+        );
+        check(workspaceDroppedPrincipals(next, rest).single.id).equals(id);
+      });
+    }
+
+    test(
+      'keep the current audience selectable and only offer links on chats',
+      () {
+        for (final row in (fixture['audiences'] as List).cast<Map>()) {
+          final options = workspaceGeneralOptions(
+            current: WorkspaceGeneralAccess.values.byName(
+              row['current'] as String,
+            ),
+            canChooseServer: row['server'] as bool,
+            canChooseLink: row['link'] as bool,
+            offersLink: row['offersLink'] as bool,
+          );
+          check([
+            for (final (choice, enabled) in options) [choice.name, enabled],
+          ]).deepEquals(row['options']);
+        }
+      },
+    );
+  });
+
   test('shared workspace contracts parse grants, owners, and pagination', () {
     final page = WorkspacePagedResponse.fromJson({
       'items': [
