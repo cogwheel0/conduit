@@ -4,6 +4,8 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatSessionProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatSessionRegistryProvider;
 import 'package:conduit_core/database/database_provider.dart'
@@ -12,6 +14,8 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/providers/account_change_reset.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
+        activeServer,
+        activeServerProvider,
         defaultModelProvider,
         searchQueryProvider,
         settledActiveAccountIdProvider;
@@ -36,6 +40,8 @@ import 'support/scripted_openai.dart';
 /// One daemon for the file, and the tests run in order: `PreferencesStore`
 /// and Hive are process-wide.
 void main() {
+  Completer<void>? handover;
+  final resolving = Completer<void>();
   late Directory temporary;
   late CoreRuntime runtime;
   late FakeOwuiAuthServer owui;
@@ -49,7 +55,19 @@ void main() {
 
   setUpAll(() async {
     temporary = Directory.systemTemp.createTempSync('accounts-test');
-    runtime = await startTestCore(temporary);
+    runtime = await startTestCore(
+      temporary,
+      overrides: [
+        activeServerProvider.overrideWith((ref) async {
+          final active = await activeServer(ref);
+          if (handover case final gate?) {
+            if (!resolving.isCompleted) resolving.complete();
+            await gate.future;
+          }
+          return active;
+        }),
+      ],
+    );
     owui = await FakeOwuiAuthServer.start(
       users: const {
         'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
@@ -377,7 +395,9 @@ void main() {
     /// New Chat's model under [accountId], once the change to it has
     /// settled: the account's default is restored as it changes.
     Future<String?> newChatUnder(String accountId) async {
-      final switched = await accounts.switchTo(AccountRef(accountId: accountId));
+      final switched = await accounts.switchTo(
+        AccountRef(accountId: accountId),
+      );
       expect(switched.outcome, AccountChangeOutcome.done);
       await pumpEventQueue();
       await runtime.container.read(defaultModelProvider.future);
@@ -407,13 +427,26 @@ void main() {
   });
 
   test('signing out hands over to the next account', () async {
+    announced.clear();
     final before = owui.signedOut.length;
-    final signedOut = await accounts.signOut(const AccountSignOut());
+    final gate = handover = Completer<void>();
+    final result = accounts.signOut(const AccountSignOut());
+    await resolving.future;
+    // A second source of account notifications refreshes while the active
+    // server is resolving and the registry has dropped the old account.
+    runtime.container.invalidate(libreChatSessionProvider);
+    await runtime.container.pump();
+    await accounts.list();
+    await runtime.container.pump();
+    handover = null;
+    gate.complete();
+    final signedOut = await result;
     expect(signedOut.outcome, AccountChangeOutcome.done);
     // Bob is gone, with his session ended on the server; Ada takes over,
     // still signed in.
     expect(signedOut.accounts.accounts.map((a) => a.id), [adaAccount]);
     expect(signedOut.accounts.activeAccountId, adaAccount);
+    expect(announced.map((event) => event.activeAccountId), [adaAccount]);
     expect(owui.signedOut.skip(before), contains('bob@example.com'));
     final status = await auth.status();
     expect(status.isAuthenticated, isTrue);
