@@ -562,48 +562,54 @@ class OptimizedStorageService {
     }
   }
 
-  Future<String?> getAuthToken() =>
-      _authStateLock.synchronized(_getAuthTokenUnlocked);
-
-  /// Reads the token without converting a Keychain failure into token absence.
-  ///
-  /// A confirmed missing token is cached immediately and does not trigger a
-  /// retry. Transient platform failures are retried once, then propagated so
-  /// bootstrap cannot publish a false signed-out state.
-  Future<String?> getAuthTokenStrict() {
-    return _authStateLock.synchronized(
-      () => _retrySecureStorageRead(
-        _getAuthTokenStrictUnlocked,
-        scope: 'storage/optimized/auth-token',
-      ),
-    );
-  }
-
-  Future<String?> _getAuthTokenUnlocked() async {
-    if (_authTokenReadSuppressed) return null;
-    final (hit: hasCachedToken, value: cachedToken) = _cacheManager
-        .lookup<String>(_authTokenKey);
-    if (hasCachedToken) {
-      DebugLogger.log('Using cached auth token', scope: 'storage/optimized');
-      return cachedToken;
-    }
-
+  Future<String?> getAuthToken() async {
     try {
-      final token = await _retrySecureStorageRead(
-        _secureCredentialStorage.getAuthTokenStrict,
-        scope: 'storage/optimized/auth-token',
-      );
-      // A successful null read is authoritative and worth negative-caching on
-      // the iOS hot path. Exceptions never reach this write.
-      _cacheManager.write(_authTokenKey, token, ttl: _authTokenTtl);
-      return token;
+      return await getAuthTokenStrict();
     } catch (error) {
-      DebugLogger.log(
-        'Failed to retrieve auth token: $error',
+      DebugLogger.warning(
+        'auth-token-read-failed',
         scope: 'storage/optimized',
+        data: {'errorType': error.runtimeType.toString()},
       );
       return null;
     }
+  }
+
+  /// The live slot and the registry are secure, but a restored preference
+  /// can select a different account. Check ownership before publishing the
+  /// bearer, even to the client used to validate the session itself.
+  Future<String?> getAuthTokenStrict() {
+    return _authStateLock.synchronized(() async {
+      final token = await _retrySecureStorageRead(
+        _getAuthTokenStrictUnlocked,
+        scope: 'storage/optimized/auth-token',
+      );
+      if (token == null || token.isEmpty) return token;
+      return _serverConfigsLock.synchronized(() async {
+        final configs = await _getServerConfigsStrictRetryingUnlocked();
+        final active = _effectiveActiveServerId(
+          configs: configs,
+          rawActiveServerId: _readActiveServerIdState().rawServerId,
+        );
+        const markers = PreferencesOpenWebUiAccountOwnerMarkerStore();
+        bool matches(String id) => openWebUiAccountOwnerMarkerMatchesToken(
+          marker: markers.read(id),
+          token: token,
+        );
+        final foreign = configs.where((config) => config.id != active);
+        if (foreign.any((config) => config.isActive) ||
+            (active != null &&
+                !matches(active) &&
+                foreign.any((config) => matches(config.id)))) {
+          // Do not file this ambiguous live slot under the selected account
+          // on a later switch, or overwrite its own saved session.
+          _sessionLeftInVaultFor = active;
+          await _deleteAuthTokenUnlocked();
+          return null;
+        }
+        return token;
+      });
+    });
   }
 
   Future<String?> _getAuthTokenStrictUnlocked({
