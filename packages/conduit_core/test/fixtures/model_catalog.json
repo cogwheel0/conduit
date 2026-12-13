@@ -1,0 +1,28 @@
+{
+  "about": "Signed-in Open WebUI, New Chat, no manual pick or auxiliary backends. Catalog rows are ordered server records. Each refresh starts with the same cached catalog. A retry is two concurrent retryAfterPull calls followed by one more. For defaults, disk contains cached and both picker and server return visible. calls counts catalog fetches in refresh and default lookups in defaults. A null answer means no server default. delayMs uses a virtual clock. At resolveMs (default zero), selection equals selected and the stored id equals saved (default selected). A late answer changes neither.",
+  "cached": [
+    {"id":"first","name":"First"},
+    {"id":"hidden","name":"Hidden","info":{"meta":{"hidden":true}}},
+    {"id":"preferred","name":"Preferred"}
+  ],
+  "visible": ["first","preferred"],
+  "refresh": [
+    {"case":"offline", "failure":"connection", "after":["first","preferred"], "retry":["fresh"], "final":["fresh"], "calls":2},
+    {"case":"temporary failure", "status":503, "after":["first","preferred"], "retry":["fresh"], "final":["fresh"], "calls":2},
+    {"case":"permission refused", "status":403, "after":["first","preferred"], "retry":["fresh"], "final":["first","preferred"], "calls":1},
+    {"case":"successful empty catalog", "response":[], "after":[], "retry":["fresh"], "final":[], "calls":1},
+    {"case":"replacement preserves order", "response":["beta","alpha"], "after":["beta","alpha"], "retry":["fresh"], "final":["beta","alpha"], "calls":1}
+  ],
+  "defaults": [
+    {"case":"explicit preference", "preference":"preferred", "answer":"first", "calls":0, "selected":"preferred"},
+    {"case":"automatic uses server before cache", "cached":"first", "answer":"preferred", "calls":1, "selected":"preferred"},
+    {"case":"no answer keeps cache", "cached":"preferred", "answer":null, "calls":1, "selected":"preferred"},
+    {"case":"unique server name", "cached":"first", "answer":"Preferred", "calls":1, "selected":"preferred"},
+    {"case":"unlisted answer falls back to first server row", "cached":"preferred", "answer":"missing", "calls":1, "selected":"first"},
+    {"case":"a hidden cached choice falls back to the first visible row", "cached":"hidden", "saved":"hidden", "answer":null, "calls":1, "selected":"first"},
+    {"case":"nothing configured", "answer":null, "calls":1, "selected":"first"},
+    {"case":"just before timeout", "cached":"first", "answer":"preferred", "delayMs":2999, "resolveMs":2999, "calls":1, "selected":"preferred"},
+    {"case":"stall with cache ignores late answer", "cached":"preferred", "answer":"first", "delayMs":3500, "resolveMs":3000, "calls":1, "selected":"preferred"},
+    {"case":"no cached choice keeps waiting", "answer":"preferred", "delayMs":3500, "resolveMs":3500, "calls":1, "selected":"preferred"}
+  ]
+}
