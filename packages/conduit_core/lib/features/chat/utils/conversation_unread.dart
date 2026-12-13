@@ -15,3 +15,19 @@ bool isConversationUnread(
   if (lastReadAt == null) return true;
   return conversation.updatedAt.isAfter(lastReadAt);
 }
+
+/// Search results keep their server snapshot, and leaving the open chat
+/// marks it read again. The backend must also offer Mark as Unread.
+({bool unread, bool canMarkUnread}) drawerReadState(
+  Conversation conversation, {
+  required bool searching,
+  required bool generating,
+  required bool selected,
+}) {
+  final unread = isConversationUnread(
+    conversation,
+    selected: selected,
+    generating: generating,
+  );
+  return (unread: unread, canMarkUnread: !searching && !unread && !selected);
+}
