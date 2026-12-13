@@ -1,6 +1,6 @@
 import type { NativeModule, Sources } from './app.contract.d.ts'
 import { requireAccount } from './folders'
-import { call } from './protocol'
+import { call, CoreFailure } from './protocol'
 
 const routes: Record<string,string> = {
   device: '/direct-files', hermes: '/hermes-files', openWebUi: '/upload', libreChat: '/librechat-files',
@@ -128,11 +128,14 @@ export const attachmentSources: Pick<Sources,'attachmentTarget'|'serverFileList'
           image:(file.contentType || type).startsWith('image/'), model, chat, target, preview,
         })
       } catch (error) {
+        if (target === 'device' && error instanceof CoreFailure && error.code === 'rpc.invalidParams') {
+          return {items:added,reason:error.reason}
+        }
         if (!added.length) throw error
         break
       }
     }
-    return added
+    return {items:added,reason:''}
   },
   releaseFiles: async ([ids], _store, _storage, host) => {
     await call(host, 'files.releaseHeld', {ids})

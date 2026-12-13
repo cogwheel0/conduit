@@ -155,6 +155,27 @@ final class FileTransfers {
         await write(ByteFrameKind.end);
       }
       final ok = await response.done.future.timeout(const Duration(minutes: 5));
+      if (ok &&
+          path == ConduitHttpRoutes.directFiles &&
+          response.status == 400) {
+        final problem = jsonDecode(utf8.decode(response.body.takeBytes()));
+        if (problem case {
+          'code': ConduitErrorCodes.invalidParams,
+          'args': {'reason': final String reason} && final Map args,
+        }) {
+          return jsonEncode({
+            'error': {
+              'data': {
+                'code': ConduitErrorCodes.invalidParams,
+                'args': {
+                  'reason': reason,
+                  if (args['limit'] case final String limit) 'limit': limit,
+                },
+              },
+            },
+          });
+        }
+      }
       if (!ok || response.status < 200 || response.status >= 300) {
         return jsonEncode({'error': 'upload'});
       }

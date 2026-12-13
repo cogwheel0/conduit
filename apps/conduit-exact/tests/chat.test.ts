@@ -71,7 +71,7 @@ test('a Direct turn streams through the core, then reopens from local history', 
     const picked = {path:'app:/tmp/picked/1.txt',name:'Garden note.txt',type:'text/plain',size:12,width:null,height:null,duration:null}
     const pick = async () => (await sources.uploadFiles([
       'new',model.id,target.id,[picked],[],'','',
-    ], ...env))[0]
+    ], ...env)).items[0]
     // With Bun's rejects matcher the RPC socket can close during this read.
     const rejectedUpload = await Promise.resolve(sources.uploadFiles([
       'new',model.id,'openWebUi',[picked],[],'','',
@@ -1261,7 +1261,7 @@ test('photo-only models accept images and recheck support before uploading',asyn
   ],...env)
   expect(await target()).toMatchObject({id:'device',images:true,files:false,
     limits:{maxImages:3,imageTotal:'5 KiB',pdfTotal:'',extensions:''}})
-  expect((await upload('image/png'))[0].image).toBe(true)
+  expect((await upload('image/png')).items[0].image).toBe(true)
   await expect(upload('text/plain')).rejects.toThrow()
   files=true
   images=false
@@ -1287,7 +1287,9 @@ test('a rejected file leaves its successful predecessors in the next Direct budg
       const {headers}=params as {headers:Record<string,string>}
       const name=headers['x-conduit-filename']
       budgets.push(headers['x-conduit-tray'])
-      if(reject && name==='b.txt')throw Error('Budget')
+      if(reject && name==='b.txt')return {error:{data:{
+        code:'rpc.invalidParams',args:{reason:'tooManyDocuments',limit:'4'},
+      }}}
       return {result:{id:name,name,size:8,contentType:name==='a.png'?'image/png':'text/plain'}}
     },
   }
@@ -1296,12 +1298,14 @@ test('a rejected file leaves its successful predecessors in the next Direct budg
     path:'app:/tmp/picked/'+name,name,type:i?'text/plain':'image/png',
   }))
   const first=await sources.uploadFiles(['new','elm','device',picks,[],'',''],...env)
-  expect(first.map(f=>f.id)).toEqual(['a.png'])
-  expect(first[0].preview).toBe(picks[0].path)
+  expect(first.reason).toBe('tooManyDocuments')
+  expect(first.items.map(f=>f.id)).toEqual(['a.png'])
+  expect(first.items[0].preview).toBe(picks[0].path)
   reject=false
-  const rest=await sources.uploadFiles(['new','elm','device',picks.slice(first.length),first,'',''],...env)
-  expect(rest.map(f=>f.id)).toEqual(['b.txt','c.txt'])
-  expect(rest.map(f=>f.preview)).toEqual(['',''])
+  const rest=await sources.uploadFiles(['new','elm','device',picks.slice(first.items.length),first.items,'',''],...env)
+  expect(rest.reason).toBe('')
+  expect(rest.items.map(f=>f.id)).toEqual(['b.txt','c.txt'])
+  expect(rest.items.map(f=>f.preview)).toEqual(['',''])
   expect(budgets).toEqual(['','a.png:8:image','a.png:8:image','a.png:8:image,b.txt:8:file'])
 })
 

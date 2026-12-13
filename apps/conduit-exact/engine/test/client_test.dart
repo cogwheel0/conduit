@@ -62,6 +62,28 @@ void main() {
       final model = (models['models'] as List).first['id'] as String;
       final file = await File('${directory.path}/garden.txt')
           .writeAsString('Garden: fern');
+      final refused = await client.request({
+        'method': 'upload',
+        'params': {
+          'localFile': file.path,
+          'route': ConduitHttpRoutes.directFiles,
+          'headers': {
+            'x-conduit-filename': 'garden.txt',
+            'x-conduit-model': Uri.encodeComponent(model),
+            'x-conduit-tray':
+                'a.txt:1:file,b.txt:1:file,c.txt:1:file,d.txt:1:file',
+            'content-type': 'text/plain',
+          },
+        },
+      });
+      expect(jsonDecode(refused), {
+        'error': {
+          'data': {
+            'code': ConduitErrorCodes.invalidParams,
+            'args': {'reason': 'tooManyDocuments', 'limit': '4'},
+          },
+        },
+      });
       final held = await call('upload', {
         'localFile': file.path,
         'route': ConduitHttpRoutes.directFiles,

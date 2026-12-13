@@ -194,7 +194,7 @@ test "image-only models accept photos from the library or camera and preserve dr
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source attachmentTarget with {"files":false,"images":true,"serverFiles":false,"compare":false,"id":"device","backend":"device"}
-  answer source uploadFiles with [{"preview":"app:/tmp/picked/photo-2.jpg","owner":"","id":"photo","name":"Photo.jpg","size":12,"image":true,"model":"elm","chat":"new","target":"device"}]
+  answer source uploadFiles with {"items":[{"preview":"app:/tmp/picked/photo-2.jpg","owner":"","id":"photo","name":"Photo.jpg","size":12,"image":true,"model":"elm","chat":"new","target":"device"}],"reason":""}
   clock data
   tap "new"
   clock settle
@@ -226,7 +226,7 @@ test "image-only models accept photos from the library or camera and preserve dr
   clock data
   clock settle
   expect tree has "discard-photo"
-  answer source uploadFiles with [{"preview":"app:/tmp/picked/photo-3.jpg","owner":"","id":"second","name":"Photo.jpg","size":12,"image":true,"model":"elm","chat":"new","target":"device"}]
+  answer source uploadFiles with {"items":[{"preview":"app:/tmp/picked/photo-3.jpg","owner":"","id":"second","name":"Photo.jpg","size":12,"image":true,"model":"elm","chat":"new","target":"device"}],"reason":""}
   tap "attach"
   clock settle
   tap "choose-camera"
@@ -282,7 +282,7 @@ test "Direct file limits reflect the tray and close without losing the draft"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source attachmentTarget with {"files":true,"images":true,"serverFiles":false,"compare":false,"id":"device","backend":"device","limits":{"maxImages":3,"maxDocuments":4,"documentSize":"2 MB","imageTotal":"5 MB","pdfTotal":"4 MB","extensions":"txt, md"}}
-  answer source uploadFiles with [{"preview":"","owner":"","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"device"}]
+  answer source uploadFiles with {"items":[{"preview":"","owner":"","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"device"}],"reason":""}
   clock data
   tap "new"
   clock settle
@@ -317,8 +317,8 @@ test "Direct file limits reflect the tray and close without losing the draft"
 test "a partial batch keeps the first file and retries only the remaining files"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
-  answer source attachmentTarget with {"files":true,"images":false,"serverFiles":false,"compare":false,"id":"device","backend":"device"}
-  answer source uploadFiles with [{"preview":"","owner":"","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"device"}]
+  answer source attachmentTarget with {"files":true,"images":false,"serverFiles":false,"compare":false,"id":"device","backend":"device","limits":{"maxImages":0,"maxDocuments":1,"documentSize":"2 MB","imageTotal":"","pdfTotal":"","extensions":"txt"}}
+  answer source uploadFiles with {"items":[{"preview":"","owner":"","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"device"}],"reason":"tooManyDocuments"}
   answer source releaseFiles with {"id":""}
   clock data
   tap "new"
@@ -327,19 +327,26 @@ test "a partial batch keeps the first file and retries only the remaining files"
   expect enabled "attach"
   type "composer" "Lilac"
   tap "attach"
+  clock settle
+  tap "choose-upload"
+  clock settle
   pick "attachment-picker" "tests/Leaf.txt" "tests/Leaf.txt"
   clock data
   clock settle
   expect tree has "discard-file"
+  expect text "upload-limit" == "Documents (1/1) · 2 MB each"
   expect disabled "send"
   expect disabled "attach"
   expect enabled "retry-upload"
-  answer source uploadFiles with [{"preview":"","owner":"","id":"second","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"device"}]
+  answer source uploadFiles with {"items":[{"preview":"","owner":"","id":"second","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"device"}],"reason":""}
+  answer source attachmentTarget with {"files":true,"images":false,"serverFiles":false,"compare":false,"id":"device","backend":"device","limits":{"maxImages":0,"maxDocuments":2,"documentSize":"2 MB","imageTotal":"","pdfTotal":"","extensions":"txt"}}
+  clock data
   tap "retry-upload"
   clock data
   clock settle
   expect tree has "discard-file"
   expect tree has "discard-second"
+  expect tree missing "upload-limit"
   expect tree missing "retry-upload"
   expect enabled "send"
 
@@ -361,7 +368,7 @@ test "skipping a failed file submits only the next selection"
   clock settle
   expect enabled "skip-upload"
   expect disabled "send"
-  answer source uploadFiles with [{"preview":"","owner":"","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"device"}]
+  answer source uploadFiles with {"items":[{"preview":"","owner":"","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"device"}],"reason":""}
   tap "skip-upload"
   clock data
   clock settle
@@ -373,7 +380,7 @@ test "a picked file can be discarded before sending"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source attachmentTarget with {"files":true,"images":false,"serverFiles":false,"compare":false,"id":"device","backend":"device"}
-  answer source uploadFiles with [{"preview":"","owner":"","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"device"}]
+  answer source uploadFiles with {"items":[{"preview":"","owner":"","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"device"}],"reason":""}
   answer source releaseFiles with {"id":""}
   clock data
   tap "new"
@@ -506,7 +513,7 @@ test "an Open WebUI composer still accepts uploads from the device"
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source accounts with {"adding":false,"rows":[{"id":"garden","kind":"openWebUi","name":"Garden","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
   answer source attachmentTarget with {"files":true,"images":true,"serverFiles":true,"compare":false,"id":"openWebUi","backend":"openWebUi"}
-  answer source uploadFiles with [{"preview":"","owner":"garden","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"openWebUi"}]
+  answer source uploadFiles with {"items":[{"preview":"","owner":"garden","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"openWebUi"}],"reason":""}
   clock data
   tap "new"
   clock settle
@@ -951,7 +958,7 @@ test "a follow-up leaves the composer draft and its file alone"
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source sendSuggestion with {"id":"a"}
   answer source attachmentTarget with {"files":true,"images":false,"serverFiles":false,"compare":false,"id":"device","backend":"device"}
-  answer source uploadFiles with [{"preview":"","owner":"","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"a","target":"device"}]
+  answer source uploadFiles with {"items":[{"preview":"","owner":"","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"a","target":"device"}],"reason":""}
   tap "chat-a"
   clock settle
   answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"seed","author":"Elm","body":"One leaf","files":[],"report":false,"mine":false,"actions":[],"queued":null,"sections":[],"versions":[],"editable":false,"comparison":[],"suggestions":[{"id":"0","name":"Which tree?"}]}],"branchable":false,"deletable":false,"continuable":false,"readOnly":false,"streaming":false,"error":false}
@@ -1724,7 +1731,7 @@ test "manual comparison keeps its draft and tray on cancel"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source attachmentTarget with {"files":true,"images":false,"serverFiles":false,"compare":true,"id":"openWebUi","backend":"openWebUi"}
-  answer source uploadFiles with [{"preview":"","owner":"garden","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"openWebUi"}]
+  answer source uploadFiles with {"items":[{"preview":"","owner":"garden","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"openWebUi"}],"reason":""}
   answer source releaseFiles with {"id":""}
   answer source comparisonOptions with [{"id":"elm","name":"Elm","subtitle":"","pinned":false},{"id":"ash","name":"Ash","subtitle":"","pinned":false}]
   clock data
@@ -1757,7 +1764,7 @@ test "manual comparison retries an incompatible pair without sending a single tu
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source attachmentTarget with {"files":true,"images":false,"serverFiles":false,"compare":true,"id":"openWebUi","backend":"openWebUi"}
-  answer source uploadFiles with [{"preview":"","owner":"garden","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"openWebUi"}]
+  answer source uploadFiles with {"items":[{"preview":"","owner":"garden","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"openWebUi"}],"reason":""}
   answer source releaseFiles with {"id":""}
   answer source comparisonOptions with [{"id":"elm","name":"Elm","subtitle":"","pinned":false},{"id":"ash","name":"Ash","subtitle":"","pinned":false}]
   clock data
@@ -1799,7 +1806,7 @@ test "manual comparison stays hidden for temporary chats"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source attachmentTarget with {"files":true,"images":false,"serverFiles":false,"compare":true,"id":"openWebUi","backend":"openWebUi"}
-  answer source uploadFiles with [{"preview":"","owner":"garden","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"openWebUi"}]
+  answer source uploadFiles with {"items":[{"preview":"","owner":"garden","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"openWebUi"}],"reason":""}
   answer source releaseFiles with {"id":""}
   answer source comparisonOptions with [{"id":"elm","name":"Elm","subtitle":"","pinned":false},{"id":"ash","name":"Ash","subtitle":"","pinned":false}]
   clock data
@@ -1817,7 +1824,7 @@ test "manual comparison requires the core offer even with advanced enabled"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source attachmentTarget with {"files":true,"images":false,"serverFiles":false,"compare":false,"id":"openWebUi","backend":"openWebUi"}
-  answer source uploadFiles with [{"preview":"","owner":"garden","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"openWebUi"}]
+  answer source uploadFiles with {"items":[{"preview":"","owner":"garden","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"openWebUi"}],"reason":""}
   answer source releaseFiles with {"id":""}
   answer source comparisonOptions with [{"id":"elm","name":"Elm","subtitle":"","pinned":false},{"id":"ash","name":"Ash","subtitle":"","pinned":false}]
   clock data
@@ -1834,7 +1841,7 @@ test "manual comparison honors an existing chat that forbids comparing"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source attachmentTarget with {"files":true,"images":false,"serverFiles":false,"compare":true,"id":"openWebUi","backend":"openWebUi"}
-  answer source uploadFiles with [{"preview":"","owner":"garden","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"openWebUi"}]
+  answer source uploadFiles with {"items":[{"preview":"","owner":"garden","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"openWebUi"}],"reason":""}
   answer source releaseFiles with {"id":""}
   answer source comparisonOptions with [{"id":"elm","name":"Elm","subtitle":"","pinned":false},{"id":"ash","name":"Ash","subtitle":"","pinned":false}]
   clock data

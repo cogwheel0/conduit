@@ -254,6 +254,10 @@ shape CompareResult
 
 fn compareError(r: CompareResult): string = r.id != "" ? "" : r.reason == "modelPicker" ? t("chatCompareErrorEffortPicker") : r.reason == "modelUnavailable" and r.first != "" ? (r.second == "" ? t("chatCompareErrorModelUnavailableSingle", models=r.first) : t("chatCompareErrorModelUnavailablePair", models=t("chatCompareModelPair", first=r.first, second=r.second))) : r.reason == "visionUnsupported" and r.first != "" ? (r.second == "" ? t("chatCompareErrorVisionSingle", models=r.first) : t("chatCompareErrorVisionPair", models=t("chatCompareModelPair", first=r.first, second=r.second))) : r.reason == "terminalConflict" and r.first != "" ? (r.second == "" ? t("chatCompareErrorTerminalSingle", models=r.first) : t("chatCompareErrorTerminalPair", models=t("chatCompareModelPair", first=r.first, second=r.second))) : r.reason == "interpreterUnsupported" and r.first != "" ? (r.second == "" ? t("chatCompareErrorInterpreterSingle", models=r.first) : t("chatCompareErrorInterpreterPair", models=t("chatCompareModelPair", first=r.first, second=r.second))) : r.reason == "chatOverride" and r.first != "" ? (r.second == "" ? t("chatCompareErrorEffortOverrideSingle", models=r.first) : t("chatCompareErrorEffortOverridePair", models=t("chatCompareModelPair", first=r.first, second=r.second))) : t("chatCompareErrorUnavailable")
 
+shape UploadBatch
+  items: Attachment[]
+  reason: string
+
 shape UploadLimits
   maxImages: number
   maxDocuments: number
@@ -708,7 +712,8 @@ component App
   derive targetModel = active == "new" and draftGateway != "" ? (draftGateway == people.gateway ? gatewayModel : "") : useProject and current(folderDefault) and folderDefault.id != "" ? folderDefault.id : catalog.selected
   resource destination = attachmentTarget(active, targetModel, sendFolder) as shape ComposerTarget else empty()
   derive folderMismatch = resolvingProject or sendFolder != "" and (draftFolderAccount != openAccount or not current(destination) or destination.backend != "openWebUi")
-  mutation uploaded as shape Attachment[] then addToTray
+  state uploadReason = ""
+  mutation uploaded as shape UploadBatch then addToTray
   mutation released as shape Reply
   state captureNumber = 0
   mutation shot as shape Photo then finishCapture
@@ -1687,18 +1692,21 @@ component App
       else
         fileOwnerChanged = true
   action uploadRemaining(files: UploadPick[])
+    uploadReason = ""
     remainingFiles = files
     if pickerMatches and not mismatch and not folderMismatch and files.length > 0 and not pending(uploaded)
       send uploaded = uploadFiles(pickChat, pickModel, pickTarget, files, tray, pickAccount, pickFolder)
   action addToTray
     match uploaded
-      case some(items)
-        tray = tray.concat(items)
-        remainingFiles = remainingFiles.slice(items.length)
+      case some(batch)
+        tray = tray.concat(batch.items)
+        remainingFiles = remainingFiles.slice(batch.items.length)
+        uploadReason = batch.reason
       case none
   action skipFile
     uploadRemaining(remainingFiles.slice(1))
   action removeFile(id: string)
+    uploadReason = ""
     if tray.filter(f => f.id == id and f.target != "openWebUi").length > 0
       send released = releaseFiles([id])
     tray = tray.filter(f => f.id != id)
@@ -2599,6 +2607,20 @@ component App
                   if remainingFiles.length > 0 and not pending(uploaded)
                     column padding="4px 12px"
                       text t("queuedDraftFileFailed") role="alert"
+                      if pickerMatches and not mismatch and not folderMismatch and uploadReason != ""
+                        match destination.limits
+                          case some(l)
+                            if uploadReason == "tooManyDocuments"
+                              text t("chatDocumentBudget", used=tray.filter(f => not f.image).length, max=l.maxDocuments, size=l.documentSize) testId="upload-limit" overflow-wrap="break-word"
+                            else if uploadReason == "tooManyImages"
+                              text t("chatImageBudget", used=tray.filter(f => f.image).length, max=l.maxImages, size=l.imageTotal) testId="upload-limit" overflow-wrap="break-word"
+                            else if uploadReason == "pdfsTooLarge" and l.pdfTotal != ""
+                              text t("chatPdfBudget", size=l.pdfTotal) testId="upload-limit" overflow-wrap="break-word"
+                            else if uploadReason == "documentTooLarge" or uploadReason == "imagesTooLarge"
+                              text t("fileTooLarge") testId="upload-limit" overflow-wrap="break-word"
+                            else if uploadReason == "unsupportedDocument" or uploadReason == "noImages"
+                              text t("directAttachmentUnsupported") testId="upload-limit" overflow-wrap="break-word"
+                          case none
                       row align-items="center" flex-wrap="wrap"
                         if pickerMatches
                           text (match remainingFiles.at(0) { case some(f) => f.name, case none => "" }) flex=1 min-width=0 overflow-wrap="break-word"

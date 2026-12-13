@@ -121,9 +121,16 @@ private actor Core {
         request.setValue("app://conduit", forHTTPHeaderField: "Origin")
         do {
             let (data, response) = try await URLSession.shared.upload(for: request, fromFile: file)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+            guard let http = response as? HTTPURLResponse,
                   let value = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             else { return reply.fail("Upload refused") }
+            if route == "/direct-files", http.statusCode == 400,
+               value["code"] as? String == "rpc.invalidParams",
+               let args = value["args"] as? [String: String], args["reason"] != nil {
+                let refusal = args.filter { $0.key == "reason" || $0.key == "limit" }
+                return reply.send(["error": ["data": ["code": "rpc.invalidParams", "args": refusal]]])
+            }
+            guard (200..<300).contains(http.statusCode) else { return reply.fail("Upload refused") }
             reply.send(["result": value])
         } catch {
             reply.fail("Upload failed")
