@@ -5,7 +5,7 @@ import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/services/settings_service.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -669,6 +669,36 @@ void main() {
         session.wire.stored('ev-invite')!['attendees'][0]['status'],
         'pending',
       );
+    });
+
+    testWidgets('a newly invited person answers from the refreshed event', (
+      tester,
+    ) async {
+      final session = await pumpCalendar(
+        tester,
+        configureWire: (wire) => wire.events = [
+          eventJson(
+            'ev-orbit',
+            'cal-ro',
+            title: 'Orbit review',
+            owner: 'user-9',
+          ),
+        ],
+      );
+      session.wire.events = [
+        eventJson(
+          'ev-orbit',
+          'cal-ro',
+          title: 'Orbit review',
+          owner: 'user-9',
+          attendees: [attendeeJson('ev-orbit', 'user-1')],
+        ),
+      ];
+      await tester.tap(item('ev-orbit|'));
+      await tester.pumpAndSettle();
+      await tester.tap(rsvp('Going'));
+      await tester.pumpAndSettle();
+      expect(session.wire.writes.single.data, {'status': 'accepted'});
     });
 
     testWidgets('an invited person with read-only access can still answer', (

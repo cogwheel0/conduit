@@ -473,9 +473,7 @@ class CalendarAgenda extends _$CalendarAgenda {
   }
 
   void _requireStored(CalendarEventModel event) {
-    if (event.calendarId == scheduledTasksCalendarId ||
-        event.id.startsWith('auto_') ||
-        event.id.startsWith('run_')) {
+    if (!event.isStored) {
       throw const CalendarPermissionException(
         CalendarDenial.scheduledTaskEntry,
       );

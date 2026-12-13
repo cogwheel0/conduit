@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:conduit_core/features/automations/models/automation.dart'
+    show AutomationDestinationKind;
 import 'package:conduit_core/features/automations/providers/automation_providers.dart'
     show automationsAvailableProvider;
 import 'package:conduit_core/features/calendar/calendar_access.dart';
@@ -143,47 +145,41 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
     );
   }
 
-  Future<void> _open(CalendarAgendaItem item) async {
+  Future<void> _open(CalendarAgendaItem item, CalendarAgendaData data) async {
+    final owner = _notifier.captureOwner();
+    if (owner == null || !identical(_notifier.agendaOf(owner), data)) return;
     switch (item) {
       case CalendarEventModel():
-        final owner = _notifier.captureOwner();
-        if (owner == null) return;
+        if (!item.isStored) return;
         await showCalendarEventSheet(context, event: item, owner: owner);
       case ScheduledTaskCalendarEntry():
-        await _openScheduled(item);
+        final destination = item.destination(
+          tasksAvailable: ref.read(automationsAvailableProvider),
+        );
+        if (destination == null) return;
+        switch (destination.kind) {
+          case AutomationDestinationKind.channel:
+            context.goNamed(
+              RouteNames.channel,
+              pathParameters: {'id': destination.id},
+            );
+          case AutomationDestinationKind.task:
+            context.pushNamed(
+              RouteNames.scheduledTaskDetail,
+              pathParameters: {'id': destination.id},
+            );
+          case AutomationDestinationKind.chat:
+            await _openChat(item, owner, destination.id);
+        }
     }
   }
 
-  /// Opens the task a scheduled entry belongs to, or what a past run produced.
-  ///
-  /// An entry is the server's projection, not a stored event, so it never
-  /// reaches an event route; it leads to the automation, or to the chat or
-  /// channel message the run made. A result in a channel goes to the shell that
-  /// is already mounted under this page, as the scheduled task page does, since
-  /// pushing it again would reserve that shell's page key twice.
-  Future<void> _openScheduled(ScheduledTaskCalendarEntry entry) async {
+  Future<void> _openChat(
+    ScheduledTaskCalendarEntry entry,
+    CalendarOwner owner,
+    String chatId,
+  ) async {
     final l10n = AppLocalizations.of(context)!;
-    final owner = _notifier.captureOwner();
-    final automationId = entry.automationId;
-    if (owner == null ||
-        automationId == null ||
-        !ref.read(automationsAvailableProvider)) {
-      return;
-    }
-    final channelId = entry.resultChannelId;
-    if (channelId != null) {
-      context.goNamed(RouteNames.channel, pathParameters: {'id': channelId});
-      return;
-    }
-    final chatId = entry.resultChatId;
-    if (chatId == null) {
-      context.pushNamed(
-        RouteNames.scheduledTaskDetail,
-        pathParameters: {'id': automationId},
-      );
-      return;
-    }
-
     final originRoute = NavigationService.currentRoute;
     final originRevision = NavigationService.currentRouteRevision;
     final when = DateTime.fromMicrosecondsSinceEpoch(entry.startAtNs ~/ 1000);
@@ -344,6 +340,7 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
     CalendarZone zone,
     CalendarWallTime today,
   ) {
+    final tasksAvailable = ref.watch(automationsAvailableProvider);
     final days = groupAgendaByDay(data.items, data.range, zone);
     final calendarsById = {for (final c in data.calendars) c.id: c};
     final scheduledCalendar = data.calendars
@@ -376,7 +373,9 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
                   CalendarEventModel() => calendarsById[item.calendarId],
                   ScheduledTaskCalendarEntry() => scheduledCalendar,
                 },
-                onTap: () => _open(item),
+                onTap: item.canOpen(tasksAvailable: tasksAvailable)
+                    ? () => _open(item, data)
+                    : null,
               ),
           ],
         ),
@@ -564,7 +563,7 @@ class _ItemRow extends StatelessWidget {
 
   /// The calendar the item is in, when the account can see it.
   final CalendarModel? calendar;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -640,7 +639,7 @@ class _ItemRow extends StatelessWidget {
           leading: CalendarColorDot(color: parseCalendarColor(calendar?.color)),
           semanticLabel: [entry.title, time, label, ?calendar?.name].join('. '),
           showChevron: entry.automationId != null,
-          onTap: entry.automationId == null ? null : onTap,
+          onTap: onTap,
         );
     }
   }

@@ -651,8 +651,9 @@ NativeSheetItemConfig _runRow(
   AutomationRun run,
 ) {
   final time = formatServerTime(clock, run.createdAtNs) ?? '';
-  final hasChannel = run.resultChannelId != null;
-  final canOpen = hasChannel || run.resultChatId != null;
+  final destination = run.result;
+  final hasChannel = destination?.kind == AutomationDestinationKind.channel;
+  final canOpen = destination != null;
   return NativeSheetItemConfig(
     id: scheduledTaskRowId('open-run', key, run.id),
     title: time.isEmpty ? _runStatus(l10n, run) : time,
@@ -1910,17 +1911,16 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
       await _redrawTask(view);
       return;
     }
-    final channelId = run.resultChannelId;
-    final chatId = run.resultChatId;
-    if (channelId == null && chatId == null) return;
+    final destination = run.result;
+    if (destination == null || !_gateOpen) return;
     // The result opens over the app, so Settings closes first.
     final bridge = NativeSheetBridge.instance;
-    if (bridge.settingsSheetOpen) await bridge.dismiss();
-    if (!_notifier.isCurrentOwner(owner)) return;
-    if (channelId != null) {
+    if (bridge.settingsSheetOpen && !await bridge.dismiss()) return;
+    if (!_notifier.isCurrentOwner(owner) || !_gateOpen) return;
+    if (destination.kind == AutomationDestinationKind.channel) {
       NavigationService.router.goNamed(
         RouteNames.channel,
-        pathParameters: {'id': channelId},
+        pathParameters: {'id': destination.id},
       );
       return;
     }
@@ -1932,7 +1932,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
         .read(conversationSelectionProvider.notifier)
         .select(
           Conversation(
-            id: chatId!,
+            id: destination.id,
             title: view.task?.name ?? '',
             createdAt: when,
             updatedAt: when,

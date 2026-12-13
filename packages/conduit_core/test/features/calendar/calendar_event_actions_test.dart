@@ -1,0 +1,108 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/automations/models/automation.dart';
+import 'package:conduit_core/features/calendar/calendar_access.dart';
+import 'package:conduit_core/features/calendar/calendar_event_actions.dart';
+import 'package:conduit_core/features/calendar/calendar_time.dart';
+import 'package:conduit_core/features/calendar/models/calendar_models.dart';
+import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
+import 'package:test/test.dart';
+
+typedef _Row = Map<String, dynamic>;
+
+void main() {
+  final fixture = jsonDecode(
+    File('test/fixtures/calendar_actions.json').readAsStringSync(),
+  ) as _Row;
+  Iterable<_Row> rows(String key) => (fixture[key] as List).cast<_Row>();
+  final event = fixture['event'] as _Row;
+  final data = CalendarAgendaData(
+    access: const CalendarAccess(userId: 'self', isAdmin: false),
+    range: CalendarRange.days(
+      const CalendarWallTime(2031, 1, 1),
+      1,
+      zone: const DeviceCalendarZone(),
+    ),
+    calendars: [
+      for (final row in rows('calendars')) CalendarModel.tryFromJson(row)!,
+    ],
+  );
+
+  test('agenda routes and run history share the result destination', () {
+    for (final row in rows('routes')) {
+      final item = CalendarAgendaItem.fromJson({'start_at': 8, ...row})!;
+      final available = row['available'] as bool;
+      check(item.canOpen(tasksAvailable: available))
+          .equals(row['destination'] != null);
+      switch (item) {
+        case CalendarEventModel():
+          check(item.isStored ? 'event' : null).equals(row['destination']);
+          if (item.isStored) check(item.key).equals(row['target']);
+        case ScheduledTaskCalendarEntry():
+          final link = item.destination(tasksAvailable: available);
+          check(link?.kind.name).equals(row['destination']);
+          check(link?.id).equals(row['target']);
+          final run = AutomationRun.fromJson(row['meta'] as _Row);
+          check(run.result?.kind.name).equals(row['run']);
+          check(run.result).equals(item.result);
+      }
+    }
+  });
+
+  test('fresh details decide permission and series keep occurrence times', () {
+    for (final row in rows('details')) {
+      final detail = row.containsKey('status')
+          ? CalendarEventDetail.failure(row['status'] as int)
+          : CalendarEventDetail.values.byName(row['detail'] as String);
+      final state = CalendarEventState(
+        event: CalendarEventModel.tryFromJson({
+          ...event,
+          if (row['calendar'] != null) 'calendar_id': row['calendar'],
+        })!,
+        data: row['lostOwner'] == true
+            ? null
+            : data.copyWith(stale: row['stale'] == true),
+        fresh: row['fresh'] == null
+            ? null
+            : CalendarEventModel.tryFromJson({
+                ...event,
+                ...row['fresh'] as _Row,
+              }),
+        detail: detail,
+      );
+      check(state.shouldFetch).equals(row['fetch'] != false);
+      check(detail.refreshAgenda).equals(row['refresh'] == true);
+      check(state.canEdit).equals(row['edit']);
+      check(state.beginReply(CalendarRsvp.accepted) != null)
+          .equals(row['reply']);
+      check(state.when.startAtNs).equals(row['when'] ?? event['start_at']);
+      if (row.containsKey('answer')) {
+        check(state.answer?.wire).equals(row['answer']);
+      }
+    }
+  });
+
+  test('one optimistic RSVP at a time, with confirmation and rollback', () {
+    var reply = const CalendarReply();
+    CalendarEventState state({bool deleting = false}) => CalendarEventState(
+      data: data,
+      event: CalendarEventModel.tryFromJson(event)!,
+      reply: reply,
+      deleting: deleting,
+    );
+    for (final row in rows('replies')) {
+      if (row.containsKey('finish')) {
+        reply = reply.finish(CalendarRsvp.fromWire(row['finish'] as String?));
+      } else {
+        reply =
+            state(deleting: row['deleting'] == true)
+                .beginReply(CalendarRsvp.fromWire(row['choose'] as String)!) ??
+            reply;
+      }
+      check(state().answer?.wire).equals(row['answer']);
+      check(state().responding).equals(row['sending']);
+    }
+  });
+}
