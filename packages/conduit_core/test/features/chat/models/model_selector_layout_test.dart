@@ -4,6 +4,44 @@ import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('legacy discovery bindings stay available only for saved choices', () {
+    final legacy = Model(
+      id: 'legacy',
+      name: 'Legacy',
+      capabilities: {'ordinary_model_choice': false},
+    );
+    final current = Model(id: 'flash', name: 'Flash');
+    final ordinary = buildModelSelectorLayout(
+      models: [legacy, current],
+      pinnedModelIds: const [],
+    );
+    check(ordinary.featured.map((model) => model.id)).deepEquals(['flash']);
+    check(ordinary.more).isEmpty();
+    final pinnedCurrent = buildModelSelectorLayout(
+      models: [legacy, current],
+      pinnedModelIds: const ['flash'],
+      defaultModelId: 'legacy',
+    );
+    check(pinnedCurrent.more.map((model) => model.id)).deepEquals(['legacy']);
+    for (final layout in [
+      buildModelSelectorLayout(
+        models: [legacy, current],
+        pinnedModelIds: const ['legacy'],
+      ),
+      buildModelSelectorLayout(
+        models: [legacy, current],
+        pinnedModelIds: const [],
+        defaultModelId: 'legacy',
+      ),
+      buildModelSelectorLayout(
+        models: [legacy, current],
+        pinnedModelIds: const [],
+        selectedModelId: 'legacy',
+      ),
+    ]) {
+      check(layout.featured.map((model) => model.id)).contains('legacy');
+    }
+  });
   final models = List<Model>.generate(
     7,
     (index) => Model(id: 'model-$index', name: 'Model $index'),

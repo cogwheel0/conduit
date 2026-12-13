@@ -130,6 +130,12 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
   ) async {
     final manualModels = directManualModels(profile);
     if (manualModels != null) return manualModels;
+    if (profile.isMiniMax) {
+      return [
+        for (final id in kMiniMaxModelIds)
+          DirectRemoteModel(id: id, isMultimodal: true),
+      ];
+    }
 
     final client = _client(profile);
     final dio = client.dio;
@@ -177,6 +183,16 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
         final outputModalities = architecture is Map
             ? architecture['output_modalities']
             : null;
+        // Retain legacy routes in the registry so saved selections resolve.
+        // The picker hides them only from ordinary new choices.
+        final legacyMiniMaxText =
+            profile.isOpenRouter &&
+            id.startsWith('minimax/') &&
+            (outputModalities == null ||
+                (outputModalities is List &&
+                    outputModalities.length == 1 &&
+                    outputModalities.single == 'text')) &&
+            !kOpenRouterMiniMaxModelIds.contains(id);
         final hasAdvertisedModalities =
             map?['is_multimodal'] != null || inputModalities != null;
         final advertisedMultimodal =
@@ -203,6 +219,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
             // catalog omits modalities (as LM Studio catalogs often do).
             isMultimodal: hasAdvertisedModalities ? advertisedMultimodal : true,
             capabilities: {
+              if (legacyMiniMaxText) 'ordinary_model_choice': false,
               if (hasAdvertisedModalities)
                 'advertised_multimodal': advertisedMultimodal,
               if (profile.isOpenRouter)
@@ -218,6 +235,21 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
             },
           ),
         );
+      }
+      if (profile.isOpenRouter) {
+        final indices = [
+          for (var i = 0; i < models.length; i++)
+            if (kOpenRouterMiniMaxModelIds.contains(models[i].id)) i,
+        ];
+        final current = [for (final i in indices) models[i]]
+          ..sort(
+            (a, b) => kOpenRouterMiniMaxModelIds
+                .indexOf(a.id)
+                .compareTo(kOpenRouterMiniMaxModelIds.indexOf(b.id)),
+          );
+        for (var i = 0; i < indices.length; i++) {
+          models[indices[i]] = current[i];
+        }
       }
       return models;
     } catch (error) {
@@ -243,7 +275,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
       if (profile.isOpenRouter) {
         await _validateOpenRouterKey(profile);
       }
-      if (profile.manualModelIds.isNotEmpty) {
+      if (profile.manualModelIds.isNotEmpty || profile.isMiniMax) {
         return await _probeManualConnection(profile);
       }
       final models = await listModels(profile);
@@ -301,7 +333,9 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
           ((status >= 200 && status < 300) || status == 405)) {
         return DirectConnectionProbe(
           reachable: true,
-          modelCount: profile.manualModelIds.length,
+          modelCount: profile.manualModelIds.isEmpty && profile.isMiniMax
+              ? kMiniMaxModelIds.length
+              : profile.manualModelIds.length,
         );
       }
       return DirectConnectionProbe(
@@ -1113,6 +1147,14 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
     while (true) {
       if (runCancelToken.isCancelled || cancelToken.isCancelled) return;
       final finalAnswer = guard.mustAnswer;
+      // MiniMax Responses accepts only automatic tool choice. Withhold the
+      // tools on a forced final turn while preserving prior calls in input.
+      if (finalAnswer && profile.isMiniMax) {
+        requestBody
+          ..remove('tools')
+          ..remove('tool_choice')
+          ..remove('parallel_tool_calls');
+      }
       emitter.beginResponsesRound();
       final roundCancelToken = CancelToken();
       unawaited(
@@ -1129,9 +1171,7 @@ final class OpenAiCompatibleAdapter implements DirectProviderAdapter {
         data: <String, dynamic>{
           ...requestBody,
           'input': input,
-          // As for Chat Completions: keep the definitions the history refers
-          // to, but let the final request use none of them.
-          if (finalAnswer) 'tool_choice': 'none',
+          if (finalAnswer && !profile.isMiniMax) 'tool_choice': 'none',
         },
         options: Options(
           responseType: ResponseType.stream,
@@ -1682,8 +1722,20 @@ Map<String, dynamic> _chatRequestBody(
     ...core,
     'stream': true,
   };
+  if (profile.isMiniMax ||
+      (profile.isOpenRouter && request.remoteModelId.startsWith('minimax/'))) {
+    final serializedMessages = body['messages'] as List;
+    for (var i = 0; i < messages.length; i++) {
+      if (messages[i].role == 'assistant' && messages[i].reasoning != null) {
+        (serializedMessages[i] as Map)['reasoning_content'] =
+            messages[i].reasoning;
+      }
+    }
+  }
+  if (profile.isMiniMax) _validateMiniMaxRequest(body, profile);
   if (profile.isOpenRouter) {
     _normalizeOpenRouterReasoning(body);
+    _validateOpenRouterMiniMaxRequest(body);
     _applyOpenRouterRequestFeatures(body, request, messages);
   } else if (request.enableWebSearch || request.enableImageGeneration) {
     throw const DirectProviderException(
@@ -1918,6 +1970,21 @@ Map<String, dynamic> _responsesRequestBody(
         item['role'] = messages[index].role;
       }
     }
+    if (profile.isMiniMax) {
+      core['input'] = <dynamic>[
+        for (var index = 0; index < messages.length; index++) ...[
+          if (messages[index].role == 'assistant' &&
+              messages[index].reasoning != null)
+            <String, dynamic>{
+              'type': 'reasoning',
+              'summary': [
+                {'type': 'summary_text', 'text': messages[index].reasoning},
+              ],
+            },
+          input[index],
+        ],
+      ];
+    }
   }
   final body = <String, dynamic>{
     ...request.parameters,
@@ -1941,8 +2008,10 @@ Map<String, dynamic> _responsesRequestBody(
       ]
       ..['parallel_tool_calls'] = false;
   }
+  if (profile.isMiniMax) _validateMiniMaxRequest(body, profile);
   if (profile.isOpenRouter) {
     _normalizeOpenRouterReasoning(body);
+    _validateOpenRouterMiniMaxRequest(body);
   } else {
     _nestResponsesReasoningEffort(body);
   }
@@ -1953,6 +2022,68 @@ Map<String, dynamic> _responsesRequestBody(
     );
   }
   return body;
+}
+
+const _miniMaxFlashEfforts = {'low', 'medium', 'high', 'xhigh', 'max'};
+
+void _validateMiniMaxRequest(
+  Map<String, dynamic> body,
+  DirectConnectionProfile profile,
+) {
+  if (!kMiniMaxModelIds.contains(body['model'])) return;
+  final responses = profile.openAiApiMode == DirectOpenAiApiMode.responses;
+  if (responses) {
+    // MiniMax does not store conversations; every round replays full input.
+    body.remove('previous_response_id');
+    body.remove('conversation');
+    body['store'] = false;
+    final effort = body.remove('reasoning_effort');
+    if (effort != null) {
+      final reasoning = body['reasoning'];
+      body['reasoning'] = <String, dynamic>{
+        if (reasoning is Map) ...Map<String, dynamic>.from(reasoning),
+        'effort': effort,
+      };
+    }
+  }
+  if (body['model'] != 'MiniMax-M3.1-Flash' && body['model'] != 'MiniMax-M4') {
+    return;
+  }
+  final thinking = body['thinking'];
+  final reasoning = body['reasoning'];
+  final effort = responses && reasoning is Map
+      ? reasoning['effort']
+      : body['reasoning_effort'];
+  if ((thinking != null &&
+          (thinking is! Map || thinking['type'] != 'adaptive')) ||
+      (effort != null && !_miniMaxFlashEfforts.contains(effort)) ||
+      (reasoning is Map &&
+          (reasoning['effort'] == 'none' || reasoning['enabled'] == false)) ||
+      body['reasoning_split'] == false ||
+      body.containsKey('service_tier')) {
+    throw const DirectProviderException(
+      'This MiniMax model requires adaptive thinking with low, medium, high, '
+      'xhigh, or max effort, and does not support service_tier or '
+      'reasoning_split=false.',
+    );
+  }
+}
+
+void _validateOpenRouterMiniMaxRequest(Map<String, dynamic> body) {
+  if (body['model'] != kOpenRouterMiniMaxModelIds.first &&
+      body['model'] != 'minimax/minimax-m4') {
+    return;
+  }
+  final reasoning = body['reasoning'];
+  if (reasoning is Map &&
+      (reasoning['enabled'] == false ||
+          (reasoning['effort'] != null &&
+              !_miniMaxFlashEfforts.contains(reasoning['effort'])))) {
+    throw const DirectProviderException(
+      'This MiniMax model requires reasoning with low, medium, high, xhigh, '
+      'or max effort.',
+    );
+  }
 }
 
 /// The Responses API takes the effort as `reasoning.effort`; the top-level
