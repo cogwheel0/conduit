@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_custom_header.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_mcp_server.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_http_client.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
@@ -10,6 +14,26 @@ import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 void main() {
+  group('custom header editor', () {
+    final cases = jsonDecode(
+      File('test/fixtures/direct_custom_headers.json').readAsStringSync(),
+    ) as List;
+    for (final row in cases.cast<Map<String, dynamic>>()) {
+      test(row['case'] as String, () {
+        final error = validateDirectCustomHeader(
+          (row['existing'] as List).cast<String>(),
+          name: row['name'] as String,
+          value: row['value'] as String,
+          reserved: row['mcp'] == true
+              ? DirectMcpServer.reservedHeaderNames
+              : DirectConnectionProfile.reservedHeaderNames,
+        );
+        check(error?.issue.name).equals(row['issue'] as String?);
+        check(error?.headerName).equals(row['headerName'] as String?);
+      });
+    }
+  });
+
   test('OpenRouter identity requires its exact HTTPS API root', () {
     check(isOpenRouterApiBaseUrl(kOpenRouterApiBaseUrl)).isTrue();
     check(isOpenRouterApiBaseUrl('https://eu.openrouter.ai/api/v1/')).isTrue();
