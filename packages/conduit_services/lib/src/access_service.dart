@@ -7,6 +7,7 @@ import 'package:conduit_core/features/sharing/providers/principal_lookup.dart';
 import 'package:conduit_core/features/sharing/providers/resource_access_controller.dart';
 import 'package:conduit_core/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
+import 'package:conduit_core/features/workspace/models/workspace_grant_editor.dart';
 import 'package:conduit_core/features/workspace/models/workspace_grants.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -175,19 +176,17 @@ final class AccessService {
       debugMessage: message,
     );
     final held = <String>{
-      for (final row in loaded)
-        '${row.principalType.name}:${row.principalId}',
+      for (final row in loaded) '${row.principalType.name}:${row.principalId}',
     };
     for (final grant in edit.grants) {
       if (grant.principalId.isEmpty || grant.principalId == '*') continue;
       final type = _principalType(grant.principalType);
       if (held.contains('${type.name}:${grant.principalId}')) continue;
-      final allowed = switch (type) {
-        WorkspacePrincipalType.user => sharing.allowUserGrants,
-        WorkspacePrincipalType.group => sharing.allowGroupGrants,
-        // A team's grant is kept, never added: no window offers one.
-        WorkspacePrincipalType.team => false,
-      };
+      final allowed = workspacePrincipalAllowed(
+        type,
+        users: sharing.allowUserGrants,
+        groups: sharing.allowGroupGrants,
+      );
       if (!allowed) {
         refuse('${type.name}Grants', 'this account may not add ${type.name}s');
       }
