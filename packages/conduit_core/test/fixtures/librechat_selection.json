@@ -1,0 +1,42 @@
+{
+  "about":"The catalog aliases are first and second (minted LibreChat models), web (Open WebUI) and lookalike (an unminted copy of first). Cases use LibreChat as primary. Missing chat means a new chat. Omitted flags are false. A null preference keeps the current selection when possible. Unpicked is the fallback for sending without any selection.",
+  "catalog":{"endpoint":"lagoon","models":["first","second"]},
+  "selection":[
+    {"configured":"second","expected":{"preference":"second","selected":"second","unpicked":"first"}},
+    {"chat":"libreChat","saved":"first","configured":"second","expected":{"preference":"first","selected":"first","unpicked":"first"}},
+    {"chat":"libreChat","saved":"second","current":"first","manual":true,"configured":"second","expected":{"preference":null,"selected":"first","unpicked":"first"}},
+    {"chat":"libreChat","saved":"second","current":"first","expected":{"preference":"second","selected":"second","unpicked":"first"}},
+    {"chat":"libreChat","current":"second","configured":"first","expected":{"preference":null,"selected":"second","unpicked":"first"}},
+    {"chat":"libreChat","saved":"gone","current":"second","expected":{"preference":"gone","selected":"second","unpicked":"first"}},
+    {"chat":"openWebUi","saved":"second","current":"first","configured":"second","expected":{"preference":null,"selected":"first","unpicked":"first"}},
+    {"manual":true,"configured":"second","expected":{"preference":"second","selected":"second","unpicked":"first"}},
+    {"manual":true,"current":"second","available":["web","first"],"expected":{"preference":null,"selected":"first","unpicked":"first"}},
+    {"configured":"first","available":["web","lookalike"],"expected":{"preference":"first","selected":null,"unpicked":null}}
+  ],
+  "picks":[
+    {"pick":"second","expected":{"picker":["web","first","second"],"mentions":true,"persist":false}},
+    {"pick":"web","selected":"first","expected":{"picker":["web","first","second"],"mentions":false,"persist":false}},
+    {"chat":"libreChat","pick":"second","expected":{"picker":["first","second"],"mentions":false,"persist":false}},
+    {"chat":"openWebUi","pick":"first","expected":{"picker":["web"],"mentions":true,"persist":false}},
+    {"chat":"openWebUi","pick":"web","owner":"a","viewer":"a","expected":{"picker":["web"],"mentions":true,"persist":true}},
+    {"chat":"openWebUi","pick":"web","owner":"a","expected":{"picker":["web"],"mentions":true,"persist":false}},
+    {"chat":"openWebUi","pick":"web","temporary":true,"expected":{"picker":["web"],"mentions":true,"persist":false}},
+    {"chat":"directLocal","pick":"web","expected":{"picker":["web"],"mentions":true,"persist":false}}
+  ],
+  "menu":[
+    {"online":true,"expected":["duplicate"]},
+    {"online":true,"sharedLinks":true,"expected":["share","duplicate"]},
+    {"shareId":"existing","expected":["share"]},
+    {"shareId":"","expected":[]},
+    {"readOnly":true,"online":true,"sharedLinks":true,"shareId":"existing","expected":[]},
+    {"temporary":true,"online":true,"sharedLinks":true,"expected":["duplicate"]}
+  ],
+  "transitions":[
+    {"openedFor":"a","active":"a","start":3,"now":3,"expected":{"accountChanged":false,"openCopy":true}},
+    {"openedFor":"a","active":"b","start":3,"now":3,"expected":{"accountChanged":true,"openCopy":false}},
+    {"openedFor":"a","active":null,"start":3,"now":3,"expected":{"accountChanged":true,"openCopy":false}},
+    {"openedFor":"a","active":"a","start":3,"now":4,"expected":{"accountChanged":false,"openCopy":false}},
+    {"openedFor":"a","active":"a","start":3,"now":3,"forkSource":"x","open":"y","expected":{"accountChanged":false,"openCopy":false}},
+    {"openedFor":"a","active":"a","start":3,"now":3,"forkSource":"x","open":"x","expected":{"accountChanged":false,"openCopy":true}}
+  ]
+}

@@ -142,7 +142,10 @@ Future<void> _showNativeChatShareSheet({
   final libreChat = isLibreChatConversation(conversation);
   bool sameAccount() =>
       !libreChat ||
-      container.read(activeLibreChatAccountProvider)?.id == askedFor;
+      !chat.libreChatActionAccountChanged(
+        openedFor: askedFor,
+        active: container.read(activeLibreChatAccountProvider)?.id,
+      );
   if (!sameAccount()) return;
   if (state.unavailable != null) return;
   var linkShareId = state.shareId;
@@ -392,7 +395,10 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
 
   bool get _sameAccount =>
       !isLibreChatConversation(widget.conversation) ||
-      _container.read(activeLibreChatAccountProvider)?.id == _libreChatAccount;
+      !chat.libreChatActionAccountChanged(
+        openedFor: _libreChatAccount,
+        active: _container.read(activeLibreChatAccountProvider)?.id,
+      );
 
   /// [_shareId] as shown when the server could not confirm it.
   String? _unconfirmedShareId;
@@ -565,7 +571,10 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
     final rows = chatShareSheetRows(
       unavailable:
           isLibreChatConversation(widget.conversation) &&
-          ref.watch(activeLibreChatAccountProvider)?.id != _libreChatAccount,
+          chat.libreChatActionAccountChanged(
+            openedFor: _libreChatAccount,
+            active: ref.watch(activeLibreChatAccountProvider)?.id,
+          ),
       linked: hasExistingShare,
       canPublish: canPublish,
       audienceOffered: _audience != null,

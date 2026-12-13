@@ -227,11 +227,15 @@ Future<void> forkChatFromMessage(
         upToMessageId: messageId,
       );
       final active = container.read(activeConversationProvider);
-      if (active == null ||
-          conversationScopedId(active) != startedIn ||
-          container.read(primaryAccountProvider) != startedFor ||
-          container.read(conversationSelectionProvider).generation !=
-              startedSelection) {
+      if (!chatCopyMayOpen(
+        sameAccount: container.read(primaryAccountProvider) == startedFor,
+        startedSelection: startedSelection,
+        currentSelection: container
+            .read(conversationSelectionProvider)
+            .generation,
+        forkSource: startedIn,
+        active: active == null ? null : conversationScopedId(active),
+      )) {
         return;
       }
       final selection = await container
@@ -246,8 +250,7 @@ Future<void> forkChatFromMessage(
         );
         return;
       }
-      if (selection.disposition !=
-          ConversationSelectionDisposition.committed) {
+      if (selection.disposition != ConversationSelectionDisposition.committed) {
         return;
       }
       if (!report.mounted) return;
@@ -493,9 +496,7 @@ class _ChatBranchSwitcherState extends ConsumerState<ChatBranchSwitcher> {
                   widthFactor: 1,
                   heightFactor: 1,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: Spacing.xs,
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: Spacing.xs),
                     child: Text(
                       '$position/$total',
                       style: AppTypography.small.copyWith(

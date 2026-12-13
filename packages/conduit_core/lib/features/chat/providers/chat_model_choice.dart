@@ -16,11 +16,13 @@ import 'package:conduit_core/features/librechat/providers/librechat_model_provid
     show libreChatModelCatalogProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
-        ChatMutationOwnerToken,
-        captureChatMutationOwner,
+        ChatSendOwner,
+        captureChatSendOwner,
         chatMessagesProvider,
-        chatMutationTokenStillActive,
+        chatSendOwnerIsCurrent,
         isChatStreamingProvider;
+import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -180,10 +182,33 @@ class ChatModelPickNotifier extends Notifier<ChatModelPick?> {
   }
 }
 
+/// A saved chat can only cross the LibreChat boundary by starting a new chat.
+bool chatAcceptsModel(Conversation? chat, Model model) =>
+    chat == null || isLibreChatConversation(chat) == isLibreChatModel(model);
+
+List<Model> chatPickerModels(Conversation? chat, List<Model> models) =>
+    chat == null
+    ? models
+    : models.where((model) => chatAcceptsModel(chat, model)).toList();
+
+bool chatModelMentionsAvailable(Conversation? chat, Model? selected) =>
+    !isLibreChatConversation(chat) &&
+    (selected == null || !isLibreChatModel(selected));
+
+/// LibreChat records a model with a turn. Only Open WebUI receives a
+/// separate model-list update when a choice is made.
+bool chatModelPickPersists(Conversation chat, Model model, String? userId) =>
+    !isTemporaryChat(chat.id) &&
+    conversationUsesOpenWebUiStorage(chat) &&
+    !isLibreChatModel(model) &&
+    !isLocallyMintedDirectModel(model) &&
+    !isHermesModel(model) &&
+    (chat.userId == null || chat.userId == userId);
+
 /// The chat and account a model picker opened for, captured as it opens and
 /// handed to [applyChatModelPick] with the pick.
-ChatMutationOwnerToken captureChatModelPickTarget(dynamic ref) =>
-    captureChatMutationOwner(ref, ref.read(activeConversationProvider));
+ChatSendOwner captureChatModelPickTarget(dynamic ref) =>
+    captureChatSendOwner(ref);
 
 /// Makes [model], picked in a picker that opened for [target], the open
 /// chat's model and saves it (see [saveChatModelChoice]). Returns whether it
@@ -196,9 +221,15 @@ ChatMutationOwnerToken captureChatModelPickTarget(dynamic ref) =>
 bool applyChatModelPick(
   dynamic ref,
   Model model, {
-  required ChatMutationOwnerToken target,
+  required ChatSendOwner target,
 }) {
-  if (!chatMutationTokenStillActive(ref, target)) return false;
+  if (!chatSendOwnerIsCurrent(ref, target) ||
+      !chatAcceptsModel(target.chat.conversation, model)) {
+    return false;
+  }
+  // All picker entry points make a manual choice. A late catalog refresh
+  // must not replace it with the account default.
+  ref.read(isManualModelSelectionProvider.notifier).set(true);
   ref.read(selectedModelProvider.notifier).set(model);
   unawaited(saveChatModelChoice(ref, model));
   return true;
@@ -220,18 +251,15 @@ bool applyChatModelPick(
 /// Failures are logged and otherwise ignored: the pick still applies to what
 /// is sent next.
 Future<void> saveChatModelChoice(dynamic ref, Model model) async {
-  final conversation = ref.read(activeConversationProvider);
+  final conversation = ref.read(activeConversationProvider) as Conversation?;
   if (conversation == null ||
-      isTemporaryChat(conversation.id) ||
-      !conversationUsesOpenWebUiStorage(conversation)) {
+      !chatModelPickPersists(
+        conversation,
+        model,
+        ref.read(currentUserProvider2)?.id as String?,
+      )) {
     return;
   }
-  if (isLocallyMintedDirectModel(model) || isHermesModel(model)) return;
-  final String? userId = ref.read(currentUserProvider2)?.id;
-  final String? owner = conversation.userId;
-  // Someone else's chat, or one whose owner is known while this account is
-  // not yet: nothing is saved.
-  if (owner != null && owner != userId) return;
   final String chatId = conversation.id;
   final models = <String>[model.id];
 
@@ -478,11 +506,7 @@ class ChatModelSaveQueue extends Notifier<void> {
       // another chat's ask nor the queue.
       _askingTasksOf.add(chatId);
       unawaited(
-        _confirmNoTaskOfOurs(
-          chatId,
-          api.getTaskIdsByChat(chatId),
-          token,
-        ),
+        _confirmNoTaskOfOurs(chatId, api.getTaskIdsByChat(chatId), token),
       );
     }
   }
@@ -522,7 +546,6 @@ class ChatModelSaveQueue extends Notifier<void> {
         _noTaskOfOurs[chatId] == token);
   }
 
-
   /// Reads chat [chatId] from the server, for [account]. A read that fails,
   /// or reads nothing, is tried again after the waits a save is, until one succeeds, a newer
   /// list for the chat comes in, or another account signs in; after the last
@@ -551,14 +574,11 @@ class ChatModelSaveQueue extends Notifier<void> {
       return;
     }
     unawaited(
-      read.then<void>(
-        (Object? conversation) {
-          // Nothing read: the engine was not ready, or a bulk change outdated
-          // the read.
-          if (conversation == null) retryLater(StateError('chat not read'));
-        },
-        onError: retryLater,
-      ),
+      read.then<void>((Object? conversation) {
+        // Nothing read: the engine was not ready, or a bulk change outdated
+        // the read.
+        if (conversation == null) retryLater(StateError('chat not read'));
+      }, onError: retryLater),
     );
   }
 

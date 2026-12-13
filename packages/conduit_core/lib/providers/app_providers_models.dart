@@ -509,7 +509,7 @@ class Models extends _$Models {
           _awaitsHermesDesktopList(currentSelected)) {
         return models;
       }
-      final replacement = _accountlessSelection(
+      final replacement = accountlessSelection(
         models: models,
         current: currentSelected,
         preferredBackend: ref.read(preferredBackendProvider),
@@ -1148,7 +1148,7 @@ class SelectedModel extends _$SelectedModel {
       if (!catalog.hasValue) return (shouldReconcile: false, model: null);
       return (
         shouldReconcile: true,
-        model: _accountlessSelection(
+        model: accountlessSelection(
           models: catalog.requireValue,
           current: current,
           preferredBackend: preferredBackend,
@@ -1182,7 +1182,7 @@ class SelectedModel extends _$SelectedModel {
         .toList(growable: false);
     return (
       shouldReconcile: true,
-      model: _accountlessSelection(
+      model: accountlessSelection(
         models: trustedModels,
         current: current,
         preferredBackend: preferredBackend,

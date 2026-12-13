@@ -373,6 +373,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
           conversationScopedId(open) == selectionId &&
           ref.read(chat.isChatStreamingProvider);
     }
+
     try {
       final Conversation copy;
       if (isLibreChat) {
@@ -397,9 +398,11 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
         );
       }
       if (!context.mounted) return;
-      if (ref.read(conversationSelectionProvider).generation !=
-              startedSelection ||
-          ref.read(primaryAccountProvider) != startedFor) {
+      if (!chat.chatCopyMayOpen(
+        sameAccount: ref.read(primaryAccountProvider) == startedFor,
+        startedSelection: startedSelection,
+        currentSelection: ref.read(conversationSelectionProvider).generation,
+      )) {
         return;
       }
       final result = await ref
@@ -843,7 +846,10 @@ Future<void> _renameConversation(
   final container = ProviderScope.containerOf(context, listen: false);
   final errorContext = Navigator.of(context, rootNavigator: true).context;
   if (isLibreChat &&
-      container.read(activeLibreChatAccountProvider)?.id != openedFor) {
+      chat.libreChatActionAccountChanged(
+        openedFor: openedFor,
+        active: container.read(activeLibreChatAccountProvider)?.id,
+      )) {
     return;
   }
 
@@ -996,7 +1002,10 @@ Future<void> _confirmAndDeleteConversation(
   if (!context.mounted) return;
   if (!confirmed) return;
   if (isLibreChat &&
-      ref.read(activeLibreChatAccountProvider)?.id != openedFor) {
+      chat.libreChatActionAccountChanged(
+        openedFor: openedFor,
+        active: ref.read(activeLibreChatAccountProvider)?.id,
+      )) {
     return;
   }
 
@@ -1010,7 +1019,10 @@ Future<void> _confirmAndDeleteConversation(
     // The account may have changed while the delete ran: another account's
     // chat with the same id is not the one deleted.
     if (isLibreChat &&
-        ref.read(activeLibreChatAccountProvider)?.id != openedFor) {
+        chat.libreChatActionAccountChanged(
+          openedFor: openedFor,
+          active: ref.read(activeLibreChatAccountProvider)?.id,
+        )) {
       return;
     }
     ConduitHaptics.mediumImpact();

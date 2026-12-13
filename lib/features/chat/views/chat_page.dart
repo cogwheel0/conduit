@@ -11,9 +11,9 @@ import 'package:flutter/foundation.dart'
     show ValueListenable, listEquals, visibleForTesting;
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/utils/model_logos.dart'
     show ModelLogos, modelLogoCatalogRevisionProvider;
 
@@ -144,6 +144,7 @@ import '../widgets/context_attachment_widget.dart';
 import '../widgets/server_file_picker_sheet.dart';
 import '../services/clipboard_attachment_service.dart';
 import '../services/file_attachment_service.dart';
+
 import 'package:conduit_core/features/chat/composer/attach_owner.dart';
 import 'package:conduit_core/features/navigation/providers/handed_back_chat.dart'
     show resolveHandedBackChat;
@@ -1074,8 +1075,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _hermesTranscriptSub = ref.listenManual(
       hermesDesktopTranscriptChangesProvider,
       (_, next) => next.whenData(
-        (change) =>
-            unawaited(_refreshDesktopHermesTranscript(change.storedId)),
+        (change) => unawaited(_refreshDesktopHermesTranscript(change.storedId)),
       ),
     );
     _hermesStreamingSub = ref.listenManual(isChatStreamingProvider, (
@@ -1409,19 +1409,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         case HermesTranscriptRefreshStep.apply:
           break;
       }
-      ref.read(hermesTranscriptPagingProvider.notifier).set(
-        HermesTranscriptPagingState(
-          sessionId: storedId,
-          loadedRaw: merged.raw,
-          hasOlder: merged.hasOlder,
-          nextOffset: merged.nextOffset,
-          nextCursor: merged.nextCursor,
-          honoredLatest: page.honoredLatest,
-          byCursor: page.byCursor,
-          isLoadingOlder: existingPaging?.isLoadingOlder ?? false,
-          olderRequest: existingPaging?.olderRequest,
-        ),
-      );
+      ref
+          .read(hermesTranscriptPagingProvider.notifier)
+          .set(
+            HermesTranscriptPagingState(
+              sessionId: storedId,
+              loadedRaw: merged.raw,
+              hasOlder: merged.hasOlder,
+              nextOffset: merged.nextOffset,
+              nextCursor: merged.nextCursor,
+              honoredLatest: page.honoredLatest,
+              byCursor: page.byCursor,
+              isLoadingOlder: existingPaging?.isLoadingOlder ?? false,
+              olderRequest: existingPaging?.olderRequest,
+            ),
+          );
       ref.read(chatMessagesProvider.notifier).setMessages(messages);
       ref
           .read(activeConversationProvider.notifier)
@@ -1470,7 +1472,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (!mounted ||
           !identical(ref.read(hermesApiServiceProvider), service) ||
           ref.read(activeConversationProvider)?.id != active.id) {
-        _releaseOlderLoading(sessionId, notifier: pagingNotifier, request: request);
+        _releaseOlderLoading(
+          sessionId,
+          notifier: pagingNotifier,
+          request: request,
+        );
         return;
       }
       final latestPaging = ref.read(hermesTranscriptPagingProvider);
@@ -1481,7 +1487,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (latestPaging == null ||
           latestPaging.sessionId != sessionId ||
           !identical(latestPaging.loadedRaw, paging.loadedRaw)) {
-        _releaseOlderLoading(sessionId, notifier: pagingNotifier, request: request);
+        _releaseOlderLoading(
+          sessionId,
+          notifier: pagingNotifier,
+          request: request,
+        );
         return;
       }
       final prepended = prependHermesOlderTranscriptPage(
@@ -1496,7 +1506,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         askedCursor: paging.nextCursor,
         addedRows: prepended.keptOlder.isNotEmpty,
       )) {
-        _releaseOlderLoading(sessionId, notifier: pagingNotifier, request: request);
+        _releaseOlderLoading(
+          sessionId,
+          notifier: pagingNotifier,
+          request: request,
+        );
         UiUtils.showMessage(
           context,
           AppLocalizations.of(context)!.chatShowEarlierFailed,
@@ -1556,7 +1570,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         // Mapped as one record, so a tool result on this page finds the call
         // the window ends with, but imported from this page alone: a message
         // deleted from the chat is still in the window's rows.
-        final shownIds = <String>{for (final message in currentMessages) message.id};
+        final shownIds = <String>{
+          for (final message in currentMessages) message.id,
+        };
         final olderRowIds = <int>{
           for (final row in prepended.keptOlder) ?hermesTranscriptRowId(row),
         };
@@ -1570,18 +1586,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           ...currentMessages,
         ];
       }
-      ref.read(hermesTranscriptPagingProvider.notifier).set(
-        HermesTranscriptPagingState(
-          sessionId: sessionId,
-          loadedRaw: prepended.raw,
-          hasOlder: prepended.hasOlder,
-          nextOffset: prepended.nextOffset,
-          nextCursor: prepended.nextCursor,
-          honoredLatest: latestPaging.honoredLatest,
-          byCursor: latestPaging.byCursor,
-          isLoadingOlder: false,
-        ),
-      );
+      ref
+          .read(hermesTranscriptPagingProvider.notifier)
+          .set(
+            HermesTranscriptPagingState(
+              sessionId: sessionId,
+              loadedRaw: prepended.raw,
+              hasOlder: prepended.hasOlder,
+              nextOffset: prepended.nextOffset,
+              nextCursor: prepended.nextCursor,
+              honoredLatest: latestPaging.honoredLatest,
+              byCursor: latestPaging.byCursor,
+              isLoadingOlder: false,
+            ),
+          );
       ref.read(chatMessagesProvider.notifier).setMessages(updatedMessages);
       // Read again: a rename can land while this page was out, and its title
       // is part of the conversation this commit writes.
@@ -1600,7 +1618,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         scope: 'hermes/transcript',
         data: {'errorType': error.runtimeType.toString()},
       );
-      _releaseOlderLoading(sessionId, notifier: pagingNotifier, request: request);
+      _releaseOlderLoading(
+        sessionId,
+        notifier: pagingNotifier,
+        request: request,
+      );
       if (!mounted) return;
       final latestPaging = ref.read(hermesTranscriptPagingProvider);
       final stillThisWindow =
@@ -2099,9 +2121,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (mounted) {
         AdaptiveSnackBar.show(
           context,
-          message: AppLocalizations.of(
-            context,
-          )!.chatDataControlsResponseRunning,
+          message: AppLocalizations.of(context)!
+              .chatDataControlsResponseRunning,
           type: AdaptiveSnackBarType.error,
         );
       }
@@ -4835,8 +4856,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   // in sight: the router keeps a hidden destination's page
                   // mounted with its tickers muted. The work sheet watches
                   // the list itself.
-                  final hermesWork =
-                      TickerMode.valuesOf(context).enabled
+                  final hermesWork = TickerMode.valuesOf(context).enabled
                       ? composerRef.watch(
                           hermesBackgroundWorkProvider.select(
                             (work) => (
@@ -5536,17 +5556,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // none are offered where an agent cannot answer.
       final agents = await readTerminalAgentModelsForPicker(ref);
       if (!mounted || !context.mounted) return;
-      final models = [
-        ...active == null
-            ? loaded
-            : [
-                for (final model in loaded)
-                  if (isLibreChatModel(model) ==
-                      isLibreChatConversation(active))
-                    model,
-              ],
-        ...agents,
-      ];
+      final models = [...chatPickerModels(active, loaded), ...agents];
       if (models.isEmpty) {
         // The native picker opens on nothing: say why there is no list.
         AdaptiveSnackBar.show(
@@ -5910,11 +5920,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
     for (final model in pinned) {
       if (model.id != choice) continue;
-      // As a pick in the full list: an explicit choice, which a late default
-      // or New Chat must not replace.
-      if (applyChatModelPick(ref, model, target: pickTarget)) {
-        ref.read(isManualModelSelectionProvider.notifier).set(true);
-      }
+      applyChatModelPick(ref, model, target: pickTarget);
       break;
     }
     return false;
@@ -6312,11 +6318,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             }
           }
           if (selected != null) {
-            // An explicit choice, which a late default or New Chat must not
-            // replace.
-            if (applyChatModelPick(ref, selected, target: pickTarget)) {
-              ref.read(isManualModelSelectionProvider.notifier).set(true);
-            }
+            applyChatModelPick(ref, selected, target: pickTarget);
           }
         }
         await restoreFocusIfNeeded();
@@ -7126,12 +7128,11 @@ class MarkdownPrewarmEligibilityCache {
   // trimmed copies that can double a loaded transcript's text heap.
   final _eligible = Expando<bool>();
 
-  bool isEligible(ChatMessage message) =>
-      _eligible[message] ??=
-          message.role == 'assistant' &&
-          !message.isStreaming &&
-          message.content.trim().isNotEmpty &&
-          !message.content.contains('data:image/');
+  bool isEligible(ChatMessage message) => _eligible[message] ??=
+      message.role == 'assistant' &&
+      !message.isStreaming &&
+      message.content.trim().isNotEmpty &&
+      !message.content.contains('data:image/');
 }
 
 @visibleForTesting
