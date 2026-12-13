@@ -720,15 +720,11 @@ NativeSheetDetailConfig buildHermesJobDeliveryPage(
       all.where((option) => kinds.contains(option.kind)).toList();
   NativeSheetItemConfig row(HermesDeliveryOption option) {
     final checked = selected.contains(option.target);
-    final locked = checked
-        ? selected.length <= 1
-        : !option.available ||
-              toggleHermesDeliveryTarget(
-                    draft.deliver,
-                    option.target,
-                    selected: true,
-                  ).length >
-                  kMaxHermesJobDeliverCharacters - reserved;
+    final locked = !canToggleHermesDeliveryTarget(
+      selected,
+      option,
+      reservedCharacters: reserved,
+    );
     return NativeSheetItemConfig(
       id: hermesJobRowId('deliver', key, option.target),
       title: hermesDeliveryOptionLabel(l10n, option),

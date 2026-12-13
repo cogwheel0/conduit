@@ -1,7 +1,6 @@
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/widgets.dart';
 
-import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart';
 
 import '../../../l10n/app_localizations.dart';
@@ -161,12 +160,11 @@ class HermesJobDeliveryField extends StatelessWidget {
   ) {
     final callback = onChanged;
     if (callback == null) return null;
-    final checked = selected.contains(option.target);
-    if (checked ? selected.length <= 1 : !option.available) return null;
-    if (!checked &&
-        toggleHermesDeliveryTarget(value, option.target, selected: true)
-                .length >
-            kMaxHermesJobDeliverCharacters - reservedCharacters) {
+    if (!canToggleHermesDeliveryTarget(
+      selected,
+      option,
+      reservedCharacters: reservedCharacters,
+    )) {
       return null;
     }
     return (next) => callback(
