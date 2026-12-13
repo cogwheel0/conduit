@@ -1,0 +1,33 @@
+{
+  "about": "Ad-hoc composer tools follow endpoint capabilities. Saved agents and model specs keep their own tools. MCP rows retain listing order, exclude hidden or agent-only servers and direct disconnected selections to the web app. Prompt answers are keyed by the unique field label, then applied to exact tokens.",
+  "targets":[
+    {"target":"endpoint","allow":["prompts","web","code","files"],"prompts":true,"ids":["librechat:web_search","librechat:execute_code","librechat:file_search"]},
+    {"target":"endpoint","allow":["files"],"prompts":false,"ids":["librechat:file_search"]},
+    {"target":"agent","allow":["prompts","web","code","files"],"prompts":true,"ids":[]},
+    {"target":"spec","allow":["prompts","web","code","files"],"prompts":true,"ids":[]},
+    {"target":"none","allow":["prompts","web","code","files"],"prompts":false,"ids":[]}
+  ],
+  "mcp":{
+    "servers":{
+      "Zinc":{"authenticated":false,"tools":[{},{}]},
+      "Ivory":{},
+      "Copper":{},
+      "Ochre":{"authorizationState":"reauth_required"},
+      "Umber":{"authenticated":false},
+      "Amber":{"authenticated":false}
+    },
+    "status":{
+      "Zinc":{"connectionState":"connected"},
+      "Ochre":{"connectionState":"connected"},
+      "Umber":{"requestScoped":true,"authorizationState":"authorized"}
+    },
+    "settings":{"Ivory":{"chatMenu":false},"Copper":{"consumeOnly":true}},
+    "ids":["librechat:web_search","librechat:mcp:Zinc","librechat:mcp:Ochre","librechat:mcp:Umber","librechat:mcp:Amber"],
+    "connect":["librechat:mcp:Ochre","librechat:mcp:Amber"]
+  },
+  "forms":[
+    {"input":"{{ink:red|blue}} {{ink}} {{ink:red|blue}}","answers":{"ink":"teal","ink 2":"wash"},"fields":[{"name":"ink","options":["red","blue"],"default":"red","hint":"red | blue"},{"name":"ink 2","options":[]}],"filled":"teal wash teal"},
+    {"input":"{{area:north, east||south}} {{mark:a\"b|c}}","answers":{"area":"","mark":"c"},"fields":[{"name":"area","options":[],"default":"north, east","hint":"north, east | south"},{"name":"mark","options":[],"default":"a\"b","hint":"a\"b | c"}],"filled":"{{area:north, east||south}} c"},
+    {"input":"{{}} by {{ current_user }}","answers":{"value":"Dawn"},"user":"Kite","fields":[{"name":"value","options":[]}],"filled":"Dawn by Kite"}
+  ]
+}
