@@ -281,7 +281,7 @@ test "image-only models accept photos from the library or camera and preserve dr
 test "Direct file limits reflect the tray and close without losing the draft"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
-  answer source attachmentTarget with {"files":true,"images":true,"serverFiles":false,"compare":false,"id":"device","backend":"device","limits":{"maxImages":3,"maxDocuments":4,"documentSize":"2 MB","imageTotal":"5 MB","pdfTotal":"","extensions":"txt, md"}}
+  answer source attachmentTarget with {"files":true,"images":true,"serverFiles":false,"compare":false,"id":"device","backend":"device","limits":{"maxImages":3,"maxDocuments":4,"documentSize":"2 MB","imageTotal":"5 MB","pdfTotal":"4 MB","extensions":"txt, md"}}
   answer source uploadFiles with [{"preview":"","owner":"","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"device"}]
   clock data
   tap "new"
@@ -302,7 +302,12 @@ test "Direct file limits reflect the tray and close without losing the draft"
   clock settle
   expect tree has "image-budget"
   expect text "document-budget" == "Documents (1/4) · 2 MB each"
+  expect text "pdf-budget" == "PDFs · 4 MB total"
+  answer source attachmentTarget with {"files":true,"images":true,"serverFiles":false,"compare":false,"id":"device","backend":"device","limits":{"maxImages":3,"maxDocuments":4,"documentSize":"2 MB","imageTotal":"5 MB","pdfTotal":"","extensions":"txt, md"}}
+  clock data
+  clock settle
   expect tree missing "pdf-budget"
+  expect tree has "document-budget"
   tap "close-limits"
   clock settle
   expect text "composer" == "Fern"

@@ -1239,14 +1239,14 @@ test('server files belong to one account and send by id without an upload',async
 })
 
 test('photo-only models accept images and recheck support before uploading',async()=>{
-  let images=true, files=false, uploads=0
+  let images=true, files=false, pdf=false, uploads=0
   const host:NativeModule={
     available:true,watch(){},call(){throw Error('No synchronous RPC')},
     async later({method}){
       if(method==='system.handshake')return {result:{}}
       if(method==='composer.options')return {result:{
         attachmentRoute:{destination:'device'},attachments:{files,images},
-        directLimits:{images,pdf:false,maxImages:3,maxDocuments:4,maxDocumentBytes:2048,
+        directLimits:{images,pdf,maxImages:3,maxDocuments:4,maxDocumentBytes:2048,
           maxImageBytesTotal:5120,maxPdfBytesTotal:4096,documentExtensions:['txt','md']},
       }}
       if(method!=='upload')throw Error('Unexpected request')
@@ -1266,7 +1266,9 @@ test('photo-only models accept images and recheck support before uploading',asyn
   files=true
   images=false
   expect(await target()).toMatchObject({id:'device',images:false,files:true,
-    limits:{maxDocuments:4,documentSize:'2 KiB',imageTotal:'',extensions:'txt, md'}})
+    limits:{maxDocuments:4,documentSize:'2 KiB',imageTotal:'',pdfTotal:'',extensions:'txt, md'}})
+  pdf=true
+  expect((await target()).limits?.pdfTotal).toBe('4 KiB')
   await expect(upload('image/png')).rejects.toThrow()
   expect(uploads).toBe(1)
 })
