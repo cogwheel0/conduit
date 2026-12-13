@@ -8,7 +8,10 @@ mixin _NotesApi on _ApiServiceBase {
   /// Get all notes with user information.
   /// Returns a record with (notes data, feature enabled flag).
   /// When the notes feature is disabled server-side (403), returns ([], false).
-  Future<(List<Map<String, dynamic>>, bool)> getNotes({int? page}) async {
+  Future<(List<Map<String, dynamic>>, bool)> getNotes({
+    int? page,
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
     try {
       _traceApi('Fetching notes${page == null ? '' : ', page: $page'}');
       final queryParams = <String, dynamic>{};
@@ -16,6 +19,7 @@ mixin _NotesApi on _ApiServiceBase {
       final response = await _dio.get(
         '/api/v1/notes/',
         queryParameters: queryParams.isEmpty ? null : queryParams,
+        options: _withAuthSnapshot(Options(), authSnapshot),
       );
       DebugLogger.log(
         'fetch-status',
@@ -127,6 +131,7 @@ mixin _NotesApi on _ApiServiceBase {
     meta: meta,
     accessControl: accessControl,
   );
+
   /// [pageId] names the page of an Open WebUI 0.12.5+ note that `data`'s
   /// content belongs to; older servers ignore it.
   Future<Map<String, dynamic>> updateNoteForSession(
@@ -208,11 +213,13 @@ mixin _NotesApi on _ApiServiceBase {
     required String title,
     required Map<String, dynamic> data,
     Map<String, dynamic>? meta,
+    ApiAuthSnapshot? authSnapshot,
   }) async {
     try {
       final response = await _dio.post(
         '/api/v1/notes/create',
         data: {'title': title, 'data': data, 'meta': ?meta},
+        options: _withAuthSnapshot(Options(), authSnapshot),
       );
       return _requireResponseMap(response.data, 'createNoteRaw');
     } on DioException catch (e) {
@@ -232,10 +239,15 @@ mixin _NotesApi on _ApiServiceBase {
   /// body (400/422) -> [SyncRejectedException].
   Future<Map<String, dynamic>?> updateNoteRaw(
     String id,
-    Map<String, dynamic> patch,
-  ) async {
+    Map<String, dynamic> patch, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
     try {
-      final response = await _dio.post('/api/v1/notes/$id/update', data: patch);
+      final response = await _dio.post(
+        '/api/v1/notes/$id/update',
+        data: patch,
+        options: _withAuthSnapshot(Options(), authSnapshot),
+      );
       return _requireResponseMap(response.data, 'updateNoteRaw $id');
     } on DioException catch (e) {
       final code = e.response?.statusCode;
@@ -260,9 +272,12 @@ mixin _NotesApi on _ApiServiceBase {
 
   /// DELETE `/api/v1/notes/{id}/delete`. `true` on success; 404 -> `false`
   /// (already gone, no throw); 401/403 -> [SyncTerminalException].
-  Future<bool> deleteNoteRaw(String id) async {
+  Future<bool> deleteNoteRaw(String id, {ApiAuthSnapshot? authSnapshot}) async {
     try {
-      final response = await _dio.delete('/api/v1/notes/$id/delete');
+      final response = await _dio.delete(
+        '/api/v1/notes/$id/delete',
+        options: _withAuthSnapshot(Options(), authSnapshot),
+      );
       return response.data == true;
     } on DioException catch (e) {
       final code = e.response?.statusCode;
@@ -285,9 +300,15 @@ mixin _NotesApi on _ApiServiceBase {
   ///
   /// Returns the note map after the flip; null on 404; 401/403 ->
   /// [SyncTerminalException].
-  Future<Map<String, dynamic>?> togglePinNoteRaw(String id) async {
+  Future<Map<String, dynamic>?> togglePinNoteRaw(
+    String id, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
     try {
-      final response = await _dio.post('/api/v1/notes/$id/pin');
+      final response = await _dio.post(
+        '/api/v1/notes/$id/pin',
+        options: _withAuthSnapshot(Options(), authSnapshot),
+      );
       return _requireResponseMap(response.data, 'togglePinNoteRaw $id');
     } on DioException catch (e) {
       final code = e.response?.statusCode;

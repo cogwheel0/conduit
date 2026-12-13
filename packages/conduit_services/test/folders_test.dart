@@ -3,6 +3,8 @@ library;
 
 import 'dart:async';
 
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show ApiAuthSnapshot;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -49,6 +51,7 @@ final class _FolderApi extends ApiService {
 
   @override
   Future<Map<String, dynamic>> createFolder({
+    ApiAuthSnapshot? authSnapshot,
     required String name,
     String? parentId,
     Map<String, dynamic>? data,
@@ -78,12 +81,20 @@ final class _FolderApi extends ApiService {
   }
 
   @override
-  Future<void> updateFolderParent(String id, String? parentId) async {
+  Future<void> updateFolderParent(
+    String id,
+    String? parentId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
     calls.add('move $id to ${parentId ?? 'top'}');
   }
 
   @override
-  Future<bool> deleteFolderRaw(String id, {bool deleteContents = false}) async {
+  Future<bool> deleteFolderRaw(
+    String id, {
+    bool deleteContents = false,
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
     calls.add('delete $id, contents $deleteContents');
     return true;
   }

@@ -89,7 +89,11 @@ class _DetailApi extends ApiService {
   final deletedFolders = <String>[];
 
   @override
-  Future<bool> deleteFolderRaw(String id, {bool deleteContents = false}) async {
+  Future<bool> deleteFolderRaw(
+    String id, {
+    bool deleteContents = false,
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
     deletedFolders.add('$id, contents $deleteContents');
     await deleteGate?.future;
     return true;

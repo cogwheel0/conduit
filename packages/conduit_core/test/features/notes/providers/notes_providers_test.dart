@@ -1734,7 +1734,10 @@ class _FakeNotesApiService extends ApiService {
   final updatedIds = <String>[];
 
   @override
-  Future<(List<Map<String, dynamic>>, bool)> getNotes({int? page}) async {
+  Future<(List<Map<String, dynamic>>, bool)> getNotes({
+    int? page,
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
     notesListRequests++;
     final gate = notesGate;
     if (gate != null) {

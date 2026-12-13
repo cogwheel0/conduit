@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart'
     show folderFromRow;
@@ -59,7 +61,11 @@ final class _ServerApi extends ApiService {
   }
 
   @override
-  Future<void> updateFolderParent(String id, String? parentId) async {
+  Future<void> updateFolderParent(
+    String id,
+    String? parentId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
     calls.add('move $id');
     sent.complete();
     await hold?.future;
@@ -67,7 +73,11 @@ final class _ServerApi extends ApiService {
   }
 
   @override
-  Future<bool> deleteFolderRaw(String id, {bool deleteContents = false}) async {
+  Future<bool> deleteFolderRaw(
+    String id, {
+    bool deleteContents = false,
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
     calls.add('delete $id, contents $deleteContents');
     return server.deleteFolder(id, deleteContents: deleteContents);
   }
