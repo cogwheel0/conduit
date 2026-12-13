@@ -19,3 +19,32 @@ Future<Channel> createGroupChannel(
   );
   return Channel.fromJson(json);
 }
+
+/// A manager may post and see Edit in the list. The owner/admin flag in
+/// the channel summary is narrower, and also governs deletion.
+({bool ownerOrAdmin, bool edit, bool post, bool delete, bool leave})
+channelActions(
+  Channel channel, {
+  required String? userId,
+  required bool admin,
+}) {
+  final owns = admin || (userId != null && channel.userId == userId);
+  final manages = owns || channel.isManager;
+  return (
+    ownerOrAdmin: owns,
+    edit: !channel.isDm && manages,
+    post: channel.writeAccess || manages,
+    delete: !channel.isDm && owns,
+    leave: channel.isDm || channel.isGroup,
+  );
+}
+
+/// An omitted description stays omitted. An explicit blank clears it.
+({String name, String? description})? channelEditFields(
+  String name,
+  String? description,
+) {
+  final title = name.trim();
+  if (title.isEmpty) return null;
+  return (name: title, description: description?.trim());
+}
