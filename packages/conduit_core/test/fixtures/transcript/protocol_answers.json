@@ -3,6 +3,7 @@
   "cases": [
     {
       "name": "Ordinary answer with a catalog match",
+      "inline": ["copy", "tts", "regenerate"], "more": ["share", "delete"],
       "displayName": "Cedar", "matchedModelId": "m",
       "canRegenerate": true,
       "enabled": ["copy", "regenerate", "share", "delete"], "disabled": ["tts"]
@@ -24,6 +25,7 @@
     },
     {
       "name": "A rejected effort offers both retries",
+      "preferred": ["regenerate", "unknown", "usage", "copy"], "inline": ["retry", "copy"], "more": ["tts", "retry-without-effort", "share", "delete"],
       "rejected": true, "canRegenerate": true,
       "enabled": ["copy", "retry", "retry-without-effort", "share", "delete"], "disabled": ["tts"],
       "order": ["copy", "tts", "retry", "retry-without-effort", "share", "delete"]
@@ -40,6 +42,7 @@
     },
     {
       "name": "No question loaded",
+      "inline": ["copy", "tts", "regenerate"], "more": ["share"],
       "partial": true, "canRegenerate": false,
       "enabled": ["copy", "share"], "disabled": ["tts", "regenerate"]
     },
@@ -75,11 +78,13 @@
     },
     {
       "name": "Still streaming",
+      "preferred": [], "inline": [], "more": ["copy", "tts", "regenerate", "share"],
       "streaming": true, "canRegenerate": false,
       "enabled": [], "disabled": ["copy", "tts", "regenerate", "share"]
     },
     {
       "name": "Merge in progress on this answer",
+      "preferred": ["merge"], "inline": ["stop-merge"], "more": ["copy", "tts", "regenerate", "share"],
       "mergeTarget": "a", "canRegenerate": false,
       "enabled": ["copy", "stop-merge", "share"], "disabled": ["tts", "regenerate"]
     },

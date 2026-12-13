@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-518deb61b078"
+public let protocolVersion = "wire-6d27160e6098"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -3992,17 +3992,30 @@ public struct AnswerPresentationDto: Codable, Equatable, Sendable {
   public var canRegenerate: Bool
   /// In display order. Hosts omit unsupported ids and never infer missing actions.
   public var footerActions: [AnswerFooterActionDto]
+  /// Ordered by the core's messageActionLayout, including disabled actions.
+  /// Together these lists partition [footerActions] by id exactly once.
+  /// Preferences naming unavailable actions add nothing. Clients look up
+  /// each id in [footerActions] and skip actions they cannot present.
+  /// If either list is absent, use the previous [footerActions] layout.
+  /// An empty list is intentional. Re-read after settings.changed.
+  public var inlineActionIds: [String]?
+  /// The More menu in display order. See [inlineActionIds].
+  public var moreActionIds: [String]?
 
   public init(
     displayName: String? = nil,
     matchedModelId: String? = nil,
     canRegenerate: Bool,
-    footerActions: [AnswerFooterActionDto]
+    footerActions: [AnswerFooterActionDto],
+    inlineActionIds: [String]? = nil,
+    moreActionIds: [String]? = nil
   ) {
     self.displayName = displayName
     self.matchedModelId = matchedModelId
     self.canRegenerate = canRegenerate
     self.footerActions = footerActions
+    self.inlineActionIds = inlineActionIds
+    self.moreActionIds = moreActionIds
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -4010,6 +4023,8 @@ public struct AnswerPresentationDto: Codable, Equatable, Sendable {
     case matchedModelId
     case canRegenerate
     case footerActions
+    case inlineActionIds
+    case moreActionIds
   }
 
   public init(from decoder: Decoder) throws {
@@ -4018,6 +4033,8 @@ public struct AnswerPresentationDto: Codable, Equatable, Sendable {
     self.matchedModelId = try container.decodeIfPresent(String.self, forKey: .matchedModelId)
     self.canRegenerate = try container.decode(Bool.self, forKey: .canRegenerate)
     self.footerActions = try container.decode([AnswerFooterActionDto].self, forKey: .footerActions)
+    self.inlineActionIds = try container.decodeIfPresent([String].self, forKey: .inlineActionIds)
+    self.moreActionIds = try container.decodeIfPresent([String].self, forKey: .moreActionIds)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -4026,6 +4043,8 @@ public struct AnswerPresentationDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.matchedModelId, forKey: .matchedModelId)
     try container.encode(self.canRegenerate, forKey: .canRegenerate)
     try container.encode(self.footerActions, forKey: .footerActions)
+    try container.encodeIfPresent(self.inlineActionIds, forKey: .inlineActionIds)
+    try container.encodeIfPresent(self.moreActionIds, forKey: .moreActionIds)
   }
 }
 

@@ -14,7 +14,11 @@
         "enabled": true,
         "showsStop": false
       }
-    ]
+    ],
+    "inlineActionIds": [
+      "copy"
+    ],
+    "moreActionIds": []
   },
   "streaming": false,
   "versions": [

@@ -6413,4 +6413,6 @@ const _answer = AnswerPresentationDto(
   matchedModelId: 'fake-model',
   canRegenerate: false,
   footerActions: [_copyAction],
+  inlineActionIds: ['copy'],
+  moreActionIds: [],
 );

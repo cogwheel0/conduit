@@ -96,6 +96,7 @@ void main() {
       ];
       final result =
           AnswerPresentations(
+            inlineMessageActions: (row['preferred'] as List?)?.cast<String>(),
             messages: messages,
             models: models,
             lookup: chatModelLookup(models),
@@ -126,6 +127,13 @@ void main() {
       }
       expect(result.canRegenerate, row['canRegenerate']);
       final actions = result.footerActions;
+      final inline = result.inlineActionIds!;
+      final more = result.moreActionIds!;
+      expect([...inline, ...more], unorderedEquals(actions.map((a) => a.id)));
+      if (row.containsKey('inline')) {
+        expect(inline, row['inline']);
+        expect(more, row['more']);
+      }
       expect(actions.where((a) => a.enabled).map((a) => a.id), row['enabled']);
       expect(
         actions.where((a) => !a.enabled).map((a) => a.id),
