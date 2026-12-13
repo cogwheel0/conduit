@@ -1,0 +1,56 @@
+{
+  "ownership": [
+    {"generation": 3, "latest": 3, "active": "self", "publish": true, "delete": true},
+    {"generation": 3, "latest": 3, "active": "self", "cancel": true, "publish": false, "delete": true},
+    {"generation": 3, "latest": 3, "active": null, "publish": false, "delete": true},
+    {"generation": 3, "latest": 4, "active": "replacement", "publish": false, "delete": false},
+    {"generation": 3, "latest": 4, "active": null, "publish": false, "delete": false},
+    {"generation": 3, "latest": null, "active": null, "publish": false, "delete": false}
+  ],
+  "cancellation": [
+    {"handler": "none", "queueOwnsCleanup": false, "calls": 0},
+    {"handler": "unavailable", "queueOwnsCleanup": false, "calls": 0},
+    {"handler": "installed", "queueOwnsCleanup": true, "calls": 1},
+    {"handler": "late", "queueOwnsCleanup": true, "calls": 1}
+  ],
+  "retry": [
+    {"status": "pending", "retry": false},
+    {"status": "uploading", "retry": false},
+    {"status": "completed", "retry": false},
+    {"status": "failed", "remote": true, "retry": false},
+    {"status": "failed", "retry": true},
+    {"status": "failed", "queue": "pending", "retry": false},
+    {"status": "failed", "queue": "uploading", "retry": false},
+    {"status": "failed", "queue": "completed", "retry": true},
+    {"status": "failed", "queue": "failed", "retry": true},
+    {"status": "failed", "queue": "cancelled", "retry": true},
+    {"status": "failed", "queue": "missing", "retry": true}
+  ],
+  "nativeOwners": [
+    {"model": "openWebUi", "owner": "durableQueue"},
+    {"model": "direct", "owner": "composer"},
+    {"model": "hermes", "owner": "composer"},
+    {"model": "libreChat", "owner": "unavailable"}
+  ],
+  "admission": [
+    {"text": "   ", "id": "empty", "ready": true, "model": true, "native": false, "step": "wait"},
+    {"text": "Comet", "ready": true, "model": true, "native": false, "step": "process"},
+    {"text": "Comet", "id": "comet", "ready": false, "model": true, "native": true, "step": "wait"},
+    {"text": "Comet", "id": "comet", "ready": true, "model": false, "native": true, "step": "wait"},
+    {"text": "Comet", "id": "comet", "ready": true, "model": true, "native": true, "step": "process"}
+  ],
+  "acknowledgement": [
+    {"id": null, "result": "processed", "send": true, "sent": [], "ack": false, "next": "wait"},
+    {"id": "ice", "result": "retry", "send": true, "sent": [], "ack": false, "next": "wait"},
+    {"id": "rock", "result": "consumed", "send": true, "sent": ["rock"], "ack": true, "next": "wait"},
+    {"id": "dust", "result": "processed", "send": true, "sent": ["dust"], "ack": true, "next": "wait"},
+    {"id": "tail", "result": "processed", "send": false, "sent": ["tail"], "ack": false, "next": "acknowledge"}
+  ],
+  "batches": [
+    {"items": ["owned", "duplicate", "reject"], "rollback": [2, 1], "result": "retry", "receipts": []},
+    {"items": ["duplicate", "owned"], "rollback": [0], "result": "processed", "receipts": [0, 1]},
+    {"items": ["owned", "duplicate"], "unlinkFailures": 1, "rollback": [1, 1], "result": "processed", "receipts": [0, 1]},
+    {"items": ["duplicate"], "unlinkFailures": 4, "rollback": [0, 0, 0, 0], "result": "retry", "receipts": [], "retryBlocked": true}
+  ],
+  "receipt": {"id": "batch-orbit", "ordinal": 2, "key": "native-share-v2:39f1183b5b3e3f51ec994d0b4d1b7df4059d5f6691ce8aebfa27e82ebcc035a3:2"}
+}
