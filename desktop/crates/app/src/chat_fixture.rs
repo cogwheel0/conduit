@@ -49,6 +49,21 @@ pub const MESSAGES: usize = 10_000;
 /// The streamed answer's length.
 pub const ANSWER_CHARS: usize = 32 * 1024;
 
+pub(crate) fn model(id: &str, name: &str, pinned: bool) -> ModelSummary {
+    ModelSummary {
+        id: id.into(),
+        name: name.into(),
+        description: None,
+        pinned,
+        capabilities: vec![],
+        connection: None,
+        ollama: None,
+        logo: None,
+        agent: None,
+        device: None,
+    }
+}
+
 /// A daemon that answers from memory.
 pub(crate) struct FixtureDaemon {
     pub(crate) chat: Value,
@@ -60,28 +75,8 @@ impl Daemon for FixtureDaemon {
             "chats.get" => Ok(self.chat.clone()),
             "models.list" | "models.select" => Ok(serde_json::to_value(ModelList {
                 models: vec![
-                    ModelSummary {
-                        id: "fixture-model".into(),
-                        name: "Fixture model".into(),
-                        description: None,
-                        pinned: true,
-                        capabilities: vec![],
-                        connection: None,
-                        logo: None,
-                        agent: None,
-                        device: None,
-                    },
-                    ModelSummary {
-                        id: "fixture-model-2".into(),
-                        name: "Second fixture model".into(),
-                        description: None,
-                        pinned: false,
-                        capabilities: vec![],
-                        connection: None,
-                        logo: None,
-                        agent: None,
-                        device: None,
-                    },
+                    model("fixture-model", "Fixture model", true),
+                    model("fixture-model-2", "Second fixture model", false),
                 ],
                 selected_id: Some("fixture-model".into()),
                 ..Default::default()

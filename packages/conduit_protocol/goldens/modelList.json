@@ -12,6 +12,10 @@
       "pinned": false,
       "capabilities": [],
       "connection": "Home Ollama",
+      "ollama": {
+        "profileId": "home",
+        "remoteModelId": "llama3"
+      },
       "logo": "meta"
     },
     {

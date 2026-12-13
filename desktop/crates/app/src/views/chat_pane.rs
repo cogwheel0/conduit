@@ -6189,17 +6189,7 @@ mod tests {
             });
             // Each chat's list answers with a model to name.
             daemon.returns::<methods::ModelsList>(conduit_protocol::ModelList {
-                models: vec![conduit_protocol::ModelSummary {
-                    id: "k".into(),
-                    name: "Kestrel".into(),
-                    description: None,
-                    pinned: false,
-                    capabilities: vec![],
-                    connection: None,
-                    logo: None,
-                    agent: None,
-                    device: None,
-                }],
+                models: vec![crate::chat_fixture::model("k", "Kestrel", false)],
                 selected_id: Some("k".into()),
                 ..Default::default()
             });

@@ -3,6 +3,20 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 part 'models.freezed.dart';
 part 'models.g.dart';
 
+/// The model memory controls a picker can open on a self-hosted, device
+/// connection. A snapshot, not a grant. Read direct.ollamaModels again on
+/// opening it. Actions use the current profile and provider model id.
+@freezed
+abstract class OllamaModelRef with _$OllamaModelRef {
+  const factory OllamaModelRef({
+    required String profileId,
+    required String remoteModelId,
+  }) = _OllamaModelRef;
+
+  factory OllamaModelRef.fromJson(Map<String, dynamic> json) =>
+      _$OllamaModelRefFromJson(json);
+}
+
 /// A model the active server offers.
 @freezed
 abstract class ModelSummary with _$ModelSummary {
@@ -23,6 +37,9 @@ abstract class ModelSummary with _$ModelSummary {
     /// server's own. Two connections can offer a model of the same name,
     /// and the server may too.
     String? connection,
+
+    /// Absent for Ollama Cloud, server-relayed and non-Ollama models.
+    OllamaModelRef? ollama,
 
     /// A direct model's maker (or provider): the id of a logo in the
     /// app's bundled models.dev catalog (`openai`, `ollama-cloud`). Null

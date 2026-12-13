@@ -70,6 +70,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'passwordLogin': PasswordLogin.fromJson,
       'apiKeyLogin': ApiKeyLogin.fromJson,
       'externalAuthCompletion': ExternalAuthCompletion.fromJson,
+      'ollamaModelRef': OllamaModelRef.fromJson,
       'modelSummary': ModelSummary.fromJson,
       'modelList': ModelList.fromJson,
       'selectModel': SelectModel.fromJson,

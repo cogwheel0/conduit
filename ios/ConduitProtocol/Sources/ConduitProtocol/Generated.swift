@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-5c8d124b9b8f"
+public let protocolVersion = "wire-518deb61b078"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -32719,6 +32719,39 @@ public struct MergeProgress: Codable, Equatable, Sendable {
   }
 }
 
+/// The model memory controls a picker can open on a self-hosted, device
+/// connection. A snapshot, not a grant. Read direct.ollamaModels again on
+/// opening it. Actions use the current profile and provider model id.
+public struct OllamaModelRef: Codable, Equatable, Sendable {
+  public var profileId: String
+  public var remoteModelId: String
+
+  public init(
+    profileId: String,
+    remoteModelId: String
+  ) {
+    self.profileId = profileId
+    self.remoteModelId = remoteModelId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case profileId
+    case remoteModelId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.profileId = try container.decode(String.self, forKey: .profileId)
+    self.remoteModelId = try container.decode(String.self, forKey: .remoteModelId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.profileId, forKey: .profileId)
+    try container.encode(self.remoteModelId, forKey: .remoteModelId)
+  }
+}
+
 /// A model the active server offers.
 public struct ModelSummary: Codable, Equatable, Sendable {
   public var id: String
@@ -32734,6 +32767,8 @@ public struct ModelSummary: Codable, Equatable, Sendable {
   /// server's own. Two connections can offer a model of the same name,
   /// and the server may too.
   public var connection: String?
+  /// Absent for Ollama Cloud, server-relayed and non-Ollama models.
+  public var ollama: OllamaModelRef?
   /// A direct model's maker (or provider): the id of a logo in the
   /// app's bundled models.dev catalog (`openai`, `ollama-cloud`). Null
   /// draws the model's initial.
@@ -32754,6 +32789,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     pinned: Bool = false,
     capabilities: [String] = [],
     connection: String? = nil,
+    ollama: OllamaModelRef? = nil,
     logo: String? = nil,
     agent: TerminalAgentDto? = nil,
     device: String? = nil
@@ -32764,6 +32800,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     self.pinned = pinned
     self.capabilities = capabilities
     self.connection = connection
+    self.ollama = ollama
     self.logo = logo
     self.agent = agent
     self.device = device
@@ -32776,6 +32813,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     case pinned
     case capabilities
     case connection
+    case ollama
     case logo
     case agent
     case device
@@ -32789,6 +32827,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     self.pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
     self.capabilities = try container.decodeIfPresent([String].self, forKey: .capabilities) ?? []
     self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+    self.ollama = try container.decodeIfPresent(OllamaModelRef.self, forKey: .ollama)
     self.logo = try container.decodeIfPresent(String.self, forKey: .logo)
     self.agent = try container.decodeIfPresent(TerminalAgentDto.self, forKey: .agent)
     self.device = try container.decodeIfPresent(String.self, forKey: .device)
@@ -32802,6 +32841,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     try container.encode(self.pinned, forKey: .pinned)
     try container.encode(self.capabilities, forKey: .capabilities)
     try container.encodeIfPresent(self.connection, forKey: .connection)
+    try container.encodeIfPresent(self.ollama, forKey: .ollama)
     try container.encodeIfPresent(self.logo, forKey: .logo)
     try container.encodeIfPresent(self.agent, forKey: .agent)
     try container.encodeIfPresent(self.device, forKey: .device)
@@ -54939,6 +54979,7 @@ public enum Conformance {
     "OkResult",
     "OllamaModelAction",
     "OllamaModelList",
+    "OllamaModelRef",
     "OllamaModelStatus",
     "OpenChat",
     "OpenUrl",
@@ -55773,6 +55814,7 @@ public enum Conformance {
     case "OkResult": return try json.roundTrip(OkResult.self)
     case "OllamaModelAction": return try json.roundTrip(OllamaModelAction.self)
     case "OllamaModelList": return try json.roundTrip(OllamaModelList.self)
+    case "OllamaModelRef": return try json.roundTrip(OllamaModelRef.self)
     case "OllamaModelStatus": return try json.roundTrip(OllamaModelStatus.self)
     case "OpenChat": return try json.roundTrip(OpenChat.self)
     case "OpenUrl": return try json.roundTrip(OpenUrl.self)

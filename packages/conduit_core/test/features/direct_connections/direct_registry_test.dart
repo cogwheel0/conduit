@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/model.dart';
@@ -12,6 +14,55 @@ import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('only current self-hosted Ollama models offer picker controls', () {
+    final fixture = jsonDecode(
+      File('test/fixtures/transcript/ollama_picker.json').readAsStringSync(),
+    ) as Map;
+    final remote = DirectRemoteModel(id: fixture['remoteModelId'] as String);
+    for (final row in fixture['cases'] as List) {
+      final registry = DirectModelRegistry();
+      final profile = DirectConnectionProfile(
+        id: fixture['profileId'] as String,
+        name: 'Orchard',
+        adapterKey: row['provider'] == 'openai'
+            ? kOpenAiCompatibleAdapterKey
+            : kOllamaAdapterKey,
+        baseUrl: row['provider'] == 'cloud'
+            ? 'https://ollama.com'
+            : 'https://orchard.invalid',
+      );
+      final relay = row['relay'] == true;
+      final model = registry
+          .replaceProfileModels(
+            profile,
+            [remote],
+            source: relay
+                ? DirectModelSource.openWebUi
+                : DirectModelSource.device,
+            openWebUiUrlIndex: relay ? 0 : null,
+          )
+          .single;
+      if (row['recreated'] == true) {
+        registry.removeProfile(profile.id);
+        registry.replaceProfileModels(profile, [remote]);
+      }
+      final binding = registry.ollamaForPicker(
+        row['copy'] == true ? Model.fromJson(model.toJson()) : model,
+        [
+          if (row['missing'] != true)
+            row['edited'] == true
+                ? profile.copyWith(baseUrl: 'https://other.invalid')
+                : profile,
+        ],
+      );
+      expect(binding != null, row['available'], reason: row['name'] as String);
+      if (binding != null) {
+        expect(binding.profileId, profile.id);
+        expect(binding.remoteModelId, remote.id);
+      }
+    }
+  });
+
   test('stable model ids round-trip arbitrary provider ids', () {
     final encoded = DirectModelId.encode('profile-one', 'org/model:版本');
     final decoded = DirectModelId.decode(encoded);

@@ -1,0 +1,14 @@
+{
+  "profileId": "orchard",
+  "remoteModelId": "local/elm:tiny",
+  "cases": [
+    {"name": "self-hosted Ollama", "provider": "ollama", "available": true},
+    {"name": "Ollama Cloud", "provider": "cloud", "available": false},
+    {"name": "OpenAI-compatible", "provider": "openai", "available": false},
+    {"name": "relayed by Open WebUI", "provider": "ollama", "relay": true, "available": false},
+    {"name": "same id and metadata on a copy", "provider": "ollama", "copy": true, "available": false},
+    {"name": "profile missing", "provider": "ollama", "missing": true, "available": false},
+    {"name": "connection edited", "provider": "ollama", "edited": true, "available": false},
+    {"name": "deleted then recreated", "provider": "ollama", "recreated": true, "available": false}
+  ]
+}

@@ -5691,17 +5691,7 @@ mod tests {
     /// [daemon] answers `models.list` with one model to name.
     fn lists_a_model(daemon: &FakeDaemon) {
         daemon.returns::<conduit_protocol::methods::ModelsList>(conduit_protocol::ModelList {
-            models: vec![conduit_protocol::ModelSummary {
-                id: "k".into(),
-                name: "Kestrel".into(),
-                description: None,
-                pinned: false,
-                capabilities: vec![],
-                connection: None,
-                logo: None,
-                agent: None,
-                device: None,
-            }],
+            models: vec![crate::chat_fixture::model("k", "Kestrel", false)],
             selected_id: Some("k".into()),
             ..Default::default()
         });
