@@ -1,0 +1,19 @@
+{
+  "about":"Unspecified flags are false. An absent owner or viewer does not establish ownership. leave is membership eligibility, independent of which menu shows it.",
+  "actions":[
+    {"channel":{},"expected":[]},
+    {"channel":{"type":"group","user_id":"a"},"viewer":"a","expected":["ownerOrAdmin","edit","post","delete","leave"]},
+    {"channel":{"type":"group","user_id":"a","is_manager":true},"viewer":"b","expected":["edit","post","leave"]},
+    {"channel":{"type":"dm","is_manager":true},"viewer":"a","admin":true,"expected":["ownerOrAdmin","post","leave"]},
+    {"channel":{"type":"dm"},"viewer":"b","expected":["leave"]},
+    {"channel":{"write_access":true},"viewer":"b","expected":["post"]},
+    {"channel":{"user_id":"a"},"viewer":"b","admin":true,"expected":["ownerOrAdmin","edit","post","delete"]},
+    {"channel":{"type":"group","user_id":"a"},"viewer":"b","expected":["leave"]}
+  ],
+  "fields":[
+    {"name":"  ","description":"topic","expected":null},
+    {"name":" Fern ","description":"  green  ","expected":{"name":"Fern","description":"green"}},
+    {"name":"Fern","description":" ","expected":{"name":"Fern","description":""}},
+    {"name":"Fern","expected":{"name":"Fern","description":null}}
+  ]
+}

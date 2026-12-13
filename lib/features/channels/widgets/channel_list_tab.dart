@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
 
+import 'package:conduit_core/features/channels/utils/channel_actions.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -146,11 +147,12 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
     }
 
     final user = ref.read(currentUserProvider2);
-    final canManage =
-        user?.role == 'admin' ||
-        channel.userId == user?.id ||
-        channel.isManager;
-    if (!canManage) {
+    final actions = channelActions(
+      channel,
+      userId: user?.id,
+      admin: user?.role == 'admin',
+    );
+    if (!actions.edit) {
       return notificationActions;
     }
 
@@ -470,10 +472,7 @@ class _ChannelTile extends ConsumerWidget {
         trailing: unread <= 0
             ? null
             : Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 2,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
                   color: Theme.of(context).colorScheme.primary,
                   borderRadius: BorderRadius.circular(12),
