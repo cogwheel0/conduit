@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/calendar/calendar_agenda_layout.dart';
 import 'package:conduit_core/features/calendar/calendar_time.dart';
@@ -150,6 +153,80 @@ void main() {
       check(on(const CalendarWallTime(2026, 3, 12)))
           .equals(const CalendarRowEndsAt(CalendarWallTime(2026, 3, 12, 7)));
     });
+  });
+
+  final fixture = jsonDecode(
+    File('test/fixtures/calendar_editor.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+  test('month clips midnight spans and gives scheduled tasks a single day', () {
+    CalendarWallTime wall(Object? value) =>
+        CalendarWallTime.fromFields(DateTime.parse(value as String));
+    int at(Object? value) => nanosecondsFromWallTime(wall(value), _zone);
+    final month = wall(fixture['month']);
+    final data = CalendarAgendaData(
+      range: CalendarRange.days(month, calendarDaysInMonth(month), zone: _zone),
+      calendars: [
+        for (final row
+            in (fixture['calendars'] as List).cast<Map<String, dynamic>>())
+          CalendarModel(
+            id: row['id'] as String,
+            name: '',
+            userId: 'u',
+            color: row['color'] as String,
+          ),
+      ],
+      items: [
+        for (final row
+            in (fixture['items'] as List).cast<Map<String, dynamic>>())
+          if (row['scheduled'] == true)
+            ScheduledTaskCalendarEntry(
+              id: row['id'] as String,
+              title: '',
+              startAtNs: at(row['start']),
+            )
+          else
+            CalendarEventModel(
+              id: row['id'] as String,
+              calendarId: 'a',
+              userId: 'u',
+              title: '',
+              startAtNs: at(row['start']),
+              endAtNs: row['end'] == null ? null : at(row['end']),
+              color: row['color'] as String?,
+            ),
+      ],
+    );
+    check([
+      for (final item in calendarItemsOn(data, month, _zone))
+        item.key.split('|').first,
+    ]).deepEquals(fixture['firstDay']);
+    final marks = calendarMonthColors(data, month, _zone, fallback: 0);
+    check({
+      for (final mark in marks.entries)
+        mark.key.toString().split('T').first: [
+          for (final color in mark.value) color.toRadixString(16).substring(2),
+        ],
+    }).deepEquals(fixture['marks']);
+  });
+  test('toggle only the last shown calendar or restore all', () {
+    final data = CalendarAgendaData(
+      range: range,
+      calendars: [_calendar('a'), _calendar('b')],
+    );
+    for (final row
+        in (fixture['visibility'] as List).cast<Map<String, dynamic>>()) {
+      final filter = (row['filter'] as List).cast<String>().toSet();
+      final next = toggledCalendarFilter(
+        data,
+        row['toggle'] as String,
+        filter: filter,
+      );
+      if (row['expected'] == null) {
+        check(next).isNull();
+      } else {
+        check(next).isNotNull().deepEquals(row['expected']);
+      }
+    }
   });
 
   group('calendar visibility', () {

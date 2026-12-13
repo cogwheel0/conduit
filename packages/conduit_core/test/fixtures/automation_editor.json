@@ -1,0 +1,46 @@
+{
+  "actions":[
+    {"active":true,"phase":"idle","allowed":["pause","run"]},
+    {"active":false,"phase":"idle","allowed":["resume","run"]},
+    {"active":true,"phase":"requesting","allowed":[]},
+    {"active":false,"phase":"waiting","allowed":["resume"]},
+    {"active":true,"phase":"finished","allowed":["pause","run"]},
+    {"active":true,"phase":"failed","allowed":["pause","run"]},
+    {"active":true,"phase":"timedOut","allowed":["pause","run"]},
+    {"active":true,"phase":"idle","pending":false,"allowed":[]},
+    {"active":false,"phase":"idle","pending":true,"allowed":[]},
+    {"active":true,"phase":"idle","deleting":true,"allowed":[]},
+    {"active":true,"phase":"idle","available":false,"allowed":[]}
+  ],
+  "schedules":[
+    {"new":true,"rule":"  ","incomplete":true},
+    {"stored":[{"type":"webhook"}],"rule":"","incomplete":false,"triggers":[{"type":"webhook"}]},
+    {"stored":[{"type":"webhook"}],"rule":"FREQ=MONTHLY","incomplete":false,"triggers":[{"type":"schedule","rrule":"FREQ=MONTHLY"},{"type":"webhook"}]},
+    {"stored":[{"type":"schedule","rrule":"FREQ=YEARLY"}],"rule":"","incomplete":true},
+    {"stored":[{"type":"webhook"},{"type":"schedule","rrule":"FREQ=MONTHLY","slot":1},{"type":"schedule","rrule":"FREQ=YEARLY"}],"rule":"RRULE:FREQ=WEEKLY;BYDAY=FR;BYHOUR=8;BYMINUTE=5","toggle":["MO","XX"],"incomplete":false,"triggers":[{"type":"webhook"},{"type":"schedule","rrule":"RRULE:FREQ=WEEKLY;BYDAY=MO,FR;BYHOUR=8;BYMINUTE=5","slot":1},{"type":"schedule","rrule":"FREQ=YEARLY"}]},
+    {"new":true,"rule":"RRULE:FREQ=WEEKLY;BYDAY=WE;BYHOUR=7;BYMINUTE=0","toggle":["WE"],"incomplete":true},
+    {"new":true,"rule":"  DTSTART:20310210T130000\n   RRULE:FREQ=MONTHLY  ","incomplete":false,"summary":"DTSTART:20310210T130000 RRULE:FREQ=MONTHLY"}
+  ],
+  "next":[
+    {"task":{"is_active":false,"next_run_at":50,"next_runs":[40,60],"last_run":{"status":"error"}},"first":null,"times":[],"failed":true},
+    {"task":{"is_active":true,"next_run_at":50,"next_runs":[40,60],"last_run":{"status":"success"}},"first":40,"times":[40,60],"failed":false},
+    {"task":{"is_active":true,"next_run_at":50},"first":50,"times":[],"failed":false},
+    {"task":{"is_active":true},"first":null,"times":[],"failed":false}
+  ],
+  "last":[
+    {"stored":{"id":"s","created_at":80},"requested":{"id":"r","created_at":80},"history":[{"id":"h","created_at":80}],"winner":"r","at":80},
+    {"stored":{"id":"s","created_at":80},"requested":{"id":"r","created_at":70},"history":[{"id":"h","created_at":90}],"winner":"h","at":90},
+    {"stored":{"id":"s","created_at":80},"requested":{"id":"r"},"history":[{"id":"h","created_at":90}],"winner":"r","at":null}
+  ],
+  "errors":[
+    {"error":"owner","kind":"accountChanged"},
+    {"error":"unavailable","kind":"unavailable"},
+    {"error":"http","status":404,"kind":"notFound"},
+    {"error":"http","status":400,"detail":"Unsupported interval","kind":"other","shown":"Unsupported interval"},
+    {"error":"http","status":500,"kind":"other"}
+  ],
+  "clock":[
+    {"local":"2031-02-11T17:05","locale":"en","use24Hour":true,"formatted":"Feb 11, 2031 17:05"},
+    {"local":"2031-02-11T17:05","locale":"en","use24Hour":false,"formatted":"Feb 11, 2031 5:05 PM"}
+  ]
+}

@@ -129,21 +129,7 @@ class _CalendarEventEditorState extends ConsumerState<CalendarEventEditor> {
   /// Whether closing now would lose something the user changed. An edit counts
   /// what would be sent; a new event counts any field moved from where it
   /// started.
-  bool get _dirty {
-    final draft = _draft;
-    if (!draft.isNew) return draft.isChanged(zone: _zone);
-    final opened = _opened;
-    return draft.title != opened.title ||
-        draft.description != opened.description ||
-        draft.location != opened.location ||
-        draft.calendarId != opened.calendarId ||
-        draft.allDay != opened.allDay ||
-        draft.start != opened.start ||
-        draft.end != opened.end ||
-        draft.repeat != opened.repeat ||
-        draft.attendees.length != opened.attendees.length ||
-        !draft.attendees.every(opened.attendees.contains);
-  }
+  bool get _dirty => _draft.editedFrom(_opened, zone: _zone);
 
   void _update(CalendarEventDraft draft) => setState(() {
     _draft = draft;
@@ -278,26 +264,14 @@ class _CalendarEventEditorState extends ConsumerState<CalendarEventEditor> {
         !_notifier.isCurrentOwner(widget.owner)) {
       return;
     }
-    if (_draft.attendees.any((a) => a.userId == picked.id)) return;
+    final next = _draft.invite(picked.id, name: picked.name);
+    if (identical(next, _draft)) return;
     _names[picked.id] = picked.name;
-    _update(
-      _draft.copyWith(
-        attendees: [
-          ..._draft.attendees,
-          CalendarDraftAttendee(userId: picked.id, name: picked.name),
-        ],
-      ),
-    );
+    _update(next);
   }
 
-  void _removePerson(CalendarDraftAttendee person) => _update(
-    _draft.copyWith(
-      attendees: [
-        for (final a in _draft.attendees)
-          if (a.userId != person.userId) a,
-      ],
-    ),
-  );
+  void _removePerson(CalendarDraftAttendee person) =>
+      _update(_draft.removeAttendee(person.userId));
 
   Future<void> _save() async {
     if (_saving) return;

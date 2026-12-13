@@ -208,8 +208,8 @@ class CalendarEventDraft {
   }
 
   /// This draft starting at [wall]. An end that would fall before the new
-  /// start moves with it, keeping the event's length (an all-day event's end
-  /// moves to the new start day), as a calendar's own editor does.
+  /// start moves with it, keeping the event's length in wall-clock
+  /// minutes or, for an all-day event, whole days.
   CalendarEventDraft withStart(CalendarWallTime wall) {
     var next = copyWith(start: wall);
     final currentEnd = end;
@@ -219,15 +219,52 @@ class CalendarEventDraft {
         : currentEnd.compareTo(wall) < 0;
     if (!before) return next;
     final length = allDay
-        ? Duration.zero
+        ? currentEnd.dateOnly.fields.difference(start.dateOnly.fields).abs()
         : currentEnd.fields.difference(start.fields).abs();
     next = next.copyWith(
       end: allDay
-          ? wall.dateOnly
+          ? wall.dateOnly.addDays(length.inDays)
           : CalendarWallTime.fromFields(wall.fields.add(length)),
     );
     return next;
   }
+
+  /// Returning to the opening values clears the discard prompt even for
+  /// new events, which have no stored record to compare against.
+  bool editedFrom(CalendarEventDraft opened, {required CalendarZone zone}) {
+    if (!isNew) return isChanged(zone: zone);
+    return title != opened.title ||
+        description != opened.description ||
+        location != opened.location ||
+        calendarId != opened.calendarId ||
+        allDay != opened.allDay ||
+        start != opened.start ||
+        end != opened.end ||
+        repeat != opened.repeat ||
+        !const UnorderedIterableEquality<CalendarDraftAttendee>().equals(
+          attendees,
+          opened.attendees,
+        );
+  }
+
+  CalendarEventDraft invite(String userId, {String? name}) {
+    if (userId.trim().isEmpty || attendees.any((a) => a.userId == userId)) {
+      return this;
+    }
+    return copyWith(
+      attendees: [
+        ...attendees,
+        CalendarDraftAttendee(userId: userId, name: name),
+      ],
+    );
+  }
+
+  CalendarEventDraft removeAttendee(String userId) => copyWith(
+    attendees: [
+      for (final a in attendees)
+        if (a.userId != userId) a,
+    ],
+  );
 
   /// What keeps this draft from being saved, in the order to show it.
   List<CalendarDraftIssue> get issues {

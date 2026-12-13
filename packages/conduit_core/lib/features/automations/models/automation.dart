@@ -91,6 +91,11 @@ class Automation {
 
   AutomationTarget get target => AutomationTarget.fromJson(action['target']);
 
+  bool get lastRunFailed => lastRun?.succeeded == false;
+
+  /// Paused tasks may still have computed occurrences on the server.
+  List<int> get upcomingRunsNs => isActive ? nextRunsNs ?? const [] : const [];
+
   /// The next time the server will run an active task, or null when it has no
   /// future run or is paused. A paused task still has `next_runs` computed
   /// from its rule, so those are not a promise.

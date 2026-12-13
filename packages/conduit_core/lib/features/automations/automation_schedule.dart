@@ -118,6 +118,14 @@ final class OnceAutomationSchedule extends AutomationSchedule {
   final int hour;
   final int minute;
 
+  OnceAutomationSchedule onDate(DateTime date) => OnceAutomationSchedule(
+    year: date.year,
+    month: date.month,
+    day: date.day,
+    hour: hour,
+    minute: minute,
+  );
+
   /// The wall-clock moment as a zone-less [DateTime], for a date/time picker.
   DateTime get wallClock => DateTime(year, month, day, hour, minute);
 
@@ -173,6 +181,13 @@ final class WeeklyAutomationSchedule extends AutomationSchedule {
   /// Codes from [AutomationSchedule.weekdayCodes]. A rule needs at least one.
   final Set<String> days;
 
+  WeeklyAutomationSchedule toggleDay(String code) {
+    if (!AutomationSchedule.weekdayCodes.contains(code)) return this;
+    final next = {...days};
+    if (!next.remove(code)) next.add(code);
+    return WeeklyAutomationSchedule(hour: hour, minute: minute, days: next);
+  }
+
   @override
   String toRrule() {
     // Monday first, whatever order the user tapped them in.
@@ -198,6 +213,8 @@ final class RawAutomationSchedule extends AutomationSchedule {
   const RawAutomationSchedule(this.rrule);
 
   final String rrule;
+
+  String get summary => rrule.trim().replaceAll(RegExp(r'\s+'), ' ');
 
   @override
   String toRrule() => rrule;
