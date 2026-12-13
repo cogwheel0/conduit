@@ -148,6 +148,31 @@ shape Project
   models: ProjectItem[]
   knowledge: ProjectItem[]
 
+shape ProjectTask
+  id: string
+  name: string
+  owner: string
+  active: bool
+  failed: bool
+  last: string
+  next: string
+
+shape ProjectPerson
+  id: string
+  name: string
+  count: number
+  you: bool
+
+shape ProjectTag
+  id: string
+  name: string
+  count: number
+
+shape ProjectOverview
+  tasks: ProjectTask[]
+  people: ProjectPerson[]
+  tags: ProjectTag[]
+
 shape ProjectDefault
   id: string
   second: string
@@ -525,6 +550,7 @@ component App
   derive projectDirty = projectReady and match projectBase { case some(p) => projectIcon != p.icon or projectPrompt.trim() != p.prompt.trim() or not sameItems(projectModels, p.models) or not sameItems(projectKnowledge, p.knowledge), case none => false }
   mutation loadedProject as shape Project then adoptProject
   mutation savedProject as shape Reply refreshes history then closeProject
+  resource overview = projectOverview(projectReady ? folderAccount : "", projectReady ? folderId : "") as shape ProjectOverview else empty()
   derive pickingModel = projectPicker == "model"
   derive lookingUp = projectReady and projectPicker != "" and not pickingModel
   task searchProjectDelay when projectPicker != "" and projectSearch.trim() != projectTerm key=projectSearch
@@ -902,6 +928,8 @@ component App
     projectSearch = v
   action findProjectItems
     projectTerm = projectSearch.trim()
+  action retryOverview
+    refresh overview
   action retryProjectLookup
     refresh projectResults
   action addProjectItem(item: ProjectItem)
@@ -1709,6 +1737,41 @@ component App
                         if p.canWrite
                           button press=pickProject("collection") min-height=48 testId="add-knowledge"
                             text t("folderProjectAddKnowledge")
+                      if failed(overview)
+                        button press=retryOverview min-height=48 testId="retry-overview"
+                          text t("retry")
+                      else if pending(overview) or not current(overview)
+                        progress aria-label=t("loadingShort")
+                      else
+                        if overview.tasks.length > 0
+                          column padding="8px 16px" gap=8
+                            text t("scheduledTasksTitle") font="-exact-headline" overflow-wrap="break-word"
+                            for job in overview.tasks key=job.id
+                              column gap=2
+                                text job.name overflow-wrap="break-word" testId=`project-task-${job.id}`
+                                if job.owner != ""
+                                  text t("desktopFolderAutomationBy", name=job.owner) font="-exact-footnote" color="-exact-secondary-label" overflow-wrap="break-word"
+                                if job.failed or job.last != ""
+                                  text (job.failed ? t("scheduledTaskLastRunFailed") : t("scheduledTaskLastRun", time=job.last)) font="-exact-footnote" overflow-wrap="break-word"
+                                text (not job.active ? t("scheduledTaskStatusPaused") : job.next != "" ? t("scheduledTaskNextRun", time=job.next) : t("scheduledTaskStatusActive")) font="-exact-footnote" overflow-wrap="break-word" testId=`project-status-${job.id}`
+                        if overview.people.length > 0
+                          column padding="8px 16px" gap=4
+                            row gap=12
+                              text t("desktopMentionPeople") font="-exact-headline" flex=1 overflow-wrap="break-word"
+                              text t("sidebarChatsTab") font="-exact-footnote"
+                            for person in overview.people key=person.id
+                              row gap=12 align-items="center"
+                                text (person.you ? `${person.name} (${t("you")})` : person.name) flex=1 overflow-wrap="break-word" testId=`project-person-${person.id}`
+                                text `${person.count}`
+                        if overview.tags.length > 0
+                          column padding="8px 16px" gap=4
+                            row gap=12
+                              text t("workspaceModelTags") font="-exact-headline" flex=1 overflow-wrap="break-word"
+                              text t("sidebarChatsTab") font="-exact-footnote"
+                            for tag in overview.tags key=tag.id
+                              row gap=12 align-items="center"
+                                text tag.name flex=1 overflow-wrap="break-word" testId=`project-tag-${tag.id}`
+                                text `${tag.count}`
                       if p.canRename
                         column padding="8px 16px" gap=4
                           text t("folderIconGeneric") font="-exact-headline"

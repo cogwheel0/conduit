@@ -1056,6 +1056,7 @@ test "project settings keep edits on failed save and allow retry"
   answer source chats with {"rows":[],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"Seeds","folderWritable":true}
   clock data
   clock settle
+  answer source projectOverview with {"tasks":[],"people":[],"tags":[]}
   answer source readProject with {"account":"garden","id":"b","name":"Seeds","icon":"","prompt":"Seed","canRename":true,"canWrite":true,"canEditPrompt":true,"icons":[{"alias":"books","emoji":"📚"}],"choices":[{"type":"model","id":"ash","key":"model:ash","name":"Ash","missing":false},{"type":"model","id":"elm","key":"model:elm","name":"Elm","missing":false}],"models":[{"type":"model","id":"ash","key":"model:ash","name":"Ash","missing":false}],"knowledge":[]}
   tap "project"
   clock data
@@ -1107,6 +1108,7 @@ test "project settings allow undo and discard without saving"
   answer source chats with {"rows":[],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"Seeds","folderWritable":true}
   clock data
   clock settle
+  answer source projectOverview with {"tasks":[],"people":[],"tags":[]}
   answer source readProject with {"account":"garden","id":"b","name":"Seeds","icon":"","prompt":"Seed","canRename":true,"canWrite":true,"canEditPrompt":true,"icons":[{"alias":"books","emoji":"📚"}],"choices":[{"type":"model","id":"ash","key":"model:ash","name":"Ash","missing":false},{"type":"model","id":"elm","key":"model:elm","name":"Elm","missing":false}],"models":[{"type":"model","id":"ash","key":"model:ash","name":"Ash","missing":false}],"knowledge":[]}
   tap "project"
   clock data
@@ -1148,11 +1150,15 @@ test "project settings hide unavailable edits on a shared read-only folder"
   answer source chats with {"rows":[],"more":false,"archived":0,"expanded":false,"complete":true,"folders":true,"folderName":"Seeds","folderWritable":true}
   clock data
   clock settle
+  answer source projectOverview with {"tasks":[{"id":"dawn","name":"Morning","owner":"Rowan","active":false,"failed":true,"last":"","next":"Sunday"}],"people":[{"id":"one","name":"Maple","count":2,"you":true}],"tags":[{"id":"two","name":"Leaves","count":1}]}
   answer source readProject with {"account":"garden","id":"b","name":"Seeds","icon":"","prompt":"Seed","canRename":false,"canWrite":false,"canEditPrompt":false,"icons":[{"alias":"books","emoji":"📚"}],"choices":[{"type":"model","id":"ash","key":"model:ash","name":"Ash","missing":false},{"type":"model","id":"elm","key":"model:elm","name":"Elm","missing":false}],"models":[{"type":"model","id":"ash","key":"model:ash","name":"Ash","missing":false}],"knowledge":[]}
   tap "project"
   clock data
   clock settle
   expect tree has "read-only-project"
+  expect text "project-person-one" == "Maple (You)"
+  expect text "project-tag-two" == "Leaves"
+  expect text "project-status-dawn" == "Paused"
   expect tree missing "add-model"
   expect tree missing "remove-model-ash"
   expect tree missing "project-prompt"

@@ -12,7 +12,7 @@ and backends have the feature.
 | --- | --- |
 | Sign-in | Server discovery, SSO and proxy authentication, recovery, certificate and connection options, and a way back from connection errors. |
 | Sidebar | Persistent folder expansion, multiple selections, shares, account-scoped search filters, and full archived history. |
-| Folder pages | Sharing and access changes, paged knowledge results, participants, tags and automations. Verify the blank system prompt label with TalkBack on both Android builds. |
+| Folder pages | Sharing and access changes, paged knowledge results, verification of scheduled task run times and failures, and verification of the blank system prompt label with TalkBack on both Android builds. |
 | Chat | Model details and controls, terminal agents, ratings, public links and export. |
 | Model comparisons | Reduce delays after fast replies in long chats. Show structured source text in the merge picker when it differs from the answer body. Regenerate and merge on a different column when the core permits it. |
 | Answer versions | Independent preview action eligibility and native clipboard and share sheet verification. |
@@ -22,7 +22,7 @@ and backends have the feature.
 | Notes | Multiple file selection, previews and downloads, upload progress and cancellation, recordings, conflict resolution, sharing, permission changes and offline editing. |
 | Settings | The core's page descriptions, account and chat data, appearance and accessibility, image model defaults and system prompts, message actions, privacy, notifications and integrations. |
 | Connectivity | Show live-update health from chat as well as Settings, report sync state and surface conflicts and queued sends across conversations. |
-| Navigation | Tablet and split-view layouts, keyboard and focus navigation, deep links, large type, screen-reader navigation and long-list performance across screens. |
+| Navigation | Tablet and split-view layouts, including two controls reported covered on the unfolded iPhone Duo empty chat list. Keyboard and focus navigation, deep links, large type, screen-reader navigation and long-list performance across screens. |
 
 ## Backends
 

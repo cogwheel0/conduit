@@ -779,6 +779,41 @@ test('project edits preserve unknown defaults and send only changed fields to th
   expect(writes).toHaveLength(3)
 })
 
+test('folder details respect server availability and never cross accounts or folders', async () => {
+  let account = 'garden'
+  let switchDuringRead = false
+  const overview = {
+    folderId:'oak', participantsAvailable:true, tagsAvailable:false, automationsAvailable:true,
+    participants:[{id:'one',name:'Maple',count:3,you:true}],
+    tags:[{id:'two',name:'hidden',count:4}],
+    automations:[{id:'three',name:'Leaves',active:false,userName:'Bee',lastRunStatus:'failed',nextRunAt:1820000000000}],
+  }
+  const host:NativeModule = {
+    available:true, watch() {}, call(){throw Error('Unexpected sync call')},
+    async later({method}) {
+      if (method === 'accounts.list') return {result:{primary:'openWebUi',activeAccountId:account}}
+      if (method === 'system.handshake') return {result:{}}
+      if (method !== 'folders.overview') throw Error('Unexpected method')
+      if (switchDuringRead) account = 'river'
+      return {result:overview}
+    },
+  }
+  const read = () => sources.projectOverview(['garden','oak'],{} as Store,{} as Storage,host)
+  const result = await read()
+  expect(result.people).toEqual(overview.participants)
+  expect(result.tags).toEqual([])
+  expect(result.tasks[0]).toMatchObject({active:false,failed:true,owner:'Bee'})
+  expect(result.tasks[0].next).not.toBe('')
+  overview.tagsAvailable = true
+  overview.automationsAvailable = false
+  expect(await read()).toMatchObject({tags:overview.tags,tasks:[]})
+  overview.folderId = 'birch'
+  await expect(read()).rejects.toThrow('Folder changed')
+  overview.folderId = 'oak'
+  switchDuringRead = true
+  await expect(read()).rejects.toThrow('Account changed')
+})
+
 test('comparison slots keep their own answer, status and merge across history updates', async () => {
   const secondary = {id:'second',modelName:'Elm',content:'Leaves',streaming:true,errorCode:''}
   const host:NativeModule = {

@@ -4,6 +4,14 @@ import { call } from './protocol'
 
 type ProjectItem = Result<'projectLookup'>[number]
 type Item = {id:string,name:string}
+type Overview = {
+  folderId:string,
+  participantsAvailable?:boolean, participants?:(Item & {count?:number,you?:boolean})[],
+  tagsAvailable?:boolean, tags?:(Item & {count?:number})[],
+  automationsAvailable?:boolean, automations?:(Item & {
+    userName?:string, active?:boolean, lastRunAt?:number, lastRunStatus?:string, nextRunAt?:number
+  })[],
+}
 type Settings = Item & {
   icon?:string, systemPrompt:string, modelIds:string[],
   knowledge:(Item & {type:string,missing:boolean})[],
@@ -19,7 +27,30 @@ function changed(before:ProjectItem[],after:ProjectItem[]) {
   return before.length !== after.length || before.some((m,i)=>m.key !== after[i].key)
 }
 
-export const projects:Pick<Sources,'readProject'|'saveProject'|'projectDefault'|'projectLookup'> = {
+function runTime(ms?:number) {
+  if (ms == null || !Number.isFinite(new Date(ms).getTime())) return ''
+  return new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(ms)
+}
+
+export const projects:Pick<Sources,'readProject'|'projectOverview'|'saveProject'|'projectDefault'|'projectLookup'> = {
+  projectOverview: async ([account,folderId], _store, _storage, host) => {
+    if (!account || !folderId) return {people:[],tags:[],tasks:[]}
+    await requireAccount(host,account)
+    const o = await call<Overview>(host,'folders.overview',{folderId})
+    await requireAccount(host,account)
+    if (o.folderId !== folderId) throw Error('Folder changed')
+    return {
+      people: o.participantsAvailable ? (o.participants ?? []).map(p=>({
+        id:p.id,name:p.name,count:p.count ?? 0,you:!!p.you,
+      })) : [],
+      tags: o.tagsAvailable ? (o.tags ?? []).map(t=>({id:t.id,name:t.name,count:t.count ?? 0})) : [],
+      tasks: o.automationsAvailable ? (o.automations ?? []).map(a=>({
+        id:a.id,name:a.name,owner:a.userName ?? '',active:a.active !== false,
+        failed:a.lastRunStatus === 'error' || a.lastRunStatus === 'failed',
+        last:runTime(a.lastRunAt), next:runTime(a.nextRunAt),
+      })) : [],
+    }
+  },
   readProject: async ([account,folderId], _store, _storage, host) => {
     await requireAccount(host,account)
     const p = await call<Settings>(host,'folders.get',{folderId})
