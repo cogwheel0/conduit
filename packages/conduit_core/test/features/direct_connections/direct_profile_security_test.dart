@@ -46,6 +46,33 @@ void main() {
         expect(directOpenWebUiAuthType(mode), row['write']);
       });
     }
+    for (final row in rows('keyRequirement')) {
+      test(row['case'] as String, () {
+        final source = DirectConnectionEditorSource.values.byName(
+          row['source'] as String,
+        );
+        final saved = row['saved'] as String?;
+        expect(
+          requiresDirectApiKey(
+            authentication: DirectAuthenticationMode.values.byName(
+              row['mode'] as String,
+            ),
+            mode: saved == null
+                ? DirectConnectionEditorMode.create(source: source)
+                : DirectConnectionEditorMode.edit(
+                    profileId: 'sample',
+                    source: source,
+                  ),
+            savedAuthentication: saved == null
+                ? null
+                : DirectAuthenticationMode.values.byName(saved),
+            apiKeyDirty: row['dirty'] == true,
+            originChanged: row['changed'] == true,
+          ),
+          row['required'],
+        );
+      });
+    }
     for (final row in rows('review')) {
       test(row['case'] as String, () {
         expect(
@@ -109,8 +136,9 @@ void main() {
         expect(profile.validateOrNull() == null, row['issue'] == null);
         expect(profile.clientCertificate.name, row['client'] ?? 'none');
         expect(profile.hasMutualTlsCredentials, row['client'] == 'ready');
-        if (row.containsKey('request'))
+        if (row.containsKey('request')) {
           expect(directRequestHeaders(profile), row['request']);
+        }
       });
     }
   });
