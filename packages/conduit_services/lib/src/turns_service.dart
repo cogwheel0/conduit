@@ -48,6 +48,8 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_br
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/controllers/hermes_busy_turn_controller.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_session_tools.dart'
+    show HermesRestoredHistory, hermesRestoredHistory;
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
     show HermesFilesRefusedException, hermesFilesAllowedInChat;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -2396,9 +2398,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
         }
         rethrow;
       }
-      if (result.success &&
-          result.historyRemoved > 0 &&
-          hermes.connection.gateway != began) {
+      final history = hermesRestoredHistory(
+        success: result.success,
+        removed: result.historyRemoved,
+        sameGateway: hermes.connection.gateway == began,
+      );
+      if (history == HermesRestoredHistory.stale) {
         // Another connection since: nothing of its is forgotten or
         // announced. This scope's copy is its own connection's, and stale.
         if (!session.scope.isDisposed) {
@@ -2413,7 +2418,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         }
         return result.copyWith(refreshed: false);
       }
-      if (result.success && result.historyRemoved > 0) {
+      if (history == HermesRestoredHistory.reload) {
         // The answer that ended here last is gone on the gateway: never
         // replayed to a window that opens the chat now.
         session.ended = null;

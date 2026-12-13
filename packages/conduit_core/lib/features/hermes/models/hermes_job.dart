@@ -440,3 +440,27 @@ HermesSchedulesSummary hermesSchedulesSummary(
     total: jobs.length,
   );
 }
+
+/// Stop remains available while Run Now holds a job busy. A pending stop
+/// stays visible in the detail page until the gateway settles it.
+({bool live, bool run, bool showStop, bool stop, bool edit}) hermesJobActions({
+  required bool writable,
+  required bool desktop,
+  required bool stopUnsupported,
+  required bool busy,
+  required bool runInFlight,
+  required bool runPending,
+  required bool stopping,
+}) {
+  final live = runInFlight || runPending;
+  final edit = writable && !busy;
+  final showStop =
+      desktop && writable && !stopUnsupported && (live || stopping);
+  return (
+    live: live,
+    run: edit && !live,
+    showStop: showStop,
+    stop: showStop && !stopping,
+    edit: edit,
+  );
+}

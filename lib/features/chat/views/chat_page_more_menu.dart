@@ -1,18 +1,5 @@
 part of 'chat_page.dart';
 
-/// Whether [item] is one of a Hermes chat's own items (its session's).
-bool _isHermesSessionItem(ChatPageMoreItem item) => switch (item) {
-  ChatPageMoreItem.pin ||
-  ChatPageMoreItem.unpin ||
-  ChatPageMoreItem.archive ||
-  ChatPageMoreItem.unarchive ||
-  ChatPageMoreItem.markRead ||
-  ChatPageMoreItem.markUnread ||
-  ChatPageMoreItem.rename ||
-  ChatPageMoreItem.delete => true,
-  _ => false,
-};
-
 /// The chat page's More menu, past what the bar folds into it.
 extension _ChatPageMoreMenu on _ChatPageState {
   /// Adds the chat's items in the core's order (`chatPageMoreItems`): its
@@ -73,6 +60,7 @@ extension _ChatPageMoreMenu on _ChatPageState {
           activeConversation != null &&
           isTemporaryChat(activeConversation.id),
       hermes: hermesChat,
+      hermesSessionListed: hermesSession != null,
       readOnly: isReadOnlySharedConversation(
         activeConversation,
         ref.read(currentUserProvider2)?.id,
@@ -100,7 +88,6 @@ extension _ChatPageMoreMenu on _ChatPageState {
           addConversationAction(command);
           continue;
         }
-        if (_isHermesSessionItem(item)) continue;
       }
       switch (item) {
         case ChatPageMoreItem.chatSettings ||

@@ -63,11 +63,43 @@ HermesProfileListIssue? hermesProfileListBlocker(HermesConfig draft) {
   return null;
 }
 
+/// In-memory comparison only. Contains access headers, never log it.
+String hermesAuthDraftIdentity(HermesConfig config, Object salt) {
+  final headers = config.accessHeaders.entries.toList()
+    ..sort(
+      (left, right) =>
+          left.key.toLowerCase().compareTo(right.key.toLowerCase()),
+    );
+  final legacyMarker =
+      config.desktopAuthKind == HermesDesktopAuthKind.legacyToken
+      ? Object.hash(salt, config.desktopCredentials?.legacyToken)
+      : 0;
+  return '${HermesConfig.connectionEndpoint(config.baseUrl)}\u0000'
+      '${config.desktopAuthKind.name}\u0000'
+      '$legacyMarker\u0000'
+      '${headers.map((entry) => '${entry.key.toLowerCase()}=${entry.value}').join('\u0000')}';
+}
+
+/// A listing from before a route change is no answer for the new route.
+String hermesProfileListIdentity(HermesConfig config, Object salt) =>
+    '${hermesAuthDraftIdentity(config, salt)}\u0000${config.tailscaleRouting.name}';
+
+Set<String> hermesProfileOptions(String current, List<String> profiles) => {
+  current,
+  ...profiles,
+};
+
 /// The profile an editor shows once the gateway listed [profiles]:
 /// [current] while it is listed, else `default`, else the first. An empty
 /// list keeps [current].
-String hermesProfileAfterRefresh(List<String> profiles, String current) {
-  if (profiles.isEmpty || profiles.contains(current)) return current;
+String hermesProfileAfterRefresh(
+  List<String> profiles,
+  String current, {
+  bool keepProfile = false,
+}) {
+  if (keepProfile || profiles.isEmpty || profiles.contains(current)) {
+    return current;
+  }
   return profiles.contains('default') ? 'default' : profiles.first;
 }
 
@@ -162,10 +194,9 @@ final class HermesDesktopConnectionCoordinator {
           systemBrowserUnreachable:
               gateway != null &&
               TailscaleRouter.instance.decide(
-                    gateway,
-                    explicitOverride: config.tailscaleRouting,
-                  )
-                  is TailscaleProxyRoute,
+                gateway,
+                explicitOverride: config.tailscaleRouting,
+              ) is TailscaleProxyRoute,
         );
       });
 

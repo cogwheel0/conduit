@@ -124,29 +124,11 @@ class _HermesDesktopConnectionSectionState
     }
   }
 
-  String _authDraftIdentity(HermesConfig config) {
-    final headers = config.accessHeaders.entries.toList()
-      ..sort(
-        (left, right) =>
-            left.key.toLowerCase().compareTo(right.key.toLowerCase()),
-      );
-    final legacyMarker =
-        config.desktopAuthKind == HermesDesktopAuthKind.legacyToken
-        ? Object.hash(
-            _credentialIdentitySalt,
-            config.desktopCredentials?.legacyToken,
-          )
-        : 0;
-    return '${HermesConfig.connectionEndpoint(config.baseUrl)}\u0000'
-        '${config.desktopAuthKind.name}\u0000'
-        '$legacyMarker\u0000'
-        '${headers.map((entry) => '${entry.key.toLowerCase()}=${entry.value}').join('\u0000')}';
-  }
+  String _authDraftIdentity(HermesConfig config) =>
+      hermesAuthDraftIdentity(config, _credentialIdentitySalt);
 
-  /// What a profile listing answers for: the sign-in, and the route it goes
-  /// by, since one listed over the old route is no answer for the new.
   String _profileIdentity(HermesConfig config) =>
-      '${_authDraftIdentity(config)}\u0000${config.tailscaleRouting.name}';
+      hermesProfileListIdentity(config, _credentialIdentitySalt);
 
   Future<void> _loadProfiles({bool force = false}) async {
     if (_profilesLoading && !force) return;
@@ -355,14 +337,15 @@ class _HermesDesktopConnectionSectionState
             children: [
               AdaptiveDropdownField<String>(
                 value: _controller.desktopProfile,
-                options: {_controller.desktopProfile, ..._profiles}
-                    .map(
-                      (profile) => AdaptiveDropdownOption<String>(
-                        value: profile,
-                        label: profile,
-                      ),
-                    )
-                    .toList(growable: false),
+                options:
+                    hermesProfileOptions(_controller.desktopProfile, _profiles)
+                        .map(
+                          (profile) => AdaptiveDropdownOption<String>(
+                            value: profile,
+                            label: profile,
+                          ),
+                        )
+                        .toList(growable: false),
                 onChanged: _controller.operation.isBusy
                     ? null
                     : _controller.setDesktopProfile,
@@ -390,10 +373,7 @@ class _HermesDesktopConnectionSectionState
                   ?widget.signInFooter,
                 ].join('\n\n')
               : _controller.desktopAuthKind == HermesDesktopAuthKind.nativePkce
-              ? [
-                  l10n.hermesNativeSignInHelp,
-                  ?widget.signInFooter,
-                ].join('\n\n')
+              ? [l10n.hermesNativeSignInHelp, ?widget.signInFooter].join('\n\n')
               : null,
           flat: !PlatformInfo.isIOS,
           child: Column(

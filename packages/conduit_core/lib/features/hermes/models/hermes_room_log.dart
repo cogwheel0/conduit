@@ -78,8 +78,7 @@ class HermesRoomEvent {
         (id.startsWith('cron:') || id.startsWith('cron-notice:'));
   }
 
-  String get text =>
-      _text(payload['text']) ?? _text(payload['content']) ?? '';
+  String get text => _text(payload['text']) ?? _text(payload['content']) ?? '';
 
   String? get threadId => _id(payload['thread_id']);
   String? get discussionEventId => _id(payload['discussion_event_id']);
@@ -266,6 +265,8 @@ class HermesRoomPendingAction {
 
   bool get isApproval => kind == 'approval';
   bool get isRetry => kind == 'retry';
+
+  List<String> get choices => [if (canAllowOnce) 'once', if (canDeny) 'deny'];
 
   /// The command the approval would run, unless Hermes sent a tool label
   /// (`<tool> (…)`) in its place.

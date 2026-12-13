@@ -1,0 +1,85 @@
+{
+  "about":"Omitted booleans are false. Missing read state is unknown. Flags are sparse server patches. Room notes repeat the supplied text before checking the UTF-8 limit. Checkpoint history cases describe the response after restore.",
+  "sessions":[
+    {"name":"new API session","expected":{"row":["pin","archive","hermesHide","hermesFork","rename","delete"],"more":["pin","archive","rename","delete"],"history":["branch"]}},
+    {"name":"unread pinned gateway","gateway":true,"pinned":true,"unread":true,"expected":{"row":["unpin","archive","hermesHide","hermesFork","rename","delete"],"more":["unpin","archive","markRead","rename","export","delete"],"history":["branch","undo","rollback"]}},
+    {"name":"another app owns history only","gateway":true,"readOnly":true,"archived":true,"unread":false,"expected":{"row":["unarchive","hermesHide","hermesFork","rename","delete"],"more":["unarchive","markUnread","rename","export","delete"],"history":[]}},
+    {"name":"unlisted chat waits for session commands","gateway":true,"unlisted":true,"expected":{"more":["export"],"history":["branch","undo","rollback"]}}
+  ],
+  "renames":[{"input":"  Prism  ","expected":"Prism"},{"input":"  ","expected":null},{"input":null,"expected":null}],
+  "flags":[
+    {"pinned":true,"change":{"archived":true},"expected":{"archived":true,"pinned":false}},
+    {"pinned":true,"change":{"hidden":true},"expected":{"hidden":true,"pinned":false}},
+    {"change":{"hidden":false},"expected":{"hidden":false}},
+    {"change":{"archived":true},"expected":{"archived":true}}
+  ],
+  "restores":[
+    {"requested":null,"current":"a","expected":"missingConnection"},
+    {"requested":"a","current":"b","readOnly":true,"expected":"changedConnection"},
+    {"requested":"a","current":"a","readOnly":true,"expected":"readOnly"},
+    {"requested":"a","current":"a","expected":null}
+  ],
+  "history":[
+    {"success":false,"removed":1,"expected":"unchanged"},
+    {"success":true,"removed":0,"expected":"unchanged"},
+    {"success":true,"removed":1,"sameGateway":true,"expected":"reload"},
+    {"success":true,"removed":2,"expected":"stale"}
+  ],
+  "rooms":[
+    {"present":true,"driver":true,"memberActive":true,"expected":["manage","discuss","stop"]},
+    {"present":true,"driver":true,"working":true,"expected":["manage","discuss","stop"]},
+    {"present":true,"driver":true,"expected":["manage","discuss"]},
+    {"present":true,"expected":["manage"]},
+    {"present":true,"gone":true,"driver":true,"working":true,"expected":[]},
+    {"driver":true,"expected":[]}
+  ],
+  "create":[
+    {"title":"  Grove ","seats":2,"expected":"Grove"},
+    {"title":"Grove","seats":6,"expected":"Grove"},
+    {"title":"Grove","seats":7,"expected":null},
+    {"title":"Grove","seats":1,"expected":null},
+    {"title":" ","seats":3,"expected":null}
+  ],
+  "context":[
+    {"purpose":"  ","notes":" ","expected":{"canSave":false,"lead":null}},
+    {"routing":"lead","expected":{"canSave":false,"lead":null}},
+    {"routing":"lead","lead":"m","expected":{"canSave":true,"lead":"m"}},
+    {"routing":"auto","lead":"m","expected":{"canSave":true,"lead":null}},
+    {"notes":"é","repeat":2048,"expected":{"canSave":true,"lead":null}},
+    {"notes":"é","repeat":2049,"expected":{"canSave":false,"lead":null}},
+    {"purpose":"p","repeat":501,"expected":{"canSave":false,"lead":null}}
+  ],
+  "settled":[
+    {"previous":"mint","draft":" mint ","expected":true},
+    {"previous":"mint","draft":"mint","sentSince":true,"expected":false},
+    {"previous":"mint","draft":"mint","wasSending":true,"expected":false},
+    {"previous":"mint","draft":"fern","expected":false},
+    {"previous":"mint","draft":"mint","unsent":"mint","expected":false}
+  ],
+  "approvals":[
+    {"request":"a","approval":{"request_id":"a","choices":["deny","session","once"],"command":"show palette"},"expected":["once","deny"]},
+    {"request":"a","approval":{"request_id":"b","choices":["deny","once"],"command":"show palette"},"expected":["deny"]},
+    {"request":"a","approval":{"choices":["once"],"command":"<palette> (…)"},"expected":[]}
+  ],
+  "jobs":[
+    {"writable":true,"expected":["run","edit"]},
+    {"desktop":true,"writable":true,"runPending":true,"busy":true,"expected":["live","showStop","stop"]},
+    {"desktop":true,"writable":true,"runInFlight":true,"stopping":true,"expected":["live","showStop","edit"]},
+    {"desktop":true,"writable":true,"stopUnsupported":true,"runInFlight":true,"expected":["live","edit"]},
+    {"desktop":true,"runInFlight":true,"expected":["live"]},
+    {"busy":true,"writable":true,"expected":[]}
+  ],
+  "connections":[
+    {"active":"a","picked":"b","saved":["a","b"],"expected":true},
+    {"active":"a","picked":"a","saved":["a","b"],"expected":false},
+    {"active":"a","picked":"b","saved":["a"],"expected":false},
+    {"active":"a","picked":"b","saved":["a","b"],"switching":true,"expected":false}
+  ],
+  "profiles":[
+    {"current":"fern","listed":["sky","default","sky"],"pick":" sky ","expected":{"options":["fern","sky","default"],"refresh":"default","change":"sky"}},
+    {"current":"fern","listed":["sky","fern"],"pick":"fern","expected":{"options":["fern","sky"],"refresh":"fern","change":null}},
+    {"current":"fern","listed":["sky"],"pick":"Bad Name","expected":{"options":["fern","sky"],"refresh":"sky","change":null}},
+    {"current":"fern","listed":["sky"],"keepProfile":true,"pick":"new-2","expected":{"options":["fern","sky"],"refresh":"fern","change":"new-2"}},
+    {"current":"fern","listed":[],"pick":"","expected":{"options":["fern"],"refresh":"fern","change":null}}
+  ]
+}

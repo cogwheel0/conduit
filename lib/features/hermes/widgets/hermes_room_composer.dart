@@ -72,13 +72,14 @@ class _HermesRoomComposerState extends State<HermesRoomComposer> {
     // send started since the last update is what settled it.
     final sentSince = _sends != _sendsSeen;
     _sendsSeen = _sends;
-    final settled = oldWidget.unsentText;
-    if (settled != null &&
-        widget.unsentText == null &&
-        !sentSince &&
-        !oldWidget.sending &&
-        !widget.sending &&
-        _controller.text.trim() == settled) {
+    if (hermesRoomDraftSettled(
+      previous: oldWidget.unsentText,
+      unsent: widget.unsentText,
+      sentSince: sentSince,
+      wasSending: oldWidget.sending,
+      sending: widget.sending,
+      draft: _controller.text,
+    )) {
       _controller.clear();
     }
   }
@@ -139,8 +140,7 @@ class _HermesRoomComposerState extends State<HermesRoomComposer> {
             mention.query,
           ).take(_kMaxMentionRows).toList();
     final everyone =
-        mention != null &&
-        'everyone'.startsWith(mention.query.toLowerCase());
+        mention != null && 'everyone'.startsWith(mention.query.toLowerCase());
     final stop = widget.onStop;
     final showStop = stop != null && !typed && !widget.sending;
 
