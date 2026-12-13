@@ -167,8 +167,7 @@ final class CoreRuntime {
   WindowLocationBridge get location => window.location;
 
   /// Always open here: [start] keeps them in the host's secure store.
-  DaemonHermesDashboardCookies get dashboardCookies =>
-      window.dashboardCookies!;
+  DaemonHermesDashboardCookies get dashboardCookies => window.dashboardCookies!;
 
   /// Takes a window's view of the network, which arrives as an event where
   /// the port can only poll.
@@ -335,13 +334,13 @@ final class CoreRuntime {
             unawaited(_pullAfterCertification(container));
           }
 
-          void changed(Object? _, Object? _) {
+          void changed() {
             if (pending) scheduleMicrotask(tryPull);
           }
 
-          ref.listen(isAuthenticatedProvider2, changed);
-          ref.listen(appDatabaseProvider, changed);
-          ref.listen(syncApiClientProvider, changed);
+          ref.listen(isAuthenticatedProvider2, (_, _) => changed());
+          ref.listen(appDatabaseProvider, (_, _) => changed());
+          ref.listen(syncApiClientProvider, (_, _) => changed());
           return () {
             pending = true;
             scheduleMicrotask(tryPull);
