@@ -558,6 +558,156 @@ abstract base class CoreStrings {
   ///
   /// Explanation when native Tailscale runtime is unavailable.
   String get tailscaleUnavailableDescription;
+
+  /// Privacy
+  ///
+  /// Title of the page for chat privacy preferences.
+  String get settingsPrivacy;
+
+  /// Data and Connection
+  ///
+  /// Title of the data and connection preferences page.
+  String get settingsData;
+
+  /// Accessibility
+  ///
+  /// Title of the accessibility preferences page.
+  String get settingsAccessibility;
+
+  /// Reduce Motion
+  ///
+  /// Switch for reducing motion in the interface.
+  String get settingsReduceMotion;
+
+  /// Animation Speed
+  ///
+  /// Slider for the animation speed multiplier.
+  String get settingsAnimationSpeed;
+
+  /// High Contrast
+  ///
+  /// Switch for increasing contrast in the interface.
+  String get settingsHighContrast;
+
+  /// Sign in to Open WebUI to change the connection mode.
+  ///
+  /// Explains why socket transport settings are unavailable without an Open WebUI account.
+  String get settingsTransportSignIn;
+
+  /// Open WebUI History
+  ///
+  /// Title for the direct chat history synchronization preference.
+  String get syncDirectHistory;
+
+  /// Save new direct chats to your Open WebUI account.
+  ///
+  /// Description of the default direct chat history policy.
+  String get syncDirectHistorySubtitle;
+
+  /// Keep new direct chats only on this device.
+  ///
+  /// Description shown when direct chat history sync is disabled.
+  String get directHistoryLocalOnlySubtitle;
+
+  /// LibreChat saves every chat. Turn off Temporary Chat to send.
+  ///
+  /// Shown when a new LibreChat chat is not sent because temporary chat is on: LibreChat saves every chat.
+  String get libreChatTemporaryChatOff;
+
+  /// Transport Mode
+  ///
+  /// Title for selecting the networking transport used for realtime.
+  String get transportMode;
+
+  /// Polling Fallback
+  ///
+  /// Dropdown option label for HTTP polling fallback transport.
+  String get transportModePolling;
+
+  /// WebSocket Only
+  ///
+  /// Dropdown option label for WebSocket-only transport.
+  String get transportModeWs;
+
+  /// Unknown transport
+  ///
+  /// Fallback label for an unknown socket transport.
+  String get socketTransportUnknown;
+
+  /// Appearance
+  ///
+  /// Settings destination for app appearance options.
+  String get settingsAppearance;
+
+  /// Color Scheme
+  ///
+  /// Label for choosing System, Light, or Dark appearance.
+  String get colorScheme;
+
+  /// System
+  ///
+  /// Option indicating the device/system default.
+  String get system;
+
+  /// Light
+  ///
+  /// Theme label for light appearance.
+  String get themeLight;
+
+  /// Dark
+  ///
+  /// Theme label for dark appearance.
+  String get themeDark;
+
+  /// Color Palette
+  ///
+  /// Title Case label of the Appearance row that picks the app's color palette (its backgrounds, text and accent colors).
+  String get themePalette;
+
+  /// Monochrome
+  ///
+  /// Display name of the default palette, which is black and white with no accent color. Name it for how it looks (Monochrome), not after the app.
+  String get themePaletteConduitLabel;
+
+  /// Claude
+  ///
+  /// Palette name inspired by the Claude web client.
+  String get themePaletteClaudeLabel;
+
+  /// T3 Chat
+  ///
+  /// Palette name inspired by the T3 Stack brand.
+  String get themePaletteT3ChatLabel;
+
+  /// Catppuccin
+  ///
+  /// Palette name for Catppuccin colors.
+  String get themePaletteCatppuccinLabel;
+
+  /// Tangerine
+  ///
+  /// Palette name for Tangerine colors.
+  String get themePaletteTangerineLabel;
+
+  /// Highlight Citations
+  ///
+  /// Title Case label of the Appearance toggle that gives the citation badges in replies a shaded background so they stand out. Plain words, no jargon.
+  String get citationBackground;
+
+  /// Gives citations in replies a shaded background, so they stand out from the text.
+  ///
+  /// One-sentence footer under the Appearance group with the Shade Citations toggle (and subtitle on Android): what the shading does for citations in replies.
+  String get citationBackgroundDescription;
+
+  /// Combine Sidebar Tabs
+  ///
+  /// Title Case label of the Appearance toggle that, when on, lists Notes, Terminal and Channels as rows above the chat list instead of as sidebar tabs (on every device) and, on a phone, makes the sidebar cover about 84% of the width so part of the chat stays visible. Named for the effect on every device; the footer adds the phone one.
+  String get slidingSidebar;
+
+  /// Shows Notes, Terminal, and Channels above your chats instead of as tabs, and on a phone keeps part of the chat in view.
+  ///
+  /// Footer under the Combine Sidebar Tabs toggle in Appearance (and subtitle on Android). One sentence that must be true on phones and tablets: on every device Notes, Terminal and Channels show above the chat list instead of as sidebar tabs; on a phone the sidebar also leaves part of the chat visible. Keep the feature names as the sidebar tabs write them.
+  String get slidingSidebarDescription;
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -880,6 +1030,96 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get tailscaleUnavailableDescription => 'The embedded Tailscale library is not included in this build.';
+
+  @override
+  String get settingsPrivacy => 'Privacy';
+
+  @override
+  String get settingsData => 'Data and Connection';
+
+  @override
+  String get settingsAccessibility => 'Accessibility';
+
+  @override
+  String get settingsReduceMotion => 'Reduce Motion';
+
+  @override
+  String get settingsAnimationSpeed => 'Animation Speed';
+
+  @override
+  String get settingsHighContrast => 'High Contrast';
+
+  @override
+  String get settingsTransportSignIn => 'Sign in to Open WebUI to change the connection mode.';
+
+  @override
+  String get syncDirectHistory => 'Open WebUI History';
+
+  @override
+  String get syncDirectHistorySubtitle => 'Save new direct chats to your Open WebUI account.';
+
+  @override
+  String get directHistoryLocalOnlySubtitle => 'Keep new direct chats only on this device.';
+
+  @override
+  String get libreChatTemporaryChatOff => 'LibreChat saves every chat. Turn off Temporary Chat to send.';
+
+  @override
+  String get transportMode => 'Transport Mode';
+
+  @override
+  String get transportModePolling => 'Polling Fallback';
+
+  @override
+  String get transportModeWs => 'WebSocket Only';
+
+  @override
+  String get socketTransportUnknown => 'Unknown transport';
+
+  @override
+  String get settingsAppearance => 'Appearance';
+
+  @override
+  String get colorScheme => 'Color Scheme';
+
+  @override
+  String get system => 'System';
+
+  @override
+  String get themeLight => 'Light';
+
+  @override
+  String get themeDark => 'Dark';
+
+  @override
+  String get themePalette => 'Color Palette';
+
+  @override
+  String get themePaletteConduitLabel => 'Monochrome';
+
+  @override
+  String get themePaletteClaudeLabel => 'Claude';
+
+  @override
+  String get themePaletteT3ChatLabel => 'T3 Chat';
+
+  @override
+  String get themePaletteCatppuccinLabel => 'Catppuccin';
+
+  @override
+  String get themePaletteTangerineLabel => 'Tangerine';
+
+  @override
+  String get citationBackground => 'Highlight Citations';
+
+  @override
+  String get citationBackgroundDescription => 'Gives citations in replies a shaded background, so they stand out from the text.';
+
+  @override
+  String get slidingSidebar => 'Combine Sidebar Tabs';
+
+  @override
+  String get slidingSidebarDescription => 'Shows Notes, Terminal, and Channels above your chats instead of as tabs, and on a phone keeps part of the chat in view.';
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -1202,6 +1442,96 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get tailscaleUnavailableDescription => 'Vestavěná knihovna Tailscale není součástí tohoto sestavení.';
+
+  @override
+  String get settingsPrivacy => 'Soukromí';
+
+  @override
+  String get settingsData => 'Data a připojení';
+
+  @override
+  String get settingsAccessibility => 'Zpřístupnění';
+
+  @override
+  String get settingsReduceMotion => 'Omezit pohyb';
+
+  @override
+  String get settingsAnimationSpeed => 'Rychlost animací';
+
+  @override
+  String get settingsHighContrast => 'Vysoký kontrast';
+
+  @override
+  String get settingsTransportSignIn => 'Chcete-li změnit režim připojení, přihlaste se do Open WebUI.';
+
+  @override
+  String get syncDirectHistory => 'Historie Open WebUI';
+
+  @override
+  String get syncDirectHistorySubtitle => 'Ukládat nové přímé chaty do vašeho účtu Open WebUI.';
+
+  @override
+  String get directHistoryLocalOnlySubtitle => 'Ponechat nové přímé chaty jen v tomto zařízení.';
+
+  @override
+  String get libreChatTemporaryChatOff => 'LibreChat ukládá každý chat. Pro odeslání vypněte dočasný chat.';
+
+  @override
+  String get transportMode => 'Režim přenosu';
+
+  @override
+  String get transportModePolling => 'Záložní polling';
+
+  @override
+  String get transportModeWs => 'Pouze WebSocket';
+
+  @override
+  String get socketTransportUnknown => 'Neznámý přenos';
+
+  @override
+  String get settingsAppearance => 'Vzhled';
+
+  @override
+  String get colorScheme => 'Barevné schéma';
+
+  @override
+  String get system => 'Systém';
+
+  @override
+  String get themeLight => 'Světlý';
+
+  @override
+  String get themeDark => 'Tmavý';
+
+  @override
+  String get themePalette => 'Barevná paleta';
+
+  @override
+  String get themePaletteConduitLabel => 'Monochromatická';
+
+  @override
+  String get themePaletteClaudeLabel => 'Claude';
+
+  @override
+  String get themePaletteT3ChatLabel => 'T3 Chat';
+
+  @override
+  String get themePaletteCatppuccinLabel => 'Catppuccin';
+
+  @override
+  String get themePaletteTangerineLabel => 'Mandarinková';
+
+  @override
+  String get citationBackground => 'Zvýraznit citace';
+
+  @override
+  String get citationBackgroundDescription => 'Citace v odpovědích dostanou stínované pozadí, aby vynikly z textu.';
+
+  @override
+  String get slidingSidebar => 'Sloučit karty postranního panelu';
+
+  @override
+  String get slidingSidebarDescription => 'Zobrazuje Poznámky, Terminál a Kanály nad vašimi chaty místo karet a na telefonu nechává část chatu viditelnou.';
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -1524,6 +1854,96 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get tailscaleUnavailableDescription => 'Die eingebettete Tailscale-Bibliothek ist in diesem Build nicht enthalten.';
+
+  @override
+  String get settingsPrivacy => 'Datenschutz';
+
+  @override
+  String get settingsData => 'Daten und Verbindung';
+
+  @override
+  String get settingsAccessibility => 'Bedienungshilfen';
+
+  @override
+  String get settingsReduceMotion => 'Bewegung reduzieren';
+
+  @override
+  String get settingsAnimationSpeed => 'Animationsgeschwindigkeit';
+
+  @override
+  String get settingsHighContrast => 'Hoher Kontrast';
+
+  @override
+  String get settingsTransportSignIn => 'Melde dich bei Open WebUI an, um den Verbindungsmodus zu ändern.';
+
+  @override
+  String get syncDirectHistory => 'Open WebUI-Verlauf';
+
+  @override
+  String get syncDirectHistorySubtitle => 'Neue direkte Chats in deinem Open WebUI-Konto speichern.';
+
+  @override
+  String get directHistoryLocalOnlySubtitle => 'Neue direkte Chats nur auf diesem Gerät behalten.';
+
+  @override
+  String get libreChatTemporaryChatOff => 'LibreChat speichert jeden Chat. Schalte den temporären Chat aus, um zu senden.';
+
+  @override
+  String get transportMode => 'Transportmodus';
+
+  @override
+  String get transportModePolling => 'Polling-Fallback';
+
+  @override
+  String get transportModeWs => 'Nur WebSocket';
+
+  @override
+  String get socketTransportUnknown => 'Unbekannter Transport';
+
+  @override
+  String get settingsAppearance => 'Erscheinungsbild';
+
+  @override
+  String get colorScheme => 'Farbschema';
+
+  @override
+  String get system => 'System';
+
+  @override
+  String get themeLight => 'Hell';
+
+  @override
+  String get themeDark => 'Dunkel';
+
+  @override
+  String get themePalette => 'Farbpalette';
+
+  @override
+  String get themePaletteConduitLabel => 'Monochrom';
+
+  @override
+  String get themePaletteClaudeLabel => 'Claude';
+
+  @override
+  String get themePaletteT3ChatLabel => 'T3 Chat';
+
+  @override
+  String get themePaletteCatppuccinLabel => 'Catppuccin';
+
+  @override
+  String get themePaletteTangerineLabel => 'Mandarine';
+
+  @override
+  String get citationBackground => 'Quellenangaben hervorheben';
+
+  @override
+  String get citationBackgroundDescription => 'Gibt Quellenangaben in Antworten einen Hintergrund, damit sie sich vom Text abheben.';
+
+  @override
+  String get slidingSidebar => 'Seitenleisten-Tabs zusammenfassen';
+
+  @override
+  String get slidingSidebarDescription => 'Zeigt Notizen, Terminal und Kanäle über deinen Chats statt als Tabs und lässt auf dem Handy einen Teil des Chats sichtbar.';
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -1846,6 +2266,96 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get tailscaleUnavailableDescription => 'La biblioteca integrada de Tailscale no está incluida en esta compilación.';
+
+  @override
+  String get settingsPrivacy => 'Privacidad';
+
+  @override
+  String get settingsData => 'Datos y conexión';
+
+  @override
+  String get settingsAccessibility => 'Accesibilidad';
+
+  @override
+  String get settingsReduceMotion => 'Reducir movimiento';
+
+  @override
+  String get settingsAnimationSpeed => 'Velocidad de animación';
+
+  @override
+  String get settingsHighContrast => 'Alto contraste';
+
+  @override
+  String get settingsTransportSignIn => 'Inicia sesión en Open WebUI para cambiar el modo de conexión.';
+
+  @override
+  String get syncDirectHistory => 'Historial de Open WebUI';
+
+  @override
+  String get syncDirectHistorySubtitle => 'Los chats directos nuevos se sincronizan al iniciar sesión. Los chats existentes conservan su ubicación actual.';
+
+  @override
+  String get directHistoryLocalOnlySubtitle => 'Los chats directos nuevos permanecen en este dispositivo. Los chats existentes conservan su ubicación actual.';
+
+  @override
+  String get libreChatTemporaryChatOff => 'LibreChat guarda todos los chats. Desactiva el chat temporal para enviar.';
+
+  @override
+  String get transportMode => 'Modo de transporte';
+
+  @override
+  String get transportModePolling => 'Polling de respaldo';
+
+  @override
+  String get transportModeWs => 'Solo WebSocket';
+
+  @override
+  String get socketTransportUnknown => 'Transporte desconocido';
+
+  @override
+  String get settingsAppearance => 'Apariencia';
+
+  @override
+  String get colorScheme => 'Esquema de color';
+
+  @override
+  String get system => 'Sistema';
+
+  @override
+  String get themeLight => 'Claro';
+
+  @override
+  String get themeDark => 'Oscuro';
+
+  @override
+  String get themePalette => 'Paleta de colores';
+
+  @override
+  String get themePaletteConduitLabel => 'Monocromo';
+
+  @override
+  String get themePaletteClaudeLabel => 'Claude';
+
+  @override
+  String get themePaletteT3ChatLabel => 'T3 Chat';
+
+  @override
+  String get themePaletteCatppuccinLabel => 'Catppuccin';
+
+  @override
+  String get themePaletteTangerineLabel => 'Mandarina';
+
+  @override
+  String get citationBackground => 'Resaltar citas';
+
+  @override
+  String get citationBackgroundDescription => 'Da a las citas de las respuestas un fondo sombreado para que destaquen del texto.';
+
+  @override
+  String get slidingSidebar => 'Combinar pestañas de la barra lateral';
+
+  @override
+  String get slidingSidebarDescription => 'Muestra Notas, Terminal y Canales encima de tus chats en lugar de como pestañas y, en un teléfono, deja parte del chat a la vista.';
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -2168,6 +2678,96 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get tailscaleUnavailableDescription => 'La bibliothèque Tailscale intégrée n\'est pas incluse dans cette version.';
+
+  @override
+  String get settingsPrivacy => 'Confidentialité';
+
+  @override
+  String get settingsData => 'Données et connexion';
+
+  @override
+  String get settingsAccessibility => 'Accessibilité';
+
+  @override
+  String get settingsReduceMotion => 'Réduire les animations';
+
+  @override
+  String get settingsAnimationSpeed => 'Vitesse des animations';
+
+  @override
+  String get settingsHighContrast => 'Contraste élevé';
+
+  @override
+  String get settingsTransportSignIn => 'Connectez-vous à Open WebUI pour modifier le mode de connexion.';
+
+  @override
+  String get syncDirectHistory => 'Historique Open WebUI';
+
+  @override
+  String get syncDirectHistorySubtitle => 'Les nouveaux chats directs sont synchronisés lorsque vous êtes connecté. Les chats existants conservent leur emplacement actuel.';
+
+  @override
+  String get directHistoryLocalOnlySubtitle => 'Les nouveaux chats directs restent sur cet appareil. Les chats existants conservent leur emplacement actuel.';
+
+  @override
+  String get libreChatTemporaryChatOff => 'LibreChat enregistre tous les chats. Désactivez le chat temporaire pour envoyer.';
+
+  @override
+  String get transportMode => 'Mode de transport';
+
+  @override
+  String get transportModePolling => 'Polling de secours';
+
+  @override
+  String get transportModeWs => 'WebSocket uniquement';
+
+  @override
+  String get socketTransportUnknown => 'Transport inconnu';
+
+  @override
+  String get settingsAppearance => 'Apparence';
+
+  @override
+  String get colorScheme => 'Apparence';
+
+  @override
+  String get system => 'Système';
+
+  @override
+  String get themeLight => 'Clair';
+
+  @override
+  String get themeDark => 'Sombre';
+
+  @override
+  String get themePalette => 'Palette de couleurs';
+
+  @override
+  String get themePaletteConduitLabel => 'Monochrome';
+
+  @override
+  String get themePaletteClaudeLabel => 'Claude';
+
+  @override
+  String get themePaletteT3ChatLabel => 'T3 Chat';
+
+  @override
+  String get themePaletteCatppuccinLabel => 'Catppuccin';
+
+  @override
+  String get themePaletteTangerineLabel => 'Mandarine';
+
+  @override
+  String get citationBackground => 'Mettre en évidence les citations';
+
+  @override
+  String get citationBackgroundDescription => 'Affiche les citations des réponses sur un fond grisé pour les distinguer du texte.';
+
+  @override
+  String get slidingSidebar => 'Combiner les onglets de la barre latérale';
+
+  @override
+  String get slidingSidebarDescription => 'Affiche Notes, Terminal et Canaux au-dessus de vos discussions plutôt que sous forme d’onglets et, sur un téléphone, laisse une partie de la discussion visible.';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -2490,6 +3090,96 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get tailscaleUnavailableDescription => 'La libreria Tailscale integrata non è inclusa in questa build.';
+
+  @override
+  String get settingsPrivacy => 'Privacy';
+
+  @override
+  String get settingsData => 'Dati e connessione';
+
+  @override
+  String get settingsAccessibility => 'Accessibilità';
+
+  @override
+  String get settingsReduceMotion => 'Riduci movimento';
+
+  @override
+  String get settingsAnimationSpeed => 'Velocità delle animazioni';
+
+  @override
+  String get settingsHighContrast => 'Contrasto elevato';
+
+  @override
+  String get settingsTransportSignIn => 'Accedi a Open WebUI per cambiare la modalità di connessione.';
+
+  @override
+  String get syncDirectHistory => 'Cronologia Open WebUI';
+
+  @override
+  String get syncDirectHistorySubtitle => 'Salva le nuove chat dirette nel tuo account Open WebUI.';
+
+  @override
+  String get directHistoryLocalOnlySubtitle => 'Mantieni le nuove chat dirette solo su questo dispositivo.';
+
+  @override
+  String get libreChatTemporaryChatOff => 'LibreChat salva ogni chat. Disattiva la chat temporanea per inviare.';
+
+  @override
+  String get transportMode => 'Modalità di trasporto';
+
+  @override
+  String get transportModePolling => 'Polling di fallback';
+
+  @override
+  String get transportModeWs => 'Solo WebSocket';
+
+  @override
+  String get socketTransportUnknown => 'Trasporto sconosciuto';
+
+  @override
+  String get settingsAppearance => 'Aspetto';
+
+  @override
+  String get colorScheme => 'Schema colori';
+
+  @override
+  String get system => 'Sistema';
+
+  @override
+  String get themeLight => 'Chiaro';
+
+  @override
+  String get themeDark => 'Scuro';
+
+  @override
+  String get themePalette => 'Palette di colori';
+
+  @override
+  String get themePaletteConduitLabel => 'Monocromatica';
+
+  @override
+  String get themePaletteClaudeLabel => 'Claude';
+
+  @override
+  String get themePaletteT3ChatLabel => 'T3 Chat';
+
+  @override
+  String get themePaletteCatppuccinLabel => 'Catppuccin';
+
+  @override
+  String get themePaletteTangerineLabel => 'Mandarino';
+
+  @override
+  String get citationBackground => 'Evidenzia le citazioni';
+
+  @override
+  String get citationBackgroundDescription => 'Dà alle citazioni nelle risposte uno sfondo ombreggiato, così risaltano sul testo.';
+
+  @override
+  String get slidingSidebar => 'Unisci le schede della barra laterale';
+
+  @override
+  String get slidingSidebarDescription => 'Mostra Note, Terminale e Canali sopra le tue chat invece che come schede e, su un telefono, lascia visibile parte della chat.';
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -2812,6 +3502,96 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get tailscaleUnavailableDescription => '内蔵 Tailscale ライブラリはこのビルドに含まれていません。';
+
+  @override
+  String get settingsPrivacy => 'プライバシー';
+
+  @override
+  String get settingsData => 'データと接続';
+
+  @override
+  String get settingsAccessibility => 'アクセシビリティ';
+
+  @override
+  String get settingsReduceMotion => '視差効果を減らす';
+
+  @override
+  String get settingsAnimationSpeed => 'アニメーション速度';
+
+  @override
+  String get settingsHighContrast => 'コントラストを上げる';
+
+  @override
+  String get settingsTransportSignIn => '接続モードを変更するには、Open WebUI にサインインしてください。';
+
+  @override
+  String get syncDirectHistory => 'Open WebUI の履歴';
+
+  @override
+  String get syncDirectHistorySubtitle => '新しいダイレクトチャットを Open WebUI アカウントに保存します。';
+
+  @override
+  String get directHistoryLocalOnlySubtitle => '新しいダイレクトチャットをこのデバイスにのみ保存します。';
+
+  @override
+  String get libreChatTemporaryChatOff => 'LibreChat はすべてのチャットを保存します。送信するには一時チャットをオフにしてください。';
+
+  @override
+  String get transportMode => '転送モード';
+
+  @override
+  String get transportModePolling => 'ポーリングフォールバック';
+
+  @override
+  String get transportModeWs => 'WebSocket のみ';
+
+  @override
+  String get socketTransportUnknown => '不明なトランスポート';
+
+  @override
+  String get settingsAppearance => '外観';
+
+  @override
+  String get colorScheme => 'カラースキーム';
+
+  @override
+  String get system => 'システム';
+
+  @override
+  String get themeLight => 'ライト';
+
+  @override
+  String get themeDark => 'ダーク';
+
+  @override
+  String get themePalette => 'カラーパレット';
+
+  @override
+  String get themePaletteConduitLabel => 'モノクローム';
+
+  @override
+  String get themePaletteClaudeLabel => 'Claude';
+
+  @override
+  String get themePaletteT3ChatLabel => 'T3 Chat';
+
+  @override
+  String get themePaletteCatppuccinLabel => 'Catppuccin';
+
+  @override
+  String get themePaletteTangerineLabel => 'タンジェリン';
+
+  @override
+  String get citationBackground => '引用を強調表示';
+
+  @override
+  String get citationBackgroundDescription => '回答内の引用に背景色を付けて、本文から見分けやすくします。';
+
+  @override
+  String get slidingSidebar => 'サイドバーのタブをまとめる';
+
+  @override
+  String get slidingSidebarDescription => 'ノート、ターミナル、チャンネルをタブではなくチャット一覧の上に表示し、スマートフォンではチャットの一部が見えたままになります。';
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -3134,6 +3914,96 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get tailscaleUnavailableDescription => '내장 Tailscale 라이브러리가 이 빌드에 포함되어 있지 않습니다.';
+
+  @override
+  String get settingsPrivacy => '개인정보 보호';
+
+  @override
+  String get settingsData => '데이터 및 연결';
+
+  @override
+  String get settingsAccessibility => '손쉬운 사용';
+
+  @override
+  String get settingsReduceMotion => '동작 줄이기';
+
+  @override
+  String get settingsAnimationSpeed => '애니메이션 속도';
+
+  @override
+  String get settingsHighContrast => '고대비';
+
+  @override
+  String get settingsTransportSignIn => '연결 모드를 변경하려면 Open WebUI에 로그인하세요.';
+
+  @override
+  String get syncDirectHistory => 'Open WebUI 기록';
+
+  @override
+  String get syncDirectHistorySubtitle => '로그인하면 새 직접 연결 채팅이 동기화됩니다. 기존 채팅의 저장 위치는 그대로 유지됩니다.';
+
+  @override
+  String get directHistoryLocalOnlySubtitle => '새 직접 연결 채팅은 이 기기에 저장됩니다. 기존 채팅의 저장 위치는 그대로 유지됩니다.';
+
+  @override
+  String get libreChatTemporaryChatOff => 'LibreChat는 모든 채팅을 저장합니다. 보내려면 임시 채팅을 끄세요.';
+
+  @override
+  String get transportMode => '전송 모드';
+
+  @override
+  String get transportModePolling => '폴링 폴백';
+
+  @override
+  String get transportModeWs => 'WebSocket 전용';
+
+  @override
+  String get socketTransportUnknown => '알 수 없는 전송';
+
+  @override
+  String get settingsAppearance => '모양';
+
+  @override
+  String get colorScheme => '색상 구성';
+
+  @override
+  String get system => '시스템';
+
+  @override
+  String get themeLight => '라이트';
+
+  @override
+  String get themeDark => '다크';
+
+  @override
+  String get themePalette => '색상 팔레트';
+
+  @override
+  String get themePaletteConduitLabel => '모노크롬';
+
+  @override
+  String get themePaletteClaudeLabel => 'Claude';
+
+  @override
+  String get themePaletteT3ChatLabel => 'T3 Chat';
+
+  @override
+  String get themePaletteCatppuccinLabel => 'Catppuccin';
+
+  @override
+  String get themePaletteTangerineLabel => '탠저린';
+
+  @override
+  String get citationBackground => '인용 강조 표시';
+
+  @override
+  String get citationBackgroundDescription => '답변의 인용에 음영 배경을 넣어 본문과 구분되게 합니다.';
+
+  @override
+  String get slidingSidebar => '사이드바 탭 합치기';
+
+  @override
+  String get slidingSidebarDescription => '노트, 터미널, 채널을 탭 대신 채팅 목록 위에 표시하고, 휴대폰에서는 채팅 일부가 계속 보이게 합니다.';
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -3456,6 +4326,96 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get tailscaleUnavailableDescription => 'De ingebouwde Tailscale-bibliotheek zit niet in deze build.';
+
+  @override
+  String get settingsPrivacy => 'Privacy';
+
+  @override
+  String get settingsData => 'Gegevens en verbinding';
+
+  @override
+  String get settingsAccessibility => 'Toegankelijkheid';
+
+  @override
+  String get settingsReduceMotion => 'Verminder beweging';
+
+  @override
+  String get settingsAnimationSpeed => 'Animatiesnelheid';
+
+  @override
+  String get settingsHighContrast => 'Hoog contrast';
+
+  @override
+  String get settingsTransportSignIn => 'Meld je aan bij Open WebUI om de verbindingsmodus te wijzigen.';
+
+  @override
+  String get syncDirectHistory => 'Open WebUI-geschiedenis';
+
+  @override
+  String get syncDirectHistorySubtitle => 'Nieuwe directe chats opslaan in je Open WebUI-account.';
+
+  @override
+  String get directHistoryLocalOnlySubtitle => 'Nieuwe directe chats alleen op dit apparaat bewaren.';
+
+  @override
+  String get libreChatTemporaryChatOff => 'LibreChat bewaart elke chat. Zet tijdelijke chat uit om te verzenden.';
+
+  @override
+  String get transportMode => 'Transportmodus';
+
+  @override
+  String get transportModePolling => 'Polling-fallback';
+
+  @override
+  String get transportModeWs => 'Alleen WebSocket';
+
+  @override
+  String get socketTransportUnknown => 'Onbekend transport';
+
+  @override
+  String get settingsAppearance => 'Weergave';
+
+  @override
+  String get colorScheme => 'Kleurenschema';
+
+  @override
+  String get system => 'Systeem';
+
+  @override
+  String get themeLight => 'Licht';
+
+  @override
+  String get themeDark => 'Donker';
+
+  @override
+  String get themePalette => 'Kleurenpalet';
+
+  @override
+  String get themePaletteConduitLabel => 'Monochroom';
+
+  @override
+  String get themePaletteClaudeLabel => 'Claude';
+
+  @override
+  String get themePaletteT3ChatLabel => 'T3 Chat';
+
+  @override
+  String get themePaletteCatppuccinLabel => 'Catppuccin';
+
+  @override
+  String get themePaletteTangerineLabel => 'Mandarijn';
+
+  @override
+  String get citationBackground => 'Bronvermeldingen markeren';
+
+  @override
+  String get citationBackgroundDescription => 'Geeft bronvermeldingen in antwoorden een gearceerde achtergrond, zodat ze opvallen in de tekst.';
+
+  @override
+  String get slidingSidebar => 'Zijbalktabbladen samenvoegen';
+
+  @override
+  String get slidingSidebarDescription => 'Toont Notities, Terminal en Kanalen boven je chats in plaats van als tabbladen, en houdt op een telefoon een deel van de chat in beeld.';
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -3778,6 +4738,96 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get tailscaleUnavailableDescription => 'Wbudowana biblioteka Tailscale nie jest dołączona do tej kompilacji.';
+
+  @override
+  String get settingsPrivacy => 'Prywatność';
+
+  @override
+  String get settingsData => 'Dane i połączenie';
+
+  @override
+  String get settingsAccessibility => 'Dostępność';
+
+  @override
+  String get settingsReduceMotion => 'Ogranicz ruch';
+
+  @override
+  String get settingsAnimationSpeed => 'Szybkość animacji';
+
+  @override
+  String get settingsHighContrast => 'Wysoki kontrast';
+
+  @override
+  String get settingsTransportSignIn => 'Zaloguj się do Open WebUI, aby zmienić tryb połączenia.';
+
+  @override
+  String get syncDirectHistory => 'Historia Open WebUI';
+
+  @override
+  String get syncDirectHistorySubtitle => 'Nowe czaty bezpośrednie synchronizują się po zalogowaniu. Istniejące czaty pozostają w obecnym miejscu.';
+
+  @override
+  String get directHistoryLocalOnlySubtitle => 'Nowe czaty bezpośrednie pozostają na tym urządzeniu. Istniejące czaty pozostają w obecnym miejscu.';
+
+  @override
+  String get libreChatTemporaryChatOff => 'LibreChat zapisuje każdy czat. Wyłącz czat tymczasowy, aby wysłać.';
+
+  @override
+  String get transportMode => 'Tryb transportu';
+
+  @override
+  String get transportModePolling => 'Mechanizm zastępczy – odpytywanie';
+
+  @override
+  String get transportModeWs => 'Tylko WebSocket';
+
+  @override
+  String get socketTransportUnknown => 'Nieznany transport';
+
+  @override
+  String get settingsAppearance => 'Wygląd';
+
+  @override
+  String get colorScheme => 'Schemat kolorów';
+
+  @override
+  String get system => 'System';
+
+  @override
+  String get themeLight => 'Jasny';
+
+  @override
+  String get themeDark => 'Ciemny';
+
+  @override
+  String get themePalette => 'Paleta kolorów';
+
+  @override
+  String get themePaletteConduitLabel => 'Monochromatyczna';
+
+  @override
+  String get themePaletteClaudeLabel => 'Claude';
+
+  @override
+  String get themePaletteT3ChatLabel => 'T3 Chat';
+
+  @override
+  String get themePaletteCatppuccinLabel => 'Catppuccin';
+
+  @override
+  String get themePaletteTangerineLabel => 'Mandarynka';
+
+  @override
+  String get citationBackground => 'Wyróżniaj cytowania';
+
+  @override
+  String get citationBackgroundDescription => 'Dodaje do cytowań w odpowiedziach cieniowane tło, aby wyróżniały się w tekście.';
+
+  @override
+  String get slidingSidebar => 'Połącz karty panelu bocznego';
+
+  @override
+  String get slidingSidebarDescription => 'Pokazuje Notatki, Terminal i Kanały nad listą czatów zamiast jako karty, a na telefonie zostawia część czatu na widoku.';
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -4100,6 +5150,96 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get tailscaleUnavailableDescription => 'Встроенная библиотека Tailscale не включена в эту сборку.';
+
+  @override
+  String get settingsPrivacy => 'Конфиденциальность';
+
+  @override
+  String get settingsData => 'Данные и подключение';
+
+  @override
+  String get settingsAccessibility => 'Универсальный доступ';
+
+  @override
+  String get settingsReduceMotion => 'Уменьшение движения';
+
+  @override
+  String get settingsAnimationSpeed => 'Скорость анимации';
+
+  @override
+  String get settingsHighContrast => 'Высокая контрастность';
+
+  @override
+  String get settingsTransportSignIn => 'Войдите в Open WebUI, чтобы изменить режим подключения.';
+
+  @override
+  String get syncDirectHistory => 'История Open WebUI';
+
+  @override
+  String get syncDirectHistorySubtitle => 'Новые прямые чаты синхронизируются при входе. Существующие чаты сохраняются на месте.';
+
+  @override
+  String get directHistoryLocalOnlySubtitle => 'Новые прямые чаты сохраняются на этом устройстве. Существующие чаты остаются на месте.';
+
+  @override
+  String get libreChatTemporaryChatOff => 'LibreChat сохраняет все чаты. Чтобы отправить сообщение, выключите временный чат.';
+
+  @override
+  String get transportMode => 'Режим транспорта';
+
+  @override
+  String get transportModePolling => 'Опрос (резерв)';
+
+  @override
+  String get transportModeWs => 'Только WebSocket';
+
+  @override
+  String get socketTransportUnknown => 'Неизвестный транспорт';
+
+  @override
+  String get settingsAppearance => 'Оформление';
+
+  @override
+  String get colorScheme => 'Цветовая схема';
+
+  @override
+  String get system => 'Системный';
+
+  @override
+  String get themeLight => 'Светлая';
+
+  @override
+  String get themeDark => 'Темная';
+
+  @override
+  String get themePalette => 'Цветовая палитра';
+
+  @override
+  String get themePaletteConduitLabel => 'Монохромная';
+
+  @override
+  String get themePaletteClaudeLabel => 'Claude';
+
+  @override
+  String get themePaletteT3ChatLabel => 'T3 Chat';
+
+  @override
+  String get themePaletteCatppuccinLabel => 'Catppuccin';
+
+  @override
+  String get themePaletteTangerineLabel => 'Мандариновая';
+
+  @override
+  String get citationBackground => 'Выделять ссылки на источники';
+
+  @override
+  String get citationBackgroundDescription => 'Выделяет ссылки на источники в ответах затенённым фоном, чтобы они отличались от текста.';
+
+  @override
+  String get slidingSidebar => 'Объединить вкладки боковой панели';
+
+  @override
+  String get slidingSidebarDescription => 'Показывает заметки, терминал и каналы над списком чатов, а не вкладками, и на телефоне оставляет часть чата видимой.';
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -4422,6 +5562,96 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get tailscaleUnavailableDescription => 'Vstavaná knižnica Tailscale nie je súčasťou tejto zostavy.';
+
+  @override
+  String get settingsPrivacy => 'Súkromie';
+
+  @override
+  String get settingsData => 'Dáta a pripojenie';
+
+  @override
+  String get settingsAccessibility => 'Prístupnosť';
+
+  @override
+  String get settingsReduceMotion => 'Obmedziť pohyb';
+
+  @override
+  String get settingsAnimationSpeed => 'Rýchlosť animácií';
+
+  @override
+  String get settingsHighContrast => 'Vysoký kontrast';
+
+  @override
+  String get settingsTransportSignIn => 'Ak chcete zmeniť režim pripojenia, prihláste sa do Open WebUI.';
+
+  @override
+  String get syncDirectHistory => 'História Open WebUI';
+
+  @override
+  String get syncDirectHistorySubtitle => 'Ukladať nové priame chaty do vášho účtu Open WebUI.';
+
+  @override
+  String get directHistoryLocalOnlySubtitle => 'Ponechať nové priame chaty iba v tomto zariadení.';
+
+  @override
+  String get libreChatTemporaryChatOff => 'LibreChat ukladá každý chat. Na odoslanie vypnite dočasný chat.';
+
+  @override
+  String get transportMode => 'Režim prenosu';
+
+  @override
+  String get transportModePolling => 'Záložný polling';
+
+  @override
+  String get transportModeWs => 'Iba WebSocket';
+
+  @override
+  String get socketTransportUnknown => 'Neznámy prenos';
+
+  @override
+  String get settingsAppearance => 'Vzhľad';
+
+  @override
+  String get colorScheme => 'Farebná schéma';
+
+  @override
+  String get system => 'Systém';
+
+  @override
+  String get themeLight => 'Svetlý';
+
+  @override
+  String get themeDark => 'Tmavý';
+
+  @override
+  String get themePalette => 'Farebná paleta';
+
+  @override
+  String get themePaletteConduitLabel => 'Monochromatická';
+
+  @override
+  String get themePaletteClaudeLabel => 'Claude';
+
+  @override
+  String get themePaletteT3ChatLabel => 'T3 Chat';
+
+  @override
+  String get themePaletteCatppuccinLabel => 'Catppuccin';
+
+  @override
+  String get themePaletteTangerineLabel => 'Mandarínková';
+
+  @override
+  String get citationBackground => 'Zvýrazniť citácie';
+
+  @override
+  String get citationBackgroundDescription => 'Citácie v odpovediach dostanú tieňované pozadie, aby vynikli z textu.';
+
+  @override
+  String get slidingSidebar => 'Zlúčiť karty bočného panela';
+
+  @override
+  String get slidingSidebarDescription => 'Zobrazuje Poznámky, Terminál a Kanály nad vašimi chatmi namiesto kariet a na telefóne necháva časť chatu viditeľnú.';
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -4744,6 +5974,96 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get tailscaleUnavailableDescription => '此构建未包含内置 Tailscale 库。';
+
+  @override
+  String get settingsPrivacy => '隐私';
+
+  @override
+  String get settingsData => '数据与连接';
+
+  @override
+  String get settingsAccessibility => '辅助功能';
+
+  @override
+  String get settingsReduceMotion => '减弱动态效果';
+
+  @override
+  String get settingsAnimationSpeed => '动画速度';
+
+  @override
+  String get settingsHighContrast => '高对比度';
+
+  @override
+  String get settingsTransportSignIn => '请登录 Open WebUI 以更改连接模式。';
+
+  @override
+  String get syncDirectHistory => 'Open WebUI 历史记录';
+
+  @override
+  String get syncDirectHistorySubtitle => '将新的直接聊天保存到您的 Open WebUI 账户。';
+
+  @override
+  String get directHistoryLocalOnlySubtitle => '新的直接聊天仅保留在此设备上。';
+
+  @override
+  String get libreChatTemporaryChatOff => 'LibreChat 会保存所有聊天。请关闭临时聊天后再发送。';
+
+  @override
+  String get transportMode => '传输模式';
+
+  @override
+  String get transportModePolling => '轮询回退';
+
+  @override
+  String get transportModeWs => '仅 WebSocket';
+
+  @override
+  String get socketTransportUnknown => '未知传输';
+
+  @override
+  String get settingsAppearance => '外观';
+
+  @override
+  String get colorScheme => '配色方案';
+
+  @override
+  String get system => '系统';
+
+  @override
+  String get themeLight => '浅色';
+
+  @override
+  String get themeDark => '深色';
+
+  @override
+  String get themePalette => '调色板';
+
+  @override
+  String get themePaletteConduitLabel => '单色';
+
+  @override
+  String get themePaletteClaudeLabel => 'Claude';
+
+  @override
+  String get themePaletteT3ChatLabel => 'T3 Chat';
+
+  @override
+  String get themePaletteCatppuccinLabel => 'Catppuccin';
+
+  @override
+  String get themePaletteTangerineLabel => '橘色';
+
+  @override
+  String get citationBackground => '突出显示引用';
+
+  @override
+  String get citationBackgroundDescription => '为回复中的引用添加阴影背景，使其在正文中更醒目。';
+
+  @override
+  String get slidingSidebar => '合并侧边栏标签页';
+
+  @override
+  String get slidingSidebarDescription => '将笔记、终端和频道显示在您的聊天列表上方，而不是作为标签页；在手机上还会让部分聊天保持可见。';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -5066,4 +6386,94 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get tailscaleUnavailableDescription => '此建置未包含內建 Tailscale 函式庫。';
+
+  @override
+  String get settingsPrivacy => '隱私權';
+
+  @override
+  String get settingsData => '資料與連線';
+
+  @override
+  String get settingsAccessibility => '輔助使用';
+
+  @override
+  String get settingsReduceMotion => '減少動態效果';
+
+  @override
+  String get settingsAnimationSpeed => '動畫速度';
+
+  @override
+  String get settingsHighContrast => '高對比度';
+
+  @override
+  String get settingsTransportSignIn => '請登入 Open WebUI 以更改連線模式。';
+
+  @override
+  String get syncDirectHistory => 'Open WebUI 歷史記錄';
+
+  @override
+  String get syncDirectHistorySubtitle => '將新的直接聊天儲存至您的 Open WebUI 帳戶。';
+
+  @override
+  String get directHistoryLocalOnlySubtitle => '新的直接聊天僅保留在此裝置上。';
+
+  @override
+  String get libreChatTemporaryChatOff => 'LibreChat 會儲存所有聊天。請關閉暫時聊天後再傳送。';
+
+  @override
+  String get transportMode => '傳輸模式';
+
+  @override
+  String get transportModePolling => '輪詢回退';
+
+  @override
+  String get transportModeWs => '僅 WebSocket';
+
+  @override
+  String get socketTransportUnknown => '未知傳輸';
+
+  @override
+  String get settingsAppearance => '外觀';
+
+  @override
+  String get colorScheme => '配色方案';
+
+  @override
+  String get system => '系統';
+
+  @override
+  String get themeLight => '淺色';
+
+  @override
+  String get themeDark => '深色';
+
+  @override
+  String get themePalette => '調色盤';
+
+  @override
+  String get themePaletteConduitLabel => '單色';
+
+  @override
+  String get themePaletteClaudeLabel => 'Claude';
+
+  @override
+  String get themePaletteT3ChatLabel => 'T3 Chat';
+
+  @override
+  String get themePaletteCatppuccinLabel => 'Catppuccin';
+
+  @override
+  String get themePaletteTangerineLabel => '橘色';
+
+  @override
+  String get citationBackground => '醒目提示引用';
+
+  @override
+  String get citationBackgroundDescription => '為回覆中的引用加上陰影背景，使其在內文中更醒目。';
+
+  @override
+  String get slidingSidebar => '合併側邊欄分頁';
+
+  @override
+  String get slidingSidebarDescription => '將筆記、終端機和頻道顯示在您的聊天列表上方，而不是作為分頁；在手機上還會讓部分聊天保持可見。';
 }

@@ -113,6 +113,13 @@
   },
   "slidingSidebar": "Połącz karty panelu bocznego",
   "slidingSidebarDescription": "Pokazuje Notatki, Terminal i Kanały nad listą czatów zamiast jako karty, a na telefonie zostawia część czatu na widoku.",
+  "settingsPrivacy": "Prywatność",
+  "settingsData": "Dane i połączenie",
+  "settingsAccessibility": "Dostępność",
+  "settingsReduceMotion": "Ogranicz ruch",
+  "settingsAnimationSpeed": "Szybkość animacji",
+  "settingsHighContrast": "Wysoki kontrast",
+  "settingsTransportSignIn": "Zaloguj się do Open WebUI, aby zmienić tryb połączenia.",
   "settingsAppearance": "Wygląd",
   "@settingsAppearance": {
     "description": "Settings destination for app appearance options."

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart'
     show hermesShowRoomsProvider;
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart';
+import 'package:conduit_core/features/settings_pages/settings_pages.dart'
+    show settingsThemeProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart'
     show appLanguageTagProvider;
@@ -57,6 +59,9 @@ final class SettingsService {
     }
     if (patch.themePaletteId case final palette?) {
       await _storage.setThemePaletteId(palette);
+    }
+    if (patch.themeMode != null || patch.themePaletteId != null) {
+      _container.invalidate(settingsThemeProvider);
     }
     if (patch.uiFontSize case final size?) {
       await PreferencesStore.put(

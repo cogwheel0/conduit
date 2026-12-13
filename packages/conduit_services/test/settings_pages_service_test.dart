@@ -1,5 +1,6 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/settings_pages/settings_pages.dart'
     as core;
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -8,8 +9,10 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/socket_transport_availability.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/persistence/persistence_providers.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -100,11 +103,21 @@ void main() {
     addTearDown(PreferencesStore.debugReset);
     container = ProviderContainer(
       overrides: [
+        hiveBoxesOpenerProvider.overrideWithValue(
+          () => throw StateError('unused'),
+        ),
         appSettingsProvider.overrideWith(_Settings.new),
         modelsProvider.overrideWith(_Models.new),
         toolsListProvider.overrideWith(_Tools.new),
         selectedModelProvider.overrideWith(_Selected.new),
         openWebUiAccountAvailableProvider.overrideWithValue(true),
+        openWebUiDirectConnectionsAvailableProvider.overrideWithValue(true),
+        socketTransportOptionsProvider.overrideWithValue(
+          const SocketTransportAvailability(
+            allowPolling: true,
+            allowWebsocketOnly: true,
+          ),
+        ),
         apiServiceProvider.overrideWithValue(null),
         currentUserProvider2.overrideWith((ref) => null),
         appLanguageTagProvider.overrideWith((ref) => ref.watch(_language)),
@@ -123,6 +136,58 @@ void main() {
     await container.read(appSettingsProvider.notifier).setQuickPills(pills);
     await pumpEventQueue();
   }
+
+  for (final (page, row, value) in [
+    ('privacy', 'temporary-chat-default', const SettingsValue(flag: true)),
+    ('data', 'transport-mode', const SettingsValue(text: 'polling')),
+    ('appearance', 'theme-palette', const SettingsValue(text: 'claude')),
+    ('accessibility', 'animation-speed', const SettingsValue(number: 1.5)),
+  ]) {
+    test(
+      '$page announces once to a capable observer and never to the actor or fallback',
+      () async {
+        final actor = attach('actor');
+        final observer = attach('observer');
+        final limited = attach('limited');
+        final original = service.open('actor', _open(page));
+        service.open('observer', _open(page));
+        final fallback = service.open('limited', _open(page, kinds: const []));
+        final edit = SettingsPageAct(pageId: page, rowId: row, value: value);
+        expect(await service.act('limited', edit), fallback);
+        expect(service.open('actor', _open(page)), original);
+        final answer = await service.act('actor', edit);
+        expect(
+          answer.sections
+              .expand((s) => s.rows)
+              .firstWhere((r) => r.id == row)
+              .value,
+          value,
+        );
+        expect(await service.act('actor', edit), answer);
+        await container.pump();
+        expect(actor, isEmpty);
+        expect(observer, [answer]);
+        expect(limited, isEmpty);
+      },
+    );
+  }
+
+  test(
+    'Appearance retains swatches and selected values when drawn as dropdowns',
+    () {
+      final page = service.open(
+        'phone',
+        _open('appearance', kinds: const [SettingsRowKind.dropdown]),
+      );
+      final scheme = page.sections.first.rows.single;
+      expect(scheme.kind, SettingsRowKind.dropdown);
+      expect(scheme.options.first.darkSwatches, hasLength(4));
+      expect(scheme.value?.text, 'system');
+      final palette = page.sections[1].rows.first;
+      expect(palette.kind, SettingsRowKind.dropdown);
+      expect(palette.options.map((o) => o.id), contains(palette.value?.text));
+    },
+  );
 
   test('a change reaches each session that has the page open, whole and '
       'once, and no other', () async {

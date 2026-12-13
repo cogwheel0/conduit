@@ -19,6 +19,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'chat_model_settings_pages.dart';
 import 'chats_settings_pages.dart';
 import 'models/settings_page.dart';
+import 'preference_settings_pages.dart';
 import 'settings_page_parts.dart';
 import 'settings_row_fallback.dart';
 import 'tailscale_settings_pages.dart';
@@ -36,6 +37,13 @@ export 'chats_settings_pages.dart'
         settingsMessageActionsPageId,
         settingsQuickPillsPageId;
 export 'models/settings_page.dart';
+export 'preference_settings_pages.dart'
+    show
+        settingsAccessibilityPageId,
+        settingsAppearancePageId,
+        settingsDataPageId,
+        settingsPrivacyPageId,
+        settingsThemeProvider;
 export 'settings_page_parts.dart' show SettingsWindowVisit;
 export 'tailscale_settings_pages.dart' show settingsTailscalePageId;
 
@@ -78,6 +86,7 @@ SettingsPage? _describe(
   SettingsWindowVisit? window,
 }) {
   final page =
+      preferenceSettingsPage(ref, request.pageId, strings) ??
       chatsSettingsPage(ref, request.pageId, request.client, strings) ??
       chatModelSettingsPage(ref, request.pageId, strings) ??
       tailscaleSettingsPage(ref, request.pageId, strings, window: window);
@@ -125,23 +134,32 @@ final class SettingsPages {
   ///
   /// [visit] is the visit of the page the change was made on ([opened]);
   /// none is the visit now. What a page holds for one visit is not changed
-  /// by a change made on another.
+  /// by a change made on another. A host can supply [stillCurrent] to
+  /// reject a queued edit after a switch away and back to the same user.
   Future<void> act(
     String pageId,
     String rowId, [
     SettingsValue? value,
     int? visit,
     SettingsWindowVisit? window,
+    bool Function()? stillCurrent,
   ]) {
     final owner = _owner();
     final int sentOn = visit ?? _ref.read(settingsPageOpensProvider(pageId));
     return _queue = _queue.then((_) async {
-      if (!_ref.mounted || owner != _owner() || window?.active == false) return;
+      if (!_ref.mounted ||
+          owner != _owner() ||
+          window?.active == false ||
+          stillCurrent?.call() == false) {
+        return;
+      }
       try {
         // Found without waiting: whichever page acts starts in the turn
         // the account was just checked in, so what it reads of the account
         // is the one that asked.
-        if (isChatsSettingsPage(pageId)) {
+        if (isPreferenceSettingsPage(pageId)) {
+          await actOnPreferenceSettingsPage(_ref, pageId, rowId, value);
+        } else if (isChatsSettingsPage(pageId)) {
           await actOnChatsSettingsPage(_ref, pageId, rowId, value);
         } else if (isTailscaleSettingsPage(pageId)) {
           await actOnTailscaleSettingsPage(

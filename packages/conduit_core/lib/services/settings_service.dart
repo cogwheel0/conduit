@@ -1284,6 +1284,7 @@ class AppSettings {
         other.voiceAutoSendFinal == voiceAutoSendFinal &&
         other.voiceBargeInEnabled == voiceBargeInEnabled &&
         other.voiceCallMode == voiceCallMode &&
+        other.socketTransportMode == socketTransportMode &&
         other.chatWebSearchEnabled == chatWebSearchEnabled &&
         other.chatImageGenerationEnabled == chatImageGenerationEnabled &&
         other.sttPreference == sttPreference &&
@@ -1319,7 +1320,6 @@ class AppSettings {
         other.directVoiceProvider == directVoiceProvider &&
         _listEquals(other.pinnedModels, pinnedModels) &&
         _listEquals(other.quickPills, quickPills);
-    // socketTransportMode intentionally not included in == to avoid frequent rebuilds
   }
 
   @override
@@ -1344,6 +1344,7 @@ class AppSettings {
       voiceAutoSendFinal,
       voiceBargeInEnabled,
       voiceCallMode,
+      socketTransportMode,
       chatWebSearchEnabled,
       chatImageGenerationEnabled,
       sttPreference,

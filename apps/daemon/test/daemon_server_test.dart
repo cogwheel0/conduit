@@ -181,6 +181,87 @@ void main() {
     },
   );
 
+  test('two windows receive the current preference pages across both settings APIs', () async {
+    server.attachCore(await startTestRuntime(tempDir));
+    final actor = await connect();
+    final watcher = await connect();
+    addTearDown(actor.close);
+    addTearDown(watcher.close);
+    final seen = <SettingsPage>[];
+    for (final peer in [actor, watcher]) {
+      registerEventSink(
+        peer,
+        onEvent: (event) {
+          if (event.event == ConduitEvents.settingsPagesChanged) {
+            expect(peer, watcher);
+            seen.add(SettingsPage.fromJson(event.payload));
+          }
+        },
+      );
+      await handshake(peer);
+      await peer.sendRequest(
+        ConduitMethods.eventsSubscribe,
+        const EventSubscription(events: [ConduitEvents.settingsPagesChanged])
+            .toJson(),
+      );
+    }
+    for (final (id, row, value) in [
+      ('privacy', 'temporary-chat-default', const SettingsValue(flag: true)),
+      ('data', 'advanced-features', const SettingsValue(flag: true)),
+      ('accessibility', 'reduce-motion', const SettingsValue(flag: true)),
+      ('appearance', 'theme-light', const SettingsValue(text: 'dark')),
+    ]) {
+      for (final peer in [actor, watcher]) {
+        final page = await callTyped(
+          peer,
+          ConduitMethods.settingsPagesOpen,
+          params: SettingsPageOpen(
+            pageId: id,
+            platform: SettingsPlatform.android,
+            kinds: SettingsRowKind.values,
+          ).toJson(),
+          decodeResult: SettingsPage.fromJson,
+        );
+        expect(page.id, id);
+        if (id == 'data') {
+          expect(page.sections.first.rows.single.kind, SettingsRowKind.info);
+        }
+      }
+      final answer = await callTyped(
+        actor,
+        ConduitMethods.settingsPagesAct,
+        params: SettingsPageAct(pageId: id, rowId: row, value: value).toJson(),
+        decodeResult: SettingsPage.fromJson,
+      );
+      await watcher.sendRequest(ConduitMethods.systemPing);
+      expect(seen, [answer], reason: id);
+      expect(
+        answer.sections
+            .expand((s) => s.rows)
+            .firstWhere((r) => r.id == row)
+            .value,
+        value,
+      );
+      seen.clear();
+    }
+    final saved = await callTyped(
+      actor,
+      ConduitMethods.settingsGetApp,
+      decodeResult: AppPreferences.fromJson,
+    );
+    expect(saved.themeMode, AppThemeMode.dark);
+    await actor.sendRequest(
+      ConduitMethods.settingsSetApp,
+      const AppPreferencesPatch(
+        themeMode: AppThemeMode.light,
+        themePaletteId: 'claude',
+      ).toJson(),
+    );
+    await watcher.sendRequest(ConduitMethods.systemPing);
+    expect(seen.single.sections.first.rows.single.value?.text, 'light');
+    expect(seen.single.sections[1].rows.first.value?.text, 'claude');
+  });
+
   group('auth gate', () {
     test('rejects an RPC socket with no Origin header', () async {
       // shelf_web_socket only checks Origin when it is present, so the
