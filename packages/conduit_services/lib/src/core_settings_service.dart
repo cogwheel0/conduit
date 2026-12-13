@@ -58,8 +58,7 @@ final class CoreSettingsService {
   AppSettingsDto? _announced;
 
   /// `settings.changed`, once per change the windows can see. Called by
-  /// [set] too: core's settings compare equal across a transport change
-  /// alone, so the provider does not notify for it.
+  /// [set] too, which shares the observer's last announced snapshot.
   void _announceIfChanged() {
     final events = _events;
     if (events == null || _disposed) return;

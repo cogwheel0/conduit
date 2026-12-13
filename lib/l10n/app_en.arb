@@ -122,6 +122,34 @@
   "@slidingSidebarDescription": {
     "description": "Footer under the Combine Sidebar Tabs toggle in Appearance (and subtitle on Android). One sentence that must be true on phones and tablets: on every device Notes, Terminal and Channels show above the chat list instead of as sidebar tabs; on a phone the sidebar also leaves part of the chat visible. Keep the feature names as the sidebar tabs write them."
   },
+  "settingsPrivacy": "Privacy",
+  "@settingsPrivacy": {
+    "description": "Title of the page for chat privacy preferences."
+  },
+  "settingsData": "Data and Connection",
+  "@settingsData": {
+    "description": "Title of the data and connection preferences page."
+  },
+  "settingsAccessibility": "Accessibility",
+  "@settingsAccessibility": {
+    "description": "Title of the accessibility preferences page."
+  },
+  "settingsReduceMotion": "Reduce Motion",
+  "@settingsReduceMotion": {
+    "description": "Switch for reducing motion in the interface."
+  },
+  "settingsAnimationSpeed": "Animation Speed",
+  "@settingsAnimationSpeed": {
+    "description": "Slider for the animation speed multiplier."
+  },
+  "settingsHighContrast": "High Contrast",
+  "@settingsHighContrast": {
+    "description": "Switch for increasing contrast in the interface."
+  },
+  "settingsTransportSignIn": "Sign in to Open WebUI to change the connection mode.",
+  "@settingsTransportSignIn": {
+    "description": "Explains why socket transport settings are unavailable without an Open WebUI account."
+  },
   "settingsAppearance": "Appearance",
   "@settingsAppearance": {
     "description": "Settings destination for app appearance options."

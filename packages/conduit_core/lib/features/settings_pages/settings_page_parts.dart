@@ -34,6 +34,21 @@ SettingsLoad settingsLoadOf(AsyncValue<Object?> value) {
   return value.hasError ? SettingsLoad.failed : SettingsLoad.ready;
 }
 
+SettingsRow settingsToggle(
+  String id,
+  String title,
+  bool on, {
+  String? subtitle,
+  SettingsSymbol symbol = SettingsSymbol.circle,
+}) => SettingsRow(
+  id: id,
+  title: title,
+  subtitle: subtitle,
+  symbol: symbol,
+  kind: SettingsRowKind.toggle,
+  value: SettingsValue.flag(on),
+);
+
 /// The row a page shows while it waits.
 SettingsRow settingsLoadingRow(CoreStrings strings, String pageId) =>
     SettingsRow(

@@ -5,12 +5,12 @@ generic renderer on each platform: which pages there are, their rows, what
 each row shows and what it does. The Mac app does not use this; its Settings
 is built by hand.
 
-Today the Flutter app reads the core's pages in process
-([`core_settings_pages.dart`](../../lib/features/settings/pages/core_settings_pages.dart))
-and maps each into the form both of its renderers take: the iPhone's native
-sheet, over Pigeon, and Flutter's own Settings pages. Every other page is
-still described by Flutter app code. The native sheet reading the core
-itself is owed in `docs/parity/iphone.md`.
+The Flutter app reads a subset of the core's pages in process.
+Its [adapter](../../lib/features/settings/pages/core_settings_pages.dart)
+selects the pages it owns and maps them for the iPhone's native sheet over
+Pigeon and for Flutter's own Settings pages. A page available through the
+protocol can still have a separate Flutter implementation. The native sheet
+reading the core itself is owed in `docs/parity/iphone.md`.
 
 The pages the core describes so far are in
 [`settings_pages.dart`](../../packages/conduit_core/lib/features/settings_pages/settings_pages.dart).
@@ -82,6 +82,10 @@ app does not get.
   [`settings_symbols.json`](../../packages/conduit_core/test/fixtures/settings_symbols.json)
   too, and each renderer's test fails until it draws it. The wire still
   carries a plain string.
+- **A protocol action belongs to the session and account that sent it.**
+  A switch away and back while the edit waits still cancels it. If the
+  reply is refused, the window receives any changed page that the reply
+  would have carried. Device preferences such as the palette remain shared.
 - **Row ids are the core's.** A client sends one back and reads nothing from
   it. Where a row leads is its `opens`, not its id.
 - **Text being typed is the renderer's**, because typing cannot wait for a

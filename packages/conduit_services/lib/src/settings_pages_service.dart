@@ -3,6 +3,7 @@ import 'package:conduit_core/features/settings_pages/settings_pages.dart'
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'account_scope.dart';
 import 'event_bus.dart';
 
 /// Implements `settingsPages.*`: which pages each session has open, the
@@ -92,6 +93,15 @@ final class SettingsPagesService {
             'has not opened',
       );
     }
+    final row = open.sent!.sections
+        .expand((s) => s.rows)
+        .where((r) => r.id == request.rowId)
+        .firstOrNull;
+    if (row != null &&
+        (row.disabled || row.kind == core.SettingsRowKind.info)) {
+      return settingsPageDto(open.sent!);
+    }
+    final account = AccountScope.capture(_container);
     // Its answer carries the page, so what changes meanwhile is not also
     // announced to it. Reading the page tells its listeners, so it is read
     // while they are still held back.
@@ -106,7 +116,9 @@ final class SettingsPagesService {
             _value(request.value),
             null,
             open.window,
+            () => account.isCurrent,
           );
+      account.require('the Settings page was answered');
       // Opened again while the change was made: answered as the client
       // draws it now. Left: answered all the same, once.
       final now = _open[sessionId]?[request.pageId];
@@ -118,6 +130,11 @@ final class SettingsPagesService {
       }
     } finally {
       open.acting--;
+      // An account switch can supersede the reply that would have carried
+      // the new page. Deliver any withheld change to a still-open window.
+      if (!open.closed && open.acting == 0) {
+        _changed(sessionId, open, open.subscription!.read());
+      }
     }
     if (page == null) {
       throw RpcError(
