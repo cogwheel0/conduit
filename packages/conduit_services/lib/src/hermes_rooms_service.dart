@@ -801,10 +801,6 @@ final class HermesRoomsService implements HermesBotChats {
       now,
     );
     final context = state.context;
-    final routing = context?.routing;
-    final offersAuto =
-        routing == core.HermesRoomRouting.auto ||
-        (driver?.routingModes?.contains(core.HermesRoomRouting.auto) ?? false);
     return HermesRoomView(
       roomId: roomId,
       loaded: state.loaded,
@@ -826,13 +822,13 @@ final class HermesRoomsService implements HermesBotChats {
       working: _working(state),
       sending: state.sending,
       unsentText: state.unsentText,
-      routingModes: routing == null
-          ? const <HermesRoomRouting>[]
-          : <HermesRoomRouting>[
-              HermesRoomRouting.everyone,
-              HermesRoomRouting.lead,
-              if (offersAuto) HermesRoomRouting.auto,
-            ],
+      routingModes: [
+        for (final mode in core.hermesRoomRoutingModes(
+          context?.routing,
+          driver?.routingModes,
+        ))
+          HermesRoomRouting.values.byName(mode.name),
+      ],
       items: <HermesRoomItemDto>[
         for (final (index, item) in items.indexed)
           _itemDto(item, index == 0 ? null : items[index - 1]),

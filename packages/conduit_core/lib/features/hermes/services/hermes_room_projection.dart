@@ -531,8 +531,7 @@ Map<String, HermesRoomMemberStatus> hermesRoomMemberStatuses(
   }
 
   return {
-    for (final member in members)
-      member.memberId: statusOf(member.memberId),
+    for (final member in members) member.memberId: statusOf(member.memberId),
   };
 }
 
@@ -567,6 +566,35 @@ HermesRoomMentionQuery? hermesRoomMentionQuery(String text, int caret) {
   final match = _mentionAtCaret.firstMatch(text.substring(0, caret));
   if (match == null) return null;
   return (start: match.start + match.group(1)!.length, query: match.group(2)!);
+}
+
+/// The group address is separate from the five matching bot rows.
+({List<HermesRoomMember> members, bool everyone}) hermesRoomMentionTargets(
+  List<HermesRoomMember> members,
+  HermesRoomMentionQuery? mention, {
+  required bool enabled,
+}) {
+  if (!enabled || mention == null) return (members: const [], everyone: false);
+  return (
+    members: hermesRoomMentionCandidates(
+      members,
+      mention.query,
+    ).take(5).toList(),
+    everyone: 'everyone'.startsWith(mention.query.toLowerCase()),
+  );
+}
+
+({String? send, bool stop}) hermesRoomComposerActions({
+  required String draft,
+  required bool enabled,
+  required bool sending,
+  required bool canStop,
+}) {
+  final text = draft.trim();
+  return (
+    send: enabled && !sending && text.isNotEmpty ? text : null,
+    stop: canStop && !sending && text.isEmpty,
+  );
 }
 
 /// Members [query] could mean: handle or name prefixes first, then any

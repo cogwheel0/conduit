@@ -181,11 +181,8 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
     final actions = view.actions;
     final draft = _draft;
     final editable = actions.manage && !_saving && _saved != null;
-    final modes = view.driver?.routingModes;
     final routing = _routing;
-    final offersAuto =
-        routing == HermesRoomRouting.auto ||
-        (modes?.contains(HermesRoomRouting.auto) ?? false);
+    final modes = hermesRoomRoutingModes(routing, view.driver?.routingModes);
     final label = AppTypography.bodySmallStyle.copyWith(
       color: theme.textSecondary,
       fontWeight: FontWeight.w600,
@@ -280,19 +277,18 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
                 AdaptiveSegmentedControl(
                   key: const ValueKey<String>('hermes-room-routing'),
                   labels: [
-                    l10n.hermesRoomEveryone,
-                    l10n.hermesRoomRoutingLead,
-                    if (offersAuto) l10n.hermesRoomRoutingAuto,
+                    for (final mode in modes)
+                      switch (mode) {
+                        HermesRoomRouting.everyone => l10n.hermesRoomEveryone,
+                        HermesRoomRouting.lead => l10n.hermesRoomRoutingLead,
+                        HermesRoomRouting.auto => l10n.hermesRoomRoutingAuto,
+                      },
                   ],
-                  selectedIndex: switch (routing) {
-                    HermesRoomRouting.everyone => 0,
-                    HermesRoomRouting.lead => 1,
-                    HermesRoomRouting.auto => 2,
-                  },
+                  selectedIndex: modes.indexOf(routing),
                   enabled: editable,
                   onValueChanged: (index) => setState(() {
-                    _routing = HermesRoomRouting.values[index];
-                    _lead ??= room.members.firstOrNull?.memberId;
+                    _routing = modes[index];
+                    _lead = hermesRoomLeadOnRoutingChange(_lead, room.members);
                   }),
                 ),
                 const SizedBox(height: Spacing.xs),
