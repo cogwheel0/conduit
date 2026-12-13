@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:conduit_core/features/terminal/controllers/computer_viewer.dart';
+
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/terminal/models/computer_models.dart';
 import 'package:conduit_core/features/terminal/providers/computer_providers.dart';
@@ -94,21 +96,15 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
 
   final _surface = ComputerSurfaceController();
   GlobalKey _surfaceKey = GlobalKey();
-  ComputerConnection? _connection;
-  late ComputerSurface _selected;
-  String _status = 'connecting', _url = '';
-  bool _controlling = false, _stopping = false, _zoomed = false;
+  late final ComputerViewer _viewer;
+  String _url = '';
+  bool _zoomed = false;
   bool _canBack = false, _canForward = false;
-  bool _activating = false;
   bool _audioAvailable = false, _audioEnabled = false, _audioFailed = false;
   bool _desktopSite = false, _dataSaver = false;
-  bool _tabsOpen = false;
   ModalRoute<dynamic>? _tabsRoute;
   bool _trackpad = false, _dragging = false;
-  bool _active = true, _scopeValid = true;
-  int _generation = 0;
   Timer? _heartbeat, _waitingRefresh;
-  bool _refreshingBrowser = false;
 
   final _keyboardFocus = FocusNode(debugLabel: 'computer-keyboard');
   final _keyboardText = TextEditingController();
@@ -120,25 +116,22 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _selected = widget.initialSurface ?? widget.capabilities.preferred;
+    _viewer = ComputerViewer(
+      widget.initialSurface ?? widget.capabilities.preferred,
+    );
     _resetKeyboardText();
     _keyboardFocus.addListener(_onKeyboardFocus);
     unawaited(_open());
-    _heartbeat = Timer.periodic(const Duration(seconds: 45), (_) async {
-      final connection = _connection;
-      if (!_active ||
-          !_scopeValid ||
-          connection == null ||
-          connection.requiresBrowserActivation) {
-        return;
-      }
+    _heartbeat = Timer.periodic(ComputerViewer.heartbeat, (_) async {
+      final connection = _viewer.connection;
+      if (connection == null || !_viewer.shouldKeepAlive) return;
       try {
         await widget.service.keepAlive(connection);
       } catch (_) {
         /* Stream reports connectivity. */
       }
     });
-    _waitingRefresh = Timer.periodic(const Duration(seconds: 3), (_) {
+    _waitingRefresh = Timer.periodic(ComputerViewer.waitingRefresh, (_) {
       unawaited(_refreshWaitingBrowser());
     });
     ref.listenManual(computerServiceProvider, (_, next) {
@@ -147,17 +140,10 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
           identical(next.value, widget.service)) {
         return;
       }
-      _scopeValid = false;
-      _activating = false;
-      _generation++;
+      _viewer.invalidate();
       _keyboardFocus.unfocus();
       unawaited(_surface.visibility(false));
-      if (mounted) {
-        setState(() {
-          _connection = null;
-          _controlling = false;
-        });
-      }
+      if (mounted) setState(() {});
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _dismissTabs();
@@ -177,10 +163,7 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
         }
         // The agent drives again: hand the screen back and drop anything that
         // would change it on the user's behalf.
-        final activating = _activating && _connection == null;
-        _activating = false;
-        // A tab sheet still on its way up must not appear for the agent.
-        if (_controlling || _tabsOpen) _generation++;
+        final activating = _viewer.agentStarted();
         _keyboardFocus.unfocus();
         _dismissTabs();
         _syncControl();
@@ -192,34 +175,29 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _active = state == AppLifecycleState.resumed;
-    if (!_active) {
+    final resume = _viewer.visibility(state == AppLifecycleState.resumed);
+    if (!_viewer.visible) {
       _dismissTabs();
       _keyboardFocus.unfocus();
     }
-    _generation++;
-    final wasWaiting = _status == 'empty' || _status == 'inactive';
-    setState(() {
-      _activating = false;
-      _controlling = false;
-      _stopping = false;
-      if (!wasWaiting) _status = 'connecting';
-    });
-    unawaited(_surface.visibility(_active && _scopeValid));
-    if (_active && _scopeValid && _connection == null && !wasWaiting) {
-      unawaited(_open());
-    }
-    if (_active && wasWaiting) {
-      _syncControl();
-      _activateWhenIdle();
-      unawaited(_refreshWaitingBrowser());
+    setState(() {});
+    unawaited(_surface.visibility(_viewer.visible));
+    switch (resume) {
+      case ComputerResume.discover:
+        unawaited(_open());
+      case ComputerResume.refresh:
+        _syncControl();
+        _activateWhenIdle();
+        unawaited(_refreshWaitingBrowser());
+      case ComputerResume.hidden || ComputerResume.watch:
+        break;
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _generation++;
+    _viewer.invalidate();
     _heartbeat?.cancel();
     _waitingRefresh?.cancel();
     _keyboardFocus.dispose();
@@ -234,16 +212,10 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
   /// screen, or an empty browser to open a tab in.
   void _syncControl() {
     if (!mounted) return;
-    final control = canControlComputer(
-      active: _active,
-      scopeValid: _scopeValid,
-      stopping: _stopping,
-      agentWorking: _agentWorking,
-      status: _status,
-    );
-    if (control == _controlling) return;
+    final control = _viewer.canControl(agentWorking: _agentWorking);
+    if (control == _viewer.controlling) return;
     setState(() {
-      _controlling = control;
+      _viewer.controlling = control;
       if (!control) _dragging = false;
     });
     if (!control) _keyboardFocus.unfocus();
@@ -252,118 +224,40 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
 
   /// An idle chat starts a waiting browser tab's live view without asking.
   void _activateWhenIdle() {
-    final session = _connection?.browserSession;
-    if (!mounted ||
-        _status != 'inactive' ||
-        session == null ||
-        _activating ||
-        _tabsOpen ||
-        !_active ||
-        !_scopeValid ||
-        _agentWorking) {
-      return;
+    if (!mounted) return;
+    final id = _viewer.activationId(agentWorking: _agentWorking);
+    if (id != null) {
+      unawaited(_open(change: (action: ComputerTabAction.select, id: id)));
     }
-    _activating = true;
-    unawaited(
-      _open(connect: () => widget.service.selectBrowserTab(session.id)),
-    );
   }
 
   Future<void> _refreshWaitingBrowser() async {
-    if (!_active ||
-        !_scopeValid ||
-        (_status != 'empty' && _status != 'inactive') ||
-        _tabsOpen ||
-        _stopping ||
-        _activating ||
-        _refreshingBrowser ||
-        _selected != ComputerSurface.browser) {
-      return;
-    }
-    _refreshingBrowser = true;
-    final generation = _generation;
-    try {
-      final connection = await widget.service.open(ComputerSurface.browser);
-      if (!mounted ||
-          generation != _generation ||
-          !_active ||
-          !_scopeValid ||
-          _tabsOpen) {
-        return;
-      }
-      if (connection == null) {
-        if (_status == 'inactive') {
-          setState(() {
-            _connection = null;
-            _status = 'empty';
-          });
-          _syncControl();
-        }
-        return;
-      }
-      setState(() {
-        _connection = connection;
-        _url = connection.browserSession?.url ?? '';
-        _status = connection.requiresBrowserActivation
-            ? 'inactive'
-            : 'connecting';
-        _surfaceKey = GlobalKey();
-      });
-      _syncControl();
-      _activateWhenIdle();
-    } catch (_) {
-      // An agent may be between closing and creating tabs. Keep watching.
-    } finally {
-      _refreshingBrowser = false;
-    }
+    if (await _viewer.refresh(widget.service) && mounted) _showConnection();
   }
 
-  Future<void> _open({Future<ComputerConnection?> Function()? connect}) async {
-    final generation = ++_generation;
-    _activating = _activating && connect != null;
+  void _showConnection() {
     setState(() {
-      _status = 'connecting';
-      _connection = null;
+      _url = _viewer.connection?.browserSession?.url ?? '';
       _surfaceKey = GlobalKey();
-      _controlling = false;
-      _zoomed = false;
-      _canBack = false;
-      _canForward = false;
+    });
+    _syncControl();
+    _activateWhenIdle();
+  }
+
+  Future<void> _open({ComputerTabChoice? change}) async {
+    if (!_viewer.visible) return;
+    final opening = _viewer.open(widget.service, change: change);
+    setState(() {
+      _zoomed = _canBack = _canForward = false;
       _url = '';
       _audioAvailable = _audioEnabled = _audioFailed = false;
       _dragging = false;
-      _stopping = false;
     });
-    try {
-      final connection =
-          await (connect?.call() ?? widget.service.open(_selected));
-      if (!mounted || generation != _generation || !_active || !_scopeValid) {
-        return;
-      }
-      _activating = false;
-      setState(() {
-        _connection = connection;
-        _url = connection?.browserSession?.url ?? '';
-        if (connection == null) _status = 'empty';
-        if (connection?.requiresBrowserActivation == true) _status = 'inactive';
-      });
-      _syncControl();
-      _activateWhenIdle();
-    } on ComputerBrowserUnavailable {
-      if (mounted && generation == _generation) {
-        _activating = false;
-        setState(() => _status = 'browserUnavailable');
-      }
-    } catch (_) {
-      if (mounted && generation == _generation) {
-        _activating = false;
-        setState(() => _status = 'unavailable');
-      }
-    }
+    if (await opening && mounted) _showConnection();
   }
 
   void _onState(Map<String, dynamic> message) {
-    if (!mounted || !_scopeValid || !_active) return;
+    if (!mounted || !_viewer.visible) return;
     final status = message['status'];
     // Trackpad drag state, never a change of connection.
     if (status == 'pointer') {
@@ -388,22 +282,16 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
         _canBack = message['canGoBack'] == true;
         _canForward = message['canGoForward'] == true;
       } else if (status == 'watching') {
-        _controlling = false;
+        _viewer.controlling = false;
       } else if (status is String) {
-        _status = status;
-        if (status != 'live') {
-          _controlling = false;
-          _zoomed = false;
-          _stopping = false;
-          _dragging = false;
-          _generation++;
-        }
+        _viewer.streamStatus(status);
+        if (status != 'live') _zoomed = _dragging = false;
       }
     });
     if (status == 'live') {
       // Input preferences outlive a reconnect or a switch of surface.
       if (_trackpad) unawaited(_surface.trackpad(true));
-      if (_selected == ComputerSurface.browser &&
+      if (_viewer.selected == ComputerSurface.browser &&
           (_dataSaver || _desktopSite)) {
         unawaited(_surface.display(_quality, _desktopSite));
       }
@@ -416,9 +304,9 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
   /// Stops the chat's response so the user can drive. Control follows once
   /// the response has ended.
   Future<void> _takeControl() async {
-    if (_stopping) return;
-    final generation = ++_generation;
-    setState(() => _stopping = true);
+    if (_viewer.stopping) return;
+    final generation = ++_viewer.generation;
+    setState(() => _viewer.stopping = true);
     var accepted = false;
     try {
       accepted = await ref.read(computerTakeControlProvider)();
@@ -426,8 +314,8 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
       /* Remain read-only. */
     }
     if (!mounted) return;
-    setState(() => _stopping = false);
-    if (generation != _generation || !_active || !_scopeValid) return;
+    setState(() => _viewer.stopping = false);
+    if (!_viewer.current(generation)) return;
     if (!accepted) {
       _notify(AppLocalizations.of(context)!.computerStopFailed, error: true);
       return;
@@ -451,19 +339,18 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
   }
 
   Future<void> _showTabs() async {
-    if (_tabsOpen) return;
+    if (_viewer.tabsOpen) return;
     _keyboardFocus.unfocus();
-    final generation = _generation;
-    final connection = _connection;
-    bool canPresent() =>
-        mounted && generation == _generation && _active && _scopeValid;
+    final generation = _viewer.generation;
+    final connection = _viewer.connection;
+    bool canPresent() => mounted && _viewer.current(generation);
     var awaitingChoice = true;
-    _tabsOpen = true;
+    _viewer.tabsOpen = true;
     final choice = await showComputerBrowserTabs(
       context,
       service: widget.service,
       currentId: connection?.browserSession?.id,
-      controlling: _controlling,
+      controlling: _viewer.controlling,
       canPresent: canPresent,
       onPresented: (route) {
         if (!awaitingChoice) return;
@@ -476,60 +363,32 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
       },
     );
     awaitingChoice = false;
-    _tabsOpen = false;
+    _viewer.tabsOpen = false;
     _tabsRoute = null;
-    if (!mounted ||
-        generation != _generation ||
-        !_active ||
-        !_scopeValid ||
-        _selected != ComputerSurface.browser ||
-        !identical(connection, _connection) ||
-        choice == null) {
+    if (!canPresent() ||
+        !identical(connection, _viewer.connection) ||
+        choice == null ||
+        !_viewer.acceptsChoice(choice)) {
       return;
     }
     if (choice.action == ComputerTabAction.control) {
       await _takeControl();
-      if (mounted && _controlling) await _showTabs();
+      if (mounted && _viewer.controlling) await _showTabs();
       return;
     }
-    // A response that started meanwhile dismissed the sheet and took the
-    // screen back; never change tabs on the user's behalf after that.
-    if (!_controlling) return;
-    switch (choice.action) {
-      case ComputerTabAction.select:
-        if (choice.id != connection?.browserSession?.id ||
-            connection?.requiresBrowserActivation == true) {
-          await _open(
-            connect: () => widget.service.selectBrowserTab(choice.id!),
-          );
-        }
-      case ComputerTabAction.create:
-        await _open(connect: widget.service.createBrowserTab);
-      case ComputerTabAction.close:
-        await _open(
-          connect: () async {
-            await widget.service.closeBrowserTab(choice.id!);
-            final tabs = await widget.service.browserTabs();
-            final selected = preferredBrowserTab(tabs);
-            if (selected == null) return null;
-            return widget.service.selectBrowserTab(selected.id);
-          },
-        );
-      case ComputerTabAction.control:
-        break;
-    }
+    await _open(change: choice);
   }
 
   Future<void> _createTab() async {
-    if (!_controlling) return;
-    await _open(connect: widget.service.createBrowserTab);
+    const choice = (action: ComputerTabAction.create, id: null);
+    if (_viewer.acceptsChoice(choice)) await _open(change: choice);
   }
 
   /// The address or a named key combination, typed in a dialog.
   Future<void> _dialogInput({required bool shortcut}) async {
-    final generation = _generation;
+    final generation = _viewer.generation;
     final l10n = AppLocalizations.of(context)!;
-    final connection = _connection;
+    final connection = _viewer.connection;
     final keyboardWasOpen = _keyboardFocus.hasFocus;
     final result = await AdaptiveAlertDialog.inputShow(
       context: context,
@@ -555,12 +414,12 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
     );
     // A response may have taken the screen back while the dialog was up.
     if (!mounted ||
-        generation != _generation ||
+        generation != _viewer.generation ||
         result == null ||
         result.trim().isEmpty ||
-        !_controlling ||
+        !_viewer.controlling ||
         connection == null ||
-        !identical(connection, _connection)) {
+        !identical(connection, _viewer.connection)) {
       return;
     }
     try {
@@ -573,11 +432,11 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
         });
       }
     } catch (_) {
-      if (mounted && identical(connection, _connection)) {
+      if (mounted && identical(connection, _viewer.connection)) {
         _notify(l10n.computerInputFailed, error: true);
       }
     }
-    if (mounted && keyboardWasOpen && _controlling) {
+    if (mounted && keyboardWasOpen && _viewer.controlling) {
       _keyboardFocus.requestFocus();
     }
   }
@@ -585,7 +444,9 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
   Future<void> _paste() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text;
-    if (!mounted || text == null || text.isEmpty || !_controlling) return;
+    if (!mounted || text == null || text.isEmpty || !_viewer.controlling) {
+      return;
+    }
     await _surface.command({'type': 'paste', 'text': text});
   }
 
@@ -641,9 +502,9 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
   }
 
   void _select(ComputerSurface surface) {
-    if (surface == _selected) return;
+    if (surface == _viewer.selected) return;
     _keyboardFocus.unfocus();
-    setState(() => _selected = surface);
+    setState(() => _viewer.selected = surface);
     unawaited(_open());
   }
 
@@ -658,7 +519,7 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
   void _toggleKeyboard() {
     if (_keyboardFocus.hasFocus) {
       _keyboardFocus.unfocus();
-    } else if (_controlling) {
+    } else if (_viewer.controlling) {
       _keyboardFocus.requestFocus();
     }
   }
@@ -707,7 +568,7 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
   }
 
   void _sendKeystrokes(int deleted, String typed) {
-    if (!_controlling) return;
+    if (!_viewer.controlling) return;
     final commands = <Map<String, Object?>>[
       for (var i = 0; i < deleted; i++)
         {'type': 'shortcut', 'key': 'Backspace'},
@@ -723,16 +584,16 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
     ];
     _enqueue(() async {
       for (final command in commands) {
-        if (!mounted || !_controlling) return;
+        if (!mounted || !_viewer.controlling) return;
         await _surface.command(command);
       }
     });
   }
 
   void _sendKey(String key) {
-    if (!_controlling) return;
+    if (!_viewer.controlling) return;
     _enqueue(() async {
-      if (mounted && _controlling) {
+      if (mounted && _viewer.controlling) {
         await _surface.command({'type': 'shortcut', 'key': key});
       }
     });
@@ -756,11 +617,11 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
         (messages) => messages.any((message) => message.isStreaming),
       ),
     );
-    final live = _status == 'live';
+    final live = _viewer.status == 'live';
     final keyboardOpen = _keyboardFocus.hasFocus;
     final tint = theme.textPrimary;
 
-    final keyboardEnabled = keyboardOpen || (_controlling && live);
+    final keyboardEnabled = keyboardOpen || (_viewer.controlling && live);
     final keyboardButton = ConduitAdaptiveAppBarIconButton(
       key: const ValueKey('computer-keyboard-button'),
       icon: Icons.keyboard_outlined,
@@ -820,8 +681,8 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
         ),
         title: _ComputerTitle(
           capabilities: widget.capabilities,
-          selected: _selected,
-          host: _selected == ComputerSurface.browser
+          selected: _viewer.selected,
+          host: _viewer.selected == ComputerSurface.browser
               ? Uri.tryParse(_url)?.host ?? ''
               : '',
           onSelected: _select,
@@ -865,19 +726,19 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
                     height: 1,
                     child: _keyboardField(context),
                   ),
-                  if (agentWorking || _stopping)
+                  if (agentWorking || _viewer.stopping)
                     Positioned(
                       left: 16,
                       right: 16,
                       bottom: 16,
                       child: Center(
                         child: _AgentWorkingPill(
-                          stopping: _stopping,
+                          stopping: _viewer.stopping,
                           onTakeControl:
-                              _stopping ||
+                              _viewer.stopping ||
                                   (!live &&
-                                      _status != 'empty' &&
-                                      _status != 'inactive')
+                                      _viewer.status != 'empty' &&
+                                      _viewer.status != 'inactive')
                               ? null
                               : () => unawaited(_takeControl()),
                         ),
@@ -894,9 +755,9 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
   }
 
   List<AdaptivePopupMenuEntry> _menuItems(AppLocalizations l10n) {
-    final live = _status == 'live';
-    final input = live && _controlling;
-    final browser = _selected == ComputerSurface.browser;
+    final live = _viewer.status == 'live';
+    final input = live && _viewer.controlling;
+    final browser = _viewer.selected == ComputerSurface.browser;
     AdaptivePopupMenuItem<String> item(
       String value,
       String label, {
@@ -1020,14 +881,14 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
               symbol: 'square.on.square',
               icon: Icons.tab_rounded,
               enabled:
-                  !_stopping &&
+                  !_viewer.stopping &&
                   const {
                     'live',
                     'empty',
                     'inactive',
                     'unavailable',
                     'browserUnavailable',
-                  }.contains(_status),
+                  }.contains(_viewer.status),
             ),
           item(
             ComputerMenuAction.zoom,
@@ -1072,8 +933,8 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
   }
 
   Widget _screen(BuildContext context, {required bool keyboardOpen}) {
-    final connection = _connection;
-    if (connection == null || _status == 'inactive' || !_scopeValid) {
+    final connection = _viewer.connection;
+    if (connection == null || !_viewer.canAttach) {
       return const SizedBox.expand();
     }
     return ComputerSurfaceView(
@@ -1084,7 +945,7 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
       // moment; the remote browser keeps its size.
       holdViewport: keyboardOpen || MediaQuery.viewInsetsOf(context).bottom > 0,
       onState: (message) {
-        if (identical(connection, _connection)) _onState(message);
+        if (identical(connection, _viewer.connection)) _onState(message);
       },
     );
   }
@@ -1092,10 +953,12 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
   Widget _statusView(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
-    final empty = _status == 'empty';
-    final inactive = _status == 'inactive';
-    final failed = _status == 'unavailable' || _status == 'browserUnavailable';
-    final message = switch (_status) {
+    final empty = _viewer.status == 'empty';
+    final inactive = _viewer.status == 'inactive';
+    final failed =
+        _viewer.status == 'unavailable' ||
+        _viewer.status == 'browserUnavailable';
+    final message = switch (_viewer.status) {
       'empty' => l10n.computerNoTabs,
       'inactive' => l10n.computerBrowserStartHint,
       'reconnecting' => l10n.computerReconnecting,
@@ -1113,7 +976,7 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
             children: [
               if (failed || empty || (inactive && _agentWorking))
                 Icon(
-                  _selected == ComputerSurface.browser
+                  _viewer.selected == ComputerSurface.browser
                       ? Icons.public_off_rounded
                       : Icons.desktop_access_disabled_outlined,
                   size: 34,
@@ -1136,7 +999,7 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
                     onPressed: () => unawaited(_open()),
                   ),
                 ),
-              if (empty && _controlling)
+              if (empty && _viewer.controlling)
                 Padding(
                   padding: const EdgeInsets.only(top: 16),
                   child: AdaptiveButton(
@@ -1197,7 +1060,7 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
               style: AdaptiveButtonStyle.plain,
               padding: EdgeInsets.zero,
               minSize: const Size(44, 36),
-              onPressed: _controlling ? onPressed : null,
+              onPressed: _viewer.controlling ? onPressed : null,
               child: Container(
                 constraints: const BoxConstraints(minWidth: 44),
                 height: 36,

@@ -182,6 +182,7 @@ void main() {
       await tester.pump();
     }
     expect(web.scripts.single, contains('"visible":false'));
+    expect(web.scripts.single, contains('"connectTimeoutMs":20000'));
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   });
@@ -226,6 +227,18 @@ void main() {
       await tester.pump();
     }
     expect(web.scripts.single, contains('"height":560'));
+    Object? lost(int code) => web.handlers['computer']!(
+      JavaScriptHandlerFunctionData(
+        isMainFrame: true,
+        origin: WebUri('http://127.0.0.1'),
+        requestUrl: WebUri('http://127.0.0.1/index.html'),
+        args: [
+          {'status': 'lost', 'attempt': 2, 'code': code},
+        ],
+      ),
+    );
+    expect(lost(1006), {'delayMs': 4000});
+    expect(lost(4003), {'delayMs': null});
     Iterable<String> viewports() =>
         web.scripts.where((s) => s.startsWith('window.computer?.viewport'));
 
