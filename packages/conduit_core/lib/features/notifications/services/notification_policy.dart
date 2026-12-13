@@ -74,6 +74,28 @@ bool notificationKindEnabled(NotificationKind kind, AppSettings settings) =>
       NotificationKind.pushTest => false,
     };
 
+bool notificationAlertsEnabled(
+  AppSettings settings,
+  NotificationKind kind, {
+  bool? scopeEnabled,
+}) =>
+    (scopeEnabled ?? settings.notificationsEnabled) &&
+    notificationKindEnabled(kind, settings);
+
+NotificationSurface notificationSurface(
+  AppSettings settings, {
+  required bool foreground,
+}) {
+  if (foreground) {
+    return settings.notificationInAppBanner
+        ? NotificationSurface.banner
+        : NotificationSurface.silent;
+  }
+  return settings.notificationSystem
+      ? NotificationSurface.system
+      : NotificationSurface.silent;
+}
+
 /// The gating chain for a classified notification. Pure: the host supplies
 /// what only it knows, whether the app is in front ([foreground]) and whether
 /// the user is looking at the notification's chat or channel ([viewing]), and
@@ -112,8 +134,7 @@ NotificationDecision decideNotification({
   bool direct = false,
 }) {
   final countsUnread = kind == NotificationKind.channelMessage;
-  final alerts =
-      settings.notificationsEnabled && notificationKindEnabled(kind, settings);
+  final alerts = notificationAlertsEnabled(settings, kind);
   if (!alerts && !countsUnread) return NotificationDecision.suppressed;
   if (foreground && viewing) return NotificationDecision.suppressed;
 
@@ -130,16 +151,7 @@ NotificationDecision decideNotification({
   }
 
   final cue = settings.notificationSound && settings.notificationSoundAlways;
-  final NotificationSurface surface;
-  if (foreground) {
-    surface = settings.notificationInAppBanner
-        ? NotificationSurface.banner
-        : NotificationSurface.silent;
-  } else {
-    surface = settings.notificationSystem
-        ? NotificationSurface.system
-        : NotificationSurface.silent;
-  }
+  final surface = notificationSurface(settings, foreground: foreground);
   return NotificationDecision(
     surface: surface,
     cue: cue,

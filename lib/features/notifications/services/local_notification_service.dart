@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -17,90 +16,20 @@ import 'package:conduit_core/features/calendar/calendar_reminders.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 
+import 'package:conduit_core/features/notifications/models/notification_tap.dart';
+import 'package:conduit_core/features/notifications/services/notification_router.dart';
+
+export 'package:conduit_core/features/notifications/models/notification_tap.dart';
+
 part 'local_notification_service.g.dart';
-
-/// A tap on a system notification, decoded back into the target it points at.
-///
-/// The payload is JSON. Version 2, which this app writes:
-/// `{"v": 2, "kind": "chat_completion", "sourceId": "…", "scope": "owui:…",
-/// "group": "chat:…"}`, with `kind` a [NotificationKindWireName.wireName] and
-/// `group` optional. Version 1, written before notifications knew their
-/// account, is `{"kind": "chatCompletion", "sourceId": "…"}`; it has no
-/// [scope] and points into the active account.
-class NotificationTap {
-  const NotificationTap({
-    required this.kind,
-    required this.sourceId,
-    this.scope,
-    this.group,
-  });
-
-  NotificationTap.fromNotification(AppNotification notification)
-    : this(
-        kind: notification.kind,
-        sourceId: notification.sourceId,
-        scope: notification.scope,
-        group: notification.group,
-      );
-
-  static const int version = 2;
-
-  final NotificationKind kind;
-  final String sourceId;
-
-  /// The account or connection it belongs to; null for a version 1 tap, which
-  /// means the active account.
-  final String? scope;
-
-  final String? group;
-
-  static NotificationTap? tryDecode(String? payload) {
-    if (payload == null || payload.isEmpty) return null;
-    try {
-      final map = jsonDecode(payload);
-      if (map is! Map) return null;
-      final kindName = map['kind'];
-      final sourceId = map['sourceId'];
-      if (kindName is! String || sourceId is! String || sourceId.isEmpty) {
-        return null;
-      }
-      final kind = NotificationKindWireName.parse(kindName);
-      if (kind == null) return null;
-      final scope = map['scope'];
-      final group = map['group'];
-      // A version 2 tap names its account; without one it can't be opened
-      // in the right place.
-      if (map['v'] is int && (map['v'] as int) >= 2) {
-        if (scope is! String || NotificationScope.tryParse(scope) == null) {
-          return null;
-        }
-      }
-      return NotificationTap(
-        kind: kind,
-        sourceId: sourceId,
-        scope: scope is String ? scope : null,
-        group: group is String && group.isNotEmpty ? group : null,
-      );
-    } catch (_) {
-      return null;
-    }
-  }
-
-  static String encode(AppNotification notification) => jsonEncode({
-    'v': version,
-    'kind': notification.kind.wireName,
-    'sourceId': notification.sourceId,
-    'scope': notification.scope,
-    'group': ?notification.group,
-  });
-}
 
 /// Wraps a single [FlutterLocalNotificationsPlugin] instance for OS-level
 /// message notifications. Deliberately separate from
 /// `VoiceCallNotificationService` for now (that refactor is a follow-up); this
 /// owns its own `conduit_messages` channel and never requests permission at
 /// init — permission is requested only when the user opts in.
-class LocalNotificationService implements CalendarReminderPort {
+class LocalNotificationService
+    implements CalendarReminderPort, NotificationDeliveryPort {
   LocalNotificationService({DateTime Function() now = DateTime.now})
     : _idCounter = now().millisecondsSinceEpoch & 0x7fffffff;
 
@@ -128,6 +57,7 @@ class LocalNotificationService implements CalendarReminderPort {
 
   /// The id the next notification posts with, handed out ahead of [show] so
   /// it can be claimed under (see `NotificationClaim`).
+  @override
   int nextNotificationId() => _idCounter = (_idCounter + 1) & 0x7fffffff;
 
   final StreamController<NotificationTap> _taps =
@@ -279,6 +209,7 @@ class LocalNotificationService implements CalendarReminderPort {
   /// [id] is one [nextNotificationId] handed out; a fresh one by default. On
   /// Android the notification is tagged with its dedup key, which push posts
   /// under too.
+  @override
   Future<void> show(
     AppNotification notification, {
     required bool playSound,
