@@ -48,6 +48,7 @@ final class _FolderApi extends ApiService {
 
   final calls = <String>[];
   void Function()? onCreate;
+  void Function()? onDelete;
 
   @override
   Future<Map<String, dynamic>> createFolder({
@@ -96,6 +97,7 @@ final class _FolderApi extends ApiService {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     calls.add('delete $id, contents $deleteContents');
+    onDelete?.call();
     return true;
   }
 }
@@ -168,7 +170,7 @@ final class _Conversations extends Conversations {
   final List<Conversation> initial;
 
   @override
-  Future<List<Conversation>> build() async => initial;
+  Future<List<Conversation>> build() async => List.of(initial);
 }
 
 Conversation _chat(String id, {String? folderId}) => Conversation(
@@ -373,6 +375,23 @@ void main() {
   group('folders.delete', () {
     // The chats leaving the folder are the core's, in its database
     // (folder_actions_test.dart); this container has none.
+    test(
+      'the delete reply reflects moved chats before the next list event',
+      () async {
+        final stored = [_chat('a', folderId: 'work')];
+        start(
+          folders: const [Folder(id: 'work', name: 'Work')],
+          conversations: stored,
+        );
+        expect((await chats.list()).chats.single.folderId, 'work');
+        api.onDelete = () => stored[0] = _chat('a');
+        expect(
+          (await chats.deleteFolder('work')).chats.single.folderId,
+          isNull,
+        );
+      },
+    );
+
     test('deletes the folder and its subfolders', () async {
       start(
         folders: const <Folder>[
@@ -515,6 +534,23 @@ void main() {
       );
       return FolderSettingsService(container);
     }
+
+    test(
+      'a folder deletion never returns the next session’s chat list',
+      () async {
+        settings(const [Folder(id: 'work', name: 'Work')]);
+        listed.complete();
+        await container.read(activeServerProvider.future);
+        api.onDelete = () {
+          epoch = Object();
+          container.invalidate(openWebUiAuthSessionEpochProvider);
+        };
+        await expectLater(
+          ChatsService(container).deleteFolder('work'),
+          refused(ConduitErrorCodes.sessionExpired),
+        );
+      },
+    );
 
     for (final sent in [false, true]) {
       test('a switch ${sent ? 'after' : 'before'} the create request keeps '
