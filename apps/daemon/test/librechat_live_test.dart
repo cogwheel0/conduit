@@ -86,29 +86,31 @@ void main() {
         temporary.deleteSync(recursive: true);
       });
 
-      test('recognises a LibreChat server, and says when it is not one', () async {
-        final found = await libreChat.probe(LibreChatProbe(url: server!.url));
-        expect(found.outcome, LibreChatProbeOutcome.found);
-        expect(found.server!.title, 'Harbour LibreChat');
-        expect(found.server!.passwordSignIn, isTrue);
-        expect(
-          found.server!.ssoProviders.map((p) => (p.kind, p.label)),
-          [('openid', 'Harbour ID')],
-        );
+      test(
+        'recognises a LibreChat server, and says when it is not one',
+        () async {
+          final found = await libreChat.probe(LibreChatProbe(url: server!.url));
+          expect(found.outcome, LibreChatProbeOutcome.found);
+          expect(found.server!.title, 'Harbour LibreChat');
+          expect(found.server!.passwordSignIn, isTrue);
+          expect(found.server!.ssoProviders.map((p) => (p.kind, p.label)), [
+            ('openid', 'Harbour ID'),
+          ]);
 
-        final nothing = await libreChat.probe(
-          const LibreChatProbe(url: 'http://127.0.0.1:9'),
-        );
-        expect(nothing.outcome, LibreChatProbeOutcome.unreachable);
-        final invalid = await libreChat.probe(const LibreChatProbe(url: ' '));
-        expect(invalid.outcome, LibreChatProbeOutcome.invalidAddress);
-        // An Open WebUI server is told apart, to be added as one.
-        final owui = LocalOwui.read();
-        if (owui != null) {
-          final other = await libreChat.probe(LibreChatProbe(url: owui.url));
-          expect(other.outcome, LibreChatProbeOutcome.openWebUi);
-        }
-      });
+          final nothing = await libreChat.probe(
+            const LibreChatProbe(url: 'http://127.0.0.1:9'),
+          );
+          expect(nothing.outcome, LibreChatProbeOutcome.unreachable);
+          final invalid = await libreChat.probe(const LibreChatProbe(url: ' '));
+          expect(invalid.outcome, LibreChatProbeOutcome.invalidAddress);
+          // An Open WebUI server is told apart, to be added as one.
+          final owui = LocalOwui.read();
+          if (owui != null) {
+            final other = await libreChat.probe(LibreChatProbe(url: owui.url));
+            expect(other.outcome, LibreChatProbeOutcome.openWebUi);
+          }
+        },
+      );
 
       test('signs in with a password and an authenticator code', () async {
         final wrong = await libreChat.signIn(
@@ -244,7 +246,8 @@ void main() {
 
         final list = await _until(
           () => chats.list(),
-          (list) => list.chats.any((c) => c.title == 'Tell me about lighthouse'),
+          (list) =>
+              list.chats.any((c) => c.title == 'Tell me about lighthouse'),
         );
         expect(list.chats.first.title, 'Tell me about lighthouse');
         // The windows were told the server's ids, which the stored chat
@@ -263,9 +266,7 @@ void main() {
       /// Sends [text] in a new chat with [modelName], answering each
       /// `ui.request` with [answer], and waits for the turn to end. Returns
       /// the chat, the answer's id and the events seen.
-      Future<
-        ({String chatId, String messageId, List<EventEnvelope> seen})
-      >
+      Future<({String chatId, String messageId, List<EventEnvelope> seen})>
       runTurn(
         String text, {
         String modelName = 'harbour-small',
@@ -317,19 +318,25 @@ void main() {
           'Please approve the tide lookup',
           answer: (request) {
             asked.add(request);
-            return UiResponse(requestId: request.requestId, choice: 'allow');
+            return UiResponse(requestId: request.requestId, choice: 'approve');
           },
         );
         expect(asked, hasLength(1));
-        expect(asked.single.kind, UiRequestKind.toolApproval);
-        expect(asked.single.messageCode, 'librechat.toolApproval');
-        expect(asked.single.messageArgs['title'], 'lookup_tide_mcp_harbour_docs');
+        expect(asked.single.kind, UiRequestKind.libreChatToolCall);
+        expect(asked.single.messageCode, 'librechat.toolCall');
+        expect(asked.single.detail['allowedDecisions'], ['approve', 'reject']);
+        expect(
+          asked.single.messageArgs['title'],
+          'lookup_tide_mcp_harbour_docs',
+        );
         expect(asked.single.detail['arguments'], contains('Port Wren'));
         expect(completedText(run.seen), contains('06:40'));
         final state = await server!.state();
-        final resume = (state['turns'] as List)
-            .cast<Map<String, dynamic>>()
-            .lastWhere((t) => t.containsKey('resume'))['resume'] as Map;
+        final resume =
+            (state['turns'] as List).cast<Map<String, dynamic>>().lastWhere(
+                  (t) => t.containsKey('resume'),
+                )['resume']
+                as Map;
         expect(
           (resume['decisions'] as List).single,
           containsPair('decision', 'approve'),
@@ -352,7 +359,9 @@ void main() {
         expect(asked.single.kind, UiRequestKind.libreChatQuestion);
         expect(asked.single.detail['question'], 'Which harbour do you mean?');
         expect(
-          (asked.single.detail['options'] as List).map((o) => (o as Map)['label']),
+          (asked.single.detail['options'] as List).map(
+            (o) => (o as Map)['label'],
+          ),
           ['Port Wren', 'Gull Haven'],
         );
         expect(completedText(run.seen), contains('You chose Gull Haven'));
@@ -367,7 +376,9 @@ void main() {
           },
         );
         final finished = TurnFinished.fromJson(
-          run.seen.lastWhere((e) => e.event == ConduitEvents.turnFinished).payload,
+          run.seen
+              .lastWhere((e) => e.event == ConduitEvents.turnFinished)
+              .payload,
         );
         expect(finished.chatId, run.chatId);
         final state = await server!.state();
@@ -413,52 +424,58 @@ void main() {
             .map((e) => TurnStarted.fromJson(e.payload));
         expect(started.map((s) => s.messageId), everyElement(shown.id));
         printOnFailure(
-          [for (final m in after.messages) '${m.role} ${m.id} ${m.versions.length}']
-              .join('\n'),
+          [
+            for (final m in after.messages)
+              '${m.role} ${m.id} ${m.versions.length}',
+          ].join('\n'),
         );
         expect(shown.id, isNot(answer.id));
         expect(shown.versions, isNotEmpty);
       }, timeout: const Timeout(Duration(minutes: 2)));
 
-      test('renames, pins, archives, duplicates and deletes on the server', () async {
-        String idOf(ChatList list, String title) =>
-            list.chats.firstWhere((c) => c.title == title).id;
-        var list = await chats.list();
-        final shed = idOf(list, 'Garden shed paint colours');
+      test(
+        'renames, pins, archives, duplicates and deletes on the server',
+        () async {
+          String idOf(ChatList list, String title) =>
+              list.chats.firstWhere((c) => c.title == title).id;
+          var list = await chats.list();
+          final shed = idOf(list, 'Garden shed paint colours');
 
-        await chats.rename(shed, 'Shed colours');
-        await chats.setPinned(shed, value: true);
-        Map<String, dynamic> serverCopy(Map<String, dynamic> state) =>
-            (state['conversations'] as List)
-                .cast<Map<String, dynamic>>()
-                .firstWhere((c) => c['conversationId'] == shed);
-        await _waitFor(() async {
-          final copy = serverCopy(await server!.state());
-          return copy['title'] == 'Shed colours' && copy['pinned'] == true;
-        });
+          await chats.rename(shed, 'Shed colours');
+          await chats.setPinned(shed, value: true);
+          Map<String, dynamic> serverCopy(Map<String, dynamic> state) =>
+              (state['conversations'] as List)
+                  .cast<Map<String, dynamic>>()
+                  .firstWhere((c) => c['conversationId'] == shed);
+          await _waitFor(() async {
+            final copy = serverCopy(await server!.state());
+            return copy['title'] == 'Shed colours' && copy['pinned'] == true;
+          });
 
-        final copy = await libreChat.duplicate(ChatRef(id: shed));
-        expect(copy.chatId, isNot(shed));
-        list = await _until(
-          () => chats.list(),
-          (list) => list.chats.any((c) => c.id == copy.chatId),
-        );
-
-        await chats.setArchived(shed, value: true);
-        await _waitFor(
-          () async => serverCopy(await server!.state())['isArchived'] == true,
-        );
-
-        await chats.delete(copy.chatId);
-        await _waitFor(() async {
-          final state = await server!.state();
-          return !(state['conversations'] as List).any(
-            (c) => (c as Map)['conversationId'] == copy.chatId,
+          final copy = await libreChat.duplicate(ChatRef(id: shed));
+          expect(copy.chatId, isNot(shed));
+          list = await _until(
+            () => chats.list(),
+            (list) => list.chats.any((c) => c.id == copy.chatId),
           );
-        });
-        list = await chats.list();
-        expect(list.chats.map((c) => c.id), isNot(contains(copy.chatId)));
-      }, timeout: const Timeout(Duration(minutes: 2)));
+
+          await chats.setArchived(shed, value: true);
+          await _waitFor(
+            () async => serverCopy(await server!.state())['isArchived'] == true,
+          );
+
+          await chats.delete(copy.chatId);
+          await _waitFor(() async {
+            final state = await server!.state();
+            return !(state['conversations'] as List).any(
+              (c) => (c as Map)['conversationId'] == copy.chatId,
+            );
+          });
+          list = await chats.list();
+          expect(list.chats.map((c) => c.id), isNot(contains(copy.chatId)));
+        },
+        timeout: const Timeout(Duration(minutes: 2)),
+      );
 
       test('branches a chat at a message, on the server', () async {
         final list = await chats.list();
@@ -506,7 +523,10 @@ void main() {
         memories = await libreChat.deleteMemory(
           const LibreChatMemoryRef(key: 'boat_name'),
         );
-        expect(memories.memories.map((m) => m.key), isNot(contains('boat_name')));
+        expect(
+          memories.memories.map((m) => m.key),
+          isNot(contains('boat_name')),
+        );
         memories = await libreChat.setMemoriesEnabled(
           const LibreChatMemoryToggle(enabled: false),
         );
@@ -565,7 +585,11 @@ void main() {
         );
         await expectLater(
           turns.send(
-            SendTurn(model: model.id, text: 'Keep this off the record', temporary: true),
+            SendTurn(
+              model: model.id,
+              text: 'Keep this off the record',
+              temporary: true,
+            ),
           ),
           throwsA(
             isA<RpcError>().having(
@@ -587,7 +611,10 @@ void main() {
         );
         expect(share.url, startsWith('${server!.url}/share/'));
         final state = await server.state();
-        expect((state['shares'] as Map).values.single['conversationId'], harbour.id);
+        expect(
+          (state['shares'] as Map).values.single['conversationId'],
+          harbour.id,
+        );
         await chats.unshare(harbour.id);
         expect(((await server.state())['shares'] as Map), isEmpty);
       });
@@ -629,48 +656,52 @@ void main() {
         expect(capabilities.current.channels, isFalse);
       });
 
-      test('a session that ended asks for a sign-in, from its server', () async {
-        final before = (await accounts.list()).activeLibreChatAccountId;
-        await server!.endSessions();
-        // The next request finds the token refused and the refresh too.
-        try {
-          await runtime.container
-              .read(libreChatApiServiceProvider)!
-              .currentUser();
-        } on Object {
-          // Refused: the session is over.
-        }
-        final ended = await _until(
-          () => accounts.list(),
-          (list) => list.libreChatSession == LibreChatSessionPhase.needsSignIn,
-        );
-        expect(ended.libreChatSession, LibreChatSessionPhase.needsSignIn);
-        expect(ended.primary, PrimaryAccount.libreChat);
-        expect(ended.libreChatAccounts.single.hasSession, isFalse);
+      test(
+        'a session that ended asks for a sign-in, from its server',
+        () async {
+          final before = (await accounts.list()).activeLibreChatAccountId;
+          await server!.endSessions();
+          // The next request finds the token refused and the refresh too.
+          try {
+            await runtime.container
+                .read(libreChatApiServiceProvider)!
+                .currentUser();
+          } on Object {
+            // Refused: the session is over.
+          }
+          final ended = await _until(
+            () => accounts.list(),
+            (list) =>
+                list.libreChatSession == LibreChatSessionPhase.needsSignIn,
+          );
+          expect(ended.libreChatSession, LibreChatSessionPhase.needsSignIn);
+          expect(ended.primary, PrimaryAccount.libreChat);
+          expect(ended.libreChatAccounts.single.hasSession, isFalse);
 
-        // Signed in again with a backup code: the same account, its chats
-        // kept.
-        final first = await libreChat.signIn(
-          LibreChatSignIn(
-            url: server.url,
-            email: server.twoFactorEmail,
-            password: server.twoFactorPassword,
-          ),
-        );
-        final done = await libreChat.verify(
-          LibreChatVerify(
-            flowId: first.flowId!,
-            code: server.backupCode,
-            backupCode: true,
-          ),
-        );
-        expect(done.outcome, LibreChatSignInOutcome.signedIn);
-        expect(done.accountId, before);
-        expect(
-          (await accounts.list()).libreChatSession,
-          LibreChatSessionPhase.signedIn,
-        );
-      });
+          // Signed in again with a backup code: the same account, its chats
+          // kept.
+          final first = await libreChat.signIn(
+            LibreChatSignIn(
+              url: server.url,
+              email: server.twoFactorEmail,
+              password: server.twoFactorPassword,
+            ),
+          );
+          final done = await libreChat.verify(
+            LibreChatVerify(
+              flowId: first.flowId!,
+              code: server.backupCode,
+              backupCode: true,
+            ),
+          );
+          expect(done.outcome, LibreChatSignInOutcome.signedIn);
+          expect(done.accountId, before);
+          expect(
+            (await accounts.list()).libreChatSession,
+            LibreChatSessionPhase.signedIn,
+          );
+        },
+      );
 
       test('signs in with single sign-on as another account', () async {
         final plan = await libreChat.ssoStart(
@@ -713,16 +744,17 @@ void main() {
         final rowan = list.libreChatAccounts.firstWhere(
           (a) => a.user?.name == 'Rowan Vale',
         );
-        final result = await accounts.switchTo(
-          AccountRef(accountId: rowan.id),
-        );
+        final result = await accounts.switchTo(AccountRef(accountId: rowan.id));
         expect(result.outcome, AccountChangeOutcome.done);
         expect(result.accounts.activeLibreChatAccountId, rowan.id);
         final chats0 = await _until(
           () => chats.list(),
           (list) => list.chats.any((c) => c.title == 'Tide table questions'),
         );
-        expect(chats0.chats.map((c) => c.title), contains('Tide table questions'));
+        expect(
+          chats0.chats.map((c) => c.title),
+          contains('Tide table questions'),
+        );
       });
 
       test('adds an Open WebUI account beside LibreChat, and back', () async {
@@ -732,7 +764,9 @@ void main() {
         final url = owui?.url ?? 'http://127.0.0.1:9';
         // Cancelled: the LibreChat account owns the chats again.
         var added = await accounts.add(
-          AddAccount(server: ServerDraft(name: 'Lab', url: url)),
+          AddAccount(
+            server: ServerDraft(name: 'Lab', url: url),
+          ),
         );
         expect(added.outcome, AccountChangeOutcome.needsSignIn);
         expect(added.accounts.addingAccount, isTrue);
@@ -745,7 +779,9 @@ void main() {
         if (owui == null) return;
         // Signed in: Open WebUI owns the chats; switching back is a switch.
         added = await accounts.add(
-          AddAccount(server: ServerDraft(name: 'Lab', url: url)),
+          AddAccount(
+            server: ServerDraft(name: 'Lab', url: url),
+          ),
         );
         final snapshot = await auth.loginWithPassword(
           PasswordLogin(username: owui.email, password: owui.password),
@@ -766,10 +802,7 @@ void main() {
         // LibreChat's alone.
         final owuiId = back.accounts.accounts.single.id;
         await accounts.remove(AccountRef(accountId: owuiId, force: true));
-        expect(
-          (await accounts.list()).primary,
-          PrimaryAccount.libreChat,
-        );
+        expect((await accounts.list()).primary, PrimaryAccount.libreChat);
       }, timeout: const Timeout(Duration(minutes: 2)));
 
       test('signs out, handing the chats to the account used last', () async {
@@ -777,10 +810,7 @@ void main() {
         expect(first.outcome, AccountChangeOutcome.done);
         expect(first.accounts.libreChatAccounts, hasLength(1));
         expect(first.accounts.primary, PrimaryAccount.libreChat);
-        expect(
-          first.accounts.libreChatAccounts.single.user?.name,
-          'Sage Ito',
-        );
+        expect(first.accounts.libreChatAccounts.single.user?.name, 'Sage Ito');
         final last = await accounts.signOut(const AccountSignOut());
         expect(last.accounts.libreChatAccounts, isEmpty);
         expect(last.accounts.libreChatSession, LibreChatSessionPhase.none);
