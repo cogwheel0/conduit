@@ -1,11 +1,12 @@
 import type { NativeModule, Sources } from './app.contract.d.ts'
+import { requireAccount } from './folders'
 import { call } from './protocol'
 
 const routes: Record<string,string> = {
   device: '/direct-files', hermes: '/hermes-files', openWebUi: '/upload', libreChat: '/librechat-files',
 }
 
-type Options = { compareModels?:boolean, attachments: {files:boolean}, attachmentRoute?: {destination:string} }
+type Options = { compareModels?:boolean, attachments: {files:boolean,serverFiles?:boolean}, attachmentRoute?: {destination:string} }
 export type FileInfo = { id: string, name: string, size: number, contentType?: string }
 
 export function fileHeaders(name:string,type:string) {
@@ -19,20 +20,77 @@ export async function composerTarget(host: NativeModule, chat: string, modelId: 
     chatId: chat === 'new' ? undefined : chat, modelId, folderId:folderId || undefined,
   })
   const backend = options.attachmentRoute?.destination ?? ''
-  return {backend,compare:backend === 'openWebUi' && !!options.compareModels,id:options.attachments?.files && Object.hasOwn(routes,backend) ? backend : ''}
+  const id = options.attachments?.files && Object.hasOwn(routes,backend) ? backend : ''
+  return {
+    backend,id,compare:backend === 'openWebUi' && !!options.compareModels,
+    serverFiles:id === 'openWebUi' && !!options.attachments?.serverFiles,
+  }
 }
 
-export const attachmentSources: Pick<Sources,'attachmentTarget'|'uploadFile'|'releaseFiles'> = {
+type ServerFile = Omit<FileInfo,'size'> & {size?:number,updatedAtMs?:number}
+
+function describeFile(file:ServerFile) {
+  const parts:string[] = []
+  if (file.size != null && file.size >= 0) {
+    const units = ['byte','kilobyte','megabyte','gigabyte']
+    let size = file.size, unit = 0
+    while (size >= 1024 && unit < units.length-1) { size /= 1024; unit++ }
+    try {
+      parts.push(new Intl.NumberFormat(undefined,{
+        style:'unit',unit:units[unit],unitDisplay:'short',maximumFractionDigits:1,
+      }).format(size))
+    } catch {
+      // Android builds with a reduced ICU bundle can lack unit formatting.
+      parts.push(String(Math.round(size*10)/10)+' '+['B','KB','MB','GB'][unit])
+    }
+  }
+  if (file.updatedAtMs) {
+    const date = new Date(file.updatedAtMs)
+    if (Number.isFinite(date.getTime())) {
+      try {
+        const today = date.toDateString() === new Date().toDateString()
+        parts.push(new Intl.DateTimeFormat(undefined,today
+          ? {timeStyle:'short'} : {dateStyle:'medium'}).format(file.updatedAtMs))
+      } catch {
+        parts.push(date.toLocaleDateString())
+      }
+    }
+  }
+  return parts.join(' · ')
+}
+
+export const attachmentSources: Pick<Sources,'attachmentTarget'|'serverFileList'|'uploadFile'|'releaseFiles'> = {
   attachmentTarget: async ([chat,model,folderId], _store, _storage, host) => {
-    if (!host?.available || !chat || !model) return {id:'',backend:'',compare:false}
+    if (!host?.available || !chat || !model) return {id:'',backend:'',compare:false,serverFiles:false}
     host.watch('settings')
     return composerTarget(host,chat,model,folderId)
   },
-  uploadFile: async ([chat,model,target,picked,name,type,tray], _store, _storage, host) => {
+  serverFileList: async ([owner,chat,model,folder,query,tray], _store, _storage, host) => {
+    if (!owner || !host?.available) return []
+    await requireAccount(host,owner)
+    const target = await composerTarget(host,chat,model,folder)
+    if (!target.serverFiles) throw Error('Server files unavailable')
+    await requireAccount(host,owner)
+    const {items} = await call<{items:ServerFile[]}>(host,'files.list',{query:query.trim()})
+    await requireAccount(host,owner)
+    const selected = new Set(tray)
+    const seen = new Set<string>()
+    return items.flatMap(f => {
+      if (!f.id || seen.has(f.id)) return []
+      seen.add(f.id)
+      return [{
+        selected:selected.has(f.id),detail:describeFile(f),
+        file:{id:f.id,name:f.name,size:f.size ?? 0,image:!!f.contentType?.startsWith('image/'),
+          model,chat,target:target.id,owner},
+      }]
+    })
+  },
+  uploadFile: async ([chat,model,target,picked,name,type,tray,owner,folder], _store, _storage, host) => {
     if (!host?.available || !Object.hasOwn(routes,target) || !picked.startsWith('app:/tmp/picked/')) {
       throw Error('No attachment route')
     }
-    if (target !== (await composerTarget(host,chat,model)).id) throw Error('Attachment destination changed')
+    if (target !== (await composerTarget(host,chat,model,folder)).id) throw Error('Attachment destination changed')
+    if (target === 'openWebUi') await requireAccount(host,owner)
     const headers = fileHeaders(name,type)
     if (target === 'device' || target === 'libreChat') headers['x-conduit-model'] = encodeURIComponent(model)
     if (target === 'device') {
@@ -41,8 +99,9 @@ export const attachmentSources: Pick<Sources,'attachmentTarget'|'uploadFile'|'re
         [encodeURIComponent(f.name),f.size,f.image ? 'image' : 'file'].join(':')).join(',')
     }
     const file = await call<FileInfo>(host,'upload',{route:routes[target],picked,headers})
+    if (target === 'openWebUi') await requireAccount(host,owner)
     return {
-      id:file.id, name:file.name, size:file.size,
+      owner:target === 'openWebUi' ? owner : '',id:file.id, name:file.name, size:file.size,
       image:(file.contentType || type).startsWith('image/'), model, chat, target,
     }
   },

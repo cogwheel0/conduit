@@ -267,6 +267,7 @@ export const sources: Sources = {
     const missing = compareModels.filter(id=>!id || !names.has(id))
     if (missing.length) return refused('modelUnavailable',missing)
     const targets = await Promise.all([...new Set([selected,first,second])].map(id=>composerTarget(host,chat,id,folderId)))
+    if (fileIds.length && targets.some(t=>t.id !== 'openWebUi')) return refused('unavailable')
     if (project) {
       // A saved pair can run with Advanced off. A change in either slot
       // needs a fresh choice before sending a draft to different models.
@@ -480,11 +481,12 @@ export const sources: Sources = {
   sendSuggestion: async ([id,model,text], store, storage, host) =>
     sources.sendMessage([id,model,text,[],false,'',''],store,storage,host),
   sendMessage: async ([id,model,text,fileIds,temporary,folderId,account], _store, _storage, host) => {
-    if (folderId) {
-      if (id !== 'new' || temporary || !host?.available) throw Error('Invalid folder draft')
+    if (folderId || (account && fileIds.length)) {
+      if (!host?.available || (folderId && (id !== 'new' || temporary))) throw Error('Invalid folder draft')
       await requireAccount(host,account)
-      const {backend} = await composerTarget(host,id,model,folderId)
-      if (backend !== 'openWebUi') throw Error('Folder model unavailable')
+      const target = await composerTarget(host,id,model,folderId)
+      if (target.backend !== 'openWebUi') throw Error('Folder model unavailable')
+      if (fileIds.length && !target.id) throw Error('Attachment destination changed')
       await requireAccount(host,account)
     }
     const accepted = await call<{chatId:string}>(host, 'turns.send', {

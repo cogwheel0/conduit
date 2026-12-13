@@ -67,11 +67,11 @@ test('a Direct turn streams through the core, then reopens from local history', 
     const target = await sources.attachmentTarget(['new',model.id,''], ...env)
     expect(target.id).toBe('device')
     const pick = () => sources.uploadFile([
-      'new',model.id,target.id,'app:/tmp/picked/1.txt','Garden note.txt','text/plain',[],
+      'new',model.id,target.id,'app:/tmp/picked/1.txt','Garden note.txt','text/plain',[],'','',
     ], ...env)
     // With Bun's rejects matcher the RPC socket can close during this read.
     const rejectedUpload = await Promise.resolve(sources.uploadFile([
-      'new',model.id,'openWebUi','app:/tmp/picked/1.txt','Note.txt','text/plain',[],
+      'new',model.id,'openWebUi','app:/tmp/picked/1.txt','Note.txt','text/plain',[],'','',
     ], ...env)).catch((error:unknown) => error)
     expect(rejectedUpload).toEqual(Error('Attachment destination changed'))
     const discarded = await pick()
@@ -884,7 +884,7 @@ test('manual and saved comparisons preserve slot order, validate the server and 
         case 'accounts.list': return {result:{primary:'openWebUi',activeAccountId:owner}}
         case 'folders.draftModel': return {result:saved}
         case 'composer.options': return {result:{
-          compareModels:enabled,attachmentRoute:{destination:(params as {modelId:string}).modelId==='local'?'device':'openWebUi'},
+          compareModels:enabled,attachments:{files:true},attachmentRoute:{destination:(params as {modelId:string}).modelId==='local'?'device':'openWebUi'},
         }}
         case 'models.list': return {result:{
           models:[{id:'ash',name:'Ash'},{id:'elm',name:'Elm'},{id:'hidden',name:'Hidden'},
@@ -1097,5 +1097,77 @@ test('ratings stay on the current saved answer and its account through review an
   expect(writes).toEqual([
     {method:'turns.rate',params:{chatId:'tree',messageId:'leaf',rating:1,details:{score:9,reason:'attention_to_detail',comment:'Clear'}}},
     {method:'turns.unrate',params:{chatId:'tree',messageId:'leaf'}},
+  ])
+})
+
+test('server files belong to one account and send by id without an upload',async()=>{
+  let primary='garden',backend='openWebUi',available=true,switchOnList=false
+  const writes:unknown[]=[]
+  const host:NativeModule={
+    available:true,watch(){},call(){throw Error('No synchronous RPC')},
+    async later({method,params}){
+      if(method==='accounts.list')return {result:{primary:'openWebUi',activeAccountId:primary}}
+      if(method==='composer.options')return {result:{
+        attachmentRoute:{destination:backend},attachments:{files:true,serverFiles:available},
+      }}
+      if(method==='files.list'){
+        expect(params).toEqual({query:'leaf'})
+        if(switchOnList)primary='other'
+        return {result:{items:[
+          {id:'a',name:'Leaf.txt',size:1620,updatedAtMs:1660220102000},
+          {id:'a',name:'Duplicate'},
+          {id:'b',name:'Leaf.png',contentType:'image/png'},
+        ]}}
+      }
+      if(method==='turns.send'||method==='queue.add'||method==='upload')writes.push({method,params})
+      return {result:{chatId:'chat'}}
+    },
+  }
+  const env=[{} as Store,{} as Storage,host] as const
+  const list=()=>sources.serverFileList(['garden','new','elm','',' leaf ',['b']],...env)
+  const target=()=>sources.attachmentTarget(['new','elm',''],...env)
+  const send=()=>sources.sendMessage(['new','elm','Tree',['a'],false,'','garden'],...env)
+  const queue=()=>sources.enqueue(['chat','Tree',['a'],'garden'],...env)
+  expect((await target()).serverFiles).toBe(true)
+  const rows=await list()
+  expect(rows.map(r=>r.file.id)).toEqual(['a','b'])
+  expect(rows[0].file).toMatchObject({owner:'garden',chat:'new',model:'elm',target:'openWebUi',image:false})
+  expect(rows[0].detail).not.toBe('')
+  expect(rows[1].file.image).toBe(true)
+  expect(rows.map(r=>r.selected)).toEqual([false,true])
+  // A runtime with limited ICU data must still offer the file.
+  const format = Intl.NumberFormat
+  try {
+    Intl.NumberFormat = new Proxy(format,{
+      construct(target,args) {
+        if (args[1]?.style === 'unit') throw new RangeError('Unit unavailable')
+        return Reflect.construct(target,args)
+      },
+    })
+    const limited = await list()
+    expect(limited.map(r=>r.file.id)).toEqual(['a','b'])
+    expect(limited[0].detail).not.toBe('')
+  } finally {
+    Intl.NumberFormat = format
+  }
+  switchOnList=true
+  await expect(list()).rejects.toThrow('Account changed')
+  await expect(send()).rejects.toThrow('Account changed')
+  await expect(queue()).rejects.toThrow('Account changed')
+  primary='garden'
+  available=false
+  expect((await target()).serverFiles).toBe(false)
+  await expect(list()).rejects.toThrow()
+  available=true
+  backend='device'
+  expect((await target()).serverFiles).toBe(false)
+  await expect(send()).rejects.toThrow()
+  expect(writes).toHaveLength(0)
+  backend='openWebUi'
+  await send()
+  await queue()
+  expect(writes).toMatchObject([
+    {method:'turns.send',params:{fileIds:['a'],model:'elm'}},
+    {method:'queue.add',params:{fileIds:['a'],chatId:'chat'}},
   ])
 })

@@ -1,4 +1,5 @@
 import type { NativeModule, Sources } from './app.contract.d.ts'
+import { requireAccount } from './folders'
 import { call } from './protocol'
 
 type Queue = {
@@ -42,7 +43,8 @@ export const composer: Pick<Sources,'draftFor'|'storeDraft'|'queueFor'|'enqueue'
       })),
     }
   },
-  enqueue: async ([chatId,text,fileIds], _store, _storage, host) => {
+  enqueue: async ([chatId,text,fileIds,owner], _store, _storage, host) => {
+    if (owner) await requireAccount(host,owner)
     const queue = await call<{firstInSession:boolean}>(host,'queue.add',{chatId,text,fileIds})
     return {id:chatId,first:queue.firstInSession}
   },
