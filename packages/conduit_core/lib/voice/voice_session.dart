@@ -14,6 +14,17 @@ library;
 
 import 'package:meta/meta.dart';
 
+enum VoiceCallState {
+  idle,
+  connecting,
+  listening,
+  paused,
+  processing,
+  speaking,
+  error,
+  disconnected,
+}
+
 enum ChatVoiceModePhase {
   idle,
   starting,
@@ -143,6 +154,26 @@ class ChatVoiceModeSnapshot {
   /// same notice twice is shown twice.
   final ChatVoiceModeNotice? notice;
   final int noticeCount;
+
+  VoiceCallState get callState {
+    return switch (phase) {
+      ChatVoiceModePhase.idle => VoiceCallState.idle,
+      ChatVoiceModePhase.starting => VoiceCallState.connecting,
+      ChatVoiceModePhase.listening => VoiceCallState.listening,
+      ChatVoiceModePhase.paused ||
+      ChatVoiceModePhase.muted => VoiceCallState.paused,
+      ChatVoiceModePhase.sending => VoiceCallState.processing,
+      ChatVoiceModePhase.speaking => VoiceCallState.speaking,
+      ChatVoiceModePhase.ending ||
+      ChatVoiceModePhase.ended => VoiceCallState.disconnected,
+      ChatVoiceModePhase.error => VoiceCallState.error,
+    };
+  }
+
+  bool get showsCall => isActive || phase == ChatVoiceModePhase.error;
+
+  bool launchSucceeded(ChatVoiceModeStartResult result) =>
+      result != ChatVoiceModeStartResult.failed && isActive;
 
   bool get isActive {
     return switch (phase) {

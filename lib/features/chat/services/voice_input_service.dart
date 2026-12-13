@@ -17,6 +17,7 @@ import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
 
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/voice/voice_routing.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -26,6 +27,7 @@ import 'voice_input_permissions.dart';
 import 'package:conduit_core/features/chat/services/server_vad_recorder.dart';
 
 export 'package:conduit_core/voice/voice_events.dart' show VoiceTranscriptEvent;
+
 export 'voice_input_permissions.dart';
 
 part 'voice_input_service.g.dart';
@@ -167,18 +169,16 @@ class VoiceInputService implements VoiceModeInput {
   StreamSubscription<NativeSttEvent>? _nativeSttSub;
   Timer? _nativeDictationSettleTimer;
 
-  bool get isSupportedPlatform => Platform.isAndroid || Platform.isIOS;
+  PhoneVoiceHost get _host =>
+      PhoneVoiceHost.forSystem(Platform.operatingSystem);
+
+  bool get isSupportedPlatform => _host.supportsSpeech;
   @protected
-  bool get usesAutomaticNativeLanguage => Platform.isAndroid;
+  bool get usesAutomaticNativeLanguage => _host.automaticLanguage;
   @protected
-  bool get supportsNativeResponseWaitCapture => Platform.isIOS;
-  // iOS CallKit calls must hold the server recorder open across assistant
-  // turns so background/lock-screen execution can resume capture on the next
-  // turn. Android keeps microphone eligibility via its foreground service, so
-  // releasing the recorder between turns turns off the mic indicator and lets
-  // the next turn start fresh.
+  bool get supportsNativeResponseWaitCapture => _host.holdCaptureBetweenTurns;
   @protected
-  bool get holdsServerRecorderForResponseWait => Platform.isIOS;
+  bool get holdsServerRecorderForResponseWait => _host.holdCaptureBetweenTurns;
   @protected
   String get deviceLocaleTag =>
       WidgetsBinding.instance.platformDispatcher.locale.toLanguageTag();
@@ -193,14 +193,15 @@ class VoiceInputService implements VoiceModeInput {
   final Set<Future<void>> _activeTranscriptions = <Future<void>>{};
   SttPreference get preference => _preference;
 
-  /// Server only while the chat's server can transcribe; a chat whose
-  /// backend has no transcription uses the device instead.
+  DictationRoute get _route => dictationRoute(
+    preference: _preference,
+    serverAvailable: hasServerStt,
+    deviceAvailable: _localSttAvailable,
+  );
+
   @override
-  bool get prefersServerOnly =>
-      _preference == SttPreference.serverOnly && hasServerStt;
-  bool get prefersDeviceOnly =>
-      _preference == SttPreference.deviceOnly ||
-      (_preference == SttPreference.serverOnly && !hasServerStt);
+  bool get prefersServerOnly => _route == DictationRoute.server;
+  bool get prefersDeviceOnly => !prefersServerOnly;
   bool get _isIosSimulator =>
       Platform.isIOS &&
       Platform.environment.containsKey('SIMULATOR_DEVICE_NAME');
@@ -219,8 +220,7 @@ class VoiceInputService implements VoiceModeInput {
     Duration serverNoSpeechTimeout = _defaultServerNoSpeechTimeout,
     @visibleForTesting
     Duration serverRecordingMaxDuration = _defaultServerRecordingMaxDuration,
-    @visibleForTesting
-    Duration vadDisposeCooldown = _defaultVadDisposeCooldown,
+    @visibleForTesting Duration vadDisposeCooldown = _defaultVadDisposeCooldown,
   }) : _serverSpeech = serverSpeech ?? _noServerSpeech,
        _ref = ref,
        _nativeStt = nativeStt ?? NativeSttService(),
@@ -313,7 +313,7 @@ class VoiceInputService implements VoiceModeInput {
   @override
   bool get isListening => _isListening;
   bool get isAvailable =>
-      _isInitialized && (_localSttAvailable || hasServerStt);
+      _isInitialized && _route != DictationRoute.unavailable;
   @override
   bool get hasLocalStt => _localSttAvailable;
   @override
@@ -600,10 +600,12 @@ class VoiceInputService implements VoiceModeInput {
     if (event.type == 'error' &&
         event.code == 'AUDIO_PRESERVATION_FAILED' &&
         _recording != null) {
-      _reportRecognitionError(NativeSttException(
-        event.message ?? 'Unable to preserve dictation audio',
-        code: event.code,
-      ));
+      _reportRecognitionError(
+        NativeSttException(
+          event.message ?? 'Unable to preserve dictation audio',
+          code: event.code,
+        ),
+      );
       if (_usingNativeLocalStt) unawaited(_stopListening());
       return;
     }
@@ -643,7 +645,7 @@ class VoiceInputService implements VoiceModeInput {
     }
     if (isFinal) {
       _receivedFinalResult = true;
-      if (_shouldSettleNativeDictation(
+      if (shouldSettleNativeDictation(
         isFinal: true,
         nativeAccumulateResults: _nativeAccumulateResultsForCurrentListen,
         usingServerStt: _usingServerStt,
@@ -737,12 +739,9 @@ class VoiceInputService implements VoiceModeInput {
       } catch (_) {}
     }
 
-    final bool canUseLocal = _localSttAvailable;
-    final bool serverAvailable = hasServerStt;
-    final bool shouldUseLocal = canUseLocal && !prefersServerOnly;
-    final bool shouldUseServer =
-        serverAvailable &&
-        (prefersServerOnly || (!shouldUseLocal && !prefersDeviceOnly));
+    final route = _route;
+    final shouldUseLocal = route == DictationRoute.device;
+    final shouldUseServer = route == DictationRoute.server;
 
     if (_isListening) {
       await _stopListening();
@@ -1493,19 +1492,11 @@ class VoiceInputService implements VoiceModeInput {
     required bool nativeAccumulateResults,
     required bool usingServerStt,
   }) {
-    return _shouldSettleNativeDictation(
+    return shouldSettleNativeDictation(
       isFinal: isFinal,
       nativeAccumulateResults: nativeAccumulateResults,
       usingServerStt: usingServerStt,
     );
-  }
-
-  static bool _shouldSettleNativeDictation({
-    required bool isFinal,
-    required bool nativeAccumulateResults,
-    required bool usingServerStt,
-  }) {
-    return isFinal && nativeAccumulateResults && !usingServerStt;
   }
 
   int _intensityFromVadFrame(List<double> frame) {

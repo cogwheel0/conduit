@@ -32,7 +32,7 @@ class ChatVoiceModeOverlay extends ConsumerWidget {
       },
     );
     final snapshot = ref.watch(chatVoiceModeControllerProvider);
-    if (!snapshot.isActive && snapshot.phase != ChatVoiceModePhase.error) {
+    if (!snapshot.showsCall) {
       return const Positioned.fill(
         child: IgnorePointer(child: SizedBox.shrink()),
       );
