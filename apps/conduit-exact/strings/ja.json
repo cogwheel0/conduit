@@ -170,6 +170,8 @@
   "desktopBranchesTitle": "ブランチ",
   "desktopChannelLoadingOlder": "以前のメッセージを読み込み中…",
   "desktopChannelOlderFailed": "以前のメッセージを読み込めませんでした。",
+  "desktopDefaultParameters": "デフォルトのパラメーター",
+  "desktopDefaultParametersDescription": "すべてのチャットで最初に使われる温度、シードなどのパラメーターです。チャット個別の設定が優先されます。",
   "desktopDeleteFolderKeepsChats": "フォルダ内のチャットは削除されず、チャットリストに移動します。",
   "desktopDeleteFolderWithSubfolders": "サブフォルダも削除されます。中のチャットは削除されず、チャットリストに移動します。",
   "desktopEditAnswerLabel": "回答を編集",
@@ -254,6 +256,7 @@
   "editFolder": "フォルダーを編集",
   "enabled": "オン",
   "enabledLabel": "有効",
+  "enterSystemPrompt": "システムプロンプトを入力",
   "errorMessage": "問題が発生しました。もう一度お試しください。",
   "failedToAttachContent": "コンテンツを添付できませんでした。",
   "failedToCreateFolder": "フォルダーの作成に失敗しました",
@@ -292,6 +295,7 @@
   "generateTitle": "タイトルを生成",
   "generateTitleFailed": "タイトルを生成できませんでした。もう一度お試しください。",
   "generateTitleNone": "サーバーはこのチャットのタイトルを作成しませんでした。タイトル生成がオフになっている可能性があります。",
+  "globalSystemPromptEditorDescription": "Open WebUI のユーザー設定に保存され、デフォルトのチャットシステムプロンプトとして使用されます。",
   "hermesContextInput": "入力トークン",
   "hermesContextOutput": "出力トークン",
   "hermesDesktopGateway": "Desktop Gateway",
@@ -503,5 +507,6 @@
   "workspaceModelTags": "タグ",
   "workspaceModels": "モデル",
   "writeNote": "何かを書いてください...",
-  "you": "あなた"
+  "you": "あなた",
+  "yourSystemPrompt": "あなたのシステムプロンプト"
 }

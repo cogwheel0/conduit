@@ -170,6 +170,8 @@
   "desktopBranchesTitle": "Branches",
   "desktopChannelLoadingOlder": "Chargement des messages précédents…",
   "desktopChannelOlderFailed": "Les messages précédents n'ont pas été chargés.",
+  "desktopDefaultParameters": "Paramètres par défaut",
+  "desktopDefaultParametersDescription": "La température, la graine et les autres paramètres de départ de chaque discussion. Les réglages propres à une discussion priment.",
   "desktopDeleteFolderKeepsChats": "Les chats qu'il contient ne sont pas supprimés. Ils sont déplacés dans votre liste de chats.",
   "desktopDeleteFolderWithSubfolders": "Ses sous-dossiers sont aussi supprimés. Les chats qu'ils contiennent ne sont pas supprimés. Ils sont déplacés dans votre liste de chats.",
   "desktopEditAnswerLabel": "Modifier la réponse",
@@ -254,6 +256,7 @@
   "editFolder": "Modifier le dossier",
   "enabled": "Activé",
   "enabledLabel": "Activé",
+  "enterSystemPrompt": "Saisir le prompt système",
   "errorMessage": "Une erreur s'est produite. Veuillez réessayer.",
   "failedToAttachContent": "Impossible de joindre le contenu.",
   "failedToCreateFolder": "Échec de la création du dossier",
@@ -292,6 +295,7 @@
   "generateTitle": "Générer un titre",
   "generateTitleFailed": "Impossible de générer un titre. Veuillez réessayer.",
   "generateTitleNone": "Le serveur n'a pas créé de titre pour ce chat. La génération de titres est peut-être désactivée.",
+  "globalSystemPromptEditorDescription": "Enregistré dans vos paramètres utilisateur Open WebUI et utilisé comme prompt système par défaut du chat.",
   "hermesContextInput": "Jetons d'entrée",
   "hermesContextOutput": "Jetons de sortie",
   "hermesDesktopGateway": "Desktop Gateway",
@@ -503,5 +507,6 @@
   "workspaceModelTags": "Étiquettes",
   "workspaceModels": "Modèles",
   "writeNote": "Écrivez quelque chose...",
-  "you": "Vous"
+  "you": "Vous",
+  "yourSystemPrompt": "Votre prompt système"
 }

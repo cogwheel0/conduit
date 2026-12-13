@@ -170,6 +170,8 @@
   "desktopBranchesTitle": "Gałęzie",
   "desktopChannelLoadingOlder": "Wczytywanie wcześniejszych wiadomości…",
   "desktopChannelOlderFailed": "Nie wczytano wcześniejszych wiadomości.",
+  "desktopDefaultParameters": "Parametry domyślne",
+  "desktopDefaultParametersDescription": "Temperatura, seed i inne parametry, z którymi startuje każdy czat. Własne ustawienia czatu mają pierwszeństwo.",
   "desktopDeleteFolderKeepsChats": "Czaty w nim nie zostaną usunięte. Trafią na listę czatów.",
   "desktopDeleteFolderWithSubfolders": "Jego podfoldery też zostaną usunięte. Czaty w nich nie zostaną usunięte. Trafią na listę czatów.",
   "desktopEditAnswerLabel": "Edytuj odpowiedź",
@@ -254,6 +256,7 @@
   "editFolder": "Edytuj folder",
   "enabled": "Wł.",
   "enabledLabel": "Włączone",
+  "enterSystemPrompt": "Wpisz prompt systemowy",
   "errorMessage": "Coś poszło nie tak. Spróbuj ponownie.",
   "failedToAttachContent": "Nie udało się załączyć treści.",
   "failedToCreateFolder": "Nie udało się utworzyć folderu",
@@ -292,6 +295,7 @@
   "generateTitle": "Wygeneruj tytuł",
   "generateTitleFailed": "Nie udało się wygenerować tytułu. Spróbuj ponownie.",
   "generateTitleNone": "Serwer nie utworzył tytułu dla tego czatu. Generowanie tytułów może być wyłączone.",
+  "globalSystemPromptEditorDescription": "Zapisywane w ustawieniach użytkownika Open WebUI i używane jako domyślny prompt systemowy czatu.",
   "hermesContextInput": "Tokeny wejściowe",
   "hermesContextOutput": "Tokeny wyjściowe",
   "hermesDesktopGateway": "Desktop Gateway",
@@ -503,5 +507,6 @@
   "workspaceModelTags": "Tagi",
   "workspaceModels": "Modele",
   "writeNote": "Napisz coś…",
-  "you": "Ty"
+  "you": "Ty",
+  "yourSystemPrompt": "Twój prompt systemowy"
 }

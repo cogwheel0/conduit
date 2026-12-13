@@ -8,6 +8,7 @@ routes nav
     revision "/revise"
     settings "/settings"
       defaults "/defaults"
+    personalPrompt "/personal-prompt"
     folders "/folders"
     project "/project"
     actions "/actions"
@@ -298,6 +299,10 @@ shape EffortPick
   account: string
   model: string
   params: string
+
+shape PersonalPrompt
+  account: string
+  value: string
 
 shape Parameter
   key: string
@@ -1003,6 +1008,18 @@ component App
   state optionAttempt = ""
   state draftPick: option<EffortPick> = none
   derive pendingEffort = active == "new" and (match draftPick { case some(p) => p.model == targetModel and p.account == openAccount, case none => false }) ? draftPick : none
+  state accountEditor = ""
+  state editingDefaults = false
+  state promptValue = ""
+  state promptBase = ""
+  state settingOwner = ""
+  state promptAttempt = false
+  mutation loadedPrompt as shape PersonalPrompt then openPrompt
+  mutation writtenPrompt as shape Reply then closePrompt
+  mutation loadedParams as shape ChatForm then openDefaultParams
+  derive loadingAccountSetting = pending(loadedPrompt) or pending(loadedParams)
+  derive settingCurrent = settingOwner != "" and current(people) and settingOwner == openAccount
+  derive promptDirty = promptValue.trim() != promptBase.trim()
   state paramModel = ""
   state paramChat = ""
   state paramKey = ""
@@ -1010,12 +1027,15 @@ component App
   state paramErrors: ParameterError[] = []
   state paramAttempt = false
   derive inParams = top(nav).name == "chatParams"
-  derive formOwner = (top(nav).name == "models" or inParams) and current(people) and controlsOwner == openAccount ? openAccount : ""
-  derive formValid = formOwner != "" and active == paramChat and paramModel != "" and paramModel == targetModel
-  resource form = chatForm(formOwner, active, targetModel, pendingEffort) as shape ChatForm else empty()
+  derive traySettings = top(nav).name == "chat" and trayOwner != "" and trayOwner == openAccount and current(people) and not mismatch and not folderMismatch and remainingFiles.length == 0
+  derive formOwner = traySettings ? trayOwner : editingDefaults ? (settingCurrent ? settingOwner : "") : (top(nav).name == "models" or inParams) and current(people) and controlsOwner == openAccount ? openAccount : ""
+  derive formValid = formOwner != "" and (editingDefaults or (active == paramChat and paramModel != "" and paramModel == targetModel))
+  resource chatOptions = chatForm(editingDefaults ? "" : formOwner, active, targetModel, pendingEffort) as shape ChatForm else empty()
+  derive form = editingDefaults ? (match loadedParams { case some(v) => v, case none => chatOptions }) : chatOptions
+  derive formReady = editingDefaults ? settingCurrent and not failed(loadedParams) and not pending(loadedParams) : current(chatOptions)
   derive paramEdits = paramValues.filter(p => paramChanged(p, form.fields))
   mutation savedForm as shape ChatFormResult then formSaved
-  mutation enabledAdvanced as shape Reply refreshes prefs, form then closeParams
+  mutation enabledAdvanced as shape Reply refreshes prefs, chatOptions then closeParams
   mutation pickedEffort as shape EffortPick refreshes extras then keepEffort
   mutation pickedFast as shape Reply refreshes extras
   resource controls = modelControls(controlsAccount, active, targetModel) as shape ModelControl[] else empty()
@@ -1041,6 +1061,7 @@ component App
   action applyTheme
     setScheme(prefs.mode)
   action settings
+    accountEditor = ""
     nav = push(nav, "/settings")
   action retryUpdates
     if socket.available and not socket.connected and not pending(retried)
@@ -1450,7 +1471,13 @@ component App
       nav = top(nav).name == "chat" or top(nav).name == "actions" ? replace(nav, url) : go(nav, url)
   action back
     if not pending(pickedEffort) and not pending(pickedFast) and not profileBusy and not ratingSaving and not folderBusy and not pending(selectedVersion) and not working and not attaching and not sending and not pending(queued) and not saving
-      if inParams
+      if top(nav).name == "personalPrompt"
+        if not pending(writtenPrompt)
+          if promptDirty and settingCurrent
+            showModal("discard-prompt")
+          else
+            closePrompt()
+      else if inParams
         if not pending(savedForm) and not pending(enabledAdvanced)
           if formValid and paramEdits.length > 0
             showModal("discard-params")
@@ -1666,15 +1693,58 @@ component App
   action connections
     nav = push(nav, "/connections")
     reloadProfiles()
+  action fetchAccountSetting(k: string)
+    if not loadingAccountSetting and current(people) and openAccount != ""
+      settingOwner = openAccount
+      accountEditor = k
+      if k == "prompt"
+        send loadedPrompt = accountPrompt(openAccount)
+      else
+        send loadedParams = accountForm(openAccount)
+  action openPrompt
+    match loadedPrompt
+      case some(p)
+        if top(nav).name == "settings" and settingCurrent and p.account == settingOwner
+          promptBase = p.value
+          promptValue = p.value
+          promptAttempt = false
+          nav = push(nav, "/personal-prompt")
+      case none
+  action setPromptValue(v: string)
+    promptValue = v
+    promptAttempt = false
+  action savePrompt
+    if promptDirty and settingCurrent and not pending(writtenPrompt)
+      promptAttempt = true
+      send writtenPrompt = saveAccountPrompt(settingOwner, promptBase, promptValue)
+  action closePrompt
+    promptValue = ""
+    promptBase = ""
+    settingOwner = ""
+    accountEditor = ""
+    nav = back(nav)
+  action openDefaultParams
+    match loadedParams
+      case some(d)
+        if top(nav).name == "settings" and settingCurrent and d.entry != ""
+          editingDefaults = true
+          paramModel = ""
+          paramChat = ""
+          showFields(d.fields)
+      case none
   action editParams
-    if formOwner != "" and current(form) and form.entry != "" and not modelBusy
+    if formOwner != "" and formReady and form.entry != "" and not modelBusy
+      controlsOwner = formOwner
       paramModel = targetModel
       paramChat = active
-      paramValues = form.fields
-      paramKey = ""
-      paramErrors = []
-      paramAttempt = false
-      nav = push(nav, "/chat-params")
+      editingDefaults = false
+      showFields(form.fields)
+  action showFields(items: Parameter[])
+    paramValues = items
+    paramKey = ""
+    paramErrors = []
+    paramAttempt = false
+    nav = push(nav, "/chat-params")
   action enableAdvanced
     if formValid and not pending(enabledAdvanced)
       send enabledAdvanced = toggleSetting("advancedFeaturesEnabled", true)
@@ -1695,9 +1765,9 @@ component App
     paramErrors = []
     paramAttempt = false
   action saveParams
-    if formValid and current(form) and form.entry == "editor" and paramEdits.length > 0 and not pending(savedForm)
+    if formValid and formReady and form.entry == "editor" and paramEdits.length > 0 and not pending(savedForm)
       paramAttempt = true
-      send savedForm = saveChatForm(formOwner, paramChat, paramModel, pendingEffort, paramEdits)
+      send savedForm = saveChatForm(formOwner, paramChat, paramModel, editingDefaults ? none : pendingEffort, paramEdits, editingDefaults)
   action formSaved
     match savedForm
       case some(r)
@@ -1707,13 +1777,17 @@ component App
             case some(err)
               paramKey = err.key
             case none
-              draftPick = r.draft
+              if not editingDefaults
+                draftPick = r.draft
+                refresh chatOptions
+                refresh extras
+                refresh thread
               closeParams()
-              refresh form
-              refresh extras
-              refresh thread
       case none
   action closeParams
+    editingDefaults = false
+    accountEditor = ""
+    settingOwner = ""
     paramValues = []
     paramErrors = []
     paramModel = ""
@@ -3080,16 +3154,19 @@ component App
                         button min-height=48 press=skipFile disabled=busy testId="skip-upload"
                           text t("removeFile")
                   for file in tray key=file.id
-                    row padding="4px 12px"
+                    row padding="4px 12px" flex-wrap="wrap" align-items="center"
                       if canPreview(file) and not mismatch and not folderMismatch
                         button min-width=48 min-height=48 press=previewPhoto(file.id) disabled=(busy or pending(loadedPicture) or pending(closedPicture)) padding=0 aria-label=`${t("preview")} ${file.name}` testId=`preview-${file.id}`
                           if file.preview != ""
                             image file.preview width=80 height=60 border-radius=6 object-fit="cover" alt="" testId=`thumbnail-${file.id}`
                           else
                             text t("preview") padding=8 overflow-wrap="break-word"
-                      text (file.owner == "" or file.owner == openAccount ? file.name : t("attachments")) flex=1 overflow-wrap="break-word"
-                      button min-width=48 min-height=48 press=removeFile(file.id) disabled=busy aria-label=t("removeFile") testId=`discard-${file.id}`
+                      text (file.owner == "" or file.owner == openAccount ? file.name : t("attachments")) flex="1 1 5rem" min-width=0 overflow-wrap="break-word"
+                      button min-width=48 min-height=48 flex="0 0 auto" press=removeFile(file.id) disabled=busy aria-label=t("removeFile") testId=`discard-${file.id}`
                         image "symbol:delete"
+                  if traySettings and formReady and form.entry != ""
+                    button min-height=48 press=editParams disabled=(busy or modelBusy) testId="tray-params"
+                      text (form.entry == "editor" ? t("chatSettingsTitle") : t("chatSettingsApplied")) overflow-wrap="break-word"
               if pending(uploaded)
                 progress aria-label=t("queuedDraftUploading")
               if mismatch or fileOwnerChanged
@@ -3429,6 +3506,18 @@ component App
                   row
                     text t("showComposerNotesButton") flex=1
                     input type="checkbox" switch min-height=28 -exact-control-size=(windowState.platform == "macos" ? "large" : "medium") checked=prefs.notesButton change=toggle("showComposerNotesButton") disabled=changing aria-label=t("showComposerNotesButton") testId="notes-button"
+              if openAccount != "" and current(people)
+                section
+                  header
+                    text (managedName == "" ? t("backendChooserOpenWebUITitle") : managedName) overflow-wrap="break-word"
+                  button press=fetchAccountSetting("prompt") disabled=loadingAccountSetting min-height=48 testId="personal-prompt"
+                    text t("yourSystemPrompt") overflow-wrap="break-word"
+                  button press=fetchAccountSetting("defaults") disabled=loadingAccountSetting min-height=48 testId="default-params"
+                    text t("desktopDefaultParameters") overflow-wrap="break-word"
+                  if loadingAccountSetting
+                    progress aria-label=t("loadingContent")
+                  else if (accountEditor == "prompt" and failed(loadedPrompt)) or (accountEditor == "defaults" and failed(loadedParams))
+                    text t("errorMessage") role="alert" testId="account-setting-error"
               section
                 button press=manage disabled=busy
                   text t("accountsTitle")
@@ -3548,7 +3637,7 @@ component App
             else if modelGroups.length == 0
               text t("noResults") padding=12 testId="no-models"
             list id="choices" appearance="auto" listStyle="inset-grouped" background-color="-exact-grouped-background" flex=1 min-height=0
-              if not choosingDefault and current(form) and formOwner != "" and form.entry != "" and modelTerm == ""
+              if not choosingDefault and formReady and formOwner != "" and form.entry != "" and modelTerm == ""
                 section
                   button press=editParams disabled=modelBusy min-height=48 testId="chat-params"
                     text (form.entry == "editor" ? t("chatSettingsTitle") : t("chatSettingsApplied")) overflow-wrap="break-word"
@@ -3651,35 +3740,53 @@ component App
                       if not choosingDefault and catalog.canPin
                         button press=pinChoice(m.id, not m.pinned) disabled=modelBusy min-width=48 min-height=48 testId=`pin-model-${m.id}` aria-label=(m.pinned ? t("unpin") : t("pin"))
                           text (m.pinned ? t("unpin") : t("pin"))
+        if e.name == "personalPrompt"
+          column navigationKey=`${e.id}` position="absolute" inset=0
+            header display="flex" align-items="center" gap=8 padding="8px 16px" flex-wrap="wrap"
+              button id="back" press=back disabled=pending(writtenPrompt) testId="leave-prompt"
+                text t("back")
+              h2 t("yourSystemPrompt") flex="1 1 7rem" min-width=0 overflow-wrap="break-word"
+              button press=savePrompt disabled=(not settingCurrent or not promptDirty or pending(writtenPrompt)) testId="save-prompt"
+                text t("save")
+            if not settingCurrent
+              text t("chatSettingsOwnerChanged") role="alert"
+            else
+              column flex=1 min-height=0 padding=16 gap=12
+                text t("globalSystemPromptEditorDescription") overflow-wrap="break-word"
+                if promptAttempt and failed(writtenPrompt)
+                  text t("errorMessage") role="alert" testId="prompt-failed"
+                textarea value=promptValue input=setPromptValue flex=1 min-height=0 aria-label=t("yourSystemPrompt") placeholder=t("enterSystemPrompt") disabled=pending(writtenPrompt) testId="prompt-input"
+                button press=setPromptValue("") min-height=48 disabled=(promptValue == "" or pending(writtenPrompt)) testId="clear-prompt"
+                  text t("clear")
         if e.name == "chatParams"
           column navigationKey=`${e.id}` navigationScroll="parameter-list" position="absolute" inset=0
             header display="flex" align-items="center" gap=8 padding="8px 16px" flex-wrap="wrap"
               button id="back" press=back disabled=(pending(savedForm) or pending(enabledAdvanced)) testId="leave-params"
                 text t("back")
-              h2 (form.entry == "editor" ? t("chatSettingsTitle") : t("chatSettingsApplied")) flex="1 1 7rem" min-width=0 overflow-wrap="break-word"
+              h2 (editingDefaults ? t("desktopDefaultParameters") : form.entry == "editor" ? t("chatSettingsTitle") : t("chatSettingsApplied")) flex="1 1 7rem" min-width=0 overflow-wrap="break-word"
               if formValid and form.entry == "editor"
-                button press=saveParams disabled=(not current(form) or paramEdits.length == 0 or pending(savedForm)) testId="save-params"
+                button press=saveParams disabled=(not formReady or paramEdits.length == 0 or pending(savedForm)) testId="save-params"
                   text t("save")
             if paramAttempt and failed(savedForm) or failed(enabledAdvanced)
               text t("errorMessage") role="alert" testId="param-failed"
             list id="parameter-list" background-color="-exact-grouped-background" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 keyboardDismissMode="interactive"
-              if not formValid or failed(form) or form.entry == ""
+              if not formValid or (failed(chatOptions) and not editingDefaults) or form.entry == ""
                 section
                   text t("chatSettingsOwnerChanged") role="alert"
               else if form.entry == "applied"
                 section
-                  text t("chatSettingsAppliedDescription") overflow-wrap="break-word"
+                  text (editingDefaults ? t("chatSettingsParametersLocked") : t("chatSettingsAppliedDescription")) overflow-wrap="break-word"
                   for a in form.applied key=a.key
                     column min-width=0
                       text paramName(a.key) overflow-wrap="break-word"
                       text (match a.value { case some(v) => a.key == "system" and v == "" ? t("chatSettingsSystemPromptEmptyNote") : paramChoice(a.key, v), case none => t("chatSettingsModelDefault") }) color="-exact-secondary-label" overflow-wrap="break-word" testId=`applied-${a.key}`
-                  if not form.advanced
+                  if not form.advanced and not editingDefaults
                     button min-height=48 press=enableAdvanced disabled=pending(enabledAdvanced) testId="enable-advanced"
                       text t("chatSettingsTurnOnAdvanced") overflow-wrap="break-word"
               else
                 section
-                  text t("chatSettingsDescription") overflow-wrap="break-word"
-                  if not form.system
+                  text (editingDefaults ? t("desktopDefaultParametersDescription") : t("chatSettingsDescription")) overflow-wrap="break-word"
+                  if not form.system and not editingDefaults
                     text t("chatSettingsSystemPromptLocked") overflow-wrap="break-word"
                   if not form.parameters
                     text t("chatSettingsParametersLocked") overflow-wrap="break-word"
@@ -3693,11 +3800,11 @@ component App
                     button press=expandParam(p.key) disabled=pending(savedForm) min-height=48 aria-expanded=(paramKey == p.key) testId=`param-${p.key}`
                       column flex=1 min-width=0 align-items="flex-start"
                         text paramName(p.key) overflow-wrap="break-word"
-                        text (p.mode == "custom" and p.value != "" ? paramChoice(p.key, p.value) : paramMode(p.mode)) font="-exact-footnote" color="-exact-secondary-label" overflow-wrap="break-word" testId=`value-${p.key}`
+                        text (editingDefaults and p.mode == "inherit" ? t("defaultLabel") : p.mode == "custom" and p.value != "" ? paramChoice(p.key, p.value) : paramMode(p.mode)) font="-exact-footnote" color="-exact-secondary-label" overflow-wrap="break-word" testId=`value-${p.key}`
                     if paramKey == p.key
-                      for mode in (p.key == "system" ? ["inherit", "custom"] : p.kind == "choice" and not p.custom ? ["inherit", "modelDefault"] : ["inherit", "modelDefault", "custom"]) key=mode
+                      for mode in (editingDefaults and p.kind == "choice" and not p.custom ? ["inherit"] : editingDefaults or p.key == "system" ? ["inherit", "custom"] : p.kind == "choice" and not p.custom ? ["inherit", "modelDefault"] : ["inherit", "modelDefault", "custom"]) key=mode
                         button min-height=48 disabled=pending(savedForm) press=setParam(p.key, mode, p.value) aria-pressed=(p.mode == mode) testId=`mode-${mode}`
-                          text paramMode(mode) flex=1 overflow-wrap="break-word"
+                          text (editingDefaults and mode == "inherit" ? t("defaultLabel") : paramMode(mode)) flex=1 overflow-wrap="break-word"
                           if p.mode == mode
                             image "symbol:checkmark"
                       for v in p.choices key=v
@@ -4149,6 +4256,12 @@ component App
         text t("desktopNoteRecovered")
         button commandfor="recovered-note" command="close"
           text t("ok")
+      dialog id="discard-prompt" testId="discard-prompt" role="alertdialog" aria-label=t("workspaceEditorDiscardTitle")
+        text t("workspaceEditorDiscardMessage")
+        button commandfor="discard-prompt" command="close" testId="keep-prompt"
+          text t("workspaceEditorKeepEditing")
+        button commandfor="discard-prompt" command="close" press=closePrompt testId="drop-prompt" destructive=true
+          text t("noteDiscardChanges")
       dialog id="discard-params" testId="discard-params" role="alertdialog" aria-label=t("workspaceEditorDiscardTitle")
         text t("workspaceEditorDiscardMessage")
         button commandfor="discard-params" command="close" testId="keep-params"

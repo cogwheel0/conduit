@@ -170,6 +170,8 @@
   "desktopBranchesTitle": "Ветви",
   "desktopChannelLoadingOlder": "Загрузка более ранних сообщений…",
   "desktopChannelOlderFailed": "Более ранние сообщения не загрузились.",
+  "desktopDefaultParameters": "Параметры по умолчанию",
+  "desktopDefaultParametersDescription": "Температура, seed и другие параметры, с которых начинается каждый чат. Собственные настройки чата важнее.",
   "desktopDeleteFolderKeepsChats": "Чаты в ней не удаляются: они перемещаются в список чатов.",
   "desktopDeleteFolderWithSubfolders": "Вложенные папки тоже удаляются. Чаты в них не удаляются: они перемещаются в список чатов.",
   "desktopEditAnswerLabel": "Изменить ответ",
@@ -254,6 +256,7 @@
   "editFolder": "Изменить папку",
   "enabled": "Вкл.",
   "enabledLabel": "Включено",
+  "enterSystemPrompt": "Введите системный промпт",
   "errorMessage": "Что-то пошло не так. Пожалуйста, попробуйте еще раз.",
   "failedToAttachContent": "Не удалось прикрепить содержимое.",
   "failedToCreateFolder": "Не удалось создать папку",
@@ -292,6 +295,7 @@
   "generateTitle": "Сгенерировать название",
   "generateTitleFailed": "Не удалось сгенерировать название. Попробуйте ещё раз.",
   "generateTitleNone": "Сервер не создал название для этого чата. Возможно, генерация названий отключена.",
+  "globalSystemPromptEditorDescription": "Сохраняется в настройках пользователя Open WebUI и используется как системный промпт чата по умолчанию.",
   "hermesContextInput": "Входные токены",
   "hermesContextOutput": "Выходные токены",
   "hermesDesktopGateway": "Desktop Gateway",
@@ -503,5 +507,6 @@
   "workspaceModelTags": "Теги",
   "workspaceModels": "Модели",
   "writeNote": "Напишите что-нибудь...",
-  "you": "Вы"
+  "you": "Вы",
+  "yourSystemPrompt": "Ваш системный промпт"
 }

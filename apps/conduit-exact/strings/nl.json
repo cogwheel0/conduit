@@ -170,6 +170,8 @@
   "desktopBranchesTitle": "Vertakkingen",
   "desktopChannelLoadingOlder": "Eerdere berichten laden…",
   "desktopChannelOlderFailed": "Eerdere berichten zijn niet geladen.",
+  "desktopDefaultParameters": "Standaardparameters",
+  "desktopDefaultParametersDescription": "De temperatuur, seed en andere parameters waarmee elke chat begint. De eigen instellingen van een chat gaan voor.",
   "desktopDeleteFolderKeepsChats": "De chats erin worden niet verwijderd. Ze worden naar je chatlijst verplaatst.",
   "desktopDeleteFolderWithSubfolders": "De submappen worden ook verwijderd. De chats erin worden niet verwijderd. Ze worden naar je chatlijst verplaatst.",
   "desktopEditAnswerLabel": "Het antwoord bewerken",
@@ -254,6 +256,7 @@
   "editFolder": "Map bewerken",
   "enabled": "Aan",
   "enabledLabel": "Ingeschakeld",
+  "enterSystemPrompt": "Voer systeemprompt in",
   "errorMessage": "Er is iets misgegaan. Probeer het opnieuw.",
   "failedToAttachContent": "Kan inhoud niet bijvoegen.",
   "failedToCreateFolder": "Kan map niet aanmaken",
@@ -292,6 +295,7 @@
   "generateTitle": "Titel genereren",
   "generateTitleFailed": "Kan geen titel genereren. Probeer het opnieuw.",
   "generateTitleNone": "De server heeft geen titel voor deze chat gemaakt. Mogelijk staat het genereren van titels uit.",
+  "globalSystemPromptEditorDescription": "Opgeslagen in je Open WebUI-gebruikersinstellingen en gebruikt als standaard systeemprompt voor chats.",
   "hermesContextInput": "Invoertokens",
   "hermesContextOutput": "Uitvoertokens",
   "hermesDesktopGateway": "Desktop Gateway",
@@ -503,5 +507,6 @@
   "workspaceModelTags": "Tags",
   "workspaceModels": "Modellen",
   "writeNote": "Schrijf iets...",
-  "you": "Jij"
+  "you": "Jij",
+  "yourSystemPrompt": "Je systeemprompt"
 }

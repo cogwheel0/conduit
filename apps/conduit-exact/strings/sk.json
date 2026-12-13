@@ -170,6 +170,8 @@
   "desktopBranchesTitle": "Vetvy",
   "desktopChannelLoadingOlder": "Načítavajú sa staršie správy…",
   "desktopChannelOlderFailed": "Staršie správy sa nenačítali.",
+  "desktopDefaultParameters": "Predvolené parametre",
+  "desktopDefaultParametersDescription": "Teplota, seed a ďalšie parametre, s ktorými začína každý čet. Vlastné nastavenia četu majú prednosť.",
   "desktopDeleteFolderKeepsChats": "Chaty v ňom sa neodstránia. Presunú sa do zoznamu chatov.",
   "desktopDeleteFolderWithSubfolders": "Odstránia sa aj jeho podpriečinky. Chaty v nich sa neodstránia. Presunú sa do zoznamu chatov.",
   "desktopEditAnswerLabel": "Upraviť odpoveď",
@@ -254,6 +256,7 @@
   "editFolder": "Upraviť priečinok",
   "enabled": "Zapnuté",
   "enabledLabel": "Povolené",
+  "enterSystemPrompt": "Zadajte systémový prompt",
   "errorMessage": "Niečo sa pokazilo. Skúste to, prosím, znova.",
   "failedToAttachContent": "Obsah sa nepodarilo pripojiť.",
   "failedToCreateFolder": "Priečinok sa nepodarilo vytvoriť",
@@ -292,6 +295,7 @@
   "generateTitle": "Vygenerovať názov",
   "generateTitleFailed": "Názov sa nepodarilo vygenerovať. Skúste to znova.",
   "generateTitleNone": "Server pre tento chat nevytvoril názov. Generovanie názvov môže byť vypnuté.",
+  "globalSystemPromptEditorDescription": "Uložené do používateľských nastavení Open WebUI a použité ako predvolený systémový prompt chatu.",
   "hermesContextInput": "Vstupné tokeny",
   "hermesContextOutput": "Výstupné tokeny",
   "hermesDesktopGateway": "Desktop Gateway",
@@ -503,5 +507,6 @@
   "workspaceModelTags": "Štítky",
   "workspaceModels": "Modely",
   "writeNote": "Napíšte niečo...",
-  "you": "Vy"
+  "you": "Vy",
+  "yourSystemPrompt": "Váš systémový prompt"
 }

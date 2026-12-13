@@ -170,6 +170,8 @@
   "desktopBranchesTitle": "分支",
   "desktopChannelLoadingOlder": "正在載入較早的訊息…",
   "desktopChannelOlderFailed": "較早的訊息未能載入。",
+  "desktopDefaultParameters": "預設參數",
+  "desktopDefaultParametersDescription": "每個聊天開始時使用的溫度、種子等參數。聊天本身的設定優先。",
   "desktopDeleteFolderKeepsChats": "其中的聊天不會被刪除，而是移到聊天列表。",
   "desktopDeleteFolderWithSubfolders": "其子資料夾也會被刪除。其中的聊天不會被刪除，而是移到聊天列表。",
   "desktopEditAnswerLabel": "編輯回答",
@@ -254,6 +256,7 @@
   "editFolder": "編輯資料夾",
   "enabled": "開啟",
   "enabledLabel": "已啟用",
+  "enterSystemPrompt": "輸入系統提示詞",
   "errorMessage": "出了點問題。請重試。",
   "failedToAttachContent": "無法附加內容。",
   "failedToCreateFolder": "無法創建文件夾",
@@ -292,6 +295,7 @@
   "generateTitle": "產生標題",
   "generateTitleFailed": "無法產生標題，請再試一次。",
   "generateTitleNone": "伺服器沒有為此對話產生標題。標題產生功能可能已關閉。",
+  "globalSystemPromptEditorDescription": "儲存到你的 Open WebUI 使用者設定，並用作預設聊天系統提示詞。",
   "hermesContextInput": "輸入 token",
   "hermesContextOutput": "輸出 token",
   "hermesDesktopGateway": "Desktop Gateway",
@@ -503,5 +507,6 @@
   "workspaceModelTags": "標籤",
   "workspaceModels": "模型",
   "writeNote": "寫點什麼...",
-  "you": "你"
+  "you": "你",
+  "yourSystemPrompt": "你的系統提示詞"
 }

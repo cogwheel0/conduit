@@ -170,6 +170,8 @@
   "desktopBranchesTitle": "분기",
   "desktopChannelLoadingOlder": "이전 메시지 불러오는 중…",
   "desktopChannelOlderFailed": "이전 메시지를 불러오지 못했습니다.",
+  "desktopDefaultParameters": "기본 매개변수",
+  "desktopDefaultParametersDescription": "모든 채팅이 시작할 때 쓰는 온도, 시드 등의 매개변수입니다. 채팅별 설정이 우선합니다.",
   "desktopDeleteFolderKeepsChats": "폴더 안의 채팅은 삭제되지 않고 채팅 목록으로 이동합니다.",
   "desktopDeleteFolderWithSubfolders": "하위 폴더도 함께 삭제됩니다. 그 안의 채팅은 삭제되지 않고 채팅 목록으로 이동합니다.",
   "desktopEditAnswerLabel": "답변 편집",
@@ -254,6 +256,7 @@
   "editFolder": "폴더 편집",
   "enabled": "켜짐",
   "enabledLabel": "활성화됨",
+  "enterSystemPrompt": "시스템 프롬프트 입력",
   "errorMessage": "문제가 발생했습니다. 다시 시도해주세요.",
   "failedToAttachContent": "콘텐츠를 첨부하지 못했습니다.",
   "failedToCreateFolder": "폴더 생성 실패",
@@ -292,6 +295,7 @@
   "generateTitle": "제목 생성",
   "generateTitleFailed": "제목을 생성할 수 없습니다. 다시 시도해 주세요.",
   "generateTitleNone": "서버가 이 채팅의 제목을 만들지 않았습니다. 제목 생성이 꺼져 있을 수 있습니다.",
+  "globalSystemPromptEditorDescription": "Open WebUI 사용자 설정에 저장되며 기본 채팅 시스템 프롬프트로 사용됩니다.",
   "hermesContextInput": "입력 토큰",
   "hermesContextOutput": "출력 토큰",
   "hermesDesktopGateway": "Desktop Gateway",
@@ -503,5 +507,6 @@
   "workspaceModelTags": "태그",
   "workspaceModels": "모델",
   "writeNote": "무언가 작성하세요...",
-  "you": "프로필"
+  "you": "프로필",
+  "yourSystemPrompt": "내 시스템 프롬프트"
 }

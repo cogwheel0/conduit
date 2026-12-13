@@ -7,7 +7,7 @@ type Field = {
   allowsCustom?:boolean, error?:string, min?:number, max?:number,
 }
 type Form = {
-  entry?:string, chatId?:string, advanced?:boolean, canEditSystemPrompt?:boolean,
+  accountDefaults?:boolean, entry?:string, chatId?:string, advanced?:boolean, canEditSystemPrompt?:boolean,
   canEditParameters?:boolean, systemPrompt:Field, parameters?:Field[], otherKept?:boolean,
   applied?:{key:string,value?:string}[], params?:Record<string,unknown>, saved?:boolean, hasErrors?:boolean,
 }
@@ -21,18 +21,22 @@ export function draftSettings(account:string, chat:string, model:string, pick:Dr
   return {chatParams:JSON.parse(pick.params)}
 }
 
-function query(account:string,chat:string,modelId:string,pick:Draft) {
+function query(account:string,chat:string,modelId:string,pick:Draft,defaults:boolean) {
+  if (defaults) {
+    if (chat || modelId || pick) throw Error('Unexpected chat defaults')
+    return {accountDefaults:true}
+  }
   if (!chat || !modelId) throw Error('Missing chat')
   const {chatParams}=draftSettings(account,chat,modelId,pick)
   return chat==='new' ? {modelId,draft:chatParams} : {modelId,chatId:chat}
 }
 
-async function read(host:NativeModule | null | undefined,account:string,chat:string,model:string,pick:Draft) {
+async function read(host:NativeModule | null | undefined,account:string,chat:string,model:string,pick:Draft,defaults:boolean) {
   await requireAccount(host,account)
-  const q=query(account,chat,model,pick)
+  const q=query(account,chat,model,pick,defaults)
   const state=await call<Form>(host,'chatSettings.get',q)
   await requireAccount(host,account)
-  if ((state.chatId ?? 'new')!==chat) throw Error('Chat changed')
+  if (!!state.accountDefaults!==defaults || (state.chatId ?? (defaults ? '' : 'new'))!==chat) throw Error('Chat changed')
   return state
 }
 
@@ -40,30 +44,53 @@ function editable(form:Form,key:string) {
   return form.entry==='editor' && (key==='system' ? form.canEditSystemPrompt : form.canEditParameters)
 }
 
-export const chatSettings:Pick<Sources,'chatForm'|'saveChatForm'>={
+const empty={entry:'',advanced:false,system:false,parameters:false,other:false,fields:[],applied:[]}
+
+function present(form:Form) {
+  if (form.entry!=='editor' && form.entry!=='applied') return empty
+  const fields=[form.systemPrompt,...form.parameters ?? []].filter(f=>editable(form,f.key))
+  return {
+    entry:form.entry,advanced:!!form.advanced,system:!!form.canEditSystemPrompt,
+    parameters:!!form.canEditParameters,other:!!form.otherKept,
+    fields:fields.map(f=>({
+      key:f.key,kind:f.kind,mode:f.mode ?? 'inherit',value:f.text ?? '',
+      choices:f.choices ?? [],custom:!!f.allowsCustom,
+    })),
+    applied:(form.applied ?? []).map(f=>({key:f.key,value:f.value ?? null})),
+  }
+}
+
+async function readPrompt(host:NativeModule | null | undefined,account:string) {
+  await requireAccount(host,account)
+  const result=await call<{available?:boolean,systemPrompt?:string}>(host,'settings.getAccount')
+  await requireAccount(host,account)
+  if (!result.available) throw Error('Prompt unavailable')
+  return {account,value:result.systemPrompt ?? ''}
+}
+
+export const chatSettings:Pick<Sources,'chatForm'|'accountForm'|'saveChatForm'|'accountPrompt'|'saveAccountPrompt'>={
+  accountPrompt:async ([account],_store,_storage,host)=>readPrompt(host,account),
+  saveAccountPrompt:async ([account,original,text],_store,_storage,host)=>{
+    const current=await readPrompt(host,account)
+    if (current.value!==original) throw Error('Prompt changed')
+    const systemPrompt=text.trim()
+    const result=await call<{available?:boolean,systemPrompt?:string}>(host,'settings.setAccount',{systemPrompt})
+    await requireAccount(host,account)
+    if (!result.available || (result.systemPrompt ?? '')!==systemPrompt) throw Error('Prompt not confirmed')
+    return {id:account}
+  },
+  accountForm:async ([account],_store,_storage,host)=>present(await read(host,account,'','',null,true)),
   chatForm:async ([account,chat,model,pick],_store,_storage,host)=>{
-    const empty={entry:'',advanced:false,system:false,parameters:false,other:false,fields:[],applied:[]}
     if (!account || !chat || !model || !host?.available) return empty
     host.watch('settings')
-    const form=await read(host,account,chat,model,pick)
-    if (form.entry!=='editor' && form.entry!=='applied') return empty
-    const fields=[form.systemPrompt,...form.parameters ?? []].filter(f=>editable(form,f.key))
-    return {
-      entry:form.entry,advanced:!!form.advanced,system:!!form.canEditSystemPrompt,
-      parameters:!!form.canEditParameters,other:!!form.otherKept,
-      fields:fields.map(f=>({
-        key:f.key,kind:f.kind,mode:f.mode ?? 'inherit',value:f.text ?? '',
-        choices:f.choices ?? [],custom:!!f.allowsCustom,
-      })),
-      applied:(form.applied ?? []).map(f=>({key:f.key,value:f.value ?? null})),
-    }
+    return present(await read(host,account,chat,model,pick,false))
   },
-  saveChatForm:async ([account,chat,model,pick,edits],_store,_storage,host)=>{
-    const queryFields=query(account,chat,model,pick)
-    const form=await read(host,account,chat,model,pick)
+  saveChatForm:async ([account,chat,model,pick,edits,defaults],_store,_storage,host)=>{
+    const queryFields=query(account,chat,model,pick,defaults)
+    const form=await read(host,account,chat,model,pick,defaults)
     const offered=[form.systemPrompt,...form.parameters ?? []]
     const fields=edits.map(({key,mode,value})=>{
-      if (!editable(form,key) || !offered.some(f=>f.key===key)) throw Error('Setting unavailable')
+      if ((defaults && (key==='system' || mode==='modelDefault')) || !editable(form,key) || !offered.some(f=>f.key===key)) throw Error('Setting unavailable')
       return {key,mode,text:value}
     })
     if (!fields.length) throw Error('No changes')
@@ -71,7 +98,7 @@ export const chatSettings:Pick<Sources,'chatForm'|'saveChatForm'>={
     // write. A separate check cannot reserve the state it validated.
     const result=await call<Form>(host,'chatSettings.save',{...queryFields,fields})
     await requireAccount(host,account)
-    if ((result.chatId ?? 'new')!==chat) throw Error('Chat changed')
+    if (!!result.accountDefaults!==defaults || (result.chatId ?? (defaults ? '' : 'new'))!==chat) throw Error('Chat changed')
     const errors=[result.systemPrompt,...result.parameters ?? []].filter(f=>f.error).map(f=>({
       key:f.key,reason:f.error!,min:String(f.min ?? 0),max:String(f.max ?? ''),
     }))

@@ -711,6 +711,7 @@ test "a picked file can be discarded before sending"
   expect enabled "models"
 
 test "server files add once by id and can be removed without uploading"
+  answer source chatForm with {"entry":"editor","advanced":true,"system":true,"parameters":true,"other":true,"fields":[{"key":"system","kind":"text","mode":"inherit","value":"","choices":[],"custom":false},{"key":"temperature","kind":"decimal","mode":"inherit","value":"","choices":[],"custom":false},{"key":"function_calling","kind":"choice","mode":"inherit","value":"","choices":["native","legacy"],"custom":false}],"applied":[]}
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source accounts with {"adding":false,"rows":[{"id":"garden","kind":"openWebUi","name":"Garden","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
@@ -729,6 +730,13 @@ test "server files add once by id and can be removed without uploading"
   clock +300
   clock data
   tap "server-file-seed"
+  clock settle
+  expect tree has "discard-seed"
+  expect disabled "models"
+  tap "tray-params"
+  clock settle
+  expect tree has "param-system"
+  tap "leave-params"
   clock settle
   expect tree has "discard-seed"
   expect disabled "models"
@@ -2567,3 +2575,55 @@ test "Applied chat settings label defaults and stay read only"
   expect tree missing "param-system"
   expect tree missing "save-params"
   expect tree has "enable-advanced"
+
+test "Account defaults exclude system prompts and model overrides"
+  answer source accounts with {"adding":false,"rows":[{"id":"fern","name":"Fern","kind":"openWebUi","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source preferences with {"advanced":false,"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
+  answer source accountForm with {"entry":"editor","advanced":true,"system":false,"parameters":true,"other":true,"fields":[{"key":"temperature","kind":"decimal","mode":"inherit","value":"","choices":[],"custom":false},{"key":"function_calling","kind":"choice","mode":"inherit","value":"","choices":["native","legacy"],"custom":false}],"applied":[]}
+  clock data
+  tap "settings"
+  clock settle
+  tap "default-params"
+  clock data
+  clock settle
+  expect tree missing "param-system"
+  tap "param-temperature"
+  expect tree missing "mode-modelDefault"
+  tap "mode-custom"
+  type "param-input" "0.2"
+  answer source saveChatForm with {"draft":null,"errors":[]}
+  tap "save-params"
+  clock data
+  clock settle
+  expect tree has "personal-prompt"
+
+test "Account prompt stays after refusal and can be cleared"
+  answer source accounts with {"adding":false,"rows":[{"id":"fern","name":"Fern","kind":"openWebUi","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source preferences with {"advanced":false,"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
+  answer source accountPrompt with {"account":"fern","value":"Meadow"}
+  clock data
+  tap "settings"
+  clock settle
+  tap "personal-prompt"
+  clock data
+  clock settle
+  expect disabled "save-prompt"
+  tap "clear-prompt"
+  fail source saveAccountPrompt times 1
+  tap "save-prompt"
+  clock data
+  clock settle
+  expect tree has "prompt-failed"
+  tap "leave-prompt"
+  clock settle
+  tap "keep-prompt"
+  clock settle
+  answer source saveAccountPrompt with {"id":"fern"}
+  tap "save-prompt"
+  clock data
+  clock settle
+  expect tree has "personal-prompt"

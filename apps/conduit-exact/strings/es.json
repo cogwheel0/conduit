@@ -170,6 +170,8 @@
   "desktopBranchesTitle": "Ramas",
   "desktopChannelLoadingOlder": "Cargando mensajes anteriores…",
   "desktopChannelOlderFailed": "No se han cargado los mensajes anteriores.",
+  "desktopDefaultParameters": "Parámetros predeterminados",
+  "desktopDefaultParametersDescription": "La temperatura, la semilla y otros parámetros con los que empieza cada chat. Los ajustes propios de un chat tienen prioridad.",
   "desktopDeleteFolderKeepsChats": "Los chats que contiene no se eliminan. Pasan a tu lista de chats.",
   "desktopDeleteFolderWithSubfolders": "También se eliminan sus subcarpetas. Los chats que contienen no se eliminan. Pasan a tu lista de chats.",
   "desktopEditAnswerLabel": "Editar la respuesta",
@@ -254,6 +256,7 @@
   "editFolder": "Editar carpeta",
   "enabled": "Activado",
   "enabledLabel": "Activado",
+  "enterSystemPrompt": "Introduce el prompt del sistema",
   "errorMessage": "Algo salió mal. Por favor, inténtalo de nuevo.",
   "failedToAttachContent": "No se pudo adjuntar el contenido.",
   "failedToCreateFolder": "No se pudo crear la carpeta",
@@ -292,6 +295,7 @@
   "generateTitle": "Generar título",
   "generateTitleFailed": "No se pudo generar un título. Inténtalo de nuevo.",
   "generateTitleNone": "El servidor no creó un título para esta conversación. Puede que la generación de títulos esté desactivada.",
+  "globalSystemPromptEditorDescription": "Se guarda en tu configuración de usuario de Open WebUI y se usa como prompt del sistema predeterminado del chat.",
   "hermesContextInput": "Tokens de entrada",
   "hermesContextOutput": "Tokens de salida",
   "hermesDesktopGateway": "Desktop Gateway",
@@ -503,5 +507,6 @@
   "workspaceModelTags": "Etiquetas",
   "workspaceModels": "Modelos",
   "writeNote": "Escribe algo...",
-  "you": "Tú"
+  "you": "Tú",
+  "yourSystemPrompt": "Tu prompt del sistema"
 }

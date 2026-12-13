@@ -170,6 +170,8 @@
   "desktopBranchesTitle": "Branches",
   "desktopChannelLoadingOlder": "Loading earlier messages…",
   "desktopChannelOlderFailed": "Earlier messages didn't load.",
+  "desktopDefaultParameters": "Default Parameters",
+  "desktopDefaultParametersDescription": "The temperature, seed and other parameters every chat starts with. A chat's own settings come first.",
   "desktopDeleteFolderKeepsChats": "The chats in it aren't deleted. They move to your chat list.",
   "desktopDeleteFolderWithSubfolders": "Its subfolders are deleted too. The chats in them aren't deleted. They move to your chat list.",
   "desktopEditAnswerLabel": "Edit the answer",
@@ -254,6 +256,7 @@
   "editFolder": "Edit Folder",
   "enabled": "On",
   "enabledLabel": "Enabled",
+  "enterSystemPrompt": "Enter system prompt",
   "errorMessage": "Something went wrong. Please try again.",
   "failedToAttachContent": "Failed to attach content.",
   "failedToCreateFolder": "Failed to create folder",
@@ -292,6 +295,7 @@
   "generateTitle": "Generate Title",
   "generateTitleFailed": "Couldn't generate a title. Please try again.",
   "generateTitleNone": "The server didn't make a title for this chat. Title generation may be turned off.",
+  "globalSystemPromptEditorDescription": "Saved to your Open WebUI user settings and used as the default chat system prompt.",
   "hermesContextInput": "Input Tokens",
   "hermesContextOutput": "Output Tokens",
   "hermesDesktopGateway": "Desktop Gateway",
@@ -503,5 +507,6 @@
   "workspaceModelTags": "Tags",
   "workspaceModels": "Models",
   "writeNote": "Write something...",
-  "you": "You"
+  "you": "You",
+  "yourSystemPrompt": "System Prompt"
 }
