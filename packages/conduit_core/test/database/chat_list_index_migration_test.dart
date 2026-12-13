@@ -136,6 +136,50 @@ void main() {
     },
   );
 
+  for (final present in ['durable_key', 'receipt_held', 'both']) {
+    test(
+      'resumes v6 with $present already added without losing receipts',
+      () async {
+        final dir = Directory.systemTemp.createTempSync('attachment-upgrade');
+        addTearDown(() => dir.delete(recursive: true));
+        final file = File(p.join(dir.path, 'migration.sqlite'));
+        final v6 = _V6MigrationFixture(NativeDatabase(file));
+        await v6.customStatement(
+          "INSERT INTO attachment_queue (id,file_path,file_name,file_size,status,enqueued_at) VALUES ('r','file','file',4,'pending',1)",
+        );
+        if (present != 'receipt_held') {
+          await v6.customStatement(
+            'ALTER TABLE attachment_queue ADD COLUMN durable_key TEXT',
+          );
+          await v6.customStatement(
+            "UPDATE attachment_queue SET durable_key = 'kept'",
+          );
+        }
+        if (present != 'durable_key') {
+          await v6.customStatement(
+            'ALTER TABLE attachment_queue ADD COLUMN receipt_held INTEGER NOT NULL DEFAULT 0',
+          );
+          await v6.customStatement(
+            'UPDATE attachment_queue SET receipt_held = 1',
+          );
+        }
+        await v6.close();
+        final db = AppDatabase(NativeDatabase(file));
+        addTearDown(db.close);
+        final receipt = await db
+            .customSelect(
+              'SELECT durable_key, receipt_held FROM attachment_queue',
+            )
+            .getSingle();
+        expect(receipt.data, {
+          'durable_key': present == 'receipt_held' ? null : 'kept',
+          'receipt_held': present == 'durable_key' ? 0 : 1,
+        });
+        await _expectChatListIndex(db);
+      },
+    );
+  }
+
   test('v6 upgrade creates the bounded chat-list index idempotently', () async {
     final directory = Directory.systemTemp.createTempSync(
       'conduit_chat_list_index_migration',
