@@ -7,7 +7,7 @@ import { history } from './history'
 import { folders, requireAccount } from './folders'
 import { preferences } from './preferences'
 import { notes } from './notes'
-import type { Answer, NativeModule, Sources } from './app.contract.d.ts'
+import type { Answer, NativeModule, Result, Sources } from './app.contract.d.ts'
 import { call, CoreFailure, followChat } from './protocol'
 import { attachmentSources, composerTarget } from './attachments'
 import { accountSources } from './accounts'
@@ -19,6 +19,11 @@ type ModelList = {
   models: (Item & {connection?:string,device?:string,description?:string,pinned?:boolean,ollama?:{profileId:string,remoteModelId:string}})[], selectedId?:string, canPin?:boolean,
   featuredIds?:string[], moreSections?:{label?:string,ids:string[]}[],
 }
+type ModelOptions = {
+  modelId?:string, fastTier?:boolean, draft?:Record<string,unknown>,
+  reasoning?:{visible?:boolean, current?:string, options?:string[], allowsCustom?:boolean},
+}
+
 type ControlList = {
   modelId?:string,
   controls?:Array<{
@@ -264,6 +269,14 @@ async function loadPicture(host: NativeModule | null | undefined, account: strin
   }
 }
 
+// Only the core decides whether an effort belongs to the new chat. Keep
+// its override (including explicit null) until that chat is accepted.
+function draftSettings(account:string, chat:string, model:string, pick:Result<'setEffort'> | null) {
+  if (!pick?.params) return {}
+  if (chat!=='new' || !account || pick.account!==account || model!==pick.model) throw Error('Draft changed')
+  return {chatParams:JSON.parse(pick.params)}
+}
+
 export const sources: Sources = {
   ...directSources,
   ...accountSources,
@@ -335,7 +348,7 @@ export const sources: Sources = {
     host.watch('models')
     return comparisonOptions(host,account,chat)
   },
-  compareMessage: async ([account,chat,selected,text,fileIds,folderId,first,second,project], store, storage, host) => {
+  compareMessage: async ([account,chat,selected,text,fileIds,folderId,first,second,project,effort], store, storage, host) => {
     if (!host?.available || !chat || !selected || !text.trim() || (chat !== 'new' && folderId)) {
       throw Error('Invalid comparison draft')
     }
@@ -360,6 +373,7 @@ export const sources: Sources = {
     try {
       const result = await call<{chatId:string}>(host,'turns.send',{
         ...scope(chat),text,fileIds,folderId:folderId || undefined,compareModels,
+        ...draftSettings(account,chat,selected,effort),
       })
       return {id:result.chatId,reason:'',first:'',second:''}
     } catch (e) {
@@ -577,8 +591,8 @@ export const sources: Sources = {
   // Exact owns its tray. The protocol's openChat followUp flag is for
   // hosts sharing the Flutter composer, where the core owns the tray.
   sendSuggestion: async ([id,model,text], store, storage, host) =>
-    sources.sendMessage([id,model,text,[],false,'',''],store,storage,host),
-  sendMessage: async ([id,model,text,fileIds,temporary,folderId,account], _store, _storage, host) => {
+    sources.sendMessage([id,model,text,[],false,'','',null],store,storage,host),
+  sendMessage: async ([id,model,text,fileIds,temporary,folderId,account,effort], _store, _storage, host) => {
     if (folderId || (account && fileIds.length)) {
       if (!host?.available || (folderId && (id !== 'new' || temporary))) throw Error('Invalid folder draft')
       await requireAccount(host,account)
@@ -587,8 +601,12 @@ export const sources: Sources = {
       if (fileIds.length && !target.id) throw Error('Attachment destination changed')
       await requireAccount(host,account)
     }
+    const owner=account || effort?.account || ''
+    const settings=draftSettings(owner,id,model,effort)
+    if (settings.chatParams) await requireAccount(host,owner)
     const accepted = await call<{chatId:string}>(host, 'turns.send', {
       ...scope(id), model, text, fileIds, temporary, folderId:folderId || undefined,
+      ...settings,
     })
     return { id: accepted.chatId }
   },
@@ -604,6 +622,37 @@ export const sources: Sources = {
   selectModel: async ([chat,id], _store, _storage, host) => {
     await call(host, 'models.select', { ...scope(chat), id })
     return { id }
+  },
+  modelExtras: async ([account,chat,modelId],_store,_storage,host) => {
+    const empty={efforts:[],current:'',custom:false,fast:null}
+    if (!host?.available || !modelId || !chat) return empty
+    host.watch('models')
+    if (account) await requireAccount(host,account)
+    const data=await call<ModelOptions>(host,'models.options',{...scope(chat),modelId})
+    if (account) await requireAccount(host,account)
+    if (data.modelId!==modelId) return empty
+    const r=data.reasoning
+    return {
+      efforts:r?.visible ? r.options ?? [] : [], current:r?.current ?? 'automatic',
+      custom:!!(r?.visible && r.allowsCustom),fast:data.fastTier ?? null,
+    }
+  },
+  setEffort: async ([account,chat,modelId,effort],_store,_storage,host) => {
+    if (!chat || !modelId || !effort.trim()) throw Error('No effort selected')
+    if (account) await requireAccount(host,account)
+    const data=await call<ModelOptions>(host,'models.setReasoningEffort',{...scope(chat),modelId,effort:effort.trim()})
+    if (account) await requireAccount(host,account)
+    if (data.modelId!==modelId) throw Error('Model changed')
+    const params=account && chat==='new' && data.draft ? JSON.stringify(data.draft) : ''
+    return {model:modelId,account,params}
+  },
+  setFast: async ([account,modelId,on],_store,_storage,host) => {
+    if (!modelId) throw Error('No selected model')
+    if (account) await requireAccount(host,account)
+    const data=await call<ModelOptions>(host,'models.setFastTier',{modelId,on})
+    if (account) await requireAccount(host,account)
+    if (data.modelId!==modelId || data.fastTier!==on) throw Error('Tier unchanged')
+    return {id:modelId}
   },
   modelControls: async ([account,chat,modelId],_store,_storage,host) => {
     if (!host?.available || !account || !chat || !modelId) return []

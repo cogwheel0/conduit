@@ -287,6 +287,17 @@ shape Choice
   id: string
   name: string
 
+shape ModelExtras
+  efforts: string[]
+  current: string
+  custom: bool
+  fast: option<bool>
+
+shape EffortPick
+  account: string
+  model: string
+  params: string
+
 shape ModelControl
   key: string
   name: string
@@ -946,9 +957,18 @@ component App
   state expandedControl = ""
   state controlAttempt = ""
   derive controlsAccount = top(nav).name == "models" and current(people) and current(catalog) and controlsOwner == openAccount and not savedPair ? openAccount : ""
+  derive pickerCurrent = top(nav).name == "models" and current(people) and current(catalog) and controlsOwner == openAccount and not savedPair and targetModel != ""
+  resource extras = modelExtras(controlsOwner, active, pickerCurrent ? targetModel : "") as shape ModelExtras else empty()
+  state effortOpen = false
+  state customEffort = ""
+  state optionAttempt = ""
+  state draftPick: option<EffortPick> = none
+  derive pendingEffort = active == "new" and (match draftPick { case some(p) => p.model == targetModel and p.account == openAccount, case none => false }) ? draftPick : none
+  mutation pickedEffort as shape EffortPick refreshes extras then keepEffort
+  mutation pickedFast as shape Reply refreshes extras
   resource controls = modelControls(controlsAccount, active, targetModel) as shape ModelControl[] else empty()
   mutation chosenControl as shape Reply refreshes controls
-  derive modelBusy = pending(picked) or pending(pinnedModel) or pending(preferred) or pending(chosenControl)
+  derive modelBusy = pending(picked) or pending(pinnedModel) or pending(preferred) or pending(chosenControl) or pending(pickedEffort) or pending(pickedFast)
   derive defaultName = match catalog.models.filter(m => m.id == prefs.defaultId).at(0) { case some(m) => m.name, case none => prefs.defaultId == "" ? t("autoSelect") : prefs.defaultId }
   mutation saved as shape ProfileResult refreshes catalog, history then profileSaved
   mutation removed as shape Reply refreshes catalog, history
@@ -1316,6 +1336,7 @@ component App
     expandedMessage = ""
     usageId = ""
   action leaveChat
+    draftPick = none
     comparePicks = []
     compareAttempted = false
     overrideProject = false
@@ -1376,7 +1397,7 @@ component App
       term = ""
       nav = top(nav).name == "chat" or top(nav).name == "actions" ? replace(nav, url) : go(nav, url)
   action back
-    if not profileBusy and not ratingSaving and not folderBusy and not pending(selectedVersion) and not working and not attaching and not sending and not pending(queued) and not saving
+    if not pending(pickedEffort) and not pending(pickedFast) and not profileBusy and not ratingSaving and not folderBusy and not pending(selectedVersion) and not working and not attaching and not sending and not pending(queued) and not saving
       if revising
         if not pending(revised)
           if dirtyRevision
@@ -1464,6 +1485,7 @@ component App
     secret = ""
     recovery = not recovery
   action resetAccount
+    draftPick = none
     folderId = ""
     folderAccount = ""
     earlierAnchor = ""
@@ -1506,6 +1528,7 @@ component App
     send changed = changeAccount("remove", targetKind, targetId)
 
   action newChat
+    draftPick = none
     if not sending and not pending(queued) and not attaching
       temporary = prefs.temporary
       follow("/chat/new")
@@ -1515,6 +1538,8 @@ component App
         draftFolderTitle = history.folderName
         draftFolderAccount = openAccount
   action pickedModel
+    if (match picked { case some(m) => m.id, case none => "" }) != (match draftPick { case some(p) => p.model, case none => "" })
+      draftPick = none
     overrideProject = true
     draftGateway = ""
     back()
@@ -1583,7 +1608,28 @@ component App
   action connections
     nav = push(nav, "/connections")
     reloadProfiles()
+  action showEfforts
+    effortOpen = not effortOpen
+    expandedControl = ""
+    optionAttempt = ""
+    customEffort = extras.efforts.includes(extras.current) ? "" : extras.current
+  action typeEffort(v: string)
+    customEffort = v
+    optionAttempt = ""
+  action chooseEffort(v: string)
+    if pickerCurrent and current(extras) and not modelBusy and v.trim() != ""
+      optionAttempt = "effort"
+      send pickedEffort = setEffort(controlsOwner, active, targetModel, v.trim())
+  action keepEffort
+    draftPick = pickedEffort
+  action changeFast(v: bool)
+    if pickerCurrent and current(extras) and not modelBusy
+      optionAttempt = "fast"
+      send pickedFast = setFast(controlsOwner, targetModel, v)
+  action retryExtras
+    refresh extras
   action revealControl(key: string)
+    effortOpen = false
     expandedControl = expandedControl == key ? "" : key
     controlAttempt = ""
   action saveControl(key: string, value: string)
@@ -1594,6 +1640,9 @@ component App
     refresh controls
   action models
     controlsOwner = openAccount
+    effortOpen = false
+    customEffort = ""
+    optionAttempt = ""
     expandedControl = ""
     controlAttempt = ""
     modelQuery = ""
@@ -2022,7 +2071,7 @@ component App
     if comparisonReady and compareSlot == "" and textValue.trim() != ""
       suggestionFrom = ""
       compareAttempted = true
-      send compared = compareMessage(compareAccount, active, targetModel, textValue.trim(), tray.map(f => f.id), sendFolder, compareFirst, compareSecond, false)
+      send compared = compareMessage(compareAccount, active, targetModel, textValue.trim(), tray.map(f => f.id), sendFolder, compareFirst, compareSecond, false, pendingEffort)
   action comparisonAccepted
     let id = match compared { case some(r) => r.id, case none => "" }
     if id != "" and active == compareChat and openAccount == compareAccount and (comparing or (compareFolder != "" and compareFolder == sendFolder))
@@ -2039,14 +2088,15 @@ component App
         compareChat = active
         compareFolder = sendFolder
         compareAttempted = true
-        send compared = compareMessage(openAccount, active, targetModel, textValue.trim(), tray.map(f => f.id), sendFolder, targetModel, folderDefault.second, true)
+        send compared = compareMessage(openAccount, active, targetModel, textValue.trim(), tray.map(f => f.id), sendFolder, targetModel, folderDefault.second, true, pendingEffort)
       else
-        send sent = sendMessage(active, targetModel, textValue.trim(), tray.map(f => f.id), active == "new" and temporary, sendFolder, sendFolder != "" ? draftFolderAccount : trayOwner)
+        send sent = sendMessage(active, targetModel, textValue.trim(), tray.map(f => f.id), active == "new" and temporary, sendFolder, sendFolder != "" ? draftFolderAccount : trayOwner, pendingEffort)
   action accepted
     finishTurn(match sent { case some(r) => r.id, case none => "" })
   action finishTurn(id: string)
     let parent = comparing ? back(nav) : nav
     if id != "" and top(parent).name == "chat"
+      draftPick = none
       acceptedId = id
       if suggestionFrom == ""
         clearComposer()
@@ -3379,7 +3429,7 @@ component App
               input type="search" value=modelQuery input=filterModels placeholder=t("searchModels") aria-label=t("searchModels") testId="search-models" flex=1 min-width=0 min-height=48
             if (choosingDefault ? failed(preferred) or failed(prefs) : failed(picked) or failed(pinnedModel)) or failed(pulled)
               text t("errorMessage") role="alert"
-            if pending(pulled) or pending(catalog) or pending(controls) or pending(chosenControl)
+            if pending(pulled) or pending(catalog) or pending(controls) or pending(chosenControl) or pending(extras) or pending(pickedEffort) or pending(pickedFast)
               progress aria-label=t("loadingModels")
             else if (not choosingDefault and targetModel == "") or catalog.models.length == 0 or failed(catalog)
               button press=refreshModels disabled=updating testId="retry-models" min-height=48
@@ -3387,6 +3437,44 @@ component App
             else if modelGroups.length == 0
               text t("noResults") padding=12 testId="no-models"
             list id="choices" appearance="auto" listStyle="inset-grouped" background-color="-exact-grouped-background" flex=1 min-height=0
+              if pickerCurrent and modelTerm == ""
+                if failed(extras)
+                  section
+                    button press=retryExtras min-height=48 testId="extras-retry"
+                      text t("retry")
+                else if current(extras)
+                  if extras.efforts.length > 0 or extras.custom
+                    section
+                      button press=showEfforts disabled=modelBusy min-height=48 aria-expanded=effortOpen testId="model-effort"
+                        column flex=1 min-width=0 align-items="flex-start"
+                          text t("reasoningEffort") overflow-wrap="break-word"
+                          text effortLabel(extras.current, extras.current) font="-exact-footnote" color="-exact-secondary-label" overflow-wrap="break-word" testId="current-effort"
+                        if not effortOpen
+                          image "symbol:forward-chevron"
+                      if effortOpen
+                        if optionAttempt == "effort" and failed(pickedEffort)
+                          row
+                            text t("errorMessage") role="alert" testId="effort-refused" overflow-wrap="break-word"
+                        for value in extras.efforts key=value
+                          button press=chooseEffort(value) disabled=modelBusy min-height=48 aria-pressed=(value == extras.current) testId=`effort-${value}`
+                            text effortLabel(value, value) flex=1 min-width=0 overflow-wrap="break-word"
+                            if value == extras.current
+                              image "symbol:checkmark" testId=`effort-selected-${value}`
+                        if extras.custom
+                          row
+                            input value=customEffort input=typeEffort disabled=modelBusy min-height=48 flex=1 min-width=0 aria-label=t("customReasoningEffort") placeholder=t("customReasoningEffortHint") testId="custom-effort"
+                          button press=chooseEffort(customEffort) disabled=(modelBusy or customEffort.trim() == "" or customEffort.trim().length > 64) min-height=48 min-width=48 testId="save-effort"
+                            text t("save") flex=1 min-width=0 overflow-wrap="break-word"
+                  match extras.fast
+                    case some(on)
+                      section
+                        row
+                          text t("hermesFastTier") flex=1 min-width=0 overflow-wrap="break-word"
+                          input type="checkbox" switch min-height=28 -exact-control-size=(windowState.platform == "macos" ? "large" : "medium") checked=on change=changeFast disabled=modelBusy aria-label=t("hermesFastTier") testId="fast-tier"
+                        if optionAttempt == "fast" and failed(pickedFast)
+                          row
+                            text t("errorMessage") role="alert" testId="fast-refused" overflow-wrap="break-word"
+                    case none
               if controlsAccount != "" and modelTerm == "" and targetModel != ""
                 if failed(controls)
                   section

@@ -1464,6 +1464,67 @@ test "the default can be chosen by connection and reset to the server choice"
   expect tree has "automatic-selected"
   expect tree missing "selected-elm"
 
+test "Model effort shows only offered presets and preserves the selection on refusal"
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":true,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":"Grove"}]}]}
+  answer source modelExtras with {"efforts":["automatic","light"],"current":"light","custom":false,"fast":null}
+  clock data
+  tap "new"
+  clock settle
+  tap "models"
+  clock data
+  clock settle
+  tap "model-effort"
+  expect tree has "effort-selected-light"
+  expect tree missing "effort-high"
+  expect tree missing "custom-effort"
+  expect tree missing "fast-tier"
+  fail source setEffort times 1
+  tap "effort-automatic"
+  clock data
+  clock settle
+  expect tree has "effort-refused"
+  expect tree has "effort-selected-light"
+  answer source setEffort with {"model":"elm","account":"","params":""}
+  answer source modelExtras with {"efforts":["automatic","light"],"current":"automatic","custom":false,"fast":null}
+  tap "effort-automatic"
+  clock data
+  clock settle
+  expect tree missing "effort-refused"
+  expect tree has "effort-selected-automatic"
+
+test "Fast tier and custom effort follow the selected model"
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":true,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":"Grove"}]}]}
+  answer source modelExtras with {"efforts":["automatic","low","medium","high"],"current":"automatic","custom":true,"fast":false}
+  clock data
+  tap "new"
+  clock settle
+  tap "models"
+  clock data
+  clock settle
+  fail source setFast times 1
+  tap "fast-tier"
+  clock data
+  clock settle
+  expect tree has "fast-refused"
+  answer source setFast with {"id":"elm"}
+  answer source modelExtras with {"efforts":["automatic","low","medium","high"],"current":"automatic","custom":true,"fast":true}
+  tap "fast-tier"
+  clock data
+  clock settle
+  expect tree missing "fast-refused"
+  tap "model-effort"
+  expect disabled "save-effort"
+  type "custom-effort" "deep"
+  answer source setEffort with {"model":"elm","account":"","params":""}
+  tap "save-effort"
+  answer source modelExtras with {"efforts":["automatic","low","medium","high"],"current":"deep","custom":true,"fast":true}
+  clock data
+  clock settle
+  expect text "current-effort" == "Deep"
+  expect tree missing "effort-selected-automatic"
+
 test "Model controls stay on the chosen model after a refusal and reset"
   answer source accounts with {"adding":false,"rows":[{"id":"fern","name":"Fern","kind":"openWebUi","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}

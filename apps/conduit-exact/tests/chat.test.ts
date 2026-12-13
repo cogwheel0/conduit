@@ -105,7 +105,14 @@ test('a Direct turn streams through the core, then reopens from local history', 
     expect((await sources.draftFor(["new",true], ...env)).text).toBe("")
     await sources.storeDraft(["new",""], ...env)
     await sources.transcript(['new'], ...env)
-    const {id} = await sources.sendMessage(['new',model.id,'Name a leaf.',[file.id],false,'',''], ...env)
+    const extras=()=>sources.modelExtras(['','new',model.id], ...env)
+    expect((await extras()).efforts).toContain('high')
+    const effort=await sources.setEffort(['','new',model.id,'high'], ...env)
+    expect(effort.params).toBe('')
+    expect((await extras()).current).toBe('high')
+    await sources.setEffort(['','new',model.id,'automatic'], ...env)
+    expect((await extras()).current).toBe('automatic')
+    const {id} = await sources.sendMessage(['new',model.id,'Name a leaf.',[file.id],false,'','',null], ...env)
     await sources.transcript([id], ...env)
     await done.promise
     expect(events).toContain('turn.blocks')
@@ -164,12 +171,20 @@ test('a Direct turn streams through the core, then reopens from local history', 
   })
 }, 60000)
 
-test('two-step sign-in, note lifecycle, server switch and inactive account removal', async () => {
+async function withServers(run:(servers:{open:string,libre:string,gateway:string})=>Promise<void>) {
   const servers = Bun.spawn(process.env.CONDUIT_TEST_SERVERS ? [process.env.CONDUIT_TEST_SERVERS] : ['dart','tests/servers.dart'],{cwd:import.meta.dir+'/..',stdin:'pipe',stdout:'pipe',stderr:'inherit'})
   try {
     const first = await servers.stdout.getReader().read()
     if (first.done) throw Error('Test servers did not start')
-    const { open,libre } = JSON.parse(new TextDecoder().decode(first.value))
+    await run(JSON.parse(new TextDecoder().decode(first.value)))
+  } finally {
+    servers.stdin.end()
+    await servers.exited
+  }
+}
+
+test('two-step sign-in, note lifecycle, server switch and inactive account removal', async () => {
+  await withServers(async ({open,libre}) => {
     await withCore(async (rpc, baseUrl) => {
       const host: NativeModule = {
         available:true, watch() {}, call() {throw Error('No synchronous RPC')},
@@ -247,10 +262,7 @@ test('two-step sign-in, note lifecycle, server switch and inactive account remov
       await sources.changeAccount(['remove','libreChat',other.id], ...env)
       expect((await sources.accounts([], ...env)).rows).toEqual(initial.rows)
     })
-  } finally {
-    servers.stdin.end()
-    await servers.exited
-  }
+  })
 },120000)
 
 test('the transcript respects hidden rows, server reports and a read-only detail', async () => {
@@ -863,9 +875,9 @@ test('a new chat in a folder cannot silently switch to a different model backend
     },
   }
   const env = [{} as Store,{} as Storage,host] as const
-  await expect(sources.sendMessage(['new','device','Leaf',[],false,'pond','garden'],...env)).rejects.toThrow()
+  await expect(sources.sendMessage(['new','device','Leaf',[],false,'pond','garden',null],...env)).rejects.toThrow()
   expect(sent).toBe('')
-  await sources.sendMessage(['new','openWebUi','Leaf',[],false,'pond','garden'],...env)
+  await sources.sendMessage(['new','openWebUi','Leaf',[],false,'pond','garden',null],...env)
   expect(sent).toBe('pond')
 })
 
@@ -1033,13 +1045,16 @@ test('manual and saved comparisons preserve slot order, validate the server and 
   }
   const env=[{} as Store,{} as Storage,host] as const
   expect((await sources.comparisonOptions(['garden','new'],...env)).map(m=>m.id)).toEqual(['elm','ash'])
-  const send=(a:string,b:string,project=false)=>sources.compareMessage(['garden','new','elm','Notes',['paper'],'grove',a,b,project],...env)
+  const send=(a:string,b:string,project=false)=>sources.compareMessage(['garden','new','elm','Notes',['paper'],'grove',a,b,project,null],...env)
   expect((await send('ash','elm')).id).toBe('wood')
   expect((await send('elm','elm')).id).toBe('wood')
   expect(writes).toEqual([
     {text:'Notes',fileIds:['paper'],folderId:'grove',compareModels:['ash','elm']},
     {text:'Notes',fileIds:['paper'],folderId:'grove',compareModels:['elm','elm']},
   ])
+  const override={account:'garden',model:'elm',params:JSON.stringify({reasoning_effort:'medium'})}
+  await sources.compareMessage(['garden','new','elm','Notes',[],'','elm','ash',false,override],...env)
+  expect(writes.pop()).toMatchObject({compareModels:['elm','ash'],chatParams:{reasoning_effort:'medium'}})
   refuse=true
   expect(await send('elm','ash')).toMatchObject({id:'',reason:'chatOverride',first:'Ash'})
   expect((await send('elm','local')).id).toBe('')
@@ -1332,7 +1347,7 @@ test('server files belong to one account and send by id without an upload',async
   const env=[{} as Store,{} as Storage,host] as const
   const list=()=>sources.serverFileList(['garden','new','elm','',' leaf ',['b']],...env)
   const target=()=>sources.attachmentTarget(['new','elm',''],...env)
-  const send=()=>sources.sendMessage(['new','elm','Tree',['a'],false,'','garden'],...env)
+  const send=()=>sources.sendMessage(['new','elm','Tree',['a'],false,'','garden',null],...env)
   const queue=()=>sources.enqueue(['chat','Tree',['a'],'garden'],...env)
   expect((await target()).serverFiles).toBe(true)
   const rows=await list()
@@ -1558,3 +1573,83 @@ test('Open WebUI Direct storage stays bound to the account that confirmed the ed
   expect((await sources.options(['new'],...env)).accountStore).toBe('tether')
   expect(writes.length).toBe(4)
 })
+
+test('a new effort draft follows one model and account into its first turn only', async () => {
+  let account='fern',saved=false
+  const writes:object[]=[]
+  const host:NativeModule={
+    available:true,watch(){},call(){throw Error('Unexpected sync')},
+    async later({method,params}){
+      if(method==='accounts.list')return {result:{primary:'openWebUi',activeAccountId:account}}
+      if(method==='models.options')return {result:{modelId:'elm',reasoning:{visible:true,current:'low',options:['automatic','low'],allowsCustom:true}}}
+      if(method==='models.setReasoningEffort'){
+        const p=params as {chatId?:string,effort:string}
+        saved=!!p.chatId
+        return {result:{modelId:'elm',reasoning:{current:p.effort},
+          draft:saved ? undefined : {reasoning_effort:p.effort==='automatic' ? null : p.effort}}}
+      }
+      if(method==='turns.send'){
+        writes.push(params as object)
+        return {result:{chatId:'tree'}}
+      }
+      return {result:{}}
+    },
+  }
+  const env=[{} as Store,{} as Storage,host] as const
+  const options=await sources.modelExtras(['fern','new','elm'],...env)
+  expect(options.efforts).toEqual(['automatic','low'])
+  expect(options.custom).toBe(true)
+  expect(options.fast).toBeNull()
+  const draft=await sources.setEffort(['fern','new','elm','light'],...env)
+  const send=(id:string,model:string)=>sources.sendMessage([id,model,'Notes',[],false,'','',draft],...env)
+  await expect(send('new','ash')).rejects.toThrow()
+  await expect(send('tree','elm')).rejects.toThrow()
+  account='ivy'
+  await expect(send('new','elm')).rejects.toThrow()
+  account='fern'
+  await send('new','elm')
+  const reset=await sources.setEffort(['fern','new','elm','automatic'],...env)
+  await sources.sendMessage(['new','elm','Second',[],true,'','',reset],...env)
+  expect(writes).toHaveLength(2)
+  expect(writes[0]).toMatchObject({chatParams:{reasoning_effort:'light'}})
+  expect(writes[1]).toMatchObject({chatParams:{reasoning_effort:null}})
+  const changed=await sources.setEffort(['fern','tree','elm','low'],...env)
+  expect(saved).toBe(true)
+  expect(changed.params).toBe('')
+})
+
+test('Hermes Fast Tier is offered only for the selected model and resets on switching', async () => {
+  await withServers(async ({gateway}) => {
+    await withCore(async rpc => {
+      const host:NativeModule={
+        available:true,watch(){},call(){throw Error('Unexpected sync')},
+        async later({method,params}) {return {result:await rpc.call(method as string,params as object)}},
+      }
+      const env=[{} as Store,{} as Storage,host] as const
+      await sources.transcript(['new'], ...env)
+      let change=Promise.withResolvers<void>()
+      rpc.notify=event=>{if(event==='models.changed')change.resolve()}
+      await sources.signIn(['hermesDesktop','Garden',gateway,'','synthetic-pond'], ...env)
+      async function catalog() {
+        while (true) {
+          change=Promise.withResolvers<void>()
+          const {models}=await sources.options(['new'], ...env)
+          const iris=models.find(m=>m.name==='iris')
+          const elm=models.find(m=>m.name==='elm')
+          if (iris && elm) return {iris:iris.id,elm:elm.id}
+          await change.promise
+        }
+      }
+      const {iris,elm}=await catalog()
+      const read=async (id:string)=>(await sources.modelExtras(['','new',id], ...env)).fast
+      await sources.selectModel(['new',iris], ...env)
+      expect(await read(iris)).toBe(false)
+      await sources.setFast(['',iris,true], ...env)
+      expect(await read(iris)).toBe(true)
+      await sources.selectModel(['new',elm], ...env)
+      expect(await read(elm)).toBeNull()
+      await sources.selectModel(['new',iris], ...env)
+      expect(await read(iris)).toBe(false)
+    })
+  })
+},60000)
