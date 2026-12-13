@@ -6,6 +6,7 @@ that nothing differs: only what was recorded here is listed.
 
 | Feature | Core pull request | Owes |
 | --- | --- | --- |
+| Folder knowledge search | `composer.knowledge` | Let Add Knowledge search and load later pages independently of Workspace. The menu currently takes only the first results. |
 | A folder's saved comparison | `folders.draftModel` | The composer takes only the first default. Show both models and send to both when `compare` is true, even with Advanced off. Explain a partial fallback when `comparisonFallback` is true. |
 | An answer's footer actions (`assistantFooterActions`) | #1486 | The current answer carries `answer.footerActions`. The desktop still uses `AnswerActions::offered` in `views/chat/rows.rs`: it hides actions while an answer streams where the core disables them, and keeps Retry in the error banner |
 | Follow-ups and the Thinking label (`assistantFollowUpsView`, `assistantShowsThinkingLabel`) | #1483 | Both are decided inside the row's drawing (`AssistantRow::render`, `draws_anything`), so `transcript/follow_ups.json` and `transcript/thinking_label.json` cannot run against them |

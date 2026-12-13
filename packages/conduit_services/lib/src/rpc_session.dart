@@ -1393,7 +1393,8 @@ class RpcSession {
     });
     _on(
       ConduitMethodSpecs.composerKnowledge,
-      (request) => _requireComposer().knowledge(request.query),
+      (request) =>
+          _requireComposer().knowledge(request.query, page: request.page),
     );
 
     // direct.*.

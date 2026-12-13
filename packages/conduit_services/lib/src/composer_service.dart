@@ -740,11 +740,38 @@ final class ComposerService {
     return text == null || text.isEmpty ? null : text;
   }
 
-  /// Knowledge bases matching [query], for the `#` menu.
-  Future<KnowledgeList> knowledge(String query) async {
+  /// A picker pages independently of Workspace's current view and filters.
+  /// The `#` menu keeps its unpaged search.
+  Future<KnowledgeList> knowledge(String query, {int? page}) async {
     final api = _container.read(apiServiceProvider);
+    if (page != null && page < 1) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'knowledge pages start at one',
+      );
+    }
     if (api == null) return const KnowledgeList();
     final account = AccountScope.capture(_container);
+    if (page != null) {
+      final result = await api.getWorkspaceKnowledge(
+        query: query.trim(),
+        page: page,
+      );
+      account.require('the knowledge page is answered');
+      return KnowledgeList(
+        total: result.total,
+        items: [
+          for (final item in result.items)
+            KnowledgeSummary(
+              id: item.id,
+              name: item.name,
+              description: item.description.trim().isEmpty
+                  ? null
+                  : item.description,
+            ),
+        ],
+      );
+    }
     final rows = await api.searchKnowledgeBases(query: query.trim());
     account.require('the knowledge bases are answered');
     return KnowledgeList(

@@ -220,7 +220,12 @@ abstract class KnowledgeSummary with _$KnowledgeSummary {
 /// Params for `composer.knowledge`.
 @freezed
 abstract class KnowledgeQuery with _$KnowledgeQuery {
-  const factory KnowledgeQuery({@Default('') String query}) = _KnowledgeQuery;
+  const factory KnowledgeQuery({
+    @Default('') String query,
+
+    /// One-based for a picker with its own pages. Omit for the # menu.
+    int? page,
+  }) = _KnowledgeQuery;
 
   factory KnowledgeQuery.fromJson(Map<String, dynamic> json) =>
       _$KnowledgeQueryFromJson(json);
@@ -231,6 +236,9 @@ abstract class KnowledgeQuery with _$KnowledgeQuery {
 abstract class KnowledgeList with _$KnowledgeList {
   const factory KnowledgeList({
     @Default(<KnowledgeSummary>[]) List<KnowledgeSummary> items,
+
+    /// Matching collections across all pages, for a paged request.
+    int? total,
   }) = _KnowledgeList;
 
   factory KnowledgeList.fromJson(Map<String, dynamic> json) =>

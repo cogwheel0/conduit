@@ -3035,9 +3035,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     name: 'Handbook',
     description: 'Team policies',
   ),
-  'knowledgeQuery': const KnowledgeQuery(query: 'hand'),
+  'knowledgeQuery': const KnowledgeQuery(query: 'hand', page: 2),
   'knowledgeList': const KnowledgeList(
     items: <KnowledgeSummary>[KnowledgeSummary(id: 'kb-1', name: 'Handbook')],
+    total: 21,
   ),
   'promptSummary': const PromptSummary(
     command: '/standup',

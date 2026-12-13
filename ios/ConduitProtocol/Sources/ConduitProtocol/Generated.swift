@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-883236485f68"
+public let protocolVersion = "wire-5c8d124b9b8f"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -17545,50 +17545,64 @@ public struct KnowledgeSummary: Codable, Equatable, Sendable {
 /// Params for `composer.knowledge`.
 public struct KnowledgeQuery: Codable, Equatable, Sendable {
   public var query: String
+  /// One-based for a picker with its own pages. Omit for the # menu.
+  public var page: Int?
 
   public init(
-    query: String = ""
+    query: String = "",
+    page: Int? = nil
   ) {
     self.query = query
+    self.page = page
   }
 
   private enum CodingKeys: String, CodingKey {
     case query
+    case page
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.query = try container.decodeIfPresent(String.self, forKey: .query) ?? ""
+    self.page = try container.decodeIfPresent(Int.self, forKey: .page)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.query, forKey: .query)
+    try container.encodeIfPresent(self.page, forKey: .page)
   }
 }
 
 /// Reply to `composer.knowledge`.
 public struct KnowledgeList: Codable, Equatable, Sendable {
   public var items: [KnowledgeSummary]
+  /// Matching collections across all pages, for a paged request.
+  public var total: Int?
 
   public init(
-    items: [KnowledgeSummary] = []
+    items: [KnowledgeSummary] = [],
+    total: Int? = nil
   ) {
     self.items = items
+    self.total = total
   }
 
   private enum CodingKeys: String, CodingKey {
     case items
+    case total
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.items = try container.decodeIfPresent([KnowledgeSummary].self, forKey: .items) ?? []
+    self.total = try container.decodeIfPresent(Int.self, forKey: .total)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.items, forKey: .items)
+    try container.encodeIfPresent(self.total, forKey: .total)
   }
 }
 
