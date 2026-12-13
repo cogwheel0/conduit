@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-883236485f68";
+pub const PROTOCOL_VERSION: &str = "wire-5c8d124b9b8f";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -7451,6 +7451,9 @@ pub struct KnowledgeSummary {
 pub struct KnowledgeQuery {
     #[serde(default)]
     pub query: String,
+    /// One-based for a picker with its own pages. Omit for the # menu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<i64>,
 }
 
 /// Reply to `composer.knowledge`.
@@ -7459,6 +7462,9 @@ pub struct KnowledgeQuery {
 pub struct KnowledgeList {
     #[serde(default)]
     pub items: Vec<KnowledgeSummary>,
+    /// Matching collections across all pages, for a paged request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<i64>,
 }
 
 /// Which attachment kinds the + menu offers for the selected model.

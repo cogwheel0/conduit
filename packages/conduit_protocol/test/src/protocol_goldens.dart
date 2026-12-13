@@ -6206,7 +6206,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'knowledgeQuery': r'''
 {
-  "query": "hand"
+  "query": "hand",
+  "page": 2
 }''',
 
   'knowledgeList': r'''
@@ -6216,7 +6217,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "id": "kb-1",
       "name": "Handbook"
     }
-  ]
+  ],
+  "total": 21
 }''',
 
   'promptSummary': r'''

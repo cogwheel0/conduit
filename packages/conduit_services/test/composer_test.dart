@@ -20,6 +20,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
         hermesConnectionGenerationProvider,
         hermesConfigProvider;
 import 'package:conduit_core/models/model.dart' as core;
+import 'package:conduit_core/features/workspace/models/workspace_common.dart';
+import 'package:conduit_core/features/workspace/models/workspace_knowledge.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -236,6 +238,42 @@ void main() {
     expect(reads, isEmpty, reason: "Ada's chat was read for Bo");
   });
 
+  test(
+    'a picker requests its own page and the # menu stays independent',
+    () async {
+      final api = _HeldKnowledgeApi()..answered.complete();
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWithValue(api),
+          primaryAccountProvider.overrideWith(
+            (ref) => const PrimaryAccountRef(
+              PrimaryAccountKind.openWebUi,
+              'server-ada',
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final composer = ComposerService(container);
+      final page = await composer.knowledge(' tide ', page: 2);
+      expect(page.items.single.id, 'tide-2');
+      expect(page.total, 21);
+      final menu = await composer.knowledge('tide');
+      expect(menu.items.single.id, 'kb-ada');
+      expect(menu.total, isNull);
+      await expectLater(
+        composer.knowledge('tide', page: 0),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.invalidParams,
+          ),
+        ),
+      );
+    },
+  );
+
   test('a search never answers once another account took charge', () async {
     var primary = const PrimaryAccountRef(
       PrimaryAccountKind.openWebUi,
@@ -249,7 +287,20 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    final found = ComposerService(container).knowledge('tide');
+    final composer = ComposerService(container);
+    final found = Future.wait([
+      for (final page in [null, 2])
+        expectLater(
+          composer.knowledge('tide', page: page),
+          throwsA(
+            isA<RpcError>().having(
+              (e) => e.code,
+              'code',
+              ConduitErrorCodes.sessionExpired,
+            ),
+          ),
+        ),
+    ]);
     await api.asked.future;
     primary = const PrimaryAccountRef(
       PrimaryAccountKind.openWebUi,
@@ -258,16 +309,7 @@ void main() {
     container.invalidate(primaryAccountProvider);
     container.read(primaryAccountProvider);
     api.answered.complete();
-    await expectLater(
-      found,
-      throwsA(
-        isA<RpcError>().having(
-          (e) => e.code,
-          'code',
-          ConduitErrorCodes.sessionExpired,
-        ),
-      ),
-    );
+    await found;
   });
 
   test(
@@ -635,6 +677,28 @@ final class _HeldKnowledgeApi extends ApiService {
 
   final asked = Completer<void>();
   final answered = Completer<void>();
+
+  @override
+  Future<WorkspacePagedResponse<WorkspaceKnowledgeSummary>>
+  getWorkspaceKnowledge({
+    String? query,
+    String? viewOption,
+    String? source,
+    int page = 1,
+  }) async {
+    if (!asked.isCompleted) asked.complete();
+    await answered.future;
+    return WorkspacePagedResponse(
+      items: [
+        WorkspaceKnowledgeSummary(
+          id: '$query-$page',
+          name: 'Tide charts',
+          userId: 'ada',
+        ),
+      ],
+      total: 21,
+    );
+  }
 
   @override
   Future<List<Map<String, dynamic>>> searchKnowledgeBases({
