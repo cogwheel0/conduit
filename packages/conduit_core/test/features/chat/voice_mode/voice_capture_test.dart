@@ -1,0 +1,219 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:conduit_core/features/chat/composer/composer_recording_session.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/notes/services/audio_recording_service.dart';
+import 'package:conduit_core/voice/capture_ports.dart';
+import 'package:conduit_core/voice/recorder_ownership.dart';
+import 'package:conduit_core/voice/voice_capture.dart';
+import 'package:conduit_core/voice/voice_routing.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+typedef _Row = Map<String, dynamic>;
+
+class _Speech extends Fake implements NativeSpeechPort {
+  @override
+  bool get isSupportedPlatform => true;
+  @override
+  Future<NativeSttAvailability> checkAvailability({
+    String? localeId,
+    bool allowOnlineFallback = false,
+  }) async => const NativeSttAvailability(available: true);
+  @override
+  Future<NativeSttLocales> getLocales({String? deviceLocaleId}) async =>
+      const NativeSttLocales(locales: []);
+  @override
+  Future<Stream<NativeSttEvent>> startListening({
+    String? localeId,
+    bool preserveAudioSession = false,
+    bool emitPartialResults = true,
+    bool accumulateResults = true,
+    bool allowOnlineFallback = false,
+    bool emitAudio = false,
+  }) async => StreamController<NativeSttEvent>.broadcast().stream;
+  @override
+  Future<void> stopListening() async {}
+}
+
+class _Capture extends VoiceCapture {
+  _Capture(Ref ref)
+    : super(
+        ref: ref,
+        nativeStt: _Speech(),
+        vadHandlerFactory: () => fail('unexpected server capture'),
+      );
+  final requested = Completer<void>();
+  Future<bool>? permission;
+
+  @override
+  PhoneVoiceHost get host => PhoneVoiceHost.android;
+  @override
+  bool get isSimulator => false;
+  @override
+  String get deviceLocaleTag => 'en';
+  @override
+  bool isDisposedRecorderError(Object error) => false;
+  @override
+  void onCaptureStarted() {}
+  @override
+  void onTranscribing(bool value) {}
+  @override
+  Future<bool> checkPermissions() {
+    if (!requested.isCompleted) requested.complete();
+    return permission ?? Future.value(true);
+  }
+}
+
+void main() {
+  final fixture = jsonDecode(
+    File('test/fixtures/voice_capture.json').readAsStringSync(),
+  ) as _Row;
+  Iterable<_Row> rows(String key) => (fixture[key] as List).cast<_Row>();
+
+  test(
+    'cancelling during permission cannot restart over a later call',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final ownership = container.read(recorderOwnershipProvider);
+      final capture = container.read(Provider(_Capture.new));
+      addTearDown(capture.dispose);
+      final grant = Completer<bool>();
+      capture.permission = grant.future;
+      final sink = VoiceInputRecording(add: (_) {}, close: () async {});
+      final starting = capture.beginComposer(sink);
+      await capture.requested.future;
+      expect(ownership.use, RecorderUse.composer);
+      expect(ownership.acquire(RecorderUse.note, Object()), isFalse);
+      await expectLater(
+        capture.beginListeningEvents(),
+        throwsA(isA<RecorderBusy>()),
+      );
+      await capture.endComposer(sink, cancel: true);
+      final call = Object();
+      expect(ownership.acquire(RecorderUse.call, call), isTrue);
+      grant.complete(true);
+      expect(await (await starting).isEmpty, isTrue);
+      await capture.beginListeningEvents();
+      await capture.endComposer(sink);
+      expect(capture.isListening, isTrue);
+      await capture.stopListening();
+      expect(ownership.owns(call), isTrue);
+      ownership.release(call);
+      await capture.beginListening();
+      expect(ownership.use, RecorderUse.dictation);
+      await expectLater(
+        capture.beginComposer(sink),
+        throwsA(isA<RecorderBusy>()),
+      );
+      await capture.stopListening();
+      expect(ownership.use, isNull);
+    },
+  );
+
+  test(
+    'cancel rolls back its own draft write and preserves later edits',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final voice = container.read(Provider(_Capture.new));
+      addTearDown(voice.dispose);
+      for (final row in rows('draftCancellation')) {
+        var draft = row['base'] as String;
+        final run = ComposerDictation(
+          origin: ephemeralComposerDraftContext(
+            scope: 'draft',
+            chatId: 'new',
+            session: Object(),
+          ),
+          base: draft,
+          baseText: draft,
+          apply: (_, expected, next) async {
+            if (draft != expected) return false;
+            draft = next;
+            return true;
+          },
+        );
+        await run.write(row['transcript'] as String, (text) => text);
+        expect(draft, row['written']);
+        if (row['edit'] case final String edit) draft = edit;
+        await run.cancel(voice);
+        await run.write('late', (text) => text);
+        expect(draft, row['afterCancel']);
+      }
+    },
+  );
+
+  test('only the owner can release or resume its recorder', () {
+    final recorder = RecorderOwnership();
+    final owners = <String, Object>{};
+    for (final row in rows('ownership')) {
+      final owner = owners.putIfAbsent(row['owner'] as String, Object.new);
+      if (row['release'] == true) {
+        recorder.release(owner);
+      } else {
+        final use = RecorderUse.values.byName(row['acquire'] as String);
+        expect(recorder.acquire(use, owner), row['accepted']);
+      }
+      expect(recorder.use?.name, row['held']);
+    }
+  });
+
+  test('keep discard-only server capture or detach supported native input', () {
+    for (final row in rows('responseWait')) {
+      expect(
+        responseCapture(
+          serverHeld: row['serverHeld'] as bool,
+          nativeDetached: row['nativeDetached'] as bool,
+          nativeActive: row['nativeActive'] as bool,
+          supportsHandoff: row['supported'] as bool,
+        ).name,
+        row['action'],
+      );
+    }
+  });
+
+  test('cancel, empty audio and missing consumers prevent upload', () {
+    for (final row in rows('transcribe')) {
+      expect(
+        transcribeCapture(
+          cancelled: row['cancelled'] as bool,
+          hasSamples: row['samples'] as bool,
+          hasTextConsumer: row['text'] as bool,
+          hasTranscriptEventConsumer: row['events'] as bool,
+        ),
+        row['upload'],
+      );
+    }
+  });
+
+  test('temporary drafts only need PCM for a recording activity', () {
+    for (final row in rows('composer')) {
+      expect(
+        captureComposerAudio(
+          temporary: row['temporary'] as bool,
+          activityNeedsAudio: row['activityNeedsAudio'] as bool,
+        ),
+        row['capture'],
+      );
+    }
+  });
+
+  test('stopped files stay available until staged or explicitly discarded', () {
+    for (final row in rows('note')) {
+      expect(
+        noteRecordingAction(
+          recording: row['recording'] as bool,
+          hasFile: row['file'] as bool,
+          staging: row['staging'] as bool,
+          cancel: row['cancel'] as bool,
+        ).name,
+        row['action'],
+      );
+    }
+  });
+}

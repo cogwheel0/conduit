@@ -1,3 +1,64 @@
+import 'package:conduit_core/voice/voice_capture.dart';
+
+/// Only the editor that started a listen may end it. Stream wrappers from
+/// the same controller compare equal but need not be identical.
+final class NoteDictationSession {
+  VoiceCapture? _voice;
+  Stream<String>? _stream;
+  int _generation = 0;
+  bool _starting = false;
+
+  bool get starting => _starting;
+
+  void invalidateStart() => _generation++;
+
+  Future<({bool available, Stream<String>? stream})> begin(
+    VoiceCapture voice, {
+    required String page,
+    required String? Function() editablePage,
+  }) async {
+    const ignored = (available: true, stream: null);
+    if (_starting || _stream != null) return ignored;
+    final generation = _generation;
+    bool current() => generation == _generation && editablePage() == page;
+    _starting = true;
+    try {
+      final available = await voice.initialize();
+      if (!current()) return ignored;
+      if (!available) return (available: false, stream: null);
+      final stream = await voice.beginListening();
+      if (!current()) {
+        if (voice.textStream == stream) await voice.stopListening();
+        return ignored;
+      }
+      _voice = voice;
+      _stream = stream;
+      return (available: true, stream: stream);
+    } finally {
+      _starting = false;
+    }
+  }
+
+  bool finished(Stream<String> stream) {
+    if (stream != _stream) return false;
+    _stream = null;
+    _voice = null;
+    return true;
+  }
+
+  Future<void> stop() async {
+    invalidateStart();
+    final voice = _voice;
+    final stream = _stream;
+    if (voice == null || stream == null) return;
+    try {
+      if (voice.textStream == stream) await voice.stopListening();
+    } finally {
+      finished(stream);
+    }
+  }
+}
+
 /// One edit of a dictation run: replace [deleteLength] characters at [start]
 /// with [insert], leaving the caret at [caret].
 class NoteDictationEdit {

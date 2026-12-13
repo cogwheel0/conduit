@@ -3,10 +3,70 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/notes/services/audio_recording_service.dart';
+import 'package:conduit_core/voice/recorder_ownership.dart';
 import 'package:test/test.dart';
 
 void main() {
   group('AudioRecordingService', () {
+    test(
+      'a cancellation during setup cannot start the microphone later',
+      () async {
+        final events = <String>[];
+        final ownership = RecorderOwnership();
+        final directory = Completer<Directory>();
+        final service = AudioRecordingService(
+          recorder: _FakeNoteAudioRecorder(events: events),
+          ownership: ownership,
+          temporaryDirectoryProvider: () => directory.future,
+        );
+        final starting = service.startRecording();
+        expect(ownership.acquire(RecorderUse.call, Object()), isFalse);
+        final cancelled = service.cancelRecording();
+        directory.complete(Directory.current);
+        await expectLater(starting, throwsStateError);
+        await cancelled;
+        expect(ownership.use, isNull);
+        expect(events, isEmpty);
+        await service.dispose();
+      },
+    );
+
+    test(
+      'a failed attachment retries the same file after freeing the recorder',
+      () async {
+        final directory = await _createTempDir();
+        final ownership = RecorderOwnership();
+        final events = <String>[];
+        final service = AudioRecordingService(
+          recorder: _FakeNoteAudioRecorder(events: events),
+          ownership: ownership,
+          temporaryDirectoryProvider: () async => directory,
+        );
+        final handoff = NoteRecordingHandoff(service);
+        addTearDown(() async {
+          await handoff.dispose();
+          await _deleteTempDir(directory);
+        });
+        final path = await service.startRecording();
+        final saved = Completer<bool>();
+        final first = handoff.confirm((file) {
+          expect(ownership.use, isNull);
+          expect(file.path, path);
+          return saved.future;
+        });
+        expect(handoff.confirm((_) => fail('Duplicate stage')), same(first));
+        saved.complete(false);
+        expect(await first, isFalse);
+        expect(handoff.canConfirm, isTrue);
+        expect(
+          await handoff.confirm((file) async => file.path == path),
+          isTrue,
+        );
+        expect(handoff.canConfirm, isFalse);
+        expect(events, ['recorder-start', 'recorder-stop']);
+      },
+    );
+
     test('starts microphone background lease before recorder', () async {
       final tempDir = await _createTempDir();
       final events = <String>[];

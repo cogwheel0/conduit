@@ -2,131 +2,15 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:conduit_core/voice/voice_routing.dart';
+import 'package:conduit_core/voice/capture_ports.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
-class NativeSttAvailability {
-  const NativeSttAvailability({
-    required this.available,
-    this.engine,
-    this.reason,
-    this.audioRecoverySupported,
-  });
+export 'package:conduit_core/voice/capture_ports.dart';
 
-  final bool available;
-  final String? engine;
-  final String? reason;
-  final bool? audioRecoverySupported;
-
-  factory NativeSttAvailability.fromMap(Map<Object?, Object?>? map) {
-    if (map == null) {
-      return const NativeSttAvailability(
-        available: false,
-        reason: 'No native STT response',
-      );
-    }
-
-    return NativeSttAvailability(
-      available: map['available'] == true,
-      engine: map['engine'] as String?,
-      reason: map['reason'] as String?,
-      audioRecoverySupported: map['audioRecoverySupported'] as bool?,
-    );
-  }
-}
-
-class NativeSttEvent {
-  const NativeSttEvent({
-    required this.type,
-    this.text,
-    this.isFinal = false,
-    this.engine,
-    this.code,
-    this.message,
-    this.pcm,
-  });
-
-  final String type;
-  final String? text;
-  final bool isFinal;
-  final String? engine;
-  final String? code;
-  final String? message;
-  final Uint8List? pcm;
-
-  factory NativeSttEvent.fromMap(Map<Object?, Object?> map) {
-    return NativeSttEvent(
-      type: (map['type'] as String?) ?? 'unknown',
-      text: map['text'] as String?,
-      isFinal: map['final'] == true,
-      engine: map['engine'] as String?,
-      code: map['code'] as String?,
-      message: map['message'] as String?,
-      pcm: map['pcm'] as Uint8List?,
-    );
-  }
-}
-
-class NativeSttLocales {
-  const NativeSttLocales({required this.locales, this.systemLocaleId});
-
-  final List<NativeSttLocale> locales;
-  final String? systemLocaleId;
-
-  factory NativeSttLocales.fromMap(Map<Object?, Object?>? map) {
-    if (map == null) {
-      return const NativeSttLocales(locales: <NativeSttLocale>[]);
-    }
-    final rawLocales = map['locales'];
-    final locales = rawLocales is List
-        ? rawLocales
-              .whereType<Map>()
-              .map(
-                (entry) =>
-                    NativeSttLocale.fromMap(entry.cast<Object?, Object?>()),
-              )
-              .where((locale) => locale.localeId.isNotEmpty)
-              .toList(growable: false)
-        : const <NativeSttLocale>[];
-    return NativeSttLocales(
-      locales: locales,
-      systemLocaleId: map['systemLocale'] as String?,
-    );
-  }
-}
-
-class NativeSttLocale {
-  const NativeSttLocale({required this.localeId, required this.name});
-
-  final String localeId;
-  final String name;
-
-  factory NativeSttLocale.fromMap(Map<Object?, Object?> map) {
-    final localeId = (map['localeId'] as String?) ?? '';
-    return NativeSttLocale(
-      localeId: localeId,
-      name: (map['name'] as String?)?.trim().isNotEmpty == true
-          ? (map['name'] as String).trim()
-          : localeId,
-    );
-  }
-}
-
-class NativeSttException implements Exception {
-  const NativeSttException(this.message, {this.code});
-
-  final String message;
-  final String? code;
-
-  @override
-  String toString() {
-    final prefix = code == null ? 'Native STT' : 'Native STT $code';
-    return '$prefix: $message';
-  }
-}
-
-class NativeSttService {
+class NativeSttService implements NativeSpeechPort {
   bool _audioRecoverySupported = true;
+  @override
   bool get audioRecoverySupported => _audioRecoverySupported;
   String? _recordingRequestId;
   static const MethodChannel _methodChannel = MethodChannel(
@@ -140,9 +24,11 @@ class NativeSttService {
   StreamController<NativeSttEvent>? _eventController;
   bool _eventsDetachedWithoutStop = false;
 
+  @override
   bool get isSupportedPlatform =>
       PhoneVoiceHost.forSystem(Platform.operatingSystem).supportsSpeech;
 
+  @override
   Future<NativeSttAvailability> checkAvailability({
     String? localeId,
     bool allowOnlineFallback = true,
@@ -176,6 +62,7 @@ class NativeSttService {
     }
   }
 
+  @override
   Future<NativeSttLocales> getLocales({String? deviceLocaleId}) async {
     if (!isSupportedPlatform) {
       return const NativeSttLocales(locales: <NativeSttLocale>[]);
@@ -194,6 +81,7 @@ class NativeSttService {
     }
   }
 
+  @override
   Future<Stream<NativeSttEvent>> startListening({
     String? localeId,
     bool preserveAudioSession = false,
@@ -312,6 +200,7 @@ class NativeSttService {
     }
   }
 
+  @override
   Future<void> stopListening() async {
     _eventsDetachedWithoutStop = false;
     try {
@@ -327,6 +216,7 @@ class NativeSttService {
 
   /// Detaches Dart delivery while leaving native capture alive for an
   /// immediate native response-wait ownership transfer.
+  @override
   Future<void> detachListeningEvents() async {
     _eventsDetachedWithoutStop = true;
     await _closeEventDelivery();

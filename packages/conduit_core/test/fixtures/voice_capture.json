@@ -1,0 +1,53 @@
+{
+  "ownership": [
+    {"owner":"a","acquire":"dictation","accepted":true,"held":"dictation"},
+    {"owner":"b","acquire":"call","accepted":false,"held":"dictation"},
+    {"owner":"c","acquire":"composer","accepted":false,"held":"dictation"},
+    {"owner":"a","release":true,"held":null},
+    {"owner":"b","acquire":"call","accepted":true,"held":"call"},
+    {"owner":"b","acquire":"call","accepted":true,"held":"call"},
+    {"owner":"d","acquire":"call","accepted":false,"held":"call"},
+    {"owner":"a","release":true,"held":"call"},
+    {"owner":"c","acquire":"note","accepted":false,"held":"call"},
+    {"owner":"b","release":true,"held":null},
+    {"owner":"c","acquire":"note","accepted":true,"held":"note"},
+    {"owner":"c","acquire":"composer","accepted":false,"held":"note"},
+    {"owner":"a","acquire":"dictation","accepted":false,"held":"note"},
+    {"owner":"c","release":true,"held":null},
+    {"owner":"d","acquire":"composer","accepted":true,"held":"composer"},
+    {"owner":"b","acquire":"call","accepted":false,"held":"composer"},
+    {"owner":"d","release":true,"held":null}
+  ],
+  "responseWait": [
+    {"serverHeld":true,"nativeDetached":false,"nativeActive":false,"supported":false,"action":"heldServer"},
+    {"serverHeld":false,"nativeDetached":true,"nativeActive":false,"supported":true,"action":"detachedNative"},
+    {"serverHeld":false,"nativeDetached":false,"nativeActive":true,"supported":true,"action":"detachNative"},
+    {"serverHeld":false,"nativeDetached":false,"nativeActive":true,"supported":false,"action":"stop"},
+    {"serverHeld":false,"nativeDetached":false,"nativeActive":false,"supported":true,"action":"stop"}
+  ],
+  "transcribe": [
+    {"cancelled":true,"samples":true,"text":true,"events":true,"upload":false},
+    {"cancelled":false,"samples":false,"text":true,"events":false,"upload":false},
+    {"cancelled":false,"samples":true,"text":false,"events":false,"upload":false},
+    {"cancelled":false,"samples":true,"text":true,"events":false,"upload":true},
+    {"cancelled":false,"samples":true,"text":false,"events":true,"upload":true}
+  ],
+  "composer": [
+    {"temporary":false,"activityNeedsAudio":false,"capture":true},
+    {"temporary":true,"activityNeedsAudio":false,"capture":false},
+    {"temporary":true,"activityNeedsAudio":true,"capture":true}
+  ],
+  "draftCancellation": [
+    {"base":"Seed  ","transcript":"leaf","written":"Seed leaf","afterCancel":"Seed  "},
+    {"base":"","transcript":"rain","written":"rain","afterCancel":""},
+    {"base":"Seed","transcript":"leaf","written":"Seed leaf","edit":"Tree","afterCancel":"Tree"}
+  ],
+  "note": [
+    {"recording":true,"file":false,"staging":false,"cancel":false,"action":"stopAndStage"},
+    {"recording":false,"file":true,"staging":false,"cancel":false,"action":"retryStage"},
+    {"recording":false,"file":true,"staging":true,"cancel":true,"action":"wait"},
+    {"recording":false,"file":true,"staging":false,"cancel":true,"action":"discard"},
+    {"recording":true,"file":false,"staging":false,"cancel":true,"action":"cancel"},
+    {"recording":false,"file":false,"staging":false,"cancel":false,"action":"none"}
+  ]
+}
