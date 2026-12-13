@@ -11,7 +11,7 @@ final chatDataControlsEntryVisibleProvider = Provider<bool>((ref) {
   )) {
     return false;
   }
-  return ref.watch(apiServiceProvider) != null &&
+  return ref.watch(openWebUiAccountAvailableProvider) &&
       ref.watch(currentUserProvider2) != null;
 });
 
@@ -98,10 +98,14 @@ final class ChatDataControlsOwner {
 
 /// The signed-in Open WebUI account, or null when there is none to own chats.
 ChatDataControlsOwner? captureChatDataControlsOwner(dynamic ref) {
+  if (ref.read(openWebUiAccountAvailableProvider) != true) return null;
   final api = _readApiServiceOrNull(ref);
   final database = _readAppDatabaseOrNull(ref);
   final user = ref.read(currentUserProvider2) as User?;
   if (api is! ApiService || database == null || user == null) return null;
+  if (!_openWebUiContextTupleIsCoherent(ref, database: database, api: api)) {
+    return null;
+  }
   final name = user.name?.trim() ?? '';
   final account = name.isNotEmpty
       ? name
@@ -118,7 +122,13 @@ ChatDataControlsOwner? captureChatDataControlsOwner(dynamic ref) {
 
 bool chatDataControlsOwnerIsCurrent(dynamic ref, ChatDataControlsOwner owner) {
   final user = ref.read(currentUserProvider2) as User?;
-  return identical(_readAppDatabaseOrNull(ref), owner.database) &&
+  return ref.read(openWebUiAccountAvailableProvider) == true &&
+      _openWebUiContextTupleIsCoherent(
+        ref,
+        database: owner.database,
+        api: owner.api,
+      ) &&
+      identical(_readAppDatabaseOrNull(ref), owner.database) &&
       identical(_readApiServiceOrNull(ref), owner.api) &&
       identical(_readOpenWebUiAuthSessionEpoch(ref), owner.authSessionEpoch) &&
       user != null &&
@@ -168,14 +178,17 @@ ChatDataControlsService _chatDataControlsServiceFor(
 /// The service for [owner]'s library operations.
 ChatDataControlsService chatDataControlsServiceForOwner(
   dynamic ref,
-  ChatDataControlsOwner owner,
-) => _chatDataControlsServiceFor(
+  ChatDataControlsOwner owner, {
+  bool Function()? stillCurrent,
+}) => _chatDataControlsServiceFor(
   ref,
   database: owner.database,
   api: owner.api,
   auth: owner.auth,
   accountId: owner.accountId,
-  ownerIsCurrent: () => chatDataControlsOwnerIsCurrent(ref, owner),
+  ownerIsCurrent: () =>
+      (stillCurrent?.call() ?? true) &&
+      chatDataControlsOwnerIsCurrent(ref, owner),
 );
 
 /// Top-level so a worker isolate can run it.
@@ -198,9 +211,12 @@ Future<ChatImportPreview> prepareChatImportFile(dynamic ref, Uint8List bytes) {
 /// has, so a backup taken right after counts as much as it can.
 Future<void> syncChatDataControlsOwner(
   dynamic ref,
-  ChatDataControlsOwner owner,
-) async {
-  bool current() => chatDataControlsOwnerIsCurrent(ref, owner);
+  ChatDataControlsOwner owner, {
+  bool Function()? stillCurrent,
+}) async {
+  bool current() =>
+      (stillCurrent?.call() ?? true) &&
+      chatDataControlsOwnerIsCurrent(ref, owner);
   if (!current()) {
     throw const ChatDataControlsException(ChatDataControlsFailure.ownerChanged);
   }
@@ -210,6 +226,9 @@ Future<void> syncChatDataControlsOwner(
     throw const ChatDataControlsException(ChatDataControlsFailure.ownerChanged);
   }
   await engine.requestPull(reason: 'data-controls');
+  if (!current()) {
+    throw const ChatDataControlsException(ChatDataControlsFailure.ownerChanged);
+  }
 }
 
 /// Exports one Open WebUI chat: its complete stored graph as the upstream JSON.

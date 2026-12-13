@@ -708,6 +708,246 @@ abstract base class CoreStrings {
   ///
   /// Footer under the Combine Sidebar Tabs toggle in Appearance (and subtitle on Android). One sentence that must be true on phones and tablets: on every device Notes, Terminal and Channels show above the chat list instead of as sidebar tabs; on a phone the sidebar also leaves part of the chat visible. Keep the feature names as the sidebar tabs write them.
   String get slidingSidebarDescription;
+
+  /// {feature} is an Advanced feature. Turn on Advanced to use it. Anything already set up keeps working.
+  ///
+  /// Message on the placeholder shown when a page belongs to the Advanced setting and Advanced is off. {feature} is the page name, e.g. Scheduled tasks.
+  String advancedRequiredMessage(Object feature);
+
+  /// Cancel
+  ///
+  /// Cancel button label.
+  String get cancel;
+
+  /// Data Controls
+  ///
+  /// Title of the Settings page, and of its native Settings row, for backing up, restoring and changing all chats of the Open WebUI account.
+  String get chatDataControlsTitle;
+
+  /// The account changed. Go back and open Data Controls again.
+  ///
+  /// Shown on the Data controls page when a different account signed in after the page opened; the page never switches accounts on its own.
+  String get chatDataControlsAccountChanged;
+
+  /// This account could not be identified yet. Sync and try again.
+  ///
+  /// Shown when an all-chats action is refused because the account's id is not known.
+  String get chatDataControlsAccountUnknown;
+
+  /// Sign in to an Open WebUI account to manage its chats.
+  ///
+  /// Shown on the Data controls page when no Open WebUI account is signed in.
+  String get chatDataControlsNoAccount;
+
+  /// Chats of {account} on {server}
+  ///
+  /// Line naming the Open WebUI account {account} and the server {server} whose chats the data controls act on.
+  String chatDataControlsStoredOn(Object account, Object server);
+
+  /// {count, plural, =1{1 chat is only on this device} other{{count} chats are only on this device}}
+  ///
+  /// Row counting chats that exist only on this device and so are not on the server. {count} is at least 1.
+  String chatDataControlsLocalOnly(int count);
+
+  /// {count, plural, =1{1 chat has changes the server hasn't received} other{{count} chats have changes the server hasn't received}}
+  ///
+  /// Row counting chats that have edits or replies not yet sent to the server. {count} is at least 1.
+  String chatDataControlsUnsent(int count);
+
+  /// An export leaves these out until they are sent.
+  ///
+  /// Footer under the chats not yet on the server, warning that an export of the server's copy leaves them out.
+  String get chatDataControlsUnsyncedNote;
+
+  /// Sync Now
+  ///
+  /// Button that sends the changes still waiting on this device and reads the server again.
+  String get chatDataControlsSyncNow;
+
+  /// Export and Import
+  ///
+  /// Heading of the group with the export and import actions.
+  String get chatDataControlsBackupSection;
+
+  /// An export holds the chat history, settings and attachment references saved on the server. The attached files and images themselves are not included.
+  ///
+  /// Footer of the Export and import group explaining what an export contains and that attachment files and images are not part of it.
+  String get chatDataControlsMediaNote;
+
+  /// Export All Chats
+  ///
+  /// Row that saves a backup file of every chat on the server.
+  String get chatDataControlsExportLibrary;
+
+  /// This saves the chats of {account} stored on {server}. Chats that exist only on this device, and changes the server has not received, are not included.
+  ///
+  /// Body of the confirmation shown before a library backup that would leave unsent work out.
+  String chatDataControlsExportConfirmMessage(Object account, Object server);
+
+  /// Export ready. Chats saved: {count}
+  ///
+  /// Shown when the library export finished and can be saved or shared. {count} is the number of chats in it.
+  String chatDataControlsExportReady(int count);
+
+  /// Nothing was saved. The export was interrupted or incomplete.
+  ///
+  /// Shown when the library export failed or arrived incomplete, so no file was produced.
+  String get chatDataControlsExportFailed;
+
+  /// Import Chats
+  ///
+  /// Row that restores chats from a backup file chosen by the user.
+  String get chatDataControlsImport;
+
+  /// Import
+  ///
+  /// Confirm button of the import confirmation.
+  String get chatDataControlsImportAction;
+
+  /// Add the chats in the file to {account} on {server}? Chats: {chats}. Messages: {messages}. Chats already there are not replaced; importing adds copies.
+  ///
+  /// Body of the import confirmation. {chats} and {messages} are numbers; {account} and {server} name the target.
+  String chatDataControlsImportConfirmMessage(Object account, Object server, int chats, int messages);
+
+  /// That file is not an Open WebUI chat export.
+  ///
+  /// Shown when the chosen file is not valid JSON or not a list of chats.
+  String get chatDataControlsImportInvalid;
+
+  /// That file has no chats.
+  ///
+  /// Shown when the chosen file holds no chats.
+  String get chatDataControlsImportEmpty;
+
+  /// That file is too large to import in one step.
+  ///
+  /// Shown when the chosen file is larger than one import request may be.
+  String get chatDataControlsImportTooLarge;
+
+  /// Chat number {position} in the file cannot be imported.
+  ///
+  /// Shown when one chat in the file has a field the server would refuse. {position} is its 1-based position.
+  String chatDataControlsImportBadEntry(int position);
+
+  /// The server did not answer, so it is not known whether the chats were imported. Check your chats before importing again; importing twice adds copies.
+  ///
+  /// Shown when the import request got no answer, so it may or may not have happened.
+  String get chatDataControlsImportUnknown;
+
+  /// Import finished. Chats imported: {count}
+  ///
+  /// Shown when the server accepted the import. {count} is the number of chats created.
+  String chatDataControlsImported(int count);
+
+  /// Some appear here after the next sync.
+  ///
+  /// Added to the import result when some imported chats could not be stored on this device yet.
+  String get chatDataControlsImportedSyncNote;
+
+  /// All Chats
+  ///
+  /// Heading of the group of actions that change every chat of the account at once.
+  String get chatDataControlsManageSection;
+
+  /// Archive All Chats
+  ///
+  /// Row that archives every chat of the account on the server; also the title of its confirmation.
+  String get chatDataControlsArchiveAll;
+
+  /// Archive all your chats on the server? You can unarchive them later.
+  ///
+  /// Body of the confirmation before archiving every chat.
+  String get chatDataControlsArchiveAllMessage;
+
+  /// All chats archived.
+  ///
+  /// Shown after every chat of the account was archived on the server.
+  String get chatDataControlsArchivedAll;
+
+  /// Unarchive All Chats
+  ///
+  /// Row that unarchives every archived chat of the account on the server; also the title of its confirmation.
+  String get chatDataControlsUnarchiveAll;
+
+  /// Unarchive all your archived chats on the server?
+  ///
+  /// Body of the confirmation before unarchiving every archived chat.
+  String get chatDataControlsUnarchiveAllMessage;
+
+  /// All chats unarchived.
+  ///
+  /// Shown after every chat of the account was unarchived on the server.
+  String get chatDataControlsUnarchivedAll;
+
+  /// Remove All Share Links
+  ///
+  /// Row that removes every share link the account made; also the title of its confirmation.
+  String get chatDataControlsUnshareAll;
+
+  /// Remove every share link you made? People with a link lose access. The chats stay.
+  ///
+  /// Body of the confirmation before removing all share links.
+  String get chatDataControlsUnshareAllMessage;
+
+  /// All share links removed.
+  ///
+  /// Shown after every share link of the account was removed on the server.
+  String get chatDataControlsUnsharedAll;
+
+  /// Delete All Chats
+  ///
+  /// Row that deletes every chat of the account on the server; also the title of its confirmation.
+  String get chatDataControlsDeleteAll;
+
+  /// Delete all chats of {account} on {server}? This cannot be undone. Chats that exist only on this device are kept.
+  ///
+  /// Body of the confirmation before deleting every chat. {account} and {server} name the target.
+  String chatDataControlsDeleteAllMessage(Object account, Object server);
+
+  /// All chats deleted.
+  ///
+  /// Shown after every chat of the account was deleted on the server.
+  String get chatDataControlsDeletedAll;
+
+  /// Not yet sent to the server — chats with changes: {edits}; chats with queued replies: {replies}. Deleting discards them.
+  ///
+  /// Added to the delete-all confirmation when there is unsent work that deleting would discard. {edits} and {replies} are numbers.
+  String chatDataControlsDeleteUnsentMessage(int edits, int replies);
+
+  /// Discard and Delete All Chats
+  ///
+  /// Confirm button that discards unsynced work on this device and deletes every chat of the account on the server.
+  String get chatDataControlsDiscardAndDeleteConfirm;
+
+  /// A reply is still running. Stop it, then try again.
+  ///
+  /// Shown when delete all is refused because a response is running.
+  String get chatDataControlsResponseRunning;
+
+  /// Unsent changes appeared on this device while this waited. Nothing was deleted. Review and try again.
+  ///
+  /// Shown when delete all is refused because chats gained unsent edits or queued replies after the user confirmed.
+  String get chatDataControlsWorkChanged;
+
+  /// A chat that was only on this device reached the server while this waited. Nothing was changed. Review and try again.
+  ///
+  /// Shown when delete all is refused because a device-only chat was sent to the server in the meantime.
+  String get chatDataControlsLocalChanged;
+
+  /// The server could not do that. Nothing changed.
+  ///
+  /// Shown when the server answered that it could not carry out an all-chats action.
+  String get chatDataControlsRefused;
+
+  /// The server did not answer, so the result is not known. Check your chats; doing it again is safe.
+  ///
+  /// Shown when an all-chats action got no answer, so it may or may not have happened.
+  String get chatDataControlsUnknown;
+
+  /// This account is not allowed to do that.
+  ///
+  /// Shown when the server refuses an import or an all-chats action because of the account's permissions.
+  String get chatDataControlsForbidden;
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -1120,6 +1360,150 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get slidingSidebarDescription => 'Shows Notes, Terminal, and Channels above your chats instead of as tabs, and on a phone keeps part of the chat in view.';
+
+  @override
+  String advancedRequiredMessage(Object feature) => '$feature is an Advanced feature. Turn on Advanced to use it. Anything already set up keeps working.';
+
+  @override
+  String get cancel => 'Cancel';
+
+  @override
+  String get chatDataControlsTitle => 'Data Controls';
+
+  @override
+  String get chatDataControlsAccountChanged => 'The account changed. Go back and open Data Controls again.';
+
+  @override
+  String get chatDataControlsAccountUnknown => 'This account could not be identified yet. Sync and try again.';
+
+  @override
+  String get chatDataControlsNoAccount => 'Sign in to an Open WebUI account to manage its chats.';
+
+  @override
+  String chatDataControlsStoredOn(Object account, Object server) => 'Chats of $account on $server';
+
+  @override
+  String chatDataControlsLocalOnly(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '1 chat is only on this device', other: '$count chats are only on this device');
+
+  @override
+  String chatDataControlsUnsent(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '1 chat has changes the server hasn\'t received', other: '$count chats have changes the server hasn\'t received');
+
+  @override
+  String get chatDataControlsUnsyncedNote => 'An export leaves these out until they are sent.';
+
+  @override
+  String get chatDataControlsSyncNow => 'Sync Now';
+
+  @override
+  String get chatDataControlsBackupSection => 'Export and Import';
+
+  @override
+  String get chatDataControlsMediaNote => 'An export holds the chat history, settings and attachment references saved on the server. The attached files and images themselves are not included.';
+
+  @override
+  String get chatDataControlsExportLibrary => 'Export All Chats';
+
+  @override
+  String chatDataControlsExportConfirmMessage(Object account, Object server) => 'This saves the chats of $account stored on $server. Chats that exist only on this device, and changes the server has not received, are not included.';
+
+  @override
+  String chatDataControlsExportReady(int count) => 'Export ready. Chats saved: $count';
+
+  @override
+  String get chatDataControlsExportFailed => 'Nothing was saved. The export was interrupted or incomplete.';
+
+  @override
+  String get chatDataControlsImport => 'Import Chats';
+
+  @override
+  String get chatDataControlsImportAction => 'Import';
+
+  @override
+  String chatDataControlsImportConfirmMessage(Object account, Object server, int chats, int messages) => 'Add the chats in the file to $account on $server? Chats: $chats. Messages: $messages. Chats already there are not replaced; importing adds copies.';
+
+  @override
+  String get chatDataControlsImportInvalid => 'That file is not an Open WebUI chat export.';
+
+  @override
+  String get chatDataControlsImportEmpty => 'That file has no chats.';
+
+  @override
+  String get chatDataControlsImportTooLarge => 'That file is too large to import in one step.';
+
+  @override
+  String chatDataControlsImportBadEntry(int position) => 'Chat number $position in the file cannot be imported.';
+
+  @override
+  String get chatDataControlsImportUnknown => 'The server did not answer, so it is not known whether the chats were imported. Check your chats before importing again; importing twice adds copies.';
+
+  @override
+  String chatDataControlsImported(int count) => 'Import finished. Chats imported: $count';
+
+  @override
+  String get chatDataControlsImportedSyncNote => 'Some appear here after the next sync.';
+
+  @override
+  String get chatDataControlsManageSection => 'All Chats';
+
+  @override
+  String get chatDataControlsArchiveAll => 'Archive All Chats';
+
+  @override
+  String get chatDataControlsArchiveAllMessage => 'Archive all your chats on the server? You can unarchive them later.';
+
+  @override
+  String get chatDataControlsArchivedAll => 'All chats archived.';
+
+  @override
+  String get chatDataControlsUnarchiveAll => 'Unarchive All Chats';
+
+  @override
+  String get chatDataControlsUnarchiveAllMessage => 'Unarchive all your archived chats on the server?';
+
+  @override
+  String get chatDataControlsUnarchivedAll => 'All chats unarchived.';
+
+  @override
+  String get chatDataControlsUnshareAll => 'Remove All Share Links';
+
+  @override
+  String get chatDataControlsUnshareAllMessage => 'Remove every share link you made? People with a link lose access. The chats stay.';
+
+  @override
+  String get chatDataControlsUnsharedAll => 'All share links removed.';
+
+  @override
+  String get chatDataControlsDeleteAll => 'Delete All Chats';
+
+  @override
+  String chatDataControlsDeleteAllMessage(Object account, Object server) => 'Delete all chats of $account on $server? This cannot be undone. Chats that exist only on this device are kept.';
+
+  @override
+  String get chatDataControlsDeletedAll => 'All chats deleted.';
+
+  @override
+  String chatDataControlsDeleteUnsentMessage(int edits, int replies) => 'Not yet sent to the server — chats with changes: $edits; chats with queued replies: $replies. Deleting discards them.';
+
+  @override
+  String get chatDataControlsDiscardAndDeleteConfirm => 'Discard and Delete All Chats';
+
+  @override
+  String get chatDataControlsResponseRunning => 'A reply is still running. Stop it, then try again.';
+
+  @override
+  String get chatDataControlsWorkChanged => 'Unsent changes appeared on this device while this waited. Nothing was deleted. Review and try again.';
+
+  @override
+  String get chatDataControlsLocalChanged => 'A chat that was only on this device reached the server while this waited. Nothing was changed. Review and try again.';
+
+  @override
+  String get chatDataControlsRefused => 'The server could not do that. Nothing changed.';
+
+  @override
+  String get chatDataControlsUnknown => 'The server did not answer, so the result is not known. Check your chats; doing it again is safe.';
+
+  @override
+  String get chatDataControlsForbidden => 'This account is not allowed to do that.';
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -1532,6 +1916,150 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get slidingSidebarDescription => 'Zobrazuje Poznámky, Terminál a Kanály nad vašimi chaty místo karet a na telefonu nechává část chatu viditelnou.';
+
+  @override
+  String advancedRequiredMessage(Object feature) => '$feature je funkce režimu Pokročilé. Zapněte Pokročilé, chcete-li ji použít. Vše, co už je nastavené, dál funguje.';
+
+  @override
+  String get cancel => 'Zrušit';
+
+  @override
+  String get chatDataControlsTitle => 'Správa dat';
+
+  @override
+  String get chatDataControlsAccountChanged => 'Účet se změnil. Vraťte se zpět a otevřete Správu dat znovu.';
+
+  @override
+  String get chatDataControlsAccountUnknown => 'Tento účet se zatím nepodařilo identifikovat. Synchronizujte a zkuste to znovu.';
+
+  @override
+  String get chatDataControlsNoAccount => 'Přihlaste se k účtu Open WebUI, abyste mohli spravovat jeho chaty.';
+
+  @override
+  String chatDataControlsStoredOn(Object account, Object server) => 'Chaty účtu $account na serveru $server';
+
+  @override
+  String chatDataControlsLocalOnly(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '$count chat je jen v tomto zařízení', few: '$count chaty jsou jen v tomto zařízení', many: '$count chatu je jen v tomto zařízení', other: '$count chatů je jen v tomto zařízení');
+
+  @override
+  String chatDataControlsUnsent(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '$count chat má změny, které server nepřijal', few: '$count chaty mají změny, které server nepřijal', many: '$count chatu má změny, které server nepřijal', other: '$count chatů má změny, které server nepřijal');
+
+  @override
+  String get chatDataControlsUnsyncedNote => 'Export je vynechá, dokud nebudou odeslány.';
+
+  @override
+  String get chatDataControlsSyncNow => 'Synchronizovat';
+
+  @override
+  String get chatDataControlsBackupSection => 'Export a import';
+
+  @override
+  String get chatDataControlsMediaNote => 'Export obsahuje historii chatů, nastavení a odkazy na přílohy uložené na serveru. Samotné připojené soubory a obrázky zahrnuty nejsou.';
+
+  @override
+  String get chatDataControlsExportLibrary => 'Exportovat všechny chaty';
+
+  @override
+  String chatDataControlsExportConfirmMessage(Object account, Object server) => 'Tím se uloží chaty účtu $account uložené na serveru $server. Chaty, které existují jen na tomto zařízení, a změny, které server nepřijal, nejsou zahrnuty.';
+
+  @override
+  String chatDataControlsExportReady(int count) => 'Export je připraven. Uložených chatů: $count';
+
+  @override
+  String get chatDataControlsExportFailed => 'Nic nebylo uloženo. Export byl přerušen nebo je neúplný.';
+
+  @override
+  String get chatDataControlsImport => 'Importovat chaty';
+
+  @override
+  String get chatDataControlsImportAction => 'Importovat';
+
+  @override
+  String chatDataControlsImportConfirmMessage(Object account, Object server, int chats, int messages) => 'Přidat chaty ze souboru k účtu $account na serveru $server? Chaty: $chats. Zprávy: $messages. Chaty, které tam už jsou, se nenahrazují; import přidá kopie.';
+
+  @override
+  String get chatDataControlsImportInvalid => 'Tento soubor není exportem chatů z Open WebUI.';
+
+  @override
+  String get chatDataControlsImportEmpty => 'Tento soubor neobsahuje žádné chaty.';
+
+  @override
+  String get chatDataControlsImportTooLarge => 'Tento soubor je příliš velký na import najednou.';
+
+  @override
+  String chatDataControlsImportBadEntry(int position) => 'Chat číslo $position v souboru nelze importovat.';
+
+  @override
+  String get chatDataControlsImportUnknown => 'Server neodpověděl, takže není známo, zda byly chaty importovány. Před dalším importem zkontrolujte své chaty; dvojitý import přidá kopie.';
+
+  @override
+  String chatDataControlsImported(int count) => 'Import dokončen. Importovaných chatů: $count';
+
+  @override
+  String get chatDataControlsImportedSyncNote => 'Některé se zde zobrazí po další synchronizaci.';
+
+  @override
+  String get chatDataControlsManageSection => 'Všechny chaty';
+
+  @override
+  String get chatDataControlsArchiveAll => 'Archivovat všechny chaty';
+
+  @override
+  String get chatDataControlsArchiveAllMessage => 'Archivovat na serveru všechny vaše chaty? Později je můžete obnovit z archivu.';
+
+  @override
+  String get chatDataControlsArchivedAll => 'Všechny chaty byly archivovány.';
+
+  @override
+  String get chatDataControlsUnarchiveAll => 'Obnovit všechny chaty z archivu';
+
+  @override
+  String get chatDataControlsUnarchiveAllMessage => 'Obnovit na serveru z archivu všechny vaše archivované chaty?';
+
+  @override
+  String get chatDataControlsUnarchivedAll => 'Všechny chaty byly obnoveny z archivu.';
+
+  @override
+  String get chatDataControlsUnshareAll => 'Odebrat všechny odkazy ke sdílení';
+
+  @override
+  String get chatDataControlsUnshareAllMessage => 'Odebrat všechny odkazy ke sdílení, které jste vytvořili? Lidé s odkazem ztratí přístup. Chaty zůstanou.';
+
+  @override
+  String get chatDataControlsUnsharedAll => 'Všechny odkazy pro sdílení byly odstraněny.';
+
+  @override
+  String get chatDataControlsDeleteAll => 'Smazat všechny chaty';
+
+  @override
+  String chatDataControlsDeleteAllMessage(Object account, Object server) => 'Smazat všechny chaty účtu $account na serveru $server? Tuto akci nelze vrátit zpět. Chaty, které existují jen na tomto zařízení, zůstanou zachovány.';
+
+  @override
+  String get chatDataControlsDeletedAll => 'Všechny chaty byly smazány.';
+
+  @override
+  String chatDataControlsDeleteUnsentMessage(int edits, int replies) => 'Na server ještě neodesláno – chaty se změnami: $edits; chaty s odpověďmi ve frontě: $replies. Smazáním se zahodí.';
+
+  @override
+  String get chatDataControlsDiscardAndDeleteConfirm => 'Zahodit a smazat všechny chaty';
+
+  @override
+  String get chatDataControlsResponseRunning => 'Odpověď se ještě generuje. Zastavte ji a zkuste to znovu.';
+
+  @override
+  String get chatDataControlsWorkChanged => 'Na tomto zařízení se během čekání objevily neodeslané změny. Nic nebylo smazáno. Zkontrolujte to a zkuste to znovu.';
+
+  @override
+  String get chatDataControlsLocalChanged => 'Chat, který byl jen na tomto zařízení, se během čekání dostal na server. Nic se nezměnilo. Zkontrolujte to a zkuste to znovu.';
+
+  @override
+  String get chatDataControlsRefused => 'Server to nemohl provést. Nic se nezměnilo.';
+
+  @override
+  String get chatDataControlsUnknown => 'Server neodpověděl, takže výsledek není znám. Zkontrolujte své chaty; opakování je bezpečné.';
+
+  @override
+  String get chatDataControlsForbidden => 'Tento účet to nesmí dělat.';
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -1944,6 +2472,150 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get slidingSidebarDescription => 'Zeigt Notizen, Terminal und Kanäle über deinen Chats statt als Tabs und lässt auf dem Handy einen Teil des Chats sichtbar.';
+
+  @override
+  String advancedRequiredMessage(Object feature) => '$feature gehört zu „Erweitert“. Schalten Sie „Erweitert“ ein, um es zu verwenden. Bereits Eingerichtetes funktioniert weiter.';
+
+  @override
+  String get cancel => 'Abbrechen';
+
+  @override
+  String get chatDataControlsTitle => 'Datenkontrolle';
+
+  @override
+  String get chatDataControlsAccountChanged => 'Das Konto hat sich geändert. Geh zurück und öffne die Datenverwaltung erneut.';
+
+  @override
+  String get chatDataControlsAccountUnknown => 'Dieses Konto konnte noch nicht identifiziert werden. Synchronisiere und versuche es erneut.';
+
+  @override
+  String get chatDataControlsNoAccount => 'Melde dich bei einem Open-WebUI-Konto an, um seine Chats zu verwalten.';
+
+  @override
+  String chatDataControlsStoredOn(Object account, Object server) => 'Chats von $account auf $server';
+
+  @override
+  String chatDataControlsLocalOnly(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '1 Chat ist nur auf diesem Gerät', other: '$count Chats sind nur auf diesem Gerät');
+
+  @override
+  String chatDataControlsUnsent(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '1 Chat hat Änderungen, die der Server nicht erhalten hat', other: '$count Chats haben Änderungen, die der Server nicht erhalten hat');
+
+  @override
+  String get chatDataControlsUnsyncedNote => 'Ein Export lässt diese aus, bis sie gesendet wurden.';
+
+  @override
+  String get chatDataControlsSyncNow => 'Jetzt synchronisieren';
+
+  @override
+  String get chatDataControlsBackupSection => 'Exportieren und importieren';
+
+  @override
+  String get chatDataControlsMediaNote => 'Ein Export enthält den Chatverlauf, die Einstellungen und die auf dem Server gespeicherten Anhangsverweise. Die angehängten Dateien und Bilder selbst sind nicht enthalten.';
+
+  @override
+  String get chatDataControlsExportLibrary => 'Alle Chats exportieren';
+
+  @override
+  String chatDataControlsExportConfirmMessage(Object account, Object server) => 'Dadurch werden die auf $server gespeicherten Chats von $account gesichert. Chats, die nur auf diesem Gerät existieren, und Änderungen, die der Server nicht erhalten hat, sind nicht enthalten.';
+
+  @override
+  String chatDataControlsExportReady(int count) => 'Export bereit. Gespeicherte Chats: $count';
+
+  @override
+  String get chatDataControlsExportFailed => 'Es wurde nichts gespeichert. Der Export wurde unterbrochen oder ist unvollständig.';
+
+  @override
+  String get chatDataControlsImport => 'Chats importieren';
+
+  @override
+  String get chatDataControlsImportAction => 'Importieren';
+
+  @override
+  String chatDataControlsImportConfirmMessage(Object account, Object server, int chats, int messages) => 'Die Chats aus der Datei zu $account auf $server hinzufügen? Chats: $chats. Nachrichten: $messages. Bereits vorhandene Chats werden nicht ersetzt; beim Import entstehen Kopien.';
+
+  @override
+  String get chatDataControlsImportInvalid => 'Diese Datei ist kein Open-WebUI-Chatexport.';
+
+  @override
+  String get chatDataControlsImportEmpty => 'Diese Datei enthält keine Chats.';
+
+  @override
+  String get chatDataControlsImportTooLarge => 'Diese Datei ist zu groß, um in einem Schritt importiert zu werden.';
+
+  @override
+  String chatDataControlsImportBadEntry(int position) => 'Chat Nummer $position in der Datei kann nicht importiert werden.';
+
+  @override
+  String get chatDataControlsImportUnknown => 'Der Server hat nicht geantwortet, daher ist nicht bekannt, ob die Chats importiert wurden. Prüfe deine Chats, bevor du erneut importierst; ein doppelter Import erzeugt Kopien.';
+
+  @override
+  String chatDataControlsImported(int count) => 'Import abgeschlossen. Importierte Chats: $count';
+
+  @override
+  String get chatDataControlsImportedSyncNote => 'Einige erscheinen hier nach der nächsten Synchronisierung.';
+
+  @override
+  String get chatDataControlsManageSection => 'Alle Chats';
+
+  @override
+  String get chatDataControlsArchiveAll => 'Alle Chats archivieren';
+
+  @override
+  String get chatDataControlsArchiveAllMessage => 'Alle deine Chats auf dem Server archivieren? Du kannst die Archivierung später wieder aufheben.';
+
+  @override
+  String get chatDataControlsArchivedAll => 'Alle Chats archiviert.';
+
+  @override
+  String get chatDataControlsUnarchiveAll => 'Archivierung aller Chats aufheben';
+
+  @override
+  String get chatDataControlsUnarchiveAllMessage => 'Die Archivierung aller deiner archivierten Chats auf dem Server aufheben?';
+
+  @override
+  String get chatDataControlsUnarchivedAll => 'Alle Chats aus dem Archiv geholt.';
+
+  @override
+  String get chatDataControlsUnshareAll => 'Alle Freigabelinks entfernen';
+
+  @override
+  String get chatDataControlsUnshareAllMessage => 'Alle von dir erstellten Freigabelinks entfernen? Personen mit einem Link verlieren den Zugriff. Die Chats bleiben erhalten.';
+
+  @override
+  String get chatDataControlsUnsharedAll => 'Alle Freigabelinks entfernt.';
+
+  @override
+  String get chatDataControlsDeleteAll => 'Alle Chats löschen';
+
+  @override
+  String chatDataControlsDeleteAllMessage(Object account, Object server) => 'Alle Chats von $account auf $server löschen? Dies kann nicht rückgängig gemacht werden. Chats, die nur auf diesem Gerät existieren, bleiben erhalten.';
+
+  @override
+  String get chatDataControlsDeletedAll => 'Alle Chats gelöscht.';
+
+  @override
+  String chatDataControlsDeleteUnsentMessage(int edits, int replies) => 'Noch nicht an den Server gesendet – Chats mit Änderungen: $edits; Chats mit eingereihten Antworten: $replies. Beim Löschen werden sie verworfen.';
+
+  @override
+  String get chatDataControlsDiscardAndDeleteConfirm => 'Verwerfen und alle Chats löschen';
+
+  @override
+  String get chatDataControlsResponseRunning => 'Eine Antwort läuft noch. Stoppe sie und versuche es dann erneut.';
+
+  @override
+  String get chatDataControlsWorkChanged => 'Während des Wartens sind auf diesem Gerät ungesendete Änderungen aufgetaucht. Es wurde nichts gelöscht. Prüfe es und versuche es erneut.';
+
+  @override
+  String get chatDataControlsLocalChanged => 'Ein Chat, der nur auf diesem Gerät war, hat während des Wartens den Server erreicht. Es wurde nichts geändert. Prüfe es und versuche es erneut.';
+
+  @override
+  String get chatDataControlsRefused => 'Der Server konnte das nicht ausführen. Es wurde nichts geändert.';
+
+  @override
+  String get chatDataControlsUnknown => 'Der Server hat nicht geantwortet, daher ist das Ergebnis nicht bekannt. Prüfe deine Chats; es erneut zu tun ist unbedenklich.';
+
+  @override
+  String get chatDataControlsForbidden => 'Dieses Konto darf das nicht tun.';
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -2356,6 +3028,150 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get slidingSidebarDescription => 'Muestra Notas, Terminal y Canales encima de tus chats en lugar de como pestañas y, en un teléfono, deja parte del chat a la vista.';
+
+  @override
+  String advancedRequiredMessage(Object feature) => '$feature es una función de Avanzado. Activa Avanzado para usarla. Lo que ya esté configurado sigue funcionando.';
+
+  @override
+  String get cancel => 'Cancelar';
+
+  @override
+  String get chatDataControlsTitle => 'Control de datos';
+
+  @override
+  String get chatDataControlsAccountChanged => 'La cuenta cambió. Vuelve atrás y abre de nuevo Controles de datos.';
+
+  @override
+  String get chatDataControlsAccountUnknown => 'Aún no se pudo identificar esta cuenta. Sincroniza e inténtalo de nuevo.';
+
+  @override
+  String get chatDataControlsNoAccount => 'Inicia sesión en una cuenta de Open WebUI para gestionar sus chats.';
+
+  @override
+  String chatDataControlsStoredOn(Object account, Object server) => 'Chats de $account en $server';
+
+  @override
+  String chatDataControlsLocalOnly(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '1 chat solo está en este dispositivo', other: '$count chats solo están en este dispositivo');
+
+  @override
+  String chatDataControlsUnsent(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '1 chat tiene cambios que el servidor no ha recibido', other: '$count chats tienen cambios que el servidor no ha recibido');
+
+  @override
+  String get chatDataControlsUnsyncedNote => 'Una exportación los omite hasta que se envíen.';
+
+  @override
+  String get chatDataControlsSyncNow => 'Sincronizar ahora';
+
+  @override
+  String get chatDataControlsBackupSection => 'Exportar e importar';
+
+  @override
+  String get chatDataControlsMediaNote => 'Una exportación contiene el historial de chats, los ajustes y las referencias a archivos adjuntos guardados en el servidor. Los archivos e imágenes adjuntos en sí no se incluyen.';
+
+  @override
+  String get chatDataControlsExportLibrary => 'Exportar todos los chats';
+
+  @override
+  String chatDataControlsExportConfirmMessage(Object account, Object server) => 'Esto guarda los chats de $account almacenados en $server. No se incluyen los chats que solo existen en este dispositivo ni los cambios que el servidor no ha recibido.';
+
+  @override
+  String chatDataControlsExportReady(int count) => 'Exportación lista. Chats guardados: $count';
+
+  @override
+  String get chatDataControlsExportFailed => 'No se guardó nada. La exportación se interrumpió o está incompleta.';
+
+  @override
+  String get chatDataControlsImport => 'Importar chats';
+
+  @override
+  String get chatDataControlsImportAction => 'Importar';
+
+  @override
+  String chatDataControlsImportConfirmMessage(Object account, Object server, int chats, int messages) => '¿Añadir los chats del archivo a $account en $server? Chats: $chats. Mensajes: $messages. Los chats que ya existen no se reemplazan; al importar se añaden copias.';
+
+  @override
+  String get chatDataControlsImportInvalid => 'Ese archivo no es una exportación de chats de Open WebUI.';
+
+  @override
+  String get chatDataControlsImportEmpty => 'Ese archivo no tiene chats.';
+
+  @override
+  String get chatDataControlsImportTooLarge => 'Ese archivo es demasiado grande para importarlo en un solo paso.';
+
+  @override
+  String chatDataControlsImportBadEntry(int position) => 'El chat número $position del archivo no se puede importar.';
+
+  @override
+  String get chatDataControlsImportUnknown => 'El servidor no respondió, así que no se sabe si los chats se importaron. Revisa tus chats antes de volver a importar; importar dos veces añade copias.';
+
+  @override
+  String chatDataControlsImported(int count) => 'Importación finalizada. Chats importados: $count';
+
+  @override
+  String get chatDataControlsImportedSyncNote => 'Algunos aparecerán aquí tras la próxima sincronización.';
+
+  @override
+  String get chatDataControlsManageSection => 'Todos los chats';
+
+  @override
+  String get chatDataControlsArchiveAll => 'Archivar todos los chats';
+
+  @override
+  String get chatDataControlsArchiveAllMessage => '¿Archivar todos tus chats en el servidor? Puedes desarchivarlos más tarde.';
+
+  @override
+  String get chatDataControlsArchivedAll => 'Todos los chats archivados.';
+
+  @override
+  String get chatDataControlsUnarchiveAll => 'Desarchivar todos los chats';
+
+  @override
+  String get chatDataControlsUnarchiveAllMessage => '¿Desarchivar todos tus chats archivados en el servidor?';
+
+  @override
+  String get chatDataControlsUnarchivedAll => 'Todos los chats desarchivados.';
+
+  @override
+  String get chatDataControlsUnshareAll => 'Quitar todos los enlaces compartidos';
+
+  @override
+  String get chatDataControlsUnshareAllMessage => '¿Quitar todos los enlaces compartidos que creaste? Las personas con un enlace pierden el acceso. Los chats se conservan.';
+
+  @override
+  String get chatDataControlsUnsharedAll => 'Se quitaron todos los enlaces compartidos.';
+
+  @override
+  String get chatDataControlsDeleteAll => 'Eliminar todos los chats';
+
+  @override
+  String chatDataControlsDeleteAllMessage(Object account, Object server) => '¿Eliminar todos los chats de $account en $server? Esta acción no se puede deshacer. Los chats que solo existen en este dispositivo se conservan.';
+
+  @override
+  String get chatDataControlsDeletedAll => 'Todos los chats eliminados.';
+
+  @override
+  String chatDataControlsDeleteUnsentMessage(int edits, int replies) => 'Aún no enviado al servidor — chats con cambios: $edits; chats con respuestas en cola: $replies. Al eliminar se descartan.';
+
+  @override
+  String get chatDataControlsDiscardAndDeleteConfirm => 'Descartar y eliminar todos los chats';
+
+  @override
+  String get chatDataControlsResponseRunning => 'Una respuesta sigue en curso. Detenla e inténtalo de nuevo.';
+
+  @override
+  String get chatDataControlsWorkChanged => 'Aparecieron cambios sin enviar en este dispositivo durante la espera. No se eliminó nada. Revísalo e inténtalo de nuevo.';
+
+  @override
+  String get chatDataControlsLocalChanged => 'Un chat que solo estaba en este dispositivo llegó al servidor durante la espera. No se cambió nada. Revísalo e inténtalo de nuevo.';
+
+  @override
+  String get chatDataControlsRefused => 'El servidor no pudo hacerlo. No cambió nada.';
+
+  @override
+  String get chatDataControlsUnknown => 'El servidor no respondió, así que se desconoce el resultado. Revisa tus chats; repetirlo es seguro.';
+
+  @override
+  String get chatDataControlsForbidden => 'Esta cuenta no tiene permiso para hacerlo.';
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -2768,6 +3584,150 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get slidingSidebarDescription => 'Affiche Notes, Terminal et Canaux au-dessus de vos discussions plutôt que sous forme d’onglets et, sur un téléphone, laisse une partie de la discussion visible.';
+
+  @override
+  String advancedRequiredMessage(Object feature) => '$feature fait partie d\'Avancé. Activez Avancé pour l\'utiliser. Ce qui est déjà configuré continue de fonctionner.';
+
+  @override
+  String get cancel => 'Annuler';
+
+  @override
+  String get chatDataControlsTitle => 'Contrôle des données';
+
+  @override
+  String get chatDataControlsAccountChanged => 'Le compte a changé. Revenez en arrière et rouvrez Contrôles des données.';
+
+  @override
+  String get chatDataControlsAccountUnknown => 'Ce compte n\'a pas encore pu être identifié. Synchronisez, puis réessayez.';
+
+  @override
+  String get chatDataControlsNoAccount => 'Connectez-vous à un compte Open WebUI pour gérer ses chats.';
+
+  @override
+  String chatDataControlsStoredOn(Object account, Object server) => 'Chats de $account sur $server';
+
+  @override
+  String chatDataControlsLocalOnly(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '1 chat n\'est que sur cet appareil', other: '$count chats ne sont que sur cet appareil');
+
+  @override
+  String chatDataControlsUnsent(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '1 chat a des modifications que le serveur n\'a pas reçues', other: '$count chats ont des modifications que le serveur n\'a pas reçues');
+
+  @override
+  String get chatDataControlsUnsyncedNote => 'Une exportation les exclut tant qu\'ils ne sont pas envoyés.';
+
+  @override
+  String get chatDataControlsSyncNow => 'Synchroniser maintenant';
+
+  @override
+  String get chatDataControlsBackupSection => 'Exporter et importer';
+
+  @override
+  String get chatDataControlsMediaNote => 'Une exportation contient l\'historique des chats, les réglages et les références aux pièces jointes enregistrés sur le serveur. Les fichiers et images joints eux-mêmes ne sont pas inclus.';
+
+  @override
+  String get chatDataControlsExportLibrary => 'Exporter tous les chats';
+
+  @override
+  String chatDataControlsExportConfirmMessage(Object account, Object server) => 'Cela enregistre les chats de $account stockés sur $server. Les chats qui existent uniquement sur cet appareil et les modifications que le serveur n\'a pas reçues ne sont pas inclus.';
+
+  @override
+  String chatDataControlsExportReady(int count) => 'Exportation prête. Chats enregistrés : $count';
+
+  @override
+  String get chatDataControlsExportFailed => 'Rien n\'a été enregistré. L\'exportation a été interrompue ou est incomplète.';
+
+  @override
+  String get chatDataControlsImport => 'Importer des chats';
+
+  @override
+  String get chatDataControlsImportAction => 'Importer';
+
+  @override
+  String chatDataControlsImportConfirmMessage(Object account, Object server, int chats, int messages) => 'Ajouter les chats du fichier à $account sur $server ? Chats : $chats. Messages : $messages. Les chats déjà présents ne sont pas remplacés ; l\'importation ajoute des copies.';
+
+  @override
+  String get chatDataControlsImportInvalid => 'Ce fichier n\'est pas une exportation de chats Open WebUI.';
+
+  @override
+  String get chatDataControlsImportEmpty => 'Ce fichier ne contient aucun chat.';
+
+  @override
+  String get chatDataControlsImportTooLarge => 'Ce fichier est trop volumineux pour être importé en une seule étape.';
+
+  @override
+  String chatDataControlsImportBadEntry(int position) => 'Le chat numéro $position du fichier ne peut pas être importé.';
+
+  @override
+  String get chatDataControlsImportUnknown => 'Le serveur n\'a pas répondu, on ne sait donc pas si les chats ont été importés. Vérifiez vos chats avant de réimporter ; importer deux fois ajoute des copies.';
+
+  @override
+  String chatDataControlsImported(int count) => 'Importation terminée. Chats importés : $count';
+
+  @override
+  String get chatDataControlsImportedSyncNote => 'Certains apparaîtront ici après la prochaine synchronisation.';
+
+  @override
+  String get chatDataControlsManageSection => 'Tous les chats';
+
+  @override
+  String get chatDataControlsArchiveAll => 'Archiver tous les chats';
+
+  @override
+  String get chatDataControlsArchiveAllMessage => 'Archiver tous vos chats sur le serveur ? Vous pourrez les désarchiver plus tard.';
+
+  @override
+  String get chatDataControlsArchivedAll => 'Toutes les conversations ont été archivées.';
+
+  @override
+  String get chatDataControlsUnarchiveAll => 'Désarchiver tous les chats';
+
+  @override
+  String get chatDataControlsUnarchiveAllMessage => 'Désarchiver tous vos chats archivés sur le serveur ?';
+
+  @override
+  String get chatDataControlsUnarchivedAll => 'Toutes les conversations ont été désarchivées.';
+
+  @override
+  String get chatDataControlsUnshareAll => 'Supprimer tous les liens de partage';
+
+  @override
+  String get chatDataControlsUnshareAllMessage => 'Supprimer tous les liens de partage que vous avez créés ? Les personnes disposant d\'un lien perdent l\'accès. Les chats sont conservés.';
+
+  @override
+  String get chatDataControlsUnsharedAll => 'Tous les liens de partage ont été supprimés.';
+
+  @override
+  String get chatDataControlsDeleteAll => 'Supprimer tous les chats';
+
+  @override
+  String chatDataControlsDeleteAllMessage(Object account, Object server) => 'Supprimer tous les chats de $account sur $server ? Cette action est irréversible. Les chats qui existent uniquement sur cet appareil sont conservés.';
+
+  @override
+  String get chatDataControlsDeletedAll => 'Toutes les conversations ont été supprimées.';
+
+  @override
+  String chatDataControlsDeleteUnsentMessage(int edits, int replies) => 'Pas encore envoyé au serveur — chats avec modifications : $edits ; chats avec réponses en file d\'attente : $replies. La suppression les abandonne.';
+
+  @override
+  String get chatDataControlsDiscardAndDeleteConfirm => 'Abandonner et supprimer tous les chats';
+
+  @override
+  String get chatDataControlsResponseRunning => 'Une réponse est encore en cours. Arrêtez-la, puis réessayez.';
+
+  @override
+  String get chatDataControlsWorkChanged => 'Des modifications non envoyées sont apparues sur cet appareil pendant l\'attente. Rien n\'a été supprimé. Vérifiez, puis réessayez.';
+
+  @override
+  String get chatDataControlsLocalChanged => 'Un chat qui n\'existait que sur cet appareil a atteint le serveur pendant l\'attente. Rien n\'a été modifié. Vérifiez, puis réessayez.';
+
+  @override
+  String get chatDataControlsRefused => 'Le serveur n\'a pas pu effectuer cette action. Rien n\'a changé.';
+
+  @override
+  String get chatDataControlsUnknown => 'Le serveur n\'a pas répondu, le résultat est donc inconnu. Vérifiez vos chats ; recommencer ne présente aucun risque.';
+
+  @override
+  String get chatDataControlsForbidden => 'Ce compte n\'est pas autorisé à effectuer cette action.';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -3180,6 +4140,150 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get slidingSidebarDescription => 'Mostra Note, Terminale e Canali sopra le tue chat invece che come schede e, su un telefono, lascia visibile parte della chat.';
+
+  @override
+  String advancedRequiredMessage(Object feature) => '$feature è una funzione di Avanzate. Attiva Avanzate per usarla. Ciò che è già configurato continua a funzionare.';
+
+  @override
+  String get cancel => 'Annulla';
+
+  @override
+  String get chatDataControlsTitle => 'Controllo dei dati';
+
+  @override
+  String get chatDataControlsAccountChanged => 'L\'account è cambiato. Torna indietro e riapri Controlli dei dati.';
+
+  @override
+  String get chatDataControlsAccountUnknown => 'Questo account non è stato ancora identificato. Sincronizza e riprova.';
+
+  @override
+  String get chatDataControlsNoAccount => 'Accedi a un account Open WebUI per gestirne le chat.';
+
+  @override
+  String chatDataControlsStoredOn(Object account, Object server) => 'Chat di $account su $server';
+
+  @override
+  String chatDataControlsLocalOnly(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '1 chat è solo su questo dispositivo', other: '$count chat sono solo su questo dispositivo');
+
+  @override
+  String chatDataControlsUnsent(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '1 chat ha modifiche che il server non ha ricevuto', other: '$count chat hanno modifiche che il server non ha ricevuto');
+
+  @override
+  String get chatDataControlsUnsyncedNote => 'Un\'esportazione le esclude finché non vengono inviate.';
+
+  @override
+  String get chatDataControlsSyncNow => 'Sincronizza ora';
+
+  @override
+  String get chatDataControlsBackupSection => 'Esporta e importa';
+
+  @override
+  String get chatDataControlsMediaNote => 'Un\'esportazione contiene la cronologia delle chat, le impostazioni e i riferimenti agli allegati salvati sul server. I file e le immagini allegati in sé non sono inclusi.';
+
+  @override
+  String get chatDataControlsExportLibrary => 'Esporta tutte le chat';
+
+  @override
+  String chatDataControlsExportConfirmMessage(Object account, Object server) => 'Questo salva le chat di $account memorizzate su $server. Le chat che esistono solo su questo dispositivo e le modifiche che il server non ha ricevuto non sono incluse.';
+
+  @override
+  String chatDataControlsExportReady(int count) => 'Esportazione pronta. Chat salvate: $count';
+
+  @override
+  String get chatDataControlsExportFailed => 'Non è stato salvato nulla. L\'esportazione è stata interrotta o è incompleta.';
+
+  @override
+  String get chatDataControlsImport => 'Importa chat';
+
+  @override
+  String get chatDataControlsImportAction => 'Importa';
+
+  @override
+  String chatDataControlsImportConfirmMessage(Object account, Object server, int chats, int messages) => 'Aggiungere le chat del file a $account su $server? Chat: $chats. Messaggi: $messages. Le chat già presenti non vengono sostituite; l\'importazione aggiunge copie.';
+
+  @override
+  String get chatDataControlsImportInvalid => 'Quel file non è un\'esportazione di chat di Open WebUI.';
+
+  @override
+  String get chatDataControlsImportEmpty => 'Quel file non contiene chat.';
+
+  @override
+  String get chatDataControlsImportTooLarge => 'Quel file è troppo grande per essere importato in un solo passaggio.';
+
+  @override
+  String chatDataControlsImportBadEntry(int position) => 'La chat numero $position nel file non può essere importata.';
+
+  @override
+  String get chatDataControlsImportUnknown => 'Il server non ha risposto, quindi non si sa se le chat siano state importate. Controlla le tue chat prima di importare di nuovo; importare due volte aggiunge copie.';
+
+  @override
+  String chatDataControlsImported(int count) => 'Importazione completata. Chat importate: $count';
+
+  @override
+  String get chatDataControlsImportedSyncNote => 'Alcune compariranno qui dopo la prossima sincronizzazione.';
+
+  @override
+  String get chatDataControlsManageSection => 'Tutte le chat';
+
+  @override
+  String get chatDataControlsArchiveAll => 'Archivia tutte le chat';
+
+  @override
+  String get chatDataControlsArchiveAllMessage => 'Archiviare tutte le tue chat sul server? Potrai ripristinarle dall\'archivio più tardi.';
+
+  @override
+  String get chatDataControlsArchivedAll => 'Tutte le chat sono state archiviate.';
+
+  @override
+  String get chatDataControlsUnarchiveAll => 'Ripristina tutte le chat dall\'archivio';
+
+  @override
+  String get chatDataControlsUnarchiveAllMessage => 'Ripristinare dall\'archivio tutte le tue chat archiviate sul server?';
+
+  @override
+  String get chatDataControlsUnarchivedAll => 'Tutte le chat sono state rimosse dall\'archivio.';
+
+  @override
+  String get chatDataControlsUnshareAll => 'Rimuovi tutti i link di condivisione';
+
+  @override
+  String get chatDataControlsUnshareAllMessage => 'Rimuovere tutti i link di condivisione che hai creato? Le persone con un link perdono l\'accesso. Le chat restano.';
+
+  @override
+  String get chatDataControlsUnsharedAll => 'Tutti i link di condivisione sono stati rimossi.';
+
+  @override
+  String get chatDataControlsDeleteAll => 'Elimina tutte le chat';
+
+  @override
+  String chatDataControlsDeleteAllMessage(Object account, Object server) => 'Eliminare tutte le chat di $account su $server? Questa azione non può essere annullata. Le chat che esistono solo su questo dispositivo vengono mantenute.';
+
+  @override
+  String get chatDataControlsDeletedAll => 'Tutte le chat sono state eliminate.';
+
+  @override
+  String chatDataControlsDeleteUnsentMessage(int edits, int replies) => 'Non ancora inviato al server — chat con modifiche: $edits; chat con risposte in coda: $replies. L\'eliminazione le scarta.';
+
+  @override
+  String get chatDataControlsDiscardAndDeleteConfirm => 'Scarta ed elimina tutte le chat';
+
+  @override
+  String get chatDataControlsResponseRunning => 'Una risposta è ancora in corso. Interrompila, poi riprova.';
+
+  @override
+  String get chatDataControlsWorkChanged => 'Durante l\'attesa sono comparse su questo dispositivo modifiche non inviate. Non è stato eliminato nulla. Controlla e riprova.';
+
+  @override
+  String get chatDataControlsLocalChanged => 'Una chat che era solo su questo dispositivo ha raggiunto il server durante l\'attesa. Non è stato modificato nulla. Controlla e riprova.';
+
+  @override
+  String get chatDataControlsRefused => 'Il server non ha potuto farlo. Non è cambiato nulla.';
+
+  @override
+  String get chatDataControlsUnknown => 'Il server non ha risposto, quindi il risultato non è noto. Controlla le tue chat; ripetere l\'operazione è sicuro.';
+
+  @override
+  String get chatDataControlsForbidden => 'Questo account non è autorizzato a farlo.';
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -3592,6 +4696,150 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get slidingSidebarDescription => 'ノート、ターミナル、チャンネルをタブではなくチャット一覧の上に表示し、スマートフォンではチャットの一部が見えたままになります。';
+
+  @override
+  String advancedRequiredMessage(Object feature) => '$feature は詳細設定の機能です。使用するには詳細設定をオンにしてください。設定済みのものは引き続き動作します。';
+
+  @override
+  String get cancel => 'キャンセル';
+
+  @override
+  String get chatDataControlsTitle => 'データ管理';
+
+  @override
+  String get chatDataControlsAccountChanged => 'アカウントが変更されました。戻ってデータ管理をもう一度開いてください。';
+
+  @override
+  String get chatDataControlsAccountUnknown => 'このアカウントをまだ識別できていません。同期してから、もう一度お試しください。';
+
+  @override
+  String get chatDataControlsNoAccount => 'チャットを管理するには、Open WebUI アカウントにサインインしてください。';
+
+  @override
+  String chatDataControlsStoredOn(Object account, Object server) => '$server 上の $account のチャット';
+
+  @override
+  String chatDataControlsLocalOnly(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '$count 件のチャットはこのデバイスにのみあります');
+
+  @override
+  String chatDataControlsUnsent(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '$count 件のチャットにサーバーが受け取っていない変更があります');
+
+  @override
+  String get chatDataControlsUnsyncedNote => '送信されるまで、これらはエクスポートに含まれません。';
+
+  @override
+  String get chatDataControlsSyncNow => '今すぐ同期';
+
+  @override
+  String get chatDataControlsBackupSection => 'エクスポートとインポート';
+
+  @override
+  String get chatDataControlsMediaNote => 'エクスポートには、サーバーに保存されているチャット履歴、設定、添付ファイルの参照情報が含まれます。添付されたファイルや画像そのものは含まれません。';
+
+  @override
+  String get chatDataControlsExportLibrary => 'すべてのチャットをエクスポート';
+
+  @override
+  String chatDataControlsExportConfirmMessage(Object account, Object server) => '$server に保存されている $account のチャットを保存します。このデバイスにのみ存在するチャットや、サーバーが受信していない変更は含まれません。';
+
+  @override
+  String chatDataControlsExportReady(int count) => 'エクスポートの準備ができました。保存したチャット: $count';
+
+  @override
+  String get chatDataControlsExportFailed => '何も保存されませんでした。エクスポートが中断されたか、不完全でした。';
+
+  @override
+  String get chatDataControlsImport => 'チャットをインポート';
+
+  @override
+  String get chatDataControlsImportAction => 'インポート';
+
+  @override
+  String chatDataControlsImportConfirmMessage(Object account, Object server, int chats, int messages) => 'ファイル内のチャットを $server の $account に追加しますか？チャット: $chats。メッセージ: $messages。すでにあるチャットは置き換えられず、インポートするとコピーが追加されます。';
+
+  @override
+  String get chatDataControlsImportInvalid => 'そのファイルは Open WebUI のチャットエクスポートではありません。';
+
+  @override
+  String get chatDataControlsImportEmpty => 'そのファイルにはチャットがありません。';
+
+  @override
+  String get chatDataControlsImportTooLarge => 'そのファイルは大きすぎて、一度にインポートできません。';
+
+  @override
+  String chatDataControlsImportBadEntry(int position) => 'ファイル内の $position 番目のチャットはインポートできません。';
+
+  @override
+  String get chatDataControlsImportUnknown => 'サーバーから応答がなかったため、チャットがインポートされたかどうかは不明です。もう一度インポートする前に、チャットを確認してください。2 回インポートするとコピーが追加されます。';
+
+  @override
+  String chatDataControlsImported(int count) => 'インポートが完了しました。インポートしたチャット: $count';
+
+  @override
+  String get chatDataControlsImportedSyncNote => '一部は、次回の同期後に表示されます。';
+
+  @override
+  String get chatDataControlsManageSection => 'すべてのチャット';
+
+  @override
+  String get chatDataControlsArchiveAll => 'すべてのチャットをアーカイブ';
+
+  @override
+  String get chatDataControlsArchiveAllMessage => 'サーバー上のすべてのチャットをアーカイブしますか？後でアーカイブを解除できます。';
+
+  @override
+  String get chatDataControlsArchivedAll => 'すべてのチャットをアーカイブしました。';
+
+  @override
+  String get chatDataControlsUnarchiveAll => 'すべてのチャットのアーカイブを解除';
+
+  @override
+  String get chatDataControlsUnarchiveAllMessage => 'サーバー上のアーカイブ済みのチャットすべてのアーカイブを解除しますか？';
+
+  @override
+  String get chatDataControlsUnarchivedAll => 'すべてのチャットのアーカイブを解除しました。';
+
+  @override
+  String get chatDataControlsUnshareAll => 'すべての共有リンクを削除';
+
+  @override
+  String get chatDataControlsUnshareAllMessage => '作成したすべての共有リンクを削除しますか？リンクを知っているユーザーはアクセスできなくなります。チャット自体は残ります。';
+
+  @override
+  String get chatDataControlsUnsharedAll => 'すべての共有リンクを削除しました。';
+
+  @override
+  String get chatDataControlsDeleteAll => 'すべてのチャットを削除';
+
+  @override
+  String chatDataControlsDeleteAllMessage(Object account, Object server) => '$server 上の $account のすべてのチャットを削除しますか？この操作は元に戻せません。このデバイスにのみ存在するチャットは残ります。';
+
+  @override
+  String get chatDataControlsDeletedAll => 'すべてのチャットを削除しました。';
+
+  @override
+  String chatDataControlsDeleteUnsentMessage(int edits, int replies) => 'サーバーにまだ送信されていません — 変更のあるチャット: $edits、返信がキューに入っているチャット: $replies。削除すると、これらは破棄されます。';
+
+  @override
+  String get chatDataControlsDiscardAndDeleteConfirm => '破棄してすべてのチャットを削除';
+
+  @override
+  String get chatDataControlsResponseRunning => '返信がまだ実行中です。停止してから、もう一度お試しください。';
+
+  @override
+  String get chatDataControlsWorkChanged => '待機している間に、未送信の変更がこのデバイスに追加されました。何も削除されていません。内容を確認して、もう一度お試しください。';
+
+  @override
+  String get chatDataControlsLocalChanged => '待機している間に、このデバイスにのみあったチャットがサーバーに届きました。何も変更されていません。内容を確認して、もう一度お試しください。';
+
+  @override
+  String get chatDataControlsRefused => 'サーバーはその操作を実行できませんでした。何も変更されていません。';
+
+  @override
+  String get chatDataControlsUnknown => 'サーバーから応答がなかったため、結果は不明です。チャットを確認してください。もう一度実行しても問題ありません。';
+
+  @override
+  String get chatDataControlsForbidden => 'このアカウントには、その操作を行う権限がありません。';
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -4004,6 +5252,150 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get slidingSidebarDescription => '노트, 터미널, 채널을 탭 대신 채팅 목록 위에 표시하고, 휴대폰에서는 채팅 일부가 계속 보이게 합니다.';
+
+  @override
+  String advancedRequiredMessage(Object feature) => '$feature은(는) 고급 기능입니다. 사용하려면 고급을 켜세요. 이미 설정된 항목은 계속 작동합니다.';
+
+  @override
+  String get cancel => '취소';
+
+  @override
+  String get chatDataControlsTitle => '데이터 제어';
+
+  @override
+  String get chatDataControlsAccountChanged => '계정이 변경되었습니다. 뒤로 가서 데이터 관리를 다시 여세요.';
+
+  @override
+  String get chatDataControlsAccountUnknown => '아직 이 계정을 확인하지 못했습니다. 동기화한 후 다시 시도하세요.';
+
+  @override
+  String get chatDataControlsNoAccount => '채팅을 관리하려면 Open WebUI 계정에 로그인하세요.';
+
+  @override
+  String chatDataControlsStoredOn(Object account, Object server) => '$server에 있는 $account의 채팅';
+
+  @override
+  String chatDataControlsLocalOnly(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '채팅 $count개가 이 기기에만 있습니다');
+
+  @override
+  String chatDataControlsUnsent(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '채팅 $count개에 서버가 받지 못한 변경 사항이 있습니다');
+
+  @override
+  String get chatDataControlsUnsyncedNote => '내보내기에는 이 항목이 전송될 때까지 포함되지 않습니다.';
+
+  @override
+  String get chatDataControlsSyncNow => '지금 동기화';
+
+  @override
+  String get chatDataControlsBackupSection => '내보내기 및 가져오기';
+
+  @override
+  String get chatDataControlsMediaNote => '내보내기에는 서버에 저장된 채팅 기록, 설정, 첨부 파일 참조가 포함됩니다. 첨부된 파일과 이미지 자체는 포함되지 않습니다.';
+
+  @override
+  String get chatDataControlsExportLibrary => '모든 채팅 내보내기';
+
+  @override
+  String chatDataControlsExportConfirmMessage(Object account, Object server) => '$server에 저장된 $account의 채팅을 저장합니다. 이 기기에만 있는 채팅과 서버가 받지 못한 변경 사항은 포함되지 않습니다.';
+
+  @override
+  String chatDataControlsExportReady(int count) => '내보내기가 준비되었습니다. 저장된 채팅: $count';
+
+  @override
+  String get chatDataControlsExportFailed => '아무것도 저장되지 않았습니다. 내보내기가 중단되었거나 완료되지 않았습니다.';
+
+  @override
+  String get chatDataControlsImport => '채팅 가져오기';
+
+  @override
+  String get chatDataControlsImportAction => '가져오기';
+
+  @override
+  String chatDataControlsImportConfirmMessage(Object account, Object server, int chats, int messages) => '파일의 채팅을 $server의 $account에 추가할까요? 채팅: $chats. 메시지: $messages. 이미 있는 채팅은 대체되지 않으며, 가져오면 사본이 추가됩니다.';
+
+  @override
+  String get chatDataControlsImportInvalid => '이 파일은 Open WebUI 채팅 내보내기 파일이 아닙니다.';
+
+  @override
+  String get chatDataControlsImportEmpty => '이 파일에는 채팅이 없습니다.';
+
+  @override
+  String get chatDataControlsImportTooLarge => '이 파일은 너무 커서 한 번에 가져올 수 없습니다.';
+
+  @override
+  String chatDataControlsImportBadEntry(int position) => '파일의 $position번째 채팅을 가져올 수 없습니다.';
+
+  @override
+  String get chatDataControlsImportUnknown => '서버가 응답하지 않아 채팅을 가져왔는지 알 수 없습니다. 다시 가져오기 전에 채팅을 확인하세요. 두 번 가져오면 사본이 추가됩니다.';
+
+  @override
+  String chatDataControlsImported(int count) => '가져오기가 완료되었습니다. 가져온 채팅: $count';
+
+  @override
+  String get chatDataControlsImportedSyncNote => '일부는 다음 동기화 후에 표시됩니다.';
+
+  @override
+  String get chatDataControlsManageSection => '모든 채팅';
+
+  @override
+  String get chatDataControlsArchiveAll => '모든 채팅 보관';
+
+  @override
+  String get chatDataControlsArchiveAllMessage => '서버에 있는 모든 채팅을 보관할까요? 나중에 보관을 해제할 수 있습니다.';
+
+  @override
+  String get chatDataControlsArchivedAll => '모든 채팅을 보관했습니다.';
+
+  @override
+  String get chatDataControlsUnarchiveAll => '모든 채팅 보관 해제';
+
+  @override
+  String get chatDataControlsUnarchiveAllMessage => '서버에 보관된 모든 채팅의 보관을 해제할까요?';
+
+  @override
+  String get chatDataControlsUnarchivedAll => '모든 채팅의 보관을 해제했습니다.';
+
+  @override
+  String get chatDataControlsUnshareAll => '모든 공유 링크 제거';
+
+  @override
+  String get chatDataControlsUnshareAllMessage => '내가 만든 모든 공유 링크를 제거할까요? 링크가 있는 사람은 더 이상 접근할 수 없습니다. 채팅은 그대로 유지됩니다.';
+
+  @override
+  String get chatDataControlsUnsharedAll => '모든 공유 링크를 제거했습니다.';
+
+  @override
+  String get chatDataControlsDeleteAll => '모든 채팅 삭제';
+
+  @override
+  String chatDataControlsDeleteAllMessage(Object account, Object server) => '$server에 있는 $account의 모든 채팅을 삭제할까요? 이 작업은 되돌릴 수 없습니다. 이 기기에만 있는 채팅은 유지됩니다.';
+
+  @override
+  String get chatDataControlsDeletedAll => '모든 채팅을 삭제했습니다.';
+
+  @override
+  String chatDataControlsDeleteUnsentMessage(int edits, int replies) => '아직 서버로 보내지 않음 — 변경 사항이 있는 채팅: $edits, 답장이 대기 중인 채팅: $replies. 삭제하면 이 항목은 버려집니다.';
+
+  @override
+  String get chatDataControlsDiscardAndDeleteConfirm => '버리고 모든 채팅 삭제';
+
+  @override
+  String get chatDataControlsResponseRunning => '답변이 아직 진행 중입니다. 중지한 후 다시 시도하세요.';
+
+  @override
+  String get chatDataControlsWorkChanged => '기다리는 동안 이 기기에 전송되지 않은 변경 사항이 생겼습니다. 삭제된 내용은 없습니다. 검토한 후 다시 시도하세요.';
+
+  @override
+  String get chatDataControlsLocalChanged => '기다리는 동안 이 기기에만 있던 채팅이 서버에 도달했습니다. 변경된 내용은 없습니다. 검토한 후 다시 시도하세요.';
+
+  @override
+  String get chatDataControlsRefused => '서버가 해당 작업을 수행하지 못했습니다. 변경된 내용은 없습니다.';
+
+  @override
+  String get chatDataControlsUnknown => '서버가 응답하지 않아 결과를 알 수 없습니다. 채팅을 확인하세요. 다시 실행해도 안전합니다.';
+
+  @override
+  String get chatDataControlsForbidden => '이 계정은 해당 작업을 할 수 없습니다.';
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -4416,6 +5808,150 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get slidingSidebarDescription => 'Toont Notities, Terminal en Kanalen boven je chats in plaats van als tabbladen, en houdt op een telefoon een deel van de chat in beeld.';
+
+  @override
+  String advancedRequiredMessage(Object feature) => '$feature hoort bij Geavanceerd. Zet Geavanceerd aan om het te gebruiken. Wat al is ingesteld, blijft werken.';
+
+  @override
+  String get cancel => 'Annuleren';
+
+  @override
+  String get chatDataControlsTitle => 'Gegevensbeheer';
+
+  @override
+  String get chatDataControlsAccountChanged => 'Het account is gewijzigd. Ga terug en open Gegevensbeheer opnieuw.';
+
+  @override
+  String get chatDataControlsAccountUnknown => 'Dit account kon nog niet worden geïdentificeerd. Synchroniseer en probeer het opnieuw.';
+
+  @override
+  String get chatDataControlsNoAccount => 'Log in bij een Open WebUI-account om de chats ervan te beheren.';
+
+  @override
+  String chatDataControlsStoredOn(Object account, Object server) => 'Chats van $account op $server';
+
+  @override
+  String chatDataControlsLocalOnly(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '1 chat staat alleen op dit apparaat', other: '$count chats staan alleen op dit apparaat');
+
+  @override
+  String chatDataControlsUnsent(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '1 chat heeft wijzigingen die de server niet heeft ontvangen', other: '$count chats hebben wijzigingen die de server niet heeft ontvangen');
+
+  @override
+  String get chatDataControlsUnsyncedNote => 'Een export laat deze weg totdat ze zijn verzonden.';
+
+  @override
+  String get chatDataControlsSyncNow => 'Nu synchroniseren';
+
+  @override
+  String get chatDataControlsBackupSection => 'Exporteren en importeren';
+
+  @override
+  String get chatDataControlsMediaNote => 'Een export bevat de chatgeschiedenis, instellingen en verwijzingen naar bijlagen die op de server zijn opgeslagen. De bijgevoegde bestanden en afbeeldingen zelf zijn niet inbegrepen.';
+
+  @override
+  String get chatDataControlsExportLibrary => 'Alle chats exporteren';
+
+  @override
+  String chatDataControlsExportConfirmMessage(Object account, Object server) => 'Dit slaat de chats van $account op die op $server staan. Chats die alleen op dit apparaat bestaan en wijzigingen die de server niet heeft ontvangen, zijn niet inbegrepen.';
+
+  @override
+  String chatDataControlsExportReady(int count) => 'Export gereed. Opgeslagen chats: $count';
+
+  @override
+  String get chatDataControlsExportFailed => 'Er is niets opgeslagen. De export is onderbroken of onvolledig.';
+
+  @override
+  String get chatDataControlsImport => 'Chats importeren';
+
+  @override
+  String get chatDataControlsImportAction => 'Importeren';
+
+  @override
+  String chatDataControlsImportConfirmMessage(Object account, Object server, int chats, int messages) => 'De chats uit het bestand toevoegen aan $account op $server? Chats: $chats. Berichten: $messages. Chats die er al zijn, worden niet vervangen; importeren voegt kopieën toe.';
+
+  @override
+  String get chatDataControlsImportInvalid => 'Dat bestand is geen Open WebUI-chatexport.';
+
+  @override
+  String get chatDataControlsImportEmpty => 'Dat bestand bevat geen chats.';
+
+  @override
+  String get chatDataControlsImportTooLarge => 'Dat bestand is te groot om in één keer te importeren.';
+
+  @override
+  String chatDataControlsImportBadEntry(int position) => 'Chat nummer $position in het bestand kan niet worden geïmporteerd.';
+
+  @override
+  String get chatDataControlsImportUnknown => 'De server antwoordde niet, dus het is niet bekend of de chats zijn geïmporteerd. Controleer je chats voordat je opnieuw importeert; twee keer importeren voegt kopieën toe.';
+
+  @override
+  String chatDataControlsImported(int count) => 'Import voltooid. Geïmporteerde chats: $count';
+
+  @override
+  String get chatDataControlsImportedSyncNote => 'Sommige verschijnen hier na de volgende synchronisatie.';
+
+  @override
+  String get chatDataControlsManageSection => 'Alle chats';
+
+  @override
+  String get chatDataControlsArchiveAll => 'Alle chats archiveren';
+
+  @override
+  String get chatDataControlsArchiveAllMessage => 'Al je chats op de server archiveren? Je kunt ze later weer uit het archief halen.';
+
+  @override
+  String get chatDataControlsArchivedAll => 'Alle chats gearchiveerd.';
+
+  @override
+  String get chatDataControlsUnarchiveAll => 'Alle chats uit archief halen';
+
+  @override
+  String get chatDataControlsUnarchiveAllMessage => 'Al je gearchiveerde chats op de server uit het archief halen?';
+
+  @override
+  String get chatDataControlsUnarchivedAll => 'Alle chats uit het archief gehaald.';
+
+  @override
+  String get chatDataControlsUnshareAll => 'Alle deellinks verwijderen';
+
+  @override
+  String get chatDataControlsUnshareAllMessage => 'Alle deellinks die je hebt gemaakt verwijderen? Mensen met een link verliezen toegang. De chats blijven bestaan.';
+
+  @override
+  String get chatDataControlsUnsharedAll => 'Alle deellinks verwijderd.';
+
+  @override
+  String get chatDataControlsDeleteAll => 'Alle chats verwijderen';
+
+  @override
+  String chatDataControlsDeleteAllMessage(Object account, Object server) => 'Alle chats van $account op $server verwijderen? Dit kan niet ongedaan worden gemaakt. Chats die alleen op dit apparaat bestaan, blijven behouden.';
+
+  @override
+  String get chatDataControlsDeletedAll => 'Alle chats verwijderd.';
+
+  @override
+  String chatDataControlsDeleteUnsentMessage(int edits, int replies) => 'Nog niet naar de server verzonden — chats met wijzigingen: $edits; chats met reacties in de wachtrij: $replies. Bij het verwijderen worden ze genegeerd.';
+
+  @override
+  String get chatDataControlsDiscardAndDeleteConfirm => 'Negeren en alle chats verwijderen';
+
+  @override
+  String get chatDataControlsResponseRunning => 'Er loopt nog een reactie. Stop die en probeer het opnieuw.';
+
+  @override
+  String get chatDataControlsWorkChanged => 'Er verschenen tijdens het wachten niet-verzonden wijzigingen op dit apparaat. Er is niets verwijderd. Controleer het en probeer het opnieuw.';
+
+  @override
+  String get chatDataControlsLocalChanged => 'Een chat die alleen op dit apparaat stond, heeft tijdens het wachten de server bereikt. Er is niets gewijzigd. Controleer het en probeer het opnieuw.';
+
+  @override
+  String get chatDataControlsRefused => 'De server kon dat niet doen. Er is niets gewijzigd.';
+
+  @override
+  String get chatDataControlsUnknown => 'De server antwoordde niet, dus het resultaat is onbekend. Controleer je chats; het opnieuw doen is veilig.';
+
+  @override
+  String get chatDataControlsForbidden => 'Dit account mag dat niet doen.';
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -4828,6 +6364,150 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get slidingSidebarDescription => 'Pokazuje Notatki, Terminal i Kanały nad listą czatów zamiast jako karty, a na telefonie zostawia część czatu na widoku.';
+
+  @override
+  String advancedRequiredMessage(Object feature) => '$feature to funkcja trybu Zaawansowane. Włącz go, aby z niej korzystać. To, co już skonfigurowano, nadal działa.';
+
+  @override
+  String get cancel => 'Anuluj';
+
+  @override
+  String get chatDataControlsTitle => 'Kontrola danych';
+
+  @override
+  String get chatDataControlsAccountChanged => 'Konto się zmieniło. Wróć i otwórz ponownie Zarządzanie danymi.';
+
+  @override
+  String get chatDataControlsAccountUnknown => 'Nie udało się jeszcze zidentyfikować tego konta. Zsynchronizuj i spróbuj ponownie.';
+
+  @override
+  String get chatDataControlsNoAccount => 'Zaloguj się na konto Open WebUI, aby zarządzać jego czatami.';
+
+  @override
+  String chatDataControlsStoredOn(Object account, Object server) => 'Czaty konta $account na serwerze $server';
+
+  @override
+  String chatDataControlsLocalOnly(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '$count czat jest tylko na tym urządzeniu', few: '$count czaty są tylko na tym urządzeniu', many: '$count czatów jest tylko na tym urządzeniu', other: '$count czatu jest tylko na tym urządzeniu');
+
+  @override
+  String chatDataControlsUnsent(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '$count czat ma zmiany, których serwer nie otrzymał', few: '$count czaty mają zmiany, których serwer nie otrzymał', many: '$count czatów ma zmiany, których serwer nie otrzymał', other: '$count czatu ma zmiany, których serwer nie otrzymał');
+
+  @override
+  String get chatDataControlsUnsyncedNote => 'Eksport pomija je, dopóki nie zostaną wysłane.';
+
+  @override
+  String get chatDataControlsSyncNow => 'Synchronizuj teraz';
+
+  @override
+  String get chatDataControlsBackupSection => 'Eksport i import';
+
+  @override
+  String get chatDataControlsMediaNote => 'Eksport zawiera historię czatów, ustawienia i odwołania do załączników zapisane na serwerze. Same załączone pliki i obrazy nie są uwzględniane.';
+
+  @override
+  String get chatDataControlsExportLibrary => 'Eksportuj wszystkie czaty';
+
+  @override
+  String chatDataControlsExportConfirmMessage(Object account, Object server) => 'Zapisuje czaty konta $account przechowywane na serwerze $server. Czaty istniejące tylko na tym urządzeniu oraz zmiany, których serwer nie otrzymał, nie są uwzględniane.';
+
+  @override
+  String chatDataControlsExportReady(int count) => 'Eksport gotowy. Zapisane czaty: $count';
+
+  @override
+  String get chatDataControlsExportFailed => 'Nic nie zostało zapisane. Eksport został przerwany lub jest niekompletny.';
+
+  @override
+  String get chatDataControlsImport => 'Importuj czaty';
+
+  @override
+  String get chatDataControlsImportAction => 'Importuj';
+
+  @override
+  String chatDataControlsImportConfirmMessage(Object account, Object server, int chats, int messages) => 'Dodać czaty z pliku do konta $account na serwerze $server? Czaty: $chats. Wiadomości: $messages. Czaty, które już tam są, nie zostaną zastąpione; import dodaje kopie.';
+
+  @override
+  String get chatDataControlsImportInvalid => 'Ten plik nie jest eksportem czatów Open WebUI.';
+
+  @override
+  String get chatDataControlsImportEmpty => 'Ten plik nie zawiera czatów.';
+
+  @override
+  String get chatDataControlsImportTooLarge => 'Ten plik jest zbyt duży, aby zaimportować go w jednym kroku.';
+
+  @override
+  String chatDataControlsImportBadEntry(int position) => 'Nie można zaimportować czatu numer $position z pliku.';
+
+  @override
+  String get chatDataControlsImportUnknown => 'Serwer nie odpowiedział, więc nie wiadomo, czy czaty zostały zaimportowane. Zanim zaimportujesz ponownie, sprawdź swoje czaty; dwukrotny import dodaje kopie.';
+
+  @override
+  String chatDataControlsImported(int count) => 'Import zakończony. Zaimportowane czaty: $count';
+
+  @override
+  String get chatDataControlsImportedSyncNote => 'Niektóre pojawią się tutaj po następnej synchronizacji.';
+
+  @override
+  String get chatDataControlsManageSection => 'Wszystkie czaty';
+
+  @override
+  String get chatDataControlsArchiveAll => 'Archiwizuj wszystkie czaty';
+
+  @override
+  String get chatDataControlsArchiveAllMessage => 'Zarchiwizować wszystkie Twoje czaty na serwerze? Później możesz je przywrócić z archiwum.';
+
+  @override
+  String get chatDataControlsArchivedAll => 'Zarchiwizowano wszystkie czaty.';
+
+  @override
+  String get chatDataControlsUnarchiveAll => 'Przywróć wszystkie czaty z archiwum';
+
+  @override
+  String get chatDataControlsUnarchiveAllMessage => 'Przywrócić z archiwum wszystkie zarchiwizowane czaty na serwerze?';
+
+  @override
+  String get chatDataControlsUnarchivedAll => 'Przywrócono wszystkie czaty z archiwum.';
+
+  @override
+  String get chatDataControlsUnshareAll => 'Usuń wszystkie linki do udostępniania';
+
+  @override
+  String get chatDataControlsUnshareAllMessage => 'Usunąć wszystkie utworzone przez Ciebie linki do udostępniania? Osoby mające link utracą dostęp. Czaty pozostaną.';
+
+  @override
+  String get chatDataControlsUnsharedAll => 'Usunięto wszystkie linki udostępniania.';
+
+  @override
+  String get chatDataControlsDeleteAll => 'Usuń wszystkie czaty';
+
+  @override
+  String chatDataControlsDeleteAllMessage(Object account, Object server) => 'Usunąć wszystkie czaty konta $account na serwerze $server? Tej operacji nie można cofnąć. Czaty istniejące tylko na tym urządzeniu zostaną zachowane.';
+
+  @override
+  String get chatDataControlsDeletedAll => 'Usunięto wszystkie czaty.';
+
+  @override
+  String chatDataControlsDeleteUnsentMessage(int edits, int replies) => 'Jeszcze nie wysłano na serwer — czaty ze zmianami: $edits; czaty z odpowiedziami w kolejce: $replies. Usunięcie je odrzuci.';
+
+  @override
+  String get chatDataControlsDiscardAndDeleteConfirm => 'Odrzuć i usuń wszystkie czaty';
+
+  @override
+  String get chatDataControlsResponseRunning => 'Odpowiedź jest nadal generowana. Zatrzymaj ją i spróbuj ponownie.';
+
+  @override
+  String get chatDataControlsWorkChanged => 'Podczas oczekiwania na tym urządzeniu pojawiły się niewysłane zmiany. Nic nie zostało usunięte. Sprawdź i spróbuj ponownie.';
+
+  @override
+  String get chatDataControlsLocalChanged => 'Czat, który istniał tylko na tym urządzeniu, dotarł na serwer podczas oczekiwania. Nic nie zostało zmienione. Sprawdź i spróbuj ponownie.';
+
+  @override
+  String get chatDataControlsRefused => 'Serwer nie mógł tego wykonać. Nic nie zostało zmienione.';
+
+  @override
+  String get chatDataControlsUnknown => 'Serwer nie odpowiedział, więc wynik jest nieznany. Sprawdź swoje czaty; ponowne wykonanie jest bezpieczne.';
+
+  @override
+  String get chatDataControlsForbidden => 'To konto nie ma uprawnień do wykonania tej operacji.';
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -5240,6 +6920,150 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get slidingSidebarDescription => 'Показывает заметки, терминал и каналы над списком чатов, а не вкладками, и на телефоне оставляет часть чата видимой.';
+
+  @override
+  String advancedRequiredMessage(Object feature) => '$feature относится к расширенным функциям. Включите «Расширенные», чтобы пользоваться этим. Всё уже настроенное продолжает работать.';
+
+  @override
+  String get cancel => 'Отмена';
+
+  @override
+  String get chatDataControlsTitle => 'Управление данными';
+
+  @override
+  String get chatDataControlsAccountChanged => 'Аккаунт изменился. Вернитесь назад и снова откройте «Управление данными».';
+
+  @override
+  String get chatDataControlsAccountUnknown => 'Этот аккаунт пока не удалось определить. Выполните синхронизацию и повторите попытку.';
+
+  @override
+  String get chatDataControlsNoAccount => 'Войдите в аккаунт Open WebUI, чтобы управлять его чатами.';
+
+  @override
+  String chatDataControlsStoredOn(Object account, Object server) => 'Чаты аккаунта $account на сервере $server';
+
+  @override
+  String chatDataControlsLocalOnly(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '$count чат есть только на этом устройстве', few: '$count чата есть только на этом устройстве', many: '$count чатов есть только на этом устройстве', other: '$count чата есть только на этом устройстве');
+
+  @override
+  String chatDataControlsUnsent(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'В $count чате есть изменения, которые сервер не получил', few: 'В $count чатах есть изменения, которые сервер не получил', many: 'В $count чатах есть изменения, которые сервер не получил', other: 'В $count чата есть изменения, которые сервер не получил');
+
+  @override
+  String get chatDataControlsUnsyncedNote => 'Экспорт не включает их, пока они не отправлены.';
+
+  @override
+  String get chatDataControlsSyncNow => 'Синхронизировать сейчас';
+
+  @override
+  String get chatDataControlsBackupSection => 'Экспорт и импорт';
+
+  @override
+  String get chatDataControlsMediaNote => 'Экспорт содержит историю чатов, настройки и ссылки на вложения, сохранённые на сервере. Сами прикреплённые файлы и изображения в него не входят.';
+
+  @override
+  String get chatDataControlsExportLibrary => 'Экспортировать все чаты';
+
+  @override
+  String chatDataControlsExportConfirmMessage(Object account, Object server) => 'Будут сохранены чаты аккаунта $account, хранящиеся на сервере $server. Чаты, существующие только на этом устройстве, и изменения, которые сервер не получил, не включаются.';
+
+  @override
+  String chatDataControlsExportReady(int count) => 'Экспорт готов. Сохранено чатов: $count';
+
+  @override
+  String get chatDataControlsExportFailed => 'Ничего не сохранено. Экспорт был прерван или неполон.';
+
+  @override
+  String get chatDataControlsImport => 'Импортировать чаты';
+
+  @override
+  String get chatDataControlsImportAction => 'Импортировать';
+
+  @override
+  String chatDataControlsImportConfirmMessage(Object account, Object server, int chats, int messages) => 'Добавить чаты из файла в аккаунт $account на сервере $server? Чатов: $chats. Сообщений: $messages. Уже существующие чаты не заменяются; при импорте добавляются копии.';
+
+  @override
+  String get chatDataControlsImportInvalid => 'Этот файл не является экспортом чатов Open WebUI.';
+
+  @override
+  String get chatDataControlsImportEmpty => 'В этом файле нет чатов.';
+
+  @override
+  String get chatDataControlsImportTooLarge => 'Этот файл слишком велик, чтобы импортировать его за один шаг.';
+
+  @override
+  String chatDataControlsImportBadEntry(int position) => 'Чат номер $position в файле не удаётся импортировать.';
+
+  @override
+  String get chatDataControlsImportUnknown => 'Сервер не ответил, поэтому неизвестно, были ли чаты импортированы. Прежде чем импортировать снова, проверьте свои чаты; повторный импорт добавляет копии.';
+
+  @override
+  String chatDataControlsImported(int count) => 'Импорт завершён. Импортировано чатов: $count';
+
+  @override
+  String get chatDataControlsImportedSyncNote => 'Часть чатов появится здесь после следующей синхронизации.';
+
+  @override
+  String get chatDataControlsManageSection => 'Все чаты';
+
+  @override
+  String get chatDataControlsArchiveAll => 'Архивировать все чаты';
+
+  @override
+  String get chatDataControlsArchiveAllMessage => 'Архивировать все ваши чаты на сервере? Позже их можно вернуть из архива.';
+
+  @override
+  String get chatDataControlsArchivedAll => 'Все чаты заархивированы.';
+
+  @override
+  String get chatDataControlsUnarchiveAll => 'Вернуть все чаты из архива';
+
+  @override
+  String get chatDataControlsUnarchiveAllMessage => 'Вернуть из архива все ваши архивные чаты на сервере?';
+
+  @override
+  String get chatDataControlsUnarchivedAll => 'Все чаты извлечены из архива.';
+
+  @override
+  String get chatDataControlsUnshareAll => 'Удалить все ссылки для доступа';
+
+  @override
+  String get chatDataControlsUnshareAllMessage => 'Удалить все созданные вами ссылки для доступа? Те, у кого есть ссылка, потеряют доступ. Сами чаты останутся.';
+
+  @override
+  String get chatDataControlsUnsharedAll => 'Все ссылки для общего доступа удалены.';
+
+  @override
+  String get chatDataControlsDeleteAll => 'Удалить все чаты';
+
+  @override
+  String chatDataControlsDeleteAllMessage(Object account, Object server) => 'Удалить все чаты аккаунта $account на сервере $server? Это действие нельзя отменить. Чаты, существующие только на этом устройстве, будут сохранены.';
+
+  @override
+  String get chatDataControlsDeletedAll => 'Все чаты удалены.';
+
+  @override
+  String chatDataControlsDeleteUnsentMessage(int edits, int replies) => 'Ещё не отправлено на сервер — чатов с изменениями: $edits; чатов с ответами в очереди: $replies. При удалении они будут потеряны.';
+
+  @override
+  String get chatDataControlsDiscardAndDeleteConfirm => 'Отбросить и удалить все чаты';
+
+  @override
+  String get chatDataControlsResponseRunning => 'Ответ ещё формируется. Остановите его и повторите попытку.';
+
+  @override
+  String get chatDataControlsWorkChanged => 'Пока шло ожидание, на этом устройстве появились неотправленные изменения. Ничего не удалено. Проверьте и повторите попытку.';
+
+  @override
+  String get chatDataControlsLocalChanged => 'Пока шло ожидание, чат, существовавший только на этом устройстве, попал на сервер. Ничего не изменено. Проверьте и повторите попытку.';
+
+  @override
+  String get chatDataControlsRefused => 'Сервер не смог это выполнить. Ничего не изменено.';
+
+  @override
+  String get chatDataControlsUnknown => 'Сервер не ответил, поэтому результат неизвестен. Проверьте свои чаты; повторное выполнение безопасно.';
+
+  @override
+  String get chatDataControlsForbidden => 'Этому аккаунту это действие не разрешено.';
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -5652,6 +7476,150 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get slidingSidebarDescription => 'Zobrazuje Poznámky, Terminál a Kanály nad vašimi chatmi namiesto kariet a na telefóne necháva časť chatu viditeľnú.';
+
+  @override
+  String advancedRequiredMessage(Object feature) => '$feature je funkcia režimu Pokročilé. Zapnite Pokročilé, ak ju chcete používať. Všetko, čo je už nastavené, ďalej funguje.';
+
+  @override
+  String get cancel => 'Zrušiť';
+
+  @override
+  String get chatDataControlsTitle => 'Správa údajov';
+
+  @override
+  String get chatDataControlsAccountChanged => 'Účet sa zmenil. Vráťte sa späť a znova otvorte Správu údajov.';
+
+  @override
+  String get chatDataControlsAccountUnknown => 'Tento účet sa zatiaľ nepodarilo identifikovať. Synchronizujte a skúste to znova.';
+
+  @override
+  String get chatDataControlsNoAccount => 'Prihláste sa do účtu Open WebUI, aby ste mohli spravovať jeho chaty.';
+
+  @override
+  String chatDataControlsStoredOn(Object account, Object server) => 'Chaty účtu $account na serveri $server';
+
+  @override
+  String chatDataControlsLocalOnly(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '$count chat je len v tomto zariadení', few: '$count chaty sú len v tomto zariadení', many: '$count chatu je len v tomto zariadení', other: '$count chatov je len v tomto zariadení');
+
+  @override
+  String chatDataControlsUnsent(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: '$count chat má zmeny, ktoré server neprijal', few: '$count chaty majú zmeny, ktoré server neprijal', many: '$count chatu má zmeny, ktoré server neprijal', other: '$count chatov má zmeny, ktoré server neprijal');
+
+  @override
+  String get chatDataControlsUnsyncedNote => 'Export ich vynechá, kým nebudú odoslané.';
+
+  @override
+  String get chatDataControlsSyncNow => 'Synchronizovať teraz';
+
+  @override
+  String get chatDataControlsBackupSection => 'Export a import';
+
+  @override
+  String get chatDataControlsMediaNote => 'Export obsahuje históriu chatov, nastavenia a odkazy na prílohy uložené na serveri. Samotné pripojené súbory a obrázky zahrnuté nie sú.';
+
+  @override
+  String get chatDataControlsExportLibrary => 'Exportovať všetky chaty';
+
+  @override
+  String chatDataControlsExportConfirmMessage(Object account, Object server) => 'Tým sa uložia chaty účtu $account uložené na serveri $server. Chaty, ktoré existujú len na tomto zariadení, a zmeny, ktoré server neprijal, nie sú zahrnuté.';
+
+  @override
+  String chatDataControlsExportReady(int count) => 'Export je pripravený. Uložených chatov: $count';
+
+  @override
+  String get chatDataControlsExportFailed => 'Nič sa neuložilo. Export bol prerušený alebo je neúplný.';
+
+  @override
+  String get chatDataControlsImport => 'Importovať chaty';
+
+  @override
+  String get chatDataControlsImportAction => 'Importovať';
+
+  @override
+  String chatDataControlsImportConfirmMessage(Object account, Object server, int chats, int messages) => 'Pridať chaty zo súboru k účtu $account na serveri $server? Chaty: $chats. Správy: $messages. Chaty, ktoré tam už sú, sa nenahrádzajú; import pridá kópie.';
+
+  @override
+  String get chatDataControlsImportInvalid => 'Tento súbor nie je exportom chatov z Open WebUI.';
+
+  @override
+  String get chatDataControlsImportEmpty => 'Tento súbor neobsahuje žiadne chaty.';
+
+  @override
+  String get chatDataControlsImportTooLarge => 'Tento súbor je príliš veľký na import naraz.';
+
+  @override
+  String chatDataControlsImportBadEntry(int position) => 'Chat číslo $position v súbore sa nedá importovať.';
+
+  @override
+  String get chatDataControlsImportUnknown => 'Server neodpovedal, takže nie je známe, či sa chaty importovali. Pred ďalším importom skontrolujte svoje chaty; dvojitý import pridá kópie.';
+
+  @override
+  String chatDataControlsImported(int count) => 'Import dokončený. Importovaných chatov: $count';
+
+  @override
+  String get chatDataControlsImportedSyncNote => 'Niektoré sa tu zobrazia po ďalšej synchronizácii.';
+
+  @override
+  String get chatDataControlsManageSection => 'Všetky chaty';
+
+  @override
+  String get chatDataControlsArchiveAll => 'Archivovať všetky chaty';
+
+  @override
+  String get chatDataControlsArchiveAllMessage => 'Archivovať na serveri všetky vaše chaty? Neskôr ich môžete obnoviť z archívu.';
+
+  @override
+  String get chatDataControlsArchivedAll => 'Všetky chaty boli archivované.';
+
+  @override
+  String get chatDataControlsUnarchiveAll => 'Obnoviť všetky chaty z archívu';
+
+  @override
+  String get chatDataControlsUnarchiveAllMessage => 'Obnoviť na serveri z archívu všetky vaše archivované chaty?';
+
+  @override
+  String get chatDataControlsUnarchivedAll => 'Všetky chaty boli obnovené z archívu.';
+
+  @override
+  String get chatDataControlsUnshareAll => 'Odstrániť všetky odkazy na zdieľanie';
+
+  @override
+  String get chatDataControlsUnshareAllMessage => 'Odstrániť všetky odkazy na zdieľanie, ktoré ste vytvorili? Ľudia s odkazom stratia prístup. Chaty zostanú.';
+
+  @override
+  String get chatDataControlsUnsharedAll => 'Všetky odkazy na zdieľanie boli odstránené.';
+
+  @override
+  String get chatDataControlsDeleteAll => 'Odstrániť všetky chaty';
+
+  @override
+  String chatDataControlsDeleteAllMessage(Object account, Object server) => 'Odstrániť všetky chaty účtu $account na serveri $server? Túto akciu nemožno vrátiť späť. Chaty, ktoré existujú len na tomto zariadení, zostanú zachované.';
+
+  @override
+  String get chatDataControlsDeletedAll => 'Všetky chaty boli odstránené.';
+
+  @override
+  String chatDataControlsDeleteUnsentMessage(int edits, int replies) => 'Na server ešte neodoslané – chaty so zmenami: $edits; chaty s odpoveďami vo fronte: $replies. Odstránením sa zahodia.';
+
+  @override
+  String get chatDataControlsDiscardAndDeleteConfirm => 'Zahodiť a odstrániť všetky chaty';
+
+  @override
+  String get chatDataControlsResponseRunning => 'Odpoveď sa ešte generuje. Zastavte ju a skúste to znova.';
+
+  @override
+  String get chatDataControlsWorkChanged => 'Na tomto zariadení sa počas čakania objavili neodoslané zmeny. Nič sa neodstránilo. Skontrolujte to a skúste to znova.';
+
+  @override
+  String get chatDataControlsLocalChanged => 'Chat, ktorý bol len na tomto zariadení, sa počas čakania dostal na server. Nič sa nezmenilo. Skontrolujte to a skúste to znova.';
+
+  @override
+  String get chatDataControlsRefused => 'Server to nemohol vykonať. Nič sa nezmenilo.';
+
+  @override
+  String get chatDataControlsUnknown => 'Server neodpovedal, takže výsledok nie je známy. Skontrolujte svoje chaty; zopakovanie je bezpečné.';
+
+  @override
+  String get chatDataControlsForbidden => 'Tento účet to nesmie robiť.';
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -6064,6 +8032,150 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get slidingSidebarDescription => '将笔记、终端和频道显示在您的聊天列表上方，而不是作为标签页；在手机上还会让部分聊天保持可见。';
+
+  @override
+  String advancedRequiredMessage(Object feature) => '$feature属于高级功能。开启高级功能即可使用。已设置的内容会继续运行。';
+
+  @override
+  String get cancel => '取消';
+
+  @override
+  String get chatDataControlsTitle => '数据控制';
+
+  @override
+  String get chatDataControlsAccountChanged => '账户已更改。请返回并重新打开数据管理。';
+
+  @override
+  String get chatDataControlsAccountUnknown => '暂时无法识别此账户。请同步后重试。';
+
+  @override
+  String get chatDataControlsNoAccount => '登录 Open WebUI 账户以管理其聊天。';
+
+  @override
+  String chatDataControlsStoredOn(Object account, Object server) => '$account 在 $server 上的聊天';
+
+  @override
+  String chatDataControlsLocalOnly(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '$count 个聊天仅在此设备上');
+
+  @override
+  String chatDataControlsUnsent(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '$count 个聊天有服务器尚未收到的更改');
+
+  @override
+  String get chatDataControlsUnsyncedNote => '在发送之前，导出不会包含这些内容。';
+
+  @override
+  String get chatDataControlsSyncNow => '立即同步';
+
+  @override
+  String get chatDataControlsBackupSection => '导出与导入';
+
+  @override
+  String get chatDataControlsMediaNote => '导出包含保存在服务器上的聊天记录、设置和附件引用，不包含附件的文件和图片本身。';
+
+  @override
+  String get chatDataControlsExportLibrary => '导出所有聊天';
+
+  @override
+  String chatDataControlsExportConfirmMessage(Object account, Object server) => '这将保存 $account 存储在 $server 上的聊天。仅存在于此设备上的聊天以及服务器尚未收到的更改不会包含在内。';
+
+  @override
+  String chatDataControlsExportReady(int count) => '导出已就绪。已保存的聊天：$count';
+
+  @override
+  String get chatDataControlsExportFailed => '未保存任何内容。导出被中断或不完整。';
+
+  @override
+  String get chatDataControlsImport => '导入聊天';
+
+  @override
+  String get chatDataControlsImportAction => '导入';
+
+  @override
+  String chatDataControlsImportConfirmMessage(Object account, Object server, int chats, int messages) => '要将文件中的聊天添加到 $server 上的 $account 吗？聊天：$chats。消息：$messages。已有的聊天不会被替换；导入会新增副本。';
+
+  @override
+  String get chatDataControlsImportInvalid => '该文件不是 Open WebUI 聊天导出文件。';
+
+  @override
+  String get chatDataControlsImportEmpty => '该文件中没有聊天。';
+
+  @override
+  String get chatDataControlsImportTooLarge => '该文件过大，无法一次性导入。';
+
+  @override
+  String chatDataControlsImportBadEntry(int position) => '文件中的第 $position 个聊天无法导入。';
+
+  @override
+  String get chatDataControlsImportUnknown => '服务器没有响应，因此无法确定聊天是否已导入。再次导入之前，请先检查您的聊天；导入两次会新增副本。';
+
+  @override
+  String chatDataControlsImported(int count) => '导入完成。已导入的聊天：$count';
+
+  @override
+  String get chatDataControlsImportedSyncNote => '部分聊天会在下次同步后显示在此处。';
+
+  @override
+  String get chatDataControlsManageSection => '所有聊天';
+
+  @override
+  String get chatDataControlsArchiveAll => '存档所有聊天';
+
+  @override
+  String get chatDataControlsArchiveAllMessage => '要存档服务器上您的所有聊天吗？您之后可以取消存档。';
+
+  @override
+  String get chatDataControlsArchivedAll => '已归档所有聊天。';
+
+  @override
+  String get chatDataControlsUnarchiveAll => '取消存档所有聊天';
+
+  @override
+  String get chatDataControlsUnarchiveAllMessage => '要取消存档服务器上您所有已存档的聊天吗？';
+
+  @override
+  String get chatDataControlsUnarchivedAll => '已取消归档所有聊天。';
+
+  @override
+  String get chatDataControlsUnshareAll => '移除所有分享链接';
+
+  @override
+  String get chatDataControlsUnshareAllMessage => '要移除您创建的所有分享链接吗？持有链接的人将无法再访问。聊天本身会保留。';
+
+  @override
+  String get chatDataControlsUnsharedAll => '已移除所有分享链接。';
+
+  @override
+  String get chatDataControlsDeleteAll => '删除所有聊天';
+
+  @override
+  String chatDataControlsDeleteAllMessage(Object account, Object server) => '要删除 $account 在 $server 上的所有聊天吗？此操作无法撤销。仅存在于此设备上的聊天会保留。';
+
+  @override
+  String get chatDataControlsDeletedAll => '已删除所有聊天。';
+
+  @override
+  String chatDataControlsDeleteUnsentMessage(int edits, int replies) => '尚未发送到服务器 — 含有更改的聊天：$edits；含有排队回复的聊天：$replies。删除将丢弃这些内容。';
+
+  @override
+  String get chatDataControlsDiscardAndDeleteConfirm => '丢弃并删除所有聊天';
+
+  @override
+  String get chatDataControlsResponseRunning => '仍有回复正在生成。请先停止，然后重试。';
+
+  @override
+  String get chatDataControlsWorkChanged => '在等待期间，此设备上出现了未发送的更改。未删除任何内容。请检查后重试。';
+
+  @override
+  String get chatDataControlsLocalChanged => '在等待期间，一个原本仅存在于此设备上的聊天已到达服务器。未做任何更改。请检查后重试。';
+
+  @override
+  String get chatDataControlsRefused => '服务器无法执行该操作。未做任何更改。';
+
+  @override
+  String get chatDataControlsUnknown => '服务器没有响应，因此结果未知。请检查您的聊天；再次执行是安全的。';
+
+  @override
+  String get chatDataControlsForbidden => '此账户无权执行该操作。';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -6476,4 +8588,148 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get slidingSidebarDescription => '將筆記、終端機和頻道顯示在您的聊天列表上方，而不是作為分頁；在手機上還會讓部分聊天保持可見。';
+
+  @override
+  String advancedRequiredMessage(Object feature) => '$feature屬於進階功能。開啟進階功能即可使用。已設定的內容會繼續運作。';
+
+  @override
+  String get cancel => '取消';
+
+  @override
+  String get chatDataControlsTitle => '資料控制';
+
+  @override
+  String get chatDataControlsAccountChanged => '帳戶已變更。請返回並重新開啟資料管理。';
+
+  @override
+  String get chatDataControlsAccountUnknown => '目前還無法識別此帳戶。請同步後再試一次。';
+
+  @override
+  String get chatDataControlsNoAccount => '登入 Open WebUI 帳戶以管理其聊天。';
+
+  @override
+  String chatDataControlsStoredOn(Object account, Object server) => '$account 在 $server 上的聊天';
+
+  @override
+  String chatDataControlsLocalOnly(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '$count 個聊天僅在此裝置上');
+
+  @override
+  String chatDataControlsUnsent(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '$count 個聊天有伺服器尚未收到的變更');
+
+  @override
+  String get chatDataControlsUnsyncedNote => '在傳送之前，匯出不會包含這些內容。';
+
+  @override
+  String get chatDataControlsSyncNow => '立即同步';
+
+  @override
+  String get chatDataControlsBackupSection => '匯出與匯入';
+
+  @override
+  String get chatDataControlsMediaNote => '匯出包含儲存在伺服器上的聊天記錄、設定和附件參照，不包含附件的檔案和圖片本身。';
+
+  @override
+  String get chatDataControlsExportLibrary => '匯出所有聊天';
+
+  @override
+  String chatDataControlsExportConfirmMessage(Object account, Object server) => '這會儲存 $account 存放在 $server 上的聊天。僅存在於此裝置上的聊天，以及伺服器尚未收到的變更，不會包含在內。';
+
+  @override
+  String chatDataControlsExportReady(int count) => '匯出已就緒。已儲存的聊天：$count';
+
+  @override
+  String get chatDataControlsExportFailed => '未儲存任何內容。匯出已中斷或不完整。';
+
+  @override
+  String get chatDataControlsImport => '匯入聊天';
+
+  @override
+  String get chatDataControlsImportAction => '匯入';
+
+  @override
+  String chatDataControlsImportConfirmMessage(Object account, Object server, int chats, int messages) => '要將檔案中的聊天新增到 $server 上的 $account 嗎？聊天：$chats。訊息：$messages。已有的聊天不會被取代；匯入會新增副本。';
+
+  @override
+  String get chatDataControlsImportInvalid => '該檔案不是 Open WebUI 聊天匯出檔。';
+
+  @override
+  String get chatDataControlsImportEmpty => '該檔案中沒有聊天。';
+
+  @override
+  String get chatDataControlsImportTooLarge => '該檔案過大，無法一次匯入。';
+
+  @override
+  String chatDataControlsImportBadEntry(int position) => '檔案中的第 $position 個聊天無法匯入。';
+
+  @override
+  String get chatDataControlsImportUnknown => '伺服器沒有回應，因此無法確定聊天是否已匯入。再次匯入之前，請先檢查您的聊天；匯入兩次會新增副本。';
+
+  @override
+  String chatDataControlsImported(int count) => '匯入完成。已匯入的聊天：$count';
+
+  @override
+  String get chatDataControlsImportedSyncNote => '部分聊天會在下次同步後顯示在此處。';
+
+  @override
+  String get chatDataControlsManageSection => '所有聊天';
+
+  @override
+  String get chatDataControlsArchiveAll => '存檔所有聊天';
+
+  @override
+  String get chatDataControlsArchiveAllMessage => '要存檔伺服器上您的所有聊天嗎？您之後可以取消存檔。';
+
+  @override
+  String get chatDataControlsArchivedAll => '已封存所有聊天。';
+
+  @override
+  String get chatDataControlsUnarchiveAll => '取消存檔所有聊天';
+
+  @override
+  String get chatDataControlsUnarchiveAllMessage => '要取消存檔伺服器上您所有已存檔的聊天嗎？';
+
+  @override
+  String get chatDataControlsUnarchivedAll => '已取消封存所有聊天。';
+
+  @override
+  String get chatDataControlsUnshareAll => '移除所有分享連結';
+
+  @override
+  String get chatDataControlsUnshareAllMessage => '要移除您建立的所有分享連結嗎？持有連結的人將無法再存取。聊天本身會保留。';
+
+  @override
+  String get chatDataControlsUnsharedAll => '已移除所有分享連結。';
+
+  @override
+  String get chatDataControlsDeleteAll => '刪除所有聊天';
+
+  @override
+  String chatDataControlsDeleteAllMessage(Object account, Object server) => '要刪除 $account 在 $server 上的所有聊天嗎？此操作無法復原。僅存在於此裝置上的聊天會保留。';
+
+  @override
+  String get chatDataControlsDeletedAll => '已刪除所有聊天。';
+
+  @override
+  String chatDataControlsDeleteUnsentMessage(int edits, int replies) => '尚未傳送到伺服器 — 含有變更的聊天：$edits；含有排隊回覆的聊天：$replies。刪除會捨棄這些內容。';
+
+  @override
+  String get chatDataControlsDiscardAndDeleteConfirm => '捨棄並刪除所有聊天';
+
+  @override
+  String get chatDataControlsResponseRunning => '仍有回覆正在產生。請先停止，然後再試一次。';
+
+  @override
+  String get chatDataControlsWorkChanged => '在等待期間，此裝置上出現了未傳送的變更。未刪除任何內容。請檢查後再試一次。';
+
+  @override
+  String get chatDataControlsLocalChanged => '在等待期間，一個原本僅存在於此裝置上的聊天已送達伺服器。未做任何變更。請檢查後再試一次。';
+
+  @override
+  String get chatDataControlsRefused => '伺服器無法執行該操作。未做任何變更。';
+
+  @override
+  String get chatDataControlsUnknown => '伺服器沒有回應，因此結果未知。請檢查您的聊天；再次執行是安全的。';
+
+  @override
+  String get chatDataControlsForbidden => '此帳戶無權執行該操作。';
 }

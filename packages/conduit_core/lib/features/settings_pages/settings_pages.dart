@@ -17,6 +17,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'chat_model_settings_pages.dart';
+import 'chat_data_settings_page.dart';
 import 'chats_settings_pages.dart';
 import 'models/settings_page.dart';
 import 'preference_settings_pages.dart';
@@ -24,6 +25,7 @@ import 'settings_page_parts.dart';
 import 'settings_row_fallback.dart';
 import 'tailscale_settings_pages.dart';
 
+export 'chat_data_settings_page.dart' show settingsChatDataPageId;
 export 'chat_model_settings_pages.dart'
     show
         isSettingsModelPromptPageId,
@@ -89,6 +91,7 @@ SettingsPage? _describe(
       preferenceSettingsPage(ref, request.pageId, strings) ??
       chatsSettingsPage(ref, request.pageId, request.client, strings) ??
       chatModelSettingsPage(ref, request.pageId, strings) ??
+      chatDataSettingsPage(ref, request.pageId, strings, window) ??
       tailscaleSettingsPage(ref, request.pageId, strings, window: window);
   return page == null ? null : settingsPageFor(page, request.client, strings);
 }
@@ -146,7 +149,7 @@ final class SettingsPages {
   ]) {
     final owner = _owner();
     final int sentOn = visit ?? _ref.read(settingsPageOpensProvider(pageId));
-    return _queue = _queue.then((_) async {
+    Future<void> apply() async {
       if (!_ref.mounted ||
           owner != _owner() ||
           window?.active == false ||
@@ -157,7 +160,13 @@ final class SettingsPages {
         // Found without waiting: whichever page acts starts in the turn
         // the account was just checked in, so what it reads of the account
         // is the one that asked.
-        if (isPreferenceSettingsPage(pageId)) {
+        if (pageId == settingsChatDataPageId) {
+          if (window == null &&
+              sentOn != _ref.read(settingsPageOpensProvider(pageId))) {
+            return;
+          }
+          await actOnChatDataSettingsPage(_ref, rowId, value, window);
+        } else if (isPreferenceSettingsPage(pageId)) {
           await actOnPreferenceSettingsPage(_ref, pageId, rowId, value);
         } else if (isChatsSettingsPage(pageId)) {
           await actOnChatsSettingsPage(_ref, pageId, rowId, value);
@@ -181,6 +190,12 @@ final class SettingsPages {
           data: {'page': pageId, 'row': rowId},
         );
       }
-    });
+    }
+
+    // The service admits one action per Chat Data Controls visit. A native
+    // picker can stay open indefinitely, even after the window has gone.
+    // Other visits and preference changes must still be able to proceed.
+    if (pageId == settingsChatDataPageId && window != null) return apply();
+    return _queue = _queue.then((_) => apply());
   }
 }

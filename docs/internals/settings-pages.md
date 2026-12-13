@@ -86,6 +86,13 @@ app does not get.
   A switch away and back while the edit waits still cancels it. If the
   reply is refused, the window receives any changed page that the reply
   would have carried. Device preferences such as the palette remain shared.
+- **Chat Data Controls bind to the account at open.** Reopen after a
+  switch. Each file action needs both a native picker and the matching
+  read or staging callback in `ChatDataFiles`. The picker runs on a tap,
+  so these rows accept no paths from the renderer. Import confirms the
+  exact preview held for that visit. A desktop window with its own picker
+  uses `data.*` instead. Read `data.summary` first in that same window,
+  then preview before import. A new summary retires the old preview.
 - **Row ids are the core's.** A client sends one back and reads nothing from
   it. Where a row leads is its `opens`, not its id.
 - **Text being typed is the renderer's**, because typing cannot wait for a

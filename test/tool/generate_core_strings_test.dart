@@ -56,7 +56,7 @@ void main() {
       {
         'en': _en({
           'boxes': (
-            '{room}: {count, plural, =0{none} one{# box} other{{count}boxes}} left',
+            '{room}: {count, plural, =0{none} =1{# box} other{{count}boxes}} left',
             {
               'room': {'type': 'String'},
               'count': {'type': 'int'},
@@ -109,7 +109,7 @@ void main() {
     }
 
     fails('"select" arguments', message: '{who, select, a{A} other{B}}');
-    fails('plural case "=1"', message: '{n, plural, =1{one} other{more}}');
+    fails('plural case "=3"', message: '{n, plural, =3{three} other{more}}');
     fails(
       'plural inside a plural',
       message: '{n, plural, other{{m, plural, other{x}}}}',

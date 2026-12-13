@@ -20,6 +20,7 @@ import 'src/arb_messages.dart';
 export 'src/arb_messages.dart' show StringsException, parseKeyList;
 
 const ArbTarget _core = ArbTarget(
+  singularSelector: true,
   tool: 'tool/generate_core_strings.dart',
   name: 'the core',
 );
@@ -158,7 +159,7 @@ String _literal(List<MessageNode> nodes) {
 }
 
 /// Flutter's own call: the count, the locale, and a case per category the
-/// message has (`=0` is `zero`).
+/// message has (`=0` is `zero`, `=1` is `one`).
 String _pluralCall(MessagePlural plural) {
   final cases = [
     for (final category in pluralCategories)

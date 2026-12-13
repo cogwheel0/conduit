@@ -1,3 +1,4 @@
+import 'package:conduit_core/features/chat/providers/chat_data_session.dart';
 import 'package:conduit_core/features/settings_pages/settings_pages.dart'
     as core;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -17,11 +18,13 @@ final class SettingsPagesService {
     this._container, {
     required EventBus events,
     this.useWindowLocale = false,
+    this.chatDataFiles = const ChatDataFiles(),
   }) : _events = events;
 
   final ProviderContainer _container;
   final EventBus _events;
   final bool useWindowLocale;
+  final ChatDataFiles chatDataFiles;
 
   /// Session → page id → the page it has open.
   final Map<String, Map<String, _OpenPage>> _open =
@@ -42,13 +45,24 @@ final class SettingsPagesService {
         },
       ),
     );
-    final window =
-        useWindowLocale && request.pageId == core.settingsTailscalePageId
-        ? core.SettingsWindowVisit()
-        : null;
+    core.SettingsWindowVisit? window;
+    if (request.pageId == core.settingsChatDataPageId) {
+      final account = AccountScope.capture(_container);
+      window = core.SettingsWindowVisit(
+        chatDataFiles: chatDataFiles,
+        accountCurrent: () => account.isCurrent,
+      );
+    } else if (useWindowLocale &&
+        request.pageId == core.settingsTailscalePageId) {
+      window = core.SettingsWindowVisit();
+    }
     final open = _OpenPage(
-      useWindowLocale
-          ? core.windowSettingsPageProvider((asked, locale ?? '', window))
+      useWindowLocale || window != null
+          ? core.windowSettingsPageProvider((
+              asked,
+              useWindowLocale ? locale ?? '' : '',
+              window,
+            ))
           : core.settingsPageProvider(asked),
       window,
     );
@@ -97,6 +111,12 @@ final class SettingsPagesService {
         .expand((s) => s.rows)
         .where((r) => r.id == request.rowId)
         .firstOrNull;
+    if (request.pageId == core.settingsChatDataPageId &&
+        (row == null ||
+            open.acting > 0 ||
+            open.window?.accountCurrent?.call() == false)) {
+      return settingsPageDto(open.subscription!.read()!);
+    }
     if (row != null &&
         (row.disabled || row.kind == core.SettingsRowKind.info)) {
       return settingsPageDto(open.sent!);
@@ -165,7 +185,10 @@ final class SettingsPagesService {
   }
 
   void _changed(String sessionId, _OpenPage open, core.SettingsPage? next) {
-    if (open.closed || open.acting > 0) return;
+    if (open.closed) return;
+    // Clear an expired account immediately, even while a picker or the
+    // server is still holding the previous request.
+    if (open.acting > 0 && open.window?.accountCurrent?.call() != false) return;
     // A page that stopped being described keeps what it last showed.
     if (next == null || next == open.sent) return;
     open.sent = next;
