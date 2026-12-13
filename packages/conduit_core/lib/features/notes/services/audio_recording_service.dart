@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/voice/recorder_ownership.dart';
 
 /// Minimum valid audio file size (anything smaller is likely just a header).
 const int _minValidAudioSize = 1000; // 1KB minimum
@@ -84,14 +85,22 @@ String noteRecordingFileName(String recordedPath, {DateTime? now}) {
 class AudioRecordingService {
   AudioRecordingService({
     required NoteAudioRecorder recorder,
+    RecorderOwnership? ownership,
     required Future<Directory> Function() temporaryDirectoryProvider,
     AudioRecordingBackgroundCoordinator? backgroundCoordinator,
   }) : _recorder = recorder,
+       _ownership = ownership ?? RecorderOwnership(),
        _backgroundCoordinator =
            backgroundCoordinator ?? const NoAudioRecordingBackground(),
        _temporaryDirectoryProvider = temporaryDirectoryProvider;
 
   final NoteAudioRecorder _recorder;
+  final RecorderOwnership _ownership;
+  Future<String>? _starting;
+  Future<File?>? _stopping;
+  bool _cancelled = false;
+  bool _disposed = false;
+
   final AudioRecordingBackgroundCoordinator _backgroundCoordinator;
   final Future<Directory> Function() _temporaryDirectoryProvider;
   bool _isRecording = false;
@@ -115,18 +124,34 @@ class AudioRecordingService {
   /// Returns the file path where audio will be saved.
   /// Throws an exception if microphone permission is denied.
   Future<String> startRecording() async {
-    if (_isRecording) {
-      throw StateError('Already recording');
+    if (_disposed || _starting != null || _stopping != null || _isRecording) {
+      throw StateError('Recorder unavailable');
     }
+    if (!_ownership.acquire(RecorderUse.note, this)) throw const RecorderBusy();
+    _cancelled = false;
+    try {
+      return await (_starting = _start());
+    } finally {
+      _starting = null;
+      if (!_isRecording) _ownership.release(this);
+    }
+  }
 
+  void _checkStart() {
+    if (_cancelled || _disposed) throw StateError('Recording cancelled');
+  }
+
+  Future<String> _start() async {
     // Check/request microphone permission
     final hasPermission = await _recorder.hasPermission();
+    _checkStart();
     if (!hasPermission) {
       throw Exception('Microphone permission denied');
     }
 
     // Generate unique file path
     final tempDir = await _temporaryDirectoryProvider();
+    _checkStart();
     final timestamp = DateTime.now().millisecondsSinceEpoch;
     _currentFilePath =
         '${tempDir.path}/note_recording_$timestamp.${_recorder.fileExtension}';
@@ -134,6 +159,7 @@ class AudioRecordingService {
     try {
       _backgroundLeaseActive = await _backgroundCoordinator
           .startMicrophoneLease();
+      _checkStart();
       await _recorder.start(_currentFilePath!);
     } catch (_) {
       await _releaseBackgroundLease();
@@ -168,7 +194,11 @@ class AudioRecordingService {
   /// Returns null if recording was not active, the file doesn't exist,
   /// or the recording failed (file too small).
   /// Throws an exception if the recording captured no audio data.
-  Future<File?> stopRecording() async {
+  Future<File?> stopRecording() => _stopping ??= _stop().whenComplete(() {
+    _stopping = null;
+  });
+
+  Future<File?> _stop() async {
     if (!_isRecording || _currentFilePath == null) {
       return null;
     }
@@ -183,6 +213,7 @@ class AudioRecordingService {
       _isRecording = false;
       _startTime = null;
       await _releaseBackgroundLease();
+      _ownership.release(this);
     }
 
     if (path == null) {
@@ -227,6 +258,18 @@ class AudioRecordingService {
 
   /// Cancels recording and deletes any recorded data.
   Future<void> cancelRecording() async {
+    _cancelled = true;
+    if (_starting != null) {
+      try {
+        await _starting;
+      } catch (_) {
+        // The caller of startRecording receives the failure.
+      }
+    }
+    if (_stopping != null) {
+      await _stopping;
+      return;
+    }
     _durationTimer?.cancel();
     _durationTimer = null;
 
@@ -237,6 +280,7 @@ class AudioRecordingService {
         _isRecording = false;
         _startTime = null;
         await _releaseBackgroundLease();
+        _ownership.release(this);
       }
     } else {
       await _releaseBackgroundLease();
@@ -284,9 +328,10 @@ class AudioRecordingService {
   /// release native audio resources. If a recording is in progress, it will
   /// be cancelled and any temp files cleaned up.
   Future<void> dispose() async {
+    _disposed = true;
     // Cancel any in-progress recording first to clean up temp files.
     // Wrapped in try-catch to ensure timer/controller cleanup always happens.
-    if (_isRecording) {
+    if (_isRecording || _starting != null || _stopping != null) {
       try {
         await cancelRecording();
       } catch (error) {
@@ -321,6 +366,100 @@ class AudioRecordingService {
         scope: 'notes/audio',
         data: {'errorType': error.runtimeType.toString()},
       );
+    }
+  }
+}
+
+enum NoteRecordingAction {
+  stopAndStage,
+  retryStage,
+  wait,
+  discard,
+  cancel,
+  none,
+}
+
+NoteRecordingAction noteRecordingAction({
+  required bool recording,
+  required bool hasFile,
+  required bool staging,
+  required bool cancel,
+}) {
+  if (staging) return NoteRecordingAction.wait;
+  if (cancel) {
+    return hasFile ? NoteRecordingAction.discard : NoteRecordingAction.cancel;
+  }
+  if (hasFile) return NoteRecordingAction.retryStage;
+  return recording
+      ? NoteRecordingAction.stopAndStage
+      : NoteRecordingAction.none;
+}
+
+/// A failed stage keeps the original file for another attempt. After a
+/// successful stage only the attachment store can discard it.
+final class NoteRecordingHandoff {
+  NoteRecordingHandoff(this.recorder);
+  final AudioRecordingService recorder;
+  File? _pending;
+  Future<bool>? _staging;
+  bool _disposed = false;
+
+  NoteRecordingAction _action({bool cancel = false}) => noteRecordingAction(
+    recording: recorder.isRecording,
+    hasFile: _pending != null,
+    staging: _staging != null,
+    cancel: cancel,
+  );
+  bool get canConfirm =>
+      !_disposed &&
+      switch (_action()) {
+        NoteRecordingAction.retryStage ||
+        NoteRecordingAction.stopAndStage => true,
+        _ => false,
+      };
+  bool get staging => _staging != null;
+
+  Future<bool> confirm(Future<bool> Function(File) stage) {
+    if (!canConfirm) return _staging ?? Future.value(false);
+    return _staging = _confirm(stage).whenComplete(() => _staging = null);
+  }
+
+  Future<bool> _confirm(Future<bool> Function(File) stage) async {
+    final file = _pending ??= await recorder.stopRecording();
+    if (file == null) throw AudioRecordingException('No audio captured');
+    if (_disposed || !await stage(file)) return false;
+    _pending = null;
+    return true;
+  }
+
+  Future<void> cancel() async {
+    switch (_action(cancel: true)) {
+      case NoteRecordingAction.discard:
+        final file = _pending!;
+        _pending = null;
+        try {
+          await file.delete();
+        } on FileSystemException {
+          // Temporary cache cleanup is best effort.
+        }
+      case NoteRecordingAction.cancel:
+        await recorder.cancelRecording();
+      default:
+        return;
+    }
+  }
+
+  Future<void> dispose() async {
+    _disposed = true;
+    try {
+      await _staging;
+    } catch (_) {
+      // The caller of confirm receives the failure.
+    }
+    try {
+      await cancel();
+    } finally {
+      await recorder.dispose();
     }
   }
 }

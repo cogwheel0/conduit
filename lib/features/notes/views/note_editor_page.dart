@@ -224,7 +224,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   /// Whether dictation is starting: listening is not running yet, but will
   /// write into the page shown.
-  bool _dictationStarting = false;
+  bool get _dictationStarting => _dictation.starting;
 
   /// Whether a file is being removed from the page shown, whose text loses
   /// its link once the stored note has.
@@ -232,9 +232,6 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   /// Whether the draft is being saved as a note of its own.
   bool _savingAsOwnNote = false;
-
-  /// Counts dictation ends: a start under way when one ends does not begin.
-  int _dictationEnds = 0;
 
   /// The server refused to show the note (403), which is not a missing note.
   bool _loadForbidden = false;
@@ -254,17 +251,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   late final DeletedNoteDraftRecovery _recovery;
 
   // Voice input
-  VoiceInputService? _voiceService;
+  final _dictation = NoteDictationSession();
   StreamSubscription<String>? _voiceSub;
   // The in-progress dictation run: each (cumulative) transcript update
   // replaces the previous one without disturbing the rest of the document.
   NoteDictationRun? _dictationRun;
-  // The listening run this editor started. The voice service is shared with
-  // the chat composer and holds one run at a time, so the editor stops it only
-  // while its own run is still the current one. Compared with `==`: reading a
-  // controller's `stream` twice gives two wrappers that are equal (same
-  // controller) but not identical, and each run has its own controller.
-  Stream<String>? _dictationStream;
 
   // Markdown snapshot of the last saved/loaded document, used to detect real
   // edits. Compared against the re-encoded current document so opening a note
@@ -340,10 +331,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   int get _charCount => _countedText.length;
 
   /// The text counted for words and characters: file cards are not text.
-  String get _countedText => _contentPlainText.replaceAll(
-    EmbedNode.kObjectReplacementCharacter,
-    '',
-  );
+  String get _countedText =>
+      _contentPlainText.replaceAll(EmbedNode.kObjectReplacementCharacter, '');
 
   @override
   void initState() {
@@ -454,7 +443,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   Future<void> _endDictationOutOfView() async {
     if (!_isRecording && !_dictationStarting) return;
     // A start still under way is called off too.
-    _dictationEnds++;
+    _dictation.invalidateStart();
     if (_isRecording) await _stopDictation();
     if (!mounted) return;
     _saveDebounce?.cancel();
@@ -485,10 +474,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     _voiceSub?.cancel();
     _recovery.dispose();
     _attachments.dispose();
-    // The service is the app-wide provider instance shared with the chat
-    // composer: never dispose it here, and only stop it when this editor's
-    // own dictation run is still the active listener.
-    if (_isRecording && _ownsDictationRun) _voiceService?.stopListening();
+    unawaited(_dictation.stop());
     _titleController.dispose();
     _contentChangesSubscription?.cancel();
     _contentController?.dispose();
@@ -783,7 +769,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           _note = note;
           _titleController.text = note.title;
           _settlePage(note);
-          _installContentDocument(noteDocumentFromMarkdown(_pageMarkdown(note)));
+          _installContentDocument(
+            noteDocumentFromMarkdown(_pageMarkdown(note)),
+          );
           _savedMarkdown = _contentMarkdown;
           _linkBase = _pageMarkdown(note);
           _updateWordCount();
@@ -878,7 +866,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     if (didPop) return;
     // Dictation's last words arrive as it stops, and closing the editor
     // would drop them.
-    _dictationEnds++;
+    _dictation.invalidateStart();
     if (_isRecording) await _stopDictation();
     if (!mounted) return;
     _saveDebounce?.cancel();
@@ -900,7 +888,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   /// remotely deleted note's recovery retry stays reachable.
   Future<bool> _saveBeforeLeaving() async {
     // Dictation would keep adding text the saves below chase.
-    _dictationEnds++;
+    _dictation.invalidateStart();
     if (_isRecording) await _stopDictation();
     if (!mounted) return false;
     _saveDebounce?.cancel();
@@ -1342,38 +1330,19 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   Future<void> _startDictation() async {
     if (_readOnly || _dictationStarting) return;
-    // Use the shared service, as the chat composer does, so dictation honours
-    // the user's speech-to-text preference (e.g. server-only) and locale.
-    _voiceService ??= ref.read(voiceInputServiceProvider);
-    // Dictation writes into the page it was started on: the editor stays on
-    // it while listening starts ([_showPage] waits for this).
-    final page = _pageId;
-    final ends = _dictationEnds;
-    _dictationStarting = true;
-
     try {
-      final ok = await _voiceService!.initialize();
-      if (!mounted || _readOnly || ends != _dictationEnds) return;
-      if (!ok) {
+      final result = await _dictation.begin(
+        ref.read(voiceInputServiceProvider),
+        page: _pageId,
+        editablePage: () => mounted && !_readOnly ? _pageId : null,
+      );
+      if (!mounted) return;
+      if (!result.available) {
         _showError(AppLocalizations.of(context)!.voiceInputUnavailable);
         return;
       }
-
-      final stream = await _voiceService!.beginListening();
-      if (!mounted ||
-          _pageId != page ||
-          _readOnly ||
-          ends != _dictationEnds) {
-        // The editor closed, shows another page, or can no longer be edited
-        // (a sync removed the page, say) while listening was starting.
-        // Capture is already running and nothing else will stop it, so stop
-        // it here, unless another consumer has taken the service over since.
-        if (_voiceService?.textStream == stream) {
-          unawaited(_voiceService?.stopListening());
-        }
-        return;
-      }
-      _dictationStream = stream;
+      final stream = result.stream;
+      if (stream == null) return;
 
       // Anchor the dictation run at the current selection. The trailing
       // line-break of a Parchment document is not editable, so clamp before
@@ -1411,53 +1380,36 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         // A run that ends by itself is over too: a card that comes in later
         // goes in at the cursor again.
         onDone: () {
-          if (!mounted) return;
-          _dictationStream = null;
+          if (!mounted || !_dictation.finished(stream)) return;
           _dictationRun = null;
           setState(() => _isRecording = false);
         },
         onError: (_) {
-          if (!mounted) return;
-          _dictationStream = null;
+          if (!mounted || !_dictation.finished(stream)) return;
           _dictationRun = null;
           setState(() => _isRecording = false);
         },
       );
-    } catch (e) {
+    } catch (_) {
+      if (!mounted) return;
       _showError(AppLocalizations.of(context)!.failedToStartDictation);
-      if (mounted) {
-        setState(() => _isRecording = false);
-      }
-    } finally {
-      _dictationStarting = false;
+      setState(() => _isRecording = false);
     }
   }
 
   /// Ends dictation at once, for a document about to be replaced: its run
   /// points into the text being taken away. Called inside `setState`.
   void _dropDictation() {
-    // A start still under way is called off too.
-    _dictationEnds++;
-    if (!_isRecording && _dictationRun == null && _dictationStream == null) {
-      return;
-    }
-    final owned = _ownsDictationRun;
     _voiceSub?.cancel();
     _voiceSub = null;
-    _dictationStream = null;
     _dictationRun = null;
     _isRecording = false;
-    if (owned) unawaited(_voiceService?.stopListening());
+    unawaited(_dictation.stop());
   }
 
-  /// Whether the voice service is still on the run this editor started.
-  bool get _ownsDictationRun =>
-      _dictationStream != null && _voiceService?.textStream == _dictationStream;
-
   Future<void> _stopDictation() async {
-    if (_ownsDictationRun) await _voiceService?.stopListening();
+    await _dictation.stop();
     _voiceSub?.cancel();
-    _dictationStream = null;
     _dictationRun = null;
     if (mounted) {
       setState(() => _isRecording = false);
@@ -2298,7 +2250,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                Platform.isIOS ? CupertinoIcons.doc_on_doc : Icons.layers_outlined,
+                Platform.isIOS
+                    ? CupertinoIcons.doc_on_doc
+                    : Icons.layers_outlined,
                 color: secondaryColor,
                 size: IconSize.xs,
               ),
@@ -3020,9 +2974,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     final fileId = file['id']?.toString();
     final shownInText =
         fileId != null &&
-        noteFileLinksInMarkdown(
-          _contentMarkdown,
-        ).any((link) => link.id == fileId);
+        noteFileLinksInMarkdown(_contentMarkdown)
+            .any((link) => link.id == fileId);
     // The page's text loses the link once the removal is done, which moves
     // the text dictation rewrites by place: it ends now.
     if (shownInText) setState(_dropDictation);
@@ -3059,9 +3012,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
               _dropDictation();
               removeNoteFileCardsInEditor(controller, fileId);
               // A link in a sentence or list is not a card; it goes too.
-              if (noteFileLinksInMarkdown(
-                _contentMarkdown,
-              ).any((link) => link.id == fileId)) {
+              if (noteFileLinksInMarkdown(_contentMarkdown)
+                  .any((link) => link.id == fileId)) {
                 _installContentDocument(
                   noteDocumentFromMarkdown(
                     removeNoteFileLinks(_contentMarkdown, fileId),

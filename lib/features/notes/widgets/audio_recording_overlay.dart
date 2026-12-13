@@ -7,6 +7,8 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/voice/recorder_ownership.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
 import '../services/audio_recording_service.dart';
@@ -15,7 +17,7 @@ import '../services/audio_recording_service.dart';
 ///
 /// Shows recording visualization, duration, and controls to confirm or cancel.
 /// The recorded audio is returned as a file for upload to the server.
-class AudioRecordingOverlay extends StatefulWidget {
+class AudioRecordingOverlay extends ConsumerStatefulWidget {
   /// Called when the user cancels recording.
   final VoidCallback onCancel;
 
@@ -30,18 +32,22 @@ class AudioRecordingOverlay extends StatefulWidget {
   });
 
   @override
-  State<AudioRecordingOverlay> createState() => _AudioRecordingOverlayState();
+  ConsumerState<AudioRecordingOverlay> createState() =>
+      _AudioRecordingOverlayState();
 }
 
-class _AudioRecordingOverlayState extends State<AudioRecordingOverlay>
+class _AudioRecordingOverlayState extends ConsumerState<AudioRecordingOverlay>
     with SingleTickerProviderStateMixin {
-  final AudioRecordingService _recordingService =
-      createNoteAudioRecordingService();
+  late final _recordingService = createNoteAudioRecordingService(
+    ref.read(recorderOwnershipProvider),
+  );
+  late final _handoff = NoteRecordingHandoff(_recordingService);
 
-  bool _isRecording = false;
-  bool _isProcessing = false;
+  bool get _isRecording => _recordingService.isRecording;
+  bool get _isProcessing => _handoff.staging;
   bool _hasError = false;
-  File? _stoppedRecording;
+  bool _busy = false;
+  bool _cancelling = false;
   Duration _duration = Duration.zero;
   double _amplitude = 0.0;
 
@@ -73,7 +79,7 @@ class _AudioRecordingOverlayState extends State<AudioRecordingOverlay>
       await _recordingService.startRecording();
 
       if (!mounted) return;
-      setState(() => _isRecording = true);
+      setState(() {});
       ConduitHaptics.heavyImpact();
 
       // Set up stream listeners only if still mounted.
@@ -93,46 +99,32 @@ class _AudioRecordingOverlayState extends State<AudioRecordingOverlay>
           setState(() => _amplitude = normalized);
         }
       });
-    } catch (_) {
-      if (!mounted) return;
+    } catch (error) {
+      if (!mounted || _cancelling) return;
+      _busy = error is RecorderBusy;
       setState(() => _hasError = true);
       final l10n = AppLocalizations.of(context)!;
       AdaptiveSnackBar.show(
         context,
-        message: l10n.microphonePermissionDenied,
+        message: (_busy
+            ? l10n.recordingFailed
+            : l10n.microphonePermissionDenied),
         type: AdaptiveSnackBarType.error,
       );
       // Delay briefly to show the error message
       await Future.delayed(const Duration(seconds: 1));
-      if (mounted) widget.onCancel();
+      if (mounted && !_cancelling) widget.onCancel();
     }
   }
 
   Future<void> _confirmRecording() async {
-    if (_isProcessing || (!_isRecording && _stoppedRecording == null)) return;
-    if (!mounted) return;
-
-    setState(() => _isProcessing = true);
+    if (!mounted || !_handoff.canConfirm) return;
     ConduitHaptics.mediumImpact();
-
     try {
-      final file = _stoppedRecording ?? await _recordingService.stopRecording();
-
-      if (file != null && mounted) {
-        _stoppedRecording = file;
-        setState(() => _isRecording = false);
-        final saved = await widget.onConfirm(file);
-        if (mounted && !saved) setState(() => _isProcessing = false);
-      } else if (mounted) {
-        final l10n = AppLocalizations.of(context)!;
-        AdaptiveSnackBar.show(
-          context,
-          message: l10n.recordingFailed,
-          type: AdaptiveSnackBarType.error,
-        );
-        widget.onCancel();
-      }
-    } catch (e) {
+      final staged = _handoff.confirm(widget.onConfirm);
+      setState(() {});
+      await staged;
+    } catch (_) {
       if (mounted) {
         AdaptiveSnackBar.show(
           context,
@@ -140,28 +132,19 @@ class _AudioRecordingOverlayState extends State<AudioRecordingOverlay>
           type: AdaptiveSnackBarType.error,
           duration: const Duration(seconds: 4),
         );
-        setState(() => _isProcessing = false);
+        if (!_handoff.canConfirm) widget.onCancel();
       }
+    } finally {
+      if (mounted) setState(() {});
     }
   }
 
   Future<void> _cancelRecording() async {
+    if (_cancelling) return;
+    _cancelling = true;
     ConduitHaptics.lightImpact();
-    await _recordingService.cancelRecording();
-    await _deleteStoppedRecording();
+    await _handoff.cancel();
     if (mounted) widget.onCancel();
-  }
-
-  Future<void> _deleteStoppedRecording() async {
-    final file = _stoppedRecording;
-    _stoppedRecording = null;
-    if (file != null && await file.exists()) {
-      try {
-        await file.delete();
-      } catch (_) {
-        // Cache cleanup is best effort after the user explicitly discards it.
-      }
-    }
   }
 
   String _formatDuration(Duration duration) {
@@ -177,8 +160,7 @@ class _AudioRecordingOverlayState extends State<AudioRecordingOverlay>
     _pulseController.dispose();
     // Recording service dispose is async but Flutter's dispose() is sync.
     // Fire-and-forget is acceptable here as the service handles its own cleanup.
-    unawaited(_recordingService.dispose());
-    if (!_isProcessing) unawaited(_deleteStoppedRecording());
+    unawaited(_handoff.dispose());
     super.dispose();
   }
 
@@ -314,7 +296,9 @@ class _AudioRecordingOverlayState extends State<AudioRecordingOverlay>
                           duration: const Duration(milliseconds: 200),
                           child: Text(
                             _hasError
-                                ? l10n.microphonePermissionDenied
+                                ? (_busy
+                                      ? l10n.recordingFailed
+                                      : l10n.microphonePermissionDenied)
                                 : (_isRecording
                                       ? l10n.recordingAudio
                                       : l10n.preparingRecording),
@@ -353,10 +337,7 @@ class _AudioRecordingOverlayState extends State<AudioRecordingOverlay>
                     width: double.infinity,
                     height: 56,
                     child: AdaptiveButton.child(
-                      onPressed:
-                          _isProcessing ||
-                              (!_isRecording && _stoppedRecording == null) ||
-                              _hasError
+                      onPressed: !_handoff.canConfirm || _hasError
                           ? null
                           : _confirmRecording,
                       color: Colors.red,

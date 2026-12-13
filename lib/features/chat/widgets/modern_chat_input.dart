@@ -24,8 +24,6 @@ import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
-import 'package:conduit_core/features/chat/composer/composer_recording_store.dart'
-    show ComposerRecordingFailure;
 import 'package:conduit_core/features/chat/composer/composer_send_recordings.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
@@ -88,7 +86,6 @@ import 'package:conduit_core/providers/app_providers.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../../core/services/media_upload_controller.dart';
 import '../../../core/services/native_sheet_bridge.dart';
-import '../services/native_stt_service.dart';
 
 import 'package:conduit_core/services/location_service.dart';
 
@@ -734,20 +731,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// The dictation's level, while the native page draws the dictation.
   StreamSubscription<int>? _levelSub;
 
-  /// The dictation under way: the draft it started from, the chat it
-  /// writes for, and what it last wrote, for a cancel to put back.
-  ({int run, ComposerDraftContext origin, String base, String expected})?
-  _dictationDraft;
-  int _dictationRuns = 0;
-
-  /// The dictation's write to the draft under way, and the run a Cancel
-  /// ended: it takes no more results, and its restore waits for the write.
-  Future<void>? _dictationWrite;
-  int? _dictationCancelled;
-
-  /// The run [_recordingSession] records for: until the next run's
-  /// recording has begun, it is the last run's.
-  int? _recordingSessionRun;
+  ComposerDictation? _dictation;
 
   /// What the native page's panel was last listed for here.
   ({bool empty, bool recording})? _nativePanelListedFor;
@@ -1018,7 +1002,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     unawaited(
       () async {
         try {
-          await voice?.stopListening();
+          if (recording != null) await voice?.endComposer(recording.sink);
         } finally {
           await recording?.close();
         }
@@ -6257,13 +6241,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final generation = ++_voiceStartGeneration;
     final origin = ref.read(composerDraftContextProvider);
     final baseSnapshot = _controller.snapshotDraft();
-    final baseText = _controller.text;
-    final run = ++_dictationRuns;
-    _dictationDraft = (
-      run: run,
+    final run = _dictation = ComposerDictation(
       origin: origin,
       base: baseSnapshot,
-      expected: baseSnapshot,
+      baseText: _controller.text,
+      apply: (owner, expected, next) async =>
+          await _draftBinding?.applyDictation(owner, expected, next) == true,
     );
     if (mounted) setState(() {});
     try {
@@ -6277,25 +6260,22 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         );
         return;
       }
-      var expectedSnapshot = baseSnapshot;
       late final ComposerRecordingSession recording;
-      recording = await ComposerRecordingSession.begin(
+      recording = await beginComposerRecording(
         origin,
         stop: (session) => _stopVoiceListening(recording: session),
         onSaveFailure: () => _showRecordingSaveFailure(recording),
       );
       _recordingSession = recording;
-      _recordingSessionRun = run;
+      run.recording = recording;
       if (!mounted || generation != _voiceStartGeneration) {
         await recording.close();
         return;
       }
       // Centralized permission + start
-      final stream = await _voiceInputService.beginListening(
-        recording: recording.sink,
-      );
+      final stream = await _voiceInputService.beginComposer(recording.sink);
       if (!mounted || generation != _voiceStartGeneration) {
-        await _voiceInputService.stopListening();
+        await _voiceInputService.endComposer(recording.sink);
         await recording.close();
         return;
       }
@@ -6305,62 +6285,30 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       setState(() => _isRecording = true);
       _textSub?.cancel();
       _textSub = stream
-          .asyncMap<void>((text) {
-            final write = () async {
-              // Cancelled: nothing said after it is kept.
-              if (_dictationCancelled == run) return;
-              final updated = baseText.isEmpty
-                  ? text
-                  : '${baseText.trimRight()} $text';
+          .asyncMap<void>(
+            (text) => run.write(text, (updated) {
               final copy = MentionTextEditingController();
               copy.restoreDraft(baseSnapshot);
               copy.value = TextEditingValue(
                 text: updated,
                 selection: TextSelection.collapsed(offset: updated.length),
               );
-              final nextSnapshot = copy.snapshotDraft();
+              final snapshot = copy.snapshotDraft();
               copy.dispose();
-              if (await _draftBinding?.applyDictation(
-                    origin,
-                    expectedSnapshot,
-                    nextSnapshot,
-                  ) ==
-                  true) {
-                expectedSnapshot = nextSnapshot;
-                if (_dictationDraft case final draft? when draft.run == run) {
-                  _dictationDraft = (
-                    run: run,
-                    origin: draft.origin,
-                    base: draft.base,
-                    expected: nextSnapshot,
-                  );
-                }
-              }
-            }();
-            _dictationWrite = write;
-            return write;
-          })
+              return snapshot;
+            }),
+          )
           .listen(
             (_) {},
             onDone: () {
               unawaited(recording.close().catchError((Object _) {}));
-              if (!mounted) return;
+              if (!mounted || _dictation != run) return;
               setState(() => _isRecording = false);
             },
             onError: (Object error) async {
-              await recording.stopped;
-              if (!mounted) return;
-              final saved = (recording.writer?.savedBytes ?? 0) > 0;
+              final saved = await recording.noteFailure(error);
+              if (!mounted || _dictation != run) return;
               setState(() => _isRecording = false);
-              if (saved) {
-                origin.store?.recordings.noteFailure(
-                  recording.id,
-                  error is NativeSttException &&
-                          error.code == 'AUDIO_PRESERVATION_FAILED'
-                      ? ComposerRecordingFailure.capture
-                      : ComposerRecordingFailure.transcription,
-                );
-              }
               if (!saved) {
                 unawaited(
                   _showVoiceRefused(AppLocalizations.of(context)!.errorMessage),
@@ -6407,46 +6355,23 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// recording is discarded.
   Future<void> _cancelVoice() async {
     if (!_isRecording && !_startingVoice) return;
-    final cancelled = _dictationDraft?.run;
-    _dictationCancelled = cancelled;
     ++_voiceStartGeneration;
-    // Only this run's recording: one still beginning closes, empty, by
-    // itself, and the last run's stays.
-    final session = _recordingSessionRun == cancelled
-        ? _recordingSession
-        : null;
-    // Capture stops first: no audio after Cancel, and none sent to be
-    // transcribed, however long a draft save below takes.
+    final run = _dictation;
+    final text = _textSub;
+    final level = _levelSub;
+    _textSub = null;
+    _levelSub = null;
     try {
-      await _voiceInputService.cancelListening();
+      await run?.cancel(_voiceInputService);
     } finally {
-      await _textSub?.cancel();
-      _textSub = null;
-      await _levelSub?.cancel();
-      _levelSub = null;
-      await session?.close().catchError((Object _) {});
-      if (mounted) {
+      await text?.cancel();
+      await level?.cancel();
+      if (mounted && _dictation == run) {
         setState(() {
           _isTranscribing = false;
           _isRecording = false;
         });
       }
-    }
-    // A write already under way changes the field before its save is done:
-    // the restore compares against what dictation last wrote, once it is.
-    await _dictationWrite?.catchError((Object _) {});
-    final draft = _dictationDraft;
-    if (draft != null) {
-      await _draftBinding?.applyDictation(
-        draft.origin,
-        draft.expected,
-        draft.base,
-      );
-    }
-    if (session != null) {
-      await session.owner.store?.recordings
-          .discard(session.id)
-          .catchError((Object _) {});
     }
   }
 
@@ -6492,7 +6417,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _levelSub = null;
     final session = recording ?? _recordingSession;
     try {
-      await _voiceInputService.stopListening();
+      if (session != null) await _voiceInputService.endComposer(session.sink);
     } finally {
       await session?.close().catchError((Object _) {});
       if (mounted) {

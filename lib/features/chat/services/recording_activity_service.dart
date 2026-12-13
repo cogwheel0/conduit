@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/features/chat/composer/composer_recording_session.dart';
 import 'package:flutter/services.dart';
 
 /// Only opaque recording IDs cross this channel; chat names and content stay
 /// inside the composer. A heartbeat makes a crashed capture visibly stale.
-class RecordingActivityService {
+class RecordingActivityService implements RecordingActivityPort {
   RecordingActivityService({MethodChannel? channel})
     : _channel =
           channel ??
@@ -21,6 +22,7 @@ class RecordingActivityService {
 
   bool get isSupportedPlatform => Platform.isIOS;
 
+  @override
   Future<bool> start(
     String id,
     Future<void> Function() stop, {
@@ -66,6 +68,7 @@ class RecordingActivityService {
     }
   }
 
+  @override
   Future<void> end(String id) async {
     if (_id != id) return;
     ++_generation;
