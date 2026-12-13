@@ -2,11 +2,14 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/settings_pages/settings_pages.dart'
     as core;
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/tool.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -17,6 +20,22 @@ import 'package:conduit_services/src/event_bus.dart';
 import 'package:conduit_services/src/settings_pages_service.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+final class _Node extends TailscaleController {
+  @override
+  TailscaleSnapshot build() => const TailscaleSnapshot(initialized: true);
+
+  @override
+  Future<void> bootstrap() async {}
+}
+
+final _account = NotifierProvider<_Account, String>(_Account.new);
+
+final class _Account extends Notifier<String> {
+  @override
+  String build() => 'first';
+  void switchAccount() => state = 'second';
+}
 
 final class _Settings extends AppSettingsNotifier {
   @override
@@ -199,6 +218,64 @@ void main() {
     );
     check((await answer).sections.first.rows.first.kind)
         .equals(SettingsRowKind.info);
+  });
+
+  test('window drafts survive another window opening, not an account change or reopen', () async {
+    final host = ProviderContainer(
+      overrides: [
+        tailscaleControllerProvider.overrideWith(_Node.new),
+        apiServiceProvider.overrideWithValue(null),
+        appLanguageTagProvider.overrideWithValue(null),
+        currentUserProvider2.overrideWith(
+          (ref) => User(
+            id: ref.watch(_account),
+            username: 'sample',
+            email: 'sample@example.test',
+            role: 'user',
+          ),
+        ),
+      ],
+    );
+    addTearDown(host.dispose);
+    final pages = SettingsPagesService(
+      host,
+      events: events,
+      useWindowLocale: true,
+    );
+    addTearDown(pages.close);
+    final a = attach('a');
+    final b = attach('b');
+    const id = 'tailscale';
+    const row = 'tailscale.hostname';
+    String? name(SettingsPage page) => page.sections
+        .expand((s) => s.rows)
+        .firstWhere((r) => r.id == row)
+        .value
+        ?.text;
+    SettingsPage show(String session) =>
+        pages.open(session, _open(id), locale: 'en');
+    Future<SettingsPage> type(String session, String value) => pages.act(
+      session,
+      SettingsPageAct(
+        pageId: id,
+        rowId: row,
+        value: SettingsValue(text: value),
+      ),
+    );
+    final initial = name(show('a'));
+    check(name(await type('a', 'maple'))).equals('maple');
+    check(name(show('b'))).equals(initial);
+    check(name(await type('b', 'cedar'))).equals('cedar');
+    await pumpEventQueue();
+    check(a).isEmpty();
+    check(b).isEmpty();
+    host.read(_account.notifier).switchAccount();
+    await pumpEventQueue();
+    check(name(a.single)).equals(initial);
+    check(name(b.single)).equals(initial);
+    await type('a', 'pine');
+    pages.leave('a', const SettingsPageRef(pageId: id));
+    check(name(show('a'))).equals(initial);
   });
 
   test('a page left, or whose session ended, is told nothing more', () async {

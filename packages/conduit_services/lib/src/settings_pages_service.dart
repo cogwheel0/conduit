@@ -12,17 +12,25 @@ import 'event_bus.dart';
 /// (`conduit_core/features/settings_pages`), which a host can also use
 /// without this service.
 final class SettingsPagesService {
-  SettingsPagesService(this._container, {required EventBus events})
-    : _events = events;
+  SettingsPagesService(
+    this._container, {
+    required EventBus events,
+    this.useWindowLocale = false,
+  }) : _events = events;
 
   final ProviderContainer _container;
   final EventBus _events;
+  final bool useWindowLocale;
 
   /// Session → page id → the page it has open.
   final Map<String, Map<String, _OpenPage>> _open =
       <String, Map<String, _OpenPage>>{};
 
-  SettingsPage open(String sessionId, SettingsPageOpen request) {
+  SettingsPage open(
+    String sessionId,
+    SettingsPageOpen request, {
+    String? locale,
+  }) {
     final asked = core.SettingsPageRequest(
       pageId: request.pageId,
       client: core.SettingsClient(
@@ -33,10 +41,19 @@ final class SettingsPagesService {
         },
       ),
     );
-    final open = _OpenPage(asked);
+    final window =
+        useWindowLocale && request.pageId == core.settingsTailscalePageId
+        ? core.SettingsWindowVisit()
+        : null;
+    final open = _OpenPage(
+      useWindowLocale
+          ? core.windowSettingsPageProvider((asked, locale ?? '', window))
+          : core.settingsPageProvider(asked),
+      window,
+    );
     _container.read(core.settingsPagesProvider).opened(request.pageId);
     final subscription = _container.listen<core.SettingsPage?>(
-      core.settingsPageProvider(asked),
+      open.provider,
       (_, next) => _changed(sessionId, open, next),
     );
     final core.SettingsPage? page;
@@ -83,7 +100,13 @@ final class SettingsPagesService {
     try {
       await _container
           .read(core.settingsPagesProvider)
-          .act(request.pageId, request.rowId, _value(request.value));
+          .act(
+            request.pageId,
+            request.rowId,
+            _value(request.value),
+            null,
+            open.window,
+          );
       // Opened again while the change was made: answered as the client
       // draws it now. Left: answered all the same, once.
       final now = _open[sessionId]?[request.pageId];
@@ -91,7 +114,7 @@ final class SettingsPagesService {
         page = now.subscription!.read();
         if (page != null) now.sent = page;
       } else {
-        page = _container.read(core.settingsPageProvider(open.request));
+        page = _container.read(open.provider);
       }
     } finally {
       open.acting--;
@@ -149,9 +172,11 @@ final class SettingsPagesService {
 }
 
 final class _OpenPage {
-  _OpenPage(this.request);
+  _OpenPage(this.provider, this.window);
 
-  final core.SettingsPageRequest request;
+  final core.SettingsWindowVisit? window;
+
+  final Provider<core.SettingsPage?> provider;
   ProviderSubscription<core.SettingsPage?>? subscription;
 
   /// What the session was last sent, by an answer or by the event.
@@ -163,6 +188,7 @@ final class _OpenPage {
 
   void close() {
     closed = true;
+    window?.close();
     subscription?.close();
   }
 }

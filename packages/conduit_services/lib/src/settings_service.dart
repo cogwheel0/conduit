@@ -4,6 +4,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dar
     show hermesShowRoomsProvider;
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart'
+    show appLanguageTagProvider;
 import 'package:conduit_core/persistence/persistence_keys.dart'
     show StoredThemeMode;
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -68,6 +70,9 @@ final class SettingsService {
       await _storage.setLocaleCode(null);
     } else if (patch.localeCode case final locale?) {
       await _storage.setLocaleCode(locale);
+    }
+    if (patch.clearLocaleCode || patch.localeCode != null) {
+      _container.invalidate(appLanguageTagProvider);
     }
     // Through the sidebar's own providers, so a phone sidebar on screen
     // follows at once.
