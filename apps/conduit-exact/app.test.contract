@@ -2688,3 +2688,66 @@ test "Account prompt stays after refusal and can be cleared"
   clock data
   clock settle
   expect tree has "personal-prompt"
+
+test "Model prompt can be cleared after a refused read and save"
+  answer source accounts with {"adding":false,"rows":[{"id":"fern","name":"Fern","kind":"openWebUi","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source preferences with {"advanced":false,"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
+  answer source promptChoices with [{"id":"elm","name":"Elm","subtitle":"","pinned":false,"ollama":null}]
+  clock data
+  tap "settings"
+  clock settle
+  tap "prompt-overrides"
+  clock data
+  clock settle
+  fail source modelPrompt times 1
+  tap "override-elm"
+  clock data
+  expect tree has "override-failed"
+  answer source modelPrompt with {"account":"fern","model":"elm","editable":true,"writable":true,"value":"Maple"}
+  tap "override-elm"
+  clock data
+  clock settle
+  expect disabled "save-prompt"
+  tap "clear-prompt"
+  fail source saveModelPrompt times 1
+  tap "save-prompt"
+  clock data
+  expect tree has "prompt-failed"
+  answer source saveModelPrompt with {"id":"elm"}
+  tap "save-prompt"
+  clock data
+  clock settle
+  expect tree has "override-elm"
+  tap "leave-overrides"
+  clock settle
+  expect tree has "personal-prompt"
+
+test "Model prompts keep read-only and absent records out of the editor"
+  answer source accounts with {"adding":false,"rows":[{"id":"fern","name":"Fern","kind":"openWebUi","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source preferences with {"advanced":false,"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
+  answer source promptChoices with [{"id":"elm","name":"Elm","subtitle":"","pinned":false,"ollama":null}]
+  clock data
+  tap "settings"
+  clock settle
+  tap "prompt-overrides"
+  clock data
+  clock settle
+  answer source modelPrompt with {"account":"fern","model":"elm","editable":true,"writable":false,"value":""}
+  tap "override-elm"
+  clock data
+  clock settle
+  expect tree has "override-read-only"
+  expect tree missing "prompt-input"
+  expect tree missing "save-prompt"
+  tap "leave-prompt"
+  clock settle
+  answer source modelPrompt with {"account":"fern","model":"elm","editable":false,"writable":false,"value":""}
+  tap "override-elm"
+  clock data
+  clock settle
+  expect tree has "override-read-only"
+  expect tree missing "clear-prompt"

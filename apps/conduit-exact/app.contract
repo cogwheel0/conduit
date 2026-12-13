@@ -8,6 +8,7 @@ routes nav
     revision "/revise"
     settings "/settings"
       defaults "/defaults"
+    promptOverrides "/prompt-overrides"
     personalPrompt "/personal-prompt"
     messageActions "/message-actions"
     folders "/folders"
@@ -300,6 +301,13 @@ shape EffortPick
   account: string
   model: string
   params: string
+
+shape ModelPrompt
+  account: string
+  model: string
+  editable: bool
+  writable: bool
+  value: string
 
 shape PersonalPrompt
   account: string
@@ -1026,6 +1034,12 @@ component App
   derive pendingEffort = active == "new" and (match draftPick { case some(p) => p.model == targetModel and p.account == openAccount, case none => false }) ? draftPick : none
   state accountEditor = ""
   state editingDefaults = false
+  state overrideId = ""
+  state overrideName = ""
+  state overrideEditable = false
+  state overrideWritable = false
+  mutation loadedOverride as shape ModelPrompt then showOverride
+  derive canSavePrompt = overrideId == "" or overrideWritable
   state promptValue = ""
   state promptBase = ""
   state settingOwner = ""
@@ -1035,6 +1049,9 @@ component App
   mutation loadedParams as shape ChatForm then openDefaultParams
   derive loadingAccountSetting = pending(loadedPrompt) or pending(loadedParams)
   derive settingCurrent = settingOwner != "" and current(people) and settingOwner == openAccount
+  derive inOverrides = top(nav).name == "promptOverrides" and settingCurrent
+  resource overrides = promptChoices(inOverrides ? settingOwner : "") as shape ModelRow[] else empty()
+  derive matchingOverrides = overrides.filter(m => matchesModel(m, modelTerm))
   derive promptDirty = promptValue.trim() != promptBase.trim()
   state paramModel = ""
   state paramChat = ""
@@ -1731,11 +1748,35 @@ component App
   action connections
     nav = push(nav, "/connections")
     reloadProfiles()
+  action retryOverrides
+    refresh overrides
+  action promptOverrides
+    settingOwner = openAccount
+    overrideId = ""
+    modelQuery = ""
+    nav = push(nav, "/prompt-overrides")
+  action readOverride(m: ModelRow)
+    if inOverrides and current(overrides) and not pending(loadedOverride)
+      overrideId = m.id
+      overrideName = m.name
+      send loadedOverride = modelPrompt(settingOwner, m.id)
+  action showOverride
+    match loadedOverride
+      case some(p)
+        if inOverrides and p.account == settingOwner and p.model == overrideId
+          overrideEditable = p.editable
+          overrideWritable = p.writable
+          promptBase = p.value
+          promptValue = p.value
+          promptAttempt = false
+          nav = push(nav, "/personal-prompt")
+      case none
   action fetchAccountSetting(k: string)
     if not loadingAccountSetting and current(people) and openAccount != ""
       settingOwner = openAccount
       accountEditor = k
       if k == "prompt"
+        overrideId = ""
         send loadedPrompt = accountPrompt(openAccount)
       else
         send loadedParams = accountForm(openAccount)
@@ -1752,13 +1793,19 @@ component App
     promptValue = v
     promptAttempt = false
   action savePrompt
-    if promptDirty and settingCurrent and not pending(writtenPrompt)
+    if promptDirty and settingCurrent and canSavePrompt and not pending(writtenPrompt)
       promptAttempt = true
-      send writtenPrompt = saveAccountPrompt(settingOwner, promptBase, promptValue)
+      if overrideId == ""
+        send writtenPrompt = saveAccountPrompt(settingOwner, promptBase, promptValue)
+      else
+        send writtenPrompt = saveModelPrompt(settingOwner, overrideId, promptBase, promptValue)
   action closePrompt
     promptValue = ""
     promptBase = ""
-    settingOwner = ""
+    if overrideId == ""
+      settingOwner = ""
+    overrideId = ""
+    overrideName = ""
     accountEditor = ""
     nav = back(nav)
   action openDefaultParams
@@ -3578,6 +3625,8 @@ component App
                     text (managedName == "" ? t("backendChooserOpenWebUITitle") : managedName) overflow-wrap="break-word"
                   button press=fetchAccountSetting("prompt") disabled=loadingAccountSetting min-height=48 testId="personal-prompt"
                     text t("yourSystemPrompt") overflow-wrap="break-word"
+                  button press=promptOverrides disabled=loadingAccountSetting min-height=48 testId="prompt-overrides"
+                    text t("promptOverridesTitle") overflow-wrap="break-word"
                   button press=fetchAccountSetting("defaults") disabled=loadingAccountSetting min-height=48 testId="default-params"
                     text t("desktopDefaultParameters") overflow-wrap="break-word"
                   if loadingAccountSetting
@@ -3861,23 +3910,68 @@ component App
               else if not pending(actionPrefs) and not failed(actionPrefs)
                 section
                   text t("settingsRowNotAvailable") overflow-wrap="break-word"
+        if e.name == "promptOverrides"
+          column navigationKey=`${e.id}` navigationScroll="override-list" position="absolute" inset=0
+            header display="flex" align-items="center" gap=8 padding="8px 16px" flex-wrap="wrap"
+              button id="back" press=back testId="leave-overrides"
+                text t("back")
+              h2 t("promptOverridesTitle") flex="1 1 7rem" min-width=0 overflow-wrap="break-word"
+            list id="override-list" appearance="auto" listStyle="inset-grouped" background-color="-exact-grouped-background" flex=1 min-height=0
+              if not settingCurrent
+                section
+                  text t("chatSettingsOwnerChanged") role="alert"
+              else
+                section
+                  input type="search" value=modelQuery input=filterModels placeholder=t("searchModels") aria-label=t("searchModels") testId="override-search"
+                  footer
+                    text t("advancedPromptOverridesDescription")
+                if pending(overrides) or pending(loadedOverride)
+                  section
+                    progress aria-label=t("loadingContent")
+                if failed(overrides) or (current(overrides) and overrides.length == 0)
+                  section
+                    text (failed(overrides) ? t("unableToLoadModels") : t("noAccessibleModelsFound")) overflow-wrap="break-word"
+                    button press=retryOverrides min-height=48 testId="override-retry"
+                      text t("retry")
+                else if current(overrides) and matchingOverrides.length == 0
+                  section
+                    text t("noResults")
+                else if current(overrides)
+                  section
+                    for m in matchingOverrides key=m.id
+                      button press=readOverride(m) min-height=48 disabled=pending(loadedOverride) testId=`override-${m.id}`
+                        column gap=4 min-width=0
+                          text m.name overflow-wrap="break-word"
+                          if m.subtitle != ""
+                            text m.subtitle color="-exact-secondary-label" font="-exact-footnote" overflow-wrap="break-word"
+                          if overrideId == m.id and failed(loadedOverride)
+                            text t("unableToLoadModels") role="alert" overflow-wrap="break-word" testId="override-failed"
         if e.name == "personalPrompt"
           column navigationKey=`${e.id}` position="absolute" inset=0
             header display="flex" align-items="center" gap=8 padding="8px 16px" flex-wrap="wrap"
               button id="back" press=back disabled=pending(writtenPrompt) testId="leave-prompt"
                 text t("back")
-              h2 t("yourSystemPrompt") flex="1 1 7rem" min-width=0 overflow-wrap="break-word"
-              button press=savePrompt disabled=(not settingCurrent or not promptDirty or pending(writtenPrompt)) testId="save-prompt"
-                text t("save")
+              h2 (overrideId == "" ? t("yourSystemPrompt") : t("systemPrompt")) flex="1 1 7rem" min-width=0 overflow-wrap="break-word"
+              if canSavePrompt
+                button press=savePrompt disabled=(not settingCurrent or not promptDirty or pending(writtenPrompt)) testId="save-prompt"
+                  text t("save")
             if not settingCurrent
               text t("chatSettingsOwnerChanged") role="alert"
+            else if not canSavePrompt
+              column overflow-y="auto" padding=16 gap=12 flex=1 min-height=0
+                text overrideName font="-exact-headline" overflow-wrap="break-word"
+                text (overrideEditable ? t("modelNoWriteAccessDescription") : t("modelNoEditableServerRecord")) overflow-wrap="break-word" testId="override-read-only"
+                if overrideEditable and promptBase != ""
+                  text promptBase overflow-wrap="break-word"
             else
-              column flex=1 min-height=0 padding=16 gap=12
-                text t("globalSystemPromptEditorDescription") overflow-wrap="break-word"
+              column flex=1 min-height=0 padding=16 gap=12 overflow-y="auto"
+                if overrideId != ""
+                  text overrideName font="-exact-headline" overflow-wrap="break-word"
+                text (overrideId == "" ? t("globalSystemPromptEditorDescription") : t("modelSystemPromptEditorDescription")) overflow-wrap="break-word"
                 if promptAttempt and failed(writtenPrompt)
                   text t("errorMessage") role="alert" testId="prompt-failed"
-                textarea value=promptValue input=setPromptValue flex=1 min-height=0 aria-label=t("yourSystemPrompt") placeholder=t("enterSystemPrompt") disabled=pending(writtenPrompt) testId="prompt-input"
-                button press=setPromptValue("") min-height=48 disabled=(promptValue == "" or pending(writtenPrompt)) testId="clear-prompt"
+                textarea value=promptValue input=setPromptValue flex=1 min-height=128 aria-label=(overrideId == "" ? t("yourSystemPrompt") : t("enterSystemPrompt")) placeholder=t("enterSystemPrompt") disabled=pending(writtenPrompt) testId="prompt-input"
+                button press=setPromptValue("") flex-shrink=0 min-height=48 disabled=(promptValue == "" or pending(writtenPrompt)) testId="clear-prompt"
                   text t("clear")
         if e.name == "chatParams"
           column navigationKey=`${e.id}` navigationScroll="parameter-list" position="absolute" inset=0

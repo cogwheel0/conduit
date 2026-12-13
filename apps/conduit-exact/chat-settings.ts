@@ -68,7 +68,34 @@ async function readPrompt(host:NativeModule | null | undefined,account:string) {
   return {account,value:result.systemPrompt ?? ''}
 }
 
-export const chatSettings:Pick<Sources,'chatForm'|'accountForm'|'saveChatForm'|'accountPrompt'|'saveAccountPrompt'>={
+type ModelPrompt = {modelId:string, editable?:boolean, writable?:boolean, prompt?:string}
+
+async function readModelPrompt(host:NativeModule | null | undefined,account:string,model:string) {
+  if (!model) throw Error('Missing model')
+  await requireAccount(host,account)
+  const record=await call<ModelPrompt>(host,'settings.modelPrompt',{modelId:model})
+  await requireAccount(host,account)
+  if (record.modelId!==model) throw Error('Model changed')
+  return {
+    account,model,editable:!!record.editable,writable:!!record.editable && !!record.writable,
+    value:record.prompt ?? '',
+  }
+}
+
+export const chatSettings:Pick<Sources,'chatForm'|'accountForm'|'saveChatForm'|'accountPrompt'|
+  'saveAccountPrompt'|'modelPrompt'|'saveModelPrompt'>={
+  modelPrompt:async ([account,model],_store,_storage,host)=>readModelPrompt(host,account,model),
+  saveModelPrompt:async ([account,model,original,text],_store,_storage,host)=>{
+    const current=await readModelPrompt(host,account,model)
+    if (!current.writable || current.value!==original) throw Error('Prompt changed')
+    const prompt=text.trim()
+    const result=await call<ModelPrompt>(host,'settings.setModelPrompt',{modelId:model,prompt})
+    await requireAccount(host,account)
+    if (result.modelId!==model || !result.editable || (result.prompt ?? '')!==prompt) {
+      throw Error('Prompt not confirmed')
+    }
+    return {id:model}
+  },
   accountPrompt:async ([account],_store,_storage,host)=>readPrompt(host,account),
   saveAccountPrompt:async ([account,original,text],_store,_storage,host)=>{
     const current=await readPrompt(host,account)

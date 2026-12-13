@@ -107,7 +107,7 @@ function modelChoices(list: ModelList) {
   return {models,groups,canPin:!!list.canPin}
 }
 
-async function comparisonOptions(host:NativeModule,account:string,chat:string) {
+async function serverChoices(host:NativeModule,account:string,chat:string) {
   await requireAccount(host,account)
   const list = await call<ModelList>(host,'models.list',scope(chat))
   await requireAccount(host,account)
@@ -353,16 +353,21 @@ export const sources: Sources = {
       throw error
     }
   },
+  promptChoices: async ([account], _store, _storage, host) => {
+    if (!account || !host?.available) return []
+    host.watch('models')
+    return serverChoices(host,account,'new')
+  },
   comparisonOptions: async ([account,chat], _store, _storage, host) => {
     if (!host?.available || !account || !chat) return []
     host.watch('models')
-    return comparisonOptions(host,account,chat)
+    return serverChoices(host,account,chat)
   },
   compareMessage: async ([account,chat,selected,text,fileIds,folderId,first,second,project,effort], store, storage, host) => {
     if (!host?.available || !chat || !selected || !text.trim() || (chat !== 'new' && folderId)) {
       throw Error('Invalid comparison draft')
     }
-    const choices = await comparisonOptions(host,account,chat)
+    const choices = await serverChoices(host,account,chat)
     const names = new Map(choices.map(m=>[m.id,m.name]))
     const refused = (reason:string, models:string[]=[]) => ({
       id:'',reason,first:names.get(models[0]) ?? models[0] ?? '',second:names.get(models[1]) ?? models[1] ?? '',

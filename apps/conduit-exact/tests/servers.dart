@@ -14,6 +14,12 @@ Future<void> main() async {
   );
   open.directConnections = true;
   open.models = const ['elm'];
+  open.modelRecords['elm'] = {
+    'id': 'elm',
+    'name': 'Elm',
+    'write_access': true,
+    'params': {'temperature': 0.5},
+  };
   final libre = await FakeLibreChatChat.start();
   libre.fake.addUser(email: user, password: password, name: 'Fern');
   final gateway = await FakeHermesGateway.start();
