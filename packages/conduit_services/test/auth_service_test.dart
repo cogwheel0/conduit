@@ -2,6 +2,8 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
@@ -38,6 +40,48 @@ void main() {
     await container.read(authStateManagerProvider.future);
     auth = AuthService(container);
   });
+
+  final traces = jsonDecode(
+    File('test/fixtures/account_events.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+  for (final name in ['restore', 'handover', 'signOut']) {
+    test('auth.changed count during $name', () {
+      final trace = traces[name] as Map<String, dynamic>;
+      fakeAsync((clock) {
+        final initial = AuthStatus.values.byName(
+          trace['initialAuth'] as String,
+        );
+        manager.publish(
+          AuthState(
+            status: initial,
+            token: initial == AuthStatus.authenticated ? 'initial' : null,
+          ),
+        );
+        final bus = EventBus();
+        final seen = <String>[];
+        bus.attach('trace', (e) => seen.add(e.event));
+        final observer = AuthService(container, events: bus);
+        for (final step
+            in (trace['auth'] as List).cast<Map<String, dynamic>>()) {
+          clock.elapse(Duration(milliseconds: step['afterMs'] as int));
+          if (step['status'] case final String status) {
+            manager.publish(
+              AuthState(
+                status: AuthStatus.values.byName(status),
+                token: step['token'] as String?,
+              ),
+            );
+          }
+          expect(
+            seen,
+            List.filled(step['count'] as int, ConduitEvents.authChanged),
+            reason: '$step',
+          );
+        }
+        observer.dispose();
+      });
+    });
+  }
 
   test('auth.changed combines a burst in a fixed 150 ms window', () {
     fakeAsync((clock) {

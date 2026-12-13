@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
@@ -148,6 +149,25 @@ void main() {
   late String adaAccount;
   late String bobAccount;
 
+  final traces = jsonDecode(
+    File('test/fixtures/account_events.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+  void checkTrace(String operation) {
+    final trace = traces[operation] as Map<String, dynamic>;
+    expect(
+      announced.map(
+        (event) => switch (event.activeAccountId) {
+          null => null,
+          final id when id == adaAccount => 'A',
+          final id when id == bobAccount => 'B',
+          _ => 'unknown',
+        },
+      ),
+      trace['accounts.changed'],
+      reason: operation,
+    );
+  }
+
   test('a fresh daemon has no accounts', () async {
     final list = await accounts.list();
     expect(list.accounts, isEmpty);
@@ -235,6 +255,7 @@ void main() {
   });
 
   test('switching restores the other account\'s session', () async {
+    announced.clear();
     final switched = await accounts.switchTo(AccountRef(accountId: adaAccount));
     expect(switched.outcome, AccountChangeOutcome.done);
     expect(switched.accounts.activeAccountId, adaAccount);
@@ -245,6 +266,7 @@ void main() {
 
     final again = await accounts.switchTo(AccountRef(accountId: adaAccount));
     expect(again.outcome, AccountChangeOutcome.alreadyActive);
+    checkTrace('restore');
   });
 
   test('over a container an app shares, a switch is reset once, by the '
@@ -427,6 +449,40 @@ void main() {
   });
 
   test('signing out hands over to the next account', () async {
+    final pageEvents = EventBus();
+    final pages = SettingsPagesService(runtime.container, events: pageEvents);
+    addTearDown(pages.close);
+    final defaults = <bool?>[];
+    pageEvents.attach('observer', (event) {
+      expect(event.event, ConduitEvents.settingsPagesChanged);
+      defaults.add(
+        SettingsPage.fromJson(event.payload)
+            .sections
+            .single
+            .rows
+            .single
+            .value
+            ?.flag,
+      );
+    });
+    pages.open(
+      'observer',
+      const SettingsPageOpen(
+        pageId: 'privacy',
+        platform: SettingsPlatform.ios,
+        kinds: [SettingsRowKind.toggle],
+      ),
+    );
+    final saved = await pages.act(
+      'observer',
+      const SettingsPageAct(
+        pageId: 'privacy',
+        rowId: 'temporary-chat-default',
+        value: SettingsValue(flag: true),
+      ),
+    );
+    expect(saved.sections.single.rows.single.value?.flag, isTrue);
+    expect(defaults, isEmpty);
     announced.clear();
     final before = owui.signedOut.length;
     final gate = handover = Completer<void>();
@@ -446,7 +502,10 @@ void main() {
     // still signed in.
     expect(signedOut.accounts.accounts.map((a) => a.id), [adaAccount]);
     expect(signedOut.accounts.activeAccountId, adaAccount);
-    expect(announced.map((event) => event.activeAccountId), [adaAccount]);
+    checkTrace('handover');
+    await runtime.container.pump();
+    final handoverTrace = traces['handover'] as Map<String, dynamic>;
+    expect(defaults, handoverTrace['settingsPages.changed']);
     expect(owui.signedOut.skip(before), contains('bob@example.com'));
     final status = await auth.status();
     expect(status.isAuthenticated, isTrue);
@@ -456,12 +515,13 @@ void main() {
   test(
     'removing the last account leaves none, for the backend chooser',
     () async {
+      announced.clear();
       final removed = await accounts.remove(AccountRef(accountId: adaAccount));
       expect(removed.outcome, AccountChangeOutcome.done);
       expect(removed.accounts.accounts, isEmpty);
       expect(removed.accounts.activeAccountId, isNull);
       expect(owui.signedOut, contains('ada@example.com'));
-      expect(announced.last.activeAccountId, isNull);
+      checkTrace('signOut');
       // Nothing left to sign out of.
       await expectLater(
         accounts.signOut(const AccountSignOut()),
