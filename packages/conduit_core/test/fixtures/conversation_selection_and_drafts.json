@@ -1,0 +1,41 @@
+{
+  "selection": [
+    {"storage": "openWebUi", "certified": false, "event": "certify", "loadsBefore": 0, "loads": 1, "result": "committed", "active": "nova", "generation": 1},
+    {"storage": "openWebUi", "certified": false, "event": "cancel", "loadsBefore": 0, "loads": 0, "result": "canceled", "active": null, "generation": 2},
+    {"storage": "openWebUi", "certified": true, "event": "sessionChanged", "loadsBefore": 1, "loads": 1, "result": "canceled", "active": null, "generation": 1},
+    {"storage": "openWebUi", "certified": false, "event": "deadline", "loadsBefore": 0, "loads": 0, "result": "failed", "active": null, "generation": 1},
+    {"storage": "directLocal", "certified": false, "event": "supersede", "loadsBefore": 1, "loads": 1, "result": "canceled", "active": "zenith", "generation": 2},
+    {"storage": "libreChat", "certified": false, "event": "accountChanged", "loadsBefore": 1, "loads": 1, "result": "canceled", "active": null, "generation": 1},
+    {"storage": "libreChat", "certified": false, "event": "returnToAccount", "loadsBefore": 1, "loads": 1, "result": "canceled", "active": null, "generation": 1},
+    {"storage": "directLocal", "certified": false, "event": "finish", "loadsBefore": 1, "loads": 1, "result": "committed", "active": "nova", "generation": 1}
+  ],
+  "draftInputs": {
+    "red": {"a": "Amber", "b": "Opal"},
+    "blue": {"a": "Onyx", "b": "Onyx"},
+    "sourceAccount": "red", "sourceChat": "a",
+    "edit": "Sapphire", "pending": "Quartz", "prefill": "Topaz", "dictation": "Garnet"
+  },
+  "pendingRead": [
+    {"event": "finish", "visible": "Quartz", "bound": ["red/a"]},
+    {"event": "edit", "visible": "Sapphire", "bound": ["red/a"]},
+    {"event": "prefill", "visible": "Topaz", "bound": ["red/a"]},
+    {"event": "switchChat", "visible": "Opal", "bound": ["red/b"]},
+    {"event": "switchAccount", "visible": "Onyx", "bound": ["blue/a"]},
+    {"event": "returnToChat", "visible": "Amber", "bound": ["red/b", "red/a"]},
+    {"event": "dispose", "visible": "", "bound": []}
+  ],
+  "rebind": [
+    {"account": "red", "chat": "b", "preserve": true, "visible": "Sapphire"},
+    {"account": "blue", "chat": "a", "preserve": true, "visible": "Onyx"},
+    {"account": "red", "chat": "b", "remap": true, "visible": "Sapphire"},
+    {"account": "blue", "chat": "b", "remap": true, "visible": "Onyx"},
+    {"account": "red", "chat": "b", "visible": "Opal"},
+    {"account": "red", "chat": "a", "temporary": true, "visible": "Sapphire", "persisted": ""}
+  ],
+  "dictation": [
+    {"event": "untouched", "accepted": true, "visible": "Garnet", "origin": "Garnet"},
+    {"event": "edited", "accepted": false, "visible": "Sapphire", "origin": "Sapphire"},
+    {"event": "switched", "accepted": true, "visible": "Opal", "origin": "Garnet"},
+    {"event": "editedThenSwitched", "accepted": false, "visible": "Opal", "origin": "Sapphire"}
+  ]
+}
