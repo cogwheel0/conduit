@@ -90,6 +90,24 @@ void main() {
     },
   );
 
+  test(
+    'switching before the first token read keeps the selected vault intact',
+    () async {
+      await configure(['a', 'b', 'c']);
+      await storage.setActiveServerId('a');
+      await SecureCredentialStorage(instance: secureStore)
+          .saveServerToken('a', 'saved-a');
+      const markers = PreferencesOpenWebUiAccountOwnerMarkerStore();
+      await markers.write(
+        'b',
+        openWebUiAccountOwnerMarker(token: 'session-b', userId: 'reader')!,
+      );
+      await storage.saveAuthToken('session-b');
+      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'c');
+      check(await storage.vaultedTokenFor('a')).equals('saved-a');
+    },
+  );
+
   group('switchActiveServer', () {
     test(
       'stashes the outgoing session and restores the incoming one',
