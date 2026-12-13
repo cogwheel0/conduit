@@ -102,6 +102,8 @@ final class FakeOwuiAuthServer {
   /// The models the server offers (`/api/models`).
   List<String> models = const <String>[];
 
+  final modelRecords = <String, Map<String, dynamic>>{};
+
   /// What `/api/v1/users/permissions` answers for every user: none set
   /// (each allowed, as Open WebUI's defaults are) unless a test sets one.
   Map<String, dynamic> permissions = <String, dynamic>{};
@@ -463,6 +465,19 @@ final class FakeOwuiAuthServer {
         _users[email]!.id,
         json,
       );
+    }
+    if (path == '/api/v1/models/model' && request.method == 'GET') {
+      final record = modelRecords[request.uri.queryParameters['id']];
+      return record == null ? json(null, 404) : json(record);
+    }
+    if (path == '/api/v1/models/model/update' && request.method == 'POST') {
+      final form =
+          jsonDecode(await utf8.decodeStream(request)) as Map<String, dynamic>;
+      final record = modelRecords[form['id']];
+      if (record == null) return json(null, 404);
+      if (record['write_access'] != true) return json(null, 403);
+      record['params'] = form['params'];
+      return json(record);
     }
     if (directConnections &&
         path == '/api/v1/users/user/settings/update' &&
