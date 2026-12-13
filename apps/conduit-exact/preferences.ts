@@ -2,7 +2,7 @@ import type { Sources } from './app.contract.d.ts'
 import { call } from './protocol'
 
 type App = { themeMode:string }
-type Settings = { advancedFeaturesEnabled:boolean, sendOnEnter:boolean, temporaryChatByDefault:boolean, showComposerNotesButton:boolean, defaultModel?:string }
+type Settings = { advancedFeaturesEnabled:boolean, sendOnEnter:boolean, temporaryChatByDefault:boolean, showComposerNotesButton:boolean, defaultModel?:string, openRouterImageGenerationModel?:string }
 
 type ActionSettings = {
   messageActions?:string[],inlineMessageActions?:string[],defaultInlineMessageActions?:string[],
@@ -17,7 +17,7 @@ function actionSettings(data:ActionSettings) {
   }
 }
 
-export const preferences: Pick<Sources,'actionSettings'|'setActions'|'preferences'|'theme'|'toggleSetting'|'connection'|'reconnect'|'defaultModel'> = {
+export const preferences: Pick<Sources,'actionSettings'|'setActions'|'preferences'|'theme'|'toggleSetting'|'connection'|'reconnect'|'defaultModel'|'setImageModel'> = {
   actionSettings:async ([open],_store,_storage,host)=>{
     if (!open || !host?.available) return actionSettings({})
     host.watch('settings')
@@ -42,7 +42,7 @@ export const preferences: Pick<Sources,'actionSettings'|'setActions'|'preference
     return {id:''}
   },
   preferences: async (_, _store, _storage, host) => {
-    if (!host?.available) return {mode:'system',advanced:false,enter:false,temporary:false,notesButton:true,notes:false,defaultId:''}
+    if (!host?.available) return {mode:'system',advanced:false,enter:false,temporary:false,notesButton:true,notes:false,defaultId:'',imageModel:null}
     host.watch('settings')
     host.watch('accounts')
     const [app,settings,capabilities] = await Promise.all([
@@ -52,8 +52,23 @@ export const preferences: Pick<Sources,'actionSettings'|'setActions'|'preference
     return {
       mode:app.themeMode, advanced:!!settings.advancedFeaturesEnabled, enter:settings.sendOnEnter, temporary:settings.temporaryChatByDefault,
       notesButton:settings.showComposerNotesButton, notes:capabilities.notes,
+      imageModel:settings.openRouterImageGenerationModel ?? null,
       defaultId:settings.defaultModel ?? '',
     }
+  },
+  setImageModel: async ([original,value], _store, _storage, host) => {
+    const [catalog,settings]=await Promise.all([
+      call<{showImageGenerationModel?:boolean}>(host,'models.list'),
+      call<Settings>(host,'settings.get'),
+    ])
+    if (!catalog.showImageGenerationModel || (settings.openRouterImageGenerationModel ?? '')!==original) {
+      throw Error('Image model changed')
+    }
+    const id=value.trim()
+    const saved=await call<Settings>(host,'settings.set',
+      id ? {openRouterImageGenerationModel:id} : {clear:['openRouterImageGenerationModel']})
+    if ((saved.openRouterImageGenerationModel ?? '')!==id) throw Error('Image model not saved')
+    return {id}
   },
   defaultModel: async ([id], _store, _storage, host) => {
     await call(host,'settings.set',id ? {defaultModel:id} : {clear:['defaultModel']})

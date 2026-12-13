@@ -14,6 +14,10 @@ Future<void> main() async {
   );
   open.directConnections = true;
   open.models = const ['elm'];
+  open.modelCapabilities['elm'] = {
+    'openrouter': true,
+    'image_generation': true,
+  };
   open.tools = const [
     {
       'id': 'garden',

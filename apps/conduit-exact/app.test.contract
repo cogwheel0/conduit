@@ -2752,6 +2752,42 @@ test "Model prompts keep read-only and absent records out of the editor"
   expect tree has "override-read-only"
   expect tree missing "clear-prompt"
 
+test "Image model retains unsaved text and clears the custom default"
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"imageSetting":true,"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
+  answer source preferences with {"advanced":false,"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
+  clock data
+  tap "settings"
+  clock settle
+  tap "image-model"
+  clock settle
+  expect disabled "image-save"
+  type "image-field" "synthetic/paint"
+  tap "image-back"
+  clock settle
+  tap "keep-image-model"
+  clock settle
+  fail source setImageModel times 1
+  tap "image-save"
+  clock data
+  expect tree has "image-error"
+  expect enabled "image-save"
+  answer source setImageModel with {"id":"synthetic/paint"}
+  tap "image-save"
+  answer source preferences with {"advanced":false,"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":"","imageModel":"synthetic/paint"}
+  clock data
+  clock settle
+  tap "image-model"
+  clock settle
+  expect disabled "image-save"
+  tap "image-clear"
+  expect enabled "image-save"
+  tap "image-back"
+  clock settle
+  tap "drop-image-model"
+  clock settle
+  expect enabled "image-model"
+
 test "Quick Actions keep choices after a refused reset and allow clearing"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
@@ -2760,6 +2796,7 @@ test "Quick Actions keep choices after a refused reset and allow clearing"
   clock data
   tap "settings"
   clock settle
+  expect tree missing "image-model"
   tap "quick-actions"
   clock data
   clock settle

@@ -8,6 +8,7 @@ routes nav
     revision "/revise"
     settings "/settings"
       defaults "/defaults"
+    imageModel "/image-model"
     quickActions "/quick-actions"
     promptOverrides "/prompt-overrides"
     personalPrompt "/personal-prompt"
@@ -61,6 +62,7 @@ shape Queued
 shape Preferences
   advanced: bool
   mode: string
+  imageModel: option<string>
   defaultId: string
   enter: bool
   temporary: bool
@@ -458,6 +460,7 @@ shape OllamaList
   models: OllamaModel[]
 
 shape Catalog
+  imageSetting: option<bool>
   accountStore: option<string>
   models: Choice[]
   selected: string
@@ -1041,6 +1044,14 @@ component App
   mutation stopped as shape Reply refreshes thread
   mutation picked as shape Reply refreshes catalog then pickedModel
   mutation pinnedModel as shape Reply refreshes catalog
+  state imageBase = ""
+  state imageValue = ""
+  state imageAttempt = false
+  mutation imageWritten as shape Reply refreshes prefs then closeImageModel
+  derive imageOffered = current(catalog) and (match catalog.imageSetting { case some(v) => v, case none => false })
+  derive imageDefault = match prefs.imageModel { case some(id) => id, case none => "" }
+  derive imageDirty = imageValue.trim() != imageBase
+  derive imageCurrent = imageOffered and current(prefs) and imageDefault == imageBase
   mutation preferred as shape Reply refreshes prefs, catalog
   state modelQuery = ""
   derive modelTerm = modelQuery.trim().toLowerCase()
@@ -1559,7 +1570,13 @@ component App
       nav = top(nav).name == "chat" or top(nav).name == "actions" ? replace(nav, url) : go(nav, url)
   action back
     if not pending(shortcutWrite) and not pending(actionWrite) and not pending(pickedEffort) and not pending(pickedFast) and not profileBusy and not ratingSaving and not folderBusy and not pending(selectedVersion) and not working and not attaching and not sending and not pending(queued) and not saving
-      if top(nav).name == "personalPrompt"
+      if top(nav).name == "imageModel"
+        if not pending(imageWritten)
+          if imageDirty
+            showModal("discard-image-model")
+          else
+            closeImageModel()
+      else if top(nav).name == "personalPrompt"
         if not pending(writtenPrompt)
           if promptDirty and settingCurrent
             showModal("discard-prompt")
@@ -1783,6 +1800,22 @@ component App
   action connections
     nav = push(nav, "/connections")
     reloadProfiles()
+  action editImageModel
+    if imageOffered and current(prefs)
+      imageBase = imageDefault
+      editImageValue(imageDefault)
+      nav = push(nav, "/image-model")
+  action editImageValue(v: string)
+    imageValue = v
+    imageAttempt = false
+  action saveImageModel
+    if imageDirty and imageCurrent and not pending(imageWritten)
+      imageAttempt = true
+      send imageWritten = setImageModel(imageBase, imageValue)
+  action closeImageModel
+    imageBase = ""
+    editImageValue("")
+    nav = back(nav)
   action showShortcuts
     settingOwner = openAccount
     shortcutAttempt = false
@@ -3673,6 +3706,11 @@ component App
                   column flex=1 min-width=0 align-items="flex-start"
                     text t("defaultModel") overflow-wrap="break-word"
                     text defaultName color="-exact-secondary-label" font="-exact-footnote" overflow-wrap="break-word"
+                if imageOffered
+                  button press=editImageModel disabled=(changing or not current(prefs)) testId="image-model" min-height=48 text-align="left"
+                    column flex=1 min-width=0 align-items="flex-start"
+                      text t("defaultImageGenerationModel") overflow-wrap="break-word"
+                      text (imageDefault == "" ? t("openRouterDefaultImageGenerationModel") : imageDefault) color="-exact-secondary-label" font="-exact-footnote" overflow-wrap="break-word"
                 row
                   column flex=1 min-width=0
                     text t("advancedFeatures") overflow-wrap="break-word"
@@ -4045,6 +4083,21 @@ component App
                             text m.subtitle color="-exact-secondary-label" font="-exact-footnote" overflow-wrap="break-word"
                           if overrideId == m.id and failed(loadedOverride)
                             text t("unableToLoadModels") role="alert" overflow-wrap="break-word" testId="override-failed"
+        if e.name == "imageModel"
+          column navigationKey=`${e.id}` position="absolute" inset=0
+            header display="flex" align-items="center" gap=8 padding="8px 16px" flex-wrap="wrap"
+              button id="back" press=back disabled=pending(imageWritten) testId="image-back"
+                text t("back")
+              h2 t("defaultImageGenerationModel") flex="1 1 7rem" min-width=0 overflow-wrap="break-word"
+              button press=saveImageModel disabled=(not imageCurrent or not imageDirty or pending(imageWritten)) testId="image-save"
+                text t("save")
+            column flex=1 min-height=0 padding=16 gap=12 overflow-y="auto"
+              text t("defaultImageGenerationModelDescription") overflow-wrap="break-word"
+              if not pending(imageWritten) and (not imageCurrent or (imageAttempt and failed(imageWritten)))
+                text t("errorMessage") role="alert" testId="image-error"
+              input value=imageValue input=editImageValue min-height=48 aria-label=t("defaultImageGenerationModel") placeholder="openai/gpt-5-image" disabled=pending(imageWritten) testId="image-field"
+              button press=editImageValue("") min-height=48 disabled=(imageValue == "" or pending(imageWritten)) testId="image-clear"
+                text t("clear")
         if e.name == "personalPrompt"
           column navigationKey=`${e.id}` position="absolute" inset=0
             header display="flex" align-items="center" gap=8 padding="8px 16px" flex-wrap="wrap"
@@ -4570,6 +4623,12 @@ component App
         text t("desktopNoteRecovered")
         button commandfor="recovered-note" command="close"
           text t("ok")
+      dialog id="discard-image-model" testId="discard-image-model" role="alertdialog" aria-label=t("workspaceEditorDiscardTitle")
+        text t("workspaceEditorDiscardMessage")
+        button commandfor="discard-image-model" command="close" testId="keep-image-model"
+          text t("workspaceEditorKeepEditing")
+        button commandfor="discard-image-model" command="close" press=closeImageModel testId="drop-image-model" destructive=true
+          text t("noteDiscardChanges")
       dialog id="discard-prompt" testId="discard-prompt" role="alertdialog" aria-label=t("workspaceEditorDiscardTitle")
         text t("workspaceEditorDiscardMessage")
         button commandfor="discard-prompt" command="close" testId="keep-prompt"

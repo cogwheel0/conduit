@@ -1756,6 +1756,15 @@ test('Open WebUI settings validate before first send and stay scoped to their ac
     const reset=await sources.saveChatForm([owner,'new','elm',draft,[{...field('temperature',''),mode:'inherit'}],false],...env)
     expect(JSON.parse(reset.draft!.params)).toEqual({system:''})
 
+    expect((await sources.options(['new'],...env)).imageSetting).toBe(true)
+    const imageChoice=async ()=>(await sources.preferences([],...env)).imageModel
+    const original=await imageChoice()
+    expect(original).toBeNull()
+    await sources.setImageModel(['','  synthetic/paint  '],...env)
+    expect(await imageChoice()).toBe('synthetic/paint')
+    expect(await sources.setImageModel(['','synthetic/other'],...env).catch(e=>e.message)).toBe('Image model changed')
+    await sources.setImageModel(['synthetic/paint','  '],...env)
+    expect(await imageChoice()).toBeNull()
     const actions=await sources.quickSettings([owner],...env)
     expect(actions.offered.some(p=>p.id==='garden')).toBe(true)
     await sources.setQuick([owner,actions,'garden',true],...env)

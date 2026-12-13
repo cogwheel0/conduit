@@ -103,6 +103,7 @@ final class FakeOwuiAuthServer {
   List<String> models = const <String>[];
 
   List<Map<String, dynamic>> tools = const [];
+  final modelCapabilities = <String, Map<String, bool>>{};
   final modelRecords = <String, Map<String, dynamic>>{};
 
   /// What `/api/v1/users/permissions` answers for every user: none set
@@ -519,6 +520,8 @@ final class FakeOwuiAuthServer {
               'id': id,
               'name': id,
               'object': 'model',
+              if (modelCapabilities[id] case final flags?)
+                'capabilities': flags,
               'owned_by': 'openai',
             },
         ],

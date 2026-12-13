@@ -18,6 +18,7 @@ export const grants = 'device.camera cameraChatPurpose\ndevice.photos-add saveCh
 
 type Item = { id: string, name: string }
 type ModelList = {
+  showImageGenerationModel?:boolean,
   models: (Item & {connection?:string,device?:string,description?:string,pinned?:boolean,ollama?:{profileId:string,remoteModelId:string}})[], selectedId?:string, canPin?:boolean,
   featuredIds?:string[], moreSections?:{label?:string,ids:string[]}[],
 }
@@ -301,13 +302,14 @@ export const sources: Sources = {
   ...projects,
   ...branches,
   options: async ([id], _store, _storage, host) => {
-    if (!host?.available) return {models: [], selected: '', accountStore:null, connections: [],groups:[],canPin:false}
+    if (!host?.available) return {models: [], selected: '', imageSetting:false, accountStore:null, connections: [],groups:[],canPin:false}
     host.watch('models')
     const [list, direct] = await Promise.all([
       call<ModelList>(host, 'models.list', scope(id)),
       call<ConnectionList>(host, 'direct.list'),
     ])
     return {
+      imageSetting:list.showImageGenerationModel===true,
       ...modelChoices(list), accountStore:accountStore(direct), connections: direct.connections.map(c=>({
         id:c.id, name:c.name, local:!c.openWebUi, enabled:c.enabled!==false, ollama:c.kind==='ollama' && !c.openWebUi, editable:c.compatible!==false,
       })),
