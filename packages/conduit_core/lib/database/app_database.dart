@@ -173,10 +173,11 @@ class AppDatabase extends _$AppDatabase {
         await _createChatListWindowIndex();
       }
       if (from < 8) {
-        // Upgrades from pre-v6 create the current attachment table above, so
-        // only an existing v6/v7 table needs the two additive columns.
-        if (from >= 6) {
+        // An interrupted upgrade can leave either column ahead of user_version.
+        if (!await _hasColumn('attachment_queue', 'durable_key')) {
           await m.addColumn(attachmentQueue, attachmentQueue.durableKey);
+        }
+        if (!await _hasColumn('attachment_queue', 'receipt_held')) {
           await m.addColumn(attachmentQueue, attachmentQueue.receiptHeld);
         }
         await _createAttachmentReceiptIndex();
@@ -189,7 +190,7 @@ class AppDatabase extends _$AppDatabase {
         // stays read-only on a DB-first open. Guarded so a re-run of the
         // migration on an already-upgraded file stays idempotent like the
         // index steps above.
-        if (!await _chatsHasColumn('user_id')) {
+        if (!await _hasColumn('chats', 'user_id')) {
           await m.addColumn(chats, chats.userId);
         }
       }
@@ -206,11 +207,11 @@ class AppDatabase extends _$AppDatabase {
         // A pre-v2 file created the current shape above.
         await m.alterTable(TableMigration(outboxOps));
       }
-      if (from < 14 && !await _chatsHasColumn('held_unread')) {
+      if (from < 14 && !await _hasColumn('chats', 'held_unread')) {
         await m.addColumn(chats, chats.heldUnread);
       }
       if (from < 15) {
-        if (!await _chatsHasColumn('held_text_at')) {
+        if (!await _hasColumn('chats', 'held_text_at')) {
           await m.addColumn(chats, chats.heldTextAt);
         }
         // A schema-14 hold doesn't say whether its text is stored here: it
@@ -247,8 +248,8 @@ class AppDatabase extends _$AppDatabase {
     return rows.isNotEmpty;
   }
 
-  Future<bool> _chatsHasColumn(String name) async {
-    final rows = await customSelect('PRAGMA table_info(chats)').get();
+  Future<bool> _hasColumn(String table, String name) async {
+    final rows = await customSelect('PRAGMA table_info($table)').get();
     return rows.any((row) => row.read<String>('name') == name);
   }
 
