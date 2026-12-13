@@ -392,7 +392,7 @@ test "server files add once by id and can be removed without uploading"
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source accounts with {"adding":false,"rows":[{"id":"garden","kind":"openWebUi","name":"Garden","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
   answer source attachmentTarget with {"files":true,"images":false,"serverFiles":true,"compare":false,"id":"openWebUi","backend":"openWebUi"}
-  answer source serverFileList with [{"selected":false,"file":{"preview":"","owner":"garden","id":"seed","name":"Seed.txt","size":12,"image":false,"model":"elm","chat":"new","target":"openWebUi"},"detail":"12 B"}]
+  answer source serverFileList with [{"selected":false,"file":{"preview":"","owner":"garden","id":"seed","name":"Seed.png","size":12,"image":true,"model":"elm","chat":"new","target":"openWebUi"},"detail":"12 B"}]
   clock data
   tap "new"
   clock settle
@@ -409,7 +409,21 @@ test "server files add once by id and can be removed without uploading"
   clock settle
   expect tree has "discard-seed"
   expect disabled "models"
-  answer source serverFileList with [{"selected":true,"file":{"preview":"","owner":"garden","id":"seed","name":"Seed.txt","size":12,"image":false,"model":"elm","chat":"new","target":"openWebUi"},"detail":"12 B"}]
+  fail source draftImage times 2
+  answer source closeImage with {"id":""}
+  tap "preview-seed"
+  clock data
+  clock settle
+  expect tree has "picture-failed"
+  tap "retry-picture"
+  clock data
+  clock settle
+  expect tree has "picture-failed"
+  tap "close-preview"
+  clock data
+  clock settle
+  expect tree has "discard-seed"
+  answer source serverFileList with [{"selected":true,"file":{"preview":"","owner":"garden","id":"seed","name":"Seed.png","size":12,"image":true,"model":"elm","chat":"new","target":"openWebUi"},"detail":"12 B"}]
   tap "attach"
   clock settle
   tap "choose-server"

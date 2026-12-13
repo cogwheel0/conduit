@@ -400,6 +400,13 @@ shape MessageFile
   name: string
   picture: string
 
+shape GalleryPhoto
+  id: string
+  name: string
+  source: string
+
+fn canPreview(f: Attachment): bool = f.preview != "" or (f.target == "openWebUi" and f.owner != "" and f.image)
+
 shape Picture
   path: string
 
@@ -536,10 +543,12 @@ component App
   mutation closedPicture as shape Reply
   derive viewingSaved = top(nav).name == "picture"
   derive pictureCurrent = viewingSaved and pictureOwner != "" and current(people) and pictureOwner == openAccount and active == pictureChat
-  derive draftPhotos = mismatch or folderMismatch ? [] : tray.filter(f => f.preview != "")
-  derive photoIds = viewingSaved ? (pictureCurrent ? pictureFiles.map(f => f.picture) : []) : draftPhotos.map(f => f.id)
+  derive viewingDraft = top(nav).name == "draftPhoto"
+  derive draftPhotos = mismatch or folderMismatch ? [] : tray.filter(f => canPreview(f))
+  derive photoPages = viewingSaved ? (pictureCurrent ? pictureFiles.map(f => GalleryPhoto(id=f.picture, name=f.name, source="")) : []) : draftPhotos.map(f => GalleryPhoto(id=f.id, name=f.name, source=f.preview))
+  derive photoIds = photoPages.map(f => f.id)
   derive photoIndex = photoIds.indexOf(previewId)
-  task showSelectedPhoto when (viewingSaved or top(nav).name == "draftPhoto") and photoIndex >= 0 and photoIds.length > 1 key=previewId
+  task showSelectedPhoto when (viewingSaved or viewingDraft) and photoIndex >= 0 and photoIds.length > 1 key=previewId
     change(alignPhoto)
   state remainingFiles: UploadPick[] = []
   state picking = false
@@ -1246,8 +1255,9 @@ component App
             showModal("discard-revision")
           else
             closeRevision()
-      else if top(nav).name == "picture"
-        send closedPicture = closeImage()
+      else if viewingSaved or viewingDraft
+        if pictureOwner != ""
+          send closedPicture = closeImage()
         pictureOwner = ""
         pictureFiles = []
         previewId = ""
@@ -1709,10 +1719,19 @@ component App
     exportingPhoto = false
     photoSaveId = ""
   action previewPhoto(id: string)
-    if not busy and draftPhotos.map(f => f.id).includes(id)
+    if not busy and not pending(loadedPicture) and not pending(closedPicture) and draftPhotos.map(f => f.id).includes(id)
       photoSaveId = ""
       previewId = id
       nav = push(nav, "/draft-photo")
+      loadDraftPhoto(id)
+  action loadDraftPhoto(id: string)
+    match draftPhotos.filter(f => f.id == id).at(0)
+      case some(file)
+        if file.preview == "" and file.owner == openAccount
+          pictureOwner = file.owner
+          pictureChat = active
+          send loadedPicture = draftImage(file)
+      case none
   action openPicture(message: Message, file: MessageFile)
     if current(people) and current(thread) and openAccount != "" and file.picture != "" and not pending(loadedPicture) and not pending(closedPicture)
       pictureOwner = openAccount
@@ -1725,10 +1744,13 @@ component App
       nav = push(nav, "/picture")
       send loadedPicture = savedImage(openAccount, active, message.id, file.picture)
   action retryPicture
-    if pictureCurrent and photoIndex >= 0 and not pending(loadedPicture)
-      send loadedPicture = savedImage(pictureOwner, pictureChat, pictureMessage, previewId)
+    if photoIndex >= 0 and not pending(loadedPicture)
+      if pictureCurrent
+        send loadedPicture = savedImage(pictureOwner, pictureChat, pictureMessage, previewId)
+      else if viewingDraft
+        loadDraftPhoto(previewId)
   action pictureReady
-    if top(nav).name != "picture" or active != pictureChat or (current(people) and pictureOwner != openAccount)
+    if (not viewingSaved and not viewingDraft) or active != pictureChat or (current(people) and pictureOwner != openAccount)
       send closedPicture = closeImage()
   action movePhoto(offset: number)
     let index = photoIndex + offset
@@ -1739,6 +1761,8 @@ component App
           previewId = id
           if pictureCurrent
             send loadedPicture = savedImage(pictureOwner, pictureChat, pictureMessage, id)
+          else if viewingDraft
+            loadDraftPhoto(id)
         case none
   action alignPhoto
     if photoIndex >= 0
@@ -2584,9 +2608,12 @@ component App
                           text t("removeFile")
                   for file in tray key=file.id
                     row padding="4px 12px"
-                      if file.preview != "" and not mismatch and not folderMismatch
-                        button press=previewPhoto(file.id) disabled=busy padding=0 aria-label=`${t("preview")} ${file.name}` testId=`preview-${file.id}`
-                          image file.preview width=80 height=60 border-radius=6 object-fit="cover" alt="" testId=`thumbnail-${file.id}`
+                      if canPreview(file) and not mismatch and not folderMismatch
+                        button min-width=48 min-height=48 press=previewPhoto(file.id) disabled=(busy or pending(loadedPicture) or pending(closedPicture)) padding=0 aria-label=`${t("preview")} ${file.name}` testId=`preview-${file.id}`
+                          if file.preview != ""
+                            image file.preview width=80 height=60 border-radius=6 object-fit="cover" alt="" testId=`thumbnail-${file.id}`
+                          else
+                            text t("preview") padding=8 overflow-wrap="break-word"
                       text (file.owner == "" or file.owner == openAccount ? file.name : t("attachments")) flex=1 overflow-wrap="break-word"
                       button min-width=48 min-height=48 press=removeFile(file.id) disabled=busy aria-label=t("removeFile") testId=`discard-${file.id}`
                         image "symbol:delete"
@@ -2657,34 +2684,26 @@ component App
               text t("attachmentOwnerChanged") role="alert" padding=16 overflow-wrap="break-word"
             else
               scroll id="photo-pages" testId="photo-pages" flex=1 min-height=0 width="100%" display="flex" overflow-x="auto" overflow-y="hidden" scroll-snap-type="x mandatory" scrollend=settlePhoto
-                for id, index in photoIds key=id
+                for photo, index in photoPages key=photo.id
                   column id=`photo-page-${index}` flex="0 0 100%" min-width=0 height="100%" scroll-snap-align="start" scroll-snap-stop="always"
-                    if viewingSaved
-                      match pictureFiles.at(index)
-                        case some(file)
-                          if index == photoIndex
-                            if pending(loadedPicture)
-                              progress aria-label=t("loadingContent")
-                            else if failed(loadedPicture)
-                              text t("unableToLoadImage") role="alert" padding=16 testId="picture-failed"
-                              button min-height=48 press=retryPicture testId="retry-picture"
-                                text t("retry")
-                            else
-                              match loadedPicture
-                                case some(item)
-                                  PhotoViewer(source=item.path, name=file.name, canShare=windowState.canShareFiles, save=savePhoto(item.path), saveState=photoSaveStatus)
-                                case none
-                          else
-                            text file.name padding=16 overflow-wrap="break-word"
-                        case none
-                    else
-                      match draftPhotos.at(index)
-                        case some(photo)
-                          if index == photoIndex
-                            PhotoViewer(source=photo.preview, name=photo.name, canShare=windowState.canShareFiles, save=savePhoto(photo.preview), saveState=photoSaveStatus)
-                          else if index == photoIndex - 1 or index == photoIndex + 1
-                            image photo.preview alt="" width="100%" flex=1 min-height=0 object-fit="contain" margin-bottom=64
-                        case none
+                    if index == photoIndex
+                      if photo.source != ""
+                        PhotoViewer(source=photo.source, name=photo.name, canShare=windowState.canShareFiles, save=savePhoto(photo.source), saveState=photoSaveStatus)
+                      else if pending(loadedPicture)
+                        progress aria-label=t("loadingContent")
+                      else if failed(loadedPicture)
+                        text t("unableToLoadImage") role="alert" padding=16 testId="picture-failed"
+                        button min-height=48 press=retryPicture testId="retry-picture"
+                          text t("retry")
+                      else
+                        match loadedPicture
+                          case some(item)
+                            PhotoViewer(source=item.path, name=photo.name, canShare=windowState.canShareFiles, save=savePhoto(item.path), saveState=photoSaveStatus)
+                          case none
+                    else if photo.source == ""
+                      text photo.name padding=16 overflow-wrap="break-word"
+                    else if index == photoIndex - 1 or index == photoIndex + 1
+                      image photo.source alt="" width="100%" flex=1 min-height=0 object-fit="contain" margin-bottom=64
         if e.name == "fileLimits"
           column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="limit-list" position="absolute" inset=0
             header display="flex" align-items="center" padding="8px 12px" gap=8 flex-wrap="wrap"

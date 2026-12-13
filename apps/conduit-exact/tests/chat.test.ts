@@ -1148,6 +1148,7 @@ test('ratings stay on the current saved answer and its account through review an
 test('server files belong to one account and send by id without an upload',async()=>{
   let primary='garden',backend='openWebUi',available=true,switchOnList=false
   const writes:unknown[]=[]
+  let loads=0,releases=0
   const host:NativeModule={
     available:true,watch(){},call(){throw Error('No synchronous RPC')},
     async later({method,params}){
@@ -1155,6 +1156,12 @@ test('server files belong to one account and send by id without an upload',async
       if(method==='composer.options')return {result:{
         attachmentRoute:{destination:backend},attachments:{files:true,serverFiles:available},
       }}
+      if(method==='previewImage'){
+        loads++
+        if(loads===2)primary='other'
+        return {result:{path:'app:/tmp/previews/view-123.png'}}
+      }
+      if(method==='closeImage'){releases++;return {result:{}}}
       if(method==='files.list'){
         expect(params).toEqual({query:'leaf'})
         if(switchOnList)primary='other'
@@ -1180,6 +1187,19 @@ test('server files belong to one account and send by id without an upload',async
   expect(rows[0].detail).not.toBe('')
   expect(rows[1].file.image).toBe(true)
   expect(rows[1].file.preview).toBe('')
+  const photo=rows[1].file
+  const preview=(file:typeof photo)=>sources.draftImage([file],...env)
+  await expect(preview(rows[0].file)).rejects.toThrow()
+  await expect(preview({...photo,id:'../b'})).rejects.toThrow()
+  await expect(preview({...photo,owner:'other'})).rejects.toThrow()
+  await expect(preview({...photo,target:'device'})).rejects.toThrow()
+  expect(loads).toBe(0)
+  expect((await preview(photo)).path).toBe('app:/tmp/previews/view-123.png')
+  await expect(preview(photo)).rejects.toThrow('Account changed')
+  expect(releases).toBe(1)
+  await expect(preview(photo)).rejects.toThrow('Account changed')
+  expect(loads).toBe(2)
+  primary='garden'
   expect(rows.map(r=>r.selected)).toEqual([false,true])
   // A runtime with limited ICU data must still offer the file.
   const format = Intl.NumberFormat

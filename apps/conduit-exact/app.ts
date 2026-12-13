@@ -233,6 +233,19 @@ async function ratingTarget(host:NativeModule | null | undefined, account:string
   await requireAccount(host,account)
 }
 
+async function loadPicture(host: NativeModule | null | undefined, account: string, file: string) {
+  await requireAccount(host,account)
+  const result = await call<{path:string}>(host,'previewImage',{account,file})
+  try {
+    await requireAccount(host,account)
+    if (!/^app:\/tmp\/previews\/view-[a-z0-9-]+\.(png|jpg|gif|webp|bmp)$/i.test(result.path)) throw Error('Invalid preview')
+    return result
+  } catch (error) {
+    await call(host,'closeImage')
+    throw error
+  }
+}
+
 export const sources: Sources = {
   ...accountSources,
   ...preferences,
@@ -318,16 +331,13 @@ export const sources: Sources = {
     const { chat } = await call<{chat: Detail | null}>(host,'chats.get',{id})
     const row = chat?.messages.find(m => m.id === message && !m.hidden)
     if (!file || !row?.files?.some(f => pictureId(f) === file)) throw Error('Picture unavailable')
-    await requireAccount(host,account)
-    const result = await call<{path:string}>(host,'previewImage',{account,file})
-    try {
-      await requireAccount(host,account)
-      if (!/^app:\/tmp\/previews\/view-[a-z0-9-]+\.(png|jpg|gif|webp|bmp)$/i.test(result.path)) throw Error('Invalid preview')
-      return result
-    } catch (error) {
-      await call(host,'closeImage')
-      throw error
+    return loadPicture(host,account,file)
+  },
+  draftImage: async ([file], _store, _storage, host) => {
+    if (file.target !== 'openWebUi' || file.preview || !file.owner || !pictureId(file)) {
+      throw Error('Picture unavailable')
     }
+    return loadPicture(host,file.owner,file.id)
   },
   closeImage: async (_, _store, _storage, host) => {
     await call(host,'closeImage')

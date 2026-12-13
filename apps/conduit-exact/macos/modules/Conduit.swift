@@ -41,7 +41,7 @@ private actor Core {
     private var process: Process?
     private var input: FileHandle?
     private var uploadEndpoint: (URL, String)?
-    private var picture: URL?
+    private var picture: ChatPreview?
     private var previewID: UUID?
     private var socket: URLSessionWebSocketTask?
     private var waiting: [Int: ExactReply] = [:]
@@ -53,7 +53,12 @@ private actor Core {
     private var latest: [String: Any]?
     private var frames: [String: [String: Any]] = [:]
 
-    init(context: ExactModuleContext) { self.context = context }
+    init(context: ExactModuleContext) {
+        self.context = context
+        if let destination = context.file("app:/tmp/previews/view") {
+            ChatPreview.removeAbandoned(in: destination.deletingLastPathComponent())
+        }
+    }
 
     private func open() throws -> URLSessionWebSocketTask {
         let executable = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/conduitd/bin/conduitd")
@@ -127,7 +132,7 @@ private actor Core {
 
     private func closeImage() {
         previewID = nil
-        if let picture { try? FileManager.default.removeItem(at: picture) }
+        picture?.close()
         picture = nil
     }
 
@@ -158,8 +163,7 @@ private actor Core {
             let path = "app:/tmp/previews/view-\(id.uuidString).\(ext)"
             guard let target = context.file(path) else { return reply.fail("No temporary storage") }
             try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try FileManager.default.moveItem(at: temp, to: target)
-            picture = target
+            picture = try ChatPreview(download: temp, target: target)
             reply.send(["result": ["path": path]])
         } catch {
             reply.fail("Picture unavailable")
