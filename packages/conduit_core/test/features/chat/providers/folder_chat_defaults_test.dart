@@ -37,7 +37,7 @@ const _offered = [_modelA, _modelB, _fallback];
 enum _Wait {
   savedPick('a saved model is about to be picked', ['m-b']),
   retiredSaved('the user default replaces retired saved models', ['retired']),
-  cachedDefault('the cached default is being cleared', null),
+  serverDefault('the server default is being resolved', null),
   defaultResolution('the user default is being resolved', null),
   // The cache says Model A; the held answer, Model B.
   folderDetail("the folder's own defaults are being read", ['m-a']);
@@ -80,24 +80,12 @@ class _Epoch extends Notifier<Object> {
 
 final _epochProvider = NotifierProvider<_Epoch, Object>(_Epoch.new);
 
-/// Holds the clearing of the cached default, which is the first await of a
-/// restore that has no saved folder model, until [release] is called.
 class _Storage extends Fake implements OptimizedStorageService {
-  final entered = Completer<void>();
-  Completer<void>? _gate;
-
-  void hold() => _gate = Completer<void>();
-
-  void release() => _gate!.complete();
+  @override
+  Future<Model?> getLocalDefaultModel() async => null;
 
   @override
-  Future<void> saveLocalDefaultModel(Model? model) async {
-    final gate = _gate;
-    if (model == null && gate != null) {
-      entered.complete();
-      await gate.future;
-    }
-  }
+  Future<void> saveLocalDefaultModel(Model? model) async {}
 }
 
 /// The server's folder-by-id answers. A folder it has no answer for is a
@@ -113,6 +101,15 @@ class _ServerApi extends ApiService {
         ),
         workerManager: WorkerManager(),
       );
+
+  final defaultAsked = Completer<void>();
+  final defaultAnswer = Completer<String?>();
+
+  @override
+  Future<String?> getDefaultModel() {
+    if (!defaultAsked.isCompleted) defaultAsked.complete();
+    return defaultAnswer.future;
+  }
 
   final answers = <String, Map<String, dynamic>>{};
   Completer<void>? _gate;
@@ -567,7 +564,7 @@ void main() {
   });
 
   // Each wait is an await of the restore where the draft can move on: reading
-  // the saved models, clearing the cached default, and the user default's own
+  // the saved models, asking for the server default, and the user default's own
   // resolution. The user default is the real [defaultModelProvider], so its
   // late application is what is being fenced, not a stand-in for it.
   group('nothing is applied to a draft that has moved on', () {
@@ -610,20 +607,24 @@ void main() {
       for (final (name, meanwhile, expected) in scenarios) {
         test('$name while ${wait.label}', () async {
           final c = await draftIn(saved: wait.saved);
-          if (wait == _Wait.cachedDefault) storage.hold();
+          if (wait == _Wait.serverDefault) {
+            await SettingsService.setDefaultModel(null);
+          }
           if (wait == _Wait.folderDetail) {
             api.answers['f-1'] = _detail('f-1', modelIds: ['m-b']);
             api.hold();
           }
 
           final started = restoreFolderDraftModel(c, 'f-1');
-          if (wait == _Wait.cachedDefault) {
-            await storage.entered.future;
+          if (wait == _Wait.serverDefault) {
+            await api.defaultAsked.future;
           } else {
             await settle();
           }
           meanwhile(c);
-          if (wait == _Wait.cachedDefault) storage.release();
+          if (wait == _Wait.serverDefault) {
+            api.defaultAnswer.complete(_fallback.id);
+          }
           if (wait == _Wait.folderDetail) api.release();
           modelsGate.complete(_offered);
           await started;

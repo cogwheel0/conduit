@@ -372,6 +372,7 @@ void main() {
     (null, null, kHermesDefaultModelId, 'server-a', 1),
     // With no default chosen the server is asked again, cache or not.
     (null, 'server-b', 'server-a', 'server-a', 1),
+    (null, 'server-b', null, 'server-b', 1),
     ('missing-model', 'server-b', 'server-a', 'server-b', 0),
     (null, kHermesDefaultModelId, 'server-b', 'server-b', 1),
     (null, null, null, 'server-a', 1),
