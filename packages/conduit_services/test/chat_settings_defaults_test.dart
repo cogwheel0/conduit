@@ -95,13 +95,59 @@ void main() {
     );
     await expectLater(
       settings.modelPrompt(model),
-      throwsA(isA<DioException>()),
+      throwsA(
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.connectionFailed)
+            .having((e) => e.args['reason'], 'reason', 'fetchFailed'),
+      ),
     );
     status = 404;
     final missing = await settings.modelPrompt(model);
     check(missing.editable).isFalse();
     check(missing.writable).isFalse();
+    await expectLater(
+      settings.setModelPrompt(const ModelPromptEdit(modelId: 'elm')),
+      throwsA(
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+            .having((e) => e.args['reason'], 'reason', 'missingRecord'),
+      ),
+    );
   });
+
+  test(
+    'a readable model without write access reports readOnly on save',
+    () async {
+      final settings = CoreSettingsService(container);
+      api.dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            expect(request.method, 'GET');
+            handler.resolve(
+              Response<Map<String, dynamic>>(
+                requestOptions: request,
+                statusCode: 200,
+                data: {'id': 'elm', 'write_access': false},
+              ),
+            );
+          },
+        ),
+      );
+      final result = await settings.modelPrompt(
+        const ModelPromptRef(modelId: 'elm'),
+      );
+      expect(result.editable, isTrue);
+      expect(result.writable, isFalse);
+      await expectLater(
+        settings.setModelPrompt(const ModelPromptEdit(modelId: 'elm')),
+        throwsA(
+          isA<RpcError>()
+              .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+              .having((e) => e.args['reason'], 'reason', 'readOnly'),
+        ),
+      );
+    },
+  );
 
   test('the form shows the defaults saved in ui.params, without a system '
       'prompt', () async {
