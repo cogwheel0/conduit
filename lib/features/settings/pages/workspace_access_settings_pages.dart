@@ -4,6 +4,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/sharing/providers/principal_lookup.dart';
 import 'package:conduit_core/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
+import 'package:conduit_core/features/workspace/models/workspace_grant_editor.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_session.dart';
 import 'package:conduit_core/navigation/routes.dart' show WorkspaceSection;
@@ -34,8 +35,7 @@ final class WorkspaceAccessDraft {
     required this.saveOnDone,
     this.resourceName,
     this.session,
-  }) : baseline = normalizeWorkspaceGrants(grants),
-       grants = normalizeWorkspaceGrants(grants);
+  }) : editor = WorkspaceGrantEditor(grants);
 
   final WorkspaceSection section;
   final String editorKey;
@@ -46,8 +46,8 @@ final class WorkspaceAccessDraft {
   final String? resourceName;
   final bool readOnly;
   final bool saveOnDone;
-  List<WorkspaceAccessGrantInput> baseline;
-  List<WorkspaceAccessGrantInput> grants;
+  final WorkspaceGrantEditor editor;
+  List<WorkspaceAccessGrantInput> get grants => editor.grants;
   bool saving = false;
   String? notice;
 
@@ -71,11 +71,15 @@ final class WorkspaceAccessDraft {
 
   String get key => workspaceAccessKey(section, editorKey);
 
-  bool get edited {
-    final now = workspaceGrantKeys(grants);
-    final then = workspaceGrantKeys(baseline);
-    return now.length != then.length || !now.containsAll(then);
-  }
+  bool get edited => editor.edited;
+
+  WorkspaceGrantRules rules(WorkspaceCapabilities capabilities) =>
+      WorkspaceGrantRules.workspace(
+        capabilities,
+        section,
+        readOnly: readOnly,
+        saving: saving,
+      );
 }
 
 String _principalName(
@@ -99,22 +103,23 @@ String _principalName(
 NativeSheetDetailConfig buildWorkspaceAccessPage(
   AppLocalizations l10n, {
   required WorkspaceAccessDraft draft,
-  required WorkspaceSectionCapabilities capabilities,
-  required bool allowUserGrants,
-  required bool allowGroupGrants,
+  required WorkspaceGrantRules rules,
   WorkspacePrincipalLookup? lookup,
 }) {
   final pageId = workspaceAccessPageId(draft.section, draft.editorKey);
   final key = draft.key;
-  final canEdit = !draft.readOnly && capabilities.share && !draft.saving;
-  final isPublic = workspaceGrantsArePublic(draft.grants);
+  final canEdit = rules.canEdit;
+  final allowUserGrants = rules.users;
+  final allowGroupGrants = rules.groups;
+  final isPublic = draft.editor.access == WorkspaceGeneralAccess.server;
   final principals = workspaceSharedPrincipals(draft.grants);
   final canGrantAny = allowUserGrants || allowGroupGrants;
   return NativeSheetDetailConfig(
     id: pageId,
     title: l10n.workspaceModelManageAccess,
     subtitle: draft.resourceName,
-    confirmActionId: draft.readOnly || !capabilities.share
+    confirmActionId:
+        !rules.editable || (!draft.saving && !draft.editor.canSubmit(rules))
         ? null
         : workspaceRowId('access-done', key),
     confirmActionLabel: l10n.libraryAccessDone,
@@ -127,7 +132,7 @@ NativeSheetDetailConfig buildWorkspaceAccessPage(
         NativeSheetSectionConfig(
           items: [workspaceWarning('$pageId-notice', draft.notice!)],
         ),
-      if (draft.readOnly || !capabilities.share)
+      if (!rules.editable)
         NativeSheetSectionConfig(
           items: [
             workspaceNote(
@@ -142,7 +147,7 @@ NativeSheetDetailConfig buildWorkspaceAccessPage(
       NativeSheetSectionConfig(
         footer: isPublic
             ? l10n.libraryAccessEveryoneHint
-            : (!capabilities.sharePublicly && canEdit
+            : (!rules.canChooseServer && canEdit
                   ? l10n.workspaceAccessPublicDisabled
                   : null),
         items: [
@@ -154,7 +159,7 @@ NativeSheetDetailConfig buildWorkspaceAccessPage(
             value: isPublic ? 'server' : 'restricted',
             // Public stays shown when the account may not choose it, so a
             // resource already public reads as such.
-            disabled: !canEdit || (!capabilities.sharePublicly && !isPublic),
+            disabled: !canEdit || (!rules.canChooseServer && !isPublic),
             options: [
               NativeSheetOptionConfig(
                 id: 'restricted',
@@ -163,7 +168,7 @@ NativeSheetDetailConfig buildWorkspaceAccessPage(
               NativeSheetOptionConfig(
                 id: 'server',
                 label: l10n.libraryAccessEveryoneOnServer,
-                enabled: capabilities.sharePublicly,
+                enabled: rules.canChooseServer,
               ),
             ],
           ),
@@ -189,7 +194,7 @@ NativeSheetDetailConfig buildWorkspaceAccessPage(
             ),
           for (final principal in principals)
             _principalRow(l10n, key, principal, lookup, canEdit: canEdit),
-          if (canEdit && allowUserGrants)
+          if (rules.canAdd(WorkspacePrincipalType.user))
             NativeSheetItemConfig(
               id: workspaceAccessAddPageId(
                 draft.section,
@@ -200,7 +205,7 @@ NativeSheetDetailConfig buildWorkspaceAccessPage(
               sfSymbol: 'person.badge.plus',
               accent: true,
             ),
-          if (canEdit && allowGroupGrants)
+          if (rules.canAdd(WorkspacePrincipalType.group))
             NativeSheetItemConfig(
               id: workspaceAccessAddPageId(
                 draft.section,
@@ -277,23 +282,12 @@ NativeSheetDetailConfig buildWorkspaceAccessAddPage(
     groups: groups,
   );
   final key = draft.key;
-  final granted = {
-    for (final principal in workspaceSharedPrincipals(draft.grants))
-      '${principal.type.name}|${principal.id}',
-  };
+  final granted = draft.editor.existing;
   final query = groups ? draft.groupQuery : draft.userQuery;
-  final List<WorkspacePrincipalPreview>? found;
-  if (groups) {
-    final needle = query.trim().toLowerCase();
-    found = draft.groups
-        ?.where(
-          (group) =>
-              needle.isEmpty || group.name.toLowerCase().contains(needle),
-        )
-        .toList();
-  } else {
-    found = draft.users;
-  }
+  final results = groups ? draft.groups : draft.users;
+  final found = results == null
+      ? null
+      : workspacePickerResults(results, groups: groups, query: query);
   final loading = groups ? draft.groupsLoading : draft.usersLoading;
   final failed = groups ? draft.groupsFailed : draft.usersFailed;
   return NativeSheetDetailConfig(
@@ -339,7 +333,9 @@ NativeSheetDetailConfig buildWorkspaceAccessAddPage(
             l10n,
             key,
             principal,
-            granted: granted.contains('${principal.type.name}|${principal.id}'),
+            granted: granted.contains(
+              workspacePrincipalKey(principal.type, principal.id),
+            ),
           ),
     ],
   );
@@ -416,18 +412,8 @@ final class WorkspaceAccessPages {
   WorkspaceCapabilities? get _capabilities =>
       _ref.read(workspaceCapabilitiesProvider).value;
 
-  WorkspaceSectionCapabilities _sectionCapabilities(
-    WorkspaceCapabilities? capabilities,
-  ) {
-    if (capabilities == null) return const WorkspaceSectionCapabilities();
-    return switch (section) {
-      WorkspaceSection.models => capabilities.models,
-      WorkspaceSection.knowledge => capabilities.knowledge,
-      WorkspaceSection.prompts => capabilities.prompts,
-      WorkspaceSection.tools => capabilities.tools,
-      WorkspaceSection.skills => capabilities.skills,
-    };
-  }
+  WorkspaceGrantRules _rules(WorkspaceAccessDraft draft) =>
+      draft.rules(_capabilities ?? WorkspaceCapabilities.none);
 
   bool ownsPage(String detailId) {
     if (detailId.startsWith(workspaceAccessPagePrefix)) {
@@ -510,6 +496,12 @@ final class WorkspaceAccessPages {
       final groups = detailId
           .substring(workspaceAccessAddPagePrefix.length)
           .startsWith('groups:');
+      if (!_rules(draft).canAdd(
+        groups ? WorkspacePrincipalType.group : WorkspacePrincipalType.user,
+      )) {
+        await _surface.closeDetail(detailId);
+        return;
+      }
       if (groups) {
         draft.groupQuery = '';
         await _applyAdd(l10n, draft, groups: true);
@@ -528,15 +520,12 @@ final class WorkspaceAccessPages {
   }
 
   Future<void> apply(AppLocalizations l10n, WorkspaceAccessDraft draft) {
-    final capabilities = _capabilities;
     final known = _ref.read(settingsPagesProvider);
     return _surface.applyDetail(
       buildWorkspaceAccessPage(
         l10n,
         draft: draft,
-        capabilities: _sectionCapabilities(capabilities),
-        allowUserGrants: capabilities?.allowUserGrants ?? false,
-        allowGroupGrants: capabilities?.allowGroupGrants ?? false,
+        rules: _rules(draft),
         lookup: _currentLookup(),
       ),
       // The pages its Add rows open, so a tap pushes them; one already
@@ -693,55 +682,36 @@ final class WorkspaceAccessPages {
     // What the account may grant now, as the page draws it: a change from a
     // page drawn before the server said otherwise is refused, and the page
     // drawn again as it stands.
-    final capabilities = _capabilities;
-    final rights = _sectionCapabilities(capabilities);
-    final canEdit = !draft.readOnly && !draft.saving && rights.share;
-    bool mayGrant(WorkspacePrincipalType type) => switch (type) {
-      WorkspacePrincipalType.user => capabilities?.allowUserGrants ?? false,
-      WorkspacePrincipalType.group => capabilities?.allowGroupGrants ?? false,
-      WorkspacePrincipalType.team => false,
-    };
+    final rules = _rules(draft);
     switch (row.field) {
-      case 'access-general'
-          when value is String &&
-              canEdit &&
-              (value != 'server' || rights.sharePublicly):
-        draft
-          ..grants = setWorkspacePublicGrant(draft.grants, value == 'server')
-          ..notice = null;
-        await apply(l10n, draft);
       case 'access-general' when value is String:
+        final access = WorkspaceGeneralAccess.values
+            .where((a) => a.name == value)
+            .firstOrNull;
+        if (access != null && draft.editor.choose(rules, access)) {
+          draft.notice = null;
+        }
         await apply(l10n, draft);
       case 'access-view' || 'access-edit' || 'access-remove'
-          when row.extra != null && canEdit:
+          when row.extra != null:
         final principal = _principalOf(row.extra!);
         if (principal == null) return true;
-        draft
-          ..grants = switch (row.field) {
-            'access-remove' => removeWorkspacePrincipal(
-              draft.grants,
-              principal.type,
-              principal.id,
-            ),
-            _ => setWorkspacePrincipalWrite(
-              draft.grants,
-              principal.type,
-              principal.id,
-              row.field == 'access-edit',
-            ),
-          }
-          ..notice = null;
+        final action = switch (row.field) {
+          'access-remove' => WorkspaceGrantAction.remove,
+          'access-edit' => WorkspaceGrantAction.edit,
+          _ => WorkspaceGrantAction.view,
+        };
+        if (draft.editor.change(rules, principal.type, principal.id, action)) {
+          draft.notice = null;
+        }
         await apply(l10n, draft);
-      case 'access-add' when row.extra != null && canEdit:
+      case 'access-add' when row.extra != null:
         final principal = _principalOf(row.extra!);
-        if (principal == null || !mayGrant(principal.type)) return true;
-        draft
-          ..grants = upsertWorkspacePrincipalGrant(
-            draft.grants,
-            principal.type,
-            principal.id,
-          )
-          ..notice = null;
+        if (principal == null ||
+            !draft.editor.add(rules, principal.type, principal.id)) {
+          return true;
+        }
+        draft.notice = null;
         await _surface.closeDetail(
           workspaceAccessAddPageId(
             section,
@@ -750,14 +720,17 @@ final class WorkspaceAccessPages {
           ),
         );
         await apply(l10n, draft);
-      case 'access-user-search' when value is String:
+      case 'access-user-search'
+          when value is String && rules.canAdd(WorkspacePrincipalType.user):
         await _searchUsers(draft, value);
-      case 'access-users-retry':
+      case 'access-users-retry' when rules.canAdd(WorkspacePrincipalType.user):
         await _searchUsers(draft, draft.userQuery);
-      case 'access-group-search' when value is String:
+      case 'access-group-search'
+          when value is String && rules.canAdd(WorkspacePrincipalType.group):
         draft.groupQuery = value;
         await _applyAdd(l10n, draft, groups: true);
-      case 'access-groups-retry':
+      case 'access-groups-retry'
+          when rules.canAdd(WorkspacePrincipalType.group):
         await _loadGroups(draft);
       case 'access-done':
         await _done(l10n, draft);
@@ -778,14 +751,14 @@ final class WorkspaceAccessPages {
   Future<void> _done(AppLocalizations l10n, WorkspaceAccessDraft draft) async {
     if (draft.readOnly || draft.saving) return;
     // Sharing taken away while the page was open: nothing is sent.
-    if (!_sectionCapabilities(_capabilities).share) {
+    if (!draft.editor.canSubmit(_rules(draft))) {
       await apply(l10n, draft);
       return;
     }
     final grants = draft.grants;
     final pageId = workspaceAccessPageId(section, draft.editorKey);
     if (!draft.saveOnDone) {
-      draft.baseline = grants;
+      draft.editor.adopt(grants);
       await onDone(draft, grants, saved: false);
       if (!_current(draft)) return;
       await _surface.closeDetail(pageId);
@@ -810,12 +783,9 @@ final class WorkspaceAccessPages {
     }
     // The list as saved is the server's, not the one sent: it drops grants
     // the account may not give.
-    final saved = normalizeWorkspaceGrants(draft.kept ?? grants);
-    draft
-      ..grants = saved
-      ..baseline = saved;
-    final keptAll = workspaceGrantKeys(saved)
-        .containsAll(workspaceGrantKeys(grants));
+    draft.editor.adopt(draft.kept ?? grants);
+    final saved = draft.grants;
+    final keptAll = workspaceGrantsRetained(grants, saved);
     if (keptAll) {
       await apply(l10n, draft);
       if (!_current(draft)) return;
