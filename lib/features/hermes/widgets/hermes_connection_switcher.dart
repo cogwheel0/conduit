@@ -35,7 +35,9 @@ String hermesConnectionSummary(
 ) {
   final parts = hermesConnectionSummaryParts(profile);
   return [
-    parts.desktopGateway ? l10n.hermesDesktopGateway : l10n.hermesModeResponsesApi,
+    parts.desktopGateway
+        ? l10n.hermesDesktopGateway
+        : l10n.hermesModeResponsesApi,
     if (parts.host.isNotEmpty) parts.host,
     // Its credentials travel in the clear, consented to or not.
     if (parts.plainHttp) l10n.hermesNotEncrypted,
@@ -100,6 +102,13 @@ Future<bool> switchHermesConnectionOf(
   }
 }
 
+// A connection can change or disappear while either picker is open.
+bool _canSwitchTo(WidgetRef ref, String picked) => canSwitchHermesConnection(
+  picked: picked,
+  active: ref.read(hermesActiveConnectionIdProvider),
+  saved: ref.read(hermesConnectionsProvider).map((connection) => connection.id),
+);
+
 /// Lists the saved connections with the active one checked; picking another
 /// switches to it.
 Future<void> showHermesConnectionPicker(
@@ -130,8 +139,7 @@ Future<void> showHermesConnectionPicker(
     ),
   );
   if (picked == null || !context.mounted) return;
-  // Read again: the active connection may have changed while it was open.
-  if (picked == ref.read(hermesActiveConnectionIdProvider)) return;
+  if (!_canSwitchTo(ref, picked)) return;
   await switchHermesConnection(context, ref, picked);
 }
 
@@ -163,8 +171,7 @@ Future<void> showHermesConnectionMenu(
     ],
   );
   if (picked == null || !anchor.mounted) return;
-  // Read again: the active connection may have changed while it was open.
-  if (picked == ref.read(hermesActiveConnectionIdProvider)) return;
+  if (!_canSwitchTo(ref, picked)) return;
   await switchHermesConnection(anchor, ref, picked);
 }
 

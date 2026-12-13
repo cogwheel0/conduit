@@ -27,7 +27,7 @@ import '../../navigation/providers/chat_back_provider.dart';
 import '../../navigation/widgets/conversation_tile.dart';
 
 import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
-    show ChatPageMoreItem;
+    show ChatPageMoreItem, hermesSessionRowItems;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
@@ -92,31 +92,29 @@ class HermesSessionTile extends ConsumerWidget {
     WidgetRef ref,
   ) {
     final l10n = AppLocalizations.of(context) ?? AppLocalizationsEn();
-    final pinned = session.pinned;
-    final archived = session.archived;
-    ConduitContextMenuAction command(ChatPageMoreItem item) =>
-        hermesSessionCommandAction(context, ref, session, item)!;
     return [
-      if (!archived)
-        command(pinned ? ChatPageMoreItem.unpin : ChatPageMoreItem.pin),
-      command(archived ? ChatPageMoreItem.unarchive : ChatPageMoreItem.archive),
-      ConduitContextMenuAction(
-        cupertinoIcon: CupertinoIcons.eye_slash,
-        sfSymbol: 'eye.slash',
-        materialIcon: Icons.visibility_off_outlined,
-        label: l10n.hermesSessionHide,
-        onBeforeClose: () => ConduitHaptics.lightImpact(),
-        onSelected: () => _hide(context, ref),
-      ),
-      ConduitContextMenuAction(
-        cupertinoIcon: CupertinoIcons.arrow_branch,
-        sfSymbol: 'arrow.triangle.branch',
-        materialIcon: Icons.call_split,
-        label: l10n.hermesSessionFork,
-        onSelected: () => _fork(context, ref),
-      ),
-      command(ChatPageMoreItem.rename),
-      command(ChatPageMoreItem.delete),
+      for (final item in hermesSessionRowItems(
+        pinned: session.pinned,
+        archived: session.archived,
+      ))
+        switch (item) {
+          ChatPageMoreItem.hermesHide => ConduitContextMenuAction(
+            cupertinoIcon: CupertinoIcons.eye_slash,
+            sfSymbol: 'eye.slash',
+            materialIcon: Icons.visibility_off_outlined,
+            label: l10n.hermesSessionHide,
+            onBeforeClose: () => ConduitHaptics.lightImpact(),
+            onSelected: () => _hide(context, ref),
+          ),
+          ChatPageMoreItem.hermesFork => ConduitContextMenuAction(
+            cupertinoIcon: CupertinoIcons.arrow_branch,
+            sfSymbol: 'arrow.triangle.branch',
+            materialIcon: Icons.call_split,
+            label: l10n.hermesSessionFork,
+            onSelected: () => _fork(context, ref),
+          ),
+          _ => hermesSessionCommandAction(context, ref, session, item)!,
+        },
     ];
   }
 
@@ -197,20 +195,23 @@ Future<void> renameHermesSessionAsking(
   HermesSessionSummary session,
 ) async {
   final l10n = _sessionL10n(context);
+  final owner = ref.read(hermesApiServiceProvider);
   final name = await ThemedDialogs.promptTextInput(
     context,
     title: l10n.hermesSessionRenameTitle,
     hintText: l10n.hermesSessionNameHint,
     initialValue: session.title,
   );
-  if (name == null || name.trim().isEmpty) return;
-  if (!context.mounted) return;
+  final title = hermesSessionRename(name);
+  if (title == null ||
+      !context.mounted ||
+      !identical(owner, ref.read(hermesApiServiceProvider))) {
+    return;
+  }
   await runHermesSessionAction(
     context,
     l10n.hermesSessionRenameFailed,
-    () => ref
-        .read(hermesSessionsProvider.notifier)
-        .rename(session.id, name.trim()),
+    () => ref.read(hermesSessionsProvider.notifier).rename(session.id, title),
   );
 }
 
@@ -223,6 +224,7 @@ Future<void> deleteHermesSessionAsking(
   String sessionId,
 ) async {
   final l10n = _sessionL10n(context);
+  final owner = ref.read(hermesApiServiceProvider);
   final confirmed = await ThemedDialogs.confirm(
     context,
     title: l10n.hermesSessionDeleteTitle,
@@ -231,7 +233,11 @@ Future<void> deleteHermesSessionAsking(
     isDestructive: true,
     anchorContext: context,
   );
-  if (!confirmed || !context.mounted) return;
+  if (!confirmed ||
+      !context.mounted ||
+      !identical(owner, ref.read(hermesApiServiceProvider))) {
+    return;
+  }
   await runHermesSessionAction(
     context,
     l10n.hermesSessionDeleteFailed,

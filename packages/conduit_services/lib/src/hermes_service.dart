@@ -84,12 +84,14 @@ final class HermesService {
     );
     // A title Hermes gives a session (it names a chat during its turn):
     // the windows read the list, and the chat's header, again.
-    _titleWatch = _container.listen<
-      AsyncValue<({String sessionId, String title})>
-    >(hermesSessionTitleChangesProvider, (_, next) {
-      final sessionId = next.value?.sessionId;
-      if (sessionId != null) unawaited(_announceRetitled(sessionId));
-    });
+    _titleWatch = _container
+        .listen<AsyncValue<({String sessionId, String title})>>(
+          hermesSessionTitleChangesProvider,
+          (_, next) {
+            final sessionId = next.value?.sessionId;
+            if (sessionId != null) unawaited(_announceRetitled(sessionId));
+          },
+        );
     // Show Scheduled Runs changes what the lists hold: the windows read
     // them again.
     _scheduledWatch = _container.listen<bool>(
@@ -801,7 +803,7 @@ final class HermesService {
       _stillServer(generation);
       session = session.copyWith(
         hidden: hidden,
-        pinned: hidden && session.pinned ? false : null,
+        pinned: session.flagChange(hidden: hidden).pinned,
       );
     }
     if (request.archived case final archived?) {
@@ -809,7 +811,7 @@ final class HermesService {
       _stillServer(generation);
       session = session.copyWith(
         archived: archived,
-        pinned: archived && session.pinned ? false : null,
+        pinned: session.flagChange(archived: archived).pinned,
       );
     }
     if (request.pinned case final pinned?) {
@@ -886,7 +888,13 @@ final class HermesService {
 
   Future<HermesSessions> _rename(HermesRename request) async {
     final generation = _serverGeneration;
-    final title = request.title.trim();
+    final title = hermesSessionRename(request.title);
+    if (title == null) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'a session needs a title',
+      );
+    }
     await _sessions().rename(request.id, title);
     _stillServer(generation);
     // A session opened past the list keeps its row here.
@@ -1056,16 +1064,20 @@ final class HermesService {
     final service = _container.read(hermesApiServiceProvider);
     final readOnly = chatState(sessionId).readOnly;
     final gateway = service is HermesDesktopApiService;
+    final actions = hermesSessionAbilities(
+      gateway: gateway,
+      readOnly: readOnly,
+    );
     return ChatAbilities(
-      branchFromHere: !readOnly,
-      undoLastTurn: !readOnly && gateway,
+      branchFromHere: actions.branch,
+      undoLastTurn: actions.undo,
       // A Desktop Gateway keeps every message of a session, which Hermes
       // Desktop exports as one JSON file.
-      export: gateway,
-      exportJsonOnly: gateway,
+      export: actions.export,
+      exportJsonOnly: actions.export,
       // Restoring changes files where the session works; another app's
       // session is left to it.
-      rollback: !readOnly && gateway,
+      rollback: actions.rollback,
       hermesWork: service != null,
       hermesContext: service != null,
     );
@@ -1288,18 +1300,26 @@ final class HermesService {
   ) => _guard(() async {
     final sessionId = _sessionOfChat(request.chatId);
     final asked = request.connection;
-    if (asked == null) {
-      throw const RpcError(
-        code: ConduitErrorCodes.invalidParams,
-        debugMessage: 'a restore names the connection it was confirmed for',
-      );
-    }
-    connection.require(asked);
-    if (chatState(sessionId).readOnly) {
-      throw const RpcError(
-        code: ConduitErrorCodes.unsupported,
-        debugMessage: 'another Hermes app owns this session',
-      );
+    final current = connection.current;
+    switch (hermesRestoreBlocker(
+      requested: asked,
+      current: current,
+      readOnly: chatState(sessionId).readOnly,
+    )) {
+      case HermesRestoreBlocker.missingConnection:
+        throw const RpcError(
+          code: ConduitErrorCodes.invalidParams,
+          debugMessage: 'a restore names the connection it was confirmed for',
+        );
+      case HermesRestoreBlocker.changedConnection:
+        throw HermesConnectionKey.stale(asked!, current);
+      case HermesRestoreBlocker.readOnly:
+        throw const RpcError(
+          code: ConduitErrorCodes.unsupported,
+          debugMessage: 'another Hermes app owns this session',
+        );
+      case null:
+        break;
     }
     final result = await _gateway().restoreCheckpoint(sessionId, request.hash);
     return HermesCheckpointRestored(
@@ -1681,8 +1701,7 @@ final class HermesService {
     );
     // A window that already used up the older rows is not walked back by a
     // page another window asked for earlier.
-    _paging[sessionId] =
-        !latestPaging.hasOlder && nextPaging.hasOlder
+    _paging[sessionId] = !latestPaging.hasOlder && nextPaging.hasOlder
         ? latestPaging
         : nextPaging;
     // A settle or an undo drops the kept transcript, and the window this page

@@ -532,7 +532,10 @@ NativeSheetDetailConfig buildHermesConnectionPage(
               value: state.desktopProfile,
               disabled: working,
               options: [
-                for (final profile in {state.desktopProfile, ...state.profiles})
+                for (final profile in hermesProfileOptions(
+                  state.desktopProfile,
+                  state.profiles,
+                ))
                   NativeSheetOptionConfig(id: profile, label: profile),
               ],
             ),
@@ -1381,8 +1384,16 @@ class HermesSettingsPages extends SettingsPageModule {
   }
 
   Future<void> _switchTo(AppLocalizations l10n, String connectionId) async {
-    if (_switching != null) return;
-    if (_ref.read(hermesActiveConnectionIdProvider) == connectionId) return;
+    if (!canSwitchHermesConnection(
+      picked: connectionId,
+      active: _ref.read(hermesActiveConnectionIdProvider),
+      saved: _ref
+          .read(hermesConnectionsProvider)
+          .map((connection) => connection.id),
+      switching: _switching != null,
+    )) {
+      return;
+    }
     _switching = connectionId;
     _rootNotice = null;
     await _applyRoot(l10n);
@@ -1922,28 +1933,11 @@ class HermesSettingsPages extends SettingsPageModule {
         ),
       );
 
-  String _authIdentity(_Editor editor, HermesConfig config) {
-    final headers = config.accessHeaders.entries.toList()
-      ..sort(
-        (left, right) =>
-            left.key.toLowerCase().compareTo(right.key.toLowerCase()),
-      );
-    final legacy = config.desktopAuthKind == HermesDesktopAuthKind.legacyToken
-        ? Object.hash(
-            editor.credentialSalt,
-            config.desktopCredentials?.legacyToken,
-          )
-        : 0;
-    return '${HermesConfig.connectionEndpoint(config.baseUrl)}\u0000'
-        '${config.desktopAuthKind.name}\u0000'
-        '$legacy\u0000'
-        '${headers.map((entry) => '${entry.key.toLowerCase()}=${entry.value}').join('\u0000')}';
-  }
+  String _authIdentity(_Editor editor, HermesConfig config) =>
+      hermesAuthDraftIdentity(config, editor.credentialSalt);
 
-  /// What a profile listing answers for: the sign-in, and the route it goes
-  /// by, since one listed over the old route is no answer for the new.
   String _profileIdentity(_Editor editor, HermesConfig config) =>
-      '${_authIdentity(editor, config)}\u0000${config.tailscaleRouting.name}';
+      hermesProfileListIdentity(config, editor.credentialSalt);
 
   /// The first look at a Desktop Gateway draft: which sign-in its server
   /// recommends, and its profiles.
@@ -2319,13 +2313,13 @@ class HermesSettingsPages extends SettingsPageModule {
           _profileIdentity(editor, current) != identity) {
         return;
       }
-      if (!keepProfile &&
-          profiles.isNotEmpty &&
-          !profiles.contains(controller.desktopProfile)) {
-        controller.setDesktopProfile(
-          profiles.contains('default') ? 'default' : profiles.first,
-        );
-      }
+      controller.setDesktopProfile(
+        hermesProfileAfterRefresh(
+          profiles,
+          controller.desktopProfile,
+          keepProfile: keepProfile,
+        ),
+      );
       editor
         ..profiles = profiles
         ..profilesError = profiles.isEmpty ? l10n.hermesProfilesNone : null;

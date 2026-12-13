@@ -113,9 +113,17 @@ final class HermesJobsState {
   final String? notice;
   final HermesDeliveryOptions? deliveryOptions;
 
-  bool canStop(HermesJob job) => desktop && writable && !stopUnsupported;
-
-  bool runLive(HermesJob job) => job.runInFlight || runPending.contains(job.id);
+  ({bool live, bool run, bool showStop, bool stop, bool edit}) actions(
+    HermesJob job,
+  ) => hermesJobActions(
+    writable: writable,
+    desktop: desktop,
+    stopUnsupported: stopUnsupported,
+    busy: busy.contains(job.id),
+    runInFlight: job.runInFlight,
+    runPending: runPending.contains(job.id),
+    stopping: stopping.contains(job.id),
+  );
 }
 
 String _jobKey(String jobId) => Uri.encodeComponent(jobId);
@@ -197,7 +205,8 @@ NativeSheetItemConfig _jobRow(
 ) {
   final key = _jobKey(job.id);
   // Only the Desktop Gateway says how a run is going.
-  final live = state.desktop && state.runLive(job);
+  final actions = state.actions(job);
+  final live = state.desktop && actions.live;
   final stopping = state.stopping.contains(job.id);
   final busy = state.busy.contains(job.id);
   return NativeSheetItemConfig(
@@ -215,26 +224,26 @@ NativeSheetItemConfig _jobRow(
     sfSymbol: job.enabled ? 'clock' : 'pause.circle',
     pending: busy || live ? true : null,
     rowActions: [
-      if (state.writable && !busy && !job.runInFlight)
+      if (actions.run)
         NativeSheetRowAction(
           id: hermesJobRowId('run', key),
           label: l10n.hermesJobRunNow,
           sfSymbol: 'play',
         ),
-      if (state.canStop(job) && live && !stopping)
+      if (actions.stop)
         NativeSheetRowAction(
           id: hermesJobRowId('stop', key),
           label: l10n.hermesJobStop,
           sfSymbol: 'stop',
           destructive: true,
         ),
-      if (state.writable && !busy)
+      if (actions.edit)
         NativeSheetRowAction(
           id: hermesJobRowId('enabled', key, job.enabled ? 'off' : 'on'),
           label: job.enabled ? l10n.hermesJobPause : l10n.hermesJobResume,
           sfSymbol: job.enabled ? 'pause.circle' : 'play.circle',
         ),
-      if (state.writable && !busy)
+      if (actions.edit)
         NativeSheetRowAction(
           id: hermesJobRowId('delete', key),
           label: l10n.hermesJobDelete,
@@ -292,9 +301,9 @@ NativeSheetDetailConfig buildHermesJobPage(
       ],
     );
   }
-  final live = state.runLive(job);
+  final actions = state.actions(job);
+  final live = actions.live;
   final stopping = state.stopping.contains(job.id);
-  final busy = state.busy.contains(job.id);
   final cancelReason = live ? null : job.lastCancelReason;
   final outcome = stopping
       ? l10n.hermesJobStopping
@@ -323,7 +332,7 @@ NativeSheetDetailConfig buildHermesJobPage(
             sfSymbol: 'power',
             kind: NativeSheetItemKind.toggle,
             value: job.enabled,
-            disabled: !state.writable || busy,
+            disabled: !actions.edit,
           ),
         ],
       ),
@@ -394,9 +403,9 @@ NativeSheetDetailConfig buildHermesJobPage(
               accent: true,
               showsDisclosure: false,
               pending: live ? true : null,
-              disabled: busy || job.runInFlight,
+              disabled: !actions.run,
             ),
-            if (state.canStop(job) && (live || stopping))
+            if (actions.showStop)
               NativeSheetItemConfig(
                 id: hermesJobRowId('stop', key),
                 title: stopping ? l10n.hermesJobStopping : l10n.hermesJobStop,
@@ -410,7 +419,7 @@ NativeSheetDetailConfig buildHermesJobPage(
               id: hermesJobEditorPageId(job.id),
               title: l10n.hermesJobEdit,
               sfSymbol: 'pencil',
-              disabled: busy,
+              disabled: !actions.edit,
             ),
           ],
         ),
@@ -451,7 +460,7 @@ NativeSheetDetailConfig buildHermesJobPage(
               sfSymbol: 'trash',
               destructive: true,
               showsDisclosure: false,
-              disabled: busy,
+              disabled: !actions.edit,
               confirmMessage: l10n.hermesJobDeleteMessage,
             ),
           ],

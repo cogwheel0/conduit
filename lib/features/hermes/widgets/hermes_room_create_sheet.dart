@@ -64,9 +64,8 @@ class _HermesRoomCreateSheetState extends ConsumerState<HermesRoomCreateSheet> {
 
   bool get _ready =>
       !_creating &&
-      _name.text.trim().isNotEmpty &&
-      _picked.length >= kMinHermesRoomSeats &&
-      _picked.length <= kMaxHermesRoomSeats;
+      hermesRoomName(_name.text) != null &&
+      hermesRoomFits(_picked.length);
 
   /// The picked bots, each resolved against the roster now listed; null
   /// when one of them is no longer listed.
@@ -80,7 +79,7 @@ class _HermesRoomCreateSheetState extends ConsumerState<HermesRoomCreateSheet> {
     final members = _members(bots);
     if (!_ready ||
         members == null ||
-        members.length < kMinHermesRoomSeats ||
+        !hermesRoomFits(members.length) ||
         service is! HermesDesktopApiService) {
       return;
     }
@@ -97,6 +96,10 @@ class _HermesRoomCreateSheetState extends ConsumerState<HermesRoomCreateSheet> {
         name: _name.text.trim(),
         members: members,
       );
+      if (!identical(service, container.read(hermesApiServiceProvider))) {
+        if (mounted) Navigator.of(context).pop();
+        return;
+      }
       container.invalidate(hermesRoomsProvider);
       if (mounted) Navigator.of(context).pop(room.id);
     } catch (error) {
@@ -198,8 +201,7 @@ class _HermesRoomCreateSheetState extends ConsumerState<HermesRoomCreateSheet> {
                   key: ValueKey<String>('hermes-room-create-bot-${bot.name}'),
                   bot: bot,
                   picked: _picked.contains(bot.name),
-                  onChanged:
-                      _creating || (full && !_picked.contains(bot.name))
+                  onChanged: _creating || (full && !_picked.contains(bot.name))
                       ? null
                       : (picked) => _toggle(bot.name, picked),
                 ),

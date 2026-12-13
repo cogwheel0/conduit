@@ -2,6 +2,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider, isChatStreamingProvider;
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
     show undoLastHermesTurn;
+import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
@@ -43,7 +44,11 @@ HermesReplyHistoryActions watchHermesReplyHistoryActions(
   );
   final desktop =
       ref.watch(hermesApiServiceProvider) is HermesDesktopApiService;
-  return (branch: true, undo: isLast && desktop);
+  final actions = hermesSessionAbilities(
+    gateway: desktop,
+    readOnly: ref.watch(activeHermesSessionReadOnlyProvider),
+  );
+  return (branch: actions.branch, undo: isLast && actions.undo);
 }
 
 /// Opens a new chat that continues the active Hermes chat from reply
@@ -116,11 +121,7 @@ Future<void> undoLastHermesTurnInChat(BuildContext context) async {
       data: {'errorType': error.runtimeType.toString()},
     );
     if (report.mounted) {
-      UiUtils.showMessage(
-        report,
-        l10n.hermesUndoLastTurnFailed,
-        isError: true,
-      );
+      UiUtils.showMessage(report, l10n.hermesUndoLastTurnFailed, isError: true);
     }
   }
 }

@@ -7,6 +7,8 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesApiServiceProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
 import 'package:conduit_core/utils/recency_sections.dart';
@@ -215,15 +217,20 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
   }
 
   Future<void> _openInfo() async {
+    final owner = ref.read(hermesApiServiceProvider);
     final action = await showHermesRoomInfoSheet(
       context,
       roomId: widget.roomId,
     );
-    if (!mounted) return;
+    if (!mounted || !identical(owner, ref.read(hermesApiServiceProvider))) {
+      return;
+    }
+    final actions = ref.read(hermesRoomProvider(widget.roomId)).actions;
     switch (action) {
       case HermesRoomInfoAction.stop:
-        await _stop();
+        if (actions.discuss) await _stop();
       case HermesRoomInfoAction.disband:
+        if (!actions.manage) return;
         try {
           await _room.disband();
           if (mounted) {
@@ -254,18 +261,15 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
             driver?.memberActivity ?? const [],
             DateTime.now(),
           );
-    final working =
-        (driver?.working ?? false) ||
-        (driver?.memberActivity.isNotEmpty ?? false);
     _syncTicker(statuses.values.any((status) => status.busy));
-    final canStop = driver != null && working && !view.gone;
+    final roomActions = view.actions;
     final items = _timeline(view);
     final topInset =
         MediaQuery.viewPaddingOf(context).top +
         conduitAdaptiveToolbarHeightOf(context);
 
     final actions = buildConduitAdaptiveToolbarActionWidgets([
-      if (canStop)
+      if (roomActions.stop)
         ConduitAdaptiveAppBarIconButton(
           key: const ValueKey<String>('hermes-room-toolbar-stop'),
           icon: Icons.stop_circle_outlined,
@@ -311,14 +315,7 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
         ),
         body: Column(
           children: [
-            Expanded(
-              child: _body(
-                view,
-                items,
-                topInset: topInset,
-                canStop: canStop,
-              ),
-            ),
+            Expanded(child: _body(view, items, topInset: topInset)),
             ..._banners(l10n, view),
             SafeArea(
               top: false,
@@ -331,11 +328,11 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
                 ),
                 child: HermesRoomComposer(
                   members: room?.members ?? const [],
-                  enabled: room != null && driver != null && !view.gone,
+                  enabled: roomActions.discuss,
                   sending: view.sending,
                   unsentText: view.unsentText,
                   onSend: _send,
-                  onStop: canStop ? _stop : null,
+                  onStop: roomActions.stop ? _stop : null,
                 ),
               ),
             ),
@@ -349,7 +346,6 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
     HermesRoomView view,
     List<HermesRoomTimelineItem> items, {
     required double topInset,
-    required bool canStop,
   }) {
     final theme = context.conduitTheme;
     final l10n = AppLocalizations.of(context)!;
@@ -384,7 +380,10 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
         ),
       );
     }
-    final pending = view.driver?.pendingActions ?? const [];
+    final discuss = view.actions.discuss;
+    final pending = discuss
+        ? view.driver!.pendingActions
+        : const <HermesRoomPendingAction>[];
     return TimelineDayHeaders(
       stickTop: topInset,
       builder: (context, now) {
@@ -418,12 +417,12 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
                     ? null
                     : items[index - 1],
                 busy: _acting,
-                onContinue: view.gone || view.driver == null
+                onContinue: !discuss
                     ? null
                     : (id) => _act(() => _room.continueDiscussion(id)),
                 // A paused discussion runs no turn, and still ends from its
                 // card.
-                onStop: view.gone || view.driver == null ? null : _stop,
+                onStop: !discuss ? null : _stop,
               ),
             ),
           for (final action in pending)

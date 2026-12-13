@@ -108,7 +108,7 @@ ChatBarActions chatBarActions({
   );
 }
 
-/// An item of the chat page's More menu.
+/// An item of the chat page's More menu or a Hermes session row.
 enum ChatPageMoreItem {
   pin,
   unpin,
@@ -130,6 +130,10 @@ enum ChatPageMoreItem {
   /// Chat Settings Applied: what applies, read only.
   chatSettingsApplied,
   hermesContext,
+
+  /// Only in the session list.
+  hermesHide,
+  hermesFork,
   export,
   delete,
 }
@@ -164,24 +168,21 @@ List<ChatPageMoreItem> chatPageMoreItems({
   OpenWebUiChatSettingsMenuEntry chatSettings =
       OpenWebUiChatSettingsMenuEntry.none,
   bool hermesContext = false,
+  bool hermesSessionListed = true,
   bool? unread,
 }) {
   // `readOnly` means something else for each: another user's Open WebUI
   // chat takes no changes (only Export), while a Hermes session another
   // Hermes app owns keeps every session command, as Hermes Desktop offers.
-  final own = chat && !temporary && (hermes || !readOnly);
+  final own = chat && !temporary && (hermes ? hermesSessionListed : !readOnly);
   return [
     if (own) ...[
-      // An archived Hermes session is pinned again only once unarchived.
-      if (!(hermes && archived))
-        pinned ? ChatPageMoreItem.unpin : ChatPageMoreItem.pin,
-      archived ? ChatPageMoreItem.unarchive : ChatPageMoreItem.archive,
-      if (hermes)
-        ?switch (unread) {
-          true => ChatPageMoreItem.markRead,
-          false => ChatPageMoreItem.markUnread,
-          null => null,
-        },
+      ..._chatFlags(
+        pinned: pinned,
+        archived: archived,
+        hermes: hermes,
+        unread: unread,
+      ),
       if (share) ChatPageMoreItem.share,
       ChatPageMoreItem.rename,
       if (generateTitle) ChatPageMoreItem.generateTitle,
@@ -199,6 +200,31 @@ List<ChatPageMoreItem> chatPageMoreItems({
     if (own) ChatPageMoreItem.delete,
   ];
 }
+
+List<ChatPageMoreItem> _chatFlags({
+  required bool pinned,
+  required bool archived,
+  required bool hermes,
+  bool? unread,
+}) => [
+  if (!(hermes && archived))
+    pinned ? ChatPageMoreItem.unpin : ChatPageMoreItem.pin,
+  archived ? ChatPageMoreItem.unarchive : ChatPageMoreItem.archive,
+  if (hermes && unread != null)
+    unread ? ChatPageMoreItem.markRead : ChatPageMoreItem.markUnread,
+];
+
+/// The drawer offers Hide and Fork. Read marks belong to the open chat.
+List<ChatPageMoreItem> hermesSessionRowItems({
+  required bool pinned,
+  required bool archived,
+}) => [
+  ..._chatFlags(pinned: pinned, archived: archived, hermes: true),
+  ChatPageMoreItem.hermesHide,
+  ChatPageMoreItem.hermesFork,
+  ChatPageMoreItem.rename,
+  ChatPageMoreItem.delete,
+];
 
 /// A row of a chat's share sheet.
 enum ChatShareSheetRow {

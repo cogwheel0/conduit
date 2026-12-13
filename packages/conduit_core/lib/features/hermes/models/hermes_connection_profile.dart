@@ -285,10 +285,18 @@ final class HermesConnectionsDocument {
 /// What a connection's one-line summary is made of, in the switcher's menu:
 /// its kind, its host (empty when the address has none), and whether its
 /// credentials travel unencrypted.
-({bool desktopGateway, String host, bool plainHttp}) hermesConnectionSummaryParts(
-  HermesConnectionProfile profile,
-) => (
+({bool desktopGateway, String host, bool plainHttp})
+hermesConnectionSummaryParts(HermesConnectionProfile profile) => (
   desktopGateway: profile.mode == HermesBackendMode.desktopGateway,
   host: Uri.tryParse(profile.baseUrl)?.host ?? '',
   plainHttp: HermesConfig.plainHttpOrigin(profile.baseUrl) != null,
 );
+
+/// Recheck the selection against the current list when the picker closes.
+bool canSwitchHermesConnection({
+  required String? picked,
+  required String? active,
+  required Iterable<String> saved,
+  bool switching = false,
+}) =>
+    !switching && picked != null && picked != active && saved.contains(picked);

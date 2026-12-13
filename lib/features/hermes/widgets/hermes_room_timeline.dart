@@ -46,13 +46,14 @@ class HermesRoomTimelineRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final item = this.item;
     return switch (item) {
-      HermesRoomMessageItem() => item.own
-          ? _OwnMessage(item: item)
-          : _AuthorMessage(
-              item: item,
-              roomId: roomId,
-              showAuthor: !_sameAuthor(previous, item),
-            ),
+      HermesRoomMessageItem() =>
+        item.own
+            ? _OwnMessage(item: item)
+            : _AuthorMessage(
+                item: item,
+                roomId: roomId,
+                showAuthor: !_sameAuthor(previous, item),
+              ),
       HermesRoomNoticeItem() => _NoticeLine(item: item),
       HermesRoomRouteItem() => _RouteLine(item: item),
       HermesRoomPauseItem() => _PauseRow(
@@ -200,10 +201,7 @@ class _AuthorMessage extends StatelessWidget {
                         if (created != null) ...[
                           const SizedBox(width: Spacing.sm),
                           Text(
-                            hermesRoomActivityLabel(
-                              created,
-                              context: context,
-                            ),
+                            hermesRoomActivityLabel(created, context: context),
                             style: AppTypography.labelSmallStyle.copyWith(
                               color: theme.textSecondary,
                             ),
@@ -238,10 +236,7 @@ class _Badge extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: Spacing.xs,
-        vertical: 1,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: Spacing.xs, vertical: 1),
       decoration: BoxDecoration(
         color: theme.surfaceContainer,
         borderRadius: BorderRadius.circular(AppBorderRadius.small),
@@ -445,8 +440,7 @@ class HermesRoomDecisionCard extends StatelessWidget {
   final HermesRoomPendingAction action;
   final HermesRoom room;
   final bool busy;
-  final void Function(HermesRoomPendingAction action, String? choice)
-  onAnswer;
+  final void Function(HermesRoomPendingAction action, String? choice) onAnswer;
 
   @override
   Widget build(BuildContext context) {
@@ -487,10 +481,7 @@ class HermesRoomDecisionCard extends StatelessWidget {
     }
     final approval = action.approval;
     final what = action.command ?? approval?.description ?? approval?.command;
-    final choices = [
-      if (action.canAllowOnce) 'once',
-      if (action.canDeny) 'deny',
-    ];
+    final choices = action.choices;
     final summary = what == null ? name : '$name: $what';
     if (choices.isEmpty) {
       // Nothing this app may answer: say what waits, without buttons.
