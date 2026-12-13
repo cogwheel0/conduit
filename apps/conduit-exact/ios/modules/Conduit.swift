@@ -83,6 +83,13 @@ private final class Core {
 final class Conduit: ExactModule {
     override func later(_ request: [String: Any], reply: ExactReply) {
         var request = request
+        if request["method"] as? String == "previewImage" {
+            guard var params = request["params"] as? [String: Any],
+                  let root = context.file("app:/tmp/preview")?.deletingLastPathComponent()
+            else { return reply.fail("No temporary storage") }
+            params["localRoot"] = root.path
+            request["params"] = params
+        }
         if request["method"] as? String == "upload" {
             guard var params = request["params"] as? [String: Any],
                   let path = params["picked"] as? String,

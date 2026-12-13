@@ -16,8 +16,9 @@ and backends have the feature.
 | Chat | Model details and controls, terminal agents, public links and export. |
 | Model comparisons | Reduce delays after fast replies in long chats. Show structured source text in the merge picker when it differs from the answer body. Regenerate and merge on a different column when the core permits it. |
 | Answer versions | Independent preview action eligibility. |
-| Answers | Inline citations and source navigation, math, syntax highlighting, code actions, tool approvals, file previews, status history and interactive content. |
-| Composer | Real system camera capture and photo library selection checks, swipe paging, preview sharing and saving, server-hosted previews, per-file upload progress and cancellation, verification of PDF limits and full attachment trays, recordings, mentions, prompt and tool selection, expanded editing, and queue recovery with files. |
+| Answers | Inline citations and source navigation, math, syntax highlighting, code actions, tool approvals, status history and interactive content. |
+| Saved chat files | Legacy inline images, documents, previews outside Open WebUI, offline access and Android reconnect checks. |
+| Composer | Real system camera capture and photo library selection checks, swipe paging, preview sharing and saving, previews for files picked from the server, per-file upload progress and cancellation, verification of PDF limits and full attachment trays, recordings, mentions, prompt and tool selection, expanded editing, and queue recovery with files. |
 | Voice | Dictation, playback, calls, device routing and background controls where the host provides them. |
 | Notes | Previews and downloads, upload progress and cancellation, recordings, conflict resolution, sharing, permission changes and offline editing. |
 | Settings | The core's page descriptions, account and chat data, appearance and accessibility, image model defaults and system prompts, message actions, privacy, notifications and integrations. |

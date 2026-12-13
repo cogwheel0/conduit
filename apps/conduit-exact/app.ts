@@ -35,11 +35,17 @@ type Version = {
   sources?:{label:string,snippet?:string}[],
 }
 type ComparisonSlot = {index:number, answerIds:string[], model?:string}
+type ChatFile = {id?:string, name:string, image?:boolean, dataUrl?:string}
+
+function pictureId(file:ChatFile) {
+  return file.image && !file.dataUrl && file.id && /^[a-zA-Z0-9_-]+$/.test(file.id) ? file.id : ''
+}
+
 type Message = Version & {
   role: string, hidden?: boolean, answer?: AnswerInfo, queued?: QueuedAnswer,
   rating?:number, questionActions?: string[],
   versions?: Version[], siblingIds?: string[], comparison?: ComparisonSlot[], mergeableIds?:string[],
-  serverRows?: {title: string, body: string}[], files?: {name: string}[],
+  serverRows?: {title: string, body: string}[], files?: ChatFile[],
 }
 type Detail = {
   hasOlder?: boolean
@@ -307,6 +313,26 @@ export const sources: Sources = {
     }
     return {id:messageId}
   },
+  savedImage: async ([account,id,message,file], _store, _storage, host) => {
+    await requireAccount(host,account)
+    const { chat } = await call<{chat: Detail | null}>(host,'chats.get',{id})
+    const row = chat?.messages.find(m => m.id === message && !m.hidden)
+    if (!file || !row?.files?.some(f => pictureId(f) === file)) throw Error('Picture unavailable')
+    await requireAccount(host,account)
+    const result = await call<{path:string}>(host,'previewImage',{account,file})
+    try {
+      await requireAccount(host,account)
+      if (!/^app:\/tmp\/view-[a-z0-9-]+\.(png|jpg|gif|webp|bmp)$/i.test(result.path)) throw Error('Invalid preview')
+      return result
+    } catch (error) {
+      await call(host,'closeImage')
+      throw error
+    }
+  },
+  closeImage: async (_, _store, _storage, host) => {
+    await call(host,'closeImage')
+    return {id:''}
+  },
   transcript: async ([id], _store, _storage, host) => {
     const empty = { title: '', rows: [], hasOlder: false, branchable: false, deletable: false, continuable: false, comparable:false, streaming: false, readOnly: false, error: false }
     if (!host?.available) return empty
@@ -359,7 +385,7 @@ export const sources: Sources = {
             failed: !!m.queued.failed, offline: !!m.queued.offline, error: m.queued.error ?? '',
             parentGone: !!m.queued.parentGone, reasoningEffortRejected: !!m.queued.reasoningEffortRejected,
           } : null,
-          files: (m.files ?? []).map((file,i) => ({id:String(i), name:file.name})),
+          files: (m.files ?? []).map((file,i) => ({id:String(i), name:file.name, picture:pictureId(file)})),
           body: report ? m.serverRows!.map(r => [r.title,r.body].filter(Boolean).join('\n')).join('\n\n') : m.content,
         }
       }),

@@ -41,6 +41,8 @@ private actor Core {
     private var process: Process?
     private var input: FileHandle?
     private var uploadEndpoint: (URL, String)?
+    private var picture: URL?
+    private var previewID: UUID?
     private var socket: URLSessionWebSocketTask?
     private var waiting: [Int: ExactReply] = [:]
     private var serial = 0
@@ -123,6 +125,47 @@ private actor Core {
         }
     }
 
+    private func closeImage() {
+        previewID = nil
+        if let picture { try? FileManager.default.removeItem(at: picture) }
+        picture = nil
+    }
+
+    private func preview(_ params: [String: Any], reply: ExactReply) async {
+        guard let (base, token) = uploadEndpoint,
+              let account = params["account"] as? String, let file = params["file"] as? String,
+              [account, file].allSatisfy({ $0.wholeMatch(of: #/[a-zA-Z0-9_-]+/#) != nil })
+        else { return reply.fail("Invalid picture") }
+        closeImage()
+        let id = UUID()
+        previewID = id
+        let url = base.appendingPathComponent("files").appendingPathComponent(account).appendingPathComponent(file)
+        var request = URLRequest(url: url)
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.setValue("app://conduit", forHTTPHeaderField: "Origin")
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.finishTasksAndInvalidate() }
+        do {
+            let (temp, response) = try await session.download(for: request)
+            defer { try? FileManager.default.removeItem(at: temp) }
+            let formats = ["image/jpeg": "jpg", "image/png": "png", "image/gif": "gif",
+                           "image/webp": "webp", "image/bmp": "bmp"]
+            guard previewID == id, uploadEndpoint?.0 == base, response.url == url,
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  (try temp.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) > 0,
+                  let ext = formats[response.mimeType ?? ""]
+            else { return reply.fail("Picture unavailable") }
+            let path = "app:/tmp/view-\(id.uuidString).\(ext)"
+            guard let target = context.file(path) else { return reply.fail("No temporary storage") }
+            try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: temp, to: target)
+            picture = target
+            reply.send(["result": ["path": path]])
+        } catch {
+            reply.fail("Picture unavailable")
+        }
+    }
+
     func send(_ data: Data, reply: ExactReply) async {
         do {
             guard var frame = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -135,7 +178,15 @@ private actor Core {
                 reply.send(["result": selected as Any? ?? NSNull()])
                 return
             }
+            if frame["method"] as? String == "closeImage" {
+                closeImage()
+                return reply.send(["result": [String: Any]()])
+            }
             let ws = try socket ?? open()
+            if frame["method"] as? String == "previewImage" {
+                guard let params = frame["params"] as? [String: Any] else { return reply.fail("Invalid picture") }
+                return await preview(params, reply: reply)
+            }
             if frame["method"] as? String == "upload" {
                 guard let params = frame["params"] as? [String: Any] else { return reply.fail("Invalid file") }
                 return await upload(params, reply: reply)
@@ -239,6 +290,7 @@ private actor Core {
     }
 
     func close() {
+        closeImage()
         appleReady = false
         readyRequest = nil
         apple.close()

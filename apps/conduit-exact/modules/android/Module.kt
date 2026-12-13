@@ -53,6 +53,11 @@ class Module : ExactModule() {
     private val notify: (String) -> Unit = { topic -> context.changed(topic) }
 
     override fun later(request: JSONObject, reply: ExactReply) {
+        if (request.optString("method") == "previewImage") {
+            val params = request.optJSONObject("params") ?: return reply.fail("No file")
+            val temporary = Native.appRoot(2) ?: return reply.fail("No temporary storage")
+            params.put("localRoot", temporary)
+        }
         if (request.optString("method") == "upload") {
             val params = request.optJSONObject("params") ?: return reply.fail("No file")
             val temporary = Native.appRoot(2) ?: return reply.fail("No temporary storage")

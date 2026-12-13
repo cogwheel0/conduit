@@ -240,6 +240,47 @@ test('the transcript respects hidden rows, server reports and a read-only detail
   expect(chat.rows[1].actions).toEqual([{id:'copy',enabled:true},{id:'share',enabled:true}])
 })
 
+test('a saved picture opens only from its message and is released on account change',async()=>{
+  let active='garden', loads=0, releases=0
+  const files=[
+    {id:'iris',image:true,name:'Iris.jpg'},
+    {id:'text',image:false,name:'Notes.txt'},
+    {id:'other/leaf',image:true,name:'Leaf.jpg'},
+    {image:true,name:'Old.png',dataUrl:'data:image/png;base64,AA=='},
+  ]
+  const host:NativeModule={
+    available:true,watch(){},call(){throw Error('No synchronous RPC')},
+    async later({method}){
+      if(method==='system.handshake'||method==='events.subscribe')return {result:{}}
+      if(method==='accounts.list')return {result:{primary:'openWebUi',activeAccountId:active}}
+      if(method==='chats.get')return {result:{chat:{
+        summary:{title:'Garden',readOnly:false,answering:false},abilities:{},
+        messages:[{id:'question',role:'user',content:'Fern',files}],
+      }}}
+      if(method==='previewImage'){
+        loads++
+        active='other'
+        return {result:{path:'app:/tmp/view-123.jpg'}}
+      }
+      if(method==='closeImage'){releases++;return {result:{}}}
+      throw Error('Unexpected request')
+    },
+  }
+  const env=[{} as Store,{} as Storage,host] as const
+  const chat=await sources.transcript(['thread'],...env)
+  expect(chat.rows[0].files.map(f=>f.picture)).toEqual(['iris','','',''])
+  const load=(message:string,id:string)=>sources.savedImage(['garden','thread',message,id],...env)
+  await expect(load('different','iris')).rejects.toThrow()
+  await expect(load('question','text')).rejects.toThrow()
+  await expect(load('question','other/leaf')).rejects.toThrow()
+  expect(loads).toBe(0)
+  await expect(load('question','iris')).rejects.toThrow()
+  expect(loads).toBe(1)
+  expect(releases).toBe(1)
+  await expect(load('question','iris')).rejects.toThrow()
+  expect(loads).toBe(1)
+})
+
 test('an older answer can offer a retry and a newer one can lack actions', async () => {
   const versions=[
     {id:'after',content:'Second'},

@@ -23,6 +23,7 @@ routes nav
     serverFiles "/server-files"
     fileLimits "/file-limits"
     draftPhoto "/draft-photo"
+    picture "/picture"
 
 shape Draft
   id: string
@@ -393,6 +394,14 @@ shape Feedback
   reason: string
   comment: string
 
+shape MessageFile
+  id: string
+  name: string
+  picture: string
+
+shape Picture
+  path: string
+
 shape Message
   rating: option<number>
   comparison: ComparedAnswer[]
@@ -408,7 +417,7 @@ shape Message
   actions: FooterAction[]
   mine: bool
   report: bool
-  files: Choice[]
+  files: MessageFile[]
 
 fn displayed(m: Message, picks: string[]): ComparedAnswer = match m.comparison.filter(a => picks.includes(a.id)).at(0) { case some(a) => a, case none => match m.comparison.filter(a => a.id == m.id).at(0) { case some(a) => a, case none => ComparedAnswer(index=-1, sources=[], usage=none, current=true, position=1, total=1, previous="", next="", mergeable=false, preview="", canStop=false, id=m.id, name=m.author, number=0, numbered=false, failed=false, streaming=false, body=m.body, sections=m.sections, merged="") } }
 fn alternate(a: ComparedAnswer): AnswerVersion = AnswerVersion(id=a.id, index=a.index, position=a.position, current=false, author=a.name, body=a.body, streaming=a.streaming, usage=a.usage, sources=(a.sections.filter(b => b.kind == "sources").length > 0 ? [] : a.sources), selectable=false)
@@ -511,6 +520,14 @@ component App
   derive saving = notePick or pending(fileUpdate) or pending(opened) or pending(written) or pending(erased) or pending(pinned)
   state tray: Attachment[] = []
   state previewId = ""
+  state pictureOwner = ""
+  state pictureChat = ""
+  state pictureMessage = ""
+  state pictureId = ""
+  state pictureName = ""
+  mutation loadedPicture as shape Picture then pictureReady
+  mutation closedPicture as shape Reply
+  derive pictureCurrent = top(nav).name == "picture" and pictureOwner != "" and current(people) and pictureOwner == openAccount and active == pictureChat
   derive draftPhotos = mismatch or folderMismatch ? [] : tray.filter(f => f.preview != "")
   derive photoIndex = draftPhotos.map(f => f.id).indexOf(previewId)
   state remainingFiles: UploadPick[] = []
@@ -1218,6 +1235,11 @@ component App
             showModal("discard-revision")
           else
             closeRevision()
+      else if top(nav).name == "picture"
+        send closedPicture = closeImage()
+        pictureOwner = ""
+        pictureName = ""
+        nav = back(nav)
       else if top(nav).name == "rating"
         closeRating()
       else if comparing and compareSlot != ""
@@ -1662,6 +1684,21 @@ component App
     if not busy and draftPhotos.map(f => f.id).includes(id)
       previewId = id
       nav = push(nav, "/draft-photo")
+  action openPicture(message: string, file: MessageFile)
+    if current(people) and current(thread) and openAccount != "" and file.picture != "" and not pending(loadedPicture) and not pending(closedPicture)
+      pictureOwner = openAccount
+      pictureChat = active
+      pictureMessage = message
+      pictureId = file.picture
+      pictureName = file.name
+      nav = push(nav, "/picture")
+      send loadedPicture = savedImage(openAccount, active, message, file.picture)
+  action retryPicture
+    if pictureCurrent and not pending(loadedPicture)
+      send loadedPicture = savedImage(pictureOwner, pictureChat, pictureMessage, pictureId)
+  action pictureReady
+    if top(nav).name != "picture" or active != pictureChat or (current(people) and pictureOwner != openAccount)
+      send closedPicture = closeImage()
   action movePhoto(offset: number)
     let index = photoIndex + offset
     if photoIndex >= 0 and index >= 0 and index < draftPhotos.length
@@ -2196,7 +2233,11 @@ component App
                     if m.comparison.length == 0 and m.author != ""
                       text m.author font="-exact-headline" padding="4px 14px" overflow-wrap="break-word" testId=`author-${reply.id}`
                     for file in m.files key=file.id
-                      text file.name font="-exact-footnote" overflow-wrap="break-word"
+                      if file.picture != "" and current(people) and openAccount != ""
+                        button min-height=48 press=openPicture(m.id, file) disabled=(pending(loadedPicture) or pending(closedPicture) or not current(thread)) aria-label=`${t("preview")} ${file.name}` testId=`picture-${m.id}-${file.id}`
+                          text file.name overflow-wrap="break-word"
+                      else
+                        text file.name font="-exact-footnote" overflow-wrap="break-word"
                     if m.mine or m.report
                       text reply.body max-width="80%" white-space="pre-wrap" overflow-wrap="break-word" padding="10px 14px" border-radius=18
                         background-color="-exact-fill" testId=`message-${reply.id}`
@@ -2555,6 +2596,24 @@ component App
                 else
                   button min-width=48 min-height=48 press=post disabled=(not canSend or busy or targetModel == "" or failed(thread) or pending(thread)) buttonStyle="filled" margin="4px 0" retainFocus=true aria-label=t("send") testId="send"
                     image "symbol:send"
+        if e.name == "picture"
+          column navigationKey=`${e.id}` navigationPresentation="fullscreen" navigationBar="none" position="absolute" inset=0
+            row align-items="center" padding="8px 12px"
+              button id="back" min-width=48 min-height=48 press=back testId="close-picture"
+                text t("close")
+            if not pictureCurrent
+              text t("attachmentOwnerChanged") role="alert" padding=16 overflow-wrap="break-word"
+            else if pending(loadedPicture)
+              progress aria-label=t("loadingContent")
+            else if failed(loadedPicture)
+              text t("unableToLoadImage") role="alert" padding=16 testId="picture-failed"
+              button min-height=48 press=retryPicture testId="retry-picture"
+                text t("retry")
+            else
+              match loadedPicture
+                case some(item)
+                  PhotoViewer(source=item.path, name=pictureName)
+                case none
         if e.name == "draftPhoto"
           column navigationKey=`${e.id}` navigationPresentation="fullscreen" navigationBar="none" position="absolute" inset=0
             row align-items="center" flex-wrap="wrap" gap=8 padding="8px 12px"
@@ -2570,7 +2629,7 @@ component App
               text t("attachmentOwnerChanged") role="alert" padding=16 overflow-wrap="break-word"
             else
               for photo in draftPhotos.filter(f => f.id == previewId) key=photo.id
-                DraftPhoto(file=photo)
+                PhotoViewer(source=photo.preview, name=photo.name)
         if e.name == "fileLimits"
           column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="limit-list" position="absolute" inset=0
             header display="flex" align-items="center" padding="8px 12px" gap=8 flex-wrap="wrap"
@@ -3210,9 +3269,10 @@ component App
         button commandfor="sign-out" command="close" press=signOut testId="confirm-sign-out" destructive=true
           text t("signOut")
 
-component DraftPhoto
+component PhotoViewer
   props
-    file: Attachment
+    source: string
+    name: string
   state zoom = 1
   state unreadable = false
   action zoomed(x: number, y: number, event: ScrollEvent)
@@ -3228,7 +3288,7 @@ component DraftPhoto
         text t("unableToLoadImage") role="alert" padding=16 testId="preview-error"
       else
         scroll testId="preview-scroll" flex=1 min-height=0 width="100%" -exact-max-zoom=4 scrollZoom=zoom scroll=zoomed
-          image file.preview alt=file.name width="100%" height="100%" object-fit="contain" testId="preview-image" error=imageFailed
+          image source alt=name width="100%" height="100%" object-fit="contain" testId="preview-image" error=imageFailed
         row align-items="center" justify-content="center" gap=12 padding=8
           button min-width=48 min-height=48 press=zoomTo(1) aria-pressed=(zoom == 1) testId="zoom-fit"
             text "1×"

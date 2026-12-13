@@ -6,7 +6,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduitd/conduitd.dart';
 
-import 'uploads.dart';
+import 'transfers.dart';
 
 typedef AppleWindow = ({
   Future<Map<String, dynamic>> Function() ready,
@@ -14,7 +14,8 @@ typedef AppleWindow = ({
 });
 
 final class EngineClient {
-  final _uploads = Uploads();
+  final _files = FileTransfers();
+  late final InProcessProtocolHost _host;
   late final InProcessSession _session;
   final _pending = <int, Completer<String>>{};
   int _id = 0;
@@ -50,7 +51,7 @@ final class EngineClient {
       ),
     );
     final client = EngineClient._(runtime, changed, apple);
-    final host = client._uploads.host = InProcessProtocolHost(
+    final host = client._host = InProcessProtocolHost(
       container: runtime.container,
       paths: dirs,
       window: apple == null ? await WindowPorts.open() : runtime.window,
@@ -61,21 +62,30 @@ final class EngineClient {
         daemonVersion: '0.1.0',
         requestStop: (_) {},
       ),
-      sendBytes: client._uploads.receive,
+      sendBytes: client._files.receive,
       holdsDirectFiles: true,
     );
+    client._files.send = host.receiveBytes;
     client._session = host.open('exact', send: client._receive);
     return client;
   }
 
   Future<void> dispose() async {
-    await _uploads.host.dispose();
+    await _host.dispose();
+    await _files.closeImage();
     await _runtime.dispose();
   }
 
   Future<String> request(Map<String, dynamic> request) async {
     if (request['method'] == 'upload') {
-      return _uploads.upload(request['params'] as Map<String, dynamic>);
+      return _files.upload(request['params'] as Map<String, dynamic>);
+    }
+    if (request['method'] == 'previewImage') {
+      return _files.preview(request['params'] as Map<String, dynamic>);
+    }
+    if (request['method'] == 'closeImage') {
+      await _files.closeImage();
+      return '{"result":{}}';
     }
     if (request['method'] == 'latest') {
       final params = request['params'] as Map?;

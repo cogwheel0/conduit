@@ -102,6 +102,31 @@ test "account removal requires confirmation"
   expect closed "sign-out"
   expect tree has "sign-out-fern"
 
+test "a saved image can be retried or closed without losing the chat"
+  answer source accounts with {"adding":false,"rows":[{"id":"garden","kind":"openWebUi","name":"Garden","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  fail source savedImage times 2
+  answer source closeImage with {"id":""}
+  answer source chats with {"rows":[{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"a","title":"Garden","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
+  tap "chat-a"
+  clock settle
+  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","body":"**A green leaf.**","files":[{"id":"0","name":"Iris.jpg","picture":"iris"},{"id":"1","name":"Leaf.txt","picture":""}],"report":false,"mine":false,"author":"Elm","actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"comparison":[],"suggestions":[]}],"branchable":false,"deletable":true,"continuable":true,"readOnly":true,"streaming":false,"error":false}
+  clock data
+  expect tree missing "picture-leaf-1"
+  tap "picture-leaf-0"
+  clock data
+  clock settle
+  expect tree has "picture-failed"
+  tap "retry-picture"
+  clock data
+  clock settle
+  expect tree has "picture-failed"
+  back
+  clock data
+  clock settle
+  expect enabled "picture-leaf-0"
+  expect tree has "copy-leaf"
+
 test "a read-only chat offers copy without composer or mutations"
   answer source chats with {"rows":[{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"a","title":"Garden","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
