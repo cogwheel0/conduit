@@ -31,3 +31,84 @@ uses the named scope, all others are unscoped unless directed to one session.
 | `automations.changed` | Once watching, one per list notification except loading without a value. Also one per batch changing any known terminal agent record. |
 | `tailscale.changed` | One per controller snapshot notification after listener attachment, including bootstrap updates. |
 | `settingsPages.changed` | One direct send to the owning session per unequal, non-null open page snapshot outside an action. Closed pages are silent. |
+
+## Cross-client ordering
+
+Preserve publication order within each dependency below. Subscription filters
+can omit events. A dependency does not require both events to be delivered.
+
+- **Boundary** starts a new epoch. After `accounts.changed`, discard all
+  pending events from the old account epoch and clear cached
+  `settingsPages.changed` snapshots and turn state. This applies to every row.
+  For a remapped chat, deliver old-ID frames before `route.remap` and new-ID
+  frames after it. Rewrite the route before applying new-ID frames.
+- **Turn** is one strictly ordered sequence per chat and message across all
+  seven rows, including merge progress. Preserve the interleaving of deltas
+  and blocks. Deliver `turn.finished` after stream and terminal frames even
+  though it is unscoped.
+- **Refetch** signals are independent across event names once backing state
+  is committed. Clients can refetch in any order during a burst, subject to
+  the account and chat ID boundaries.
+- **Scoped** events preserve cause and effect within the indicated family
+  and key. **Pair** events preserve request before settlement for the same
+  request ID. Neither family requires ordering against turn frames. Keys
+  describe ordering even when the envelope has no subscription scope.
+
+| Event | Class | Depends on order with |
+| --- | --- | --- |
+| `accounts.changed` | Boundary | All events across account epochs |
+| `route.remap` | Boundary | Same chat's `turn.*`, `messages.merge`, `chats.changed(chatId)` and `chats.openChanged` |
+| `turn.started` | Turn | Same chat and message, before stream frames |
+| `turn.delta` | Turn | Same chat and message, including block snapshots |
+| `turn.blocks` | Turn | Same chat and message, including deltas |
+| `turn.completed` | Turn | Same chat and message, after stream frames |
+| `turn.failed` | Turn | Same chat and message, after any stream frames |
+| `turn.finished` | Turn | Same chat and message, after completion or failure when emitted |
+| `messages.merge` | Turn | Same chat and message, including all turn frames |
+| `notes.changed` | Refetch | No other signal |
+| `chats.changed` | Refetch | Only the matching `route.remap` when a chat ID is present |
+| `channels.changed` | Refetch | No other signal |
+| `capabilities.changed` | Refetch | No other signal |
+| `models.changed` | Refetch | No other signal |
+| `socket.health` | Refetch | No other signal |
+| `notifications.changed` | Refetch | No other signal |
+| `calendar.changed` | Refetch | No other signal |
+| `automations.changed` | Refetch | No other signal |
+| `ui.request` | Pair | Before `ui.settled` for the same `requestId` |
+| `ui.settled` | Pair | After `ui.request` for the same `requestId` |
+| `handoff.requested` | Pair | Before `handoff.settled` for the same `requestId` |
+| `handoff.settled` | Pair | After `handoff.requested` for the same `requestId` |
+| `auth.changed` | Scoped | Session transitions for the active account |
+| `servers.changed` | Scoped | Saved server and endpoint changes for the same server |
+| `settings.changed` | Scoped | App settings changes |
+| `settings.interfaceChanged` | Scoped | Interface changes for the same account |
+| `settingsPages.changed` | Scoped | Snapshots for the same session and `pageId` |
+| `sync.status` | Scoped | Sync transitions for the same account |
+| `queue.changed` | Scoped | Queue snapshots for the same chat |
+| `chatPrompts.changed` | Scoped | Prompt additions and removals for the same chat |
+| `chats.openChanged` | Scoped | Open-chat transitions on the same host and matching `route.remap` |
+| `channels.message` | Scoped | Message updates in the same channel |
+| `channels.typing` | Scoped | Typing snapshots in the same channel |
+| `channels.appReply` | Scoped | App replies under the same channel message |
+| `channels.posted` | Scoped | Post notices for the same channel |
+| `notifications.answered` | Scoped | Answer notices for the same chat |
+| `notify.show` | Scoped | Notification requests to the same shell |
+| `shell.openUrl` | Scoped | URL requests to the same shell |
+| `workspace.changed` | Scoped | Changes to the same resource kind and ID, including batches for that kind |
+| `hermes.changed` | Scoped | Hermes mutations for the same account |
+| `hermes.work.changed` | Scoped | Work snapshots for the same chat |
+| `hermes.rooms.changed` | Scoped | Views of the same room |
+| `hermes.rooms.listChanged` | Scoped | Room lists for the same account |
+| `voice.changed` | Scoped | Local voice model snapshots |
+| `terminal.displayFile` | Scoped | File display requests for the same chat |
+| `terminal.changed` | Scoped | Watch updates for the same handle |
+| `mcpApps.event` | Scoped | Lifecycle and messages for the same chat and `appId` |
+| `speech.changed` | Scoped | Progress and commands for the same reading |
+| `speech.command` | Scoped | Commands and progress for the same reading |
+| `calls.changed` | Scoped | State and commands for the same call |
+| `calls.command` | Scoped | Commands and state for the same call |
+| `automations.runProgress` | Scoped | Run phases for the same automation ID |
+| `apple.command` | Scoped | Commands for the same model operation or run |
+| `location.command` | Scoped | Location requests to the same window |
+| `composer.insertText` | Scoped | Insertions into the same chat composer |
+| `tailscale.changed` | Scoped | Controller snapshots for the same session |
