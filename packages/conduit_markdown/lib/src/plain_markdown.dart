@@ -1,6 +1,7 @@
 import 'package:html_unescape/html_unescape.dart';
 import 'package:markdown/markdown.dart' as md;
 
+import 'citation_parser.dart';
 import 'markdown_code_regions.dart';
 import 'math_spans.dart';
 import 'message_blocks.dart';
@@ -244,10 +245,12 @@ String _linkCitations(String prose, List<int>? sourceNumbers) {
           ?int.tryParse(_citationId.firstMatch(part.trim())?.group(1) ?? ''),
     ].where((id) => id > 0).toList(growable: false);
     if (ids.isEmpty) continue;
-    final places = sourceNumbers == null
-        ? ids
-        : [for (final id in ids) sourceNumbers.indexOf(id) + 1];
-    if (places.contains(0)) continue;
+    Iterable<int> places = ids;
+    if (sourceNumbers != null) {
+      final indices = CitationParser.sourceIndices(ids, sourceNumbers);
+      if (indices == null) continue;
+      places = indices.map((index) => index + 1);
+    }
     // `\[1]` reads `[1]` once markdown drops the escape, and the mobile
     // renderer finds citations in that text; drop the escape here too.
     if (_escapedAt(prose, start)) start -= 1;

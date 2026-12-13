@@ -1,0 +1,18 @@
+{
+  "about": "Missing citation numbers use one-based source order. Group positions are zero-based, or null to show literal text. Previews show the site only once and shorten excerpts after 240 graphemes.",
+  "groups": [
+    {"input":"[9][2,9#part]","numbers":[9,null,9],"expected":[0,1,0]},
+    {"input":"[1,4]","numbers":[null,null],"expected":null},
+    {"input":"[5]","numbers":[3,5],"expected":[1]},
+    {"input":"[1]","numbers":[],"expected":null},
+    {"input":"[0]","numbers":[null],"expected":null}
+  ],
+  "previews": [
+    {"source":{"title":"Rock guide","url":"https://www.stone.example/map","metadata":{"items":[{"name":"Field notes","title":"Slate layers"}],"documents":["  Thin\n strata  "]}},"badge":"stone.example","titleBadge":"Slate layers","title":"Field notes","message":"stone.example\n\nThin strata"},
+    {"source":{"title":"https://www.pines.example/path","url":"https://www.pines.example/path"},"badge":"pines.example","titleBadge":"pines.example","title":"pines.example","message":null},
+    {"source":{"title":"ABCDEFGHIJKLMNOPQRSTUVWXYZ123456","snippet":"  one    leaf "},"badge":"ABCDEFGHIJKLMNO...WXYZ123456","titleBadge":"ABCDEFGHIJKLMNO...WXYZ123456","title":"ABCDEFGHIJKLMNOPQRSTUVWXYZ123456","message":"one leaf"},
+    {"source":{},"badge":"Source 1","titleBadge":"Source 1","title":"Source 1","message":null},
+    {"source": {"title": "Grove", "snippet": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu🌱v"}, "badge": "Grove", "titleBadge": "Grove", "title": "Grove", "message": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu🌱…"},
+    {"source": {"title": "Grove", "snippet": "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}, "badge": "Grove", "titleBadge": "Grove", "title": "Grove", "message": "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww…"}
+  ]
+}

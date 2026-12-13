@@ -42,13 +42,21 @@ bool isRemoteWebEmbedSource(String source) {
       raw.startsWith('//');
 }
 
+/// The address shown on a deferred or failed embed, even when the
+/// address is malformed. Only [resolveRemoteWebEmbedUri] decides to load.
+String? webEmbedRemoteAddress(String source) {
+  if (!isRemoteWebEmbedSource(source)) return null;
+  final raw = source.trim();
+  return raw.startsWith('//') ? 'https:$raw' : raw;
+}
+
 /// The remote URL [source] names, with `//` resolved to https, or null when
 /// it is not a remote URL, does not parse, or names no host. Surrounding
 /// whitespace is ignored, as [isRemoteWebEmbedSource] ignores it.
 Uri? resolveRemoteWebEmbedUri(String source) {
-  if (!isRemoteWebEmbedSource(source)) return null;
-  final raw = source.trim();
-  final uri = Uri.tryParse(raw.startsWith('//') ? 'https:$raw' : raw);
+  final address = webEmbedRemoteAddress(source);
+  if (address == null) return null;
+  final uri = Uri.tryParse(address);
   return uri == null || uri.host.isEmpty ? null : uri;
 }
 

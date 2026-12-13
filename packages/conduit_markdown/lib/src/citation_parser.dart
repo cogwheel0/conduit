@@ -36,6 +36,19 @@ class CitationSegment {
 
 /// Parser for inline citations in markdown content.
 class CitationParser {
+  /// Zero-based source positions in citation order. The first source with
+  /// the given number wins. Keep the whole group literal if any is missing.
+  static List<int>? sourceIndices(List<int> ids, List<int> sourceNumbers) {
+    if (ids.isEmpty) return null;
+    final indices = <int>[];
+    for (final id in ids) {
+      final index = sourceNumbers.indexOf(id);
+      if (index < 0) return null;
+      indices.add(index);
+    }
+    return indices;
+  }
+
   const CitationParser._();
 
   // Matches one or more adjacent [N], [N,M,...], or [N#suffix] blocks.

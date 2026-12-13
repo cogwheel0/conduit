@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:io' show HttpClient, HttpHeaders;
 
+import 'package:characters/characters.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/utils/source_reference_helper.dart';
 import 'package:meta/meta.dart';
@@ -116,6 +117,57 @@ Future<Uri?> _resolveGroundingRedirect(Uri source) async {
   } finally {
     client.close(force: true);
   }
+}
+
+/// The compact label used both in the text and in a grouped citation's menu.
+String citationBadgeTitle(
+  ChatSourceReference source,
+  int index, {
+  required bool preferTitle,
+}) => SourceReferenceHelper.formatDisplayTitle(
+  SourceReferenceHelper.getInlineSourceLabel(
+    source,
+    index,
+    preferTitle: preferTitle,
+  ),
+);
+
+/// The longest excerpt a citation's preview shows, in characters.
+const int _kCitationPreviewSnippetLength = 240;
+
+/// The title and text of a citation's preview: the source's name (its site
+/// when it has none), then its site and a short excerpt.
+({String title, String? message}) citationPreview(
+  ChatSourceReference source,
+  int index,
+) {
+  final url = SourceReferenceHelper.getSourceUrl(source);
+  final host = url == null ? null : SourceReferenceHelper.extractDomain(url);
+  final label = SourceReferenceHelper.getSourceLabel(source, index).trim();
+  final labelIsLink = SourceReferenceHelper.looksLikeUrl(label);
+  final title = labelIsLink && host != null && host.isNotEmpty ? host : label;
+  final excerpt = _shortExcerpt(sourceSnippet(source));
+  final lines = [
+    if (host != null && host.isNotEmpty && host != title) host,
+    ?excerpt,
+  ];
+  return (title: title, message: lines.isEmpty ? null : lines.join('\n\n'));
+}
+
+String? _shortExcerpt(String? text) {
+  // Counted and cut in user-perceived characters, so an emoji or an accented
+  // letter is never split.
+  final characters = text?.characters;
+  if (characters == null ||
+      characters.length <= _kCitationPreviewSnippetLength) {
+    return text;
+  }
+  final cut = characters.take(_kCitationPreviewSnippetLength).toString();
+  final space = cut.lastIndexOf(' ');
+  // Ends on a word when one ends reasonably close to the limit. A space is a
+  // character of its own, so cutting there keeps every character whole.
+  final end = space > cut.length * 0.6 ? space : cut.length;
+  return '${cut.substring(0, end).trimRight()}…';
 }
 
 /// The sources chip's and sheet's title. English only, as Open WebUI's.

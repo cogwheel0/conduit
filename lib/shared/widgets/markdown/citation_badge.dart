@@ -19,8 +19,8 @@ import '../../utils/external_link_launcher.dart';
 import 'package:conduit_core/utils/source_presentation.dart';
 import 'package:conduit_core/utils/source_reference_helper.dart';
 
-/// The longest excerpt a citation's preview shows, in characters.
-const int _kCitationPreviewSnippetLength = 240;
+export 'package:conduit_core/utils/source_presentation.dart'
+    show citationPreview;
 
 /// What a tap on a citation does when its caller gives no callback.
 ///
@@ -61,42 +61,6 @@ Future<void> _openCitationSource(
   if (choice == openId && url != null) {
     launchExternalLink(url, scope: 'markdown/citation');
   }
-}
-
-/// The title and text of a citation's preview: the source's name (its site
-/// when it has none), then its site and a short excerpt.
-@visibleForTesting
-({String title, String? message}) citationPreview(
-  ChatSourceReference source,
-  int index,
-) {
-  final url = SourceReferenceHelper.getSourceUrl(source);
-  final host = url == null ? null : SourceReferenceHelper.extractDomain(url);
-  final label = SourceReferenceHelper.getSourceLabel(source, index).trim();
-  final labelIsLink = SourceReferenceHelper.looksLikeUrl(label);
-  final title = labelIsLink && host != null && host.isNotEmpty ? host : label;
-  final excerpt = _shortExcerpt(sourceSnippet(source));
-  final lines = [
-    if (host != null && host.isNotEmpty && host != title) host,
-    ?excerpt,
-  ];
-  return (title: title, message: lines.isEmpty ? null : lines.join('\n\n'));
-}
-
-String? _shortExcerpt(String? text) {
-  // Counted and cut in user-perceived characters, so an emoji or an accented
-  // letter is never split.
-  final characters = text?.characters;
-  if (characters == null ||
-      characters.length <= _kCitationPreviewSnippetLength) {
-    return text;
-  }
-  final cut = characters.take(_kCitationPreviewSnippetLength).toString();
-  final space = cut.lastIndexOf(' ');
-  // Ends on a word when one ends reasonably close to the limit. A space is a
-  // character of its own, so cutting there keeps every character whole.
-  final end = space > cut.length * 0.6 ? space : cut.length;
-  return '${cut.substring(0, end).trimRight()}…';
 }
 
 TextStyle _badgeLabelTextStyle(BuildContext context, Color color) {
@@ -163,12 +127,11 @@ class CitationBadge extends ConsumerWidget {
 
     final source = sources[sourceIndex];
     final title = SourceReferenceHelper.getSourceLabel(source, sourceIndex);
-    final inlineTitle = SourceReferenceHelper.getInlineSourceLabel(
+    final displayTitle = citationBadgeTitle(
       source,
       sourceIndex,
       preferTitle: showTitles,
     );
-    final displayTitle = SourceReferenceHelper.formatDisplayTitle(inlineTitle);
 
     return Tooltip(
       message: title,
@@ -256,12 +219,11 @@ class CitationBadgeGroup extends ConsumerWidget {
     }
 
     final firstSource = sources[firstIndex];
-    final firstTitle = SourceReferenceHelper.getInlineSourceLabel(
+    final displayTitle = citationBadgeTitle(
       firstSource,
       firstIndex,
       preferTitle: showTitles,
     );
-    final displayTitle = SourceReferenceHelper.formatDisplayTitle(firstTitle);
     final additionalCount = sourceIndices.length - 1;
 
     final validIndices = sourceIndices
@@ -308,12 +270,10 @@ class CitationBadgeGroup extends ConsumerWidget {
           for (final index in validIndices)
             AdaptiveDropdownOption(
               value: index,
-              label: SourceReferenceHelper.formatDisplayTitle(
-                SourceReferenceHelper.getInlineSourceLabel(
-                  sources[index],
-                  index,
-                  preferTitle: showTitles,
-                ),
+              label: citationBadgeTitle(
+                sources[index],
+                index,
+                preferTitle: showTitles,
               ),
             ),
         ],
@@ -336,12 +296,10 @@ class CitationBadgeGroup extends ConsumerWidget {
                   const SizedBox(width: Spacing.xs),
                   Flexible(
                     child: Text(
-                      SourceReferenceHelper.formatDisplayTitle(
-                        SourceReferenceHelper.getInlineSourceLabel(
-                          sources[index],
-                          index,
-                          preferTitle: showTitles,
-                        ),
+                      citationBadgeTitle(
+                        sources[index],
+                        index,
+                        preferTitle: showTitles,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),

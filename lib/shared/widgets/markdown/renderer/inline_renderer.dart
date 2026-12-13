@@ -263,7 +263,7 @@ class InlineRenderer {
       spans.add(
         WidgetSpan(
           alignment: PlaceholderAlignment.middle,
-          child: LatexPreprocessor.buildLatexWidget(
+          child: LatexRenderer.buildLatexWidget(
             segment.content,
             textStyle: currentStyle,
             isBlock: segment.isBlock,
@@ -288,13 +288,17 @@ class InlineRenderer {
         continue;
       }
       if (segment is CompiledMarkdownCitationSegment) {
-        if (!_canRenderCitationBadge(segment.sourceIds)) {
+        final indices = CitationParser.sourceIndices(
+          segment.sourceIds,
+          _sourceNumbers,
+        );
+        if (indices == null) {
           spans.addAll(_renderFadableText(segment.rawText, currentStyle));
           continue;
         }
         spans.add(
           _buildFadableWidgetSpan(
-            child: _buildCitationBadge(segment.sourceIds),
+            child: _buildCitationBadge(indices),
             textLength: segment.rawText.length,
           ),
         );
@@ -307,7 +311,7 @@ class InlineRenderer {
         spans.add(
           WidgetSpan(
             alignment: PlaceholderAlignment.middle,
-            child: LatexPreprocessor.buildLatexWidget(
+            child: LatexRenderer.buildLatexWidget(
               segment.tex,
               textStyle: currentStyle,
               isBlock: segment.isBlock,
@@ -344,13 +348,17 @@ class InlineRenderer {
         spans.addAll(_renderFadableText(segment.text!, currentStyle));
       } else if (segment.isCitation && segment.citation != null) {
         final citation = segment.citation!;
-        if (!_canRenderCitationBadge(citation.sourceIds)) {
+        final indices = CitationParser.sourceIndices(
+          citation.sourceIds,
+          _sourceNumbers,
+        );
+        if (indices == null) {
           spans.addAll(_renderFadableText(citation.raw, currentStyle));
           continue;
         }
         spans.add(
           _buildFadableWidgetSpan(
-            child: _buildCitationBadge(citation.sourceIds),
+            child: _buildCitationBadge(indices),
             textLength: citation.raw.length,
           ),
         );
@@ -360,18 +368,8 @@ class InlineRenderer {
     return spans;
   }
 
-  Widget _buildCitationBadge(List<int> sourceIds) {
-    final sourceList = sources;
-    if (sourceList == null || sourceIds.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    final indices = sourceIds
-        .map(_sourceNumbers.indexOf)
-        .where((index) => index >= 0)
-        .toList(growable: false);
-    if (indices.isEmpty) return const SizedBox.shrink();
-
+  Widget _buildCitationBadge(List<int> indices) {
+    final sourceList = sources!;
     if (indices.length == 1) {
       final index = indices.first;
       return CitationBadge(
@@ -386,14 +384,6 @@ class InlineRenderer {
       sources: sourceList,
       onSourceTap: onSourceTap,
     );
-  }
-
-  bool _canRenderCitationBadge(List<int> sourceIds) {
-    final sourceList = sources;
-    if (sourceList == null || sourceList.isEmpty || sourceIds.isEmpty) {
-      return false;
-    }
-    return sourceIds.every(_sourceNumbers.contains);
   }
 
   List<InlineSpan> _renderElement(

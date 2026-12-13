@@ -31,6 +31,8 @@ import 'renderer/markdown_style.dart';
 
 import 'package:conduit/core/network/self_signed_image_cache_manager.dart';
 import 'package:conduit/core/network/image_header_utils.dart';
+import 'package:conduit_core/features/chat/views/code_block.dart';
+import 'package:conduit_core/features/web_embed/chart_markup.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
     show codeLanguageDisplayName;
@@ -445,19 +447,6 @@ class ConduitMarkdown {
     );
   }
 
-  static bool isPreviewableCodeBlock(String language, String code) {
-    final normalized = language.trim().toLowerCase();
-    return normalized == 'html' ||
-        normalized == 'svg' ||
-        (normalized == 'xml' && code.contains('<svg'));
-  }
-
-  static bool shouldInlinePreviewCodeBlock(String language, String code) {
-    final normalized = language.trim().toLowerCase();
-    return normalized == 'svg' ||
-        (normalized == 'xml' && code.contains('<svg'));
-  }
-
   static Widget buildInlineCodePreview(
     BuildContext context, {
     required String code,
@@ -569,35 +558,6 @@ class ConduitMarkdown {
       return l10n?.svgPreviewTitle ?? 'SVG Preview';
     }
     return l10n?.htmlPreviewTitle ?? 'HTML Preview';
-  }
-
-  /// Maps common language names/aliases to
-  /// highlight.js recognized names.
-  static String mapLanguage(String language) {
-    final lower = language.toLowerCase();
-
-    // Common language aliases mapping
-    const languageMap = <String, String>{
-      'js': 'javascript',
-      'ts': 'typescript',
-      'py': 'python',
-      'rb': 'ruby',
-      'sh': 'bash',
-      'shell': 'bash',
-      'zsh': 'bash',
-      'yml': 'yaml',
-      'dockerfile': 'docker',
-      'kt': 'kotlin',
-      'cs': 'csharp',
-      'c++': 'cpp',
-      'objc': 'objectivec',
-      'objective-c': 'objectivec',
-      'txt': 'plaintext',
-      'text': 'plaintext',
-      'md': 'markdown',
-    };
-
-    return languageMap[lower] ?? lower;
   }
 
   /// Builds an image widget from a [uri].
@@ -924,11 +884,6 @@ class ConduitMarkdown {
     );
   }
 
-  /// Checks if HTML content contains ChartJS code patterns.
-  static bool containsChartJs(String html) {
-    return html.contains('new Chart(') || html.contains('Chart.');
-  }
-
   /// Converts a Color to a hex string for use in HTML/CSS.
   static String colorToHex(Color color) {
     int channel(double value) => (value * 255).round().clamp(0, 255);
@@ -1127,12 +1082,7 @@ class _CodeBlockCardState extends State<CodeBlockCard> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final markdownStyle = ConduitMarkdownStyle.fromTheme(context);
-    final normalizedLanguage = widget.language.trim().isEmpty
-        ? 'plaintext'
-        : widget.language.trim();
-
-    // Map common language aliases to highlight.js recognized names
-    final highlightLanguage = ConduitMarkdown.mapLanguage(normalizedLanguage);
+    final highlightLanguage = codeHighlightLanguage(widget.language);
 
     // The card is a neutral tint of the label colour so it sits in the
     // monochrome page; syntax colours stay muted inside it.
@@ -1155,7 +1105,7 @@ class _CodeBlockCardState extends State<CodeBlockCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           CodeBlockHeader(
-            language: normalizedLanguage,
+            language: widget.language.trim(),
             backgroundColor: Colors.transparent,
             borderColor: borderColor,
             isDark: isDark,
@@ -1987,16 +1937,6 @@ class _CodeBlockBody extends StatefulWidget {
   /// Number of lines visible when collapsed.
   static const previewLines = 10;
 
-  static const largeJsonPlainPreviewLineThreshold = 60;
-  static const largeJsonPlainPreviewCharThreshold = 4000;
-
-  /// Above this size, code renders unhighlighted in any language.
-  /// `highlight.parse` runs synchronously in build; on an expanded block that
-  /// is still streaming it would re-parse the whole source on every flush.
-  // ponytail: hard cap instead of incremental/off-thread highlighting; move
-  // highlighting into the compiler isolate if large code blocks matter.
-  static const largePlainRenderCharThreshold = 50000;
-
   @override
   State<_CodeBlockBody> createState() => _CodeBlockBodyState();
 }
@@ -2022,13 +1962,13 @@ class _CodeBlockBodyState extends State<_CodeBlockBody> {
         ? lines.take(_CodeBlockBody.previewLines).join('\n')
         : widget.code;
     final hiddenCount = lines.length - _CodeBlockBody.previewLines;
-    final renderPlainPreview =
-        displayCode.length > _CodeBlockBody.largePlainRenderCharThreshold ||
-        (_isCollapsed &&
-            widget.highlightLanguage == 'json' &&
-            (lines.length > _CodeBlockBody.largeJsonPlainPreviewLineThreshold ||
-                widget.code.length >
-                    _CodeBlockBody.largeJsonPlainPreviewCharThreshold));
+    final renderPlainPreview = renderCodeAsPlainText(
+      highlightLanguage: widget.highlightLanguage,
+      collapsed: _isCollapsed,
+      lineCount: lines.length,
+      sourceLength: widget.code.length,
+      displayedLength: displayCode.length,
+    );
 
     final highlighted = _HighlightedCodeText(
       source: displayCode,
@@ -2792,10 +2732,8 @@ class _ChartJsDocumentComposer {
   const _ChartJsDocumentComposer();
 
   String build({required String htmlContent, required String script}) {
-    final inlineScripts = _extractInlineScripts(htmlContent);
-    final markupWithoutInlineScripts = _stripInlineScripts(htmlContent);
-    final hasCanvasTag = _containsHtmlTag(markupWithoutInlineScripts, 'canvas');
-    final fallbackCanvasMarkup = hasCanvasTag
+    final chart = chartMarkup(htmlContent);
+    final fallbackCanvasMarkup = !chart.needsCanvas
         ? ''
         : '''
 <div id="chart-container">
@@ -2803,8 +2741,8 @@ class _ChartJsDocumentComposer {
 </div>
 ''';
     final runtimeScript = _buildChartRuntimeScript(
-      inlineScripts: inlineScripts,
-      useCanvasFallback: !hasCanvasTag,
+      inlineScripts: chart.scripts,
+      useCanvasFallback: chart.needsCanvas,
     );
     final headInjection =
         '''
@@ -2835,32 +2773,10 @@ class _ChartJsDocumentComposer {
 ''';
 
     return _composeChartDocument(
-      markup: markupWithoutInlineScripts,
+      markup: chart.markup,
       headInjection: headInjection,
       fallbackCanvasMarkup: fallbackCanvasMarkup,
       runtimeScript: runtimeScript,
-    );
-  }
-
-  List<String> _extractInlineScripts(String htmlContent) {
-    final matches = RegExp(
-      r'<script(?![^>]*\bsrc\b)[^>]*>([\s\S]*?)<\/script>',
-      caseSensitive: false,
-    ).allMatches(htmlContent);
-
-    return matches
-        .map((match) => (match.group(1) ?? '').trim())
-        .where((script) => script.isNotEmpty)
-        .toList(growable: false);
-  }
-
-  String _stripInlineScripts(String htmlContent) {
-    return htmlContent.replaceAll(
-      RegExp(
-        r'<script(?![^>]*\bsrc\b)[^>]*>[\s\S]*?<\/script>',
-        caseSensitive: false,
-      ),
-      '',
     );
   }
 

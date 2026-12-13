@@ -1,0 +1,43 @@
+{
+  "about": "Fences keep the input language for display. Only exact diagram ids start a diagram. Highlight grammar ids are trimmed and lowercased independently. Unknown token classes inherit. Lengths count UTF-16 units.",
+  "cases": [
+    {"language":"html","code":"new Chart(plot, {})","kind":"chartJs","inline":false},
+    {"language":"html","code":"Chart.defaults","kind":"chartJs","inline":false},
+    {"language":"HTML","code":"new Chart(plot, {})","kind":"previewableCode","inline":false},
+    {"language":" Html ","code":"<section></section>","kind":"previewableCode","inline":false},
+    {"language":"html","code":"new Chart (plot)","kind":"previewableCode","inline":false},
+    {"language":"htm","code":"<svg/>","kind":"code","inline":false},
+    {"language":"mermaid","code":"graph LR","kind":"mermaid","inline":false},
+    {"language":"Mermaid","code":"graph LR","kind":"code","inline":false},
+    {"language":" SVG ","code":"","kind":"previewableCode","inline":true},
+    {"language":"XML","code":"<svg/>","kind":"previewableCode","inline":true},
+    {"language":"xml","code":"<SVG/>","kind":"code","inline":false},
+    {"language":"js","code":"Chart.defaults","kind":"code","inline":false}
+  ],
+  "grammars": {
+    "  ":"plaintext", " JS ":"javascript", "ts":"typescript", "Py":"python",
+    "rb":"ruby", "sh":"bash", "shell":"bash", "zsh":"bash", "yml":"yaml",
+    "Dockerfile":"docker", "kt":"kotlin", "cs":"csharp", "C++":"cpp",
+    "objc":"objectivec", "Objective-C":"objectivec", "txt":"plaintext",
+    "text":"plaintext", "md":"markdown", "MyGrammar":"mygrammar", "JSON":"json"
+  },
+  "tokenRoles": {
+    "keyword":"keyword", "selector-tag":"keyword", "meta-keyword":"keyword", "literal":"keyword",
+    "doctag":"docTag", "comment":"comment", "quote":"comment",
+    "string":"string", "meta-string":"string", "regexp":"string", "symbol":"string",
+    "number":"number", "bullet":"number", "title":"declaration", "selector-id":"declaration",
+    "selector-class":"declaration", "link":"declaration", "section":"strong", "strong":"strong",
+    "type":"type", "class":"type", "built_in":"builtIn", "builtin-name":"builtIn", "name":"name",
+    "attr":"attribute", "attribute":"attribute", "selector-attr":"attribute", "selector-pseudo":"attribute",
+    "meta":"meta", "variable":"variable", "template-variable":"variable", "addition":"addition",
+    "deletion":"deletion", "emphasis":"emphasis"
+  },
+  "limits": [
+    {"grammar":"json","collapsed":true,"lines":60,"source":4000,"displayed":60,"plain":false},
+    {"grammar":"json","collapsed":true,"lines":61,"source":4000,"displayed":60,"plain":true},
+    {"grammar":"json","collapsed":true,"lines":1,"source":4001,"displayed":4001,"plain":true},
+    {"grammar":"json","collapsed":false,"lines":61,"source":50000,"displayed":50000,"plain":false},
+    {"grammar":"rust","collapsed":true,"lines":100,"source":52000,"displayed":50000,"plain":false},
+    {"grammar":"rust","collapsed":false,"lines":1,"source":50001,"displayed":50001,"plain":true}
+  ]
+}
