@@ -7,6 +7,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
+import 'package:conduit_core/features/chat/providers/chat_data_session.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 
 import 'models/settings_page.dart';
@@ -118,6 +119,13 @@ final class SettingsPageOpens extends Notifier<int> {
 /// Each protocol window owns its own visit. A new visit can start while
 /// an earlier one is still saving, even for the same page and language.
 final class SettingsWindowVisit {
+  SettingsWindowVisit({
+    this.chatDataFiles = const ChatDataFiles(),
+    this.accountCurrent,
+  });
+  final ChatDataFiles chatDataFiles;
+  final bool Function()? accountCurrent;
+
   bool _closed = false;
   bool get active => !_closed;
   void close() => _closed = true;

@@ -507,17 +507,32 @@ void main() {
   });
 
   group('without an Open WebUI account', () {
-    test('a backup that cannot be read is a failed result', () async {
-      final file = File('${tempDir.path}/locked.json')..writeAsStringSync('[]');
-      Process.runSync('chmod', <String>['000', file.path]);
-      addTearDown(() => Process.runSync('chmod', <String>['600', file.path]));
-      final preview = await call(
-        ConduitMethods.dataPreviewImport,
-        DataActionResult.fromJson,
-        DataImportRequest(path: file.path).toJson(),
-      );
-      expect(preview.failure, 'failed');
-    });
+    test(
+      'file actions and bulk edits require a summary for this window',
+      () async {
+        for (final method in [
+          ConduitMethods.dataPreviewImport,
+          ConduitMethods.dataImport,
+          ConduitMethods.dataExport,
+          ConduitMethods.dataArchiveAll,
+          ConduitMethods.dataUnarchiveAll,
+          ConduitMethods.dataUnshareAll,
+        ]) {
+          final result = await call(
+            method,
+            DataActionResult.fromJson,
+            [
+                  ConduitMethods.dataArchiveAll,
+                  ConduitMethods.dataUnarchiveAll,
+                  ConduitMethods.dataUnshareAll,
+                ].contains(method)
+                ? null
+                : {'path': '${tempDir.path}/unused.json'},
+          );
+          expect(result.failure, 'ownerChanged', reason: method);
+        }
+      },
+    );
 
     test('the account pages say they do not apply', () async {
       final account = await call(
@@ -558,23 +573,6 @@ void main() {
         startsWith('https://github.com/sponsors'),
       );
       expect(about.buyMeACoffeeUrl, startsWith('https://www.buymeacoffee.com'));
-    });
-
-    test('a backup that is not a chat export is refused, naming why', () async {
-      final file = File('${tempDir.path}/not-chats.json')
-        ..writeAsStringSync('{"hello": "world"}');
-      final preview = await call(
-        ConduitMethods.dataPreviewImport,
-        DataActionResult.fromJson,
-        DataImportRequest(path: file.path).toJson(),
-      );
-      expect(preview.failure, 'notAList');
-      final missing = await call(
-        ConduitMethods.dataPreviewImport,
-        DataActionResult.fromJson,
-        DataImportRequest(path: '${tempDir.path}/nowhere.json').toJson(),
-      );
-      expect(missing.failure, isNotNull);
     });
   });
 
@@ -1593,6 +1591,23 @@ void _withAnAccount() {
       expect(api.prompts, isEmpty);
     });
 
+    test('signed-in file previews distinguish invalid, missing and unreadable backups', () async {
+      final data = DataService(containerWith(), files: localChatDataFiles);
+      await data.summary();
+      final dir = Directory.systemTemp.createTempSync('conduitd_preview');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/invalid.json');
+      Future<String?> preview() async =>
+          (await data.previewImport(DataImportRequest(path: file.path)))
+              .failure;
+      expect(await preview(), 'notJson');
+      file.writeAsStringSync('{}');
+      expect(await preview(), 'notAList');
+      Process.runSync('chmod', <String>['000', file.path]);
+      addTearDown(() => Process.runSync('chmod', <String>['600', file.path]));
+      expect(await preview(), 'failed');
+    });
+
     test('Delete All keeps to the summary its window was shown, for its '
         'account', () async {
       final container = containerWith();
@@ -1619,31 +1634,6 @@ void _withAnAccount() {
       final result = await data.deleteAll(const DataDeleteAll());
       expect(result.failure, 'localWorkChanged');
       expect(api.deletedAll, 0);
-    });
-  });
-
-  group('an exported backup', () {
-    late Directory dir;
-    setUp(() => dir = Directory.systemTemp.createTempSync('conduitd_backup'));
-    tearDown(() => dir.deleteSync(recursive: true));
-
-    test('is in place only once it is delivered', () async {
-      final target = File('${dir.path}/chats.json')
-        ..writeAsStringSync('the backup from before');
-      final sink = BackupFileSink(target);
-      await sink.write('[]\n');
-      await sink.commit();
-      // Core's last check after commit stops it: nothing is delivered.
-      await sink.abort();
-      expect(target.readAsStringSync(), 'the backup from before');
-      expect(dir.listSync(), hasLength(1));
-
-      final next = BackupFileSink(target);
-      await next.write('[]\n');
-      await next.commit();
-      await next.deliver();
-      expect(target.readAsStringSync(), '[]\n');
-      expect(dir.listSync(), hasLength(1));
     });
   });
 }

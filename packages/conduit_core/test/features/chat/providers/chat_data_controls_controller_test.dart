@@ -1,3 +1,9 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:conduit_core/features/chat/providers/chat_data_session.dart';
+import 'package:conduit_core/features/settings_pages/settings_pages.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
@@ -102,6 +108,7 @@ void main() {
   setUp(() => db = AppDatabase(NativeDatabase.memory()));
   tearDown(() => db.close());
 
+  var primary = PrimaryAccountKind.openWebUi;
   var epoch = Object();
   User? user = _ava;
   ApiService? api;
@@ -110,6 +117,7 @@ void main() {
   Object? permissionsFailure;
 
   setUp(() {
+    primary = PrimaryAccountKind.openWebUi;
     epoch = Object();
     user = _ava;
     settings = const AppSettings(advancedFeaturesEnabled: true);
@@ -123,6 +131,14 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         ...openWebUiStorageOpenOverrides(database: db),
+        primaryAccountKindProvider.overrideWith((ref) => primary),
+        primaryAccountProvider.overrideWith(
+          (ref) => PrimaryAccountRef(
+            ref.watch(primaryAccountKindProvider),
+            'synthetic',
+          ),
+        ),
+
         activeConversationProvider.overrideWith(_ActiveConversation.new),
         appSettingsProvider.overrideWith(() => _Settings(settings)),
         apiServiceProvider.overrideWithValue(api),
@@ -145,6 +161,100 @@ void main() {
     addTearDown(container.dispose);
     return container;
   }
+
+  test('a retained Open WebUI client cannot manage chats under LibreChat', () {
+    final container = containerWith();
+    final owner = captureChatDataControlsOwner(container)!;
+    primary = PrimaryAccountKind.libreChat;
+    container.invalidate(primaryAccountKindProvider);
+    expect(captureChatDataControlsOwner(container), isNull);
+    expect(chatDataControlsOwnerIsCurrent(container, owner), isFalse);
+    expect(container.read(chatDataControlsEntryVisibleProvider), isFalse);
+  });
+
+  test('a switch while a file is being read prevents even a preview', () async {
+    final container = containerWith();
+    final started = Completer<void>();
+    final read = Completer<Uint8List>();
+    final session = ChatDataSession(
+      container,
+      stillCurrent: () => true,
+      files: ChatDataFiles(
+        read: (_) {
+          started.complete();
+          return read.future;
+        },
+      ),
+    );
+    final pending = session.preview('selection');
+    await started.future;
+    epoch = Object();
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+    read.complete(Uint8List(0));
+    await expectLater(
+      pending,
+      throwsA(
+        isA<ChatDataControlsException>().having(
+          (e) => e.failure,
+          'failure',
+          ChatDataControlsFailure.ownerChanged,
+        ),
+      ),
+    );
+  });
+
+  test(
+    'a new session with the same user retires a page until reopened',
+    () async {
+      final container = containerWith();
+      const id = settingsChatDataPageId;
+      const request = SettingsPageRequest(
+        pageId: id,
+        client: SettingsClient(platform: SettingsPlatform.ios, kinds: {}),
+      );
+      final pages = container.read(settingsPagesProvider);
+      pages.opened(id);
+      final subscription = container.listen(
+        settingsPageProvider(request),
+        (_, _) {},
+      );
+      addTearDown(subscription.close);
+      Future<List<SettingsRow>> rows() async {
+        await db.chatsDao.serverWideScope('user-1');
+        await pumpEventQueue();
+        return subscription.read()!.sections.expand((s) => s.rows).toList();
+      }
+
+      final original = await rows();
+      final archive = original.singleWhere(
+        (r) => r.id.startsWith('chat-data.archive.'),
+      );
+      expect(archive.confirmMessage, isNotEmpty);
+      expect(
+        original
+            .where((r) => r.id.startsWith('chat-data.export.'))
+            .single
+            .disabled,
+        isTrue,
+      );
+      container
+          .read(activeChatIdsProvider.notifier)
+          .setActive('synthetic-reply');
+      expect((await rows()).singleWhere((r) => r.destructive).disabled, isTrue);
+      epoch = Object();
+      container.invalidate(openWebUiAuthSessionEpochProvider);
+      final expired = await rows();
+      expect(expired.single.kind, SettingsRowKind.info);
+      expect(expired.single.title, isNot(contains(_ava.name!)));
+      pages.opened(id);
+      subscription.read();
+      final next = await rows();
+      expect(
+        next.singleWhere((r) => r.id.startsWith('chat-data.archive.')).id,
+        isNot(archive.id),
+      );
+    },
+  );
 
   group('the account a surface was opened for', () {
     test('is captured with the names the user is shown', () {

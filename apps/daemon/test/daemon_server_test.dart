@@ -83,6 +83,65 @@ void main() {
     decodeResult: HandshakeResponse.fromJson,
   );
 
+  group('an exported backup', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('conduitd_backup'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    test('is in place only once it is delivered', () async {
+      final target = File('${dir.path}/chats.json')
+        ..writeAsStringSync('the backup from before');
+      final sink = BackupFileSink(target);
+      await sink.write('[]\n');
+      await sink.commit();
+      // Core's last check after commit stops it: nothing is delivered.
+      await sink.abort();
+      expect(target.readAsStringSync(), 'the backup from before');
+      expect(dir.listSync(), hasLength(1));
+
+      final next = BackupFileSink(target);
+      await next.write('[]\n');
+      await next.commit();
+      next.publish();
+      expect(target.readAsStringSync(), '[]\n');
+      expect(dir.listSync(), hasLength(1));
+    });
+  });
+
+  test(
+    'Chat Data Controls are localized and inert without an account',
+    () async {
+      server.attachCore(await startTestRuntime(tempDir));
+      final peer = await connect();
+      addTearDown(peer.close);
+      registerEventSink(peer, onEvent: (_) {});
+      await handshake(peer, locale: 'de');
+      const id = 'chat-data-controls';
+      final page = await callTyped(
+        peer,
+        ConduitMethods.settingsPagesOpen,
+        params: const SettingsPageOpen(
+          pageId: id,
+          platform: SettingsPlatform.ios,
+          kinds: [],
+        ).toJson(),
+        decodeResult: SettingsPage.fromJson,
+      );
+      expect(page.title, CoreStrings.of('de').chatDataControlsTitle);
+      expect(page.sections.single.rows.single.kind, SettingsRowKind.info);
+      final answer = await callTyped(
+        peer,
+        ConduitMethods.settingsPagesAct,
+        params: const SettingsPageAct(
+          pageId: id,
+          rowId: 'chat-data.delete',
+        ).toJson(),
+        decodeResult: SettingsPage.fromJson,
+      );
+      expect(answer, page);
+    },
+  );
+
   test(
     'Settings pages follow each window and the shared language until leave',
     () async {

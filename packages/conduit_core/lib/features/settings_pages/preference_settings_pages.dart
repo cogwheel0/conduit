@@ -1,3 +1,5 @@
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatDataControlsEntryVisibleProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -7,6 +9,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_theme/conduit_theme.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'chat_data_settings_page.dart';
 import 'models/settings_page.dart';
 import 'settings_page_parts.dart';
 
@@ -83,6 +86,18 @@ SettingsPage? preferenceSettingsPage(Ref ref, String id, CoreStrings s) {
           SettingsSection(
             rows: [_transport(ref, s, settings.socketTransportMode)],
           ),
+          if (id == settingsDataPageId &&
+              ref.watch(chatDataControlsEntryVisibleProvider))
+            SettingsSection(
+              rows: [
+                SettingsRow(
+                  id: settingsChatDataPageId,
+                  title: s.chatDataControlsTitle,
+                  opens: settingsChatDataPageId,
+                  symbol: SettingsSymbol.textBubble,
+                ),
+              ],
+            ),
           if (syncHistory != null)
             SettingsSection(
               footer: syncHistory
