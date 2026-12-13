@@ -99,6 +99,7 @@
   "knowledgeBase": "지식 베이스",
   "attachments": "첨부 파일",
   "files": "파일",
+  "cameraChatPurpose": "Conduit은 채팅에 첨부할 사진을 찍기 위해 카메라를 사용합니다.",
   "takePhoto": "사진 촬영",
   "document": "문서",
   "backToServerSetup": "서버 설정으로 돌아가기",

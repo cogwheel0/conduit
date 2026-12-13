@@ -405,6 +405,10 @@
   "@files": {
     "description": "Generic plural label for files."
   },
+  "cameraChatPurpose": "Conduit uses the camera to take photos you choose to attach to a chat.",
+  "@cameraChatPurpose": {
+    "description": "iOS camera permission explanation for taking pictures to attach in chat."
+  },
   "takePhoto": "Take a Photo",
   "@takePhoto": {
     "description": "Action to open camera and capture a new photo."

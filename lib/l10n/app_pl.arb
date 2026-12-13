@@ -393,6 +393,7 @@
   "@files": {
     "description": "Generic plural label for files."
   },
+  "cameraChatPurpose": "Conduit korzysta z aparatu do robienia zdjęć, które chcesz dołączyć do czatu.",
   "takePhoto": "Zrób zdjęcie",
   "@takePhoto": {
     "description": "Action to open camera and capture a new photo."

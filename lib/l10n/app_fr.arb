@@ -58,6 +58,7 @@
   "knowledgeBase": "Base de connaissances",
   "attachments": "Pièces jointes",
   "files": "Fichiers",
+  "cameraChatPurpose": "Conduit utilise l’appareil photo pour prendre les photos que vous souhaitez joindre à une discussion.",
   "takePhoto": "Prendre une photo",
   "document": "Document",
   "backToServerSetup": "Retour à la configuration du serveur",
