@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:flutter/foundation.dart' show mapEquals, visibleForTesting;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,7 +11,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
-import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/auth/server_sign_in.dart';
 
 import '../../../shared/services/input_validation_service.dart';
 import '../../../shared/services/navigation_service.dart';
@@ -44,67 +43,7 @@ import '../widgets/browser_sign_in_section.dart';
 import '../widgets/browser_sign_in_settings_sheet.dart';
 import '../widgets/openwebui_two_step_form.dart';
 
-/// Authentication mode options
-enum AuthMode {
-  credentials, // Email/password
-  token, // JWT token
-  sso, // OAuth/OIDC in the system browser or the in-app WebView
-  ldap, // LDAP username/password
-}
-
-@visibleForTesting
-String normalizeAuthenticationServerUrl(String value) {
-  final trimmed = value.trim();
-  final parsed = Uri.tryParse(trimmed);
-  if (parsed == null || !parsed.hasScheme || parsed.host.isEmpty) {
-    return trimmed;
-  }
-
-  var path = parsed.path;
-  while (path.length > 1 && path.endsWith('/')) {
-    path = path.substring(0, path.length - 1);
-  }
-  if (path == '/') path = '';
-  return parsed
-      .replace(
-        scheme: parsed.scheme.toLowerCase(),
-        host: parsed.host.toLowerCase(),
-        path: path,
-      )
-      .toString();
-}
-
-@visibleForTesting
-bool authenticationServerMatchesSelection(
-  ServerConfig? actual,
-  ServerConfig expected,
-) {
-  return actual != null &&
-      actual.id == expected.id &&
-      actual.apiKey == null &&
-      normalizeAuthenticationServerUrl(actual.url) ==
-          normalizeAuthenticationServerUrl(expected.url) &&
-      mapEquals(actual.customHeaders, expected.customHeaders) &&
-      actual.allowSelfSignedCertificates ==
-          expected.allowSelfSignedCertificates &&
-      actual.mtlsCertificateChainPem == expected.mtlsCertificateChainPem &&
-      actual.mtlsPrivateKeyPem == expected.mtlsPrivateKeyPem &&
-      actual.mtlsPrivateKeyPassword == expected.mtlsPrivateKeyPassword;
-}
-
-/// Whether the selected server's newly-created API client is safe for sign-in.
-///
-/// Selection deliberately strips legacy [ServerConfig.apiKey] values, and the
-/// replacement client must not inherit a bearer from the prior session.
-@visibleForTesting
-bool authenticationApiMatchesSelection(
-  ApiService? actual,
-  ServerConfig expected,
-) {
-  return actual != null &&
-      actual.authToken == null &&
-      authenticationServerMatchesSelection(actual.serverConfig, expected);
-}
+export 'package:conduit_core/auth/server_sign_in.dart';
 
 class AuthenticationPage extends ConsumerStatefulWidget {
   final ServerConfig? serverConfig;
@@ -195,14 +134,14 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     return const ConnectionAttemptState.idle();
   }
 
-  /// Whether the server has OAuth/SSO providers configured: signed in to
-  /// in the in-app WebView, or through the system browser.
-  bool get _hasSsoEnabled =>
-      _hasWebViewSso || _browserConfigured || _canSetUpBrowserSignIn;
+  ServerSignIn get _signInOptions => ServerSignIn(
+    config: _backendConfig,
+    webViewSupported: isWebViewSupported,
+    browser: _browserAvailability,
+    browserConfigured: _browserConfig != null,
+  );
 
-  /// Whether the server's SSO can run in the in-app WebView.
-  bool get _hasWebViewSso =>
-      isWebViewSupported && (_backendConfig?.hasSsoEnabled ?? true);
+  bool get _hasWebViewSso => _signInOptions.webViewSso;
 
   /// Which of the server's providers can sign in through the system browser,
   /// and whether the device and server can.
@@ -211,14 +150,6 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
         port: ref.read(browserAuthPortProvider),
         backendConfig: _backendConfig,
       );
-
-  /// Whether browser sign-in can be set up for this server.
-  bool get _canSetUpBrowserSignIn {
-    final availability = _browserAvailability;
-    return availability.browserSupported &&
-        availability.serverSupported &&
-        availability.providers.isNotEmpty;
-  }
 
   /// The account this page signs in: the server being added, or the active
   /// account.
@@ -240,28 +171,18 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
   }
 
   /// Whether the page's SSO continues in the system browser.
-  bool get _browserConfigured =>
-      ref.read(browserAuthPortProvider).isSupported && _browserConfig != null;
+  bool get _browserConfigured => _signInOptions.route == SsoRoute.browser;
 
-  /// Whether LDAP authentication is enabled on the server.
-  bool get _hasLdapEnabled => _backendConfig?.enableLdap == true;
-
-  /// Whether the login form (email/password) is enabled on the server.
-  bool get _hasLoginFormEnabled => _backendConfig?.enableLoginForm ?? true;
+  bool get _hasLdapEnabled => _signInOptions.modes.contains(AuthMode.ldap);
+  bool get _hasLoginFormEnabled =>
+      _signInOptions.modes.contains(AuthMode.credentials);
 
   /// OAuth providers available on the server.
   OAuthProviders get _oauthProviders =>
       _backendConfig?.oauthProviders ?? const OAuthProviders();
 
   /// Available sign-in methods for this server.
-  List<AuthMode> get _availableAuthModes {
-    final modes = <AuthMode>[];
-    if (_hasLoginFormEnabled) modes.add(AuthMode.credentials);
-    if (_hasSsoEnabled) modes.add(AuthMode.sso);
-    if (_hasLdapEnabled) modes.add(AuthMode.ldap);
-    modes.add(AuthMode.token);
-    return modes;
-  }
+  List<AuthMode> get _availableAuthModes => _signInOptions.modes;
 
   /// Label for each auth mode segment.
   String _authModeLabel(AuthMode mode) {
@@ -290,7 +211,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     ]) {
       controller.addListener(_resetTransientLogin);
     }
-    _setDefaultAuthMode();
+    _authMode = _signInOptions.initial;
     // Hydrate programmatic field values before surfacing auth errors so the
     // controller listeners cannot immediately clear the message.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -327,32 +248,6 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     AuthMode.token => _apiKeyController.text.trim().isNotEmpty,
     AuthMode.sso => true,
   };
-
-  /// Set the default auth mode based on what the server supports.
-  void _setDefaultAuthMode() {
-    // Priority: SSO > Credentials > LDAP > Token
-    if (_browserConfigured) {
-      // Browser sign-in was set up for this server: that is how it signs in.
-      _authMode = AuthMode.sso;
-    } else if (_hasSsoEnabled && _oauthProviders.enabledProviders.length == 1) {
-      // If only one SSO provider, that's probably the intended method
-      _authMode = AuthMode.sso;
-    } else if (_hasLoginFormEnabled) {
-      _authMode = AuthMode.credentials;
-    } else if (_hasLdapEnabled) {
-      _authMode = AuthMode.ldap;
-    } else {
-      // Fallback to token if nothing else is enabled
-      _authMode = AuthMode.token;
-    }
-
-    // Keep the selected segment and rendered form in sync with the methods
-    // supported by both the server and this platform.
-    final selectableModes = _availableAuthModes;
-    if (selectableModes.length > 1 && !selectableModes.contains(_authMode)) {
-      _authMode = selectableModes.first;
-    }
-  }
 
   void _checkAuthStateError() {
     final authState = ref.read(authStateManagerProvider).asData?.value;
@@ -446,7 +341,9 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
         _serverConfigSaved = true;
       }
       if (!await _signInTargetStillSelected()) {
-        throw StateError('The selected server changed before sign-in was ready.');
+        throw StateError(
+          'The selected server changed before sign-in was ready.',
+        );
       }
       if (!mounted) return;
 
@@ -733,9 +630,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
         largeTitle: true,
         backNavigation: backNavigation,
         bottomAction: twoStep == null
-            ? (cupertino
-                  ? _buildCupertinoSignInButton()
-                  : _buildSignInButton())
+            ? (cupertino ? _buildCupertinoSignInButton() : _buildSignInButton())
             : null,
         body: Form(
           key: _formKey,
@@ -746,26 +641,26 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
                   changeServer: abandonable ? null : backNavigation.onPressed,
                 )
               : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildHeader(),
-              const SizedBox(height: Spacing.xl),
-              if (twoStep != null)
-                OpenWebUiTwoStepForm(
-                  key: ObjectKey(twoStep),
-                  challenge: twoStep,
-                  account: _twoStepAccount,
-                  onCancel: _leaveTwoStep,
-                  mayFinish: _signInTargetStillSelected,
-                  formatSignInError: _formatLoginError,
-                )
-              else ...[
-                _buildAuthMethodSection(),
-                const SizedBox(height: Spacing.xl),
-                _buildAuthForm(),
-              ],
-            ],
-          ),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildHeader(),
+                    const SizedBox(height: Spacing.xl),
+                    if (twoStep != null)
+                      OpenWebUiTwoStepForm(
+                        key: ObjectKey(twoStep),
+                        challenge: twoStep,
+                        account: _twoStepAccount,
+                        onCancel: _leaveTwoStep,
+                        mayFinish: _signInTargetStillSelected,
+                        formatSignInError: _formatLoginError,
+                      )
+                    else ...[
+                      _buildAuthMethodSection(),
+                      const SizedBox(height: Spacing.xl),
+                      _buildAuthForm(),
+                    ],
+                  ],
+                ),
         ),
       ),
     );
@@ -1032,7 +927,8 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
   /// The SSO method can only set up browser sign-in: it is not set up, and
   /// the in-app page cannot run here.
   bool get _ssoSetUpOnly =>
-      _authMode == AuthMode.sso && !_browserConfigured && !_hasWebViewSso;
+      _authMode == AuthMode.sso &&
+      _signInOptions.route == SsoRoute.browserSetup;
 
   void _signInWithSso() {
     if (_ssoInBrowser) {
