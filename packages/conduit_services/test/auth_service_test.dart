@@ -10,6 +10,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -36,6 +37,32 @@ void main() {
     addTearDown(container.dispose);
     await container.read(authStateManagerProvider.future);
     auth = AuthService(container);
+  });
+
+  test('auth.changed combines a burst in a fixed 150 ms window', () {
+    fakeAsync((clock) {
+      final events = EventBus();
+      final seen = <String>[];
+      events.attach('window', (event) => seen.add(event.event));
+      final observed = AuthService(container, events: events);
+      manager.publish(const AuthState(status: AuthStatus.loading));
+      clock.elapse(const Duration(milliseconds: 149));
+      manager.publish(
+        const AuthState(status: AuthStatus.authenticated, token: 'one'),
+      );
+      expect(seen, isEmpty);
+      clock.elapse(const Duration(milliseconds: 1));
+      expect(seen, [ConduitEvents.authChanged]);
+      manager.publish(
+        const AuthState(status: AuthStatus.authenticated, token: 'two'),
+      );
+      clock.elapse(const Duration(milliseconds: 150));
+      expect(seen, hasLength(1));
+      manager.publish(const AuthState(status: AuthStatus.unauthenticated));
+      observed.dispose();
+      clock.elapse(const Duration(milliseconds: 150));
+      expect(seen, hasLength(1));
+    });
   });
 
   Future<void> signIn(OpenWebUiTwoStepKind kind) async {
@@ -183,6 +210,8 @@ final class _Manager extends AuthStateManager {
 
   /// What the next build publishes, when not [kept].
   AuthState? built;
+
+  void publish(AuthState next) => state = AsyncData(next);
 
   @override
   Future<AuthState> build() async => kept

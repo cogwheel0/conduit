@@ -60,6 +60,20 @@ void main() {
     container.dispose();
   });
 
+  test('settings and notification changes follow their own visible fields', () {
+    final settings = CoreSettingsService(container, events: events);
+    addTearDown(settings.dispose);
+    final notifier = container.read(appSettingsProvider.notifier) as _Settings;
+    notifier.toggleEnter();
+    expect(heard.map((event) => event.event), [ConduitEvents.settingsChanged]);
+    heard.clear();
+    notifier.soundOff();
+    notifier.soundOff();
+    expect(heard.map((event) => event.event), [
+      ConduitEvents.notificationsChanged,
+    ]);
+  });
+
   Map<String, dynamic> frame(
     String chatId,
     String messageId, {
@@ -232,6 +246,8 @@ class _SocketInUse extends Notifier<SocketService?> {
 class _Settings extends AppSettingsNotifier {
   @override
   AppSettings build() => const AppSettings();
+
+  void toggleEnter() => state = state.copyWith(sendOnEnter: !state.sendOnEnter);
 
   void soundOff() => state = state.copyWith(notificationSound: false);
 }

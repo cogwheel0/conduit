@@ -250,13 +250,21 @@ void main() {
     final c = container();
     await c.read(activeServerProvider.future);
     api.skillReads = [_skill];
-    await WorkspaceService(c).duplicate(
+    final bus = EventBus();
+    final changes = <WorkspaceChanged>[];
+    bus.attach('window', (event) {
+      if (event.event == ConduitEvents.workspaceChanged) {
+        changes.add(WorkspaceChanged.fromJson(event.payload));
+      }
+    });
+    await WorkspaceService(c, events: bus).duplicate(
       const WorkspaceDuplicate(
         kind: WorkspaceKind.skills,
         id: 's1',
         suffix: '(copy)',
       ),
     );
+    expect(changes.single.kind, WorkspaceKind.skills);
     expect(api.createdSkills.map((f) => f.name), ['Trail notes (copy)']);
   });
 }
