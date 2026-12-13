@@ -48,6 +48,10 @@ import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
     show readAloudLiveDeviceSpeechProvider;
 import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:conduit_core/sync/sync_api_client.dart'
+    show syncApiClientProvider;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show isAuthenticatedProvider2;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:mcp_dart/mcp_dart.dart' as mcp;
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
@@ -315,12 +319,34 @@ final class CoreRuntime {
         ),
         secureStorageProvider.overrideWithValue(host.secureStore),
         hiveBoxesProvider.overrideWithValue(host.hiveBoxes),
-        // Mobile routes the post-certification catch-up through its sync
-        // triggers, which also watch lifecycle and connectivity. This host
-        // runs no triggers, so it asks the engine directly.
-        hostPostCertificationSyncProvider.overrideWithValue(
-          () => unawaited(_pullAfterCertification(container)),
-        ),
+        hostPostCertificationSyncProvider.overrideWith((ref) {
+          // Certification can precede the database reopening or the new
+          // API client. Keep one pending pull until all three gates open.
+          var pending = false;
+          void tryPull() {
+            if (!pending ||
+                !ref.mounted ||
+                !ref.read(isAuthenticatedProvider2) ||
+                ref.read(appDatabaseProvider) == null ||
+                ref.read(syncApiClientProvider) == null) {
+              return;
+            }
+            pending = false;
+            unawaited(_pullAfterCertification(container));
+          }
+
+          void changed(Object? _, Object? _) {
+            if (pending) scheduleMicrotask(tryPull);
+          }
+
+          ref.listen(isAuthenticatedProvider2, changed);
+          ref.listen(appDatabaseProvider, changed);
+          ref.listen(syncApiClientProvider, changed);
+          return () {
+            pending = true;
+            scheduleMicrotask(tryPull);
+          };
+        }),
         appSettingsHostDefaultsProvider.overrideWithValue(
           policy.settingsDefaults,
         ),
@@ -342,6 +368,8 @@ final class CoreRuntime {
       ],
     );
     holdCoreSession(container);
+    // Riverpod pauses a provider's listeners when nothing holds it.
+    container.listen(hostPostCertificationSyncProvider, (_, _) {});
     return CoreRuntime._(container: container, window: window, host: host);
   }
 
