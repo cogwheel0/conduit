@@ -1,3 +1,4 @@
+import { chatSettings, draftSettings } from './chat-settings'
 import { accountStore, type ConnectionList, direct as directSources } from './direct'
 import { projects } from './projects'
 import { composer } from './composer'
@@ -269,15 +270,8 @@ async function loadPicture(host: NativeModule | null | undefined, account: strin
   }
 }
 
-// Only the core decides whether an effort belongs to the new chat. Keep
-// its override (including explicit null) until that chat is accepted.
-function draftSettings(account:string, chat:string, model:string, pick:Result<'setEffort'> | null) {
-  if (!pick?.params) return {}
-  if (chat!=='new' || !account || pick.account!==account || model!==pick.model) throw Error('Draft changed')
-  return {chatParams:JSON.parse(pick.params)}
-}
-
 export const sources: Sources = {
+  ...chatSettings,
   ...directSources,
   ...accountSources,
   ...preferences,
@@ -637,10 +631,10 @@ export const sources: Sources = {
       custom:!!(r?.visible && r.allowsCustom),fast:data.fastTier ?? null,
     }
   },
-  setEffort: async ([account,chat,modelId,effort],_store,_storage,host) => {
+  setEffort: async ([account,chat,modelId,effort,pick],_store,_storage,host) => {
     if (!chat || !modelId || !effort.trim()) throw Error('No effort selected')
     if (account) await requireAccount(host,account)
-    const data=await call<ModelOptions>(host,'models.setReasoningEffort',{...scope(chat),modelId,effort:effort.trim()})
+    const data=await call<ModelOptions>(host,'models.setReasoningEffort',{...scope(chat),modelId,effort:effort.trim(),draft:draftSettings(account,chat,modelId,pick).chatParams})
     if (account) await requireAccount(host,account)
     if (data.modelId!==modelId) throw Error('Model changed')
     const params=account && chat==='new' && data.draft ? JSON.stringify(data.draft) : ''

@@ -2451,3 +2451,119 @@ test "a Mac rating waits for disclosure and keeps the comment on failure" on mac
   clock settle
   expect tree missing "save-rating"
   expect tree has "rate-leaf"
+
+test "Chat settings keep invalid values for correction and reset without saving"
+  answer source modelControls with []
+  answer source modelExtras with {"efforts":[],"current":"","custom":false,"fast":null}
+  answer source accounts with {"adding":false,"rows":[{"id":"fern","name":"Fern","kind":"openWebUi","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":true,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":"Grove"}]}]}
+  answer source chatForm with {"entry":"editor","advanced":true,"system":true,"parameters":true,"other":true,"fields":[{"key":"system","kind":"text","mode":"inherit","value":"","choices":[],"custom":false},{"key":"temperature","kind":"decimal","mode":"inherit","value":"","choices":[],"custom":false},{"key":"function_calling","kind":"choice","mode":"inherit","value":"","choices":["native","legacy"],"custom":false}],"applied":[]}
+  clock data
+  tap "new"
+  clock settle
+  tap "models"
+  clock data
+  clock settle
+  tap "chat-params"
+  clock settle
+  expect disabled "save-params"
+  tap "param-system"
+  tap "mode-custom"
+  type "param-input" "Orchid"
+  tap "param-temperature"
+  tap "mode-custom"
+  type "param-input" "31"
+  answer source saveChatForm with {"draft":null,"errors":[{"key":"temperature","reason":"outOfRange","min":"0","max":"2"}]}
+  tap "save-params"
+  clock data
+  clock settle
+  expect tree has "error-temperature"
+  expect text "value-system" == "Orchid"
+  tap "reset-params"
+  expect tree missing "error-temperature"
+  expect disabled "save-params"
+  tap "leave-params"
+  clock settle
+  expect tree has "chat-params"
+
+test "Chat settings protect unsaved choices and can discard them"
+  answer source modelControls with []
+  answer source modelExtras with {"efforts":[],"current":"","custom":false,"fast":null}
+  answer source accounts with {"adding":false,"rows":[{"id":"fern","name":"Fern","kind":"openWebUi","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":true,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":"Grove"}]}]}
+  answer source chatForm with {"entry":"editor","advanced":true,"system":true,"parameters":true,"other":true,"fields":[{"key":"system","kind":"text","mode":"inherit","value":"","choices":[],"custom":false},{"key":"temperature","kind":"decimal","mode":"inherit","value":"","choices":[],"custom":false},{"key":"function_calling","kind":"choice","mode":"inherit","value":"","choices":["native","legacy"],"custom":false}],"applied":[]}
+  clock data
+  tap "new"
+  clock settle
+  tap "models"
+  clock data
+  clock settle
+  tap "chat-params"
+  clock settle
+  tap "param-function_calling"
+  expect tree missing "mode-custom"
+  tap "param-choice-native"
+  tap "leave-params"
+  clock settle
+  expect tree has "discard-params"
+  tap "keep-params"
+  clock settle
+  expect tree has "param-choice-native"
+  tap "leave-params"
+  clock settle
+  tap "drop-params"
+  clock settle
+  expect tree has "chat-params"
+
+test "Chat settings keep the edited value after a refused save"
+  answer source modelControls with []
+  answer source modelExtras with {"efforts":[],"current":"","custom":false,"fast":null}
+  answer source accounts with {"adding":false,"rows":[{"id":"fern","name":"Fern","kind":"openWebUi","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":true,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":"Grove"}]}]}
+  answer source chatForm with {"entry":"editor","advanced":true,"system":false,"parameters":true,"other":true,"fields":[{"key":"temperature","kind":"decimal","mode":"inherit","value":"","choices":[],"custom":false},{"key":"function_calling","kind":"choice","mode":"inherit","value":"","choices":["native","legacy"],"custom":false}],"applied":[]}
+  clock data
+  tap "new"
+  clock settle
+  tap "models"
+  clock data
+  clock settle
+  tap "chat-params"
+  clock settle
+  expect tree missing "param-system"
+  tap "param-temperature"
+  tap "mode-modelDefault"
+  fail source saveChatForm times 1
+  tap "save-params"
+  clock data
+  clock settle
+  expect tree has "param-failed"
+  answer source saveChatForm with {"draft":{"model":"elm","account":"fern","params":"{}"},"errors":[]}
+  tap "save-params"
+  clock data
+  clock settle
+  expect tree has "chat-params"
+  expect tree missing "save-params"
+
+test "Applied chat settings label defaults and stay read only"
+  answer source modelControls with []
+  answer source modelExtras with {"efforts":[],"current":"","custom":false,"fast":null}
+  answer source accounts with {"adding":false,"rows":[{"id":"fern","name":"Fern","kind":"openWebUi","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":true,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":"Grove"}]}]}
+  answer source chatForm with {"entry":"applied","advanced":false,"system":true,"parameters":true,"other":true,"fields":[],"applied":[{"key":"system","value":"Iris"},{"key":"temperature","value":null}]}
+  clock data
+  tap "new"
+  clock settle
+  tap "models"
+  clock data
+  clock settle
+  tap "chat-params"
+  clock settle
+  expect text "applied-system" == "Iris"
+  expect tree has "applied-temperature"
+  expect tree missing "param-system"
+  expect tree missing "save-params"
+  expect tree has "enable-advanced"

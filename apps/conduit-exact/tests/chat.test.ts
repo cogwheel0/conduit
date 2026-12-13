@@ -107,10 +107,10 @@ test('a Direct turn streams through the core, then reopens from local history', 
     await sources.transcript(['new'], ...env)
     const extras=()=>sources.modelExtras(['','new',model.id], ...env)
     expect((await extras()).efforts).toContain('high')
-    const effort=await sources.setEffort(['','new',model.id,'high'], ...env)
+    const effort=await sources.setEffort(['','new',model.id,'high',null], ...env)
     expect(effort.params).toBe('')
     expect((await extras()).current).toBe('high')
-    await sources.setEffort(['','new',model.id,'automatic'], ...env)
+    await sources.setEffort(['','new',model.id,'automatic',null], ...env)
     expect((await extras()).current).toBe('automatic')
     const {id} = await sources.sendMessage(['new',model.id,'Name a leaf.',[file.id],false,'','',null], ...env)
     await sources.transcript([id], ...env)
@@ -1583,10 +1583,10 @@ test('a new effort draft follows one model and account into its first turn only'
       if(method==='accounts.list')return {result:{primary:'openWebUi',activeAccountId:account}}
       if(method==='models.options')return {result:{modelId:'elm',reasoning:{visible:true,current:'low',options:['automatic','low'],allowsCustom:true}}}
       if(method==='models.setReasoningEffort'){
-        const p=params as {chatId?:string,effort:string}
+        const p=params as {chatId?:string,effort:string,draft?:object}
         saved=!!p.chatId
         return {result:{modelId:'elm',reasoning:{current:p.effort},
-          draft:saved ? undefined : {reasoning_effort:p.effort==='automatic' ? null : p.effort}}}
+          draft:saved ? undefined : {...p.draft,reasoning_effort:p.effort==='automatic' ? null : p.effort}}}
       }
       if(method==='turns.send'){
         writes.push(params as object)
@@ -1600,7 +1600,7 @@ test('a new effort draft follows one model and account into its first turn only'
   expect(options.efforts).toEqual(['automatic','low'])
   expect(options.custom).toBe(true)
   expect(options.fast).toBeNull()
-  const draft=await sources.setEffort(['fern','new','elm','light'],...env)
+  const draft=await sources.setEffort(['fern','new','elm','light',null],...env)
   const send=(id:string,model:string)=>sources.sendMessage([id,model,'Notes',[],false,'','',draft],...env)
   await expect(send('new','ash')).rejects.toThrow()
   await expect(send('tree','elm')).rejects.toThrow()
@@ -1608,12 +1608,14 @@ test('a new effort draft follows one model and account into its first turn only'
   await expect(send('new','elm')).rejects.toThrow()
   account='fern'
   await send('new','elm')
-  const reset=await sources.setEffort(['fern','new','elm','automatic'],...env)
+  const prior={...draft,params:JSON.stringify({temperature:0,system:'',reasoning_effort:'light'})}
+  const reset=await sources.setEffort(['fern','new','elm','automatic',prior],...env)
+  expect(JSON.parse(reset.params)).toEqual({temperature:0,system:'',reasoning_effort:null})
   await sources.sendMessage(['new','elm','Second',[],true,'','',reset],...env)
   expect(writes).toHaveLength(2)
   expect(writes[0]).toMatchObject({chatParams:{reasoning_effort:'light'}})
   expect(writes[1]).toMatchObject({chatParams:{reasoning_effort:null}})
-  const changed=await sources.setEffort(['fern','tree','elm','low'],...env)
+  const changed=await sources.setEffort(['fern','tree','elm','low',null],...env)
   expect(saved).toBe(true)
   expect(changed.params).toBe('')
 })
@@ -1652,4 +1654,38 @@ test('Hermes Fast Tier is offered only for the selected model and resets on swit
       expect(await read(iris)).toBe(false)
     })
   })
+},60000)
+
+test('Open WebUI settings validate before first send and stay scoped to their account',async()=>{
+  await withServers(async ({open})=>withCore(async rpc=>{
+    const host:NativeModule={
+      available:true, watch(){}, call(){throw Error('No synchronous RPC')},
+      async later({method,params}){return {result:await rpc.call(method as string,params as object)}},
+    }
+    const env=[{} as Store,{} as Storage,host] as const
+    const step=await sources.signIn(['openWebUi','Greenhouse',open,'fern@example.test','synthetic-garden'],...env)
+    await sources.verify([step.id,'123456',false],...env)
+    const owner=(await sources.accounts([],...env)).rows.find(a=>a.active)!.id
+    await sources.toggleSetting(['advancedFeaturesEnabled',true],...env)
+    await sources.options(['new'],...env)
+    const form=await sources.chatForm([owner,'new','elm',null],...env)
+    expect(form.entry).toBe('editor')
+    const field=(key:string,value:string)=>({...form.fields.find(f=>f.key===key)!,mode:'custom',value})
+    const invalid=await sources.saveChatForm([owner,'new','elm',null,[field('temperature','31')]],...env)
+    expect(invalid.errors[0]).toMatchObject({key:'temperature',reason:'outOfRange'})
+    expect(invalid.draft).toBeNull()
+    const {draft}=await sources.saveChatForm([owner,'new','elm',null,[field('system',''),field('temperature','0')]],...env)
+    expect(JSON.parse(draft!.params)).toEqual({system:'',temperature:0})
+    expect(await sources.chatForm([owner,'tree','elm',draft],...env).catch(e=>e.message)).toBe('Draft changed')
+    expect(await sources.chatForm(['other','new','elm',draft],...env).catch(e=>e.message)).toBe('Account changed')
+    await sources.toggleSetting(['advancedFeaturesEnabled',false],...env)
+    const summary=await sources.chatForm([owner,'new','elm',draft],...env)
+    expect(summary.entry).toBe('applied')
+    expect(summary.applied).toContainEqual({key:'system',value:''})
+    expect(summary.fields).toEqual([])
+    expect(await sources.saveChatForm([owner,'new','elm',draft,[field('system','Pine')]],...env).catch(e=>e.message)).toBe('Setting unavailable')
+    await sources.toggleSetting(['advancedFeaturesEnabled',true],...env)
+    const reset=await sources.saveChatForm([owner,'new','elm',draft,[{...field('temperature',''),mode:'inherit'}]],...env)
+    expect(JSON.parse(reset.draft!.params)).toEqual({system:''})
+  }))
 },60000)

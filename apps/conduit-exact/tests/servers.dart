@@ -13,6 +13,7 @@ Future<void> main() async {
     twoStep: {user},
   );
   open.directConnections = true;
+  open.models = const ['elm'];
   final libre = await FakeLibreChatChat.start();
   libre.fake.addUser(email: user, password: password, name: 'Fern');
   final gateway = await FakeHermesGateway.start();

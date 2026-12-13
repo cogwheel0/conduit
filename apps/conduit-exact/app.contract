@@ -21,6 +21,7 @@ routes nav
     ollama "/ollama"
     directLimits "/direct-limits"
     models "/models"
+    chatParams "/chat-params"
     comparison "/comparison"
     merge "/merge"
     rating "/rating"
@@ -297,6 +298,44 @@ shape EffortPick
   account: string
   model: string
   params: string
+
+shape Parameter
+  key: string
+  mode: string
+  value: string
+  choices: string[]
+  custom: bool
+  kind: string
+
+shape AppliedParameter
+  key: string
+  value: option<string>
+
+shape ParameterError
+  key: string
+  reason: string
+  min: string
+  max: string
+
+shape ChatForm
+  entry: string
+  advanced: bool
+  system: bool
+  parameters: bool
+  other: bool
+  fields: Parameter[]
+  applied: AppliedParameter[]
+
+shape ChatFormResult
+  draft: option<EffortPick>
+  errors: ParameterError[]
+
+fn paramName(k: string): string = k == "system" ? t("chatSettingsSystemPrompt") : k == "temperature" ? t("chatSettingTemperature") : k == "top_p" ? t("chatSettingTopP") : k == "top_k" ? t("chatSettingTopK") : k == "min_p" ? t("chatSettingMinP") : k == "frequency_penalty" ? t("chatSettingFrequencyPenalty") : k == "presence_penalty" ? t("chatSettingPresencePenalty") : k == "max_tokens" ? t("chatSettingMaxTokens") : k == "seed" ? t("chatSettingSeed") : k == "stop" ? t("chatSettingStop") : k == "reasoning_effort" ? t("reasoningEffort") : k == "function_calling" ? t("chatSettingFunctionCalling") : k == "format" ? t("chatSettingResponseFormat") : k
+fn paramChoice(k: string, v: string): string = k == "reasoning_effort" ? effortLabel(v, v) : k == "function_calling" and v == "native" ? t("chatSettingFunctionCallingNative") : k == "function_calling" and v == "legacy" ? t("chatSettingFunctionCallingLegacy") : v
+fn paramMode(m: string): string = m == "inherit" ? t("chatSettingsInherit") : m == "modelDefault" ? t("chatSettingsModelDefault") : t("chatSettingsCustom")
+fn paramError(e: ParameterError): string = e.reason == "required" ? t("chatSettingErrorRequired") : e.reason == "notANumber" ? t("chatSettingErrorNotANumber") : e.reason == "notAWholeNumber" ? t("chatSettingErrorNotAWholeNumber") : e.reason == "outOfRange" ? (e.max == "" ? t("chatSettingErrorMinimum", min=e.min) : t("chatSettingErrorRange", min=e.min, max=e.max)) : e.reason == "notJson" ? t("chatSettingErrorNotJson") : e.reason == "notAChoice" ? t("chatSettingErrorNotAChoice") : t("errorMessage")
+fn withValue(p: Parameter, m: string, v: string): Parameter = Parameter(key=p.key, kind=p.kind, choices=p.choices, custom=p.custom, mode=m, value=v)
+fn paramChanged(p: Parameter, original: Parameter[]): bool = match original.filter(o => o.key == p.key).at(0) { case some(o) => o.mode != p.mode or (p.mode == "custom" and o.value != p.value), case none => false }
 
 shape ModelControl
   key: string
@@ -964,6 +1003,19 @@ component App
   state optionAttempt = ""
   state draftPick: option<EffortPick> = none
   derive pendingEffort = active == "new" and (match draftPick { case some(p) => p.model == targetModel and p.account == openAccount, case none => false }) ? draftPick : none
+  state paramModel = ""
+  state paramChat = ""
+  state paramKey = ""
+  state paramValues: Parameter[] = []
+  state paramErrors: ParameterError[] = []
+  state paramAttempt = false
+  derive inParams = top(nav).name == "chatParams"
+  derive formOwner = (top(nav).name == "models" or inParams) and current(people) and controlsOwner == openAccount ? openAccount : ""
+  derive formValid = formOwner != "" and active == paramChat and paramModel != "" and paramModel == targetModel
+  resource form = chatForm(formOwner, active, targetModel, pendingEffort) as shape ChatForm else empty()
+  derive paramEdits = paramValues.filter(p => paramChanged(p, form.fields))
+  mutation savedForm as shape ChatFormResult then formSaved
+  mutation enabledAdvanced as shape Reply refreshes prefs, form then closeParams
   mutation pickedEffort as shape EffortPick refreshes extras then keepEffort
   mutation pickedFast as shape Reply refreshes extras
   resource controls = modelControls(controlsAccount, active, targetModel) as shape ModelControl[] else empty()
@@ -1398,7 +1450,13 @@ component App
       nav = top(nav).name == "chat" or top(nav).name == "actions" ? replace(nav, url) : go(nav, url)
   action back
     if not pending(pickedEffort) and not pending(pickedFast) and not profileBusy and not ratingSaving and not folderBusy and not pending(selectedVersion) and not working and not attaching and not sending and not pending(queued) and not saving
-      if revising
+      if inParams
+        if not pending(savedForm) and not pending(enabledAdvanced)
+          if formValid and paramEdits.length > 0
+            showModal("discard-params")
+          else
+            closeParams()
+      else if revising
         if not pending(revised)
           if dirtyRevision
             showModal("discard-revision")
@@ -1608,6 +1666,59 @@ component App
   action connections
     nav = push(nav, "/connections")
     reloadProfiles()
+  action editParams
+    if formOwner != "" and current(form) and form.entry != "" and not modelBusy
+      paramModel = targetModel
+      paramChat = active
+      paramValues = form.fields
+      paramKey = ""
+      paramErrors = []
+      paramAttempt = false
+      nav = push(nav, "/chat-params")
+  action enableAdvanced
+    if formValid and not pending(enabledAdvanced)
+      send enabledAdvanced = toggleSetting("advancedFeaturesEnabled", true)
+  action showParamError(k: string)
+    paramKey = k
+  action expandParam(k: string)
+    paramKey = paramKey == k ? "" : k
+  action setParam(k: string, m: string, v: string)
+    if not pending(savedForm)
+      paramValues = paramValues.map(p => p.key == k ? withValue(p, m, v) : p)
+      paramErrors = paramErrors.filter(err => err.key != k)
+      paramAttempt = false
+  action typeParam(v: string)
+    setParam(paramKey, "custom", v)
+  action resetParams
+    paramValues = paramValues.map(p => withValue(p, "inherit", ""))
+    paramKey = ""
+    paramErrors = []
+    paramAttempt = false
+  action saveParams
+    if formValid and current(form) and form.entry == "editor" and paramEdits.length > 0 and not pending(savedForm)
+      paramAttempt = true
+      send savedForm = saveChatForm(formOwner, paramChat, paramModel, pendingEffort, paramEdits)
+  action formSaved
+    match savedForm
+      case some(r)
+        if formValid
+          paramErrors = r.errors
+          match r.errors.at(0)
+            case some(err)
+              paramKey = err.key
+            case none
+              draftPick = r.draft
+              closeParams()
+              refresh form
+              refresh extras
+              refresh thread
+      case none
+  action closeParams
+    paramValues = []
+    paramErrors = []
+    paramModel = ""
+    paramChat = ""
+    nav = back(nav)
   action showEfforts
     effortOpen = not effortOpen
     expandedControl = ""
@@ -1619,7 +1730,7 @@ component App
   action chooseEffort(v: string)
     if pickerCurrent and current(extras) and not modelBusy and v.trim() != ""
       optionAttempt = "effort"
-      send pickedEffort = setEffort(controlsOwner, active, targetModel, v.trim())
+      send pickedEffort = setEffort(controlsOwner, active, targetModel, v.trim(), pendingEffort)
   action keepEffort
     draftPick = pickedEffort
   action changeFast(v: bool)
@@ -3437,6 +3548,10 @@ component App
             else if modelGroups.length == 0
               text t("noResults") padding=12 testId="no-models"
             list id="choices" appearance="auto" listStyle="inset-grouped" background-color="-exact-grouped-background" flex=1 min-height=0
+              if not choosingDefault and current(form) and formOwner != "" and form.entry != "" and modelTerm == ""
+                section
+                  button press=editParams disabled=modelBusy min-height=48 testId="chat-params"
+                    text (form.entry == "editor" ? t("chatSettingsTitle") : t("chatSettingsApplied")) overflow-wrap="break-word"
               if pickerCurrent and modelTerm == ""
                 if failed(extras)
                   section
@@ -3536,6 +3651,70 @@ component App
                       if not choosingDefault and catalog.canPin
                         button press=pinChoice(m.id, not m.pinned) disabled=modelBusy min-width=48 min-height=48 testId=`pin-model-${m.id}` aria-label=(m.pinned ? t("unpin") : t("pin"))
                           text (m.pinned ? t("unpin") : t("pin"))
+        if e.name == "chatParams"
+          column navigationKey=`${e.id}` navigationScroll="parameter-list" position="absolute" inset=0
+            header display="flex" align-items="center" gap=8 padding="8px 16px" flex-wrap="wrap"
+              button id="back" press=back disabled=(pending(savedForm) or pending(enabledAdvanced)) testId="leave-params"
+                text t("back")
+              h2 (form.entry == "editor" ? t("chatSettingsTitle") : t("chatSettingsApplied")) flex="1 1 7rem" min-width=0 overflow-wrap="break-word"
+              if formValid and form.entry == "editor"
+                button press=saveParams disabled=(not current(form) or paramEdits.length == 0 or pending(savedForm)) testId="save-params"
+                  text t("save")
+            if paramAttempt and failed(savedForm) or failed(enabledAdvanced)
+              text t("errorMessage") role="alert" testId="param-failed"
+            list id="parameter-list" background-color="-exact-grouped-background" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 keyboardDismissMode="interactive"
+              if not formValid or failed(form) or form.entry == ""
+                section
+                  text t("chatSettingsOwnerChanged") role="alert"
+              else if form.entry == "applied"
+                section
+                  text t("chatSettingsAppliedDescription") overflow-wrap="break-word"
+                  for a in form.applied key=a.key
+                    column min-width=0
+                      text paramName(a.key) overflow-wrap="break-word"
+                      text (match a.value { case some(v) => a.key == "system" and v == "" ? t("chatSettingsSystemPromptEmptyNote") : paramChoice(a.key, v), case none => t("chatSettingsModelDefault") }) color="-exact-secondary-label" overflow-wrap="break-word" testId=`applied-${a.key}`
+                  if not form.advanced
+                    button min-height=48 press=enableAdvanced disabled=pending(enabledAdvanced) testId="enable-advanced"
+                      text t("chatSettingsTurnOnAdvanced") overflow-wrap="break-word"
+              else
+                section
+                  text t("chatSettingsDescription") overflow-wrap="break-word"
+                  if not form.system
+                    text t("chatSettingsSystemPromptLocked") overflow-wrap="break-word"
+                  if not form.parameters
+                    text t("chatSettingsParametersLocked") overflow-wrap="break-word"
+                  if form.other
+                    text t("chatSettingsOtherKept") overflow-wrap="break-word"
+                  for err in paramErrors key=err.key
+                    button min-height=48 press=showParamError(err.key) testId=`error-${err.key}`
+                      text `${paramName(err.key)} · ${paramError(err)}` overflow-wrap="break-word" role="alert"
+                for p in paramValues key=p.key
+                  section
+                    button press=expandParam(p.key) disabled=pending(savedForm) min-height=48 aria-expanded=(paramKey == p.key) testId=`param-${p.key}`
+                      column flex=1 min-width=0 align-items="flex-start"
+                        text paramName(p.key) overflow-wrap="break-word"
+                        text (p.mode == "custom" and p.value != "" ? paramChoice(p.key, p.value) : paramMode(p.mode)) font="-exact-footnote" color="-exact-secondary-label" overflow-wrap="break-word" testId=`value-${p.key}`
+                    if paramKey == p.key
+                      for mode in (p.key == "system" ? ["inherit", "custom"] : p.kind == "choice" and not p.custom ? ["inherit", "modelDefault"] : ["inherit", "modelDefault", "custom"]) key=mode
+                        button min-height=48 disabled=pending(savedForm) press=setParam(p.key, mode, p.value) aria-pressed=(p.mode == mode) testId=`mode-${mode}`
+                          text paramMode(mode) flex=1 overflow-wrap="break-word"
+                          if p.mode == mode
+                            image "symbol:checkmark"
+                      for v in p.choices key=v
+                        button min-height=48 disabled=pending(savedForm) press=setParam(p.key, "custom", v) aria-pressed=(p.mode == "custom" and p.value == v) testId=`param-choice-${v}`
+                          text paramChoice(p.key, v) flex=1 overflow-wrap="break-word"
+                          if p.mode == "custom" and p.value == v
+                            image "symbol:checkmark"
+                      if p.mode == "custom" and (p.kind != "choice" or p.custom)
+                        if p.key == "system" or p.kind == "responseFormat"
+                          textarea value=p.value input=typeParam disabled=pending(savedForm) aria-label=paramName(p.key) rows=4 min-height=120 width="100%" box-sizing="border-box" min-width=0 testId="param-input"
+                          if p.key == "system" and p.value == ""
+                            text t("chatSettingsSystemPromptEmptyNote") overflow-wrap="break-word"
+                        else
+                          input value=p.value input=typeParam disabled=pending(savedForm) aria-label=paramName(p.key) placeholder=(p.kind == "stopList" ? t("chatSettingsStopHint") : paramName(p.key)) min-height=48 width="100%" min-width=0 box-sizing="border-box" testId="param-input"
+                section
+                  button min-height=48 press=resetParams disabled=pending(savedForm) testId="reset-params"
+                    text t("chatSettingsResetAll")
         if e.name == "accounts"
           column navigationKey=`${e.id}` navigationScroll="account-list" position="absolute" inset=0
             header display="flex" align-items="center" gap=8 padding="8px 16px"
@@ -3970,6 +4149,12 @@ component App
         text t("desktopNoteRecovered")
         button commandfor="recovered-note" command="close"
           text t("ok")
+      dialog id="discard-params" testId="discard-params" role="alertdialog" aria-label=t("workspaceEditorDiscardTitle")
+        text t("workspaceEditorDiscardMessage")
+        button commandfor="discard-params" command="close" testId="keep-params"
+          text t("workspaceEditorKeepEditing")
+        button commandfor="discard-params" command="close" press=closeParams testId="drop-params" destructive=true
+          text t("noteDiscardChanges")
       dialog id="discard-project" testId="discard-project" role="alertdialog" aria-label=t("workspaceEditorDiscardTitle")
         text t("workspaceEditorDiscardMessage")
         button commandfor="discard-project" command="close" testId="keep-project"

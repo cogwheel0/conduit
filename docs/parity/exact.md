@@ -13,7 +13,7 @@ and backends have the feature.
 | Sign-in | Server discovery, SSO and proxy authentication, recovery, certificate and connection options, and a way back from connection errors. |
 | Sidebar | Persistent folder expansion, multiple selections, shares, account-scoped search filters, and full archived history. |
 | Folder pages | Sharing and access changes, offline knowledge availability and verification of scheduled task run times and failures. Check the blank system prompt label and knowledge search field with TalkBack on both Android builds. |
-| Chat | Model details, per-chat settings and applied summary, terminal agents, public links and export. |
+| Chat | Model details, applied-settings promotion on Play and Mac, chat settings with attached files, terminal agents, public links and export. |
 | Model comparisons | Reduce delays after fast replies in long chats. Show structured source text in the merge picker when it differs from the answer body. Regenerate and merge on a different column when the core permits it. |
 | Answer versions | Independent preview action eligibility. |
 | Answers | Inline citations and source navigation, math, syntax highlighting, code actions, tool approvals, status history and interactive content. |
