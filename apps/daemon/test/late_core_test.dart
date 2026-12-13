@@ -18,6 +18,44 @@ final String _masterKey = base64.encode(List<int>.filled(32, 7));
 /// A core that finishes starting after the daemon began to stop: what the
 /// bin waits on before it exits covers it.
 void main() {
+  for (final signal in [
+    ProcessSignal.sigint,
+    if (!Platform.isWindows) ProcessSignal.sigterm,
+  ]) {
+    test(
+      '$signal at readiness stops the daemon cleanly during startup',
+      () async {
+        final dir = Directory.systemTemp.createTempSync('conduitd-early-stop');
+        addTearDown(() => dir.delete(recursive: true));
+        final process = await Process.start(Platform.resolvedExecutable, [
+          'bin/conduitd.dart',
+        ]);
+        addTearDown(() async {
+          await process.stdin.close();
+          await process.exitCode;
+        });
+        final logs = process.stderr.transform(utf8.decoder).join();
+        process.stdin.writeln(
+          jsonEncode({
+            'sessionToken': _token,
+            'masterKey': _masterKey,
+            'userDataDir': dir.path,
+          }),
+        );
+        final ready = await process.stdout
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .first;
+        expect(jsonDecode(ready)['ready'], isTrue);
+        expect(process.kill(signal), isTrue);
+        expect(await process.exitCode, 0);
+        expect(await logs, contains('exited cleanly'));
+      },
+      skip: Platform.isWindows,
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+  }
+
   test('a core that arrives after the stop began is stopped, not '
       'served', () async {
     final dir = Directory.systemTemp.createTempSync('conduitd_late_core');
