@@ -121,6 +121,46 @@ void main() {
     );
   });
 
+  test(
+    'blank and refused codes keep a flow until a backup code consumes it',
+    () async {
+      bench.fake.addUser(
+        email: _casey,
+        password: 'pw-casey',
+        totpCode: '246810',
+        backupCodes: ['sample-spare'],
+      );
+      final flow = await bench.service.signIn(
+        LibreChatSignIn(
+          url: bench.fake.baseUrl,
+          email: _casey,
+          password: 'pw-casey',
+        ),
+      );
+      final id = flow.flowId!;
+      for (final code in ['  ', '000000']) {
+        final refused = await bench.service.verify(
+          LibreChatVerify(flowId: id, code: code),
+        );
+        expect(refused.outcome, LibreChatSignInOutcome.invalidCode);
+        expect(refused.flowId, id);
+      }
+      final backup = LibreChatVerify(
+        flowId: id,
+        code: ' sample-spare ',
+        backupCode: true,
+      );
+      expect(
+        (await bench.service.verify(backup)).outcome,
+        LibreChatSignInOutcome.signedIn,
+      );
+      expect(
+        (await bench.service.verify(backup)).outcome,
+        LibreChatSignInOutcome.expired,
+      );
+    },
+  );
+
   test('a code the server takes signs in although a wrong one was tried '
       'meanwhile', () async {
     bench.fake.addUser(email: _casey, password: 'pw-casey', totpCode: '246810');

@@ -542,7 +542,6 @@ void main() {
         finishError: Exception('twoStepSessionRejected'),
       );
       final harness = await reachSecondStep(tester, actions);
-
       await enterCode(tester, '123456');
 
       expect(
@@ -550,6 +549,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('Invalid username'), findsNothing);
+      expect(find.byKey(const ValueKey('two-step-continue')), findsNothing);
       await harness.unmount(tester);
     });
 

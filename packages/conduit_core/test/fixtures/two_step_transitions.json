@@ -1,0 +1,92 @@
+{
+  "openWebUi": [
+    {"case":"verify with an authenticator or a recovery code","start":"verify","steps":[
+      {"event":"actions","allowed":["verify"],"recovery":true},
+      {"event":"refused","status":401,"failure":"invalidCode","stage":"verify"},
+      {"event":"refused","status":422,"failure":"invalidCode","stage":"verify"},
+      {"event":"verified","codes":[],"hold":false},
+      {"event":"commit","retry":false,"stage":null}
+    ]},
+    {"case":"enrollment never sends a recovery code","start":"enroll","steps":[
+      {"event":"actions","allowed":["setup","verify"],"recovery":false},
+      {"event":"refused","status":503,"failure":"failed","stage":"enroll"},
+      {"event":"verified","codes":["sample-a","sample-b"],"hold":true},
+      {"event":"actions","allowed":["finish"],"recovery":false},
+      {"event":"commit","retry":true,"stage":"recoveryCodes"},
+      {"event":"commit","retry":false,"stage":null}
+    ]},
+    {"case":"recover requires a fresh enrollment challenge","start":"recover","steps":[
+      {"event":"actions","allowed":["redeem"],"recovery":false},
+      {"event":"refused","status":401,"detail":"Invalid recovery token","failure":"invalidCode","stage":"recover"},
+      {"event":"redeemed","next":"verify","failure":"failed","stage":"recover"},
+      {"event":"redeemed","next":"enroll","stage":"enroll"},
+      {"event":"verified","codes":["sample-c"],"hold":true},
+      {"event":"cancel","stage":null}
+    ]},
+    {"case":"cancel during verification","start":"verify","steps":[
+      {"event":"cancel","stage":null},
+      {"event":"lateAnswer","stage":null}
+    ]},
+    {"case":"another sign-in replaces the same step","start":"verify","steps":[
+      {"event":"replace","stage":"verify"},
+      {"event":"lateAnswer","stage":"verify"}
+    ]},
+    {"case":"a server switch invalidates even on return","start":"enroll","steps":[
+      {"event":"server","id":"first","stage":"enroll"},
+      {"event":"server","id":"second","stage":null},
+      {"event":"server","id":"first","stage":null}
+    ]},
+    {"case":"session replaced while showing codes","start":"enroll","steps":[
+      {"event":"verified","codes":["sample-d"],"hold":true},
+      {"event":"newSession","stage":null}
+    ]},
+    {"case":"rejected session cannot be retried","start":"verify","steps":[
+      {"event":"verified","codes":[],"hold":false},
+      {"event":"sessionRejected","stage":null}
+    ]},
+    {"case":"challenge expired","start":"verify","steps":[
+      {"event":"refused","status":401,"detail":"Step expired","failure":"expired","stage":null}
+    ]},
+    {"case":"challenge no longer applies","start":"enroll","steps":[
+      {"event":"refused","status":403,"failure":"expired","stage":null}
+    ]},
+    {"case":"restart requested","start":"recover","steps":[
+      {"event":"refused","status":409,"detail":"Start again","failure":"expired","stage":null}
+    ]},
+    {"case":"limit ends the challenge","start":"verify","steps":[
+      {"event":"refused","status":429,"failure":"tooManyAttempts","stage":null}
+    ]}
+  ],
+  "libreChat": [
+    {"case":"retry with backup code","steps":[
+      {"event":"input","text":"  ","backup":false,"field":null,"value":null},
+      {"event":"input","text":" 24 6\t802 ","backup":false,"field":"token","value":"246802"},
+      {"event":"refused","status":401,"message":"Invalid 2FA code or backup code","failure":"invalidCode","active":true},
+      {"event":"input","text":"  ","backup":true,"field":null,"value":null},
+      {"event":"input","text":" sample-A B ","backup":true,"field":"backupCode","value":"sample-A B"},
+      {"event":"accepted","consume":true},
+      {"event":"accepted","consume":false}
+    ]},
+    {"case":"expired temporary token","steps":[
+      {"event":"refused","status":401,"message":"Invalid or expired temporary token","failure":"expired","active":false},
+      {"event":"accepted","consume":false}
+    ]},
+    {"case":"a server refusal is distinct from a bad code","steps":[
+      {"event":"refused","status":429,"message":"Slow down","failure":"rejected","active":true},
+      {"event":"accepted","consume":true}
+    ]},
+    {"case":"window is measured from password sign-in","steps":[
+      {"event":"check","elapsedMs":300000,"current":true,"active":true},
+      {"event":"check","elapsedMs":300001,"current":true,"active":false},
+      {"event":"accepted","consume":false}
+    ]},
+    {"case":"the owner changed","steps":[
+      {"event":"check","elapsedMs":1,"current":false,"active":false},
+      {"event":"check","elapsedMs":2,"current":true,"active":false}
+    ]},
+    {"case":"cancel discards a late response","steps":[
+      {"event":"cancel","active":false},
+      {"event":"accepted","consume":false}
+    ]}
+  ]
+}

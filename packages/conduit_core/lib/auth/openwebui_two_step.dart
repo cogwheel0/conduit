@@ -163,12 +163,143 @@ OpenWebUiTwoStepFailure classifyOpenWebUiTwoStepError(
   final text = detail is String ? detail.toLowerCase() : '';
   return switch (statusCode) {
     429 => OpenWebUiTwoStepFailure.tooManyAttempts,
-    401 when text.contains('step expired') ||
-        text.contains('invalid authentication request') =>
+    401
+        when text.contains('step expired') ||
+            text.contains('invalid authentication request') =>
       OpenWebUiTwoStepFailure.expired,
     401 || 422 => OpenWebUiTwoStepFailure.invalidCode,
     403 => OpenWebUiTwoStepFailure.expired,
     409 when text.contains('start again') => OpenWebUiTwoStepFailure.expired,
     _ => OpenWebUiTwoStepFailure.failed,
   };
+}
+
+enum OpenWebUiTwoStepAction { setup, verify, redeem, finish }
+
+/// One immutable step. Keep its identity across a request so a late answer
+/// cannot act on a replacement step, even for the same account and kind.
+final class OpenWebUiTwoStepAttempt {
+  OpenWebUiTwoStepAttempt._({
+    required this.challenge,
+    required this.account,
+    required this.serverId,
+    this.issued,
+  });
+
+  final OpenWebUiTwoStepChallenge challenge;
+  final String account;
+  final String? serverId;
+  final OpenWebUiTwoStepSession? issued;
+
+  bool allows(OpenWebUiTwoStepAction action) {
+    if (issued != null) return action == OpenWebUiTwoStepAction.finish;
+    return switch (action) {
+      OpenWebUiTwoStepAction.setup =>
+        challenge.kind == OpenWebUiTwoStepKind.enroll,
+      OpenWebUiTwoStepAction.verify =>
+        challenge.kind != OpenWebUiTwoStepKind.recover,
+      OpenWebUiTwoStepAction.redeem =>
+        challenge.kind == OpenWebUiTwoStepKind.recover,
+      OpenWebUiTwoStepAction.finish => false,
+    };
+  }
+
+  bool get allowsRecoveryCode =>
+      issued == null && challenge.kind == OpenWebUiTwoStepKind.verify;
+}
+
+/// The pending sign-in only. Codes made in Settings do not carry a session.
+final class OpenWebUiTwoStepFlow {
+  OpenWebUiTwoStepAttempt? _current;
+  OpenWebUiTwoStepAttempt? _committing;
+  OpenWebUiTwoStepAttempt? get current => _current;
+
+  void begin(
+    OpenWebUiTwoStepChallenge challenge, {
+    required String account,
+    String? serverId,
+  }) {
+    cancel();
+    _current = OpenWebUiTwoStepAttempt._(
+      challenge: challenge,
+      account: account,
+      serverId: serverId,
+    );
+  }
+
+  void cancel() {
+    _current = null;
+    _committing = null;
+  }
+
+  bool canAnswer(OpenWebUiTwoStepAttempt attempt) =>
+      attempt == _current && _committing == null;
+
+  /// A second code or Continue while the first session is being checked
+  /// must not supersede that check. A transient failure permits a retry.
+  bool beginCommit(OpenWebUiTwoStepAttempt attempt) {
+    if (!canAnswer(attempt) ||
+        !(attempt.allows(OpenWebUiTwoStepAction.verify) ||
+            attempt.allows(OpenWebUiTwoStepAction.finish))) {
+      return false;
+    }
+    _committing = attempt;
+    return true;
+  }
+
+  void endCommit(OpenWebUiTwoStepAttempt attempt, {required bool retry}) {
+    if (attempt != _committing) return;
+    _committing = null;
+    if (!retry) cancel();
+  }
+
+  void selectServer(String? id) {
+    if (_current?.serverId != id) cancel();
+  }
+
+  void redeemed(
+    OpenWebUiTwoStepAttempt attempt,
+    OpenWebUiTwoStepChallenge next,
+  ) {
+    if (!canAnswer(attempt) || !attempt.allows(OpenWebUiTwoStepAction.redeem)) {
+      throw const OpenWebUiTwoStepException(OpenWebUiTwoStepFailure.expired);
+    }
+    if (next.kind != OpenWebUiTwoStepKind.enroll) {
+      throw const OpenWebUiTwoStepException(OpenWebUiTwoStepFailure.failed);
+    }
+    begin(next, account: attempt.account, serverId: attempt.serverId);
+  }
+
+  /// False means the session may be committed immediately.
+  bool holdForRecoveryCodes(
+    OpenWebUiTwoStepAttempt attempt,
+    OpenWebUiTwoStepSession session,
+  ) {
+    if (!canAnswer(attempt) || !attempt.allows(OpenWebUiTwoStepAction.verify)) {
+      throw const OpenWebUiTwoStepException(OpenWebUiTwoStepFailure.expired);
+    }
+    if (session.recoveryCodes.isEmpty) return false;
+    _current = OpenWebUiTwoStepAttempt._(
+      challenge: attempt.challenge,
+      account: attempt.account,
+      serverId: attempt.serverId,
+      issued: session,
+    );
+    return true;
+  }
+
+  void failed(
+    OpenWebUiTwoStepAttempt attempt,
+    OpenWebUiTwoStepFailure failure,
+  ) {
+    if (!canAnswer(attempt)) return;
+    switch (failure) {
+      case OpenWebUiTwoStepFailure.expired:
+      case OpenWebUiTwoStepFailure.tooManyAttempts:
+        cancel();
+      case OpenWebUiTwoStepFailure.invalidCode:
+      case OpenWebUiTwoStepFailure.failed:
+        break;
+    }
+  }
 }

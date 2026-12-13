@@ -117,6 +117,114 @@ void main() {
     check(snapshot.twoStep).isNotNull();
   }
 
+  for (final failure in OpenWebUiTwoStepFailure.values) {
+    test(
+      'a refused verification keeps only retryable steps: ${failure.name}',
+      () async {
+        await signIn(OpenWebUiTwoStepKind.verify);
+        final attempt = auth.twoStepVerify(const TwoStepCode(code: '246802'));
+        await manager.asked.future;
+        manager.answer.completeError(OpenWebUiTwoStepException(failure));
+        await expectLater(attempt, throwsA(isA<RpcError>()));
+        final retry =
+            failure == OpenWebUiTwoStepFailure.invalidCode ||
+            failure == OpenWebUiTwoStepFailure.failed;
+        expect(
+          (await auth.status()).twoStep?.stage,
+          retry ? TwoStepStage.verify : null,
+        );
+      },
+    );
+  }
+
+  test(
+    'a new session permanently invalidates an outstanding verification',
+    () async {
+      await signIn(OpenWebUiTwoStepKind.verify);
+      final attempt = auth.twoStepVerify(const TwoStepCode(code: '246802'));
+      await manager.asked.future;
+      manager.publish(
+        const AuthState(status: AuthStatus.authenticated, token: 'replacement'),
+      );
+      manager.publish(const AuthState(status: AuthStatus.unauthenticated));
+      manager.answer.complete(const OpenWebUiTwoStepSession(token: 'previous'));
+      await expectLater(
+        attempt,
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.args['reason'],
+            'reason',
+            'superseded',
+          ),
+        ),
+      );
+      expect(manager.finished, isEmpty);
+      expect((await auth.status()).twoStep, isNull);
+    },
+  );
+
+  test(
+    'recovery moves to enrollment and codes gate the session once',
+    () async {
+      await signIn(OpenWebUiTwoStepKind.recover);
+      await expectLater(
+        auth.twoStepVerify(const TwoStepCode(code: '246802')),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.invalidParams,
+          ),
+        ),
+      );
+      final next = await auth.twoStepRedeem(
+        const TwoStepResetToken(resetToken: 'sample-reset'),
+      );
+      expect(next.twoStep?.stage, TwoStepStage.enroll);
+      manager.answer.complete(
+        const OpenWebUiTwoStepSession(
+          token: 'sample-session',
+          recoveryCodes: ['sample-code'],
+        ),
+      );
+      final issued = await auth.twoStepVerify(
+        const TwoStepCode(code: '246802', recovery: true),
+      );
+      expect(manager.recovery, isFalse);
+      expect(issued.twoStep?.stage, TwoStepStage.recoveryCodes);
+      expect(issued.twoStep?.recoveryCodes, ['sample-code']);
+      expect(manager.finished, isEmpty);
+      final finishing = auth.twoStepFinish();
+      await expectLater(auth.twoStepFinish(), throwsA(isA<RpcError>()));
+      await finishing;
+      expect(manager.finished, ['sample-session']);
+      await expectLater(auth.twoStepFinish(), throwsA(isA<RpcError>()));
+    },
+  );
+
+  test('a rejected issued session releases the recovery codes', () async {
+    await signIn(OpenWebUiTwoStepKind.enroll);
+    manager.answer.complete(
+      const OpenWebUiTwoStepSession(
+        token: 'sample-session',
+        recoveryCodes: ['sample-code'],
+      ),
+    );
+    await auth.twoStepVerify(const TwoStepCode(code: '246802'));
+    manager.rejectSession = true;
+    await expectLater(
+      auth.twoStepFinish(),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.twoStepExpired,
+        ),
+      ),
+    );
+    expect((await auth.status()).twoStep, isNull);
+  });
+
   test('a code checked after Cancel signs nobody in', () async {
     await signIn(OpenWebUiTwoStepKind.verify);
     final verifying = auth.twoStepVerify(const TwoStepCode(code: '123456'));
@@ -241,6 +349,18 @@ final class _Manager extends AuthStateManager {
   var setup = Completer<OpenWebUiTwoStepSetup>();
   final finished = <String>[];
   var _challenges = 0;
+  bool? recovery;
+  bool rejectSession = false;
+
+  @override
+  Future<OpenWebUiTwoStepChallenge> redeemTwoStepResetToken(
+    OpenWebUiTwoStepChallenge challenge,
+    String resetToken,
+  ) async => const OpenWebUiTwoStepChallenge(
+    kind: OpenWebUiTwoStepKind.enroll,
+    challengeToken: 'sample-next',
+    expiresIn: Duration(minutes: 5),
+  );
 
   /// A session kept on a connection issue, which the server (behind its
   /// sign-in proxy) still refuses.
@@ -298,6 +418,7 @@ final class _Manager extends AuthStateManager {
     String code, {
     bool recovery = false,
   }) {
+    this.recovery = recovery;
     asked.complete();
     return answer.future;
   }
@@ -312,6 +433,7 @@ final class _Manager extends AuthStateManager {
 
   @override
   Future<bool> finishTwoStepSignIn(OpenWebUiTwoStepSession session) async {
+    if (rejectSession) throw Exception('twoStepSessionRejected');
     finished.add(session.token);
     return true;
   }

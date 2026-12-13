@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/features/auth/widgets/auth_grouped_form.dart';
 import 'package:conduit/features/librechat/controllers/librechat_sign_in_controller.dart';
@@ -225,6 +227,49 @@ void main() {
 
     check(saved?.tailscaleRouting).equals(ServerTailscaleRouting.always);
   });
+
+  for (final backup in ['sample-backup', 'wrong-backup']) {
+    test('back discards the late answer to $backup and resets sign-in', () async {
+      fake.addUser(
+        email: 'sample@example.test',
+        password: 'sample-password',
+        totpCode: '246802',
+        backupCodes: ['sample-backup'],
+      );
+      final controller = LibreChatSignInController(
+        saveSignedIn: ({required server, required session, info}) async {
+          fail('A cancelled sign-in must not save an account');
+        },
+        adapter: fake,
+      );
+      addTearDown(controller.dispose);
+      await controller.startAt(fake.baseUrl);
+      controller.email.text = 'sample@example.test';
+      controller.password.text = 'sample-password';
+      await controller.signIn();
+      controller.toggleBackupCode();
+      controller.code.text = backup;
+      final sent = Completer<void>();
+      final release = Completer<void>();
+      fake.beforeAnswer = (request) async {
+        if (request.path.endsWith('/2fa/verify-temp')) {
+          sent.complete();
+          await release.future;
+        }
+      };
+      final verifying = controller.verifyCode();
+      await sent.future;
+      controller.back();
+      release.complete();
+      expect(await verifying, isNull);
+      expect(controller.step, LibreChatSignInStep.methods);
+      expect(controller.issue, isNull);
+      await controller.signIn();
+      expect(controller.step, LibreChatSignInStep.twoFactor);
+      expect(controller.useBackupCode, isFalse);
+      expect(controller.code.text, isEmpty);
+    });
+  }
 
   testWidgets('passes on a wrong password in the server\'s words', (
     tester,
