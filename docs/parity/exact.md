@@ -15,7 +15,7 @@ and backends have the feature.
 | Folder pages | Sharing and access changes, offline knowledge availability and verification of scheduled task run times and failures. Check the blank system prompt label and knowledge search field with TalkBack on both Android builds. |
 | Chat | Model details and controls, terminal agents, ratings, public links and export. |
 | Model comparisons | Reduce delays after fast replies in long chats. Show structured source text in the merge picker when it differs from the answer body. Regenerate and merge on a different column when the core permits it. |
-| Answer versions | Independent preview action eligibility and native clipboard and share sheet verification. |
+| Answer versions | Independent preview action eligibility. |
 | Answers | Inline citations and source navigation, math, syntax highlighting, code actions, tool approvals, file previews, status history and interactive content. |
 | Composer | Attachment sources and previews, upload progress and cancellation, file budgets, recordings, mentions, prompt and tool selection, expanded editing, and queue recovery with files. |
 | Voice | Dictation, playback, calls, device routing and background controls where the host provides them. |
