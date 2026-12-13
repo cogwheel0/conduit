@@ -393,6 +393,9 @@
   "@files": {
     "description": "Generic plural label for files."
   },
+  "chatImageBudget": "Obrazy ({used}/{max}) · łącznie {size}",
+  "chatDocumentBudget": "Dokumenty ({used}/{max}) · po {size} na plik",
+  "chatPdfBudget": "Pliki PDF · łącznie {size}",
   "cameraChatPurpose": "Conduit korzysta z aparatu do robienia zdjęć, które chcesz dołączyć do czatu.",
   "takePhoto": "Zrób zdjęcie",
   "@takePhoto": {

@@ -21,6 +21,7 @@ routes nav
     merge "/merge"
     rating "/rating"
     serverFiles "/server-files"
+    fileLimits "/file-limits"
 
 shape Draft
   id: string
@@ -250,7 +251,16 @@ shape CompareResult
 
 fn compareError(r: CompareResult): string = r.id != "" ? "" : r.reason == "modelPicker" ? t("chatCompareErrorEffortPicker") : r.reason == "modelUnavailable" and r.first != "" ? (r.second == "" ? t("chatCompareErrorModelUnavailableSingle", models=r.first) : t("chatCompareErrorModelUnavailablePair", models=t("chatCompareModelPair", first=r.first, second=r.second))) : r.reason == "visionUnsupported" and r.first != "" ? (r.second == "" ? t("chatCompareErrorVisionSingle", models=r.first) : t("chatCompareErrorVisionPair", models=t("chatCompareModelPair", first=r.first, second=r.second))) : r.reason == "terminalConflict" and r.first != "" ? (r.second == "" ? t("chatCompareErrorTerminalSingle", models=r.first) : t("chatCompareErrorTerminalPair", models=t("chatCompareModelPair", first=r.first, second=r.second))) : r.reason == "interpreterUnsupported" and r.first != "" ? (r.second == "" ? t("chatCompareErrorInterpreterSingle", models=r.first) : t("chatCompareErrorInterpreterPair", models=t("chatCompareModelPair", first=r.first, second=r.second))) : r.reason == "chatOverride" and r.first != "" ? (r.second == "" ? t("chatCompareErrorEffortOverrideSingle", models=r.first) : t("chatCompareErrorEffortOverridePair", models=t("chatCompareModelPair", first=r.first, second=r.second))) : t("chatCompareErrorUnavailable")
 
+shape UploadLimits
+  maxImages: number
+  maxDocuments: number
+  documentSize: string
+  imageTotal: string
+  pdfTotal: string
+  extensions: string
+
 shape ComposerTarget
+  limits: option<UploadLimits>
   files: bool
   images: bool
   serverFiles: bool
@@ -669,6 +679,7 @@ component App
   derive trayOwner = match tray.at(0) { case some(f) => f.owner, case none => "" }
   derive mismatch = tray.length > 0 and (not current(destination) or tray.filter(f => f.chat != active or f.model != targetModel or f.target != destination.id or (f.owner != "" and (not current(people) or f.owner != openAccount))).length > 0)
   derive canBrowse = current(destination) and destination.serverFiles and current(people) and openAccount != "" and not mismatch and not folderMismatch
+  derive hasLimits = current(destination) and match destination.limits { case some(l) => l.documentSize != "" or l.imageTotal != "", case none => false }
   derive pickerMatches = active == pickChat and targetModel == pickModel and sendFolder == pickFolder and destination.id == pickTarget and pickAccount == openAccount
   derive browsing = top(nav).name == "serverFiles" and pickerMatches and canBrowse
   resource remoteFiles = serverFileList(browsing ? pickAccount : "", pickChat, pickModel, pickFolder, fileTerm, browsing ? tray.map(f => f.id) : []) as shape RemoteFile[] else empty()
@@ -1575,6 +1586,9 @@ component App
     pickModel = targetModel
     pickTarget = destination.id
     pickFolder = sendFolder
+  action viewLimits
+    if hasLimits and not busy
+      nav = push(nav, "/file-limits")
   action browseServer
     if canBrowse and not busy
       rememberPicker(false)
@@ -2487,7 +2501,7 @@ component App
               input id="photo-picker" type="file" multiple=true accept="image/*" display="none" change=pickedFile cancel=cancelled testId="photo-picker" aria-label=t("composerAttachPhotos")
               input id="attachment-picker" type="file" multiple=true display="none" change=pickedFile cancel=cancelled testId="attachment-picker" aria-label=t("attachments")
               row align-items="center" margin="6px 12px" padding="0 4px 0 12px" border-radius=20 border="1px solid -exact-separator"
-                if canBrowse or (destination.images and destination.files) or cameraAvailable
+                if canBrowse or (destination.images and destination.files) or cameraAvailable or hasLimits
                   button min-width=48 min-height=48 popovertarget="attachment-menu" disabled=cannotAttach aria-label=t("attachments") testId="attach"
                     image "symbol:add"
                   column id="attachment-menu" popover="auto" role="menu"
@@ -2503,6 +2517,9 @@ component App
                     if canBrowse
                       button popovertarget="attachment-menu" popovertargetaction="hide" press=browseServer testId="choose-server"
                         text t("composerAttachServerFiles")
+                    if hasLimits
+                      button popovertarget="attachment-menu" popovertargetaction="hide" press=viewLimits testId="choose-limits"
+                        text t("workspaceKnowledgeLimitsTitle")
                 else if destination.images
                   button min-width=48 min-height=48 press=pickPhoto disabled=cannotAttach aria-label=t("composerAttachPhotos") testId="attach"
                     image "symbol:add"
@@ -2522,6 +2539,28 @@ component App
                 else
                   button min-width=48 min-height=48 press=post disabled=(not canSend or busy or targetModel == "" or failed(thread) or pending(thread)) buttonStyle="filled" margin="4px 0" retainFocus=true aria-label=t("send") testId="send"
                     image "symbol:send"
+        if e.name == "fileLimits"
+          column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="limit-list" position="absolute" inset=0
+            header display="flex" align-items="center" padding="8px 12px" gap=8 flex-wrap="wrap"
+              button id="back" press=back testId="close-limits"
+                text t("done")
+              h2 t("workspaceKnowledgeLimitsTitle") flex="1 1 8rem" min-width=0 overflow-wrap="break-word"
+            if not hasLimits or mismatch
+              text t("attachmentOwnerChanged") role="alert" padding=16 overflow-wrap="break-word"
+            else
+              list id="limit-list" appearance="none" flex=1 min-height=0
+                match destination.limits
+                  case some(l)
+                    if l.imageTotal != ""
+                      text t("chatImageBudget", used=tray.filter(f => f.image).length, max=l.maxImages, size=l.imageTotal) padding=16 overflow-wrap="break-word" testId="image-budget"
+                    if l.documentSize != ""
+                      column padding=16 gap=8
+                        text t("chatDocumentBudget", used=tray.filter(f => not f.image).length, max=l.maxDocuments, size=l.documentSize) overflow-wrap="break-word" testId="document-budget"
+                        if l.extensions != ""
+                          text l.extensions font="-exact-footnote" overflow-wrap="break-word"
+                    if l.pdfTotal != ""
+                      text t("chatPdfBudget", size=l.pdfTotal) padding=16 overflow-wrap="break-word" testId="pdf-budget"
+                  case none
         if e.name == "serverFiles"
           column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="server-file-list" position="absolute" inset=0
             header display="flex" align-items="center" padding="8px 12px" gap=8 flex-wrap="wrap"

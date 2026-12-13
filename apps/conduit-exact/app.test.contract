@@ -184,6 +184,37 @@ test "image-only models accept photos from the library or camera and preserve dr
   expect tree has "discard-photo"
   expect enabled "send"
 
+test "Direct file limits reflect the tray and close without losing the draft"
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
+  answer source attachmentTarget with {"files":true,"images":true,"serverFiles":false,"compare":false,"id":"device","backend":"device","limits":{"maxImages":3,"maxDocuments":4,"documentSize":"2 MB","imageTotal":"5 MB","pdfTotal":"","extensions":"txt, md"}}
+  answer source uploadFiles with [{"preview":"","owner":"","id":"file","name":"Leaf.txt","size":12,"image":false,"model":"elm","chat":"new","target":"device"}]
+  clock data
+  tap "new"
+  clock settle
+  clock data
+  type "composer" "Fern"
+  tap "attach"
+  clock settle
+  tap "choose-upload"
+  clock settle
+  pick "attachment-picker" "tests/Leaf.txt"
+  clock data
+  clock settle
+  expect tree has "discard-file"
+  tap "attach"
+  clock settle
+  tap "choose-limits"
+  clock settle
+  expect tree has "image-budget"
+  expect text "document-budget" == "Documents (1/4) · 2 MB each"
+  expect tree missing "pdf-budget"
+  tap "close-limits"
+  clock settle
+  expect text "composer" == "Fern"
+  expect tree has "discard-file"
+  expect enabled "send"
+
 test "a partial batch keeps the first file and retries only the remaining files"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}

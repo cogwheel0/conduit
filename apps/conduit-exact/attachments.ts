@@ -6,7 +6,15 @@ const routes: Record<string,string> = {
   device: '/direct-files', hermes: '/hermes-files', openWebUi: '/upload', libreChat: '/librechat-files',
 }
 
-type Options = { compareModels?:boolean, attachments: {files:boolean,images?:boolean,serverFiles?:boolean}, attachmentRoute?: {destination:string} }
+type Options = {
+  compareModels?:boolean
+  attachments: {files:boolean,images?:boolean,serverFiles?:boolean}
+  attachmentRoute?: {destination:string}
+  directLimits?: {
+    images:boolean, pdf:boolean, maxImages:number, maxDocuments:number, maxDocumentBytes:number,
+    maxImageBytesTotal:number, maxPdfBytesTotal:number, documentExtensions?:string[],
+  }
+}
 export type FileInfo = { id: string, name: string, size: number, contentType?: string }
 
 export function fileHeaders(name:string,type:string) {
@@ -24,29 +32,32 @@ export async function composerTarget(host: NativeModule, chat: string, modelId: 
   const files = supported && !!options.attachments?.files
   const images = supported && !!options.attachments?.images
   const id = files || images ? backend : ''
+  const limits = id === 'device' ? options.directLimits : undefined
   return {
     backend,id,files,images,compare:backend === 'openWebUi' && !!options.compareModels,
+    limits: limits ? {
+      maxImages:limits.maxImages,maxDocuments:limits.maxDocuments,
+      imageTotal:images && limits.images ? fileSize(limits.maxImageBytesTotal) : '',
+      documentSize:files ? fileSize(limits.maxDocumentBytes) : '',
+      pdfTotal:files && limits.pdf ? fileSize(limits.maxPdfBytesTotal) : '',
+      extensions:files ? (limits.documentExtensions ?? []).join(', ') : '',
+    } : null,
     serverFiles:files && id === 'openWebUi' && !!options.attachments?.serverFiles,
   }
 }
 
 type ServerFile = Omit<FileInfo,'size'> & {size?:number,updatedAtMs?:number}
 
+function fileSize(size:number) {
+  const units = ['B','KiB','MiB','GiB']
+  let unit = 0
+  while (size >= 1024 && unit < units.length-1) { size /= 1024; unit++ }
+  return size.toLocaleString(undefined,{maximumFractionDigits:1})+' '+units[unit]
+}
+
 function describeFile(file:ServerFile) {
   const parts:string[] = []
-  if (file.size != null && file.size >= 0) {
-    const units = ['byte','kilobyte','megabyte','gigabyte']
-    let size = file.size, unit = 0
-    while (size >= 1024 && unit < units.length-1) { size /= 1024; unit++ }
-    try {
-      parts.push(new Intl.NumberFormat(undefined,{
-        style:'unit',unit:units[unit],unitDisplay:'short',maximumFractionDigits:1,
-      }).format(size))
-    } catch {
-      // Android builds with a reduced ICU bundle can lack unit formatting.
-      parts.push(String(Math.round(size*10)/10)+' '+['B','KB','MB','GB'][unit])
-    }
-  }
+  if (file.size != null && file.size >= 0) parts.push(fileSize(file.size))
   if (file.updatedAtMs) {
     const date = new Date(file.updatedAtMs)
     if (Number.isFinite(date.getTime())) {
@@ -64,7 +75,7 @@ function describeFile(file:ServerFile) {
 
 export const attachmentSources: Pick<Sources,'attachmentTarget'|'serverFileList'|'uploadFiles'|'releaseFiles'> = {
   attachmentTarget: async ([chat,model,folderId], _store, _storage, host) => {
-    if (!host?.available || !chat || !model) return {id:'',backend:'',files:false,images:false,compare:false,serverFiles:false}
+    if (!host?.available || !chat || !model) return {id:'',backend:'',files:false,images:false,compare:false,serverFiles:false,limits:null}
     host.watch('settings')
     return composerTarget(host,chat,model,folderId)
   },

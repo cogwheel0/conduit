@@ -66,6 +66,8 @@ test('a Direct turn streams through the core, then reopens from local history', 
     expect((await sources.options(['new'], ...env)).selected).toEqual(model.id)
     const target = await sources.attachmentTarget(['new',model.id,''], ...env)
     expect(target.id).toBe('device')
+    expect(target.limits?.maxDocuments).toBeGreaterThan(0)
+    expect(target.limits?.extensions).toContain('txt')
     const picked = {path:'app:/tmp/picked/1.txt',name:'Garden note.txt',type:'text/plain',size:12,width:null,height:null,duration:null}
     const pick = async () => (await sources.uploadFiles([
       'new',model.id,target.id,[picked],[],'','',
@@ -1183,6 +1185,8 @@ test('photo-only models accept images and recheck support before uploading',asyn
       if(method==='system.handshake')return {result:{}}
       if(method==='composer.options')return {result:{
         attachmentRoute:{destination:'device'},attachments:{files,images},
+        directLimits:{images,pdf:false,maxImages:3,maxDocuments:4,maxDocumentBytes:2048,
+          maxImageBytesTotal:5120,maxPdfBytesTotal:4096,documentExtensions:['txt','md']},
       }}
       if(method!=='upload')throw Error('Unexpected request')
       uploads++
@@ -1194,12 +1198,14 @@ test('photo-only models accept images and recheck support before uploading',asyn
   const upload=(type:string)=>sources.uploadFiles([
     'new','elm','device',[{path:'app:/tmp/picked/1.png',name:'Leaf.png',type}],[],'','',
   ],...env)
-  expect(await target()).toMatchObject({id:'device',images:true,files:false})
+  expect(await target()).toMatchObject({id:'device',images:true,files:false,
+    limits:{maxImages:3,imageTotal:'5 KiB',pdfTotal:'',extensions:''}})
   expect((await upload('image/png'))[0].image).toBe(true)
   await expect(upload('text/plain')).rejects.toThrow()
   files=true
   images=false
-  expect(await target()).toMatchObject({id:'device',images:false,files:true})
+  expect(await target()).toMatchObject({id:'device',images:false,files:true,
+    limits:{maxDocuments:4,documentSize:'2 KiB',imageTotal:'',extensions:'txt, md'}})
   await expect(upload('image/png')).rejects.toThrow()
   expect(uploads).toBe(1)
 })
