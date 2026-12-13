@@ -2,7 +2,7 @@ import type { Result, Sources } from './app.contract.d.ts'
 import { requireAccount } from './folders'
 import { call } from './protocol'
 
-type ProjectItem = Result<'projectLookup'>[number]
+type ProjectItem = Result<'projectLookup'>['items'][number]
 type Item = {id:string,name:string}
 type Overview = {
   folderId:string,
@@ -97,20 +97,26 @@ export const projects:Pick<Sources,'readProject'|'projectOverview'|'saveProject'
     if (result.compare && (result.modelIds.length !== 2 || !id || !other)) throw Error('Incomplete folder comparison')
     return {id,second:result.compare ? other : '',missing:!!result.missing,comparisonFallback:!!result.comparisonFallback}
   },
-  projectLookup: async ([account,type,query], _store, _storage, host) => {
-    if (!type) return []
+  projectLookup: async ([account,type,query,page], _store, _storage, host) => {
+    if (!type) return {items:[],total:0}
     await requireAccount(host,account)
     let rows:ProjectItem[]
+    let total:number|undefined
     if (type === 'note') {
       const {notes} = await call<{notes:{id:string,title:string}[]}>(host,'notes.list',{query})
       rows = notes.map(n=>item(type,n.id,n.title))
     } else {
       if (type !== 'collection' && type !== 'file') throw Error('Unknown knowledge kind')
-      const method = type === 'file' ? 'files.list' : 'composer.knowledge'
-      const {items} = await call<{items:Item[]}>(host,method,{query})
-      rows = items.map(m=>item(type,m.id,m.name))
+      const result = await call<{items:Item[],total?:number}>(
+        host, type === 'file' ? 'files.list' : 'composer.knowledge',
+        type === 'file' ? {query} : {query,page},
+      )
+      total = result.total
+      rows = result.items.map(m=>item(type,m.id,m.name))
     }
     await requireAccount(host,account)
-    return rows
+    const seen = new Set<string>()
+    const items = rows.filter(row=>!seen.has(row.key) && seen.add(row.key))
+    return {items,total:total ?? items.length}
   },
 }

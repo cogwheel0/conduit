@@ -759,10 +759,10 @@ test('project edits preserve unknown defaults and send only changed fields to th
   const base = await sources.readProject(['garden','oak'],...env)
   expect(base.models.map(m=>m.missing)).toEqual([true,false])
   expect(await sources.projectDefault(['garden','oak'],...env)).toEqual({id:'elm',second:'',missing:false,comparisonFallback:false})
-  const notes = await sources.projectLookup(['garden','note',''],...env)
-  expect(notes[0].key).not.toBe(base.knowledge[0].key)
+  const notes = await sources.projectLookup(['garden','note','',1],...env)
+  expect(notes.items[0].key).not.toBe(base.knowledge[0].key)
   await sources.saveProject([base,'',' Original ',base.models,base.knowledge],...env)
-  await sources.saveProject([base,'tree','',base.models.slice().reverse(),base.knowledge.concat(notes)],...env)
+  await sources.saveProject([base,'tree','',base.models.slice().reverse(),base.knowledge.concat(notes.items)],...env)
   await sources.saveProject([base,'tree','Original',[],[]],...env)
   expect(writes).toEqual([
     {id:'oak',icon:''},
@@ -777,6 +777,26 @@ test('project edits preserve unknown defaults and send only changed fields to th
   account = 'river'
   await expect(sources.saveProject([base,'tree','Edit',[],[]],...env)).rejects.toThrow()
   expect(writes).toHaveLength(3)
+})
+
+test('a folder can search later knowledge pages without moving Workspace or crossing accounts', async () => {
+  let account = 'garden'
+  const host:NativeModule = {
+    available:true, watch() {}, call(){throw Error('Unexpected sync call')},
+    async later({method,params}) {
+      if (method === 'system.handshake') return {result:{}}
+      if (method === 'accounts.list') return {result:{primary:'openWebUi',activeAccountId:account}}
+      if (method !== 'composer.knowledge') throw Error('Unexpected method')
+      const {query,page} = params as {query:string,page:number}
+      if (page === 3) account = 'lake'
+      return {result:{total:41,items:[{id:String(page),name:query},{id:String(page),name:'Duplicate'}]}}
+    },
+  }
+  const read = (page:number) => sources.projectLookup(['garden','collection','Trees',page],{} as Store,{} as Storage,host)
+  const second = await read(2)
+  expect(second.total).toBe(41)
+  expect(second.items.map(i=>[i.key,i.name])).toEqual([['collection:2','Trees']])
+  await expect(read(3)).rejects.toThrow('Account changed')
 })
 
 test('folder details respect server availability and never cross accounts or folders', async () => {

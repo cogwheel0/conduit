@@ -134,6 +134,10 @@ shape ProjectItem
   name: string
   missing: bool
 
+shape ProjectPage
+  items: ProjectItem[]
+  total: number
+
 shape Project
   account: string
   id: string
@@ -544,6 +548,8 @@ component App
   state projectPicker = ""
   state projectSearch = ""
   state projectTerm = ""
+  state projectPage = 1
+  state earlierItems: ProjectItem[] = []
   state projectAttempt = false
   derive inProject = top(nav).name == "project" and folderAccount != "" and folderAccount == openAccount
   derive projectReady = inProject and match projectBase { case some(p) => p.account == openAccount and p.id == folderId, case none => false }
@@ -555,10 +561,14 @@ component App
   derive lookingUp = projectReady and projectPicker != "" and not pickingModel
   task searchProjectDelay when projectPicker != "" and projectSearch.trim() != projectTerm key=projectSearch
     after(180, findProjectItems)
-  resource projectResults = projectLookup(lookingUp ? folderAccount : "", lookingUp ? projectPicker : "", lookingUp ? projectTerm : "") as shape ProjectItem[] else empty()
+  resource projectResults = projectLookup(lookingUp ? folderAccount : "", lookingUp ? projectPicker : "", lookingUp ? projectTerm : "", projectPage) as shape ProjectPage else empty()
+  derive projectPageReady = lookingUp and current(projectResults) and not pending(projectResults) and not failed(projectResults)
+  derive earlierKeys = earlierItems.map(i => i.key)
+  derive listedItems = projectPageReady ? earlierItems.concat(projectResults.items.filter(i => not earlierKeys.includes(i.key))) : earlierItems
+  derive hasMoreItems = projectPicker == "collection" and projectPageReady and projectResults.items.length > 0 and listedItems.length < projectResults.total
   derive modelKeys = projectModels.map(m => m.key)
   derive knowledgeKeys = projectKnowledge.map(m => m.key)
-  derive projectItems = pickingModel ? match projectBase { case some(p) => p.choices.filter(m => not modelKeys.includes(m.key) and (m.name.toLowerCase().includes(projectTerm.toLowerCase()) or m.id.toLowerCase().includes(projectTerm.toLowerCase()))), case none => [] } : projectResults.filter(k => not knowledgeKeys.includes(k.key))
+  derive projectItems = pickingModel ? match projectBase { case some(p) => p.choices.filter(m => not modelKeys.includes(m.key) and (m.name.toLowerCase().includes(projectTerm.toLowerCase()) or m.id.toLowerCase().includes(projectTerm.toLowerCase()))), case none => [] } : listedItems.filter(k => not knowledgeKeys.includes(k.key))
   state folderMode = ""
   state folderName = ""
   state folderEdit = ""
@@ -924,10 +934,19 @@ component App
     projectPicker = kind
     projectSearch = ""
     projectTerm = ""
+    resetProjectPages()
   action searchProject(v: string)
     projectSearch = v
   action findProjectItems
     projectTerm = projectSearch.trim()
+    resetProjectPages()
+  action resetProjectPages
+    earlierItems = []
+    projectPage = 1
+  action moreProjectItems
+    if hasMoreItems and projectTerm == projectSearch.trim()
+      earlierItems = listedItems
+      projectPage = projectPage + 1
   action retryOverview
     refresh overview
   action retryProjectLookup
@@ -1559,13 +1578,13 @@ component App
             header display="flex" align-items="center" flex-wrap="wrap" gap=8 padding="8px 16px"
               h1 t("appTitle") flex=1
               if prefs.notes
-                button press=showNotes aria-label=t("notes") testId="notes" disabled=(inNotes or editingNote or saving)
+                button min-width=48 min-height=48 padding="4px 8px" press=showNotes aria-label=t("notes") testId="notes" disabled=(inNotes or editingNote or saving)
                   text t("notes")
-              button press=settings aria-keyshortcuts="Meta+," aria-label=t("settingsTitle") testId="settings" disabled=(editingNote or comparing or pickingSources or top(nav).name == "project" or top(nav).name == "login" or top(nav).name == "settings")
+              button min-width=48 min-height=48 padding="4px 8px" press=settings aria-keyshortcuts="Meta+," aria-label=t("settingsTitle") testId="settings" disabled=(editingNote or comparing or pickingSources or top(nav).name == "project" or top(nav).name == "login" or top(nav).name == "settings")
                 image "symbol:settings"
-              button press=manage aria-label=t("accountsTitle") testId="accounts" disabled=(busy or saving or editingNote)
+              button min-width=48 min-height=48 padding="4px 8px" press=manage aria-label=t("accountsTitle") testId="accounts" disabled=(busy or saving or editingNote)
                 image "symbol:person"
-              button press=newChat aria-keyshortcuts="Mod+N" aria-label=t("newChat") testId="new" disabled=(revising or sending or editingNote or comparing or pickingSources or top(nav).name == "project" or top(nav).name == "login")
+              button min-width=48 min-height=48 padding="4px 8px" press=newChat aria-keyshortcuts="Mod+N" aria-label=t("newChat") testId="new" disabled=(revising or sending or editingNote or comparing or pickingSources or top(nav).name == "project" or top(nav).name == "login")
                 image "symbol:add"
               input type="search" value=query input=search placeholder=t("searchConversations") aria-label=t("searchConversations") testId="search" width="100%" min-height=48
             if people.gateway != ""
@@ -1581,7 +1600,7 @@ component App
                 text t("retry")
             if not gateway and term == "" and query == "" and openAccount != "" and (history.folders or folderId != "")
               row padding="0px 16px" padding-top=(windowState.platform == "macos" ? 4 : 0) gap=8 flex-wrap="wrap"
-                button press=openFolders(false) disabled=(busy or updating) min-height=48 min-width=0 flex="1 1 7rem" testId="folders"
+                button press=openFolders(false) disabled=(busy or updating) min-height=48 min-width=0 flex="1 1 108px" testId="folders"
                   text (folderId == "" or history.folderName == "" ? t("folders") : history.folderName) overflow-wrap="break-word"
                 if folderId != ""
                   button press=openProject min-height=48 min-width=48 disabled=(updating or pending(loadedProject)) aria-label=t("folderProjectSettings") testId="project"
@@ -1670,22 +1689,27 @@ component App
                   for kind in ["collection", "file", "note"] key=kind
                     button press=pickProject(kind) disabled=(kind == projectPicker) min-height=48 testId=`choose-${kind}`
                       text knowledgeKind(kind)
-              input type="search" value=projectSearch input=searchProject placeholder=(pickingModel ? t("searchModels") : projectPicker == "note" ? t("searchNotes") : projectPicker == "file" ? t("searchFiles") : t("browseKnowledgeBase")) aria-label=(pickingModel ? t("searchModels") : knowledgeKind(projectPicker)) min-height=48 width="100%" testId="project-search"
+              input type="search" value=projectSearch input=searchProject placeholder=(pickingModel ? t("searchModels") : projectPicker == "note" ? t("searchNotes") : projectPicker == "file" ? t("searchFiles") : t("browseKnowledgeBase")) aria-label=(pickingModel ? t("searchModels") : knowledgeKind(projectPicker)) min-height=48 width="100%" box-sizing="border-box" min-width=0 testId="project-search"
             list id="project-list" appearance="none" flex=1 min-height=0 keyboardDismissMode="interactive"
               if projectReady and not pending(savedProject)
                 if projectPicker != ""
-                  if lookingUp and failed(projectResults)
-                    text t("errorMessage") role="alert" padding=12
-                    button press=retryProjectLookup min-height=48 testId="retry-lookup"
-                      text t("retry")
-                  else if projectTerm != projectSearch.trim() or (lookingUp and (pending(projectResults) or not current(projectResults)))
+                  if projectTerm != projectSearch.trim()
                     progress aria-label=t("loadingShort")
-                  else if projectItems.length == 0
-                    text (projectTerm == "" ? t("folderProjectNothingToAdd") : t("tryDifferentSearch")) padding=16
                   else
                     for item in projectItems key=item.key
                       button press=addProjectItem(item) min-height=48 padding="8px 16px" text-align="left" testId=`add-${item.type}-${item.id}`
                         text item.name overflow-wrap="break-word"
+                    if lookingUp and failed(projectResults)
+                      text t("errorMessage") role="alert" padding=12
+                      button press=retryProjectLookup min-height=48 testId="retry-lookup"
+                        text t("retry")
+                    else if lookingUp and not projectPageReady
+                      progress aria-label=t("loadingShort")
+                    else if hasMoreItems
+                      button press=moreProjectItems min-height=48 testId="more-project-items"
+                        text t("workspaceLoadMore")
+                    else if projectItems.length == 0
+                      text (projectTerm == "" ? t("folderProjectNothingToAdd") : t("tryDifferentSearch")) padding=16
                 else
                   match projectBase
                     case some(p)
@@ -1696,7 +1720,7 @@ component App
                           text t("folderProjectReadOnly") testId="read-only-project" overflow-wrap="break-word"
                         text t("systemPrompt") font="-exact-headline"
                         if p.canEditPrompt
-                          textarea value=projectPrompt input=setProjectPrompt aria-label=t("systemPrompt") rows=3 min-height=96 width="100%" testId="project-prompt"
+                          textarea value=projectPrompt input=setProjectPrompt aria-label=t("systemPrompt") rows=3 min-height=96 width="100%" box-sizing="border-box" min-width=0 testId="project-prompt"
                         else if projectPrompt != ""
                           text projectPrompt overflow-wrap="break-word"
                         else

@@ -1070,10 +1070,30 @@ test "project settings keep edits on failed save and allow retry"
   tap "add-model-elm"
   tap "up-elm"
   expect tree has "up-ash"
-  answer source projectLookup with [{"type":"collection","id":"oak","key":"collection:oak","name":"Oak","missing":false}]
+  answer source projectLookup with {"items":[{"type":"collection","id":"ash","key":"collection:ash","name":"Ash","missing":false}],"total":2}
   tap "add-knowledge"
   clock data
   clock settle
+  expect tree has "add-collection-ash"
+  fail source projectLookup times 2
+  tap "more-project-items"
+  clock data
+  clock settle
+  expect state projectPage == 2
+  expect tree has "add-collection-ash"
+  expect tree has "retry-lookup"
+  tap "retry-lookup"
+  clock data
+  clock settle
+  expect tree has "retry-lookup"
+  expect tree has "add-collection-ash"
+  answer source projectLookup with {"items":[{"type":"collection","id":"ash","key":"collection:ash","name":"Ash","missing":false},{"type":"collection","id":"oak","key":"collection:oak","name":"Oak","missing":false}],"total":2}
+  clock data
+  clock settle
+  expect state projectPage == 2
+  expect tree missing "retry-lookup"
+  expect tree missing "more-project-items"
+  expect tree has "add-collection-ash"
   tap "add-collection-oak"
   expect tree has "remove-collection-oak"
   tap "icon-books"
@@ -1123,6 +1143,24 @@ test "project settings allow undo and discard without saving"
   tap "icon-books"
   tap "clear-icon"
   expect disabled "save-project"
+  answer source projectLookup with {"items":[{"type":"collection","id":"elm","key":"collection:elm","name":"Elm","missing":false}],"total":5}
+  tap "add-knowledge"
+  clock data
+  clock settle
+  tap "more-project-items"
+  answer source projectLookup with {"items":[],"total":5}
+  clock data
+  clock settle
+  expect tree has "add-collection-elm"
+  expect tree missing "more-project-items"
+  type "project-search" "fern"
+  clock +200
+  clock data
+  clock settle
+  expect state projectPage == 1
+  expect tree missing "add-collection-elm"
+  tap "close-project"
+  clock settle
   type "project-prompt" "Bud"
   tap "close-project"
   tap "keep-project"
