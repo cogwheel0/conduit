@@ -1,5 +1,6 @@
 import '../../librechat/widgets/librechat_composer_support.dart'
     show openLibreChatConnectionIfNeeded;
+
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -49,7 +50,7 @@ class ComposerOverflowActionIds {
   /// never the id itself: a direct terminal is selected by its URL, which can
   /// hold credentials.
   static String terminal(TerminalServerInfo server) =>
-      '$_terminalPrefix${composerTerminalToken(server)}';
+      '$_terminalPrefix${server.actionToken}';
 
   static String? terminalTokenFrom(String actionId) {
     if (!actionId.startsWith(_terminalPrefix)) {
@@ -477,11 +478,6 @@ ComposerPersonalConnections readComposerPersonalConnections(ComposerRead read) {
   );
 }
 
-/// Digest that stands for [server] in a native action id. It only has to tell
-/// the account's terminals apart, and keeps the URL out of the id.
-String composerTerminalToken(TerminalServerInfo server) =>
-    personalToolServerFingerprint(<String, dynamic>{'url': server.selectionId});
-
 /// Indices, in the list the tool servers were read from, of the servers that
 /// [selectedToolIds] name.
 Set<int> _selectedToolServerIndices(
@@ -507,14 +503,9 @@ List<ComposerOverflowItem> buildComposerOverflowConnectionItems({
     selectedToolIds,
   );
   final folder = connections.folderMachine;
-  final fixed = folder != null && folder.fixed ? folder : null;
-  // The folder's own terminal says why; with none the account can use,
-  // every row does.
   String? terminalSubtitle(TerminalServerInfo server) =>
-      fixed != null &&
-          (fixed.selectionId == null ||
-              fixed.selectionId == server.selectionId)
-      ? l10n.folderMachineOnly(fixed.name)
+      folder != null && folder.explainsLockOn(server)
+      ? l10n.folderMachineOnly(folder.name)
       : server.subtitle;
 
   return <ComposerOverflowItem>[
@@ -545,7 +536,7 @@ List<ComposerOverflowItem> buildComposerOverflowConnectionItems({
         cupertinoIcon: CupertinoIcons.chevron_left_slash_chevron_right,
         materialIcon: Icons.terminal_rounded,
         sfSymbol: 'terminal',
-        enabled: fixed == null,
+        enabled: folder?.fixed != true,
         selected: connections.selectedTerminalId == server.selectionId,
         dismissesKeyboard: false,
       ),
@@ -587,12 +578,9 @@ Future<void> toggleComposerConnectionSelection(
 
   final token = ComposerOverflowActionIds.terminalTokenFrom(actionId);
   if (token == null) return;
-  final matches = connections.terminals
-      .where((server) => composerTerminalToken(server) == token)
-      .toList(growable: false);
-  // Two terminals sharing a digest cannot be told apart, so neither is chosen.
-  if (matches.length != 1) return;
-  await ref.read(terminalSelectionControllerProvider).toggle(matches.single);
+  final server = terminalForAction(connections.terminals, token);
+  if (server == null || connections.folderMachine?.fixed == true) return;
+  await ref.read(terminalSelectionControllerProvider).toggle(server);
 }
 
 void _toggleToolServer(

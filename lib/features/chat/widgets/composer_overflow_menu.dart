@@ -24,6 +24,7 @@ import 'package:conduit_core/features/librechat/models/librechat_model.dart'
     show isLibreChatModel;
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart'
     show libreChatComposerOptionsProvider;
+
 import '../../librechat/widgets/librechat_composer_support.dart'
     show libreChatComposerTools;
 
@@ -366,22 +367,16 @@ class _ComposerAttachmentKeyboardState
     final folderMachine = restrictedMode
         ? null
         : ref.watch(chatFolderMachineProvider);
-    final fixedMachine = folderMachine != null && folderMachine.fixed
-        ? folderMachine
-        : null;
     Widget terminalTile(TerminalServerInfo server) => _buildToggleTile(
       icon: Platform.isIOS
           ? CupertinoIcons.chevron_left_slash_chevron_right
           : Icons.terminal_rounded,
       title: server.displayName,
-      subtitle:
-          fixedMachine != null &&
-              (fixedMachine.selectionId == null ||
-                  fixedMachine.selectionId == server.selectionId)
-          ? AppLocalizations.of(context)!.folderMachineOnly(fixedMachine.name)
+      subtitle: folderMachine != null && folderMachine.explainsLockOn(server)
+          ? AppLocalizations.of(context)!.folderMachineOnly(folderMachine.name)
           : server.subtitle,
       value: selectedTerminalId == server.selectionId,
-      enabled: fixedMachine == null,
+      enabled: folderMachine?.fixed != true,
       onChanged: (_) async {
         await ref.read(terminalSelectionControllerProvider).toggle(server);
       },
@@ -1114,9 +1109,8 @@ class _ComposerAttachmentKeyState extends State<ComposerAttachmentKey> {
                 child: Icon(
                   widget.icon,
                   color: foreground,
-                  size: MediaQuery.textScalerOf(
-                    context,
-                  ).scale(ComposerAttachmentKey.glyphSize),
+                  size: MediaQuery.textScalerOf(context)
+                      .scale(ComposerAttachmentKey.glyphSize),
                 ),
               ),
               const SizedBox(height: 6),
