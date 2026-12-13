@@ -269,6 +269,7 @@
   "pinned": "Przypięte",
   "previousLabel": "Poprzednia",
   "queueDraftAction": "Dodaj do kolejki",
+  "queuedDraftFileFailed": "Nie udało się przesłać pliku. Spróbuj ponownie lub usuń go.",
   "queuedDraftSendNow": "Zatrzymaj i wyślij",
   "queuedDraftUndo": "Cofnij",
   "queuedDraftUploading": "Czekam na zakończenie przesyłania pliku",

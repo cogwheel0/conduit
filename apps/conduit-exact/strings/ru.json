@@ -269,6 +269,7 @@
   "pinned": "Закреплено",
   "previousLabel": "Назад",
   "queueDraftAction": "В очередь",
+  "queuedDraftFileFailed": "Файл не загрузился. Повторите попытку или удалите его.",
   "queuedDraftSendNow": "Остановить и отправить",
   "queuedDraftUndo": "Отменить",
   "queuedDraftUploading": "Ожидание загрузки файла",

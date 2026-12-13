@@ -269,6 +269,7 @@
   "pinned": "Angeheftet",
   "previousLabel": "Zurück",
   "queueDraftAction": "In Warteschlange",
+  "queuedDraftFileFailed": "Eine Datei wurde nicht hochgeladen. Versuche es erneut oder entferne sie.",
   "queuedDraftSendNow": "Stoppen & senden",
   "queuedDraftUndo": "Rückgängig",
   "queuedDraftUploading": "Warten, bis eine Datei hochgeladen ist",

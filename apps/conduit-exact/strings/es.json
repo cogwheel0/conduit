@@ -269,6 +269,7 @@
   "pinned": "Anclado",
   "previousLabel": "Anterior",
   "queueDraftAction": "En cola",
+  "queuedDraftFileFailed": "No se subió un archivo. Reinténtalo o quítalo.",
   "queuedDraftSendNow": "Detener y enviar",
   "queuedDraftUndo": "Deshacer",
   "queuedDraftUploading": "Esperando a que termine de subirse un archivo",

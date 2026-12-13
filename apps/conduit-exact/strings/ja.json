@@ -269,6 +269,7 @@
   "pinned": "ピン留め",
   "previousLabel": "前へ",
   "queueDraftAction": "キューに追加",
+  "queuedDraftFileFailed": "アップロードできなかったファイルがあります。再試行するか削除してください。",
   "queuedDraftSendNow": "停止して送信",
   "queuedDraftUndo": "取り消す",
   "queuedDraftUploading": "ファイルのアップロード完了を待っています",

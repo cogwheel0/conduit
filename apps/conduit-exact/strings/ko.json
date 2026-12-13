@@ -269,6 +269,7 @@
   "pinned": "고정됨",
   "previousLabel": "이전",
   "queueDraftAction": "대기열에 추가",
+  "queuedDraftFileFailed": "업로드하지 못한 파일이 있습니다. 다시 시도하거나 제거하세요.",
   "queuedDraftSendNow": "중지 후 보내기",
   "queuedDraftUndo": "실행 취소",
   "queuedDraftUploading": "파일 업로드가 끝나기를 기다리는 중",

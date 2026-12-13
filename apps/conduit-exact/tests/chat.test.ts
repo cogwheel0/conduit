@@ -66,12 +66,13 @@ test('a Direct turn streams through the core, then reopens from local history', 
     expect((await sources.options(['new'], ...env)).selected).toEqual(model.id)
     const target = await sources.attachmentTarget(['new',model.id,''], ...env)
     expect(target.id).toBe('device')
-    const pick = () => sources.uploadFile([
-      'new',model.id,target.id,'app:/tmp/picked/1.txt','Garden note.txt','text/plain',[],'','',
-    ], ...env)
+    const picked = {path:'app:/tmp/picked/1.txt',name:'Garden note.txt',type:'text/plain',size:12,width:null,height:null,duration:null}
+    const pick = async () => (await sources.uploadFiles([
+      'new',model.id,target.id,[picked],[],'','',
+    ], ...env))[0]
     // With Bun's rejects matcher the RPC socket can close during this read.
-    const rejectedUpload = await Promise.resolve(sources.uploadFile([
-      'new',model.id,'openWebUi','app:/tmp/picked/1.txt','Note.txt','text/plain',[],'','',
+    const rejectedUpload = await Promise.resolve(sources.uploadFiles([
+      'new',model.id,'openWebUi',[picked],[],'','',
     ], ...env)).catch((error:unknown) => error)
     expect(rejectedUpload).toEqual(Error('Attachment destination changed'))
     const discarded = await pick()
@@ -1134,6 +1135,7 @@ test('server files belong to one account and send by id without an upload',async
   expect(rows[0].file).toMatchObject({owner:'garden',chat:'new',model:'elm',target:'openWebUi',image:false})
   expect(rows[0].detail).not.toBe('')
   expect(rows[1].file.image).toBe(true)
+  expect(rows[1].file.preview).toBe('')
   expect(rows.map(r=>r.selected)).toEqual([false,true])
   // A runtime with limited ICU data must still offer the file.
   const format = Intl.NumberFormat
@@ -1188,15 +1190,47 @@ test('photo-only models accept images and recheck support before uploading',asyn
   }
   const env=[{} as Store,{} as Storage,host] as const
   const target=()=>sources.attachmentTarget(['new','elm',''],...env)
-  const upload=(type:string)=>sources.uploadFile([
-    'new','elm','device','app:/tmp/picked/1.png','Leaf.png',type,[],'','',
+  const upload=(type:string)=>sources.uploadFiles([
+    'new','elm','device',[{path:'app:/tmp/picked/1.png',name:'Leaf.png',type,size:42,width:null,height:null,duration:null}],[],'','',
   ],...env)
   expect(await target()).toMatchObject({id:'device',images:true,files:false})
-  expect((await upload('image/png')).image).toBe(true)
+  expect((await upload('image/png'))[0].image).toBe(true)
   await expect(upload('text/plain')).rejects.toThrow()
   files=true
   images=false
   expect(await target()).toMatchObject({id:'device',images:false,files:true})
   await expect(upload('image/png')).rejects.toThrow()
   expect(uploads).toBe(1)
+})
+
+test('a rejected file leaves its successful predecessors in the next Direct budget',async()=>{
+  const budgets:string[]=[]
+  let reject=true
+  const host:NativeModule={
+    available:true,watch(){},call(){throw Error('No synchronous RPC')},
+    async later({method,params}){
+      if(method==='system.handshake')return {result:{}}
+      if(method==='composer.options')return {result:{
+        attachmentRoute:{destination:'device'},attachments:{files:true,images:true},
+      }}
+      if(method!=='upload')throw Error('Unexpected request')
+      const {headers}=params as {headers:Record<string,string>}
+      const name=headers['x-conduit-filename']
+      budgets.push(headers['x-conduit-tray'])
+      if(reject && name==='b.txt')throw Error('Budget')
+      return {result:{id:name,name,size:8,contentType:name==='a.png'?'image/png':'text/plain'}}
+    },
+  }
+  const env=[{} as Store,{} as Storage,host] as const
+  const picks=['a.png','b.txt','c.txt'].map((name,i)=>({
+    path:'app:/tmp/picked/'+name,name,size:8,width:null,height:null,duration:null,type:i?'text/plain':'image/png',
+  }))
+  const first=await sources.uploadFiles(['new','elm','device',picks,[],'',''],...env)
+  expect(first.map(f=>f.id)).toEqual(['a.png'])
+  expect(first[0].preview).toBe(picks[0].path)
+  reject=false
+  const rest=await sources.uploadFiles(['new','elm','device',picks.slice(first.length),first,'',''],...env)
+  expect(rest.map(f=>f.id)).toEqual(['b.txt','c.txt'])
+  expect(rest.map(f=>f.preview)).toEqual(['',''])
+  expect(budgets).toEqual(['','a.png:8:image','a.png:8:image','a.png:8:image,b.txt:8:file'])
 })

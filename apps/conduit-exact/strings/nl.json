@@ -269,6 +269,7 @@
   "pinned": "Vastgepind",
   "previousLabel": "Vorige",
   "queueDraftAction": "In wachtrij",
+  "queuedDraftFileFailed": "Een bestand is niet geüpload. Probeer het opnieuw of verwijder het.",
   "queuedDraftSendNow": "Stoppen en verzenden",
   "queuedDraftUndo": "Ongedaan maken",
   "queuedDraftUploading": "Wachten tot een bestand is geüpload",

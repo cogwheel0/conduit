@@ -62,7 +62,7 @@ function describeFile(file:ServerFile) {
   return parts.join(' · ')
 }
 
-export const attachmentSources: Pick<Sources,'attachmentTarget'|'serverFileList'|'uploadFile'|'releaseFiles'> = {
+export const attachmentSources: Pick<Sources,'attachmentTarget'|'serverFileList'|'uploadFiles'|'releaseFiles'> = {
   attachmentTarget: async ([chat,model,folderId], _store, _storage, host) => {
     if (!host?.available || !chat || !model) return {id:'',backend:'',files:false,images:false,compare:false,serverFiles:false}
     host.watch('settings')
@@ -83,33 +83,45 @@ export const attachmentSources: Pick<Sources,'attachmentTarget'|'serverFileList'
       seen.add(f.id)
       return [{
         selected:selected.has(f.id),detail:describeFile(f),
-        file:{id:f.id,name:f.name,size:f.size ?? 0,image:!!f.contentType?.startsWith('image/'),
+        file:{preview:'',id:f.id,name:f.name,size:f.size ?? 0,image:!!f.contentType?.startsWith('image/'),
           model,chat,target:target.id,owner},
       }]
     })
   },
-  uploadFile: async ([chat,model,target,picked,name,type,tray,owner,folder], _store, _storage, host) => {
-    if (!host?.available || !Object.hasOwn(routes,target) || !picked.startsWith('app:/tmp/picked/')) {
-      throw Error('No attachment route')
+  uploadFiles: async ([chat,model,target,picks,tray,owner,folder], _store, _storage, host) => {
+    const added:typeof tray = []
+    // Only a successful prefix leaves the picker queue. Each Direct upload
+    // needs the actual sizes returned for the files accepted before it.
+    for (const {path:picked,name,type} of picks) {
+      try {
+        if (!host?.available || !Object.hasOwn(routes,target) || !/^app:\/tmp\/picked\/[a-z0-9_-]+(?:\.[a-z0-9_-]+)*$/i.test(picked)) {
+          throw Error('No attachment route')
+        }
+        const current = await composerTarget(host,chat,model,folder)
+        if (target !== current.id || !(type.startsWith('image/') ? current.images : current.files)) {
+          throw Error('Attachment destination changed')
+        }
+        if (target === 'openWebUi') await requireAccount(host,owner)
+        const headers = fileHeaders(name,type)
+        if (target === 'device' || target === 'libreChat') headers['x-conduit-model'] = encodeURIComponent(model)
+        if (target === 'device') {
+          if (chat !== 'new') headers['x-conduit-chat'] = encodeURIComponent(chat)
+          headers['x-conduit-tray'] = tray.concat(added).map(f =>
+            [encodeURIComponent(f.name),f.size,f.image ? 'image' : 'file'].join(':')).join(',')
+        }
+        const file = await call<FileInfo>(host,'upload',{route:routes[target],picked,headers})
+        if (target === 'openWebUi') await requireAccount(host,owner)
+        const preview = /^image\/(png|jpeg|gif|webp|bmp)$/i.test(type) ? picked : ''
+        added.push({
+          owner:target === 'openWebUi' ? owner : '',id:file.id, name:file.name, size:file.size,
+          image:(file.contentType || type).startsWith('image/'), model, chat, target, preview,
+        })
+      } catch (error) {
+        if (!added.length) throw error
+        break
+      }
     }
-    const current = await composerTarget(host,chat,model,folder)
-    if (target !== current.id || !(type.startsWith('image/') ? current.images : current.files)) {
-      throw Error('Attachment destination changed')
-    }
-    if (target === 'openWebUi') await requireAccount(host,owner)
-    const headers = fileHeaders(name,type)
-    if (target === 'device' || target === 'libreChat') headers['x-conduit-model'] = encodeURIComponent(model)
-    if (target === 'device') {
-      if (chat !== 'new') headers['x-conduit-chat'] = encodeURIComponent(chat)
-      headers['x-conduit-tray'] = tray.map(f =>
-        [encodeURIComponent(f.name),f.size,f.image ? 'image' : 'file'].join(':')).join(',')
-    }
-    const file = await call<FileInfo>(host,'upload',{route:routes[target],picked,headers})
-    if (target === 'openWebUi') await requireAccount(host,owner)
-    return {
-      owner:target === 'openWebUi' ? owner : '',id:file.id, name:file.name, size:file.size,
-      image:(file.contentType || type).startsWith('image/'), model, chat, target,
-    }
+    return added
   },
   releaseFiles: async ([ids], _store, _storage, host) => {
     await call(host, 'files.releaseHeld', {ids})

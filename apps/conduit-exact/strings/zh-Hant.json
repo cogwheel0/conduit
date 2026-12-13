@@ -269,6 +269,7 @@
   "pinned": "已置頂",
   "previousLabel": "上一步",
   "queueDraftAction": "加入佇列",
+  "queuedDraftFileFailed": "有檔案未能上傳。請重試或移除它。",
   "queuedDraftSendNow": "停止並傳送",
   "queuedDraftUndo": "復原",
   "queuedDraftUploading": "正在等待檔案上傳完成",

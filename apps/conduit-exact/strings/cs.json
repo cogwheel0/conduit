@@ -269,6 +269,7 @@
   "pinned": "Připnuté",
   "previousLabel": "Předchozí",
   "queueDraftAction": "Do fronty",
+  "queuedDraftFileFailed": "Soubor se nenahrál. Zkuste to znovu, nebo jej odeberte.",
   "queuedDraftSendNow": "Zastavit a odeslat",
   "queuedDraftUndo": "Zpět",
   "queuedDraftUploading": "Čekání na dokončení nahrávání souboru",

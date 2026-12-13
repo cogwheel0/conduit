@@ -269,6 +269,7 @@
   "pinned": "Fissati",
   "previousLabel": "Precedente",
   "queueDraftAction": "Metti in coda",
+  "queuedDraftFileFailed": "Un file non è stato caricato. Riprova o rimuovilo.",
   "queuedDraftSendNow": "Interrompi e invia",
   "queuedDraftUndo": "Annulla",
   "queuedDraftUploading": "In attesa che un file finisca di caricarsi",

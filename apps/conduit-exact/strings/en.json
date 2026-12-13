@@ -269,6 +269,7 @@
   "pinned": "Pinned",
   "previousLabel": "Prev",
   "queueDraftAction": "Queue",
+  "queuedDraftFileFailed": "A file didn't upload. Retry or remove it.",
   "queuedDraftSendNow": "Stop & Send",
   "queuedDraftUndo": "Undo",
   "queuedDraftUploading": "Waiting for a file to finish uploading",

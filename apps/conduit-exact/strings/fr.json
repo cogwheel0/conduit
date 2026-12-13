@@ -269,6 +269,7 @@
   "pinned": "Épinglé",
   "previousLabel": "Précédent",
   "queueDraftAction": "Mettre en file",
+  "queuedDraftFileFailed": "Un fichier n’a pas été téléversé. Réessayez ou supprimez-le.",
   "queuedDraftSendNow": "Arrêter et envoyer",
   "queuedDraftUndo": "Annuler",
   "queuedDraftUploading": "En attente de la fin du téléversement d’un fichier",
