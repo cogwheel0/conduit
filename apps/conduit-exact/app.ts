@@ -37,7 +37,7 @@ type Version = {
 type ComparisonSlot = {index:number, answerIds:string[], model?:string}
 type Message = Version & {
   role: string, hidden?: boolean, answer?: AnswerInfo, queued?: QueuedAnswer,
-  questionActions?: string[],
+  rating?:number, questionActions?: string[],
   versions?: Version[], siblingIds?: string[], comparison?: ComparisonSlot[], mergeableIds?:string[],
   serverRows?: {title: string, body: string}[], files?: {name: string}[],
 }
@@ -204,6 +204,29 @@ function footer(answer?: AnswerInfo): FooterAction[] {
   })
 }
 
+type Feedback = {rating?:number, details?:{score?:number, reason?:string, comment?:string}}
+
+function answering(chat:Detail) {
+  return chat.summary.answering || chat.messages.some(m =>
+    m.streaming || (m.comparison?.length && m.versions?.some(v=>v.streaming)),
+  )
+}
+
+// Branch controls are the core's verdict for the user's own saved Open WebUI chat.
+function ratingFor(m:Message,chat:Detail) {
+  if (!chat.abilities.branch || chat.readOnly || chat.summary.readOnly || m.role !== 'assistant' ||
+      !m.answer || !m.id || m.hidden || m.errorCode || m.queued || m.streaming || m.serverRows?.length) return null
+  return m.rating === 1 || m.rating === -1 ? m.rating : 0
+}
+
+async function ratingTarget(host:NativeModule | null | undefined, account:string, chatId:string, messageId:string) {
+  await requireAccount(host,account)
+  const {chat}=await call<{chat:Detail|null}>(host,'chats.get',{id:chatId})
+  if (!chat || chat.summary.id !== chatId || answering(chat) ||
+      !chat.messages.some(m=>m.id === messageId && ratingFor(m,chat) !== null)) throw Error('Answer unavailable')
+  await requireAccount(host,account)
+}
+
 export const sources: Sources = {
   ...accountSources,
   ...preferences,
@@ -267,6 +290,22 @@ export const sources: Sources = {
     await call(host,'chats.loadOlder',{id})
     return {id}
   },
+  readRating: async ([account,chatId,messageId],_store,_storage,host) => {
+    await ratingTarget(host,account,chatId,messageId)
+    const {rating,details}=await call<Feedback>(host,'turns.feedback',{chatId,messageId})
+    await requireAccount(host,account)
+    return {rating:rating ?? 0,score:details?.score ?? 0,reason:details?.reason ?? '',comment:details?.comment ?? ''}
+  },
+  writeRating: async ([account,chatId,messageId,rating,score,reason,comment],_store,_storage,host) => {
+    await ratingTarget(host,account,chatId,messageId)
+    if (rating === 0) {
+      await call(host,'turns.unrate',{chatId,messageId})
+    } else {
+      const details={score:score || undefined,reason:reason || undefined,comment:comment.trim() || undefined}
+      await call(host,'turns.rate',{chatId,messageId,rating,details})
+    }
+    return {id:messageId}
+  },
   transcript: async ([id], _store, _storage, host) => {
     const empty = { title: '', rows: [], hasOlder: false, branchable: false, deletable: false, continuable: false, comparable:false, streaming: false, readOnly: false, error: false }
     if (!host?.available) return empty
@@ -285,9 +324,7 @@ export const sources: Sources = {
     const visible = chat.messages.filter(m => !m.hidden)
     const last = visible.at(-1)
     const readOnly = chat.readOnly || chat.summary.readOnly
-    const streaming = chat.summary.answering || chat.messages.some(m =>
-      m.streaming || (m.comparison?.length && m.versions?.some(v=>v.streaming)),
-    )
+    const streaming = answering(chat)
     const suggestions = !readOnly && !streaming && last?.role === 'assistant' && !last.queued && !last.serverRows?.length
       ? last.blocks?.find(b => b.kind === 'followUps')?.followUps ?? [] : []
     return {
@@ -314,6 +351,7 @@ export const sources: Sources = {
           actions: assistant ? footer(m.answer) : !report && m.role === 'user'
             ? (m.questionActions ?? []).filter(id => ['edit','copy','delete'].includes(id)).map(id => ({id,enabled:true}))
             : [],
+          rating: ratingFor(m,chat),
           editable: assistant && !!m.answer && !!chat.abilities.branch && !chat.readOnly && !chat.summary.readOnly &&
             !m.queued && !m.errorCode && !m.streaming && !m.comparison?.length && !!m.id,
           queued: assistant && m.queued ? {

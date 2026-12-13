@@ -1634,3 +1634,35 @@ test "edited follow-up keeps its replies until a previous or next question is se
   answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","author":"","body":"First","files":[],"report":false,"mine":true,"actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[{"id":"old","position":1,"body":"Before","author":"","current":false,"selectable":true,"index":0,"streaming":false,"sources":[{"position":1,"label":"Elm","snippet":"Trees"}],"usage":{"percent":"25%","used":"128","total":"512","generationRate":"18.4","generationTokens":"18","promptRate":"","promptTokens":"","reasoningTokens":"","totalTokens":"128","totalSeconds":"0.64","queueSeconds":"0.005","loadSeconds":"","incomplete":true}},{"id":"leaf","position":2,"body":"First","author":"","current":true,"selectable":false,"index":-1,"streaming":false,"sources":[],"usage":null}],"editable":false,"comparison":[],"suggestions":[]}],"branchable":true,"deletable":true,"continuable":false,"readOnly":false,"streaming":true,"error":false}
   clock data
   expect disabled "previous-question-leaf"
+
+test "a Mac rating waits for disclosure and keeps the comment on failure" on macos
+  answer source accounts with {"adding":false,"rows":[{"id":"garden","kind":"openWebUi","name":"Garden","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
+  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","author":"Elm","body":"A maple leaf.","files":[],"report":false,"mine":false,"actions":[],"queued":null,"sections":[],"versions":[],"editable":true,"comparison":[],"suggestions":[],"rating":0}],"branchable":true,"deletable":false,"continuable":false,"readOnly":false,"streaming":false,"error":false}
+  answer source readRating with {"rating":-1,"score":3,"reason":"other","comment":"Details"}
+  fail source writeRating times 1
+  clock data
+  tap "chat-a"
+  clock settle
+  clock data
+  tap "rate-leaf"
+  clock settle
+  clock data
+  expect tree has "rating-disclosure"
+  expect enabled "remove-rating"
+  expect tree has "score-3"
+  expect text "rating-comment" == "Details"
+  tap "rating-up"
+  expect tree missing "score-3"
+  tap "score-9"
+  tap "reason-attention_to_detail"
+  tap "save-rating"
+  clock data
+  clock settle
+  expect tree has "rating-disclosure"
+  expect text "rating-comment" == "Details"
+  tap "cancel-rating"
+  clock settle
+  expect tree missing "save-rating"
+  expect tree has "rate-leaf"

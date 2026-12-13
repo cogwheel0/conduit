@@ -1,6 +1,7 @@
 {
   "@@locale": "es",
   "appTitle": "Conduit",
+  "answerRatingDisclosure": "Al guardar, se envían tu valoración y una copia de esta conversación a Open WebUI. Los administradores del servidor pueden leer ambas.",
   "serverIncompatibleTitle": "Servidor no compatible",
   "serverIncompatibleMessage": "Este servidor ejecuta Open WebUI {serverVersion}, que es más reciente de lo que admite esta app (hasta {maxVersion}).",
   "serverIncompatibleResolution": "Para continuar, baja la versión de tu servidor a {maxVersion} o anterior, o espera a una actualización de la app que añada compatibilidad.",

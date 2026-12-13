@@ -1053,3 +1053,49 @@ test('a companion completion can refresh the thread without replaying itself', a
   await show('oak')
   expect(scopes).toEqual(['oak','','oak','oak'])
 })
+
+test('ratings stay on the current saved answer and its account through review and removal',async()=>{
+  let account='garden',branch=true,answer='leaf',streaming=false,switchDuringRead=false
+  const writes:unknown[]=[]
+  const host:NativeModule={
+    available:true,watch(){},call(){throw Error('No synchronous RPC')},
+    async later({method,params}){
+      if(method==='accounts.list')return {result:{primary:'openWebUi',activeAccountId:account}}
+      if(method==='chats.get')return {result:{chat:{
+        summary:{id:'tree',readOnly:false,answering:streaming},abilities:{branch},
+        messages:[{role:'assistant',id:answer,answer:{footerActions:[]},rating:-1}],
+      }}}
+      if(method==='turns.feedback'){
+        if(switchDuringRead)account='meadow'
+        return {result:{rating:-1,details:{score:3,reason:'too_verbose',comment:'Shorter'}}}
+      }
+      if(method==='turns.rate'||method==='turns.unrate')writes.push({method,params})
+      return {result:{}}
+    },
+  }
+  const env=[{} as Store,{} as Storage,host] as const
+  const read=()=>sources.readRating(['garden','tree','leaf'],...env)
+  const save=()=>sources.writeRating(['garden','tree','leaf',1,9,'attention_to_detail','  Clear  '],...env)
+  expect(await read()).toEqual({rating:-1,score:3,reason:'too_verbose',comment:'Shorter'})
+  expect(writes).toHaveLength(0)
+  branch=false
+  await expect(save()).rejects.toThrow()
+  branch=true
+  streaming=true
+  await expect(save()).rejects.toThrow()
+  streaming=false
+  answer='new'
+  await expect(save()).rejects.toThrow()
+  answer='leaf'
+  switchDuringRead=true
+  await expect(read()).rejects.toThrow()
+  await expect(save()).rejects.toThrow()
+  expect(writes).toHaveLength(0)
+  account='garden'
+  await save()
+  await sources.writeRating(['garden','tree','leaf',0,0,'',''],...env)
+  expect(writes).toEqual([
+    {method:'turns.rate',params:{chatId:'tree',messageId:'leaf',rating:1,details:{score:9,reason:'attention_to_detail',comment:'Clear'}}},
+    {method:'turns.unrate',params:{chatId:'tree',messageId:'leaf'}},
+  ])
+})

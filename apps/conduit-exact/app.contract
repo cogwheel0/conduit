@@ -17,6 +17,7 @@ routes nav
     models "/models"
     comparison "/comparison"
     merge "/merge"
+    rating "/rating"
 
 shape Draft
   id: string
@@ -353,7 +354,14 @@ shape ComparedAnswer
   sections: Part[]
   merged: string
 
+shape Feedback
+  rating: number
+  score: number
+  reason: string
+  comment: string
+
 shape Message
+  rating: option<number>
   comparison: ComparedAnswer[]
   suggestions: Choice[]
   sections: Part[]
@@ -626,6 +634,22 @@ component App
   derive canSend = not folderMismatch and not mismatch and not editingQueue and (textValue.trim() != "" or (tray.length > 0 and destination.id == "hermes"))
   mutation recovered as shape Recovery refreshes thread, history
   derive effortWarning = match recovered { case some(r) => r.id == active and not r.effortCleared, case none => false }
+  mutation existingRating as shape Feedback then populateRating
+  mutation submittedRating as shape Reply refreshes thread then closeRating
+  state ratingChat = ""
+  state ratingAccount = ""
+  state ratingMessage = ""
+  state ratingLoaded = false
+  state hadRating = false
+  state ratingThumb = 0
+  state ratingScore = 0
+  state ratingReason = ""
+  state ratingComment = ""
+  state ratingAttempt = false
+  derive reviewing = top(nav).name == "rating" and ratingAccount != "" and ratingAccount == openAccount and active == ratingChat
+  derive ratingCurrent = reviewing and canBranch and not busy and current(people) and thread.rows.filter(m => m.id == ratingMessage and m.rating != none).length == 1
+  derive ratingSaving = pending(submittedRating)
+  derive ratingReasons = ratingThumb == 1 ? [Choice(id="accurate_information", name=t("desktopRatingReasonAccurate")), Choice(id="followed_instructions_perfectly", name=t("desktopRatingReasonFollowedInstructions")), Choice(id="showcased_creativity", name=t("desktopRatingReasonCreative")), Choice(id="positive_attitude", name=t("desktopRatingReasonPositive")), Choice(id="attention_to_detail", name=t("desktopRatingReasonDetail")), Choice(id="thorough_explanation", name=t("desktopRatingReasonThorough")), Choice(id="other", name=t("openWebUiPromptOther"))] : [Choice(id="dont_like_the_style", name=t("desktopRatingReasonStyle")), Choice(id="too_verbose", name=t("desktopRatingReasonVerbose")), Choice(id="not_helpful", name=t("desktopRatingReasonNotHelpful")), Choice(id="not_factually_correct", name=t("desktopRatingReasonNotCorrect")), Choice(id="didnt_fully_follow_instructions", name=t("desktopRatingReasonNotFollowed")), Choice(id="refused_when_it_shouldnt_have", name=t("desktopRatingReasonRefused")), Choice(id="being_lazy", name=t("desktopRatingReasonLazy")), Choice(id="other", name=t("openWebUiPromptOther"))]
   mutation copied as shape Copy then toClipboard
   state sharingFrom = ""
   state copyingFrom = ""
@@ -1130,13 +1154,15 @@ component App
       term = ""
       nav = top(nav).name == "chat" or top(nav).name == "actions" ? replace(nav, url) : go(nav, url)
   action back
-    if not folderBusy and not pending(selectedVersion) and not working and not attaching and not sending and not pending(queued) and not saving
+    if not ratingSaving and not folderBusy and not pending(selectedVersion) and not working and not attaching and not sending and not pending(queued) and not saving
       if revising
         if not pending(revised)
           if dirtyRevision
             showModal("discard-revision")
           else
             closeRevision()
+      else if top(nav).name == "rating"
+        closeRating()
       else if comparing and compareSlot != ""
         pickSlot("")
       else if top(nav).name == "project"
@@ -1309,6 +1335,51 @@ component App
   action recover(id: string, kind: string)
     if not thread.readOnly and not pending(recovered)
       send recovered = recoverAnswer(active, id, kind)
+  action reviewRating(id: string)
+    if canBranch and not busy and current(people) and openAccount != "" and not pending(existingRating)
+      ratingChat = active
+      ratingAccount = openAccount
+      ratingMessage = id
+      ratingLoaded = false
+      ratingAttempt = false
+      nav = push(nav, "/rating")
+      send existingRating = readRating(openAccount, active, id)
+  action retryRating
+    send existingRating = readRating(ratingAccount, ratingChat, ratingMessage)
+  action populateRating
+    if reviewing
+      match existingRating
+        case some(r)
+          hadRating = r.rating != 0
+          ratingThumb = r.rating
+          ratingScore = r.score
+          ratingReason = r.reason
+          ratingComment = r.comment
+          ratingLoaded = true
+        case none
+  action chooseThumb(value: number)
+    if ratingThumb != value
+      ratingThumb = value
+      ratingScore = 0
+      ratingReason = ""
+  action chooseScore(value: number)
+    ratingScore = ratingScore == value ? 0 : value
+  action chooseReason(value: string)
+    ratingReason = ratingReason == value ? "" : value
+  action describeRating(value: string)
+    ratingComment = value
+  action saveRating(remove: bool)
+    if ratingCurrent and ratingLoaded and not ratingSaving and (remove ? hadRating : ratingThumb != 0)
+      ratingAttempt = true
+      send submittedRating = writeRating(ratingAccount, ratingChat, ratingMessage, remove ? 0 : ratingThumb, ratingScore, ratingReason, ratingComment)
+  action closeRating
+    ratingAccount = ""
+    ratingChat = ""
+    ratingMessage = ""
+    ratingComment = ""
+    ratingLoaded = false
+    if top(nav).name == "rating"
+      nav = back(nav)
   action copyMessage(id: string)
     copyingFrom = active
     send copied = messageText(active, id)
@@ -2131,6 +2202,12 @@ component App
                             else if not thread.readOnly and (a.id == "retry" or a.id == "retry-without-effort")
                               button min-width=48 min-height=48 press=restart(m.id, a.id) disabled=(not a.enabled or busy) testId=`${a.id}-${m.id}`
                                 text (a.id == "retry" ? t("retry") : t("retryWithoutReasoningEffort")) overflow-wrap="break-word"
+                          if windowState.platform == "macos" and canBranch and openAccount != "" and not streaming
+                            match m.rating
+                              case some(vote)
+                                button min-height=48 press=reviewRating(m.id) disabled=(busy or pending(existingRating) or not current(people)) testId=`rate-${m.id}`
+                                  text (vote == 1 ? t("desktopGoodResponse") : vote == -1 ? t("desktopBadResponse") : t("desktopRateThisAnswer")) overflow-wrap="break-word"
+                              case none
                           if m.editable and not thread.readOnly and not streaming
                             button min-width=48 min-height=48 press=beginRevision(m.id, false, "") disabled=busy aria-label=t("desktopEditAnswerLabel") testId=`revise-${m.id}`
                               image "symbol:pencil"
@@ -2309,6 +2386,51 @@ component App
                 else
                   button min-width=48 min-height=48 press=post disabled=(not canSend or busy or targetModel == "" or failed(thread) or pending(thread)) buttonStyle="filled" margin="4px 0" retainFocus=true aria-label=t("send") testId="send"
                     image "symbol:send"
+        if e.name == "rating"
+          column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="rating-form" position="absolute" inset=0
+            header display="flex" align-items="center" padding="8px 12px" gap=8 flex-wrap="wrap"
+              button id="back" press=back disabled=ratingSaving testId="cancel-rating"
+                text t("cancel")
+              h2 t("desktopRatingSheetTitle") flex="1 1 8rem" min-width=0 overflow-wrap="break-word"
+            list id="rating-form" appearance="none" flex=1 min-height=0
+              if not reviewing or (not ratingCurrent and not pending(thread) and not pending(people) and not ratingSaving)
+                text t("desktopRatingLoadFailed") role="alert" padding=16 overflow-wrap="break-word"
+              else if not ratingLoaded
+                if failed(existingRating)
+                  text t("desktopRatingLoadFailed") role="alert" padding=16 overflow-wrap="break-word"
+                  button min-height=48 press=retryRating testId="retry-rating"
+                    text t("retry")
+                else
+                  progress aria-label=t("loadingContent")
+              else
+                column gap=10 padding="12px 16px"
+                  text t("desktopRatingSheetQuestion") font="-exact-headline" overflow-wrap="break-word"
+                  row gap=8 flex-wrap="wrap"
+                    for vote in [1, -1] key=vote
+                      button min-height=48 press=chooseThumb(vote) aria-pressed=(ratingThumb == vote) disabled=ratingSaving testId=(vote == 1 ? "rating-up" : "rating-down")
+                        text (vote == 1 ? t("desktopGoodResponse") : t("desktopBadResponse")) overflow-wrap="break-word"
+                  if ratingThumb != 0
+                    text t("desktopRatingScore") font="-exact-headline"
+                    row gap=6 flex-wrap="wrap"
+                      for score in (ratingThumb == 1 ? [6, 7, 8, 9, 10] : [1, 2, 3, 4, 5]) key=score
+                        button min-height=48 min-width=48 press=chooseScore(score) disabled=ratingSaving aria-pressed=(ratingScore == score) aria-label=t("desktopRatingScoreOf", score=score) testId=`score-${score}`
+                          text `${score}`
+                    text t("desktopRatingWhy") font="-exact-headline"
+                    row gap=6 flex-wrap="wrap"
+                      for reason in ratingReasons key=reason.id
+                        button min-height=48 press=chooseReason(reason.id) disabled=ratingSaving aria-pressed=(ratingReason == reason.id) testId=`reason-${reason.id}`
+                          text reason.name overflow-wrap="break-word"
+                  textarea value=ratingComment input=describeRating disabled=ratingSaving aria-label=t("desktopRatingComment") placeholder=t("desktopRatingCommentPlaceholder") rows=3 min-height=88 width="100%" testId="rating-comment"
+                  if ratingAttempt and failed(submittedRating)
+                    text t("desktopRatingNotSaved") role="alert" overflow-wrap="break-word"
+            if reviewing and ratingLoaded
+              text t("answerRatingDisclosure") padding="8px 16px" overflow-wrap="break-word" testId="rating-disclosure"
+              row flex-wrap="wrap" padding="8px 16px" gap=8
+                if hadRating
+                  button min-height=48 press=saveRating(true) disabled=(not ratingCurrent or ratingSaving) destructive=true testId="remove-rating"
+                    text t("desktopRemoveRating") overflow-wrap="break-word"
+                button min-height=48 press=saveRating(false) disabled=(not ratingCurrent or ratingThumb == 0 or ratingSaving) buttonStyle="filled" testId="save-rating"
+                  text t("save")
         if e.name == "merge"
           column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="merge-list" position="absolute" inset=0
             header display="flex" align-items="center" padding="8px 12px" gap=8 flex-wrap="wrap"
