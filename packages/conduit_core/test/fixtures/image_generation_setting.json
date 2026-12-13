@@ -1,0 +1,8 @@
+[
+  {"models": [], "show": false},
+  {"models": [{}], "show": false},
+  {"models": [{"openrouter": true}, {"image_generation": true}], "show": false},
+  {"models": [{"openrouter": true, "image_generation": false}], "show": false},
+  {"models": [{"openrouter": false, "image_generation": true}], "show": false},
+  {"models": [{}, {"openrouter": true, "image_generation": true}], "show": true}
+]

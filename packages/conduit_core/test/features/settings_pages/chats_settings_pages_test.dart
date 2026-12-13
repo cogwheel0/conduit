@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/settings_pages/chats_settings_pages.dart';
 import 'package:conduit_core/features/settings_pages/models/settings_page.dart';
@@ -44,6 +47,28 @@ SettingsRow _row(SettingsPage page, String id) => page.sections
     .singleWhere((row) => row.id == id);
 
 void main() {
+  test(
+    'the image model setting needs one OpenRouter model that makes images',
+    () {
+      final cases = jsonDecode(
+        File('test/fixtures/image_generation_setting.json').readAsStringSync(),
+      ) as List<dynamic>;
+      for (final entry in cases.cast<Map<String, dynamic>>()) {
+        final capabilities = (entry['models'] as List<dynamic>)
+            .cast<Map<String, dynamic>>();
+        final models = [
+          for (final (i, flags) in capabilities.indexed)
+            Model(id: 'm$i', name: 'Model $i', capabilities: flags),
+        ];
+        expect(
+          showImageGenerationModel(models),
+          entry['show'],
+          reason: '$capabilities',
+        );
+      }
+    },
+  );
+
   group('Chats', () {
     // One row per thing that changes what the page holds. Direct, Apple,
     // Hermes, LibreChat and no account at all reach the page the same way:

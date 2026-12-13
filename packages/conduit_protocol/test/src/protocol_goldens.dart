@@ -1014,6 +1014,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "device": "Studio Mac · Garage lab"
     }
   ],
+  "showImageGenerationModel": false,
   "selectedId": "gpt-4o",
   "featuredIds": [],
   "moreSections": [],
@@ -9773,6 +9774,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "capabilities": []
     }
   ],
+  "showImageGenerationModel": false,
   "selectedId": "fake-model",
   "featuredIds": [
     "fake-model"
@@ -13153,6 +13155,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "capabilities": []
     }
   ],
+  "showImageGenerationModel": false,
   "selectedId": "agent:buildbox:codex:gpt-5.1",
   "featuredIds": [],
   "moreSections": [],

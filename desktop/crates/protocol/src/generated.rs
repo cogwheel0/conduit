@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-6d27160e6098";
+pub const PROTOCOL_VERSION: &str = "wire-c5f98dd702d5";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -13600,6 +13600,11 @@ pub struct ModelSummary {
 pub struct ModelList {
     #[serde(default)]
     pub models: Vec<ModelSummary>,
+    /// Show the default image generation model setting. One catalog model
+    /// must offer both OpenRouter and image generation. Hidden selections
+    /// and terminal agents do not count. Re-read on `models.changed`.
+    #[serde(default)]
+    pub show_image_generation_model: bool,
     /// The one new turns use when the caller does not name another. Null
     /// when the server offers none, which the composer shows rather than
     /// discovering at send time.

@@ -67,6 +67,11 @@ abstract class ModelList with _$ModelList {
   const factory ModelList({
     @Default(<ModelSummary>[]) List<ModelSummary> models,
 
+    /// Show the default image generation model setting. One catalog model
+    /// must offer both OpenRouter and image generation. Hidden selections
+    /// and terminal agents do not count. Re-read on `models.changed`.
+    @Default(false) bool showImageGenerationModel,
+
     /// The one new turns use when the caller does not name another. Null
     /// when the server offers none, which the composer shows rather than
     /// discovering at send time.

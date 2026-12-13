@@ -25,6 +25,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesFastTierSelectionProvider;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
     show libreChatModelSection;
+import 'package:conduit_core/features/settings_pages/chats_settings_pages.dart'
+    show showImageGenerationModel;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
     show
@@ -347,8 +349,7 @@ final class ModelsService {
     _events?.emit(ConduitEventSpecs.modelsChanged, null);
   }
 
-  /// Publishes `models.changed` when the ids on offer change, or the model
-  /// the next turn runs with.
+  /// Publishes `models.changed` for catalog, image setting and selection changes.
   ///
   /// A direct connection's models are discovered after it is saved, over
   /// the network, so the list a window fetched straight after saving did
@@ -381,6 +382,7 @@ final class ModelsService {
       _container.listen<int>(tetherDevicesProvider, (_, _) => _announce()),
     ]);
     List<String>? last;
+    var images = false;
     _watches.add(
       _container.listen<AsyncValue<List<core.Model>>>(modelsProvider, (
         _,
@@ -391,9 +393,13 @@ final class ModelsService {
         final ids = models.map((model) => model.id).toList(growable: false);
         final previous = last;
         last = ids;
-        if (previous == null || _sameIds(previous, ids)) return;
-        _announce();
-      }),
+        final offered = showImageGenerationModel(models);
+        final changed = images != offered;
+        images = offered;
+        if (previous != null && (changed || !_sameIds(previous, ids))) {
+          _announce();
+        }
+      }, fireImmediately: true),
     );
   }
 
@@ -528,6 +534,7 @@ final class ModelsService {
         : null;
     final summarize = _summarizer(_container);
     final plain = ModelList(
+      showImageGenerationModel: showImageGenerationModel(models),
       models: [...models, ?hidden].map(summarize).toList(growable: false),
       selectedId: selectedId,
       agents: agents.map(summarize).toList(growable: false),
