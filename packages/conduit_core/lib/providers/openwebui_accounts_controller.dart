@@ -235,6 +235,11 @@ class OpenWebUiAccountsController {
   /// would leave the sign-out acting on an active account it read before.
   Future<void> _lastChange = Future<void>.value();
 
+  /// The registry can already have dropped the old account while the
+  /// active server is still resolving. Observers that publish a list wait
+  /// for the handover to settle before taking their snapshot.
+  Future<void> get settled => _lastChange;
+
   Future<T> _afterLastChange<T>(Future<T> Function() change) {
     final result = _lastChange.then((_) => change());
     _lastChange = result.then<void>((_) {}, onError: (_, _) {});

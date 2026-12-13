@@ -834,7 +834,10 @@ final class AccountsService {
     if (_announceScheduled) return;
     _announceScheduled = true;
     scheduleMicrotask(() async {
+      if (_disposed) return;
+      await _controller.settled;
       _announceScheduled = false;
+      if (_disposed) return;
       try {
         _announce(await list());
       } on Object catch (error) {
