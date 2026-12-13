@@ -1,0 +1,251 @@
+import 'dart:async';
+
+import 'package:conduit_core/features/notes/services/deleted_note_draft_recovery.dart';
+import 'package:conduit_core/features/notes/utils/note_access.dart';
+import 'package:conduit_core/features/notes/utils/note_page_data.dart';
+import 'package:conduit_core/models/note.dart';
+
+bool noteEditorHasPage(Note note, String pageId) =>
+    pageId == kNoteMainPageId ||
+    (note.isMultiPage && note.data.pages.any((page) => page.id == pageId));
+
+enum NoteSaveResult {
+  unchanged,
+  blocked,
+  sessionChanged,
+  stale,
+  saved,
+  failed,
+  denied,
+  missingPage,
+}
+
+/// The page and text captured before a write. A concurrent attachment may
+/// have added links to the stored data by the time the note lock is taken.
+final class NoteEditorWrite {
+  const NoteEditorWrite({
+    required this.pageId,
+    required this.draft,
+    required this.linkBase,
+    required this.untitled,
+  });
+
+  final String pageId;
+  final NoteDraftSnapshot draft;
+  final String linkBase;
+  final String untitled;
+
+  String resolvedTitle(String raw) =>
+      raw.trim().isEmpty ? untitled : raw.trim();
+  String get title => resolvedTitle(draft.title);
+  Map<String, dynamic> get data => noteContentData(draft.markdown);
+  Map<String, dynamic> merge(Map<String, dynamic> existing) => noteContentData(
+    mergeNoteFileLinks(
+      base: linkBase,
+      stored: notePageMarkdown(existing, pageId),
+      mine: draft.markdown,
+    ),
+  );
+
+  bool editedSince(NoteDraftSnapshot now) =>
+      now.title.trim() != draft.title.trim() || now.markdown != draft.markdown;
+}
+
+enum NoteRefreshResult { stale, preserved, loaded, cleared, recovering }
+
+/// Persistence state of one open editor. The host owns the document and reads
+/// its markdown only at save/refresh boundaries, never on each keystroke.
+final class NoteEditorPersistence {
+  Timer? _timer;
+  bool dirty = false;
+  bool writeRefused = false;
+  bool pageMissing = false;
+  String savedMarkdown = '';
+  int _refresh = 0;
+  int _write = 0;
+
+  bool readOnly(NoteWriteAccess? access) =>
+      writeRefused || pageMissing || access != NoteWriteAccess.allowed;
+
+  void cancel() => _timer?.cancel();
+
+  void schedule(Duration delay, void Function() action) {
+    cancel();
+    _timer = Timer(delay, action);
+  }
+
+  void debounce({required void Function() save, void Function()? retry}) =>
+      schedule(const Duration(milliseconds: 800), retry ?? save);
+
+  void refuseWrite() {
+    cancel();
+    _write++;
+    writeRefused = true;
+  }
+
+  void keepMissingPage() {
+    cancel();
+    _write++;
+    pageMissing = true;
+    dirty = true;
+  }
+
+  void recovered(String markdown, {required bool edited}) {
+    _write++;
+    _refresh++;
+    savedMarkdown = markdown;
+    pageMissing = false;
+    writeRefused = false;
+    dirty = edited;
+  }
+
+  void discard(void Function() forgetRetry) {
+    cancel();
+    forgetRetry();
+    _write++;
+    _refresh++;
+    dirty = false;
+    pageMissing = false;
+  }
+
+  bool changed(NoteDraftSnapshot draft, String storedTitle) =>
+      draft.title != storedTitle || draft.markdown != savedMarkdown;
+
+  /// A padded or empty title from storage need not be rewritten on exit.
+  bool unsaved(NoteEditorWrite write, String storedTitle) =>
+      (write.draft.title != storedTitle && write.title != storedTitle) ||
+      write.draft.markdown != savedMarkdown;
+
+  Future<bool> flush({
+    required bool Function() open,
+    required bool Function() unsavedText,
+    required Future<void> Function() save,
+    required void Function() retry,
+  }) async {
+    cancel();
+    // Each write only covers the snapshot it started with.
+    for (
+      var round = 0;
+      round < 3 && open() && (dirty || unsavedText());
+      round++
+    ) {
+      await save();
+    }
+    if (!open()) return false;
+    if (!dirty && !unsavedText()) return true;
+    retry();
+    return false;
+  }
+
+  Future<NoteSaveResult> save({
+    required NoteEditorWrite write,
+    required String storedTitle,
+    required bool auto,
+    required NoteWriteAccess access,
+    required bool Function() currentSession,
+    required bool Function() currentPage,
+    required NoteDraftSnapshot Function() readDraft,
+    required Future<Note?> Function(NoteEditorWrite) persist,
+    required void Function(Note) accept,
+    required Future<Note?> Function() readStored,
+    required void Function(Note?) missing,
+  }) async {
+    if (pageMissing) return NoteSaveResult.blocked;
+    if (auto && !changed(write.draft, storedTitle)) {
+      dirty = false;
+      return NoteSaveResult.unchanged;
+    }
+    if (readOnly(access)) return NoteSaveResult.blocked;
+    if (!currentSession()) {
+      cancel();
+      return NoteSaveResult.sessionChanged;
+    }
+    final ticket = ++_write;
+    NoteSaveResult? obsolete() {
+      if (ticket != _write || !currentPage()) return NoteSaveResult.stale;
+      if (!currentSession()) return NoteSaveResult.sessionChanged;
+      return null;
+    }
+
+    final Note? stored;
+    try {
+      stored = await persist(write);
+    } on NoteWriteDeniedException {
+      final rejected = obsolete();
+      if (rejected != null) return rejected;
+      refuseWrite();
+      return NoteSaveResult.denied;
+    } on NotePageMissingException {
+      final rejected = obsolete();
+      if (rejected != null) return rejected;
+      cancel();
+      Note? replacement;
+      try {
+        replacement = await readStored();
+      } catch (_) {
+        // An unreadable row still leaves a draft with nowhere to save.
+      }
+      final superseded = obsolete();
+      if (superseded != null) return superseded;
+      final current = readDraft();
+      if (replacement != null &&
+          !noteEditorHasPage(replacement, write.pageId) &&
+          current.markdown == savedMarkdown) {
+        // The edit was undone while the save ran. The host can show main.
+        dirty = write.resolvedTitle(current.title) != replacement.title;
+        accept(replacement);
+      } else {
+        keepMissingPage();
+        missing(replacement);
+      }
+      return NoteSaveResult.missingPage;
+    }
+    final rejected = obsolete();
+    if (rejected != null) return rejected;
+    if (stored == null) return NoteSaveResult.failed;
+    savedMarkdown = write.draft.markdown;
+    dirty = write.editedSince(readDraft());
+    accept(stored);
+    return NoteSaveResult.saved;
+  }
+
+  /// A pull may remove the row even after the initial edit was flushed.
+  /// In that case either the initial draft or later typing needs recovery.
+  Future<NoteRefreshResult> refresh({
+    required bool hadDraft,
+    required bool Function() current,
+    required Future<void> Function() save,
+    required Future<void> Function() pull,
+    required Future<void> Function() reconcile,
+    required Future<Note?> Function() read,
+    required Future<void> Function() recover,
+    required void Function(Note?) publish,
+  }) async {
+    final ticket = ++_refresh;
+    bool active() => ticket == _refresh && current();
+    if (dirty) {
+      cancel();
+      await save();
+    }
+    if (!active()) return NoteRefreshResult.stale;
+    try {
+      await pull();
+      if (!active()) return NoteRefreshResult.stale;
+      await reconcile();
+    } catch (_) {
+      // Even offline the local row can be newer than the editor.
+    }
+    if (!active()) return NoteRefreshResult.stale;
+    final beforeRead = _write;
+    final note = await read();
+    if (!active() || beforeRead != _write) return NoteRefreshResult.stale;
+    if (note == null && (hadDraft || dirty)) {
+      dirty = true;
+      await recover();
+      return NoteRefreshResult.recovering;
+    }
+    if (dirty) return NoteRefreshResult.preserved;
+    publish(note);
+    return note == null ? NoteRefreshResult.cleared : NoteRefreshResult.loaded;
+  }
+}

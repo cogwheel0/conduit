@@ -1,0 +1,37 @@
+{
+  "initial":{"storedTitle":"Oak","savedMarkdown":"seed","pageId":"leaf","untitled":"Untitled"},
+  "saves":[
+    {"text":"seed","events":[],"result":"unchanged","dirty":false},
+    {"text":"bud","access":"unknown","events":[],"result":"blocked","dirty":true},
+    {"text":"bud","session":"before","events":[],"result":"sessionChanged","dirty":true},
+    {"text":"bud","session":"during","events":["persist"],"result":"sessionChanged","dirty":true},
+    {"text":"bud","title":"  ","storedAs":"Untitled","events":["persist","accept"],"result":"saved","dirty":false},
+    {"text":"bud","laterText":"bloom","events":["persist","accept"],"result":"saved","dirty":true},
+    {"text":"bud","failure":"denied","events":["persist"],"result":"denied","dirty":true,"refused":true},
+    {"text":"bud","failure":"missing","events":["persist","read","keep"],"result":"missingPage","dirty":true,"missing":true},
+    {"text":"bud","failure":"missing","switchOnRead":true,"events":["persist","read"],"result":"stale","dirty":true},
+    {"text":"bud","failure":"missing","readError":true,"events":["persist","read","keep"],"result":"missingPage","dirty":true,"missing":true},
+    {"text":"bud","failure":"missing","storedMain":true,"laterText":"seed","events":["persist","read","accept"],"result":"missingPage","dirty":false},
+    {"text":"bud","refusedDuringWrite":true,"events":["persist"],"result":"stale","dirty":true,"refused":true},
+    {"text":"bud","failure":"null","events":["persist"],"result":"failed","dirty":true}
+  ],
+  "refresh":[
+    {"events":["pull","reconcile","read","load"],"result":"loaded"},
+    {"offline":true,"events":["pull","read","load"],"result":"loaded"},
+    {"sessionChange":true,"events":["pull"],"result":"stale"},
+    {"deleted":true,"events":["pull","reconcile","read","clear"],"result":"cleared"},
+    {"deleted":true,"initialEdit":true,"events":["save","pull","reconcile","read","recover"],"result":"recovering"},
+    {"deleted":true,"editDuringRead":true,"events":["pull","reconcile","read","recover"],"result":"recovering"},
+    {"editDuringRead":true,"events":["pull","reconcile","read"],"result":"preserved"}
+  ],
+  "debounce":[
+    {"elapsedMs":799,"events":[]},
+    {"elapsedMs":800,"events":["save"]},
+    {"elapsedMs":800,"retry":true,"events":["retry"]},
+    {"elapsedMs":800,"retry":true,"discard":true,"events":["forget"]}
+  ],
+  "leave":[
+    {"cleanAfter":2,"writes":2,"leave":true},
+    {"cleanAfter":4,"writes":3,"leave":false}
+  ]
+}
