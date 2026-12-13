@@ -287,6 +287,18 @@ shape Choice
   id: string
   name: string
 
+shape ModelControl
+  key: string
+  name: string
+  detail: string
+  value: string
+  choices: Choice[]
+
+fn controlName(c: ModelControl): string = c.key == "reasoning_effort" ? t("reasoningEffort") : c.key == "service_tier" ? t("modelControlServiceTier") : c.name
+fn effortLabel(v: string, other: string): string = v == "automatic" ? t("ollamaThinkingAutomatic") : v == "low" ? t("reasoningEffortLow") : v == "medium" ? t("reasoningEffortMedium") : v == "high" ? t("reasoningEffortHigh") : v == "light" ? t("reasoningEffortLight") : v == "moderate" ? t("reasoningEffortModerate") : v == "deep" ? t("reasoningEffortDeep") : v == "minimal" ? t("reasoningEffortMinimal") : v == "xhigh" ? t("reasoningEffortExtraHigh") : v == "max" ? t("reasoningEffortMaximum") : v == "none" ? t("reasoningEffortNone") : other
+fn controlChoice(c: ModelControl, o: Choice): string = c.key == "reasoning_effort" ? effortLabel(o.id, o.name) : o.name
+fn controlSelection(c: ModelControl): string = match c.choices.filter(o => o.id == c.value).at(0) { case some(o) => controlChoice(c, o), case none => t("defaultLabel") }
+
 shape OllamaRef
   profileId: string
   remoteModelId: string
@@ -919,7 +931,13 @@ component App
   derive choosingDefault = top(nav).name == "defaults"
   derive memoryCurrent = memoryTarget == "" or (current(catalog) and catalog.connections.filter(c => c.id == memoryId and c.ollama and c.editable and c.enabled).length > 0)
   derive memoryAvailable = memoryTarget == "" or (memoryCurrent and match memoryList { case some(r) => r.lifecycle and not r.cloud and r.models.filter(m => m.id == memoryTarget).length > 0, case none => false })
-  derive modelBusy = pending(picked) or pending(pinnedModel) or pending(preferred)
+  state controlsOwner = ""
+  state expandedControl = ""
+  state controlAttempt = ""
+  derive controlsAccount = top(nav).name == "models" and current(people) and current(catalog) and controlsOwner == openAccount and not savedPair ? openAccount : ""
+  resource controls = modelControls(controlsAccount, active, targetModel) as shape ModelControl[] else empty()
+  mutation chosenControl as shape Reply refreshes controls
+  derive modelBusy = pending(picked) or pending(pinnedModel) or pending(preferred) or pending(chosenControl)
   derive defaultName = match catalog.models.filter(m => m.id == prefs.defaultId).at(0) { case some(m) => m.name, case none => prefs.defaultId == "" ? t("autoSelect") : prefs.defaultId }
   mutation saved as shape ProfileResult refreshes catalog, history then profileSaved
   mutation removed as shape Reply refreshes catalog, history
@@ -1553,7 +1571,19 @@ component App
       case none
   action connections
     nav = push(nav, "/connections")
+  action revealControl(key: string)
+    expandedControl = expandedControl == key ? "" : key
+    controlAttempt = ""
+  action saveControl(key: string, value: string)
+    if current(controls) and controlsAccount != "" and not modelBusy
+      controlAttempt = key
+      send chosenControl = setModelControl(controlsAccount, active, targetModel, key, value)
+  action retryControls
+    refresh controls
   action models
+    controlsOwner = openAccount
+    expandedControl = ""
+    controlAttempt = ""
     modelQuery = ""
     refresh catalog
     nav = push(nav, "/models")
@@ -3315,7 +3345,7 @@ component App
               input type="search" value=modelQuery input=filterModels placeholder=t("searchModels") aria-label=t("searchModels") testId="search-models" flex=1 min-width=0 min-height=48
             if (choosingDefault ? failed(preferred) or failed(prefs) : failed(picked) or failed(pinnedModel)) or failed(pulled)
               text t("errorMessage") role="alert"
-            if pending(pulled) or pending(catalog)
+            if pending(pulled) or pending(catalog) or pending(controls) or pending(chosenControl)
               progress aria-label=t("loadingModels")
             else if (not choosingDefault and targetModel == "") or catalog.models.length == 0 or failed(catalog)
               button press=refreshModels disabled=updating testId="retry-models" min-height=48
@@ -3323,6 +3353,38 @@ component App
             else if modelGroups.length == 0
               text t("noResults") padding=12 testId="no-models"
             list id="choices" appearance="auto" listStyle="inset-grouped" background-color="-exact-grouped-background" flex=1 min-height=0
+              if controlsAccount != "" and modelTerm == "" and targetModel != ""
+                if failed(controls)
+                  section
+                    button press=retryControls min-height=48 testId="control-retry"
+                      text t("retry")
+                else if current(controls) and controls.length > 0
+                  section
+                    header
+                      text firstName
+                    for c in controls key=c.key
+                      button press=revealControl(c.key) disabled=modelBusy min-height=48 aria-expanded=(expandedControl == c.key) testId=`control-${c.key}`
+                        column flex=1 min-width=0 align-items="flex-start"
+                          text controlName(c) overflow-wrap="break-word"
+                          text controlSelection(c) font="-exact-footnote" color="-exact-secondary-label" overflow-wrap="break-word"
+                        if expandedControl != c.key
+                          image "symbol:forward-chevron"
+                      if expandedControl == c.key
+                        if c.detail != ""
+                          row
+                            text c.detail flex=1 min-width=0 font="-exact-footnote" overflow-wrap="break-word"
+                        if controlAttempt == c.key and failed(chosenControl)
+                          row
+                            text t("errorMessage") role="alert" testId="control-refused" overflow-wrap="break-word"
+                        button press=saveControl(c.key, "") disabled=modelBusy min-height=48 testId="control-default"
+                          text t("defaultLabel") flex=1 min-width=0 overflow-wrap="break-word"
+                          if c.value == ""
+                            image "symbol:checkmark" testId="control-inherited"
+                        for o in c.choices key=o.id
+                          button press=saveControl(c.key, o.id) disabled=modelBusy min-height=48 aria-pressed=(c.value == o.id) testId=`option-${o.id}`
+                            text controlChoice(c, o) flex=1 min-width=0 overflow-wrap="break-word"
+                            if c.value == o.id
+                              image "symbol:checkmark" testId=`control-selected-${o.id}`
               if choosingDefault and modelTerm == ""
                 section
                   button press=choose("") disabled=modelBusy testId="automatic-model" min-height=48

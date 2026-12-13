@@ -493,6 +493,40 @@ test('a missing model selection does not route a turn to another connection', as
   expect(catalog.canPin).toBe(false)
 })
 
+test('server controls keep their order and never cross accounts or model identities', async () => {
+  let account='fern', modelId='oak'
+  const writes:unknown[]=[]
+  const host:NativeModule={
+    available:true,watch(){},call(){throw Error('No synchronous RPC')},
+    async later({method,params}){
+      if(method==='accounts.list')return {result:{primary:'openWebUi',activeAccountId:account}}
+      if(method==='models.setControl')writes.push(params)
+      return {result:{modelId,controls:[
+        {key:'tone',label:'Variation',value:'calm',options:[{value:'calm',label:'Calm'},{value:'bright',label:'Bright'}]},
+        {key:'service_tier',options:[{value:'custom'}]},
+      ]}}
+    },
+  }
+  const env=[{} as Store,{} as Storage,host] as const
+  const read=()=>sources.modelControls(['fern','branch','oak'],...env)
+  const set=(option:string)=>sources.setModelControl(['fern','branch','oak','tone',option],...env)
+  const controls=await read()
+  expect(controls.map(c=>c.key)).toEqual(['tone','service_tier'])
+  expect(controls[0].choices.map(c=>c.id)).toEqual(['calm','bright'])
+  expect(controls[1].choices[0].name).toBe('custom')
+  await set('bright')
+  await set('')
+  expect(writes).toEqual([
+    {modelId:'oak',chatId:'branch',key:'tone',value:'bright'},
+    {modelId:'oak',chatId:'branch',key:'tone'},
+  ])
+  modelId='elm'
+  await expect(read()).rejects.toThrow()
+  account='ash'
+  await expect(set('bright')).rejects.toThrow()
+  expect(writes).toHaveLength(2)
+})
+
 test('the picker follows the core sections and keeps hidden selections out of the choices', async () => {
   const host: NativeModule = {
     available:true, watch() {}, call() { throw Error('No synchronous RPC') },

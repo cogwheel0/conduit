@@ -19,6 +19,13 @@ type ModelList = {
   models: (Item & {connection?:string,device?:string,description?:string,pinned?:boolean,ollama?:{profileId:string,remoteModelId:string}})[], selectedId?:string, canPin?:boolean,
   featuredIds?:string[], moreSections?:{label?:string,ids:string[]}[],
 }
+type ControlList = {
+  modelId?:string,
+  controls?:Array<{
+    key:string,label?:string,description?:string,value?:string,
+    options?:Array<{value:string,label?:string}>,
+  }>,
+}
 type Summary = { id: string, title: string, readOnly: boolean, answering: boolean }
 type FooterAction = { id: string, enabled: boolean }
 type AnswerInfo = { displayName?: string, canRegenerate: boolean, footerActions: FooterAction[] }
@@ -598,6 +605,28 @@ export const sources: Sources = {
   selectModel: async ([chat,id], _store, _storage, host) => {
     await call(host, 'models.select', { ...scope(chat), id })
     return { id }
+  },
+  modelControls: async ([account,chat,modelId],_store,_storage,host) => {
+    if (!host?.available || !account || !chat || !modelId) return []
+    host.watch('models')
+    await requireAccount(host,account)
+    const list=await call<ControlList>(host,'models.controls',{...scope(chat),modelId})
+    await requireAccount(host,account)
+    if (list.modelId!==modelId) throw Error('Model unavailable')
+    return (list.controls ?? []).map(c=>({
+      key:c.key, name:c.label || c.key, detail:c.description ?? '', value:c.value ?? '',
+      choices:(c.options ?? []).map(o=>({id:o.value,name:o.label || o.value})),
+    })).filter(c=>c.choices.length)
+  },
+  setModelControl: async ([account,chat,modelId,key,value],_store,_storage,host) => {
+    if (!chat || !modelId || !key) throw Error('Missing control')
+    await requireAccount(host,account)
+    const result=await call<ControlList>(host,'models.setControl',{
+      ...scope(chat),modelId,key,...(value ? {value} : {}),
+    })
+    await requireAccount(host,account)
+    if (result.modelId!==modelId) throw Error('Model changed')
+    return {id:modelId}
   },
   pinModel: async ([chat,id,pinned], _store, _storage, host) => {
     await call(host,'models.setPinned',{...scope(chat),id,pinned})

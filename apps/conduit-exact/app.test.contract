@@ -1385,6 +1385,39 @@ test "the default can be chosen by connection and reset to the server choice"
   expect tree has "automatic-selected"
   expect tree missing "selected-elm"
 
+test "Model controls stay on the chosen model after a refusal and reset"
+  answer source accounts with {"adding":false,"rows":[{"id":"fern","name":"Fern","kind":"openWebUi","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":true,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":"Grove"}]}]}
+  answer source modelControls with [{"key":"reasoning_effort","name":"Effort","detail":"","value":"low","choices":[{"id":"low","name":"Slow"},{"id":"high","name":"Thorough"}]}]
+  clock data
+  tap "new"
+  clock settle
+  tap "models"
+  clock settle
+  clock data
+  tap "control-reasoning_effort"
+  expect tree has "control-selected-low"
+  fail source setModelControl times 1
+  tap "option-high"
+  clock data
+  clock settle
+  expect tree has "control-refused"
+  expect tree has "control-selected-low"
+  answer source setModelControl with {"id":"elm"}
+  answer source modelControls with [{"key":"reasoning_effort","name":"Effort","detail":"","value":"high","choices":[{"id":"low","name":"Slow"},{"id":"high","name":"Thorough"}]}]
+  tap "option-high"
+  clock data
+  clock settle
+  expect tree has "control-selected-high"
+  expect tree missing "control-refused"
+  answer source modelControls with [{"key":"reasoning_effort","name":"Effort","detail":"","value":"","choices":[{"id":"low","name":"Slow"},{"id":"high","name":"Thorough"}]}]
+  tap "control-default"
+  clock data
+  clock settle
+  expect tree has "control-inherited"
+  expect tree has "selected-elm"
+
 test "a pin can be undone without changing the chosen model"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":true,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":"Grove"}]}]}
