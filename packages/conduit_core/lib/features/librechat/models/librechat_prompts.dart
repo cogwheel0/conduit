@@ -164,6 +164,32 @@ Prompt? libreChatPromptFromGroup(Map<String, dynamic> group) {
 bool isLibreChatPrompt(Prompt prompt) =>
     prompt.meta?[kLibreChatPromptMetaKey] == true;
 
+/// A memory edit keeps the original key for the update route. LibreChat
+/// decides whether an empty value, a duplicate key or the token budget
+/// prevents a write.
+final class LibreChatMemoryDraft {
+  LibreChatMemoryDraft({
+    this.originalKey,
+    required String key,
+    required String value,
+  }) : key = key.trim(),
+       value = value.trim();
+
+  final String? originalKey;
+  final String key;
+  final String value;
+
+  bool get missingKey => key.isEmpty;
+  bool get validKey => RegExp(r'^[a-z_]+$').hasMatch(key);
+  String? get newKey => originalKey != null && originalKey != key ? key : null;
+}
+
+bool ownsLibreChatMemories({
+  required String? openedFor,
+  required String? active,
+  required bool primary,
+}) => primary && openedFor != null && openedFor == active;
+
 /// A memory the LibreChat server keeps about the user.
 @immutable
 final class LibreChatMemory {

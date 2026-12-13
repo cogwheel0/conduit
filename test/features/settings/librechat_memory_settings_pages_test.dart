@@ -223,6 +223,19 @@ void main() {
     );
   });
 
+  testWidgets('a stale editor cannot bypass read-only memory permissions', (
+    tester,
+  ) async {
+    final rig = await _open(tester, {
+      'work': 'Orchid',
+    }, capabilities: const LibreChatCapabilities(memories: true));
+    await rig.openPage(_work);
+    await rig.change(libreChatMemoryRowId('save', _work), true);
+    await rig.change(libreChatMemoryRowId('delete', _work), true);
+    expect(rig.memories.saves, isEmpty);
+    expect(rig.memories.deleted, isEmpty);
+  });
+
   testWidgets('a server that offers no memories says so, and is not asked '
       'for them', (tester) async {
     final rig = await _open(

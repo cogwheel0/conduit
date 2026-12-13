@@ -503,12 +503,6 @@ void _dropUnsentLibreChatTurn(dynamic ref, ChatMessage unsent) {
   });
 }
 
-/// A spec's preset, sent as the turn's parameters (model settings, tools).
-Map<String, dynamic> _libreChatParametersFor(LibreChatTarget target) =>
-    target.kind == LibreChatTargetKind.spec
-    ? Map<String, dynamic>.of(target.preset)
-    : const <String, dynamic>{};
-
 /// How an uploaded file shows on the user's message until the server's copy
 /// replaces it: the same descriptor the stored message maps to.
 Map<String, dynamic> _libreChatFileDescriptor(Map<String, dynamic> file) {
@@ -533,9 +527,9 @@ Map<String, dynamic> _libreChatFileDescriptor(Map<String, dynamic> file) {
 List<String>? reattachLibreChatFiles(dynamic ref, ChatMessage message) {
   final files = message.files;
   if (files == null || files.isEmpty) return null;
-  final uploads =
-      ref.read(libreChatUploadedFilesProvider.notifier)
-          as LibreChatUploadedFiles;
+  final uploads = ref.read(
+    libreChatUploadedFilesProvider.notifier,
+  ) as LibreChatUploadedFiles;
   final ids = <String>[];
   for (final file in files) {
     final id = file['libreChatFileId'];
@@ -602,9 +596,9 @@ Future<void> _sendLibreChatMessage(
   // Files went up when they were attached; the turn names them. A file
   // whose upload this session no longer holds stops the send rather than
   // going out without it.
-  final uploads =
-      ref.read(libreChatUploadedFilesProvider.notifier)
-          as LibreChatUploadedFiles;
+  final uploads = ref.read(
+    libreChatUploadedFilesProvider.notifier,
+  ) as LibreChatUploadedFiles;
   final fileIds = attachments ?? const <String>[];
   final files = uploads.recordsFor(fileIds);
   // The send's own tools: a follow-up that leaves the composer alone does
@@ -687,7 +681,7 @@ Future<void> _sendLibreChatMessage(
     clientRequestId: const Uuid().v4(),
     files: [for (final file in files) libreChatTurnFile(file)],
     ephemeralAgent: tools.toEphemeralAgent(),
-    parameters: _libreChatParametersFor(target),
+    parameters: target.turnParameters,
   );
   final registry =
       ref.read(libreChatRunRegistryProvider) as LibreChatRunRegistry;
@@ -1213,10 +1207,9 @@ Future<void> _listLibreChatChat(
 ) async {
   if (database == null) return;
   try {
-    final current = (ref.read(chatDatabaseRepositoryProvider)
-            as ChatDatabaseRepository)
-        .libreChatLocation
-        ?.database;
+    final current = (ref.read(
+      chatDatabaseRepositoryProvider,
+    ) as ChatDatabaseRepository).libreChatLocation?.database;
     if (!identical(current, database)) return;
     final seconds = conversation.createdAt.millisecondsSinceEpoch ~/ 1000;
     await (ref.read(libreChatChatLocksProvider) as ChatLocks).runExclusive(
@@ -1477,7 +1470,7 @@ Future<void> _regenerateLibreChatMessage(
     overrideParentMessageId: replayed.id,
     files: [for (final file in files) libreChatTurnFile(file)],
     ephemeralAgent: tools.toEphemeralAgent(),
-    parameters: _libreChatParametersFor(target),
+    parameters: target.turnParameters,
   );
   await _runLibreChatTurn(
     ref.read(libreChatRunRegistryProvider) as LibreChatRunRegistry,
@@ -1600,7 +1593,7 @@ Map<String, dynamic> _libreChatTurnSettingsFor(
     return <String, dynamic>{'conversationId': conversationId};
   }
   return <String, dynamic>{
-    ..._libreChatParametersFor(target),
+    ...target.turnParameters,
     'endpoint': target.endpoint,
     'endpointType': ?target.endpointType,
     'model': ?target.model,

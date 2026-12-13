@@ -6,6 +6,8 @@ import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
     show isLibreChatModel;
+import 'package:conduit_core/features/librechat/models/librechat_prompts.dart'
+    show LibreChatMemoryDraft;
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server_info.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
@@ -534,19 +536,23 @@ final class LibreChatService {
       totalTokens: state.memories.totalTokens,
       tokenLimit: state.memories.tokenLimit,
       usagePercent: usage == null ? null : (usage * 100).round(),
-      canCreate: capabilities.createMemories,
-      canUpdate: capabilities.updateMemories,
-      canOptOut: capabilities.optOutMemories,
+      canCreate: capabilities.memoryActions.create,
+      canUpdate: capabilities.memoryActions.edit,
+      canOptOut: capabilities.memoryActions.toggle,
     );
   }
 
   Future<LibreChatMemories> saveMemory(LibreChatMemoryEdit request) async {
     _requireSignedIn();
-    final key = request.key.trim();
-    if (!RegExp(r'^[a-z_]+$').hasMatch(key)) {
+    final draft = LibreChatMemoryDraft(
+      originalKey: request.originalKey,
+      key: request.key,
+      value: request.value,
+    );
+    if (!draft.validKey) {
       throw RpcError(
         code: ConduitErrorCodes.invalidParams,
-        args: <String, String>{'key': key},
+        args: <String, String>{'key': draft.key},
         debugMessage: 'a memory key takes lowercase letters and underscores',
       );
     }
@@ -554,9 +560,9 @@ final class LibreChatService {
       () => _container
           .read(libreChatMemoriesProvider.notifier)
           .save(
-            originalKey: request.originalKey,
-            key: key,
-            value: request.value,
+            originalKey: draft.originalKey,
+            key: draft.key,
+            value: draft.value,
           ),
     );
     return memories();

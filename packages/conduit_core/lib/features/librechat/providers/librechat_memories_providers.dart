@@ -41,8 +41,8 @@ class LibreChatMemoriesController extends AsyncNotifier<LibreChatMemoryState> {
       api.memories(),
       api.currentUser(),
     ]);
-    final personalization = (results[1]! as LibreChatUser)
-        .raw['personalization'];
+    final personalization =
+        (results[1]! as LibreChatUser).raw['personalization'];
     return LibreChatMemoryState(
       memories: LibreChatMemories.fromJson(results[0]! as Map<String, dynamic>),
       enabled: personalization is! Map || personalization['memories'] != false,
@@ -59,16 +59,15 @@ class LibreChatMemoriesController extends AsyncNotifier<LibreChatMemoryState> {
     required String value,
   }) async {
     final api = _requireApi();
-    final trimmedKey = key.trim();
-    final trimmedValue = value.trim();
+    final draft = LibreChatMemoryDraft(
+      originalKey: originalKey,
+      key: key,
+      value: value,
+    );
     if (originalKey == null) {
-      await api.createMemory(trimmedKey, trimmedValue);
+      await api.createMemory(draft.key, draft.value);
     } else {
-      await api.updateMemory(
-        originalKey,
-        trimmedValue,
-        newKey: trimmedKey == originalKey ? null : trimmedKey,
-      );
+      await api.updateMemory(originalKey, draft.value, newKey: draft.newKey);
     }
     await _reload();
   }
