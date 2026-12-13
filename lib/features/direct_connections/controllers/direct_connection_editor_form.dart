@@ -5,11 +5,14 @@ import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
 
+import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_workflow.dart';
+
 import 'direct_custom_headers_controller.dart';
 
 /// Owns editable direct-connection fields, draft validation, and presentation
 /// preferences. Persistence and operation state belong to the workflow.
-final class DirectConnectionEditorForm extends ChangeNotifier {
+final class DirectConnectionEditorForm extends ChangeNotifier
+    implements DirectEditorFields {
   DirectConnectionEditorForm({
     required this.mode,
     this.defaultName = 'My provider',
@@ -65,17 +68,20 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
   TextEditingController get headerValue => headers.value;
   FocusNode get headerValueFocusNode => headers.valueFocusNode;
   Map<String, String> get customHeaders => headers.headers;
+  @override
   DirectConnectionProfile? get savedProfile => _savedProfile;
   DirectAuthenticationMode? get savedAuthentication => _savedAuthentication;
   String get adapterKey => _adapterKey;
   String get providerPreset => _providerPreset;
   DirectOpenAiApiMode get openAiApiMode => _openAiApiMode;
+  @override
   DirectAuthenticationMode get authentication => _authentication;
   ServerTailscaleRouting get tailscaleRouting => _tailscaleRouting;
   bool get enabled => _enabled;
   bool get apiKeyDirty => _apiKeyDirty;
   bool get showApiKey => _showApiKey;
   bool get showAdvancedSettings => _showAdvancedSettings;
+  @override
   bool get originSecretsConfirmed => _originSecretsConfirmed;
   DirectDraftErrors get errors => _errors;
   DirectHeaderValidationError? get headerError {
@@ -101,13 +107,16 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
     isOpenRouter: isOpenRouter,
   );
   bool get canAddCustomHeader => headerName.text.trim().isNotEmpty;
+  @override
   int get draftRevision => _draftRevision;
 
+  @override
   bool get originChanged => directConnectionOriginChanged(
     savedProfile: savedProfile,
     baseUrl: baseUrl.text,
   );
 
+  @override
   bool get savedHasOriginBoundSecrets =>
       savedProfile?.hasOriginBoundSecrets ?? false;
 
@@ -122,6 +131,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
 
   bool get isReadyToSubmit => _draftSnapshot.isReadyToSubmit;
 
+  @override
   void hydrate(
     DirectConnectionProfile? profile, {
     DirectAuthenticationMode? authentication,
@@ -155,6 +165,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
     });
   }
 
+  @override
   bool refreshBaseline(
     DirectConnectionProfile? profile, {
     required DirectAuthenticationMode? authentication,
@@ -276,6 +287,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
 
   void removeCustomHeader(String name) => headers.remove(name);
 
+  @override
   DirectDraftBuildResult buildDraft({
     required bool validateFields,
     required String openWebUiFallbackName,
@@ -312,6 +324,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
     tailscaleRouting: tailscaleRouting,
   );
 
+  @override
   void confirmOriginSecrets() {
     if (originSecretsConfirmed) return;
     _originSecretsConfirmed = true;
