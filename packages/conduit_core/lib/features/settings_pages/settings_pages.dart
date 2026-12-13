@@ -8,7 +8,10 @@ library;
 
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart';
+import 'package:conduit_core/providers/host_ports.dart'
+    show appLanguageTagProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -33,6 +36,7 @@ export 'chats_settings_pages.dart'
         settingsMessageActionsPageId,
         settingsQuickPillsPageId;
 export 'models/settings_page.dart';
+export 'settings_page_parts.dart' show SettingsWindowVisit;
 export 'tailscale_settings_pages.dart' show settingsTailscalePageId;
 
 /// One Settings page as it is now, or null for a page the core does not
@@ -42,16 +46,43 @@ export 'tailscale_settings_pages.dart' show settingsTailscalePageId;
 /// server lists, the account in use, the app's language. A page described
 /// for one account is therefore never left standing for the next.
 final settingsPageProvider = Provider.autoDispose
-    .family<SettingsPage?, SettingsPageRequest>((ref, request) {
-      final strings = ref.watch(coreStringsProvider);
-      final page =
-          chatsSettingsPage(ref, request.pageId, request.client, strings) ??
-          chatModelSettingsPage(ref, request.pageId, strings) ??
-          tailscaleSettingsPage(ref, request.pageId, strings);
-      return page == null
-          ? null
-          : settingsPageFor(page, request.client, strings);
-    });
+    .family<SettingsPage?, SettingsPageRequest>(
+      (ref, request) => _describe(ref, request, ref.watch(coreStringsProvider)),
+    );
+
+/// A daemon can serve windows with different system languages. A language
+/// chosen in the app still applies to every open page.
+final windowSettingsPageProvider = Provider.autoDispose
+    .family<SettingsPage?, (SettingsPageRequest, String, SettingsWindowVisit?)>(
+      (ref, args) {
+        final (request, language, window) = args;
+        final locale = coreStringsLocaleFor([
+          ?ref.watch(appLanguageTagProvider),
+          language,
+        ]);
+        return _describe(
+          ref,
+          request,
+          locale == null
+              ? ref.watch(coreStringsProvider)
+              : CoreStrings.of(locale),
+          window: window,
+        );
+      },
+    );
+
+SettingsPage? _describe(
+  Ref ref,
+  SettingsPageRequest request,
+  CoreStrings strings, {
+  SettingsWindowVisit? window,
+}) {
+  final page =
+      chatsSettingsPage(ref, request.pageId, request.client, strings) ??
+      chatModelSettingsPage(ref, request.pageId, strings) ??
+      tailscaleSettingsPage(ref, request.pageId, strings, window: window);
+  return page == null ? null : settingsPageFor(page, request.client, strings);
+}
 
 final settingsPagesProvider = Provider<SettingsPages>(SettingsPages.new);
 
@@ -100,11 +131,12 @@ final class SettingsPages {
     String rowId, [
     SettingsValue? value,
     int? visit,
+    SettingsWindowVisit? window,
   ]) {
     final owner = _owner();
     final int sentOn = visit ?? _ref.read(settingsPageOpensProvider(pageId));
     return _queue = _queue.then((_) async {
-      if (!_ref.mounted || owner != _owner()) return;
+      if (!_ref.mounted || owner != _owner() || window?.active == false) return;
       try {
         // Found without waiting: whichever page acts starts in the turn
         // the account was just checked in, so what it reads of the account
@@ -112,7 +144,13 @@ final class SettingsPages {
         if (isChatsSettingsPage(pageId)) {
           await actOnChatsSettingsPage(_ref, pageId, rowId, value);
         } else if (isTailscaleSettingsPage(pageId)) {
-          await actOnTailscaleSettingsPage(_ref, rowId, value, visit: sentOn);
+          await actOnTailscaleSettingsPage(
+            _ref,
+            rowId,
+            value,
+            visit: sentOn,
+            window: window,
+          );
         } else {
           await actOnChatModelSettingsPage(_ref, pageId, rowId, value);
         }

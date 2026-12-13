@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/ports/log_sink.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -16,6 +17,7 @@ import 'package:web_socket_channel/io.dart';
 
 import 'support/lines_sink.dart';
 import 'support/null_sink.dart';
+import 'support/runtime.dart';
 
 /// 43+ chars, as [BootstrapConfig] requires.
 const String _token = 'cJkVQ1mEo3nT7pZs9YbXwF2gH5LdRaUvNi0KqMtBxCe';
@@ -67,6 +69,7 @@ void main() {
   Future<HandshakeResponse> handshake(
     json_rpc.Peer peer, {
     String version = kConduitProtocolVersion,
+    String locale = 'en',
   }) => callTyped<HandshakeResponse>(
     peer,
     ConduitMethods.systemHandshake,
@@ -75,9 +78,107 @@ void main() {
       clientName: 'test',
       clientVersion: '0.0.0',
       windowKind: WindowKind.headless,
-      locale: 'en',
+      locale: locale,
     ).toJson(),
     decodeResult: HandshakeResponse.fromJson,
+  );
+
+  test(
+    'Settings pages follow each window and the shared language until leave',
+    () async {
+      server.attachCore(await startTestRuntime(tempDir));
+      final first = await connect();
+      final second = await connect();
+      addTearDown(first.close);
+      addTearDown(second.close);
+      final seen = <SettingsPage>[];
+      for (final peer in [first, second]) {
+        registerEventSink(
+          peer,
+          onEvent: (event) {
+            if (event.event == ConduitEvents.settingsPagesChanged &&
+                peer == second) {
+              seen.add(SettingsPage.fromJson(event.payload));
+            }
+          },
+        );
+        final hello = await handshake(
+          peer,
+          locale: peer == first ? 'de-DE' : 'fr-FR',
+        );
+        expect(
+          hello.capabilities.notOffered,
+          isNot(contains(HostNamespace.settingsPages)),
+        );
+        await peer.sendRequest(
+          ConduitMethods.eventsSubscribe,
+          const EventSubscription(events: [ConduitEvents.settingsPagesChanged])
+              .toJson(),
+        );
+      }
+
+      const id = 'message-actions';
+      Future<SettingsPage> open(json_rpc.Peer peer) => callTyped(
+        peer,
+        ConduitMethods.settingsPagesOpen,
+        params: const SettingsPageOpen(
+          pageId: id,
+          platform: SettingsPlatform.ios,
+          kinds: [SettingsRowKind.toggle],
+        ).toJson(),
+        decodeResult: SettingsPage.fromJson,
+      );
+      final german = CoreStrings.of('de').messageActionsTitle;
+      final french = CoreStrings.of('fr').messageActionsTitle;
+      expect((await open(first)).title, german);
+      expect((await open(second)).title, french);
+      Future<void> flush() async {
+        await second.sendRequest(ConduitMethods.systemPing);
+      }
+
+      Future<void> language(AppPreferencesPatch patch) async {
+        await first.sendRequest(ConduitMethods.settingsSetApp, patch.toJson());
+        await flush();
+      }
+
+      await language(const AppPreferencesPatch(localeCode: 'zh-Hant'));
+      expect(seen.single.title, CoreStrings.of('zh_Hant').messageActionsTitle);
+      await language(const AppPreferencesPatch(clearLocaleCode: true));
+      expect(seen.last.title, french);
+      final changed = await callTyped(
+        first,
+        ConduitMethods.settingsPagesAct,
+        params: const SettingsPageAct(
+          pageId: id,
+          rowId: 'message-actions-automatic',
+          value: SettingsValue(flag: false),
+        ).toJson(),
+        decodeResult: SettingsPage.fromJson,
+      );
+      expect(changed.title, german);
+      await flush();
+      expect(seen.last.sections.first.rows.first.value?.flag, isFalse);
+      seen.clear();
+      await first.sendRequest(
+        ConduitMethods.settingsSet,
+        const AppSettingsPatch(inlineMessageActions: ['copy']).toJson(),
+      );
+      await flush();
+      expect(
+        seen.single.sections
+            .expand((s) => s.rows)
+            .any((r) => r.id.endsWith(':copy') && r.value?.flag == true),
+        isTrue,
+      );
+      await second.sendRequest(
+        ConduitMethods.settingsPagesLeave,
+        const SettingsPageRef(pageId: id).toJson(),
+      );
+      seen.clear();
+      await language(const AppPreferencesPatch(localeCode: 'de'));
+      expect(seen, isEmpty);
+      expect((await open(second)).title, german);
+    },
   );
 
   group('auth gate', () {

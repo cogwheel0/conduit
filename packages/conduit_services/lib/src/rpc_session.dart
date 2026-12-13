@@ -1485,7 +1485,8 @@ class RpcSession {
     // settingsPages.*.
     _on(
       ConduitMethodSpecs.settingsPagesOpen,
-      (p) => _need(_settingsPages).open(sessionId, p),
+      (p) =>
+          _need(_settingsPages).open(sessionId, p, locale: _handshake?.locale),
     );
     _on(
       ConduitMethodSpecs.settingsPagesAct,

@@ -121,9 +121,8 @@ final class ProtocolHostPorts {
   final bool offersAppleModels;
 
   /// The host serves `settingsPages.*`, whose text the core words in the
-  /// app's language: the container must know that language
-  /// (`coreStringsLocaleProvider`), and follow it when it changes. Without
-  /// it the namespace answers `rpc.unsupported`.
+  /// app's language. A standalone host uses the window's handshake locale
+  /// when no language is selected.
   final bool offersSettingsPages;
 
   /// Whether the page `embeds.document` gives may reach the network: the
@@ -281,7 +280,11 @@ final class ProtocolServices {
     _webSearch = WebSearchService(container);
     _tailscale = TailscaleService(container, events: events);
     if (ports.offersSettingsPages) {
-      _settingsPages = SettingsPagesService(container, events: events);
+      _settingsPages = SettingsPagesService(
+        container,
+        events: events,
+        useWindowLocale: !shared,
+      );
     }
     _notes = NotesService(container, events: events, paths: ports.paths);
     _channels = ChannelsService(

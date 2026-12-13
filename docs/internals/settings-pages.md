@@ -39,9 +39,17 @@ string, on every platform, to draw a page it knows nothing about.
 - Do not widen the exception. Errors, questions and everything outside
   `settingsPages.*` still travel as keys and codes.
 
-`conduitd` lists the namespace in `Capabilities.notOffered`: it knows the
-language chosen in Settings but not which one the window resolved from the
-system's list, and its language provider does not follow a change.
+`conduitd` uses each window’s handshake locale as its system language.
+A language chosen through `settings.setApp` applies to every window until
+cleared. Send the system locale at handshake so clearing returns to it.
+The shared Flutter host follows the app’s language providers directly.
+
+Both hosts serve the same page descriptions. The protocol has iOS and
+Android presentation profiles. Only Android includes the assistant trigger.
+The daemon delegates speech, calls, Apple models and location to window
+bridges, while a shared Flutter container keeps its own platform services.
+A described row does not grant an OS permission or install a platform
+service. Clients still check host capabilities and the row’s disabled state.
 
 ## Core first, then a thin service
 
@@ -85,10 +93,9 @@ app does not get.
   the signed-in Open WebUI user or server changes, the account
   `SettingsPages.act` checks; a LibreChat switch does not reset it. A
   change sent on one visit and still waiting when the page is opened again
-  is dropped. The draft is one per page in a container: two clients
-  opening the same page in one container would share it, and the second
-  opening would empty the first's. Only one client opens these pages
-  today. A secret in it is never put on a page: its field stays empty, and
+  is dropped. Each daemon window has its own draft and notices for each visit.
+  Leaving or reopening releases them. The saved node configuration remains
+  shared. A secret in it is never put on a page: its field stays empty, and
   its placeholder says one is there. Flutter's adapter, which sends other
   committed text straight back to the renderer, does not send a secret's.
 - **A page has no subtitle.** Today's renderers draw a page that is one list
