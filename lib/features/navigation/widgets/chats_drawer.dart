@@ -1685,8 +1685,9 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
         (pending) => conversationIsAmong(conversation, pending),
       ),
     );
-    final bool unread = isConversationUnread(
+    final readState = drawerReadState(
       conversation,
+      searching: _query.isNotEmpty,
       selected: isActive,
       generating: isGenerating,
     );
@@ -1696,7 +1697,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
       title: title,
       pinned: isPinned,
       selected: isActive,
-      unread: unread,
+      unread: readState.unread,
       isLoading: isLoadingSelected,
       isGenerating: isGenerating,
       isAwaitingApproval: isAwaitingApproval,
@@ -1719,9 +1720,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
               ref: ref,
               conversation: conversation,
               folders: folders,
-              // Search results are a server snapshot that would keep showing
-              // the chat read, and leaving the open chat marks it read again.
-              canMarkUnread: _query.isEmpty && !unread && !isActive,
+              canMarkUnread: readState.canMarkUnread,
             ),
       previewBuilder: buildConversationTileContextPreview,
       child: tileWidget,
