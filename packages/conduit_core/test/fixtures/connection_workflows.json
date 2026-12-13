@@ -1,0 +1,24 @@
+{
+  "direct": [
+    {"action":"connectAndSave","events":["probe","save"],"outcome":"succeeded"},
+    {"action":"connectAndSave","probe":"unreachable","events":["probe"],"outcome":"unreachable"},
+    {"action":"connectAndSave","save":"conflict","events":["probe","save"],"outcome":"conflict"},
+    {"action":"connectAndSave","probe":"ownerChanged","events":["probe"],"outcome":"unavailable"},
+    {"action":"save","events":["save"],"outcome":"succeeded"},
+    {"action":"save","invalid":true,"events":[],"outcome":"invalidDraft"},
+    {"action":"delete","confirm":false,"events":["confirm"],"outcome":"cancelled"},
+    {"action":"delete","confirm":true,"events":["confirm","delete"],"outcome":"succeeded"},
+    {"action":"delete","confirm":true,"ownerChanged":true,"events":["confirm"],"outcome":"unavailable"}
+  ],
+  "hermes": [
+    {"action":"finishOnboarding","events":["probe","suggest","commit","reset"],"outcome":"success"},
+    {"action":"finishOnboarding","userName":"Station","events":["probe","commit","reset"],"outcome":"success"},
+    {"action":"finishOnboarding","probe":"cancel","events":["probe"],"outcome":"ignored"},
+    {"action":"finishOnboarding","probe":"unreachable","events":["probe"],"outcome":"unreachable"},
+    {"action":"finishOnboarding","failure":"persistence","events":["probe","suggest","commit"],"outcome":"persistenceFailed"},
+    {"action":"finishOnboarding","failure":"activation","events":["probe","suggest","commit"],"outcome":"activationFailed"},
+    {"action":"finishOnboarding","failure":"rollback","cancelDuringCommit":true,"events":["probe","suggest","commit"],"outcome":"activationFailed"},
+    {"action":"save","events":["persist","reset"],"outcome":"success"},
+    {"action":"save","editDuringSave":true,"events":["persist"],"outcome":"success"}
+  ]
+}
