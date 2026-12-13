@@ -1,14 +1,14 @@
 import 'dart:convert';
 
+import 'package:conduit_core/features/chat/views/code_block.dart';
+import 'package:conduit_core/features/chat/views/latex_preprocessor.dart';
+import 'package:conduit_core/utils/streaming_markdown_preparation.dart';
 import 'package:flutter/foundation.dart';
 
-import 'renderer/latex_preprocessor.dart';
-
-import 'package:conduit_core/utils/streaming_markdown_preparation.dart';
+export 'package:conduit_core/features/chat/views/code_block.dart'
+    show CompiledMarkdownBlockKind;
 
 enum MarkdownRenderTier { plainText, richText, blocks }
-
-enum CompiledMarkdownBlockKind { none, code, mermaid, chartJs, previewableCode }
 
 enum CompiledMarkdownDetailsKind {
   generic,

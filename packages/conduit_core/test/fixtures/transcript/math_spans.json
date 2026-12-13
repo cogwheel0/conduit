@@ -1,0 +1,12 @@
+{
+  "about": "Segments after math extraction and reconstruction, before markdown parsing. Display spans introduce blank lines. The TeX is also the fallback text while rendering.",
+  "cases": [
+    {"name":"inline forms in reading order","input":"See $p$ or \\( q \\).","expected":[{"text":"See "},{"inline":"p"},{"text":" or "},{"inline":"q"},{"text":"."}]},
+    {"name":"display forms trim multiline input","input":"a$$ r\n+ s $$b\\[ t \\]","expected":[{"text":"a\n\n"},{"display":"r\n+ s"},{"text":"\n\nb\n\n"},{"display":"t"},{"text":"\n\n"}]},
+    {"name":"attributes stay intact","input":"<DETAILS data='$$raw$$'> $u$ </details>","expected":[{"text":"<DETAILS data='$$raw$$'> "},{"inline":"u"},{"text":" </details>"}]},
+    {"name":"currency and escaped dollar","input":"$3 and $9.50 or \\$w$","expected":[{"text":"$3 and $9.50 or \\$w$"}]},
+    {"name":"emphasis and CJK boundaries","input":"**$v$** 和$x$是","expected":[{"text":"**"},{"inline":"v"},{"text":"** 和"},{"inline":"x"},{"text":"是"}]},
+    {"name":"unfinished span","input":"start $z","expected":[{"text":"start $z"}]},
+    {"name":"unknown placeholder stays literal","input":"\u200b\u200bLATEX_INLINE_9\u200b\u200b $v$","expected":[{"text":"\u200b\u200bLATEX_INLINE_9\u200b\u200b "},{"inline":"v"}]}
+  ]
+}

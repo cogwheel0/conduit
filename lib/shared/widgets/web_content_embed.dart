@@ -819,12 +819,9 @@ class _WebContentFrameState extends State<WebContentFrame> {
             'Embedded Preview',
         description:
             widget.previewDescription ??
-            (_isRemoteUrl
-                ? (widget.source.startsWith('//')
-                      ? 'https:${widget.source}'
-                      : widget.source)
-                : l10n?.embedPreviewDescription ??
-                      'Load the embedded preview when you need it.'),
+            webEmbedRemoteAddress(widget.source) ??
+            l10n?.embedPreviewDescription ??
+            'Load the embedded preview when you need it.',
         onOpen: () {
           if (!mounted) {
             return;
@@ -1161,11 +1158,6 @@ class _EmbedFallbackCard extends StatelessWidget {
   final String source;
   final String message;
 
-  bool get _isRemoteUrl =>
-      source.startsWith('http://') ||
-      source.startsWith('https://') ||
-      source.startsWith('//');
-
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
@@ -1187,10 +1179,10 @@ class _EmbedFallbackCard extends StatelessWidget {
                 color: theme.textSecondary,
               ),
             ),
-            if (_isRemoteUrl) ...[
+            if (webEmbedRemoteAddress(source) case final address?) ...[
               const SizedBox(height: Spacing.xs),
               SelectableText(
-                source.startsWith('//') ? 'https:$source' : source,
+                address,
                 magnifierConfiguration: nativeIosTextMagnifierConfiguration,
                 style: AppTypography.codeStyle.copyWith(color: theme.codeText),
                 contextMenuBuilder: AdaptiveTextSelectionMenu.editableText,

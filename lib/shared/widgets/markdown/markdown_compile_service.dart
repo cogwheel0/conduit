@@ -3,20 +3,20 @@ import 'dart:collection';
 import 'dart:isolate';
 import 'dart:convert';
 
+import 'package:conduit_core/features/chat/views/code_block.dart'
+    show classifyCodeBlock;
+import 'package:conduit_core/features/chat/views/latex_preprocessor.dart';
+import 'package:conduit_core/services/performance_profiler.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/utils/streaming_markdown_preparation.dart';
 import 'package:flutter/foundation.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:html_unescape/html_unescape.dart';
 import 'package:markdown/markdown.dart' as md;
 
-import 'package:conduit_core/services/performance_profiler.dart';
-import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 
 import 'compiled_markdown_document.dart';
-
-import 'package:conduit_core/utils/streaming_markdown_preparation.dart';
-
-import 'renderer/latex_preprocessor.dart';
 
 const int markdownSynchronousCompileThreshold = 384;
 const int markdownSynchronousPrepareThreshold = 768;
@@ -922,10 +922,7 @@ CompiledMarkdownDocument _compilePreparedMarkdownDocument(
   }
 
   final latexPreprocessor = LatexPreprocessor();
-  final preprocessed = _extractLatexOutsideDetailsTags(
-    latexPreprocessor,
-    preparedContent,
-  );
+  final preprocessed = latexPreprocessor.extract(preparedContent);
 
   final document = md.Document(
     // gitHubWeb with linear-time handling of long unbroken runs; the run guard
@@ -955,34 +952,6 @@ CompiledMarkdownDocument _compilePreparedMarkdownDocument(
     nodes: compiledNodes,
     blockLatexExpressions: latexPreprocessor.blockExpressions,
     inlineLatexExpressions: latexPreprocessor.inlineExpressions,
-  );
-}
-
-/// A whole `<details ...>` opening tag on one line. The preprocessor has
-/// already joined multi-line tags and escaped `<`/`>` inside quoted values.
-final _detailsOpeningTagForLatex = RegExp(
-  r'<details\b[^>\n]*>',
-  caseSensitive: false,
-);
-
-/// Extracts LaTeX everywhere except inside `<details>` opening tags.
-///
-/// Tool-call attributes carry JSON-encoded arguments and results. Their
-/// escaped text often looks like LaTeX delimiters (`\[`...`\]`, `$$`), and
-/// block extraction wraps its placeholder in blank lines, which split the
-/// opening tag so the details parser rendered the whole tool call as a raw
-/// wall (issue #677). Attributes are data, never math.
-String _extractLatexOutsideDetailsTags(
-  LatexPreprocessor latexPreprocessor,
-  String content,
-) {
-  if (!_detailsOpeningTagForLatex.hasMatch(content)) {
-    return latexPreprocessor.extract(content);
-  }
-  return content.splitMapJoin(
-    _detailsOpeningTagForLatex,
-    onMatch: (match) => match[0]!,
-    onNonMatch: latexPreprocessor.extract,
   );
 }
 
@@ -1605,29 +1574,7 @@ _extractCodeBlockMetadata(md.Element element) {
   final codeElement = _extractCodeChild(element);
   final language = _extractLanguage(codeElement) ?? '';
   final code = (codeElement ?? element).textContent;
-  if (language == 'mermaid') {
-    return (
-      blockKind: CompiledMarkdownBlockKind.mermaid,
-      language: language,
-      inlinePreview: false,
-    );
-  }
-  if (language == 'html' && _containsChartJs(code)) {
-    return (
-      blockKind: CompiledMarkdownBlockKind.chartJs,
-      language: language,
-      inlinePreview: false,
-    );
-  }
-
-  final previewable = _isPreviewableCodeBlock(language, code);
-  return (
-    blockKind: previewable
-        ? CompiledMarkdownBlockKind.previewableCode
-        : CompiledMarkdownBlockKind.code,
-    language: language,
-    inlinePreview: previewable && _shouldInlinePreviewCodeBlock(language, code),
-  );
+  return classifyCodeBlock(language, code);
 }
 
 md.Element? _extractCodeChild(md.Element pre) {
@@ -1648,22 +1595,6 @@ String? _extractLanguage(md.Element? code) {
     return null;
   }
   return cls.substring('language-'.length);
-}
-
-bool _containsChartJs(String html) {
-  return html.contains('new Chart(') || html.contains('Chart.');
-}
-
-bool _isPreviewableCodeBlock(String language, String code) {
-  final normalized = language.trim().toLowerCase();
-  return normalized == 'html' ||
-      normalized == 'svg' ||
-      (normalized == 'xml' && code.contains('<svg'));
-}
-
-bool _shouldInlinePreviewCodeBlock(String language, String code) {
-  final normalized = language.trim().toLowerCase();
-  return normalized == 'svg' || (normalized == 'xml' && code.contains('<svg'));
 }
 
 ({Object error, StackTrace stackTrace}) _parseBackgroundIsolateError(
