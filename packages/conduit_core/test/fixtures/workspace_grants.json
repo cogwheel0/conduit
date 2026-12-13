@@ -1,0 +1,19 @@
+{
+  "grants": [
+    ["user","z","write"], ["group","a","read"], ["user","z","read"],
+    ["user","*","read"], ["group","a","read"], ["team","z","read"],
+    ["user","","read"]
+  ],
+  "inOrder": [["user","z",true], ["group","a",false], ["team","z",false]],
+  "edits": [
+    {"type":"group","id":"a","write":true,"permissions":["read","write"]},
+    {"type":"user","id":"z","write":false,"permissions":["read"]},
+    {"type":"user","id":"a","write":true,"permissions":["read","write"]}
+  ],
+  "audiences": [
+    {"current":"restricted","server":false,"offersLink":false,"link":false,"options":[["restricted",true],["server",false]]},
+    {"current":"server","server":false,"offersLink":false,"link":true,"options":[["restricted",true],["server",true]]},
+    {"current":"link","server":false,"offersLink":true,"link":false,"options":[["restricted",true],["server",false],["link",true]]},
+    {"current":"restricted","server":true,"offersLink":true,"link":true,"options":[["restricted",true],["server",true],["link",true]]}
+  ]
+}
