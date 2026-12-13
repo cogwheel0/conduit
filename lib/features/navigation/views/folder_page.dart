@@ -14,6 +14,7 @@ import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/chat/services/url_context.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/models/folder_settings_access.dart';
 import 'package:conduit_core/models/model.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
@@ -340,12 +341,8 @@ class _FolderPageState extends ConsumerState<FolderPage> {
     ref.read(temporaryChatEnabledProvider.notifier).set(!current);
   }
 
-  /// Share settings is offered for a folder whose access the account may
-  /// edit, when the server lets it share folders: its own, or any folder to an
-  /// admin. Open WebUI 0.12 refuses sharing changes from a write grant, as its
-  /// web client does not offer them.
   bool _canShareFolder(Folder folder) {
-    if (folder.shared && ref.watch(currentUserProvider2)?.role != 'admin') {
+    if (!folder.canManageFolderAccess(ref.watch(currentUserProvider2)?.role)) {
       return false;
     }
     return ref
@@ -360,20 +357,21 @@ class _FolderPageState extends ConsumerState<FolderPage> {
   /// Project settings edits the system prompt too when the account may change
   /// it there, so the separate System Prompt item is then left out.
   bool _projectSettingsCoverSystemPrompt(Folder folder) =>
-      folder.canWrite &&
-      (ref
-              .watch(chat.openWebUiChatSettingsAccessProvider)
-              .asData
-              ?.value
-              .canEditSystemPrompt ??
-          false);
+      folder.canEditProjectPrompt(
+        ref
+                .watch(chat.openWebUiChatSettingsAccessProvider)
+                .asData
+                ?.value
+                .canEditSystemPrompt ??
+            false,
+      );
 
   List<AdaptivePopupMenuEntry> _buildFolderToolbarMenuItems(
     Folder folder,
     AppLocalizations l10n,
   ) => [
     // Edit Folder / System Prompt are owner operations.
-    if (!folder.shared) ...[
+    if (folder.canRenameFolder) ...[
       AdaptivePopupMenuItem<String>(
         value: 'edit-folder',
         label: l10n.editFolder,
