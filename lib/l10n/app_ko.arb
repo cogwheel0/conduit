@@ -2983,6 +2983,8 @@
   "directConnectionsSubtitle": "OpenAI 호환 API 및 Ollama에 연결",
   "directConnectionsDescription": "Open WebUI 없이 모델 제공업체에 연결합니다. 자격 증명은 이 기기에 안전하게 저장되며 요청과 함께 제공업체로 전송됩니다.",
   "directConnectionsCombinedDescription": "Open WebUI에서 동기화하거나 이 기기에만 저장한 연결을 사용해 모델 제공업체에 직접 연결합니다.",
+  "directAccountDisclosure": "저장하면 제공업체 URL과 설정된 API 키가 Open WebUI 서버로 전송됩니다. 이 계정으로 로그인한 다른 클라이언트도 이 연결을 사용할 수 있습니다.",
+  "directAccountSaveUnconfirmed": "Open WebUI에서 저장 여부를 확인하지 못했습니다. 다시 시도하기 전에 연결 목록을 확인하세요.",
   "openWebUiDirectConnectionsSectionTitle": "Open WebUI 서버",
   "openWebUiDirectConnectionsSectionDescription": "Open WebUI 계정에 저장되며 로그인한 다른 클라이언트에서도 사용할 수 있습니다.",
   "deviceDirectConnectionsSectionTitle": "이 기기",

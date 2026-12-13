@@ -5889,6 +5889,14 @@
   "@directConnectionsCombinedDescription": {
     "description": "Introductory copy explaining that direct connections can come from Open WebUI or local device storage."
   },
+  "directAccountDisclosure": "Saving sends the provider URL and any API key to your Open WebUI server. Other clients signed in to this account can use the connection.",
+  "@directAccountDisclosure": {
+    "description": "Warning before saving a provider URL and optional API key in the Open WebUI account."
+  },
+  "directAccountSaveUnconfirmed": "Open WebUI didn’t confirm the save. Check your connections before trying again.",
+  "@directAccountSaveUnconfirmed": {
+    "description": "A connection write may have succeeded. Check the server list before resubmitting."
+  },
   "openWebUiDirectConnectionsSectionTitle": "Open WebUI Server",
   "@openWebUiDirectConnectionsSectionTitle": {
     "description": "Section title above direct connections synced from the signed-in Open WebUI server."

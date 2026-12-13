@@ -5336,6 +5336,8 @@
   "directConnectionsSubtitle": "API kompatibilní s OpenAI a Ollama",
   "directConnectionsDescription": "Připojte se k poskytovatelům modelů bez Open WebUI. Přihlašovací údaje jsou bezpečně uloženy v tomto zařízení a odesílají se poskytovateli spolu s požadavky.",
   "directConnectionsCombinedDescription": "Připojte se přímo k poskytovatelům modelů pomocí připojení synchronizovaných z Open WebUI nebo uložených pouze v tomto zařízení.",
+  "directAccountDisclosure": "Uložením odešlete adresu URL poskytovatele a případný klíč API na svůj server Open WebUI. Připojení mohou používat i další klienti přihlášení k tomuto účtu.",
+  "directAccountSaveUnconfirmed": "Open WebUI nepotvrdilo uložení. Před dalším pokusem zkontrolujte svá připojení.",
   "openWebUiDirectConnectionsSectionTitle": "Server Open WebUI",
   "openWebUiDirectConnectionsSectionDescription": "Uloženo ve vašem účtu Open WebUI a dostupné i v ostatních přihlášených klientech.",
   "deviceDirectConnectionsSectionTitle": "V tomto zařízení",

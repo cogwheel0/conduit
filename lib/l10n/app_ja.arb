@@ -5030,6 +5030,8 @@
   "directConnectionsSubtitle": "OpenAI 互換 API と Ollama",
   "directConnectionsDescription": "Open WebUI を使わずにモデルプロバイダーに接続します。認証情報はこのデバイスに安全に保存され、リクエストとともにプロバイダーに送信されます。",
   "directConnectionsCombinedDescription": "Open WebUIと同期した接続、またはこのデバイスにのみ保存した接続を使って、モデルプロバイダーに直接接続します。",
+  "directAccountDisclosure": "保存すると、プロバイダの URL と、設定されている場合は API キーが Open WebUI サーバーに送信されます。このアカウントでサインインした他のクライアントもこの接続を使用できます。",
+  "directAccountSaveUnconfirmed": "Open WebUI から保存の確認が届きませんでした。再試行する前に接続一覧を確認してください。",
   "openWebUiDirectConnectionsSectionTitle": "Open WebUIサーバー",
   "openWebUiDirectConnectionsSectionDescription": "Open WebUIアカウントに保存され、ログイン中のほかのクライアントでも利用できます。",
   "deviceDirectConnectionsSectionTitle": "このデバイス",
