@@ -88,6 +88,7 @@ class Models extends _$Models {
   int _hermesDesktopMerges = 0;
   final ListLoads _loads = ListLoads();
   OpenWebUiCacheOwnershipSnapshot? _warmRefreshOwnership;
+  OpenWebUiCacheOwnershipSnapshot? _retryOwnership;
 
   @override
   Future<List<Model>> build() async {
@@ -672,6 +673,7 @@ class Models extends _$Models {
   /// before the server's list changed, is superseded rather than joined.
   /// Completes once the newest read has finished.
   Future<void> refresh() async {
+    _retryOwnership = null;
     final load = _loads.start();
     try {
       await _refresh(load);
@@ -679,6 +681,25 @@ class Models extends _$Models {
       load.finish();
     }
     await _loads.settled();
+  }
+
+  /// The server can return without any device connectivity change. Only
+  /// retry the failed catalog, leaving other transports alone.
+  Future<void> retryAfterPull() async {
+    final owner = _retryOwnership;
+    if (owner == null ||
+        !openWebUiCacheOwnershipIsCurrent(ref, owner) ||
+        ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat ||
+        ref.read(reviewerModeProvider)) {
+      return;
+    }
+    _retryOwnership = null;
+    final load = _loads.start();
+    try {
+      await _refreshOpenWebUi(owner.api, load);
+    } finally {
+      load.finish();
+    }
   }
 
   Future<void> _refresh(ListLoad load) async {
@@ -745,6 +766,10 @@ class Models extends _$Models {
       _persistModelsAsync(const <Model>[], load: load);
       return;
     }
+    await _refreshOpenWebUi(api, load);
+  }
+
+  Future<void> _refreshOpenWebUi(ApiService api, ListLoad load) async {
     final result = await AsyncValue.guard(() => _load(api, load));
     if (!ref.mounted || !load.isNewest) return;
     final loaded = result.value;
@@ -757,6 +782,13 @@ class Models extends _$Models {
       (owned) => _reconcileLocalSelection(_withLocalModels(owned!.models)),
     );
     if (withLocal.hasError) {
+      final owner = _retryOwnership;
+      if (owner != null &&
+          _sameModelCacheOwnership(_warmRefreshOwnership, owner) &&
+          openWebUiCacheOwnershipIsCurrent(ref, owner) &&
+          state.hasValue) {
+        return;
+      }
       final selected = ref.read(selectedModelProvider);
       final preserveRemoteSelection =
           selected != null &&
@@ -838,10 +870,13 @@ class Models extends _$Models {
       requireAuthenticated: false,
     );
     if (ownership == null) return null;
+    _retryOwnership = null;
     try {
       DebugLogger.log('fetch-start', scope: 'models');
       final models = await api.getModels();
-      if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return null;
+      if (!load.isNewest || !openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
+        return null;
+      }
       final visibleModels = sanitizeRemoteHermesModels(
         sanitizeRemoteDirectModels(_visibleModels(models)),
       );
@@ -857,6 +892,14 @@ class Models extends _$Models {
       _persistModelsAsync(visibleModels, ownership: ownership, load: load);
       return (models: visibleModels, ownership: ownership);
     } catch (e, stackTrace) {
+      if (!load.isNewest || !openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
+        return null;
+      }
+      final status = e is DioException ? e.response?.statusCode : null;
+      if ((status == null || status >= 500) &&
+          ErrorRecoveryPolicy().isRetryable(e)) {
+        _retryOwnership = ownership;
+      }
       DebugLogger.error(
         'fetch-failed',
         scope: 'models',

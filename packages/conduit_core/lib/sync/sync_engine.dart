@@ -1302,6 +1302,9 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
 
     final result = await pull.run();
     if (!_cycleStillBound(cycleEpoch, 'after-chat-pull')) return null;
+    if (result.success && ref.read(modelsProvider.exists)) {
+      unawaited(ref.read(modelsProvider.notifier).retryAfterPull());
+    }
 
     _publishProgress(
       cycleEpoch,
