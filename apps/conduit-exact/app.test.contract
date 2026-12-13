@@ -220,6 +220,12 @@ test "image-only models accept photos from the library or camera and preserve dr
   expect enabled "next-photo"
   expect tree has "preview-image"
   expect enabled "share-photo"
+  tap "photo-pages" wheel 950 0
+  clock settle
+  expect disabled "next-photo"
+  tap "photo-pages" wheel -950 0
+  clock settle
+  expect disabled "previous-photo"
   tap "zoom-double"
   clock settle
   expect text "zoom-level" == "200%"

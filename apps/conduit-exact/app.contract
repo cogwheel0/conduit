@@ -531,6 +531,8 @@ component App
   derive pictureCurrent = top(nav).name == "picture" and pictureOwner != "" and current(people) and pictureOwner == openAccount and active == pictureChat
   derive draftPhotos = mismatch or folderMismatch ? [] : tray.filter(f => f.preview != "")
   derive photoIndex = draftPhotos.map(f => f.id).indexOf(previewId)
+  task showSelectedPhoto when top(nav).name == "draftPhoto" and photoIndex >= 0 and draftPhotos.length > 1 key=previewId
+    change(alignPhoto)
   state remainingFiles: UploadPick[] = []
   state picking = false
   state fileOwnerChanged = false
@@ -1707,6 +1709,15 @@ component App
         case some(file)
           previewId = file.id
         case none
+  action alignPhoto
+    if photoIndex >= 0
+      scrollIntoView(`photo-page-${photoIndex}`, inline="start", block="nearest", behavior="instant")
+  action settlePhoto
+    match scrollMetrics("photo-pages")
+      case some(page)
+        if page.clientWidth > 0
+          movePhoto(round(page.scrollLeft / page.clientWidth) - photoIndex)
+      case none
   action clearTray
     captureAttempted = false
     remainingFiles = []
@@ -2629,8 +2640,13 @@ component App
             if photoIndex < 0
               text t("attachmentOwnerChanged") role="alert" padding=16 overflow-wrap="break-word"
             else
-              for photo in draftPhotos.filter(f => f.id == previewId) key=photo.id
-                PhotoViewer(source=photo.preview, name=photo.name, canShare=windowState.canShareFiles)
+              scroll id="photo-pages" testId="photo-pages" flex=1 min-height=0 width="100%" display="flex" overflow-x="auto" overflow-y="hidden" scroll-snap-type="x mandatory" scrollend=settlePhoto
+                for photo, index in draftPhotos key=photo.id
+                  column id=`photo-page-${index}` flex="0 0 100%" min-width=0 height="100%" scroll-snap-align="start" scroll-snap-stop="always"
+                    if index == photoIndex
+                      PhotoViewer(source=photo.preview, name=photo.name, canShare=windowState.canShareFiles)
+                    else if index == photoIndex - 1 or index == photoIndex + 1
+                      image photo.preview alt="" width="100%" flex=1 min-height=0 object-fit="contain" margin-bottom=64
         if e.name == "fileLimits"
           column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="limit-list" position="absolute" inset=0
             header display="flex" align-items="center" padding="8px 12px" gap=8 flex-wrap="wrap"
