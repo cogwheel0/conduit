@@ -118,6 +118,7 @@
   "desktopAppleNeedsMacos26": "Erfordert macOS 26 oder neuer.",
   "desktopAppleOnThisMac": "Auf diesem Mac, auch offline",
   "desktopAppleUnavailableNow": "Gerade nicht verfügbar.",
+  "desktopAttachmentFailed": "{name} konnte nicht angehängt werden",
   "desktopBadResponse": "Schlechte Antwort",
   "desktopBranchesCurrent": "Im angezeigten Zweig",
   "desktopBranchesFailed": "Die Zweige konnten nicht geladen werden.",

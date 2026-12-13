@@ -118,6 +118,7 @@
   "desktopAppleNeedsMacos26": "Wymaga systemu macOS 26 lub nowszego.",
   "desktopAppleOnThisMac": "Na tym Macu, działa offline",
   "desktopAppleUnavailableNow": "Obecnie niedostępny.",
+  "desktopAttachmentFailed": "Nie udało się załączyć {name}",
   "desktopBadResponse": "Zła odpowiedź",
   "desktopBranchesCurrent": "W wyświetlanej gałęzi",
   "desktopBranchesFailed": "Nie udało się wczytać gałęzi.",

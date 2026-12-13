@@ -118,6 +118,7 @@
   "desktopAppleNeedsMacos26": "Vyžaduje macOS 26 alebo novší.",
   "desktopAppleOnThisMac": "Na tomto Macu, funguje offline",
   "desktopAppleUnavailableNow": "Momentálne nie je k dispozícii.",
+  "desktopAttachmentFailed": "{name} sa nepodarilo priložiť",
   "desktopBadResponse": "Zlá odpoveď",
   "desktopBranchesCurrent": "V zobrazenej vetve",
   "desktopBranchesFailed": "Vetvy sa nepodarilo načítať.",

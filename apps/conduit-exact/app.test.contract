@@ -887,16 +887,17 @@ test "a file can be attached to a note and its removal canceled or confirmed"
   tap "note-tree"
   clock data
   clock settle
-  answer source noteFile with {"files":[{"id":"leaf","name":"Leaf.txt"}],"pages":[],"removed":false,"id":"tree","title":"Tree","body":"Bud","base":"[]","page":"main","editable":true,"account":"fern"}
+  answer source noteFile with {"snapshot":{"files":[{"id":"leaf","name":"Leaf.txt"}],"pages":[],"removed":false,"id":"tree","title":"Tree","body":"Bud","base":"[]","page":"main","editable":true,"account":"fern"},"failures":[{"id":"stem","name":"Stem.txt"}]}
   tap "attach-note"
-  pick "note-picker" "tests/Leaf.txt"
+  pick "note-picker" "tests/Leaf.txt" "tests/Leaf.txt"
   clock data
+  expect tree has "failed-note-file-stem"
   tap "detach-leaf"
   clock settle
   tap "cancel-detach"
   clock settle
   expect tree has "detach-leaf"
-  answer source noteFile with {"files":[],"pages":[],"removed":false,"id":"tree","title":"Tree","body":"Bud","base":"[]","page":"main","editable":true,"account":"fern"}
+  answer source noteFile with {"snapshot":{"files":[],"pages":[],"removed":false,"id":"tree","title":"Tree","body":"Bud","base":"[]","page":"main","editable":true,"account":"fern"},"failures":[]}
   tap "detach-leaf"
   clock settle
   tap "confirm-detach"

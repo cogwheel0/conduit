@@ -118,6 +118,7 @@
   "desktopAppleNeedsMacos26": "Vereist macOS 26 of nieuwer.",
   "desktopAppleOnThisMac": "Op deze Mac, werkt offline",
   "desktopAppleUnavailableNow": "Momenteel niet beschikbaar.",
+  "desktopAttachmentFailed": "{name} kon niet worden bijgevoegd",
   "desktopBadResponse": "Slecht antwoord",
   "desktopBranchesCurrent": "Op de getoonde vertakking",
   "desktopBranchesFailed": "De vertakkingen konden niet worden geladen.",

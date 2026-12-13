@@ -118,6 +118,7 @@
   "desktopAppleNeedsMacos26": "Требуется macOS 26 или новее.",
   "desktopAppleOnThisMac": "На этом Mac, работает офлайн",
   "desktopAppleUnavailableNow": "Сейчас недоступно.",
+  "desktopAttachmentFailed": "Не удалось прикрепить {name}",
   "desktopBadResponse": "Плохой ответ",
   "desktopBranchesCurrent": "В показанной ветви",
   "desktopBranchesFailed": "Не удалось загрузить ветви.",

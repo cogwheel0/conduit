@@ -118,6 +118,7 @@
   "desktopAppleNeedsMacos26": "Requires macOS 26 or later.",
   "desktopAppleOnThisMac": "On this Mac, works offline",
   "desktopAppleUnavailableNow": "Not available right now.",
+  "desktopAttachmentFailed": "Couldn't attach {name}.",
   "desktopBadResponse": "Bad Answer",
   "desktopBranchesCurrent": "On the branch shown",
   "desktopBranchesFailed": "The branches could not be loaded.",

@@ -118,6 +118,7 @@
   "desktopAppleNeedsMacos26": "macOS 26 以降が必要です。",
   "desktopAppleOnThisMac": "この Mac 上で動作、オフライン可",
   "desktopAppleUnavailableNow": "現在は利用できません。",
+  "desktopAttachmentFailed": "{name} を添付できませんでした",
   "desktopBadResponse": "悪い回答",
   "desktopBranchesCurrent": "表示中のブランチ上",
   "desktopBranchesFailed": "ブランチを読み込めませんでした。",

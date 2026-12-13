@@ -118,6 +118,7 @@
   "desktopAppleNeedsMacos26": "Requiere macOS 26 o posterior.",
   "desktopAppleOnThisMac": "En este Mac, funciona sin conexión",
   "desktopAppleUnavailableNow": "No disponible en este momento.",
+  "desktopAttachmentFailed": "No se pudo adjuntar {name}",
   "desktopBadResponse": "Mala respuesta",
   "desktopBranchesCurrent": "En la rama mostrada",
   "desktopBranchesFailed": "No se pudieron cargar las ramas.",

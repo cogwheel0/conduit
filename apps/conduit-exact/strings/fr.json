@@ -118,6 +118,7 @@
   "desktopAppleNeedsMacos26": "Nécessite macOS 26 ou version ultérieure.",
   "desktopAppleOnThisMac": "Sur ce Mac, même hors ligne",
   "desktopAppleUnavailableNow": "Indisponible pour le moment.",
+  "desktopAttachmentFailed": "Impossible de joindre {name}",
   "desktopBadResponse": "Mauvaise réponse",
   "desktopBranchesCurrent": "Sur la branche affichée",
   "desktopBranchesFailed": "Les branches n’ont pas pu être chargées.",

@@ -118,6 +118,7 @@
   "desktopAppleNeedsMacos26": "需要 macOS 26 或以上版本。",
   "desktopAppleOnThisMac": "在這台 Mac 上執行，可離線使用",
   "desktopAppleUnavailableNow": "目前無法使用。",
+  "desktopAttachmentFailed": "無法附加 {name}",
   "desktopBadResponse": "不佳的回答",
   "desktopBranchesCurrent": "位於目前顯示的分支",
   "desktopBranchesFailed": "無法載入分支。",

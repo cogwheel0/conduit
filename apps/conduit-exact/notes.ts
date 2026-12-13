@@ -47,22 +47,34 @@ export const notes: Pick<Sources,'listNotes'|'openNote'|'saveNote'|'deleteNote'|
     if (!note || await activeAccount(host) !== account) throw Error('Note unavailable')
     return editor(note,account,page)
   },
-  noteFile: async ([id,pageId,account,fileId,picked,name,type], _store, _storage, host) => {
+  noteFile: async ([id,pageId,account,fileId,picks], _store, _storage, host) => {
     if (!host?.available || !id || !pageId) throw Error('No note')
-    const noteId = await writablePage(host,id,pageId,account)
-    let updated:Detail
+    let updated:Detail | undefined
+    const failures:{id:string,name:string}[] = []
     if (fileId) {
+      const noteId = await writablePage(host,id,pageId,account)
       updated = await call<Detail>(host,'notes.detach',{noteId,pageId,fileId})
     } else {
-      if (!picked.startsWith('app:/tmp/picked/')) throw Error('Invalid selection')
-      const file = await call<FileInfo>(host,'upload',{
-        route:'/upload',picked,headers:fileHeaders(name,type),
-      })
-      const current = await writablePage(host,noteId,pageId,account)
-      updated = await call<Detail>(host,'notes.attach',{noteId:current,pageId,file})
+      for (const {path:picked,name,type} of picks) {
+        const noteId = await writablePage(host,id,pageId,account)
+        if (!picked.startsWith('app:/tmp/picked/')) throw Error('Invalid selection')
+        let file:FileInfo
+        try {
+          file = await call<FileInfo>(host,'upload',{route:'/upload',picked,headers:fileHeaders(name,type)})
+        } catch {
+          failures.push({id:picked.slice('app:/tmp/picked/'.length),name})
+          continue
+        }
+        const current = await writablePage(host,noteId,pageId,account)
+        try {
+          updated = await call<Detail>(host,'notes.attach',{noteId:current,pageId,file})
+        } catch {
+          failures.push({id:picked.slice('app:/tmp/picked/'.length),name})
+        }
+      }
     }
     if (await activeAccount(host) !== account) throw Error('Account changed')
-    return editor(updated,account,pageId)
+    return {snapshot:updated ? editor(updated,account,pageId) : null,failures}
   },
   saveNote: async ([id,title,markdown,pageId,base,account], _store, _storage, host) => {
     const refused = (issue:string) => ({id,issue,recovered:false,snapshot:null})

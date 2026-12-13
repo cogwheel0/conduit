@@ -644,10 +644,11 @@ test('a note upload stays on its page and account through the file picker and up
     },
   }
   const env = [{} as Store,{} as Storage,host] as const
-  const add = () => sources.noteFile(['garden','bud','fern','','app:/tmp/picked/leaf','Leaf.txt','text/plain'], ...env)
-  const drop = () => sources.noteFile(['garden','bud','fern','file','','',''], ...env)
-  expect((await add()).files).toEqual([{id:'file',name:'Leaf.txt'}])
-  expect((await drop()).files).toEqual([])
+  const leaf = {path:'app:/tmp/picked/leaf',name:'Leaf.txt',type:'text/plain',size:8,width:null,height:null,duration:null}
+  const add = () => sources.noteFile(['garden','bud','fern','',[leaf]], ...env)
+  const drop = () => sources.noteFile(['garden','bud','fern','file',[]], ...env)
+  expect((await add()).snapshot?.files).toEqual([{id:'file',name:'Leaf.txt'}])
+  expect((await drop()).snapshot?.files).toEqual([])
   readOnly = true
   await expect(add()).rejects.toThrow()
   await expect(drop()).rejects.toThrow()
@@ -1233,4 +1234,41 @@ test('a rejected file leaves its successful predecessors in the next Direct budg
   expect(rest.map(f=>f.id)).toEqual(['b.txt','c.txt'])
   expect(rest.map(f=>f.preview)).toEqual(['',''])
   expect(budgets).toEqual(['','a.png:8:image','a.png:8:image','a.png:8:image,b.txt:8:file'])
+})
+
+test('a note batch reports a rejected upload and continues on the same page',async()=>{
+  let account='fern'
+  const saved:{id:string,name:string}[]=[]
+  const files=['a','b','c'].map(name=>({
+    name:name+'.txt',path:'app:/tmp/picked/'+name+'.txt',type:'text/plain',size:3,
+    width:null,height:null,duration:null,
+  }))
+  const host:NativeModule={
+    available:true,watch(){},call(){throw Error('No synchronous RPC')},
+    async later({method,params}){
+      const note={summary:{id:'tree',title:'Tree',canEdit:true},pageId:'bud',markdown:'Bud',ops:[],files:saved}
+      if(method==='accounts.list')return {result:{activeAccountId:account}}
+      if(method==='notes.get')return {result:{note}}
+      if(method==='upload'){
+        const {picked}=params as {picked:string}
+        const name=files.find(f=>f.path===picked)!.name
+        if(name==='b.txt')throw Error('Unable to upload')
+        return {result:{id:name,name,size:3}}
+      }
+      if(method==='notes.attach'){
+        const {file}=params as {file:{id:string,name:string}}
+        saved.push(file)
+        return {result:note}
+      }
+      return {result:{}}
+    },
+  }
+  const env=[{} as Store,{} as Storage,host] as const
+  const add=()=>sources.noteFile(['tree','bud','fern','',files],...env)
+  const result=await add()
+  expect(result.snapshot?.files.map(f=>f.id)).toEqual(['a.txt','c.txt'])
+  expect(result.failures.map(f=>f.name)).toEqual(['b.txt'])
+  account='oak'
+  await expect(add()).rejects.toThrow()
+  expect(saved).toHaveLength(2)
 })

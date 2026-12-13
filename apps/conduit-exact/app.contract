@@ -71,6 +71,10 @@ shape NotePage
   path: string
   depth: number
 
+shape NoteFilesResult
+  snapshot: option<Editor>
+  failures: Choice[]
+
 shape SavedNote
   snapshot: option<Editor>
   id: string
@@ -472,15 +476,14 @@ component App
   derive pages = match editor { case some(o) => o.pages, case none => [] }
   derive pagePath = match pages.filter(p => p.id == currentPage).at(0) { case some(p) => p.path, case none => "" }
   state notePick = false
-  state attachingNoteFile = ""
-  state attachingName = ""
-  state attachingType = ""
+  state attachingFiles: Picked[] = []
+  state noteFileFailures: Choice[] = []
   state detachChoice = ""
   state detachingId = ""
   state fileAction = ""
   derive noteFiles = match editor { case some(o) => o.files, case none => [] }
-  derive filePending = attachingNoteFile != "" or detachingId != ""
-  mutation fileUpdate as shape Editor refreshes notebook then finishFile
+  derive filePending = attachingFiles.length > 0 or detachingId != ""
+  mutation fileUpdate as shape NoteFilesResult refreshes notebook then finishFile
   mutation opened as shape Editor then enterEditor
   mutation written as shape SavedNote refreshes notebook then finishNote
   mutation erased as shape Reply refreshes notebook
@@ -861,7 +864,7 @@ component App
         editor = result.snapshot
         noteBody = match result.snapshot { case some(o) => o.body, case none => noteBody }
         noteTitle = match result.snapshot { case some(o) => o.title, case none => noteTitle }
-        applyNoteFile(result.snapshot, detachingId, attachingNoteFile, attachingName, attachingType)
+        applyNoteFile(result.snapshot, detachingId, attachingFiles)
       else if nextPage != ""
         let account = match editor { case some(o) => o.account, case none => "" }
         send opened = openNote(result.id, "", nextPage, account)
@@ -876,44 +879,42 @@ component App
     notePick = false
   action pickedNote(files: Picked[])
     notePick = false
-    match files.at(0)
-      case some(f)
-        if f.path != "" and top(nav).name == "editor"
-          updateNoteFile("", f.path, f.name, f.type)
-      case none
+    if files.length > 0 and top(nav).name == "editor"
+      updateNoteFile("", files)
   action askDetach(id: string)
     clearNoteFile()
     detachChoice = id
     showModal("detach-note-file")
   action confirmDetach
-    updateNoteFile(detachChoice, "", "", "")
+    updateNoteFile(detachChoice, [])
   action clearNoteFile
     detachingId = ""
-    attachingNoteFile = ""
-    attachingName = ""
-    attachingType = ""
-  action updateNoteFile(remove: string, location: string, name: string, mime: string)
+    attachingFiles = []
+    noteFileFailures = []
+  action updateNoteFile(remove: string, files: Picked[])
     if dirty
       nextPage = ""
       detachingId = remove
-      attachingNoteFile = location
-      attachingName = name
-      attachingType = mime
+      attachingFiles = files
       writeNote(false)
     else
-      applyNoteFile(editor, remove, location, name, mime)
-  action applyNoteFile(snapshot: option<Editor>, remove: string, location: string, name: string, mime: string)
+      applyNoteFile(editor, remove, files)
+  action applyNoteFile(snapshot: option<Editor>, remove: string, files: Picked[])
     match snapshot
       case some(o)
         if o.editable and o.id != ""
           fileAction = remove == "" ? "attach" : "detach"
-          send fileUpdate = noteFile(o.id, o.page, o.account, remove, location, name, mime)
+          send fileUpdate = noteFile(o.id, o.page, o.account, remove, files)
       case none
     clearNoteFile()
-  action finishFile
-    editor = fileUpdate
-    noteBody = match fileUpdate { case some(o) => o.body, case none => "" }
-    noteTitle = match fileUpdate { case some(o) => o.title, case none => "" }
+  action finishFile(result)
+    match result.snapshot
+      case some(o)
+        editor = result.snapshot
+        noteBody = o.body
+        noteTitle = o.title
+      case none
+    noteFileFailures = result.failures
     fileAction = ""
   action leaveEditor
     clearNoteFile()
@@ -2783,13 +2784,15 @@ component App
             else if match editor { case some(o) => o.removed, case none => false }
               text t("notePageRemoved") role="alert"
             if editable
-              input id="note-picker" type="file" display="none" change=pickedNote cancel=cancelNoteFile aria-label=t("attachments") testId="note-picker"
+              input id="note-picker" type="file" multiple=true display="none" change=pickedNote cancel=cancelNoteFile aria-label=t("attachments") testId="note-picker"
             if pending(fileUpdate)
               progress aria-label=t("queuedDraftUploading")
             if fileAction != "" and failed(fileUpdate)
               text (fileAction == "attach" ? t("failedToAttachContent") : t("workspaceKnowledgeFileDetachFailed")) role="alert" testId="note-file-error"
-            if noteFiles.length > 0
-              list id="note-files" appearance="none" max-height=132
+            if noteFiles.length > 0 or noteFileFailures.length > 0
+              list id="note-files" appearance="none" max-height=152
+                for f in noteFileFailures key=f.id
+                  text t("desktopAttachmentFailed", name=f.name) role="alert" overflow-wrap="break-word" padding="4px 8px" testId=`failed-note-file-${f.id}`
                 for f in noteFiles key=f.id
                   row padding="4px 8px"
                     text f.name flex=1 min-width=0 overflow-wrap="break-word"
