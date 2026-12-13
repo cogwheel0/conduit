@@ -1,3 +1,5 @@
+use takePhotoWithCameraApp, Photo from "@exact/camera"
+
 routes nav
   home "/"
     chat "/chat/:id"
@@ -118,6 +120,11 @@ shape RemoteFile
   selected: bool
   file: Attachment
   detail: string
+
+shape UploadPick
+  name: string
+  path: string
+  type: string
 
 shape Attachment
   preview: string
@@ -492,7 +499,7 @@ component App
   derive dirty = match editor { case some(o) => noteTitle != o.title or noteBody != o.body or (o.id == "" and noteBody != ""), case none => false }
   derive saving = notePick or pending(fileUpdate) or pending(opened) or pending(written) or pending(erased) or pending(pinned)
   state tray: Attachment[] = []
-  state remainingFiles: Picked[] = []
+  state remainingFiles: UploadPick[] = []
   state picking = false
   state fileOwnerChanged = false
   state pickAccount = ""
@@ -652,7 +659,12 @@ component App
   derive folderMismatch = resolvingProject or sendFolder != "" and (draftFolderAccount != openAccount or not current(destination) or destination.backend != "openWebUi")
   mutation uploaded as shape Attachment[] then addToTray
   mutation released as shape Reply
-  derive attaching = pending(uploaded) or picking
+  state captureNumber = 0
+  mutation shot as shape Photo then finishCapture
+  state captureAttempted = false
+  derive cameraAvailable = (appleMobile or windowState.platform == "android") and current(destination) and destination.images
+  derive captureError = match failure(shot) { case some(f) => f.code, case none => "" }
+  derive attaching = pending(uploaded) or picking or pending(shot)
   derive cannotAttach = busy or remainingFiles.length > 0 or mismatch or folderMismatch or not current(destination)
   derive trayOwner = match tray.at(0) { case some(f) => f.owner, case none => "" }
   derive mismatch = tray.length > 0 and (not current(destination) or tray.filter(f => f.chat != active or f.model != targetModel or f.target != destination.id or (f.owner != "" and (not current(people) or f.owner != openAccount))).length > 0)
@@ -1555,7 +1567,8 @@ component App
       showModal("delete-message")
   action deleteMessage
     send deleted = deleteMessages(active, messageId, false)
-  action rememberPicker
+  action rememberPicker(camera: bool)
+    captureAttempted = camera
     fileOwnerChanged = false
     pickChat = active
     pickAccount = openAccount
@@ -1564,7 +1577,7 @@ component App
     pickFolder = sendFolder
   action browseServer
     if canBrowse and not busy
-      rememberPicker()
+      rememberPicker(false)
       fileQuery = ""
       fileTerm = ""
       nav = push(nav, "/server-files")
@@ -1580,24 +1593,38 @@ component App
     if browsing and current(remoteFiles) and not findingFiles and not busy and not tray.map(f => f.id).includes(file.id) and file.owner == openAccount
       tray = tray.concat([file])
       nav = back(nav)
+  action capture
+    if cameraAvailable and not cannotAttach
+      rememberPicker(true)
+      let number = captureNumber + 1
+      captureNumber = number
+      send shot = takePhotoWithCameraApp(facingMode="environment", path=`app:/tmp/picked/photo-${number}.jpg`)
+  action finishCapture
+    match shot
+      case some(photo)
+        acceptFiles([UploadPick(path=photo.path, name=`Photo-${captureNumber}.jpg`, type=photo.type)])
+      case none
+        picking = false
   action pickPhoto
-    rememberPicker()
+    rememberPicker(false)
     picking = true
     showPicker("photo-picker")
   action pickFile
-    rememberPicker()
+    rememberPicker(false)
     picking = true
     showPicker("attachment-picker")
   action cancelled
     picking = false
   action pickedFile(files: Picked[])
     picking = false
+    acceptFiles(files.map(f => UploadPick(name=f.name, path=f.path, type=f.type)))
+  action acceptFiles(files: UploadPick[])
     if files.length > 0
       if pickerMatches
         uploadRemaining(files)
       else
         fileOwnerChanged = true
-  action uploadRemaining(files: Picked[])
+  action uploadRemaining(files: UploadPick[])
     remainingFiles = files
     if pickerMatches and not mismatch and not folderMismatch and files.length > 0 and not pending(uploaded)
       send uploaded = uploadFiles(pickChat, pickModel, pickTarget, files, tray, pickAccount, pickFolder)
@@ -1614,6 +1641,7 @@ component App
       send released = releaseFiles([id])
     tray = tray.filter(f => f.id != id)
   action clearTray
+    captureAttempted = false
     remainingFiles = []
     fileOwnerChanged = false
     let held = tray.filter(f => f.target != "openWebUi").map(f => f.id)
@@ -2454,18 +2482,24 @@ component App
                 text t("attachmentOwnerChanged") role="alert"
               if failed(released)
                 text t("terminalUploadFailed") role="alert"
+              if captureAttempted and pickerMatches and captureError != "" and captureError != "AbortError"
+                text (captureError == "NotAllowedError" ? t("permissionCameraRequired") : t("failedToAttachContent")) role="alert" testId="camera-error"
               input id="photo-picker" type="file" multiple=true accept="image/*" display="none" change=pickedFile cancel=cancelled testId="photo-picker" aria-label=t("composerAttachPhotos")
               input id="attachment-picker" type="file" multiple=true display="none" change=pickedFile cancel=cancelled testId="attachment-picker" aria-label=t("attachments")
               row align-items="center" margin="6px 12px" padding="0 4px 0 12px" border-radius=20 border="1px solid -exact-separator"
-                if canBrowse or (destination.images and destination.files)
+                if canBrowse or (destination.images and destination.files) or cameraAvailable
                   button min-width=48 min-height=48 popovertarget="attachment-menu" disabled=cannotAttach aria-label=t("attachments") testId="attach"
                     image "symbol:add"
                   column id="attachment-menu" popover="auto" role="menu"
                     if destination.images
                       button popovertarget="attachment-menu" popovertargetaction="hide" press=pickPhoto testId="choose-photo"
                         text t("composerAttachPhotos")
-                    button popovertarget="attachment-menu" popovertargetaction="hide" press=pickFile testId="choose-upload"
-                      text t("composerAttachUploads")
+                    if cameraAvailable
+                      button popovertarget="attachment-menu" popovertargetaction="hide" press=capture testId="choose-camera"
+                        text t("takePhoto")
+                    if destination.files
+                      button popovertarget="attachment-menu" popovertargetaction="hide" press=pickFile testId="choose-upload"
+                        text t("composerAttachUploads")
                     if canBrowse
                       button popovertarget="attachment-menu" popovertargetaction="hide" press=browseServer testId="choose-server"
                         text t("composerAttachServerFiles")

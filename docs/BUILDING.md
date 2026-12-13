@@ -114,6 +114,7 @@ headless core and installs separately as `app.conduit.exact` on arm64.
 
 ```sh
 bun exact.mjs --help
+bun install --frozen-lockfile --ignore-scripts
 CONDUIT_PUSH_VARIANT=foss ./android.sh --no-install
 CONDUIT_PUSH_VARIANT=play ./android.sh --no-install
 ```
@@ -125,6 +126,12 @@ UnifiedPush connector. Play adds Firebase Messaging and ML Kit speech
 recognition with their startup providers removed. Leave registration off
 and use no production credentials. Push delivery and speech still need
 host integration.
+
+Use `./android.sh` for both variants. It stages the selected variant's
+Gradle dependency locks in the app root. After changing Maven dependencies,
+run both commands with `--write-locks` and review the generated locks under
+`android/play` and `android/foss`. Rebuilding the local Dart core alone
+doesn't require new Maven checksums.
 
 On Apple Silicon with Xcode, use `./ios.sh --no-install` for the simulator
 and `./mac.sh` for macOS. The simulator needs the debug Flutter assets even

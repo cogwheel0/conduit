@@ -64,6 +64,7 @@
   "knowledgeBase": "База знаний",
   "attachments": "Вложения",
   "files": "Файлы",
+  "cameraChatPurpose": "Conduit использует камеру, чтобы вы могли сделать фото и прикрепить его к чату.",
   "takePhoto": "Сделать фото",
   "document": "Документ",
   "backToServerSetup": "Вернуться к настройке сервера",

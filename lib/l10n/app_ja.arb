@@ -210,6 +210,7 @@
   "@files": {
     "description": "Generic plural label for files."
   },
+  "cameraChatPurpose": "Conduitはチャットに添付する写真を撮るためにカメラを使用します。",
   "takePhoto": "写真を撮影",
   "@takePhoto": {
     "description": "Action to open camera and capture a new photo."

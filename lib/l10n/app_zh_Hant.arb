@@ -58,6 +58,7 @@
   "knowledgeBase": "知識庫",
   "attachments": "附件",
   "files": "檔案",
+  "cameraChatPurpose": "Conduit 會使用相機拍攝你想附加至聊天的照片。",
   "takePhoto": "拍照",
   "document": "文檔",
   "backToServerSetup": "返回服務器設置",

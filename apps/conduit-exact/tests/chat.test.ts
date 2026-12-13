@@ -1192,7 +1192,7 @@ test('photo-only models accept images and recheck support before uploading',asyn
   const env=[{} as Store,{} as Storage,host] as const
   const target=()=>sources.attachmentTarget(['new','elm',''],...env)
   const upload=(type:string)=>sources.uploadFiles([
-    'new','elm','device',[{path:'app:/tmp/picked/1.png',name:'Leaf.png',type,size:42,width:null,height:null,duration:null}],[],'','',
+    'new','elm','device',[{path:'app:/tmp/picked/1.png',name:'Leaf.png',type}],[],'','',
   ],...env)
   expect(await target()).toMatchObject({id:'device',images:true,files:false})
   expect((await upload('image/png'))[0].image).toBe(true)
@@ -1224,7 +1224,7 @@ test('a rejected file leaves its successful predecessors in the next Direct budg
   }
   const env=[{} as Store,{} as Storage,host] as const
   const picks=['a.png','b.txt','c.txt'].map((name,i)=>({
-    path:'app:/tmp/picked/'+name,name,size:8,width:null,height:null,duration:null,type:i?'text/plain':'image/png',
+    path:'app:/tmp/picked/'+name,name,type:i?'text/plain':'image/png',
   }))
   const first=await sources.uploadFiles(['new','elm','device',picks,[],'',''],...env)
   expect(first.map(f=>f.id)).toEqual(['a.png'])

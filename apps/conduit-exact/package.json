@@ -5,5 +5,8 @@
     "build": "bun exact.mjs web-build --out dist",
     "start": "bun exact.mjs serve dist"
   },
-  "dependencies": {}
+  "dependencies": {
+    "@exact/camera": "file:.exact/checkout/packages/camera",
+    "@exact/media-capture": "file:.exact/checkout/packages/media-capture"
+  }
 }

@@ -58,6 +58,7 @@
   "knowledgeBase": "Base de conocimientos",
   "attachments": "Adjuntos",
   "files": "Archivos",
+  "cameraChatPurpose": "Conduit usa la cámara para hacer fotos que quieras adjuntar a un chat.",
   "takePhoto": "Tomar una foto",
   "document": "Documento",
   "backToServerSetup": "Volver a configuración del servidor",

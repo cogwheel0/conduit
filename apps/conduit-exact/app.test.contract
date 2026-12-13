@@ -131,7 +131,7 @@ test "cancel deleting a question and its answers"
   expect tree has "message-leaf"
   expect closed "delete-message"
 
-test "a model taking only photos opens the image picker and permits cancellation"
+test "a model taking only photos opens the image picker and permits cancellation" on web, macos
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source attachmentTarget with {"files":false,"images":true,"serverFiles":false,"compare":false,"id":"device","backend":"device"}
@@ -145,6 +145,44 @@ test "a model taking only photos opens the image picker and permits cancellation
   clock settle
   expect enabled "attach"
   expect enabled "models"
+
+test "image-only models accept photos from the library or camera and preserve drafts on cancel" on ios, android
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
+  answer source attachmentTarget with {"files":false,"images":true,"serverFiles":false,"compare":false,"id":"device","backend":"device"}
+  answer source uploadFiles with [{"preview":"","owner":"","id":"photo","name":"Photo.jpg","size":12,"image":true,"model":"elm","chat":"new","target":"device"}]
+  clock data
+  tap "new"
+  clock settle
+  clock data
+  expect enabled "attach"
+  type "composer" "Fern"
+  tap "attach"
+  clock settle
+  expect tree missing "choose-upload"
+  tap "choose-photo"
+  clock settle
+  pick "photo-picker" cancel
+  clock settle
+  expect enabled "attach"
+  expect enabled "models"
+  tap "attach"
+  clock settle
+  tap "choose-camera"
+  tap "@camera-app" cancel
+  clock data
+  clock settle
+  expect tree missing "camera-error"
+  expect text "composer" == "Fern"
+  expect enabled "attach"
+  tap "attach"
+  clock settle
+  tap "choose-camera"
+  tap "@camera-app" take
+  clock data
+  clock settle
+  expect tree has "discard-photo"
+  expect enabled "send"
 
 test "a partial batch keeps the first file and retries only the remaining files"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}

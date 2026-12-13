@@ -58,6 +58,7 @@
   "knowledgeBase": "Kennisbank",
   "attachments": "Bijlagen",
   "files": "Bestanden",
+  "cameraChatPurpose": "Conduit gebruikt de camera om foto’s te maken die je aan een chat wilt toevoegen.",
   "takePhoto": "Foto maken",
   "document": "Document",
   "backToServerSetup": "Terug naar serverinstelling",

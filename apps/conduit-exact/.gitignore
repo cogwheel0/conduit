@@ -3,6 +3,8 @@
 /dist.*
 /dist-windows/
 /node_modules/
+/gradle.lockfile
+/gradle-verification.xml
 /app.contract.d.ts
 /.exact/
 /.env.local

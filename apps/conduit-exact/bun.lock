@@ -1,0 +1,18 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "conduit-exact",
+      "dependencies": {
+        "@exact/camera": "file:.exact/checkout/packages/camera",
+        "@exact/media-capture": "file:.exact/checkout/packages/media-capture",
+      },
+    },
+  },
+  "packages": {
+    "@exact/camera": ["@exact/camera@file:.exact/checkout/packages/camera", { "peerDependencies": { "@exact/media-capture": "1.0.0" }, "optionalPeers": ["@exact/media-capture"] }],
+
+    "@exact/media-capture": ["@exact/media-capture@file:.exact/checkout/packages/media-capture", {}],
+  }
+}

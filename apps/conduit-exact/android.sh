@@ -13,7 +13,17 @@ export CONDUIT_ENGINE_REPO="$PWD/engine/build/host/outputs/repo"
 export GRADLE_USER_HOME="$PWD/.exact/gradle"
 mkdir -p "$GRADLE_USER_HOME/init.d"
 cp android.gradle "$GRADLE_USER_HOME/init.d/conduit.gradle"
+# Exact reads one pair in the app root. Play and FOSS resolve different graphs.
+locks=(gradle.lockfile gradle-verification.xml)
+for file in "${locks[@]}"; do
+  cp "android/$variant/$file" "$file"
+done
 bun exact.mjs android "$@"
+for arg in "$@"; do
+  if [[ $arg == --write-locks ]]; then
+    cp "${locks[@]}" "android/$variant/"
+  fi
+done
 apk=target/android/app/outputs/apk/release/app-release.apk
 if [[ -f "$apk" ]]; then
   cp "$apk" "target/android/conduit-exact-$variant.apk"

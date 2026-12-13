@@ -11,7 +11,7 @@ import { call, CoreFailure, followChat } from './protocol'
 import { attachmentSources, composerTarget } from './attachments'
 import { accountSources } from './accounts'
 
-export const grants = ''
+export const grants = 'device.camera cameraChatPurpose\nfs.write app:/tmp/picked'
 
 type Item = { id: string, name: string }
 type ModelList = {
