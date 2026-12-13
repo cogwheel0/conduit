@@ -18,6 +18,8 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import 'model_catalog_fixture.dart';
+
 const _server = ServerConfig(
   id: 'account',
   name: 'Home',
@@ -27,8 +29,10 @@ const _server = ServerConfig(
 const _cached = Model(id: 'cached-model', name: 'Cached model');
 
 final class _Storage implements OptimizedStorageService {
+  _Storage(this.cached);
+  final List<Model> cached;
   @override
-  Future<List<Model>> getLocalModels() async => const [_cached];
+  Future<List<Model>> getLocalModels() async => cached;
 
   @override
   Future<void> saveLocalModels(List<Model> models) async {}
@@ -98,6 +102,7 @@ final class _Discovery extends DirectModelDiscoveryController {
 
 Future<(ProviderContainer, _Api, List<Object>)> _setup({
   required bool hermes,
+  List<Model> cached = const [_cached],
   String Function()? token,
 }) async {
   final workerManager = WorkerManager();
@@ -116,7 +121,7 @@ Future<(ProviderContainer, _Api, List<Object>)> _setup({
         authTokenProvider3.overrideWith((_) => token?.call() ?? 'token'),
         activeServerProvider.overrideWith((ref) async => _server),
         apiServiceProvider.overrideWithValue(api),
-        optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+        optimizedStorageServiceProvider.overrideWithValue(_Storage(cached)),
         hermesConfigProvider.overrideWith(() => _Hermes(hermes)),
         directModelDiscoveryProvider.overrideWith(_Discovery.new),
       ],
@@ -133,6 +138,36 @@ Future<(ProviderContainer, _Api, List<Object>)> _setup({
 }
 
 void main() {
+  for (final row
+      in (modelCatalog['refresh'] as List).cast<Map<String, dynamic>>()) {
+    test('model catalog / ${row['case']}', () async {
+      final (container, api, escaped) = await _setup(
+        hermes: false,
+        cached: cachedCatalog,
+      );
+      api.status = row['status'] as int?;
+      if (row['response'] case final List response) {
+        api.response = catalogRows(response);
+      } else if (api.status == null) {
+        expect(row['failure'], 'connection');
+      }
+      final initial = await container.read(modelsProvider.future);
+      expect(initial.map((m) => m.id), modelCatalog['visible']);
+      await api.started.future;
+      await container.pump();
+      Iterable<String> visible() =>
+          container.read(modelsProvider).requireValue.map((m) => m.id);
+      expect(visible(), row['after']);
+      api.response = catalogRows(row['retry'] as List);
+      final notifier = container.read(modelsProvider.notifier);
+      await Future.wait([notifier.retryAfterPull(), notifier.retryAfterPull()]);
+      await notifier.retryAfterPull();
+      expect(visible(), row['final']);
+      expect(api.calls, row['calls']);
+      expect(escaped, isEmpty);
+    });
+  }
+
   test('a change of session retires a failed catalog read', () async {
     var token = 'first';
     final (container, api, _) = await _setup(hermes: true, token: () => token);
