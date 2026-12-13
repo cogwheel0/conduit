@@ -975,6 +975,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
   }
 
   void _leaveTwoStep() {
+    ref.read(authStateManagerProvider.notifier).cancelTwoStepSignIn();
     setState(() {
       _twoStep = null;
       _loginError = null;

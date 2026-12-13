@@ -27,6 +27,68 @@ final class LibreChatTwoFactorRequired extends LibreChatSignInResult {
   final String tempToken;
 }
 
+enum LibreChatTwoFactorFailure { invalidCode, expired, rejected }
+
+/// One password step can be retried with either code until the server
+/// accepts one. An answer from an abandoned form cannot consume a new flow.
+final class LibreChatTwoFactorFlow {
+  LibreChatTwoFactorFlow(String tempToken, this.started)
+    : _tempToken = tempToken;
+
+  static const window = Duration(minutes: 5);
+  final DateTime started;
+  String? _tempToken;
+
+  bool get active => _tempToken != null;
+  void cancel() => _tempToken = null;
+
+  bool canVerify(DateTime now, {required bool current}) {
+    if (!current || now.difference(started) > window) cancel();
+    return active;
+  }
+
+  /// The server accepts only one of the two fields. An authenticator code
+  /// may be grouped with spaces, while a backup code is opaque.
+  static ({String field, String value})? input(
+    String text, {
+    required bool backup,
+  }) {
+    final value = backup ? text.trim() : text.replaceAll(RegExp(r'\s'), '');
+    if (value.isEmpty) return null;
+    return (field: backup ? 'backupCode' : 'token', value: value);
+  }
+
+  Future<LibreChatSession> verify(
+    LibreChatAuthService auth,
+    String text, {
+    required bool backup,
+  }) async {
+    final token = _tempToken;
+    if (token == null) throw StateError('The two-step sign-in ended.');
+    return auth.verifyTwoFactor(
+      tempToken: token,
+      code: backup ? null : text,
+      backupCode: backup ? text : null,
+    );
+  }
+
+  bool consume() {
+    if (!active) return false;
+    cancel();
+    return true;
+  }
+
+  LibreChatTwoFactorFailure refused(LibreChatApiException error) {
+    if (!active) return LibreChatTwoFactorFailure.expired;
+    if (error.statusCode != 401) return LibreChatTwoFactorFailure.rejected;
+    if (error.message == 'Invalid or expired temporary token') {
+      cancel();
+      return LibreChatTwoFactorFailure.expired;
+    }
+    return LibreChatTwoFactorFailure.invalidCode;
+  }
+}
+
 /// Signs in to, renews and signs out of one LibreChat server.
 ///
 /// It talks to the auth routes directly, outside any session handle, so it
@@ -80,21 +142,15 @@ final class LibreChatAuthService {
     String? code,
     String? backupCode,
   }) async {
-    final trimmedCode = code?.replaceAll(RegExp(r'\s'), '');
-    final trimmedBackup = backupCode?.trim();
-    if ((trimmedCode == null || trimmedCode.isEmpty) &&
-        (trimmedBackup == null || trimmedBackup.isEmpty)) {
+    final input =
+        LibreChatTwoFactorFlow.input(code ?? '', backup: false) ??
+        LibreChatTwoFactorFlow.input(backupCode ?? '', backup: true);
+    if (input == null) {
       throw ArgumentError('A code or a backup code is required.');
     }
     final response = await _post(
       '/api/auth/2fa/verify-temp',
-      data: {
-        'tempToken': tempToken,
-        if (trimmedCode != null && trimmedCode.isNotEmpty) 'token': trimmedCode,
-        if ((trimmedCode == null || trimmedCode.isEmpty) &&
-            trimmedBackup != null)
-          'backupCode': trimmedBackup,
-      },
+      data: {'tempToken': tempToken, input.field: input.value},
       fallback: 'The code was not accepted.',
     );
     return _sessionFrom(response, const LibreChatCookies());

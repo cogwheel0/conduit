@@ -31,6 +31,7 @@ enum LibreChatSignInIssue {
   isOpenWebUi,
   rejected,
   invalidCode,
+  expired,
 
   /// Google refuses sign-in inside an app's web view.
   googleUnsupported,
@@ -43,12 +44,11 @@ enum LibreChatSignInIssue {
 }
 
 /// Saves a signed-in session as an account and returns it.
-typedef LibreChatSaveSignedIn =
-    Future<LibreChatAccount> Function({
-      required LibreChatServer server,
-      required LibreChatSession session,
-      LibreChatServerInfo? info,
-    });
+typedef LibreChatSaveSignedIn = Future<LibreChatAccount> Function({
+  required LibreChatServer server,
+  required LibreChatSession session,
+  LibreChatServerInfo? info,
+});
 
 /// Drives adding a LibreChat account: the address, then a password (local
 /// or LDAP, with two-step verification) or single sign-on, then saving.
@@ -87,7 +87,7 @@ class LibreChatSignInController extends ChangeNotifier {
   /// Two-step verification by a backup code instead of the app's code.
   bool useBackupCode = false;
 
-  String? _tempToken;
+  LibreChatTwoFactorFlow? _challenge;
   bool _disposed = false;
 
   /// Starts at [baseUrl]: signing in again to an account whose session
@@ -98,14 +98,12 @@ class LibreChatSignInController extends ChangeNotifier {
   }
 
   /// Notes that Google sign-in was asked for, which cannot work here.
-  void reportGoogleUnsupported() => _report(
-    LibreChatSignInIssue.googleUnsupported,
-  );
+  void reportGoogleUnsupported() =>
+      _report(LibreChatSignInIssue.googleUnsupported);
 
   /// Notes that a single sign-on page ended without signing in.
-  void reportSingleSignOnUnfinished() => _report(
-    LibreChatSignInIssue.ssoUnfinished,
-  );
+  void reportSingleSignOnUnfinished() =>
+      _report(LibreChatSignInIssue.ssoUnfinished);
 
   /// Notes that the account signed in to could not be put in use.
   void reportFailed() => _report(LibreChatSignInIssue.failed);
@@ -156,7 +154,9 @@ class LibreChatSignInController extends ChangeNotifier {
           case LibreChatSignedIn(:final session):
             account = await _save(session);
           case LibreChatTwoFactorRequired(:final tempToken):
-            _tempToken = tempToken;
+            if (_disposed || step != LibreChatSignInStep.methods) return;
+            _challenge = LibreChatTwoFactorFlow(tempToken, DateTime.now());
+            useBackupCode = false;
             code.clear();
             step = LibreChatSignInStep.twoFactor;
         }
@@ -169,27 +169,39 @@ class LibreChatSignInController extends ChangeNotifier {
 
   /// Finishes two-step verification with the typed code.
   Future<LibreChatAccount?> verifyCode() async {
-    final tempToken = _tempToken;
-    if (tempToken == null || code.text.trim().isEmpty) return null;
+    final challenge = _challenge;
+    if (challenge == null || code.text.trim().isEmpty) return null;
+    if (!challenge.canVerify(DateTime.now(), current: !_disposed)) {
+      back();
+      _report(LibreChatSignInIssue.expired);
+      return null;
+    }
     LibreChatAccount? account;
     await _run(() async {
       final auth = _auth();
+      final LibreChatSession session;
       try {
-        final session = await auth.verifyTwoFactor(
-          tempToken: tempToken,
-          code: useBackupCode ? null : code.text,
-          backupCode: useBackupCode ? code.text : null,
-        );
-        account = await _save(session);
+        session = await challenge.verify(auth, code.text, backup: useBackupCode);
       } on LibreChatApiException catch (error) {
-        if (error.statusCode == 401) {
-          issue = LibreChatSignInIssue.invalidCode;
-          return;
+        if (_disposed || _challenge != challenge) return;
+        switch (challenge.refused(error)) {
+          case LibreChatTwoFactorFailure.invalidCode:
+            issue = LibreChatSignInIssue.invalidCode;
+          case LibreChatTwoFactorFailure.expired:
+            back();
+            issue = LibreChatSignInIssue.expired;
+          case LibreChatTwoFactorFailure.rejected:
+            rethrow;
         }
-        rethrow;
+        return;
       } finally {
         auth.close();
       }
+      if (!challenge.consume()) return;
+      _challenge = null;
+      step = LibreChatSignInStep.methods;
+      code.clear();
+      account = await _save(session);
     });
     return account;
   }
@@ -224,7 +236,9 @@ class LibreChatSignInController extends ChangeNotifier {
     serverMessage = null;
     code.clear();
     if (step == LibreChatSignInStep.twoFactor) {
-      _tempToken = null;
+      _challenge?.cancel();
+      _challenge = null;
+      useBackupCode = false;
       step = LibreChatSignInStep.methods;
     } else {
       // What was typed for this server is not sent to the next one.
@@ -277,6 +291,7 @@ class LibreChatSignInController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _challenge?.cancel();
     address.dispose();
     email.dispose();
     password.dispose();

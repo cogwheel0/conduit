@@ -1,4 +1,5 @@
 import 'package:conduit_core/auth/openwebui_two_step.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/services.dart';
@@ -55,7 +56,9 @@ class OpenWebUiTwoStepForm extends ConsumerStatefulWidget {
 }
 
 class _OpenWebUiTwoStepFormState extends ConsumerState<OpenWebUiTwoStepForm> {
-  late OpenWebUiTwoStepChallenge _challenge = widget.challenge;
+  late final _flow = OpenWebUiTwoStepFlow()
+    ..begin(widget.challenge, account: widget.account);
+  OpenWebUiTwoStepChallenge get _challenge => _flow.current!.challenge;
   final TextEditingController _code = TextEditingController();
   OpenWebUiTwoStepSetup? _setup;
   bool _loadingSetup = false;
@@ -63,12 +66,10 @@ class _OpenWebUiTwoStepFormState extends ConsumerState<OpenWebUiTwoStepForm> {
   bool _busy = false;
   String? _error;
 
-  /// A session issued with new recovery codes, signed in to once the user
-  /// has seen them.
-  OpenWebUiTwoStepSession? _issued;
-
-  bool get _enrolling => _challenge.kind == OpenWebUiTwoStepKind.enroll;
-  bool get _redeeming => _challenge.kind == OpenWebUiTwoStepKind.recover;
+  bool get _enrolling =>
+      _flow.current?.allows(OpenWebUiTwoStepAction.setup) ?? false;
+  bool get _redeeming =>
+      _flow.current?.allows(OpenWebUiTwoStepAction.redeem) ?? false;
 
   @override
   void initState() {
@@ -79,6 +80,7 @@ class _OpenWebUiTwoStepFormState extends ConsumerState<OpenWebUiTwoStepForm> {
 
   @override
   void dispose() {
+    _flow.cancel();
     _code.removeListener(_onCodeChanged);
     _code.dispose();
     super.dispose();
@@ -92,7 +94,8 @@ class _OpenWebUiTwoStepFormState extends ConsumerState<OpenWebUiTwoStepForm> {
   }
 
   Future<void> _loadSetup() async {
-    if (!_enrolling || _loadingSetup) return;
+    final attempt = _flow.current;
+    if (attempt == null || !_enrolling || _loadingSetup) return;
     setState(() {
       _loadingSetup = true;
       _error = null;
@@ -101,7 +104,7 @@ class _OpenWebUiTwoStepFormState extends ConsumerState<OpenWebUiTwoStepForm> {
       final setup = await ref
           .read(authActionsProvider)
           .startTwoStepEnrollment(_challenge);
-      if (mounted) setState(() => _setup = setup);
+      if (mounted && attempt == _flow.current) setState(() => _setup = setup);
     } catch (error) {
       if (mounted) setState(() => _error = _failureText(error));
     } finally {
@@ -110,6 +113,8 @@ class _OpenWebUiTwoStepFormState extends ConsumerState<OpenWebUiTwoStepForm> {
   }
 
   Future<void> _submit() async {
+    final attempt = _flow.current;
+    if (attempt == null || attempt.issued != null) return;
     final code = _code.text.trim();
     if (_busy || code.isEmpty || (_enrolling && _setup == null)) return;
     setState(() {
@@ -123,7 +128,7 @@ class _OpenWebUiTwoStepFormState extends ConsumerState<OpenWebUiTwoStepForm> {
         if (!mounted) return;
         _code.clear();
         setState(() {
-          _challenge = next;
+          _flow.redeemed(attempt, next);
           _setup = null;
         });
         await _loadSetup();
@@ -132,14 +137,11 @@ class _OpenWebUiTwoStepFormState extends ConsumerState<OpenWebUiTwoStepForm> {
       final session = await actions.submitTwoStepCode(
         _challenge,
         code,
-        recovery: _recovery,
+        recovery: _recovery && attempt.allowsRecoveryCode,
       );
       if (!mounted) return;
       _code.clear();
-      if (session.recoveryCodes.isNotEmpty) {
-        setState(() => _issued = session);
-        return;
-      }
+      if (_flow.holdForRecoveryCodes(attempt, session)) return;
       await _finish(session);
     } catch (error) {
       if (!mounted) return;
@@ -151,7 +153,7 @@ class _OpenWebUiTwoStepFormState extends ConsumerState<OpenWebUiTwoStepForm> {
   }
 
   Future<void> _finishIssued() async {
-    final session = _issued;
+    final session = _flow.current?.issued;
     if (_busy || session == null) return;
     setState(() {
       _busy = true;
@@ -168,7 +170,7 @@ class _OpenWebUiTwoStepFormState extends ConsumerState<OpenWebUiTwoStepForm> {
   Future<void> _finish(OpenWebUiTwoStepSession session) async {
     final l10n = AppLocalizations.of(context)!;
     try {
-      if (!await widget.mayFinish()) {
+      if (!await widget.mayFinish() || !mounted) {
         throw StateError('The selected server changed before sign-in.');
       }
       final signedIn = await ref
@@ -187,6 +189,10 @@ class _OpenWebUiTwoStepFormState extends ConsumerState<OpenWebUiTwoStepForm> {
         data: {'errorType': error.runtimeType.toString()},
       );
       if (!mounted) return;
+      if (classifySignInFailure(error.toString()) ==
+          SignInFailure.twoStepSessionRejected) {
+        _flow.cancel();
+      }
       setState(() => _error = widget.formatSignInError(error.toString()));
       ConduitHaptics.error();
     }
@@ -195,6 +201,8 @@ class _OpenWebUiTwoStepFormState extends ConsumerState<OpenWebUiTwoStepForm> {
   String _failureText(Object error) {
     final l10n = AppLocalizations.of(context)!;
     if (error is! OpenWebUiTwoStepException) return l10n.twoStepFailed;
+    final pending = _flow.current;
+    if (pending != null) _flow.failed(pending, error.failure);
     return switch (error.failure) {
       OpenWebUiTwoStepFailure.invalidCode => l10n.twoStepInvalidCode,
       OpenWebUiTwoStepFailure.expired => l10n.twoStepExpired,
@@ -234,7 +242,22 @@ class _OpenWebUiTwoStepFormState extends ConsumerState<OpenWebUiTwoStepForm> {
 
   @override
   Widget build(BuildContext context) {
-    final issued = _issued;
+    if (_flow.current == null) {
+      final l10n = AppLocalizations.of(context)!;
+      return Column(
+        children: [
+          ConnectionAttemptBanner(
+            state: ConnectionAttemptState.failed(_error ?? l10n.twoStepExpired),
+          ),
+          ConduitTextButton(
+            key: const ValueKey<String>('two-step-back'),
+            text: l10n.twoStepBackToSignIn,
+            onPressed: widget.onCancel,
+          ),
+        ],
+      );
+    }
+    final issued = _flow.current?.issued;
     return issued != null ? _buildRecoveryCodes(issued) : _buildStep();
   }
 
@@ -266,10 +289,7 @@ class _OpenWebUiTwoStepFormState extends ConsumerState<OpenWebUiTwoStepForm> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _buildIntro(title, description),
-        if (_enrolling) ...[
-          const SizedBox(height: Spacing.lg),
-          _buildSetup(),
-        ],
+        if (_enrolling) ...[const SizedBox(height: Spacing.lg), _buildSetup()],
         const SizedBox(height: Spacing.lg),
         InsetGroupedSection(
           flat: true,
@@ -315,7 +335,7 @@ class _OpenWebUiTwoStepFormState extends ConsumerState<OpenWebUiTwoStepForm> {
               text: l10n.twoStepBackToSignIn,
               onPressed: _busy ? null : widget.onCancel,
             ),
-            if (_challenge.kind == OpenWebUiTwoStepKind.verify)
+            if (_flow.current!.allowsRecoveryCode)
               ConduitTextButton(
                 key: const ValueKey<String>('two-step-toggle-recovery'),
                 text: _recovery
@@ -447,9 +467,8 @@ class _OpenWebUiTwoStepFormState extends ConsumerState<OpenWebUiTwoStepForm> {
   }
 
   /// The key in groups of four, as authenticator apps show it.
-  static String _groupedKey(String key) => key
-      .replaceAllMapped(RegExp('.{1,4}'), (match) => '${match[0]} ')
-      .trim();
+  static String _groupedKey(String key) =>
+      key.replaceAllMapped(RegExp('.{1,4}'), (match) => '${match[0]} ').trim();
 
   Widget _buildRecoveryCodes(OpenWebUiTwoStepSession session) {
     final l10n = AppLocalizations.of(context)!;
