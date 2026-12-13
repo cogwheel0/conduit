@@ -1,5 +1,8 @@
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/features/automations/models/automation.dart'
+    show AutomationDestinationKind;
 import 'package:conduit_core/features/calendar/calendar_access.dart';
+import 'package:conduit_core/features/calendar/calendar_event_actions.dart';
 import 'package:conduit_core/features/calendar/calendar_agenda_layout.dart';
 import 'package:conduit_core/features/calendar/calendar_draft.dart';
 import 'package:conduit_core/features/calendar/calendar_time.dart';
@@ -253,6 +256,7 @@ NativeSheetItemConfig _agendaRow(
       final invited = access?.canRsvp(event) ?? false;
       return NativeSheetItemConfig(
         id: calendarEventPageId(event.key),
+        disabled: !event.isStored,
         title: event.title.isEmpty ? l10n.calendarUntitledEvent : event.title,
         subtitle: [
           time,
@@ -278,15 +282,13 @@ NativeSheetItemConfig _agendaRow(
           : entry.failed
           ? l10n.calendarScheduledRunFailed
           : l10n.calendarScheduledRunFinished;
-      final automationId = entry.automationId;
-      final opens = automationId != null && state.scheduledTasksOpen;
-      // What a past run made opens over the app; anything else is the task's
-      // own page, in Settings.
-      final result =
-          entry.resultChatId != null || entry.resultChannelId != null;
+      final destination = entry.destination(
+        tasksAvailable: state.scheduledTasksOpen,
+      );
+      final opens = destination != null;
       return NativeSheetItemConfig(
-        id: opens && !result
-            ? scheduledTaskPageId(automationId)
+        id: destination?.kind == AutomationDestinationKind.task
+            ? scheduledTaskPageId(destination!.id)
             : calendarScheduledRowId(entry.key),
         title: entry.title,
         subtitle: '$time · $label',
@@ -298,53 +300,6 @@ NativeSheetItemConfig _agendaRow(
   }
 }
 
-/// How reading an event's own record went.
-enum CalendarEventDetail {
-  /// Not asked: the calendar is not one the account can read, so the record
-  /// would be refused and the agenda copy is all there is.
-  skipped,
-  loading,
-  fresh,
-
-  /// The server refused the read: access to the calendar is gone.
-  denied,
-
-  /// The event no longer exists.
-  gone,
-
-  /// The read failed for another reason; the agenda copy stands.
-  failed,
-}
-
-/// What an event's page shows.
-@immutable
-class CalendarEventState {
-  const CalendarEventState({
-    required this.event,
-    this.fresh,
-    this.detail = CalendarEventDetail.skipped,
-    this.data,
-    this.answer,
-    this.responding = false,
-    this.deleting = false,
-    this.error,
-  });
-
-  /// The agenda's copy, which is what is shown and answered from.
-  final CalendarEventModel event;
-
-  /// The event's own record, when it was read.
-  final CalendarEventModel? fresh;
-  final CalendarEventDetail detail;
-  final CalendarAgendaData? data;
-
-  /// The answer just chosen, shown while it is sent.
-  final CalendarRsvp? answer;
-  final bool responding;
-  final bool deleting;
-  final String? error;
-}
-
 /// The page of one event: when and where, its calendar, repeat, organizer
 /// and people, its description, the account's answer when it is invited,
 /// and Edit and Delete when the account may change it. Returns the page and
@@ -354,44 +309,33 @@ buildCalendarEventPage(
   AppLocalizations l10n,
   CalendarClock clock,
   CalendarZone zone,
-  CalendarEventState state,
-) {
+  CalendarEventState state, {
+  String? error,
+}) {
   final event = state.event;
   final key = event.key;
   final pageId = calendarEventPageId(key);
   final data = state.data;
-  final access = data?.access;
-  final calendars = data?.calendars ?? const <CalendarModel>[];
-  // The event's own record once read, so what it says and who may change
-  // it are the server's now; when it happens stays the agenda's, whose
-  // occurrence of a series this page is (the record holds the series'
-  // first start).
-  final shown = state.fresh ?? event;
-  // A one-off event's own times; a series' are the occurrence's.
-  final when = shown.isRecurring ? event : shown;
-  final calendar = calendars.where((c) => c.id == shown.calendarId).firstOrNull;
+  final shown = state.shown;
+  final when = state.when;
+  final calendar = state.calendar;
   final loading = state.detail == CalendarEventDetail.loading;
-  final canEdit =
-      access != null &&
-      access.canEdit(shown, calendars) &&
-      state.detail != CalendarEventDetail.denied &&
-      state.detail != CalendarEventDetail.gone &&
-      !loading;
-  final invited = access?.canRsvp(shown) ?? false;
-  final answer = state.answer ?? access?.ownAnswer(shown);
+  final canEdit = state.canEdit;
+  final invited = state.invited;
+  final answer = state.answer;
   final answered = answer != null && answer != CalendarRsvp.pending;
   final title = shown.title.isEmpty ? l10n.calendarUntitledEvent : shown.title;
   final color = data == null
       ? _fallbackColor
       : calendarItemColor(shown, data) ?? _fallbackColor;
-  final busy = state.responding || state.deleting;
+  final busy = state.busy;
   final editorPage = calendarEditorPageId(calendarEditorKey(event.id));
   final description = (shown.description ?? '').trim();
   final page = NativeSheetDetailConfig(
     id: pageId,
     title: l10n.calendarEventDetailTitle,
     sections: [
-      if (state.error case final error?)
+      if (error != null)
         NativeSheetSectionConfig(items: [_warning('$pageId-error', error)]),
       if (state.detail == CalendarEventDetail.gone)
         NativeSheetSectionConfig(
@@ -483,11 +427,7 @@ buildCalendarEventPage(
               pending: state.responding ? true : null,
               disabled: busy,
               options: [
-                for (final status in const [
-                  CalendarRsvp.accepted,
-                  CalendarRsvp.tentative,
-                  CalendarRsvp.declined,
-                ])
+                for (final status in calendarRsvpChoices)
                   NativeSheetOptionConfig(
                     id: status.name,
                     label: rsvpLabel(l10n, status),

@@ -2,7 +2,11 @@ import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
 import 'package:conduit_core/features/automations/models/automation.dart'
-    show epochNanoseconds;
+    show
+        AutomationDestination,
+        AutomationDestinationKind,
+        AutomationRunResult,
+        epochNanoseconds;
 
 /// Id of the calendar the server computes from the account's scheduled tasks.
 /// It is not stored: it holds no events of its own, and no ordinary calendar or
@@ -40,6 +44,12 @@ sealed class CalendarAgendaItem {
   /// A key unique within one agenda response. A recurring event's occurrences
   /// share an event id, so the occurrence's own id is part of it.
   String get key;
+
+  bool canOpen({required bool tasksAvailable}) => switch (this) {
+    final CalendarEventModel event => event.isStored,
+    final ScheduledTaskCalendarEntry entry =>
+      entry.destination(tasksAvailable: tasksAvailable) != null,
+  };
 
   /// Reads one entry of `GET /calendars/events`, or null when it lacks the
   /// fields every entry has.
@@ -269,6 +279,11 @@ class CalendarEventModel extends CalendarAgendaItem {
   @override
   String get key => '$id|${instanceId ?? ''}';
 
+  bool get isStored =>
+      calendarId != scheduledTasksCalendarId &&
+      !id.startsWith('auto_') &&
+      !id.startsWith('run_');
+
   bool get isRecurring => (rrule ?? '').trim().isNotEmpty;
 
   CalendarAttendee? attendeeFor(String userId) {
@@ -350,7 +365,8 @@ class CalendarEventModel extends CalendarAgendaItem {
 /// stored events, so nothing here may reach an event route; the way to act on it
 /// is to open the task, or the chat or channel message a run produced.
 @immutable
-class ScheduledTaskCalendarEntry extends CalendarAgendaItem {
+class ScheduledTaskCalendarEntry extends CalendarAgendaItem
+    with AutomationRunResult {
   const ScheduledTaskCalendarEntry({
     required this.id,
     required this.title,
@@ -380,6 +396,7 @@ class ScheduledTaskCalendarEntry extends CalendarAgendaItem {
   final String? runId;
 
   /// A past run's result: a chat id, or `channel:<id>` for a channel message.
+  @override
   final String? chatId;
 
   /// A past run's status, `success` unless it failed.
@@ -394,24 +411,11 @@ class ScheduledTaskCalendarEntry extends CalendarAgendaItem {
 
   bool get failed => isRun && status != null && status != 'success';
 
-  /// The channel a run's result was posted to, or null.
-  String? get resultChannelId {
-    final value = chatId;
-    if (value == null || !value.startsWith(_channelPrefix)) return null;
-    final channel = value.substring(_channelPrefix.length);
-    return channel.isEmpty ? null : channel;
+  AutomationDestination? destination({required bool tasksAvailable}) {
+    final task = automationId?.trim();
+    if (!tasksAvailable || task == null || task.isEmpty) return null;
+    return result ?? (kind: AutomationDestinationKind.task, id: task);
   }
-
-  /// The chat a run produced, or null when it has none or posted to a channel.
-  String? get resultChatId {
-    final value = chatId;
-    if (value == null || value.isEmpty || value.startsWith(_channelPrefix)) {
-      return null;
-    }
-    return value;
-  }
-
-  static const String _channelPrefix = 'channel:';
 
   static ScheduledTaskCalendarEntry? tryFromJson(Map<String, dynamic> json) {
     final id = json['id'];
