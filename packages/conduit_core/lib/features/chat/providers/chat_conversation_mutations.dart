@@ -58,9 +58,10 @@ bool _isLibreChatSelection(String conversationId, Conversation? listed) =>
 /// The signed-in LibreChat account's database, for a write to one of its
 /// chats.
 AppDatabase _libreChatDatabaseFor(dynamic ref) =>
-    _readProvider(ref, chatDatabaseRepositoryProvider)
-        .libreChatLocation
-        ?.database ??
+    _readProvider(
+      ref,
+      chatDatabaseRepositoryProvider,
+    ).libreChatLocation?.database ??
     (throw StateError('The LibreChat account is not signed in.'));
 
 /// Whether [db] is still the database of the LibreChat account that owns
@@ -245,9 +246,7 @@ Future<bool> renameOpenWebUiConversation(
   // to another server closes unless it is leased. One already closing is
   // another account's turn: the server is not asked.
   final DatabaseManager databases = _readProvider(ref, databaseManagerProvider);
-  final lease = database == null
-      ? null
-      : databases.tryAcquireLease(database);
+  final lease = database == null ? null : databases.tryAcquireLease(database);
   if (database != null &&
       lease == null &&
       databases.serverIdForDatabase(database) != null) {
@@ -354,7 +353,10 @@ Future<bool> _setLibreChatShareId(
     return true;
   });
   if (!written || !_libreChatDatabaseIsCurrent(ref, db)) return written;
-  _readProvider(ref, conversationsProvider.notifier).updateConversationFromRemote(
+  _readProvider(
+    ref,
+    conversationsProvider.notifier,
+  ).updateConversationFromRemote(
     conversationId,
     (Conversation conversation) => conversation.copyWith(shareId: shareId),
   );
@@ -377,9 +379,9 @@ typedef ChatShareLink = ({String shareId, String url});
 /// Open WebUI chats share at `/s/{id}` on their server; LibreChat chats at
 /// `/share/{id}` under the base their web app is served from.
 ///
-/// [unconfirmedShareId] is, for a chat whose link the caller could not
-/// confirm with its server, the share id the caller showed (empty for
-/// none). The server is asked first, and a link other than that one is
+/// [unconfirmedShareId] is the share id the caller showed (empty for
+/// none), for LibreChat or an unconfirmed Open WebUI lookup. The server
+/// is asked first, and a link other than that one is
 /// handed out as it is: snapshotting it again would show its recipients
 /// newer messages unasked. For a LibreChat chat it stands in for the link
 /// the chat's row holds, which another reader may have recorded since.
@@ -435,21 +437,18 @@ Future<ChatShareLink> _shareLibreChatConversation(
   return _holdingLibreChatDatabase(ref, db, () async {
     final stored = await db.chatsDao.getChat(rawId);
     final existing = await api.sharedLink(rawId);
-    // Only a link the chat already shows is snapshotted again. One made
-    // elsewhere (LibreChat's web app, another device) is handed out as it
-    // is, since updating it would show its recipients newer messages
-    // unasked. Updated, it keeps sharing the chat's files or not, as it was
-    // made. What the chat shows is what the caller says it showed, where
-    // it says; the row's link otherwise.
-    final shown = unconfirmedShareId ?? stored?.shareId;
-    final shareId = existing == null
-        ? await api.createSharedLink(rawId)
-        : existing.shareId == shown
-        ? await api.refreshSharedLink(
-            existing.shareId,
-            snapshotFiles: existing.snapshotFiles,
-          )
-        : existing.shareId;
+    final plan = libreChatPublish(
+      shown: unconfirmedShareId ?? stored?.shareId,
+      server: existing,
+    );
+    final shareId = switch (plan.action) {
+      LibreChatPublishAction.create => await api.createSharedLink(rawId),
+      LibreChatPublishAction.update => await api.refreshSharedLink(
+        existing!.shareId,
+        snapshotFiles: plan.snapshotFiles,
+      ),
+      LibreChatPublishAction.copy => existing!.shareId,
+    };
     await _setLibreChatShareId(ref, db, conversationId, shareId);
     return (
       shareId: shareId,
@@ -657,18 +656,16 @@ Future<ChatShareLinkState> lookUpChatShareLink(
         return false;
       }
     }();
-    var shareId = stored;
-    var confirmed = false;
+    String? answer;
     if (askServer) {
       try {
-        shareId =
+        answer =
             await lookUpLibreChatShareLink(
               ref,
               conversationId,
               timeout: timeout,
             ) ??
             '';
-        confirmed = true;
       } catch (error) {
         DebugLogger.log(
           'share-lookup-unanswered',
@@ -677,10 +674,11 @@ Future<ChatShareLinkState> lookUpChatShareLink(
         );
       }
     }
+    final lookup = libreChatShareLookup(stored: stored, answer: answer);
     return (
       unavailable: null,
-      shareId: shareId,
-      confirmed: confirmed,
+      shareId: lookup.shareId,
+      confirmed: lookup.confirmed,
       canPublish: await mayPublish,
       // A LibreChat link opens for whoever has it.
       audienceOffered: false,
@@ -1099,10 +1097,7 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
   if (db == null) throw StateError('No chat database for this account.');
   // Read before the first await: the caller's ref may be disposed by then.
   final conversations = _readProvider(ref, conversationsProvider.notifier);
-  final lease = _readProvider(
-    ref,
-    databaseManagerProvider,
-  ).tryAcquireLease(db);
+  final lease = _readProvider(ref, databaseManagerProvider).tryAcquireLease(db);
   try {
     final previous = await db.chatsDao.markUnread(rawId);
     // Every stored mark reaches finishUnread, or later lists stay blocked
@@ -1239,10 +1234,7 @@ Future<void> markAllConversationsRead(dynamic ref) async {
   if (ownerId == null) {
     throw StateError('No signed-in user for this account yet.');
   }
-  final lease = _readProvider(
-    ref,
-    databaseManagerProvider,
-  ).tryAcquireLease(db);
+  final lease = _readProvider(ref, databaseManagerProvider).tryAcquireLease(db);
   try {
     final boundary = await db.chatsDao.allReadBoundary(ownerId: ownerId);
     await _inReadStateOrder(

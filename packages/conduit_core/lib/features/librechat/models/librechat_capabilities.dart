@@ -41,6 +41,15 @@ final class LibreChatCapabilities {
 
   /// Turning memories on and off.
   final bool optOutMemories;
+
+  /// Actions from the memories list also require permission to read it.
+  /// Disabling personalization does not erase or lock the saved entries.
+  ({bool create, bool edit, bool toggle}) get memoryActions => (
+    create: memories && createMemories,
+    edit: memories && updateMemories,
+    toggle: memories && optOutMemories,
+  );
+
   final bool webSearch;
   final bool codeInterpreter;
   final bool fileSearch;

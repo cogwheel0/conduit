@@ -1,0 +1,52 @@
+{
+  "about":"Memory keys and values are trimmed. An empty key blocks the editor. Strict keys match the RPC validator. A missing lookup answer keeps the stored id and an empty answer clears it. Publishing and revoking use the server response. Presets use the catalog inputs below.",
+  "memories":[
+    {"key":"  garden_plan ","value":"  Blue iris  ","expected":{"key":"garden_plan","value":"Blue iris","missing":false,"valid":true,"newKey":null}},
+    {"originalKey":"garden_plan","key":" garden_plan ","value":"   ","expected":{"key":"garden_plan","value":"","missing":false,"valid":true,"newKey":null}},
+    {"originalKey":"garden_plan","key":"spring","value":"  Blue\n iris ","expected":{"key":"spring","value":"Blue\n iris","missing":false,"valid":true,"newKey":"spring"}},
+    {"key":" ","value":"moss","expected":{"key":"","value":"moss","missing":true,"valid":false,"newKey":null}},
+    {"key":"Plot-3","value":"moss","expected":{"key":"Plot-3","value":"moss","missing":false,"valid":false,"newKey":null}}
+  ],
+  "owners":[
+    {"openedFor":"a","active":"a","primary":true,"expected":true},
+    {"openedFor":"a","active":"a","primary":false,"expected":false},
+    {"openedFor":"a","active":"b","primary":true,"expected":false},
+    {"openedFor":null,"active":null,"primary":true,"expected":false}
+  ],
+  "rights":[
+    {"permissions":{},"expected":{"memory":["create","edit","toggle"],"share":[]}},
+    {"permissions":{"MEMORIES":{"READ":false},"SHARED_LINKS":{"SHARE_PUBLIC":true}},"expected":{"memory":[],"share":["copyLink","shareLink"]}},
+    {"permissions":{"MEMORIES":{"CREATE":false,"OPT_OUT":false},"SHARED_LINKS":{"SHARE_PUBLIC":true}},"linked":true,"expected":{"memory":["edit"],"share":["updateAndCopyLink","shareLink","deleteLink"]}},
+    {"permissions":{"MEMORIES":{"UPDATE":false},"SHARED_LINKS":{"CREATE":false,"SHARE_PUBLIC":true}},"linked":true,"expected":{"memory":["create","toggle"],"share":["copyLinkAsIs","shareLinkAsIs","deleteLink"]}},
+    {"config":{"interface":{"memories":false},"sharedLinksEnabled":false},"permissions":{"SHARED_LINKS":{"SHARE_PUBLIC":true}},"expected":{"memory":[],"share":[]}},
+    {"permissions":{"MEMORIES":{"USE":false},"SHARED_LINKS":{"CREATE":true}},"linked":true,"expected":{"memory":[],"share":["copyLinkAsIs","shareLinkAsIs","deleteLink"]}}
+  ],
+  "catalog":{"endpoints":{"agents":{},"orchard":{"type":"custom"}},"models":{"orchard":["leaf"]},"agents":[{"id":"birch","name":"Birch"}]},
+  "presets":[
+    {"config":{"modelSpecs":{"enforce":true,"list":[{"name":"sky","group":"Air","preset":{"endpoint":"orchard","model":"cloud","temperature":0.25}},{"name":"guide","preset":{"endpoint":"agents","agent_id":"elm"}},{"name":"missing","preset":{"endpoint":"agents"}},{"name":"unsupported","preset":{"endpoint":"assistants"}}]}},"expected":[{"id":"librechat:spec:sky","group":"Air","order":0,"parameters":{"endpoint":"orchard","model":"cloud","temperature":0.25}},{"id":"librechat:spec:guide","group":"Specs","order":0,"parameters":{"endpoint":"agents","agent_id":"elm"}}]},
+    {"config":{"modelSpecs":{"enforce":true,"list":[{"name":"broken","preset":{}}]}},"expected":[]},
+    {"config":{"modelSpecs":{"enforce":true,"list":[]}},"expected":[{"id":"librechat:agent:birch","group":"Agents","order":1,"parameters":{}},{"id":"librechat:model:orchard/leaf","group":"orchard","order":2,"parameters":{}}]},
+    {"config":{"interface":{"modelSelect":false},"modelSpecs":{"list":[{"name":"wood","preset":{"endpoint":"orchard","model":"leaf"}}]}},"expected":[{"id":"librechat:spec:wood","group":"Specs","order":0,"parameters":{"endpoint":"orchard","model":"leaf"}},{"id":"librechat:agent:birch","group":"Agents","order":1,"parameters":{}}]}
+  ],
+  "lookups":[
+    {"stored":"first","answer":null,"expected":{"id":"first","confirmed":false}},
+    {"stored":"first","answer":"","expected":{"id":"","confirmed":true}},
+    {"stored":null,"answer":null,"expected":{"id":"","confirmed":false}},
+    {"stored":"first","answer":"next","expected":{"id":"next","confirmed":true}}
+  ],
+  "links":[
+    {"shown":"old","server":{},"expected":{"publish":"create","snapshotFiles":null,"revokeId":null}},
+    {"shown":"","server":{"shareId":""},"expected":{"publish":"create","snapshotFiles":null,"revokeId":null}},
+    {"shown":"","server":{"shareId":"link","snapshotFiles":true},"expected":{"publish":"copy","snapshotFiles":null,"revokeId":"link"}},
+    {"shown":"old","server":{"shareId":"new"},"expected":{"publish":"copy","snapshotFiles":null,"revokeId":"new"}},
+    {"shown":"link","server":{"shareId":"link","snapshotFiles":false},"expected":{"publish":"update","snapshotFiles":false,"revokeId":"link"}},
+    {"shown":"link","server":{"shareId":"link","snapshotFiles":true},"expected":{"publish":"update","snapshotFiles":true,"revokeId":"link"}},
+    {"shown":"link","server":{"shareId":"link"},"expected":{"publish":"update","snapshotFiles":null,"revokeId":"link"}}
+  ],
+  "urls":[
+    {"base":" https://orchard.example/leaf/// ","id":" a/b c ","expected":"https://orchard.example/leaf/share/a%2Fb%20c"},
+    {"base":"http://orchard.example:9090","id":"bud","expected":"http://orchard.example:9090/share/bud"},
+    {"base":"orchard.example","id":"bud","expected":null},
+    {"base":"https://orchard.example","id":" ","expected":null}
+  ]
+}

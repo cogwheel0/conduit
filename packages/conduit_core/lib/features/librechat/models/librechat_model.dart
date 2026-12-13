@@ -46,6 +46,12 @@ final class LibreChatTarget {
   /// A spec's preset: model parameters and tool settings it sends.
   final Map<String, dynamic> preset;
 
+  /// A turn takes its settings only from an admin-defined spec. Give each
+  /// send, retry and resume its own map so the catalog stays unchanged.
+  Map<String, dynamic> get turnParameters => kind == LibreChatTargetKind.spec
+      ? Map<String, dynamic>.of(preset)
+      : const <String, dynamic>{};
+
   /// The picker section the entry belongs to, and where that section sorts.
   final String? section;
   final int sectionOrder;
