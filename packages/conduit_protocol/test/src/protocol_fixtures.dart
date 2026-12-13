@@ -1,5 +1,6 @@
 import 'package:conduit_protocol/conduit_protocol.dart';
 
+import 'protocol_fixtures_ollama.dart';
 import 'protocol_fixtures_queue.dart';
 import 'protocol_fixtures_settings_pages.dart';
 export 'protocol_decoders.dart';
@@ -473,6 +474,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         name: 'llama3',
         logo: 'meta',
         connection: 'Home Ollama',
+        ollama: OllamaModelRef(profileId: 'home', remoteModelId: 'llama3'),
       ),
       ModelSummary(
         id: 'qwen3:8b',
@@ -744,28 +746,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'directRef': const DirectRef(id: 'ollama'),
   'directEnable': const DirectEnable(id: 'ollama', enabled: false),
   'directHistory': const DirectHistory(localOnly: true),
-  'ollamaModelStatus': const OllamaModelStatus(
-    id: 'llama3.2:1b',
-    name: 'llama3.2:1b',
-    loaded: true,
-    keepAlive: '30m',
-    logo: 'meta',
-  ),
-  'ollamaModelList': const OllamaModelList(
-    models: <OllamaModelStatus>[
-      OllamaModelStatus(
-        id: 'gpt-oss:120b',
-        name: 'gpt-oss:120b',
-        thinking: 'high',
-      ),
-    ],
-    cloud: true,
-  ),
-  'ollamaModelAction': const OllamaModelAction(
-    id: 'ollama',
-    model: 'llama3.2:1b',
-    value: '-1',
-  ),
+  ...ollamaFixtures,
   // direct.options, webSearch.* (1.62.0)
   'directContextModel': const DirectContextModel(
     id: 'ollama/llama3.2:1b',

@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-5c8d124b9b8f";
+pub const PROTOCOL_VERSION: &str = "wire-518deb61b078";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -13532,6 +13532,16 @@ fn default_merge_progress_running() -> bool {
     true
 }
 
+/// The model memory controls a picker can open on a self-hosted, device
+/// connection. A snapshot, not a grant. Read direct.ollamaModels again on
+/// opening it. Actions use the current profile and provider model id.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OllamaModelRef {
+    pub profile_id: String,
+    pub remote_model_id: String,
+}
+
 /// A model the active server offers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -13553,6 +13563,9 @@ pub struct ModelSummary {
     /// and the server may too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection: Option<String>,
+    /// Absent for Ollama Cloud, server-relayed and non-Ollama models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ollama: Option<OllamaModelRef>,
     /// A direct model's maker (or provider): the id of a logo in the
     /// app's bundled models.dev catalog (`openai`, `ollama-cloud`). Null
     /// draws the model's initial.
@@ -30804,6 +30817,7 @@ pub mod conformance {
         "OkResult",
         "OllamaModelAction",
         "OllamaModelList",
+        "OllamaModelRef",
         "OllamaModelStatus",
         "OpenChat",
         "OpenUrl",
@@ -31656,6 +31670,7 @@ pub mod conformance {
             "OkResult" => roundtrip::<super::OkResult>(json),
             "OllamaModelAction" => roundtrip::<super::OllamaModelAction>(json),
             "OllamaModelList" => roundtrip::<super::OllamaModelList>(json),
+            "OllamaModelRef" => roundtrip::<super::OllamaModelRef>(json),
             "OllamaModelStatus" => roundtrip::<super::OllamaModelStatus>(json),
             "OpenChat" => roundtrip::<super::OpenChat>(json),
             "OpenUrl" => roundtrip::<super::OpenUrl>(json),

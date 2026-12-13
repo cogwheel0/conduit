@@ -18,7 +18,7 @@ import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.d
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart'
     show kOllamaAdapterKey;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
-    show directModelRegistryProvider;
+    show directConnectionProfilesProvider, directModelRegistryProvider;
 import 'package:conduit_core/features/direct_connections/services/model_logo_catalog.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
@@ -57,6 +57,8 @@ import 'event_bus.dart';
 import 'hermes_service.dart' show hermesSessionOf;
 import 'settled.dart';
 
+part 'models_service_summary.dart';
+
 /// How long [currentModel] waits for the account's default to resolve.
 ///
 /// Resolving reads the user's settings from the server. A server out of
@@ -70,27 +72,6 @@ const _listSettingsWait = Duration(milliseconds: 1500);
 /// The section the picker's layout files coding agents under; the window
 /// draws them from [ModelList.agents] under its own heading.
 const _agentsSection = (label: '\u0000agents', order: 1 << 20);
-
-/// A coding agent's place on the wire, from its model id; null when [id] is
-/// not an agent's. [model] is the agent's own model as the server listed it;
-/// without it, the id names the model (Open WebUI 0.13.4's id holds only a
-/// slug of it).
-TerminalAgentDto? terminalAgentDto(
-  String? id, {
-  String? terminalName,
-  String? model,
-}) {
-  final agent = parseTerminalAgentModelId(id);
-  if (agent == null) return null;
-  final name = terminalName?.trim();
-  return TerminalAgentDto(
-    terminalId: agent.terminalId,
-    terminalName: name == null || name.isEmpty ? null : name,
-    agent: agent.provider,
-    agentName: terminalAgentName(agent.provider),
-    model: model ?? terminalAgentModelNameOfId(id)!,
-  );
-}
 
 /// The model a turn that names none runs with: the account's selection, or
 /// else its default.
@@ -545,10 +526,11 @@ final class ModelsService {
             !models.any((m) => m.id == selected.id)
         ? selected
         : null;
+    final summarize = _summarizer(_container);
     final plain = ModelList(
-      models: [...models, ?hidden].map(_summarize).toList(growable: false),
+      models: [...models, ?hidden].map(summarize).toList(growable: false),
       selectedId: selectedId,
-      agents: agents.map(_summarize).toList(growable: false),
+      agents: agents.map(summarize).toList(growable: false),
       agentNames: _agentNames(resolved.conversation ?? conversation),
       chatAgent: _chatAgent(resolved.conversation ?? conversation, pick),
       revision: record?.revision ?? 0,
@@ -1326,26 +1308,6 @@ final class ModelsService {
     }
   }
 
-  /// The coding agent [conversation] was saved with, while the chat's own
-  /// [pick] is not it: the window offers Switch to it.
-  static String? _chatAgent(Conversation? conversation, core.Model? pick) {
-    final id = conversation?.model;
-    return isTerminalAgentModelId(id) && pick?.id != id ? id : null;
-  }
-
-  /// The coding agents [conversation]'s replies came from, named as the
-  /// picker names them.
-  static Map<String, String> _agentNames(Conversation? conversation) {
-    if (conversation == null) return const <String, String>{};
-    return <String, String>{
-      for (final id in <String>[
-        ?conversation.model,
-        for (final message in conversation.messages) ?message.model,
-      ])
-        id: ?terminalAgentDisplayName(id),
-    };
-  }
-
   // ── Model controls ──────────────────────────────────────────────────────
 
   /// `models.controls`: the model's controls, each with the option that
@@ -1481,44 +1443,6 @@ final class ModelsService {
     // By the core's one rule, never the selection by its id alone: one the
     // server no longer offers takes no control.
     return _model(id);
-  }
-
-  /// The capability names the server reported, as a flat list.
-  ///
-  /// `capabilities` is a free-form map on the server's side and gains keys
-  /// without warning, so this reports the ones that are true rather than
-  /// mapping them onto a fixed struct that would silently drop the rest.
-  static ModelSummary _summarize(core.Model model) => ModelSummary(
-    id: model.id,
-    name: model.name,
-    description: model.description,
-    capabilities: <String>[
-      for (final entry
-          in (model.capabilities ?? const <String, dynamic>{}).entries)
-        if (entry.value == true) entry.key,
-    ]..sort(),
-    connection: model.metadata?['direct'] == true
-        ? (model.metadata?['directProfileName'] as String?)
-        : null,
-    device: tetherModelDeviceTag(model),
-    logo: _logo(model),
-    agent: terminalAgentDto(
-      model.id,
-      // The server's metadata, copied as sent: only text names a terminal.
-      terminalName: switch (model.metadata?[kTerminalAgentTerminalNameKey]) {
-        final String name => name,
-        _ => null,
-      },
-      model: terminalAgentModelName(model),
-    ),
-  );
-
-  /// The models.dev logo the core picks for a direct model, by id; none
-  /// for the server's own models, which have their own pictures.
-  static String? _logo(core.Model model) {
-    if (model.metadata?['direct'] != true) return null;
-    final url = directModelLogoAvatarUrl(model);
-    return url?.substring(kModelLogoUrlScheme.length);
   }
 }
 

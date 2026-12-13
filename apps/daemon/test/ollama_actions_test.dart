@@ -124,8 +124,13 @@ void main() {
       ),
       isTrue,
     );
+    await direct.options();
     final models = await ModelsService(runtime.container).list();
     final tiny = models.models.firstWhere((m) => m.name == 'tiny:1b');
+    expect(tiny.toJson()['ollama'], {
+      'profileId': id,
+      'remoteModelId': 'tiny:1b',
+    });
     // Neither maker is known: the provider's (any Ollama server's) logo.
     expect(tiny.logo, 'ollama-cloud');
     // The Direct lists name it the same way.

@@ -1000,6 +1000,10 @@ const Map<String, String> protocolGoldens = <String, String>{
       "pinned": false,
       "capabilities": [],
       "connection": "Home Ollama",
+      "ollama": {
+        "profileId": "home",
+        "remoteModelId": "llama3"
+      },
       "logo": "meta"
     },
     {
@@ -1537,6 +1541,12 @@ const Map<String, String> protocolGoldens = <String, String>{
   'directHistory': r'''
 {
   "localOnly": true
+}''',
+
+  'ollamaModelRef': r'''
+{
+  "profileId": "home",
+  "remoteModelId": "llama3:8b"
 }''',
 
   'ollamaModelStatus': r'''

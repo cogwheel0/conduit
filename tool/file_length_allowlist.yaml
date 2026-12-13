@@ -173,7 +173,6 @@ files:
   packages/conduit_services/lib/src/chats_service.dart: 3592
   packages/conduit_services/lib/src/hermes_admin_service.dart: 2111
   packages/conduit_services/lib/src/hermes_service.dart: 1908
-  packages/conduit_services/lib/src/models_service.dart: 1565
   packages/conduit_services/lib/src/rpc_session.dart: 2423
   packages/conduit_services/lib/src/turns_service.dart: 7275
   packages/conduit_services/lib/src/workspace_service.dart: 1693
