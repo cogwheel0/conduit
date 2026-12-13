@@ -34,6 +34,102 @@ test "empty chats offer a connection"
   type "endpoint" "http://127.0.0.1:8844/v1"
   expect text "name" == "Garden"
 
+test "Ollama shows only available model actions and confirms unload"
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[],"selected":"","connections":[{"id":"local","name":"Garden","ollama":true,"editable":true},{"id":"other","name":"Plain","ollama":false,"editable":true}],"canPin":false,"groups":[]}
+  answer source ollamaModels with {"lifecycle":true,"cloud":false,"invalid":false,"models":[{"id":"elm","name":"Elm","loaded":false,"keepAlive":"","thinking":""},{"id":"pine","name":"Pine","loaded":null,"keepAlive":"","thinking":""}]}
+  clock data
+  tap "accounts"
+  clock settle
+  tap "connections"
+  clock settle
+  expect tree missing "manage-other"
+  tap "manage-local"
+  clock data
+  clock settle
+  tap "ollama-model-pine"
+  expect enabled "ollama-load"
+  expect enabled "ollama-unload"
+  tap "ollama-model-elm"
+  clock settle
+  expect enabled "ollama-load"
+  expect tree missing "ollama-unload"
+  expect tree missing "thinking-high"
+  answer source ollamaModels with {"lifecycle":false,"cloud":false,"invalid":true,"models":[]}
+  type "keep-custom" "bad"
+  tap "keep-save"
+  clock data
+  clock settle
+  expect tree has "keep-invalid"
+  tap "ollama-model-pine"
+  clock settle
+  expect tree missing "keep-invalid"
+  tap "ollama-model-elm"
+  clock settle
+  answer source ollamaModels with {"lifecycle":true,"cloud":false,"invalid":false,"models":[{"id":"elm","name":"Elm","loaded":false,"keepAlive":"30m","thinking":""}]}
+  tap "keep-30m"
+  clock data
+  clock settle
+  expect text "keep-custom" == "30m"
+  answer source ollamaModels with {"lifecycle":true,"cloud":false,"invalid":false,"models":[{"id":"elm","name":"Elm","loaded":true,"keepAlive":"30m","thinking":""}]}
+  tap "ollama-load"
+  clock data
+  clock settle
+  expect tree has "ollama-loaded-elm"
+  expect tree missing "ollama-load"
+  tap "ollama-unload"
+  clock settle
+  expect open "unload-model"
+  tap "cancel-unload"
+  clock settle
+  expect tree has "ollama-loaded-elm"
+  answer source ollamaModels with {"lifecycle":true,"cloud":false,"invalid":false,"models":[{"id":"elm","name":"Elm","loaded":false,"keepAlive":"30m","thinking":""}]}
+  tap "ollama-unload"
+  clock settle
+  tap "confirm-unload"
+  clock data
+  clock settle
+  expect enabled "ollama-load"
+  expect tree missing "ollama-loaded-elm"
+  tap "close-ollama"
+  clock settle
+  expect enabled "manage-local"
+
+test "Ollama Cloud thinking survives an unavailable list and retry without local memory commands"
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[],"selected":"","connections":[{"id":"cloud","name":"Garden","ollama":true,"editable":true}],"canPin":false,"groups":[]}
+  fail source ollamaModels times 1
+  clock data
+  tap "accounts"
+  clock settle
+  tap "connections"
+  clock settle
+  tap "manage-cloud"
+  clock data
+  clock settle
+  expect tree has "ollama-failed"
+  answer source ollamaModels with {"lifecycle":false,"cloud":true,"invalid":false,"models":[{"id":"pine","name":"Pine","loaded":null,"keepAlive":"","thinking":""}]}
+  tap "refresh-ollama"
+  clock data
+  clock settle
+  tap "ollama-model-pine"
+  clock settle
+  expect tree missing "ollama-load"
+  expect tree missing "ollama-unload"
+  expect tree missing "keep-custom"
+  expect enabled "thinking-auto"
+  answer source ollamaModels with {"lifecycle":false,"cloud":true,"invalid":false,"models":[{"id":"pine","name":"Pine","loaded":null,"keepAlive":"","thinking":"high"}]}
+  tap "thinking-high"
+  clock data
+  clock settle
+  expect tree has "thinking-selected-high"
+  answer source ollamaModels with {"lifecycle":false,"cloud":true,"invalid":false,"models":[{"id":"pine","name":"Pine","loaded":null,"keepAlive":"","thinking":""}]}
+  tap "thinking-auto"
+  clock data
+  clock settle
+  expect tree missing "thinking-selected-high"
+  expect tree has "thinking-selected-auto"
+
 test "send a message and display a streaming reply"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}

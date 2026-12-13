@@ -32,7 +32,7 @@ and backends have the feature.
 | --- | --- |
 | Open WebUI | Channels, Workspace, knowledge, prompts, models, skills, tools, personal connections, automations, calendar, webhooks and Terminal including Computer and port previews. |
 | LibreChat | Browser sign-in, agents, memories, presets, tools, files, shared links and endpoint-specific composer controls. |
-| Direct | Provider-specific profile editing and testing, Ollama and OpenRouter options, MCP servers, tools, and local data management. |
+| Direct | Provider-specific profile editing and testing, Ollama controls in the chat model picker, context limits, real Cloud verification and OpenRouter options, MCP servers, tools, and local data management. |
 | Apple | Verify real on-device generation on eligible iPhones, iPads and Macs. Private Cloud Compute eligibility, consent and host integration remain outstanding. |
 | Hermes | Native and dashboard sign-in, profiles, session actions, group chats, branching, checkpoints, approvals, jobs, tools, administration and voice. |
 

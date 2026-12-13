@@ -1145,6 +1145,34 @@ test('ratings stay on the current saved answer and its account through review an
   ])
 })
 
+test('Ollama keeps unknown load state distinct and lets the server choose a duration again', async () => {
+  const actions:unknown[]=[]
+  const host:NativeModule={
+    available:true,watch(){},call(){throw Error('No synchronous RPC')},
+    async later({method,params}){
+      if(method==='system.handshake')return {result:{}}
+      actions.push({method,params})
+      if(method==='direct.ollamaKeepAlive' && (params as {value?:string}).value==='bad'){
+        return {error:{data:{code:'rpc.invalidParams'}}}
+      }
+      return {result:{lifecycle:true,models:[
+        {id:'elm',name:'Elm',loaded:false},
+        {id:'ash',name:'Ash',loaded:true,keepAlive:'30m'},
+        {id:'oak',name:'Oak'},
+      ]}}
+    },
+  }
+  const env=[{} as Store,{} as Storage,host] as const
+  const list=await sources.ollamaModels(['garden','list','',''],...env)
+  expect(list.models.map(m=>m.loaded)).toEqual([false,true,null])
+  expect(list.models[1].keepAlive).toBe('30m')
+  expect((await sources.ollamaModels(['garden','keep','elm','bad'],...env)).invalid).toBe(true)
+  await sources.ollamaModels(['garden','keep','elm',''],...env)
+  expect(actions.at(-1)).toEqual({method:'direct.ollamaKeepAlive',params:{id:'garden',model:'elm'}})
+  await expect(sources.ollamaModels(['garden','other','elm',''],...env)).rejects.toThrow()
+  expect(actions).toHaveLength(3)
+})
+
 test('server files belong to one account and send by id without an upload',async()=>{
   let primary='garden',backend='openWebUi',available=true,switchOnList=false
   const writes:unknown[]=[]

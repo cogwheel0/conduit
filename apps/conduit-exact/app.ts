@@ -60,7 +60,11 @@ type Event = {
 
 const events = ['accounts.changed','capabilities.changed','socket.health','notes.changed','settings.changed','chats.changed','models.changed','queue.changed','messages.merge','turn.started','turn.blocks','turn.completed','turn.failed']
 const scope = (id: string) => id && id !== 'new' ? { chatId: id } : {}
-const choices = (items: Item[]) => items.map(({ id, name }) => ({ id, name }))
+type Provider = Item & {kind:string,openWebUi?:boolean,compatible?:boolean}
+type OllamaModels = {
+  lifecycle?:boolean, cloud?:boolean,
+  models?:Array<Item & {loaded?:boolean,keepAlive?:string,thinking?:string}>,
+}
 
 function modelChoices(list: ModelList) {
   const counts = new Map<string,number>()
@@ -261,11 +265,36 @@ export const sources: Sources = {
     host.watch('models')
     const [list, direct] = await Promise.all([
       call<ModelList>(host, 'models.list', scope(id)),
-      call<{connections: Item[]}>(host, 'direct.list'),
+      call<{connections: Provider[]}>(host, 'direct.list'),
     ])
     return {
-      ...modelChoices(list), connections: choices(direct.connections),
+      ...modelChoices(list), connections: direct.connections.map(c=>({
+        id:c.id, name:c.name, ollama:c.kind==='ollama' && !c.openWebUi, editable:c.compatible!==false,
+      })),
       selected: list.selectedId ?? '',
+    }
+  },
+  ollamaModels: async ([id,action,model,value], _store, _storage, host) => {
+    const methods:Record<string,string>={
+      list:'direct.ollamaModels',load:'direct.ollamaLoad',unload:'direct.ollamaUnload',
+      keep:'direct.ollamaKeepAlive',thinking:'direct.ollamaThinking',
+    }
+    if (!id || !Object.hasOwn(methods,action) || (action!=='list' && !model)) throw Error('Invalid model action')
+    const params = action==='list' ? {id} : (action==='keep' || action==='thinking') && value
+      ? {id,model,value} : {id,model}
+    try {
+      const reply = await call<OllamaModels>(host,methods[action],params)
+      return {
+        invalid:false,lifecycle:!!reply.lifecycle,cloud:!!reply.cloud,
+        models:(reply.models ?? []).map(m=>({
+          id:m.id,name:m.name,loaded:m.loaded ?? null,keepAlive:m.keepAlive ?? '',thinking:m.thinking ?? '',
+        })),
+      }
+    } catch (error) {
+      if (action==='keep' && error instanceof CoreFailure && error.code==='rpc.invalidParams') {
+        return {invalid:true,lifecycle:false,cloud:false,models:[]}
+      }
+      throw error
     }
   },
   comparisonOptions: async ([account,chat], _store, _storage, host) => {

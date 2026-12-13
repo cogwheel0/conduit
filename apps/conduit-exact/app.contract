@@ -17,6 +17,7 @@ routes nav
     accounts "/accounts"
       login "/login"
     connections "/connections"
+    ollama "/ollama"
     models "/models"
     comparison "/comparison"
     merge "/merge"
@@ -299,10 +300,29 @@ fn sameItems(a: ProjectItem[], b: ProjectItem[]): bool = a.length == b.length an
 fn knowledgeKind(kind: string): string = kind == "note" ? t("folderProjectKindNote") : kind == "file" ? t("folderProjectKindFile") : t("folderProjectKindCollection")
 fn matchesModel(m: ModelRow, q: string): bool = q == "" or m.name.toLowerCase().includes(q) or m.subtitle.toLowerCase().includes(q) or m.id.toLowerCase().includes(q)
 
+shape Provider
+  id: string
+  name: string
+  ollama: bool
+  editable: bool
+
+shape OllamaModel
+  id: string
+  name: string
+  loaded: option<bool>
+  keepAlive: string
+  thinking: string
+
+shape OllamaList
+  invalid: bool
+  lifecycle: bool
+  cloud: bool
+  models: OllamaModel[]
+
 shape Catalog
   models: Choice[]
   selected: string
-  connections: Choice[]
+  connections: Provider[]
   groups: ModelGroup[]
   canPin: bool
 
@@ -577,6 +597,17 @@ component App
   state queuedBody = ""
   state removedId = ""
   state removedFrom = ""
+  state memoryId = ""
+  state memoryName = ""
+  state memoryModel = ""
+  state memoryTitle = ""
+  state memoryAction = ""
+  state memoryDuration = ""
+  state invalidDuration = false
+  state memoryList: option<OllamaList> = none
+  mutation ollamaReply as shape OllamaList then ollamaReady
+  derive keepChoices = [Choice(id="",name=t("ollamaKeepAliveServerDefault")), Choice(id="5m",name=t("ollamaKeepAliveFiveMinutes")), Choice(id="30m",name=t("ollamaKeepAliveThirtyMinutes")), Choice(id="1h",name=t("ollamaKeepAliveOneHour")), Choice(id="-1",name=t("ollamaKeepAliveAlways")), Choice(id="0",name=t("ollamaKeepAliveImmediate"))]
+  derive thinkingChoices = [Choice(id="",name=t("ollamaThinkingAutomatic")), Choice(id="disabled",name=t("ollamaThinkingDisabled")), Choice(id="low",name=t("ollamaThinkingLow")), Choice(id="medium",name=t("ollamaThinkingMedium")), Choice(id="high",name=t("ollamaThinkingHigh"))]
   state provider = "openai"
   state endpoint = ""
   state label = ""
@@ -1392,6 +1423,43 @@ component App
     overrideProject = true
     draftGateway = ""
     back()
+  action manageOllama(c: Provider)
+    if c.ollama and c.editable and not pending(ollamaReply)
+      memoryId = c.id
+      memoryName = c.name
+      memoryModel = ""
+      memoryList = none
+      memoryDuration = ""
+      invalidDuration = false
+      nav = push(nav, "/ollama")
+      memoryAction = "list"
+      send ollamaReply = ollamaModels(c.id, "list", "", "")
+  action expandOllama(m: OllamaModel)
+    memoryModel = memoryModel == m.id ? "" : m.id
+    memoryDuration = m.keepAlive
+    memoryTitle = m.name
+    invalidDuration = false
+  action typeDuration(v: string)
+    memoryDuration = v
+    invalidDuration = false
+  action confirmUnload
+    showModal("unload-model")
+  action refreshOllama
+    updateOllama("list", "")
+  action updateOllama(actionId: string, value: string)
+    if not pending(ollamaReply) and memoryId != ""
+      invalidDuration = false
+      memoryAction = actionId
+      send ollamaReply = ollamaModels(memoryId, actionId, memoryModel, value)
+  action ollamaReady
+    match ollamaReply
+      case some(result)
+        invalidDuration = result.invalid
+        if not result.invalid
+          memoryList = ollamaReply
+          if memoryAction == "keep"
+            memoryDuration = match result.models.filter(m => m.id == memoryModel).at(0) { case some(m) => m.keepAlive, case none => "" }
+      case none
   action connections
     nav = push(nav, "/connections")
   action models
@@ -3257,19 +3325,87 @@ component App
                     text (recovery ? t("twoStepUseAuthenticatorCode") : t("twoStepUseRecoveryCode"))
                   footer
                     text (failed(verified) ? t("twoStepFailed") : "")
+        if e.name == "ollama"
+          column navigationKey=`${e.id}` navigationScroll="ollama-list" position="absolute" inset=0
+            header display="flex" align-items="center" gap=8 flex-wrap="wrap"
+              button id="back" press=back testId="close-ollama" min-height=48
+                text t("back")
+              h2 memoryName flex="1 1 7rem" min-width=0 overflow-wrap="break-word"
+              button min-height=48 min-width=48 press=refreshOllama disabled=pending(ollamaReply) aria-label=t("desktopTerminalRefresh") testId="refresh-ollama"
+                image "symbol:refresh"
+            if pending(ollamaReply)
+              progress aria-label=t("loadingModels")
+            else if failed(ollamaReply)
+              text (memoryAction == "list" ? t("failedToLoadModels") : t("ollamaModelActionFailed")) role="alert" padding=12 overflow-wrap="break-word" testId="ollama-failed"
+            list id="ollama-list" appearance="auto" listStyle="inset-grouped" background-color="-exact-grouped-background" flex=1 min-height=0 refresh=refreshOllama refreshing=pending(ollamaReply)
+              match memoryList
+                case some(result)
+                  if result.models.length == 0
+                    section
+                      row
+                        text t("noModelsAvailable") padding=16
+                  for m in result.models key=m.id
+                    section
+                      button min-height=48 gap=8 press=expandOllama(m) disabled=pending(ollamaReply) aria-expanded=(memoryModel == m.id) testId=`ollama-model-${m.id}`
+                        text m.name flex=1 min-width=0 overflow-wrap="break-word"
+                        if result.lifecycle and match m.loaded { case some(v) => v, case none => false }
+                          text t("ollamaModelLoaded") flex="0 1 auto" min-width=0 overflow-wrap="break-word" testId=`ollama-loaded-${m.id}`
+                        if memoryModel != m.id
+                          image "symbol:forward-chevron"
+                      if memoryModel == m.id
+                        if result.lifecycle
+                          if match m.loaded { case some(v) => not v, case none => true }
+                            button min-height=48 press=updateOllama("load", "") disabled=pending(ollamaReply) testId="ollama-load"
+                              text t("ollamaLoadModel") overflow-wrap="break-word"
+                          if match m.loaded { case some(v) => v, case none => true }
+                            button min-height=48 press=confirmUnload disabled=pending(ollamaReply) testId="ollama-unload"
+                              text t("ollamaUnloadModel") overflow-wrap="break-word"
+                          row
+                            text t("ollamaKeepAlive") font="-exact-headline" flex=1 overflow-wrap="break-word"
+                          for k in keepChoices key=k.id
+                            button min-height=48 press=updateOllama("keep", k.id) disabled=pending(ollamaReply) aria-pressed=(m.keepAlive == k.id) testId=`keep-${k.id == "" ? "default" : k.id}`
+                              text k.name flex=1 min-width=0 overflow-wrap="break-word"
+                              if m.keepAlive == k.id
+                                image "symbol:checkmark"
+                          row align-items="center" flex-wrap="wrap" gap=8
+                            input value=memoryDuration input=typeDuration aria-label=t("ollamaKeepAliveCustom") placeholder=t("ollamaKeepAliveCustom") flex="1 1 7rem" min-width=0 min-height=48 disabled=pending(ollamaReply) testId="keep-custom"
+                            button min-height=48 press=updateOllama("keep", memoryDuration.trim()) disabled=(pending(ollamaReply) or memoryDuration.trim() == "" or memoryDuration.trim() == m.keepAlive) testId="keep-save"
+                              text t("save")
+                          if invalidDuration
+                            text t("ollamaKeepAliveInvalid") role="alert" overflow-wrap="break-word" testId="keep-invalid"
+                          row
+                            text t("ollamaKeepAliveCustomHint") font="-exact-footnote" overflow-wrap="break-word"
+                          row
+                            text t("ollamaKeepAliveDescription") overflow-wrap="break-word"
+                        if result.cloud
+                          row
+                            text t("ollamaThinking") font="-exact-headline" flex=1 overflow-wrap="break-word"
+                          for k in thinkingChoices key=k.id
+                            button min-height=48 press=updateOllama("thinking", k.id) disabled=pending(ollamaReply) aria-pressed=(m.thinking == k.id) testId=`thinking-${k.id == "" ? "auto" : k.id}`
+                              text k.name flex=1 min-width=0 overflow-wrap="break-word"
+                              if m.thinking == k.id
+                                image "symbol:checkmark" testId=`thinking-selected-${k.id == "" ? "auto" : k.id}`
+                          row
+                            text t("ollamaThinkingDescription") overflow-wrap="break-word"
+                case none
         if e.name == "connections"
           column navigationKey=`${e.id}` navigationScroll="providers" position="absolute" inset=0
             header
               h2 t("directConnectionsTitle")
               button id="back" press=back testId="done"
                 text t("done")
-            list id="providers" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+            list id="providers" appearance="auto" listStyle="inset-grouped" background-color="-exact-grouped-background" flex=1 min-height=0
               if catalog.connections.length > 0
                 section
                   for c in catalog.connections key=c.id
                     row
-                      text c.name flex=1
-                      button min-width=48 min-height=48 press=askRemove(c.id, c.name) disabled=pending(removed) testId=`remove-${c.id}`
+                      if c.ollama and c.editable
+                        button min-height=48 flex=1 min-width=0 press=manageOllama(c) disabled=(pending(removed) or pending(ollamaReply)) testId=`manage-${c.id}`
+                          text c.name flex=1 min-width=0 overflow-wrap="break-word"
+                          image "symbol:forward-chevron"
+                      else
+                        text c.name flex=1 min-width=0 overflow-wrap="break-word"
+                      button min-width=48 min-height=48 press=askRemove(c.id, c.name) disabled=(not c.editable or pending(removed) or pending(ollamaReply)) testId=`remove-${c.id}`
                         text t("delete")
               section
                 header
@@ -3278,7 +3414,7 @@ component App
                   text t("openAICompatible") flex=1 min-width=0 overflow-wrap="break-word"
                   if provider == "openai"
                     image "symbol:checkmark"
-                button press=setProvider("ollama") aria-pressed=(provider == "ollama")
+                button press=setProvider("ollama") testId="provider-ollama" aria-pressed=(provider == "ollama")
                   text t("ollama") flex=1 min-width=0 overflow-wrap="break-word"
                   if provider == "ollama"
                     image "symbol:checkmark"
@@ -3352,6 +3488,12 @@ component App
           text t("cancel")
         button commandfor="delete-message" command="close" press=deleteMessage testId="delete-messages" destructive=true
           text t("delete")
+      dialog id="unload-model" testId="unload-model" role="alertdialog" aria-label=t("ollamaUnloadModelConfirmTitle", name=memoryTitle)
+        text t("ollamaUnloadModelConfirmMessage")
+        button commandfor="unload-model" command="close" testId="cancel-unload"
+          text t("cancel")
+        button commandfor="unload-model" command="close" press=updateOllama("unload", "") testId="confirm-unload"
+          text t("ollamaUnloadModel")
       dialog id="confirm" role="alertdialog" aria-label=t("directConnectionDeleteTitle")
         text t("directConnectionDeleteMessage", name=removingName)
         button commandfor="confirm" command="close"
