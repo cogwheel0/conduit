@@ -11,6 +11,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
+import 'package:conduit_core/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/note.dart';
@@ -75,6 +76,49 @@ final class _Certifying extends OpenWebUiAccountStorageIsolation {
 }
 
 void main() {
+  test(
+    'sharing reload only announces a newly resolved or changed flag',
+    () async {
+      var share = false;
+      final container = ProviderContainer(
+        overrides: [
+          notesListProvider.overrideWith(_NoNotes.new),
+          workspaceCapabilitiesProvider.overrideWith(
+            (ref) async =>
+                share ? WorkspaceCapabilities.all : WorkspaceCapabilities.none,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final events = EventBus();
+      var changes = 0;
+      events.attach('window', (event) {
+        if (event.event == ConduitEventSpecs.notesChanged.name) changes++;
+      });
+      final notes = NotesService(container, events: events);
+      addTearDown(notes.close);
+      await container.read(notesListProvider.future);
+      await container.read(workspaceCapabilitiesProvider.future);
+      expect(changes, 2); // Initial list and initial permission.
+
+      Future<void> reload(bool allowed) async {
+        share = allowed;
+        container.invalidate(workspaceCapabilitiesProvider, asReload: true);
+        expect(container.read(workspaceCapabilitiesProvider).isLoading, isTrue);
+        await container.read(workspaceCapabilitiesProvider.future);
+      }
+
+      await reload(false);
+      expect(changes, 2);
+      await reload(true);
+      expect(changes, 3);
+      await reload(true);
+      expect(changes, 3);
+      await reload(false);
+      expect(changes, 4);
+    },
+  );
+
   group('an account switch', () {
     late AppDatabase first;
     late AppDatabase second;
