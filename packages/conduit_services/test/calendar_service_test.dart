@@ -56,6 +56,25 @@ void main() {
   }
 
   test(
+    'calendar.changed starts with the first agenda result and skips rereads',
+    () async {
+      final c = container();
+      await c.read(activeServerProvider.future);
+      final events = EventBus();
+      final seen = <String>[];
+      events.attach('window', (event) => seen.add(event.event));
+      final service = CalendarService(c, events: events);
+      addTearDown(service.dispose);
+      await c.pump();
+      expect(seen, isEmpty);
+      await service.agenda(const CalendarAgendaQuery());
+      expect(seen, [ConduitEvents.calendarChanged]);
+      await service.agenda(const CalendarAgendaQuery());
+      expect(seen, hasLength(1));
+    },
+  );
+
+  test(
     "a saved event's editor saves later edits to it, not as another event",
     () async {
       final c = container();

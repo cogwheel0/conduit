@@ -91,6 +91,18 @@ void main() {
     check(initial.config.enabled).isFalse();
     check(initial.status.nativeAvailable).isTrue();
 
+    final snapshots = <TailscaleSnapshotDto>[];
+    final received = <TailscaleSnapshotDto>[];
+    final watch = container.listen(tailscaleControllerProvider, (_, next) {
+      snapshots.add(TailscaleService.toDto(next));
+    });
+    addTearDown(watch.close);
+    bus.attach('window', (event) {
+      if (event.event == ConduitEvents.tailscaleChanged) {
+        received.add(TailscaleSnapshotDto.fromJson(event.payload));
+      }
+    });
+    expect(received, isEmpty);
     final configured = await service.configure(
       const TailscaleConfigPatchDto(
         enabled: true,
@@ -146,6 +158,8 @@ void main() {
 
     final disconnected = await service.disconnect();
     check(disconnected.config.enabled).isFalse();
+    expect(snapshots, isNotEmpty);
+    expect(received, snapshots);
     check(disconnected.status.state).equals('disabled');
 
     final proxyAfterDisconnect = await service.webviewProxy(
