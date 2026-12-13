@@ -89,6 +89,7 @@
   "codeExecutionFailed": "{label} Failed",
   "codeExecutionTitle": "Code Execution",
   "codeInterpreterTurnOff": "Turn Off",
+  "composerAttachPhotos": "Photos",
   "composerAttachServerFiles": "Server Files",
   "composerAttachUploads": "Uploads",
   "composerDraftLoadFailed": "Your saved draft could not be loaded. Try again before replacing it.",

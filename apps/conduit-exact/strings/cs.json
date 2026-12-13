@@ -89,6 +89,7 @@
   "codeExecutionFailed": "{label} selhalo",
   "codeExecutionTitle": "Spuštění kódu",
   "codeInterpreterTurnOff": "Vypnout",
+  "composerAttachPhotos": "Fotky",
   "composerAttachServerFiles": "Soubory na serveru",
   "composerAttachUploads": "Nahrané",
   "composerDraftLoadFailed": "Uložený koncept se nepodařilo načíst. Než ho nahradíte, zkuste to znovu.",

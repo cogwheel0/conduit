@@ -89,6 +89,7 @@
   "codeExecutionFailed": "{label} non riuscita",
   "codeExecutionTitle": "Esecuzione del codice",
   "codeInterpreterTurnOff": "Disattiva",
+  "composerAttachPhotos": "Foto",
   "composerAttachServerFiles": "File sul server",
   "composerAttachUploads": "Caricati",
   "composerDraftLoadFailed": "Impossibile caricare la bozza salvata. Riprova prima di sostituirla.",

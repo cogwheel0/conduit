@@ -1171,3 +1171,32 @@ test('server files belong to one account and send by id without an upload',async
     {method:'queue.add',params:{fileIds:['a'],chatId:'chat'}},
   ])
 })
+
+test('photo-only models accept images and recheck support before uploading',async()=>{
+  let images=true, files=false, uploads=0
+  const host:NativeModule={
+    available:true,watch(){},call(){throw Error('No synchronous RPC')},
+    async later({method}){
+      if(method==='system.handshake')return {result:{}}
+      if(method==='composer.options')return {result:{
+        attachmentRoute:{destination:'device'},attachments:{files,images},
+      }}
+      if(method!=='upload')throw Error('Unexpected request')
+      uploads++
+      return {result:{id:'photo',name:'Leaf.png',size:42,contentType:'image/png'}}
+    },
+  }
+  const env=[{} as Store,{} as Storage,host] as const
+  const target=()=>sources.attachmentTarget(['new','elm',''],...env)
+  const upload=(type:string)=>sources.uploadFile([
+    'new','elm','device','app:/tmp/picked/1.png','Leaf.png',type,[],'','',
+  ],...env)
+  expect(await target()).toMatchObject({id:'device',images:true,files:false})
+  expect((await upload('image/png')).image).toBe(true)
+  await expect(upload('text/plain')).rejects.toThrow()
+  files=true
+  images=false
+  expect(await target()).toMatchObject({id:'device',images:false,files:true})
+  await expect(upload('image/png')).rejects.toThrow()
+  expect(uploads).toBe(1)
+})

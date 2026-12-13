@@ -89,6 +89,7 @@
   "codeExecutionFailed": "{label} 실패",
   "codeExecutionTitle": "코드 실행",
   "codeInterpreterTurnOff": "끄기",
+  "composerAttachPhotos": "사진",
   "composerAttachServerFiles": "서버 파일",
   "composerAttachUploads": "업로드한 파일",
   "composerDraftLoadFailed": "저장된 초안을 불러오지 못했습니다. 초안을 바꾸기 전에 다시 시도하세요.",

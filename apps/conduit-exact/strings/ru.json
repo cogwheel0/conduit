@@ -89,6 +89,7 @@
   "codeExecutionFailed": "{label}: сбой",
   "codeExecutionTitle": "Выполнение кода",
   "codeInterpreterTurnOff": "Выключить",
+  "composerAttachPhotos": "Фото",
   "composerAttachServerFiles": "Файлы на сервере",
   "composerAttachUploads": "Загруженные",
   "composerDraftLoadFailed": "Не удалось загрузить сохранённый черновик. Повторите попытку, прежде чем заменять его.",

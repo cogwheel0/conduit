@@ -6,7 +6,7 @@ const routes: Record<string,string> = {
   device: '/direct-files', hermes: '/hermes-files', openWebUi: '/upload', libreChat: '/librechat-files',
 }
 
-type Options = { compareModels?:boolean, attachments: {files:boolean,serverFiles?:boolean}, attachmentRoute?: {destination:string} }
+type Options = { compareModels?:boolean, attachments: {files:boolean,images?:boolean,serverFiles?:boolean}, attachmentRoute?: {destination:string} }
 export type FileInfo = { id: string, name: string, size: number, contentType?: string }
 
 export function fileHeaders(name:string,type:string) {
@@ -20,10 +20,13 @@ export async function composerTarget(host: NativeModule, chat: string, modelId: 
     chatId: chat === 'new' ? undefined : chat, modelId, folderId:folderId || undefined,
   })
   const backend = options.attachmentRoute?.destination ?? ''
-  const id = options.attachments?.files && Object.hasOwn(routes,backend) ? backend : ''
+  const supported = Object.hasOwn(routes,backend)
+  const files = supported && !!options.attachments?.files
+  const images = supported && !!options.attachments?.images
+  const id = files || images ? backend : ''
   return {
-    backend,id,compare:backend === 'openWebUi' && !!options.compareModels,
-    serverFiles:id === 'openWebUi' && !!options.attachments?.serverFiles,
+    backend,id,files,images,compare:backend === 'openWebUi' && !!options.compareModels,
+    serverFiles:files && id === 'openWebUi' && !!options.attachments?.serverFiles,
   }
 }
 
@@ -61,7 +64,7 @@ function describeFile(file:ServerFile) {
 
 export const attachmentSources: Pick<Sources,'attachmentTarget'|'serverFileList'|'uploadFile'|'releaseFiles'> = {
   attachmentTarget: async ([chat,model,folderId], _store, _storage, host) => {
-    if (!host?.available || !chat || !model) return {id:'',backend:'',compare:false,serverFiles:false}
+    if (!host?.available || !chat || !model) return {id:'',backend:'',files:false,images:false,compare:false,serverFiles:false}
     host.watch('settings')
     return composerTarget(host,chat,model,folderId)
   },
@@ -89,7 +92,10 @@ export const attachmentSources: Pick<Sources,'attachmentTarget'|'serverFileList'
     if (!host?.available || !Object.hasOwn(routes,target) || !picked.startsWith('app:/tmp/picked/')) {
       throw Error('No attachment route')
     }
-    if (target !== (await composerTarget(host,chat,model,folder)).id) throw Error('Attachment destination changed')
+    const current = await composerTarget(host,chat,model,folder)
+    if (target !== current.id || !(type.startsWith('image/') ? current.images : current.files)) {
+      throw Error('Attachment destination changed')
+    }
     if (target === 'openWebUi') await requireAccount(host,owner)
     const headers = fileHeaders(name,type)
     if (target === 'device' || target === 'libreChat') headers['x-conduit-model'] = encodeURIComponent(model)

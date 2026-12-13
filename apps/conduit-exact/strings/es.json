@@ -89,6 +89,7 @@
   "codeExecutionFailed": "{label} falló",
   "codeExecutionTitle": "Ejecución de código",
   "codeInterpreterTurnOff": "Desactivar",
+  "composerAttachPhotos": "Fotos",
   "composerAttachServerFiles": "Archivos del servidor",
   "composerAttachUploads": "Subidos",
   "composerDraftLoadFailed": "No se pudo cargar tu borrador guardado. Vuelve a intentarlo antes de reemplazarlo.",

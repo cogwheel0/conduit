@@ -89,6 +89,7 @@
   "codeExecutionFailed": "{label} 失敗",
   "codeExecutionTitle": "程式碼執行",
   "codeInterpreterTurnOff": "關閉",
+  "composerAttachPhotos": "照片",
   "composerAttachServerFiles": "伺服器檔案",
   "composerAttachUploads": "已上傳",
   "composerDraftLoadFailed": "無法載入已儲存的草稿。取代前請重試。",

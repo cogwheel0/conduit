@@ -17,7 +17,7 @@ and backends have the feature.
 | Model comparisons | Reduce delays after fast replies in long chats. Show structured source text in the merge picker when it differs from the answer body. Regenerate and merge on a different column when the core permits it. |
 | Answer versions | Independent preview action eligibility. |
 | Answers | Inline citations and source navigation, math, syntax highlighting, code actions, tool approvals, file previews, status history and interactive content. |
-| Composer | Camera and gallery attachments, previews, upload progress and cancellation, file budgets, recordings, mentions, prompt and tool selection, expanded editing, and queue recovery with files. |
+| Composer | Camera capture, system photo library selection checks, previews, upload progress and cancellation, file budgets, recordings, mentions, prompt and tool selection, expanded editing, and queue recovery with files. |
 | Voice | Dictation, playback, calls, device routing and background controls where the host provides them. |
 | Notes | Multiple file selection, previews and downloads, upload progress and cancellation, recordings, conflict resolution, sharing, permission changes and offline editing. |
 | Settings | The core's page descriptions, account and chat data, appearance and accessibility, image model defaults and system prompts, message actions, privacy, notifications and integrations. |

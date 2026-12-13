@@ -89,6 +89,7 @@
   "codeExecutionFailed": "Échec de {label}",
   "codeExecutionTitle": "Exécution de code",
   "codeInterpreterTurnOff": "Désactiver",
+  "composerAttachPhotos": "Photos",
   "composerAttachServerFiles": "Fichiers du serveur",
   "composerAttachUploads": "Importés",
   "composerDraftLoadFailed": "Impossible de charger votre brouillon enregistré. Réessayez avant de le remplacer.",

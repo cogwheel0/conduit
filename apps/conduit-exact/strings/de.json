@@ -89,6 +89,7 @@
   "codeExecutionFailed": "{label} fehlgeschlagen",
   "codeExecutionTitle": "Codeausführung",
   "codeInterpreterTurnOff": "Ausschalten",
+  "composerAttachPhotos": "Fotos",
   "composerAttachServerFiles": "Server-Dateien",
   "composerAttachUploads": "Uploads",
   "composerDraftLoadFailed": "Dein gespeicherter Entwurf konnte nicht geladen werden. Versuche es erneut, bevor du ihn ersetzt.",

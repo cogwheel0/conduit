@@ -89,6 +89,7 @@
   "codeExecutionFailed": "{label} – nie powiodło się",
   "codeExecutionTitle": "Wykonanie kodu",
   "codeInterpreterTurnOff": "Wyłącz",
+  "composerAttachPhotos": "Zdjęcia",
   "composerAttachServerFiles": "Pliki na serwerze",
   "composerAttachUploads": "Przesłane",
   "composerDraftLoadFailed": "Nie udało się wczytać zapisanej wersji roboczej. Spróbuj ponownie, zanim ją zastąpisz.",

@@ -89,6 +89,7 @@
   "codeExecutionFailed": "{label} に失敗しました",
   "codeExecutionTitle": "コード実行",
   "codeInterpreterTurnOff": "オフにする",
+  "composerAttachPhotos": "写真",
   "composerAttachServerFiles": "サーバーのファイル",
   "composerAttachUploads": "アップロード済み",
   "composerDraftLoadFailed": "保存した下書きを読み込めませんでした。置き換える前にもう一度お試しください。",
