@@ -40,6 +40,7 @@
   "@connectionIssueSubtitle": {
     "description": "Subtitle explaining available actions when the server cannot be reached"
   },
+  "answerRatingDisclosure": "Zapisanie spowoduje wysłanie oceny i kopii tej rozmowy do Open WebUI. Administratorzy serwera mogą odczytać obie te informacje.",
   "serverIncompatibleTitle": "Serwer nieobsługiwany",
   "@serverIncompatibleTitle": {
     "description": "Title shown when the connected Open WebUI server is newer than the app supports"

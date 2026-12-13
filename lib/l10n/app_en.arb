@@ -37,6 +37,10 @@
   "@connectionIssueSubtitle": {
     "description": "Subtitle explaining available actions when the server cannot be reached"
   },
+  "answerRatingDisclosure": "Saving sends your rating and a snapshot of this conversation to Open WebUI. Server administrators can read both.",
+  "@answerRatingDisclosure": {
+    "description": "Privacy notice shown before saving an answer rating to the user's Open WebUI server."
+  },
   "serverIncompatibleTitle": "Server Not Supported",
   "@serverIncompatibleTitle": {
     "description": "Title shown when the connected Open WebUI server is newer than the app supports"

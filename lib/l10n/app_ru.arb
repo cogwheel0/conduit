@@ -1,6 +1,7 @@
 {
   "@@locale": "ru",
   "appTitle": "Conduit",
+  "answerRatingDisclosure": "При сохранении оценка и копия этой беседы отправляются в Open WebUI. Администраторы сервера смогут прочитать и то и другое.",
   "serverIncompatibleTitle": "Сервер не поддерживается",
   "serverIncompatibleMessage": "На этом сервере установлена версия Open WebUI {serverVersion}, которая новее, чем поддерживает это приложение (до {maxVersion}).",
   "serverIncompatibleResolution": "Чтобы продолжить, понизьте версию сервера до {maxVersion} или более ранней либо дождитесь обновления приложения с поддержкой новой версии.",
