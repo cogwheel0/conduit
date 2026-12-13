@@ -2855,9 +2855,17 @@ final class ChatsService {
   /// Deletes a folder the account owns, and its subfolders with it. Their
   /// chats are kept, out of any folder (the core's `Folders.deleteFolder`).
   Future<ChatList> deleteFolder(String folderId) async {
+    final account = captureAccount();
     await _folderAction((folders) => folders.deleteFolder(folderId));
+    account.require('listing the chats kept after folder deletion');
+    // The rows have left the subtree, but the live list may still be
+    // waiting for Drift to publish that transaction.
+    _recentSearch.forget();
+    _container.invalidate(conversationsProvider);
     _folderChanged();
-    return list();
+    final updated = await list();
+    account.require('returning the chats kept after folder deletion');
+    return updated;
   }
 
   /// Opens or closes a folder, as the phone's sidebar does: on the phone's
