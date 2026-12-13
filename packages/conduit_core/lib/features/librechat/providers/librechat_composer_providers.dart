@@ -14,6 +14,7 @@ import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/prompt.dart';
+import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -55,7 +56,8 @@ class LibreChatUploadedFiles
     for (final id in fileIds)
       state[id] ??
           (throw const LibreChatApiException(
-            message: 'An attached file is no longer available. Attach it again.',
+            message:
+                'An attached file is no longer available. Attach it again.',
           )),
   ];
 
@@ -129,7 +131,8 @@ final libreChatFileBaseUrlProvider = Provider<String?>((ref) {
 const String kLibreChatToolIdPrefix = 'librechat:';
 const String kLibreChatWebSearchToolId = '${kLibreChatToolIdPrefix}web_search';
 const String kLibreChatCodeToolId = '${kLibreChatToolIdPrefix}execute_code';
-const String kLibreChatFileSearchToolId = '${kLibreChatToolIdPrefix}file_search';
+const String kLibreChatFileSearchToolId =
+    '${kLibreChatToolIdPrefix}file_search';
 const String kLibreChatMcpToolIdPrefix = '${kLibreChatToolIdPrefix}mcp:';
 
 bool isLibreChatToolId(String id) => id.startsWith(kLibreChatToolIdPrefix);
@@ -203,6 +206,57 @@ final class LibreChatComposerOptions {
   /// The prompt library is offered for `/`.
   final bool prompts;
 
+  /// A disconnected server opens the account's connection page instead of
+  /// being toggled on. The same id can be enabled after the next refresh.
+  bool needsConnection(String toolId) =>
+      mcpServers
+          .where((server) => server.toolId == toolId)
+          .firstOrNull
+          ?.needsConnection ==
+      true;
+
+  /// Built-in tools in composer order, then MCP servers in server order.
+  List<Tool> tools({
+    required String webSearchLabel,
+    required String codeLabel,
+    required String fileSearchLabel,
+    required String fileSearchDescription,
+    required String connectDescription,
+    required String serverDescription,
+  }) => [
+    if (webSearch)
+      Tool(
+        id: kLibreChatWebSearchToolId,
+        name: webSearchLabel,
+        meta: const {'source': 'librechat'},
+      ),
+    if (codeInterpreter)
+      Tool(
+        id: kLibreChatCodeToolId,
+        name: codeLabel,
+        meta: const {'source': 'librechat'},
+      ),
+    if (fileSearch)
+      Tool(
+        id: kLibreChatFileSearchToolId,
+        name: fileSearchLabel,
+        // Its own: the composer's guess by name reads "search" as the web.
+        meta: {'source': 'librechat', 'description': fileSearchDescription},
+      ),
+    for (final server in mcpServers)
+      Tool(
+        id: server.toolId,
+        name: server.name,
+        meta: {
+          'source': 'librechat_mcp',
+          'description': server.needsConnection
+              ? connectDescription
+              : serverDescription,
+          if (server.needsConnection) 'libreChatNeedsConnection': true,
+        },
+      ),
+  ];
+
   bool get hasTools =>
       webSearch || codeInterpreter || fileSearch || mcpServers.isNotEmpty;
 }
@@ -222,6 +276,31 @@ bool libreChatModelTakesTools(Model? model) {
 bool libreChatMcpServerChatSelectable(Object? settings) =>
     settings is! Map ||
     (settings['chatMenu'] != false && settings['consumeOnly'] != true);
+
+/// Join the three MCP listings by server name, preserving tool menu order.
+List<LibreChatMcpServerOption> libreChatMcpServerOptions({
+  required Map<String, dynamic> servers,
+  required Map<String, dynamic> status,
+  required Map<String, dynamic> settings,
+}) {
+  final mcpServers = <LibreChatMcpServerOption>[];
+  for (final entry in servers.entries) {
+    if (!libreChatMcpServerChatSelectable(settings[entry.key])) {
+      continue;
+    }
+    final server = entry.value;
+    final connection = status[entry.key];
+    final tools = server is Map ? server['tools'] : null;
+    mcpServers.add(
+      LibreChatMcpServerOption(
+        name: entry.key,
+        toolCount: tools is List ? tools.length : 0,
+        needsConnection: libreChatMcpServerNeedsConnection(server, connection),
+      ),
+    );
+  }
+  return List.unmodifiable(mcpServers);
+}
 
 /// The composer's LibreChat options for the selected model.
 final libreChatComposerOptionsProvider =
@@ -269,40 +348,24 @@ Future<LibreChatComposerOptions> libreChatComposerOptionsFor(
   if (!libreChatModelTakesTools(model)) {
     return LibreChatComposerOptions(prompts: allowed.prompts);
   }
-  final mcpServers = <LibreChatMcpServerOption>[];
+  var mcpServers = const <LibreChatMcpServerOption>[];
   final service = api();
   if (allowed.mcpServers && service != null) {
     try {
       final results = await Future.wait<Map<String, dynamic>>([
         service.mcpServers(),
-        service
-            .mcpConnectionStatus()
-            .catchError((Object _) => <String, dynamic>{}),
-        service
-            .mcpServerSettings()
-            .catchError((Object _) => <String, dynamic>{}),
+        service.mcpConnectionStatus().catchError(
+          (Object _) => <String, dynamic>{},
+        ),
+        service.mcpServerSettings().catchError(
+          (Object _) => <String, dynamic>{},
+        ),
       ]);
-      final servers = results[0];
-      final status = results[1];
-      final settings = results[2];
-      for (final entry in servers.entries) {
-        if (!libreChatMcpServerChatSelectable(settings[entry.key])) {
-          continue;
-        }
-        final server = entry.value;
-        final connection = status[entry.key];
-        final tools = server is Map ? server['tools'] : null;
-        mcpServers.add(
-          LibreChatMcpServerOption(
-            name: entry.key,
-            toolCount: tools is List ? tools.length : 0,
-            needsConnection: libreChatMcpServerNeedsConnection(
-              server,
-              connection,
-            ),
-          ),
-        );
-      }
+      mcpServers = libreChatMcpServerOptions(
+        servers: results[0],
+        status: results[1],
+        settings: results[2],
+      );
     } on LibreChatApiException catch (error) {
       DebugLogger.warning(
         'mcp-list-failed',
@@ -315,7 +378,7 @@ Future<LibreChatComposerOptions> libreChatComposerOptionsFor(
     webSearch: allowed.webSearch,
     codeInterpreter: allowed.codeInterpreter,
     fileSearch: allowed.fileSearch,
-    mcpServers: List.unmodifiable(mcpServers),
+    mcpServers: mcpServers,
     prompts: allowed.prompts,
   );
 }
