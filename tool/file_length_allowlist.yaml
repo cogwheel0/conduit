@@ -70,7 +70,6 @@ files:
   ios/Runner/NativeSttBridge.swift: 3121
   ios/RunnerTests/RunnerTests.swift: 4932
   lib/core/providers/app_startup_providers.dart: 1582
-  lib/core/services/media_upload_controller.dart: 2938
   lib/core/services/native_sheet_bridge.dart: 2214
   lib/core/services/native_sheet_hydration_service.dart: 2458
   lib/core/utils/native_sheet_utils.dart: 2591
@@ -96,7 +95,6 @@ files:
   lib/features/settings/pages/workspace_prompt_settings_pages.dart: 1600
   lib/features/settings/pages/workspace_tool_settings_pages.dart: 1706
   lib/features/workspace/widgets/workspace_access_grants.dart: 2040
-  lib/platform/share_receiver_service.dart: 1753
   lib/shared/theme/theme_extensions.dart: 1844
   lib/shared/widgets/adaptive_toolbar_components.dart: 3239
   lib/shared/widgets/conduit_components.dart: 1635
