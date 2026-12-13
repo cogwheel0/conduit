@@ -18,6 +18,7 @@ routes nav
       login "/login"
     connections "/connections"
     ollama "/ollama"
+    directLimits "/direct-limits"
     models "/models"
     comparison "/comparison"
     merge "/merge"
@@ -285,11 +286,16 @@ shape Choice
   id: string
   name: string
 
+shape OllamaRef
+  profileId: string
+  remoteModelId: string
+
 shape ModelRow
   id: string
   name: string
   subtitle: string
   pinned: bool
+  ollama: option<OllamaRef>
 
 shape ModelGroup
   index: number
@@ -305,6 +311,20 @@ shape Provider
   name: string
   ollama: bool
   editable: bool
+
+shape ContextModel
+  id: string
+  name: string
+  connection: string
+  value: string
+  label: string
+  ollama: bool
+
+shape DirectLimits
+  images: string
+  imageChoices: Choice[]
+  models: ContextModel[]
+  tokens: Choice[]
 
 shape OllamaModel
   id: string
@@ -597,7 +617,12 @@ component App
   state queuedBody = ""
   state removedId = ""
   state removedFrom = ""
+  state limits: option<DirectLimits> = none
+  state imageChoicesOpen = false
+  state contextChoice = ""
+  mutation limitsReply as shape DirectLimits then limitsReady
   state memoryId = ""
+  state memoryTarget = ""
   state memoryName = ""
   state memoryModel = ""
   state memoryTitle = ""
@@ -856,6 +881,8 @@ component App
   derive modelTerm = modelQuery.trim().toLowerCase()
   derive modelGroups = catalog.groups.filter(g => g.items.filter(m => matchesModel(m, modelTerm)).length > 0)
   derive choosingDefault = top(nav).name == "defaults"
+  derive memoryCurrent = memoryTarget == "" or (current(catalog) and catalog.connections.filter(c => c.id == memoryId and c.ollama and c.editable).length > 0)
+  derive memoryAvailable = memoryTarget == "" or (memoryCurrent and match memoryList { case some(r) => r.lifecycle and not r.cloud and r.models.filter(m => m.id == memoryTarget).length > 0, case none => false })
   derive modelBusy = pending(picked) or pending(pinnedModel) or pending(preferred)
   derive defaultName = match catalog.models.filter(m => m.id == prefs.defaultId).at(0) { case some(m) => m.name, case none => prefs.defaultId == "" ? t("autoSelect") : prefs.defaultId }
   mutation saved as shape Reply refreshes catalog, history then clearForm
@@ -1423,11 +1450,32 @@ component App
     overrideProject = true
     draftGateway = ""
     back()
-  action manageOllama(c: Provider)
+  action openLimits
+    limits = none
+    contextChoice = ""
+    imageChoicesOpen = false
+    nav = push(nav, "/direct-limits")
+    loadLimits()
+  action loadLimits
+    send limitsReply = directLimits("list", "", "")
+  action limitsReady
+    limits = limitsReply
+  action toggleImages
+    contextChoice = ""
+    imageChoicesOpen = not imageChoicesOpen
+  action toggleContext(id: string)
+    imageChoicesOpen = false
+    contextChoice = contextChoice == id ? "" : id
+  action setImages(value: string)
+    send limitsReply = directLimits("images", "", value)
+  action setTokens(id: string, value: string)
+    send limitsReply = directLimits("context", id, value)
+  action manageOllama(c: Provider, target: string)
     if c.ollama and c.editable and not pending(ollamaReply)
       memoryId = c.id
       memoryName = c.name
-      memoryModel = ""
+      memoryTarget = target
+      memoryModel = target
       memoryList = none
       memoryDuration = ""
       invalidDuration = false
@@ -1447,7 +1495,7 @@ component App
   action refreshOllama
     updateOllama("list", "")
   action updateOllama(actionId: string, value: string)
-    if not pending(ollamaReply) and memoryId != ""
+    if not pending(ollamaReply) and memoryId != "" and (actionId == "list" or memoryAvailable)
       invalidDuration = false
       memoryAction = actionId
       send ollamaReply = ollamaModels(memoryId, actionId, memoryModel, value)
@@ -1457,8 +1505,12 @@ component App
         invalidDuration = result.invalid
         if not result.invalid
           memoryList = ollamaReply
-          if memoryAction == "keep"
-            memoryDuration = match result.models.filter(m => m.id == memoryModel).at(0) { case some(m) => m.keepAlive, case none => "" }
+          let selected = memoryTarget == "" ? memoryModel : memoryTarget
+          if memoryTarget != "" and memoryAction == "list"
+            memoryModel = memoryTarget
+            memoryTitle = match result.models.filter(m => m.id == memoryTarget).at(0) { case some(m) => m.name, case none => "" }
+          if memoryAction == "keep" or (memoryTarget != "" and memoryAction == "list")
+            memoryDuration = match result.models.filter(m => m.id == selected).at(0) { case some(m) => m.keepAlive, case none => "" }
       case none
   action connections
     nav = push(nav, "/connections")
@@ -3153,7 +3205,8 @@ component App
               h2 (choosingDefault ? t("defaultModel") : t("workspaceModels")) flex=1 min-width=0 overflow-wrap="break-word"
               button id="back" press=back disabled=modelBusy testId="models-done"
                 text t("done")
-            input type="search" value=modelQuery input=filterModels placeholder=t("searchModels") aria-label=t("searchModels") testId="search-models" width="100%" min-height=48
+            row padding="4px 12px"
+              input type="search" value=modelQuery input=filterModels placeholder=t("searchModels") aria-label=t("searchModels") testId="search-models" flex=1 min-width=0 min-height=48
             if (choosingDefault ? failed(preferred) or failed(prefs) : failed(picked) or failed(pinnedModel)) or failed(pulled)
               text t("errorMessage") role="alert"
             if pending(pulled) or pending(catalog)
@@ -3163,7 +3216,7 @@ component App
                 text t("retry")
             else if modelGroups.length == 0
               text t("noResults") padding=12 testId="no-models"
-            list id="choices" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+            list id="choices" appearance="auto" listStyle="inset-grouped" background-color="-exact-grouped-background" flex=1 min-height=0
               if choosingDefault and modelTerm == ""
                 section
                   button press=choose("") disabled=modelBusy testId="automatic-model" min-height=48
@@ -3175,14 +3228,21 @@ component App
                   header
                     text (group.index == 0 ? "" : group.label == "" ? t("moreModels") : group.label)
                   for m in group.items.filter(item => matchesModel(item, modelTerm)) key=m.id
-                    row gap=8
-                      button press=choose(m.id) disabled=modelBusy testId=`model-${m.id}` min-height=48 flex=1 min-width=0 text-align="left"
+                    row gap=8 flex-wrap="wrap"
+                      button press=choose(m.id) disabled=modelBusy testId=`model-${m.id}` min-height=48 flex="1 1 7rem" min-width=0 text-align="left"
                         column flex=1 min-width=0 align-items="flex-start"
                           text m.name overflow-wrap="break-word"
                           if m.subtitle != ""
                             text m.subtitle color="-exact-secondary-label" font="-exact-footnote" overflow-wrap="break-word"
                         if m.id == (choosingDefault ? prefs.defaultId : targetModel)
                           image "symbol:checkmark" testId=`selected-${m.id}`
+                      if not choosingDefault
+                        match m.ollama
+                          case some(ref)
+                            for c in catalog.connections.filter(c => c.id == ref.profileId and c.ollama and c.editable) key=c.id
+                              button press=manageOllama(c, ref.remoteModelId) disabled=(modelBusy or not current(catalog) or pending(ollamaReply)) min-width=48 min-height=48 testId=`memory-${m.id}` aria-label=`${t("ollamaModelActions")} ${m.name}`
+                                image "symbol:more"
+                          case none
                       if not choosingDefault and catalog.canPin
                         button press=pinChoice(m.id, not m.pinned) disabled=modelBusy min-width=48 min-height=48 testId=`pin-model-${m.id}` aria-label=(m.pinned ? t("unpin") : t("pin"))
                           text (m.pinned ? t("unpin") : t("pin"))
@@ -3335,16 +3395,16 @@ component App
                 image "symbol:refresh"
             if pending(ollamaReply)
               progress aria-label=t("loadingModels")
-            else if failed(ollamaReply)
+            else if failed(ollamaReply) or not memoryAvailable
               text (memoryAction == "list" ? t("failedToLoadModels") : t("ollamaModelActionFailed")) role="alert" padding=12 overflow-wrap="break-word" testId="ollama-failed"
             list id="ollama-list" appearance="auto" listStyle="inset-grouped" background-color="-exact-grouped-background" flex=1 min-height=0 refresh=refreshOllama refreshing=pending(ollamaReply)
               match memoryList
                 case some(result)
-                  if result.models.length == 0
+                  if result.models.length == 0 and memoryTarget == ""
                     section
                       row
                         text t("noModelsAvailable") padding=16
-                  for m in result.models key=m.id
+                  for m in result.models.filter(m => memoryTarget == "" or (memoryAvailable and not failed(ollamaReply) and m.id == memoryTarget)) key=m.id
                     section
                       button min-height=48 gap=8 press=expandOllama(m) disabled=pending(ollamaReply) aria-expanded=(memoryModel == m.id) testId=`ollama-model-${m.id}`
                         text m.name flex=1 min-width=0 overflow-wrap="break-word"
@@ -3388,6 +3448,60 @@ component App
                           row
                             text t("ollamaThinkingDescription") overflow-wrap="break-word"
                 case none
+        if e.name == "directLimits"
+          column navigationKey=`${e.id}` navigationScroll="direct-options" position="absolute" inset=0
+            header display="flex" align-items="center" gap=8 flex-wrap="wrap"
+              button id="back" press=back testId="limits-done" min-height=48
+                text t("back")
+              h2 t("advancedSettings") flex="1 1 7rem" min-width=0 overflow-wrap="break-word"
+              button min-height=48 min-width=48 press=loadLimits disabled=pending(limitsReply) aria-label=t("desktopTerminalRefresh") testId="limits-refresh"
+                image "symbol:refresh"
+            if pending(limitsReply)
+              progress aria-label=t("loadingModels")
+            else if failed(limitsReply)
+              text (imageChoicesOpen ? t("directImagesPerRequestSaveFailed") : t("errorMessage")) role="alert" padding=12 overflow-wrap="break-word" testId="limits-failed"
+            list id="direct-options" appearance="auto" listStyle="inset-grouped" background-color="-exact-grouped-background" flex=1 min-height=0
+              match limits
+                case some(data)
+                  section
+                    button min-height=48 press=toggleImages disabled=pending(limitsReply) aria-expanded=imageChoicesOpen testId="image-limit"
+                      text t("directImagesPerRequest") flex=1 min-width=0 overflow-wrap="break-word"
+                      text data.images
+                      if not imageChoicesOpen
+                        image "symbol:forward-chevron"
+                    if imageChoicesOpen
+                      for n in data.imageChoices key=n.id
+                        button min-height=48 press=setImages(n.id) disabled=pending(limitsReply) aria-pressed=(n.id == data.images) testId=`images-${n.id}`
+                          text n.name flex=1
+                          if n.id == data.images
+                            image "symbol:checkmark" testId=`images-selected-${n.id}`
+                    footer
+                      text t("directImagesPerRequestFooter") overflow-wrap="break-word"
+                  if data.models.length > 0
+                    section
+                      header
+                        text t("directContextCompactionTitle") overflow-wrap="break-word"
+                      for m in data.models key=m.id
+                        button press=toggleContext(m.id) disabled=pending(limitsReply) aria-expanded=(contextChoice == m.id) min-height=48 testId=`context-${m.id}`
+                          column flex=1 min-width=0 align-items="flex-start"
+                            text m.name overflow-wrap="break-word"
+                            if m.connection != ""
+                              text m.connection font="-exact-footnote" color="-exact-secondary-label" overflow-wrap="break-word"
+                            text t("directContextLimit", tokens=m.label) font="-exact-footnote" overflow-wrap="break-word"
+                          if contextChoice != m.id
+                            image "symbol:forward-chevron"
+                        if contextChoice == m.id
+                          for n in data.tokens key=n.id
+                            button min-height=48 press=setTokens(m.id, n.id) disabled=pending(limitsReply) aria-pressed=(n.id == m.value) testId=`tokens-${n.id}`
+                              text t("directContextLimit", tokens=n.name) flex=1 min-width=0 overflow-wrap="break-word"
+                              if n.id == m.value
+                                image "symbol:checkmark" testId=`tokens-selected-${n.id}`
+                      if data.models.filter(m => m.ollama).length > 0
+                        row
+                          text t("directContextLimitOllamaNote") font="-exact-footnote" testId="context-ollama" overflow-wrap="break-word"
+                      footer
+                        text t("directContextCompactionDescription") overflow-wrap="break-word"
+                case none
         if e.name == "connections"
           column navigationKey=`${e.id}` navigationScroll="providers" position="absolute" inset=0
             header
@@ -3400,13 +3514,17 @@ component App
                   for c in catalog.connections key=c.id
                     row
                       if c.ollama and c.editable
-                        button min-height=48 flex=1 min-width=0 press=manageOllama(c) disabled=(pending(removed) or pending(ollamaReply)) testId=`manage-${c.id}`
+                        button min-height=48 flex=1 min-width=0 press=manageOllama(c, "") disabled=(pending(removed) or pending(ollamaReply)) testId=`manage-${c.id}`
                           text c.name flex=1 min-width=0 overflow-wrap="break-word"
                           image "symbol:forward-chevron"
                       else
                         text c.name flex=1 min-width=0 overflow-wrap="break-word"
                       button min-width=48 min-height=48 press=askRemove(c.id, c.name) disabled=(not c.editable or pending(removed) or pending(ollamaReply)) testId=`remove-${c.id}`
                         text t("delete")
+              section
+                button min-height=48 press=openLimits disabled=(pending(limitsReply) or pending(saved) or pending(removed)) testId="direct-limits"
+                  text t("advancedSettings") flex=1 min-width=0 overflow-wrap="break-word"
+                  image "symbol:forward-chevron"
               section
                 header
                   text t("addDirectConnection")

@@ -15,7 +15,7 @@ export const grants = 'device.camera cameraChatPurpose\ndevice.photos-add saveCh
 
 type Item = { id: string, name: string }
 type ModelList = {
-  models: (Item & {connection?:string,device?:string,description?:string,pinned?:boolean})[], selectedId?:string, canPin?:boolean,
+  models: (Item & {connection?:string,device?:string,description?:string,pinned?:boolean,ollama?:{profileId:string,remoteModelId:string}})[], selectedId?:string, canPin?:boolean,
   featuredIds?:string[], moreSections?:{label?:string,ids:string[]}[],
 }
 type Summary = { id: string, title: string, readOnly: boolean, answering: boolean }
@@ -61,6 +61,13 @@ type Event = {
 const events = ['accounts.changed','capabilities.changed','socket.health','notes.changed','settings.changed','chats.changed','models.changed','queue.changed','messages.merge','turn.started','turn.blocks','turn.completed','turn.failed']
 const scope = (id: string) => id && id !== 'new' ? { chatId: id } : {}
 type Provider = Item & {kind:string,openWebUi?:boolean,compatible?:boolean}
+type DirectOptions = {
+  imagesPerRequest?:number, imagesPerRequestChoices?:number[], contextLimitChoices?:number[],
+  contextModels?:Array<Item & {connection?:string,limit:number,ollama?:boolean}>,
+}
+function tokenCount(n:number) {
+  return n % 1048576 === 0 ? n/1048576+'M' : n % 1024 === 0 ? n/1024+'K' : n.toLocaleString()
+}
 type OllamaModels = {
   lifecycle?:boolean, cloud?:boolean,
   models?:Array<Item & {loaded?:boolean,keepAlive?:string,thinking?:string}>,
@@ -70,12 +77,12 @@ function modelChoices(list: ModelList) {
   const counts = new Map<string,number>()
   for (const {name} of list.models) counts.set(name,(counts.get(name) ?? 0) + 1)
   const models: Item[] = []
-  const items = new Map(list.models.map(({id,name,connection,device,description,pinned}) => {
+  const items = new Map(list.models.map(({id,name,connection,device,description,pinned,ollama}) => {
     const ambiguous = counts.get(name)! > 1
     const detail = connection || device || (ambiguous ? description?.trim() || id : '')
     const subtitle = detail === name ? '' : detail.replace(/\s+/g,' ')
     models.push({id,name:ambiguous && subtitle ? name+' · '+subtitle : name})
-    return [id,{id,name,subtitle,pinned:!!pinned}]
+    return [id,{id,name,subtitle,pinned:!!pinned,ollama:ollama ?? null}]
   }))
   const {featuredIds = [], moreSections = []} = list
   // A selected hidden model can label the chat without appearing in the picker.
@@ -272,6 +279,24 @@ export const sources: Sources = {
         id:c.id, name:c.name, ollama:c.kind==='ollama' && !c.openWebUi, editable:c.compatible!==false,
       })),
       selected: list.selectedId ?? '',
+    }
+  },
+  directLimits: async ([action,id,value], _store, _storage, host) => {
+    const n=Number(value)
+    if (action!=='list' && (!Number.isSafeInteger(n) || n<=0)) throw Error('Invalid limit')
+    let result: DirectOptions
+    if (action==='list') result=await call(host,'direct.options')
+    else if (action==='images') result=await call(host,'direct.setImagesPerRequest',{count:n})
+    else if (action==='context' && id) result=await call(host,'direct.setContextLimit',{modelId:id,tokens:n})
+    else throw Error('Invalid limit action')
+    return {
+      images:String(result.imagesPerRequest ?? 10),
+      imageChoices:(result.imagesPerRequestChoices ?? []).map(n=>({id:String(n),name:String(n)})),
+      tokens:(result.contextLimitChoices ?? []).map(n=>({id:String(n),name:tokenCount(n)})),
+      models:(result.contextModels ?? []).map(m=>({
+        id:m.id,name:m.name,connection:m.connection ?? '',ollama:!!m.ollama,
+        value:String(m.limit),label:tokenCount(m.limit),
+      })),
     }
   },
   ollamaModels: async ([id,action,model,value], _store, _storage, host) => {

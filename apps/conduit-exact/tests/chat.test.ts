@@ -55,6 +55,21 @@ test('a Direct turn streams through the core, then reopens from local history', 
     const catalog = await sources.options(['new'], ...env)
     expect(catalog.models.length).toBe(2)
     const model = catalog.models.find(m => m.id !== catalog.selected)!
+    const limits = (action='list',id='',value='') => sources.directLimits([action,id,value], ...env)
+    const initial = await limits()
+    const context = initial.models.find(m=>m.id===model.id)!
+    expect(context.ollama).toBe(false)
+    expect(initial.tokens).toContainEqual({id:'1048576',name:'1M'})
+    expect(initial.imageChoices).toContainEqual({id:'2',name:'2'})
+    await limits('context',model.id,'8192')
+    await limits('images','','2')
+    const newLimits = await limits()
+    expect(newLimits.images).toBe('2')
+    expect(newLimits.models.find(m=>m.id===model.id)?.label).toBe('8K')
+    expect(newLimits.models.filter(m=>m.id!==model.id)).toEqual(initial.models.filter(m=>m.id!==model.id))
+    await limits('context',model.id,context.value)
+    await limits('images','',initial.images)
+    expect(await limits()).toEqual(initial)
     expect(catalog.canPin).toBe(true)
     await sources.pinModel(['new',model.id,true], ...env)
     const pinned = await sources.options(['new'], ...env)
@@ -470,7 +485,7 @@ test('the picker follows the core sections and keeps hidden selections out of th
       if (method !== 'models.list') return {result:{connections:[]}}
       return {result:{
         selectedId:'old',canPin:true,
-        models:[{id:'elm',name:'Elm'},{id:'old',name:'Old'},{id:'oak',name:'Oak',connection:'Grove',pinned:true}],
+        models:[{id:'elm',name:'Elm'},{id:'old',name:'Old'},{id:'oak',name:'Oak',connection:'Grove',pinned:true,ollama:{profileId:'garden',remoteModelId:'trees/oak:8b'}}],
         featuredIds:['oak'],moreSections:[{label:'Trees',ids:['elm']}],
       }}
     },
@@ -478,7 +493,10 @@ test('the picker follows the core sections and keeps hidden selections out of th
   const catalog = await sources.options(['saved'],{} as Store,{} as Storage,host)
   expect(catalog.selected).toBe('old')
   expect(catalog.groups.map(g => g.items.map(m => m.id))).toEqual([['oak'],['elm']])
-  expect(catalog.groups[0].items[0]).toMatchObject({pinned:true,subtitle:'Grove'})
+  expect(catalog.groups[0].items[0]).toMatchObject({
+    pinned:true,subtitle:'Grove',ollama:{profileId:'garden',remoteModelId:'trees/oak:8b'},
+  })
+  expect(catalog.groups[1].items[0].ollama).toBeNull()
   expect(catalog.groups[1].label).toBe('Trees')
   expect(catalog.canPin).toBe(true)
 })

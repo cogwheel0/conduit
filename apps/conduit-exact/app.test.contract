@@ -34,6 +34,88 @@ test "empty chats offer a connection"
   type "endpoint" "http://127.0.0.1:8844/v1"
   expect text "name" == "Garden"
 
+test "Direct limits follow the returned choices and keep a failed edit reversible"
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[],"selected":"","connections":[],"canPin":false,"groups":[]}
+  answer source directLimits with {"images":"10","imageChoices":[{"id":"2","name":"2"},{"id":"10","name":"10"}],"models":[{"id":"oak","name":"Oak","connection":"Grove","value":"4096","label":"4K","ollama":true}],"tokens":[{"id":"4096","name":"4K"},{"id":"8192","name":"8K"}]}
+  clock data
+  tap "accounts"
+  clock settle
+  tap "connections"
+  clock settle
+  tap "direct-limits"
+  clock data
+  clock settle
+  expect tree has "context-ollama"
+  tap "image-limit"
+  expect tree missing "images-5"
+  fail source directLimits times 1
+  tap "images-2"
+  clock data
+  clock settle
+  expect tree has "limits-failed"
+  expect tree has "images-selected-10"
+  answer source directLimits with {"images":"2","imageChoices":[{"id":"2","name":"2"},{"id":"10","name":"10"}],"models":[{"id":"oak","name":"Oak","connection":"Grove","value":"4096","label":"4K","ollama":true}],"tokens":[{"id":"4096","name":"4K"},{"id":"8192","name":"8K"}]}
+  tap "images-2"
+  clock data
+  clock settle
+  expect tree has "images-selected-2"
+  tap "context-oak"
+  expect tree missing "images-2"
+  expect tree has "tokens-selected-4096"
+  answer source directLimits with {"images":"2","imageChoices":[{"id":"2","name":"2"},{"id":"10","name":"10"}],"models":[{"id":"oak","name":"Oak","connection":"Grove","value":"8192","label":"8K","ollama":true}],"tokens":[{"id":"4096","name":"4K"},{"id":"8192","name":"8K"}]}
+  tap "tokens-8192"
+  clock data
+  clock settle
+  expect tree has "tokens-selected-8192"
+  tap "limits-done"
+  clock settle
+  answer source directLimits with {"images":"2","imageChoices":[{"id":"10","name":"10"}],"models":[],"tokens":[]}
+  tap "direct-limits"
+  clock data
+  clock settle
+  expect tree missing "context-oak"
+  expect tree missing "context-ollama"
+
+test "Ollama picker checks the exact model on refresh and keeps the selection"
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"oak","name":"Oak"},{"id":"elm","name":"Elm"}],"selected":"elm","connections":[{"id":"home","name":"Grove","ollama":true,"editable":true}],"canPin":true,"groups":[{"index":0,"label":"","items":[{"id":"oak","name":"Oak","subtitle":"Grove","pinned":false,"ollama":{"profileId":"home","remoteModelId":"trees/oak:8b"}},{"id":"elm","name":"Elm","subtitle":"Grove","pinned":false}]}]}
+  answer source ollamaModels with {"lifecycle":true,"cloud":false,"invalid":false,"models":[{"id":"trees/oak:3b","name":"Oak","loaded":false,"keepAlive":"","thinking":""}]}
+  clock data
+  tap "new"
+  clock settle
+  tap "models"
+  clock settle
+  clock data
+  expect tree missing "memory-elm"
+  tap "memory-oak"
+  clock data
+  clock settle
+  expect tree has "ollama-failed"
+  expect tree missing "ollama-load"
+  answer source ollamaModels with {"lifecycle":true,"cloud":false,"invalid":false,"models":[{"id":"trees/oak:3b","name":"Oak","loaded":false,"keepAlive":"","thinking":""},{"id":"trees/oak:8b","name":"Oak","loaded":true,"keepAlive":"30m","thinking":""}]}
+  tap "refresh-ollama"
+  clock data
+  clock settle
+  expect enabled "ollama-unload"
+  tap "ollama-model-trees/oak:8b"
+  tap "refresh-ollama"
+  clock data
+  clock settle
+  expect enabled "ollama-unload"
+  expect tree missing "ollama-model-trees/oak:3b"
+  answer source ollamaModels with {"lifecycle":false,"cloud":true,"invalid":false,"models":[{"id":"trees/oak:8b","name":"Oak","loaded":null,"keepAlive":"","thinking":""}]}
+  tap "refresh-ollama"
+  clock data
+  clock settle
+  expect tree has "ollama-failed"
+  expect tree missing "ollama-unload"
+  expect tree missing "thinking-high"
+  tap "close-ollama"
+  clock settle
+  expect tree has "selected-elm"
+  expect enabled "pin-model-oak"
+
 test "Ollama shows only available model actions and confirms unload"
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[],"selected":"","connections":[{"id":"local","name":"Garden","ollama":true,"editable":true},{"id":"other","name":"Plain","ollama":false,"editable":true}],"canPin":false,"groups":[]}
