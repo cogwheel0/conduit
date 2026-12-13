@@ -20,8 +20,6 @@ import 'package:share_plus/share_plus.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
 
-import 'package:conduit_core/auth/api_auth_interceptor.dart';
-
 import 'package:conduit_core/database/app_database.dart';
 
 import 'package:conduit_core/database/database_provider.dart';
@@ -39,6 +37,7 @@ import 'package:conduit_core/features/notes/services/deleted_note_draft_recovery
 import 'package:conduit_core/features/notes/services/note_ai_actions.dart';
 import 'package:conduit_core/features/notes/services/note_attachments_controller.dart';
 import 'package:conduit_core/features/notes/services/note_dictation.dart';
+import 'package:conduit_core/features/notes/services/note_editor_persistence.dart';
 import 'package:conduit_core/features/notes/utils/note_access.dart';
 import 'package:conduit_core/features/notes/utils/note_file_cards.dart';
 import 'package:conduit_core/features/notes/utils/note_page_data.dart';
@@ -199,10 +198,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   final FocusNode _contentFocusNode = FocusNode(debugLabel: 'note_content');
   final ScrollController _scrollController = ScrollController();
 
-  Timer? _saveDebounce;
+  final _persistence = NoteEditorPersistence();
   bool _isLoading = true;
   bool _isSaving = false;
-  bool _hasChanges = false;
   bool _isGeneratingTitle = false;
   bool _isEnhancing = false;
   bool _isRecording = false;
@@ -216,11 +214,6 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   late final AppDatabase? _openDb;
   late final Object _openAuthEpoch;
   late final String? _openUserId;
-
-  /// A save was refused because edit access is gone. The typed text stays in
-  /// the editor, which turns read-only, until the user saves it as their own
-  /// note or discards it.
-  bool _writeRefused = false;
 
   /// Whether dictation is starting: listening is not running yet, but will
   /// write into the page shown.
@@ -257,12 +250,6 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   // replaces the previous one without disturbing the rest of the document.
   NoteDictationRun? _dictationRun;
 
-  // Markdown snapshot of the last saved/loaded document, used to detect real
-  // edits. Compared against the re-encoded current document so opening a note
-  // never registers as a spurious change from non-semantic markdown
-  // normalisation.
-  String _savedMarkdown = '';
-
   /// The stored markdown of the page the editor shows, as last loaded or
   /// saved. A file link the stored page gains beyond it (a recording attached,
   /// or files a sync moved into the content on an Open WebUI 0.12.5 server)
@@ -273,11 +260,6 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   /// The page the editor shows and saves to. Open WebUI 0.12.5 notes can have
   /// several; every other note has only its main page.
   String _pageId = kNoteMainPageId;
-
-  /// The page the editor shows was removed elsewhere while it held unsaved
-  /// text: nothing more is saved to it, and the text can be kept as a note
-  /// of its own or discarded.
-  bool _pageMissing = false;
 
   /// Height of the bars at the foot of the page with the iOS 26 toolbar.
   /// While the body is edited that is the formatting bar, and the text is
@@ -366,16 +348,12 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       noteId: widget.noteId,
       attachments: _attachments,
       currentNote: () => _note,
-      readDraft: () =>
-          (title: _titleController.text, markdown: _contentMarkdown),
+      readDraft: _draftSnapshot,
       untitledTitle: () => AppLocalizations.of(context)!.untitled,
       isOpen: () => mounted,
-      hasUnsavedChanges: () => _hasChanges,
-      cancelPendingSave: () => _saveDebounce?.cancel(),
-      scheduleSaveAfter: (delay, action) {
-        _saveDebounce?.cancel();
-        _saveDebounce = Timer(delay, action);
-      },
+      hasUnsavedChanges: () => _persistence.dirty,
+      cancelPendingSave: _persistence.cancel,
+      scheduleSaveAfter: _persistence.schedule,
       saveSoon: _debounceSave,
       onRecovered:
           ({
@@ -385,11 +363,12 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           }) {
             setState(() {
               _note = note;
-              _savedMarkdown = savedMarkdown;
+              _persistence.recovered(
+                savedMarkdown,
+                edited: changedDuringRecovery,
+              );
               _pageId = kNoteMainPageId;
-              _pageMissing = false;
               _linkBase = _pageMarkdown(note);
-              _hasChanges = changedDuringRecovery;
             });
           },
       onFailure: () => _showError(AppLocalizations.of(context)!.errorMessage),
@@ -414,8 +393,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     // When the editor loses focus (e.g. the user taps away or starts
     // navigating elsewhere), flush any pending edit immediately instead of
     // waiting out the debounce, so a quick format-then-leave isn't dropped.
-    if (!_contentFocusNode.hasFocus && _hasChanges) {
-      _saveDebounce?.cancel();
+    if (!_contentFocusNode.hasFocus && _persistence.dirty) {
+      _persistence.cancel();
       unawaited(_autoSave());
     }
     setState(() {});
@@ -446,7 +425,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     _dictation.invalidateStart();
     if (_isRecording) await _stopDictation();
     if (!mounted) return;
-    _saveDebounce?.cancel();
+    _persistence.cancel();
     await _autoSave();
   }
 
@@ -454,7 +433,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   /// disposing the previous controller. Used on initial load and whenever the
   /// whole document is swapped (e.g. AI enhancement).
   ///
-  /// Does not touch [_savedMarkdown]: callers that load already-persisted
+  /// Does not touch [_persistence.savedMarkdown]: callers that load already-persisted
   /// content reset the baseline themselves, while callers that introduce new
   /// content (enhancement) leave it so the change is detected and auto-saved.
   void _installContentDocument(ParchmentDocument document) {
@@ -470,7 +449,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   @override
   void dispose() {
-    _saveDebounce?.cancel();
+    _persistence.cancel();
     _voiceSub?.cancel();
     _recovery.dispose();
     _attachments.dispose();
@@ -486,40 +465,24 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     super.dispose();
   }
 
-  bool _isCurrentNoteSession({
-    required Object? api,
-    required Object? db,
-    Object? authEpoch,
-  }) => isCurrentNoteEditorSession(
+  bool get _isOpenSessionCurrent => isCurrentNoteEditorSession(
     ref,
-    api: api,
-    db: db as AppDatabase?,
-    authEpoch: authEpoch,
-  );
-
-  /// Whether the page is still in the session it opened under. Unlike
-  /// [_isCurrentNoteSession] it takes nothing from the moment of the call, so
-  /// an account switched in between cannot pass for the one that opened it.
-  bool get _isOpenSessionCurrent => _isCurrentNoteSession(
     api: _openApi,
     db: _openDb,
     authEpoch: _openAuthEpoch,
   );
 
-  /// Editing is off unless the note is known to be writable by the account
-  /// that opened it, or a save was refused.
-  bool get _readOnly =>
-      _writeRefused ||
-      _pageMissing ||
-      _note == null ||
-      noteWriteAccess(_note!, accountId: _openUserId) !=
-          NoteWriteAccess.allowed;
+  bool get _readOnly => _persistence.readOnly(
+    _note == null ? null : noteWriteAccess(_note!, accountId: _openUserId),
+  );
 
   /// The stored markdown of the page the editor shows ([_pageId]). A note in
   /// the older shape, or with one page, has its content.
   String _pageMarkdown(Note note) {
     if (note.isMultiPage) {
-      final pageId = _hasPage(note, _pageId) ? _pageId : kNoteMainPageId;
+      final pageId = noteEditorHasPage(note, _pageId)
+          ? _pageId
+          : kNoteMainPageId;
       for (final page in note.data.pages) {
         if (page.id == pageId) return page.content.md;
       }
@@ -527,18 +490,13 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     return note.markdownContent;
   }
 
-  /// Whether [note] has page [pageId]; the main page is always there.
-  bool _hasPage(Note note, String pageId) =>
-      pageId == kNoteMainPageId ||
-      (note.isMultiPage && note.data.pages.any((page) => page.id == pageId));
-
   /// Keeps [_pageId] on a page [note] has: the main page when the note has
   /// one page, or when the page shown was removed elsewhere, which returns
   /// whether it was.
   bool _settlePage(Note note) {
-    if (_hasPage(note, _pageId)) return false;
+    if (noteEditorHasPage(note, _pageId)) return false;
     _pageId = kNoteMainPageId;
-    _pageMissing = false;
+    _persistence.pageMissing = false;
     return true;
   }
 
@@ -548,10 +506,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   /// as belonging to no page.
   void _takeStoredNote(Note note) {
     _note = note;
-    if (_hasPage(note, _pageId)) return;
-    if (_contentMarkdown != _savedMarkdown) {
-      _pageMissing = true;
-      _hasChanges = true;
+    if (noteEditorHasPage(note, _pageId)) return;
+    if (_contentMarkdown != _persistence.savedMarkdown) {
+      _persistence.keepMissingPage();
       // The text is kept as it is; dictation would go on changing it.
       _dropDictation();
       return;
@@ -559,11 +516,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     _settlePage(note);
     _dropDictation();
     _installContentDocument(noteDocumentFromMarkdown(_pageMarkdown(note)));
-    _savedMarkdown = _contentMarkdown;
+    _persistence.savedMarkdown = _contentMarkdown;
     _linkBase = _pageMarkdown(note);
     // The title belongs to the note, not the page: one typed meanwhile is
     // still to be saved.
-    _hasChanges = _resolvedTitle() != note.title;
+    _persistence.dirty = _resolvedTitle() != note.title;
     _updateWordCount();
     if (mounted) {
       final l10n = AppLocalizations.of(context)!;
@@ -584,7 +541,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   /// cursor while the user is writing, else at the end. Then moves
   /// [_linkBase] on to [note].
   void _showFileLinksOf(Note note) {
-    if (!_hasPage(note, _pageId)) return;
+    if (!noteEditorHasPage(note, _pageId)) return;
     final stored = _pageMarkdown(note);
     final base = _linkBase;
     _linkBase = stored;
@@ -600,15 +557,15 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     ];
     if (gained.isEmpty) return;
     // Text typed while a save ran is not saved yet; the debounce it started
-    // still compares against [_savedMarkdown] and saves it.
-    final wasSaved = _contentMarkdown == _savedMarkdown;
+    // still compares against [_persistence.savedMarkdown] and saves it.
+    final wasSaved = _contentMarkdown == _persistence.savedMarkdown;
     final index = _cardInsertIndex();
     insertNoteFileCardsInEditor(controller, gained, index: index);
     if (wasSaved && index == null) {
       // The stored note already holds these files, at the end of the page as
       // here: nothing new to save. Cards put in at the cursor sit elsewhere
       // than the stored links, so that place is saved.
-      _savedMarkdown = _contentMarkdown;
+      _persistence.savedMarkdown = _contentMarkdown;
     }
   }
 
@@ -644,13 +601,15 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     }
     if (_isRecording) await _stopDictation();
     if (!mounted) return;
-    _saveDebounce?.cancel();
+    _persistence.cancel();
     await _autoSave();
     // A title or text the save left unsaved, or refused, keeps the editor
     // here with its recovery choices; once the draft is discarded, the
     // note's pages can be read.
     bool unsaved() =>
-        _contentMarkdown != _savedMarkdown || _hasChanges || _pageMissing;
+        _contentMarkdown != _persistence.savedMarkdown ||
+        _persistence.dirty ||
+        _persistence.pageMissing;
     if (!mounted || unsaved() || _isEnhancing) return;
     // A sync may have brought newer pages since this editor last read them.
     final stored = await _readStoredNote();
@@ -674,13 +633,13 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       _pageId = pageId;
       _settlePage(note);
       _installContentDocument(noteDocumentFromMarkdown(_pageMarkdown(note)));
-      _savedMarkdown = _contentMarkdown;
+      _persistence.savedMarkdown = _contentMarkdown;
       _linkBase = _pageMarkdown(note);
-      _hasChanges = false;
+      _persistence.dirty = false;
       _updateWordCount();
     });
     // Taking the stored title is no edit to save.
-    _saveDebounce?.cancel();
+    _persistence.cancel();
   }
 
   /// The note as stored now, or null without a database (or a stored copy).
@@ -689,7 +648,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     final id = _note?.id;
     if (db == null || id == null || !_isOpenSessionCurrent) return null;
     final row = await db.notesDao.getNote(id);
-    if (row == null || row.deleted || !_isOpenSessionCurrent) return null;
+    if (!mounted || row == null || row.deleted || !_isOpenSessionCurrent) {
+      return null;
+    }
     return Note.fromJson(noteRowToServer(row));
   }
 
@@ -772,11 +733,11 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           _installContentDocument(
             noteDocumentFromMarkdown(_pageMarkdown(note)),
           );
-          _savedMarkdown = _contentMarkdown;
+          _persistence.savedMarkdown = _contentMarkdown;
           _linkBase = _pageMarkdown(note);
           _updateWordCount();
           _isLoading = false;
-          _hasChanges = false;
+          _persistence.dirty = false;
         });
         unawaited(_attachments.loadPending());
       }
@@ -843,20 +804,15 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     // immediately. The authoritative comparison — which re-encodes the document
     // to markdown — is deferred to the debounced auto-save so we never run a
     // full delta->markdown traversal on every keystroke.
-    if (!_hasChanges) {
-      setState(() => _hasChanges = true);
+    if (!_persistence.dirty) {
+      setState(() => _persistence.dirty = true);
     }
     _debounceSave();
     _updateWordCount();
   }
 
-  void _debounceSave() {
-    _saveDebounce?.cancel();
-    _saveDebounce = Timer(
-      const Duration(milliseconds: 800),
-      _recovery.pendingRetry ?? _autoSave,
-    );
-  }
+  void _debounceSave() =>
+      _persistence.debounce(save: _autoSave, retry: _recovery.pendingRetry);
 
   /// Handles a back-navigation attempt. Reached only when [canPop] was false,
   /// i.e. there is a pending edit or dictation is running: end dictation and
@@ -869,13 +825,13 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     _dictation.invalidateStart();
     if (_isRecording) await _stopDictation();
     if (!mounted) return;
-    _saveDebounce?.cancel();
+    _persistence.cancel();
     await _autoSave();
     // Keep the editor open if persistence failed. In particular, a remotely
     // deleted note needs its recovery retry to remain mounted rather than
     // silently discarding the draft during navigation.
     if (mounted) {
-      if (_hasChanges) {
+      if (_persistence.dirty) {
         _recovery.pendingRetry?.call();
       } else if (Navigator.of(context).canPop()) {
         Navigator.of(context).pop(result);
@@ -891,253 +847,76 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     _dictation.invalidateStart();
     if (_isRecording) await _stopDictation();
     if (!mounted) return false;
-    _saveDebounce?.cancel();
-    // A save covers the text as it began, so typing while it runs needs
-    // another; a few rounds catch up with any typing that is still going.
-    for (
-      var round = 0;
-      round < 3 && (_hasChanges || _hasUnsavedText);
-      round++
-    ) {
-      await _autoSave();
-      if (!mounted) return false;
-    }
-    if (_hasChanges || _hasUnsavedText) {
-      _recovery.pendingRetry?.call();
-      return false;
-    }
-    return true;
-  }
-
-  /// Whether [_autoSave] has text to save that would change what is stored.
-  /// A title differs only when the save would store another one: a stored
-  /// title that is empty or padded, as notes made elsewhere can have, is not
-  /// an edit.
-  bool get _hasUnsavedText {
-    final note = _note;
-    if (note == null) return false;
-    final titleUnsaved =
-        _titleController.text != note.title && _resolvedTitle() != note.title;
-    return titleUnsaved || _contentMarkdown != _savedMarkdown;
-  }
-
-  Future<void> _autoSave() async {
-    final note = _note;
-    // Text kept from a removed page has nowhere to be saved; it waits for the
-    // user to keep it as a note of its own or discard it.
-    if (note == null || _pageMissing) return;
-
-    // Authoritative dirty check: compare the re-encoded markdown against the
-    // snapshot taken on load/save so markdown normalisation on open never
-    // registers as an edit, and a no-op edit never hits the server.
-    final titleChanged = _titleController.text != note.title;
-    final contentChanged = _contentMarkdown != _savedMarkdown;
-    if (!titleChanged && !contentChanged) {
-      if (mounted && _hasChanges) {
-        setState(() => _hasChanges = false);
-      }
-      return;
-    }
-    await _saveNote(showFeedback: false);
-  }
-
-  /// Builds the note `data` PATCH for an update: `content` when
-  /// [includeContent] is true, plus `files` when [files] is provided. It
-  /// deliberately does NOT spread the (possibly stale) in-memory `_note.data`:
-  /// `durableUpdateNote` merges this patch onto the CURRENT DB row, which
-  /// preserves server-managed fields like `versions` (a pull may have added
-  /// entries while the editor was open — spreading the editor's stale copy here
-  /// would revert them on the next save).
-  Map<String, dynamic> _composeUpdatedNoteData({
-    List<Map<String, dynamic>>? files,
-    bool includeContent = true,
-  }) {
-    final data = <String, dynamic>{};
-    if (includeContent) {
-      data.addAll(noteContentData(_contentMarkdown));
-    }
-    if (files != null) {
-      data['files'] = files;
-    }
-    return data;
-  }
-
-  /// Persists a note title/data edit through the durable outbox path (when a
-  /// Drift database is active) so an offline edit is never lost, falling back to
-  /// the API-first path in reviewer mode / with no active server. Returns the
-  /// stored note, or `null` if it could not be persisted.
-  ///
-  /// [api]/[db] are the session captured by the caller BEFORE its awaits; if the
-  /// active account/database changed in the meantime (e.g. during an audio
-  /// upload), this bails without persisting so the old editor's note is never
-  /// written into a newly active account.
-  Future<Note?> _persistNoteUpdate({
-    required Object? api,
-    required AppDatabase? db,
-    required String title,
-    required Map<String, dynamic> data,
-    Map<String, dynamic> Function(Map<String, dynamic> existing)? dataFrom,
-    required String pageId,
-    Object? authEpoch,
-    ApiAuthSnapshot? authSnapshot,
-    CancelToken? cancelToken,
-  }) async {
-    return persistNoteUpdate(
-      ref,
-      noteId: widget.noteId,
-      writeId: _note?.id,
-      api: api,
-      db: db,
-      title: title,
-      data: data,
-      dataFrom: dataFrom,
-      // The page the text was edited on: on Open WebUI 0.12.5 a note that
-      // gained pages meanwhile keeps the text there.
-      pageId: pageId,
-      authEpoch: authEpoch,
-      // The account that opened the page, not whoever is active at Save.
-      accountId: _openUserId,
-      authSnapshot: authSnapshot,
-      cancelToken: cancelToken,
-      isStillOpen: () => mounted,
+    return _persistence.flush(
+      open: () => mounted,
+      unsavedText: () =>
+          _note != null && _persistence.unsaved(_writeSnapshot(), _note!.title),
+      save: _autoSave,
+      retry: () => _recovery.pendingRetry?.call(),
     );
   }
 
-  Future<void> _saveNote({bool showFeedback = true}) async {
-    if (_note == null || _readOnly) return;
+  NoteDraftSnapshot _draftSnapshot() =>
+      (title: _titleController.text, markdown: _contentMarkdown);
 
-    // An account switched since the page opened must not receive this edit,
-    // and the text stays where it is rather than being retried under it.
-    if (!_isOpenSessionCurrent) {
-      _saveDebounce?.cancel();
-      setState(() => _sessionChanged = true);
-      _showError(AppLocalizations.of(context)!.noteSessionChangedNotice);
-      return;
-    }
+  NoteEditorWrite _writeSnapshot() => NoteEditorWrite(
+    pageId: _pageId,
+    draft: _draftSnapshot(),
+    linkBase: _linkBase,
+    untitled: AppLocalizations.of(context)!.untitled,
+  );
 
-    setState(() => _isSaving = true);
+  Future<void> _autoSave() => _saveNote(auto: true);
 
-    final api = _openApi;
-    final db = _openDb;
-    if (api == null && db == null) {
-      setState(() => _isSaving = false);
-      return;
-    }
-
-    final pageId = _pageId;
+  Future<void> _saveNote({bool auto = false}) async {
+    final note = _note;
+    if (note == null || !mounted) return;
+    final write = _writeSnapshot();
     try {
-      final title = _titleController.text.trim();
-
-      // Preserve existing note data (versions, attached files) — only the
-      // content changes here.
-      final savedMarkdown = _contentMarkdown;
-      final linkBase = _linkBase;
-      final data = _composeUpdatedNoteData();
-
-      final resolvedTitle = title.isEmpty
-          ? AppLocalizations.of(context)!.untitled
-          : title;
-      final updatedNote = await _persistNoteUpdate(
-        api: api,
-        db: db,
-        title: resolvedTitle,
-        data: data,
-        // Read inside the note lock: a file link the stored page gained since
-        // this text was loaded is kept, not replaced by the editor's copy.
-        dataFrom: (existing) => noteContentData(
-          mergeNoteFileLinks(
-            base: linkBase,
-            stored: notePageMarkdown(existing, pageId),
-            mine: savedMarkdown,
-          ),
-        ),
-        pageId: pageId,
-        authEpoch: _openAuthEpoch,
-      );
-
-      if (mounted) {
-        if (!_isOpenSessionCurrent) {
-          setState(() {
-            _isSaving = false;
-            _sessionChanged = true;
-          });
-          return;
-        }
-
-        // A save that ends after the editor moved to another page holds text
-        // that page never showed: it is no baseline for it.
-        if (pageId != _pageId) {
-          setState(() => _isSaving = false);
-          return;
-        }
-
-        if (updatedNote != null) {
-          // A title or text typed while the save ran is not in it: it stays
-          // unsaved, so leaving the page saves it first.
-          final editedDuringSave =
-              _titleController.text.trim() != title ||
-              _contentMarkdown != savedMarkdown;
-          setState(() {
-            _savedMarkdown = savedMarkdown;
-            _isSaving = false;
-            _hasChanges = editedDuringSave;
-            _takeStoredNote(updatedNote);
-            _showFileLinksOf(updatedNote);
-          });
-
-          if (showFeedback) {
-            ConduitHaptics.lightImpact();
-          }
-        } else {
-          setState(() => _isSaving = false);
-        }
-      }
-    } on NoteWriteDeniedException {
-      // Access went away since the note loaded. Keep the draft on screen,
-      // stop autosaving it, and leave the choice to the user.
-      _saveDebounce?.cancel();
-      if (mounted) {
-        setState(() {
-          _isSaving = false;
-          _writeRefused = true;
-        });
-      }
-    } on NotePageMissingException {
-      // A sync removed the page this text was written on. Keep the text and
-      // let the user keep it as a note of its own; the note as stored now is
-      // what Discard goes back to.
-      // The page is only switched once its text is saved, so a refusal that
-      // ends after a switch holds nothing to keep.
-      if (pageId != _pageId) {
-        if (mounted) setState(() => _isSaving = false);
-        return;
-      }
-      _saveDebounce?.cancel();
-      final stored = await _readStoredNote();
-      if (!mounted) return;
-      // A switch can also finish while the note is read back: the refusal is
-      // then about the page left, and changes nothing on the one shown.
-      if (pageId != _pageId) {
-        setState(() => _isSaving = false);
-        return;
-      }
-      setState(() {
-        _isSaving = false;
-        if (stored != null && !_hasPage(stored, _pageId)) {
-          // As for a page removed under the editor: text that differs from
-          // what was saved stays, to keep or discard; text the user put back
-          // meanwhile leaves nothing to keep, and the main page shows.
+      final result = await _persistence.save(
+        write: write,
+        storedTitle: note.title,
+        auto: auto,
+        access: noteWriteAccess(note, accountId: _openUserId),
+        currentSession: () => mounted && _isOpenSessionCurrent,
+        currentPage: () =>
+            mounted && _pageId == write.pageId && _note?.id == note.id,
+        readDraft: _draftSnapshot,
+        persist: (edit) {
+          setState(() => _isSaving = true);
+          return persistNoteUpdate(
+            ref,
+            noteId: widget.noteId,
+            writeId: note.id,
+            api: _openApi,
+            db: _openDb,
+            title: edit.title,
+            data: edit.data,
+            dataFrom: edit.merge,
+            pageId: edit.pageId,
+            authEpoch: _openAuthEpoch,
+            accountId: _openUserId,
+            isStillOpen: () => mounted,
+          );
+        },
+        accept: (stored) {
           _takeStoredNote(stored);
-        } else {
-          // The stored note could not be read back: the text stays, with the
-          // choices to keep it or discard it.
-          _pageMissing = true;
-          _hasChanges = true;
-          // The text is kept as it is; dictation would go on changing it.
+          _showFileLinksOf(stored);
+        },
+        readStored: _readStoredNote,
+        missing: (stored) {
           _dropDictation();
           if (stored != null) _note = stored;
-        }
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        if (result == NoteSaveResult.sessionChanged) _sessionChanged = true;
       });
+      if (result == NoteSaveResult.sessionChanged) {
+        _showError(AppLocalizations.of(context)!.noteSessionChangedNotice);
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _isSaving = false);
@@ -1278,7 +1057,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       final enhancedPage = _pageId;
       final result = await enhanceNote(_container, _contentMarkdown);
       // The result belongs to the page it was made from.
-      if (!mounted || _pageId != enhancedPage || _pageMissing) return;
+      if (!mounted || _pageId != enhancedPage || _persistence.pageMissing) {
+        return;
+      }
       switch (result.outcome) {
         case NoteAiOutcome.done:
           // On Open WebUI 0.12.5 files are attached by links in the text; one
@@ -1290,7 +1071,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           setState(() {
             _installContentDocument(noteDocumentFromMarkdown(enhanced));
           });
-          // _installContentDocument deliberately leaves _savedMarkdown
+          // _installContentDocument deliberately leaves _persistence.savedMarkdown
           // untouched, so the enhanced content now differs from the saved
           // baseline; re-run change detection to flag the enhancement for
           // auto-save.
@@ -1629,7 +1410,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       // (so the durable write completes without racing teardown), then pop
       // programmatically. The sliding sidebar opens the editor in place, so
       // its back returns to the page before, as the back button does.
-      canPop: !_hasChanges && !_isRecording && !goesBack,
+      canPop: !_persistence.dirty && !_isRecording && !goesBack,
       onPopInvokedWithResult: goesBack
           ? (didPop, _) {
               if (didPop) return;
@@ -2016,7 +1797,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
               : _titleController.text);
     final trailingWidth = _isSaving
         ? Spacing.sm + IconSize.sm
-        : (_hasChanges ? Spacing.sm + 8 : 0.0);
+        : (_persistence.dirty ? Spacing.sm + 8 : 0.0);
     const horizontalInset = 10.0;
     final targetWidth = resolveConduitAdaptiveTextPillWidth(
       context: context,
@@ -2118,7 +1899,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
                         ],
                       ),
               ),
-              if (_hasChanges && !_isSaving)
+              if (_persistence.dirty && !_isSaving)
                 Padding(
                   padding: const EdgeInsets.only(left: Spacing.sm),
                   child: Container(
@@ -2614,113 +2395,62 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   /// behind a not-yet-synced local edit and clobber it with stale/empty content.
   Future<void> _refreshNote() async {
     ConduitHaptics.lightImpact();
-    var pageRemoved = false;
-    final noteBeforeRefresh = _note;
-    final hadDraftChanges =
-        noteBeforeRefresh != null &&
-        (_titleController.text != noteBeforeRefresh.title ||
-            _contentMarkdown != _savedMarkdown);
-    if (_hasChanges) {
-      _saveDebounce?.cancel();
-      await _autoSave();
-    }
-    if (!mounted) return;
-
-    // Push local changes and pull remote ones so the local row reflects both
-    // sides. Mirrors the notes-list pull-to-refresh.
-    final api = _openApi;
     final db = _openDb;
-    final authEpoch = _openAuthEpoch;
-    final userId = _openUserId;
-    if (db == null || !_isOpenSessionCurrent) return;
+    final pageId = _pageId;
+    final note = _note;
+    final id = note?.id ?? widget.noteId;
+    var resolvedId = id;
     try {
-      final syncEngine = ref.read(syncEngineProvider.notifier);
-      await syncEngine.requestPull(reason: 'note-editor-refresh');
-      await syncEngine.reconcileNow();
-    } catch (_) {
-      // Best-effort; still reload from the (at least locally-current) row below.
-    }
-    if (!mounted ||
-        !_isCurrentNoteSession(api: api, db: db, authEpoch: authEpoch)) {
-      return;
-    }
-
-    // Re-read from the reconciled LOCAL row, not a fresh server fetch: the pull
-    // has already merged remote edits into it, and reading the row avoids a
-    // server copy that's behind a not-yet-pushed local edit clobbering it.
-    try {
-      // The note is already open in the current session, so an id-scoped read is
-      // safe here (avoids pulling auth providers into the editor just for the
-      // user id).
-      final currentNoteId = _note?.id ?? widget.noteId;
-      final resolvedNoteId = await db.notesDao.resolveNoteRemapTarget(
-        currentNoteId,
+      await _persistence.refresh(
+        hadDraft:
+            note != null && _persistence.changed(_draftSnapshot(), note.title),
+        current: () =>
+            mounted &&
+            db != null &&
+            _isOpenSessionCurrent &&
+            _pageId == pageId &&
+            (_note?.id ?? widget.noteId) == id,
+        save: _autoSave,
+        pull: () async {
+          await ref
+              .read(syncEngineProvider.notifier)
+              .requestPull(reason: 'note-editor-refresh');
+        },
+        reconcile: () => ref.read(syncEngineProvider.notifier).reconcileNow(),
+        read: () async {
+          resolvedId = await db!.notesDao.resolveNoteRemapTarget(id);
+          return readLocalNote(db, resolvedId);
+        },
+        recover: () {
+          setState(() {});
+          return _recovery.recover(_recoverySession);
+        },
+        publish: (stored) {
+          ref.invalidate(noteByIdProvider(id));
+          if (resolvedId != id) ref.invalidate(noteByIdProvider(resolvedId));
+          var pageRemoved = false;
+          setState(() {
+            _note = stored;
+            _titleController.text = stored?.title ?? '';
+            if (stored != null) pageRemoved = _settlePage(stored);
+            _dropDictation();
+            final text = stored == null ? '' : _pageMarkdown(stored);
+            _installContentDocument(noteDocumentFromMarkdown(text));
+            _persistence.savedMarkdown = _contentMarkdown;
+            _linkBase = text;
+            _persistence.dirty = false;
+            _persistence.cancel();
+            _updateWordCount();
+          });
+          if (pageRemoved && mounted) {
+            AdaptiveSnackBar.show(
+              context,
+              message: AppLocalizations.of(context)!.notePageRemoved,
+              type: AdaptiveSnackBarType.info,
+            );
+          }
+        },
       );
-      final note = await readLocalNote(db, resolvedNoteId);
-      if (!mounted ||
-          !_isCurrentNoteSession(api: api, db: db, authEpoch: authEpoch)) {
-        return;
-      }
-      if (note == null) {
-        // The user may have typed while the pull/reconcile/read was in flight.
-        // Recover those edits as a new local note because the reconciler has
-        // already removed the old row and an update could no longer persist.
-        if (hadDraftChanges || _hasChanges) {
-          if (!_hasChanges) setState(() => _hasChanges = true);
-          await _recovery.recover(
-            NoteRecoverySession(
-              api: api,
-              db: db,
-              authEpoch: authEpoch,
-              userId: userId,
-            ),
-          );
-          return;
-        }
-        ref.invalidate(noteByIdProvider(currentNoteId));
-        if (resolvedNoteId != currentNoteId) {
-          ref.invalidate(noteByIdProvider(resolvedNoteId));
-        }
-        setState(() {
-          _note = null;
-          _titleController.clear();
-          _installContentDocument(noteDocumentFromMarkdown(''));
-          _savedMarkdown = '';
-          _linkBase = '';
-          _cachedWordCount = 0;
-          _hasChanges = false;
-        });
-        return;
-      }
-      // If the user typed while the sync/read was in flight, do NOT overwrite
-      // their in-progress edits: those keystroke(s) re-set `_hasChanges` and
-      // queued a fresh debounce. Bail out and leave the editor as-is so that
-      // debounce saves them — overwriting here would discard them silently.
-      // (No await between this check and the setState below, so nothing can
-      // sneak in.)
-      if (_hasChanges) return;
-      // Keep the detail cache consistent with what we just loaded.
-      ref.invalidate(noteByIdProvider(currentNoteId));
-      if (resolvedNoteId != currentNoteId) {
-        ref.invalidate(noteByIdProvider(resolvedNoteId));
-      }
-      setState(() {
-        _note = note;
-        _titleController.text = note.title;
-        pageRemoved = _settlePage(note);
-        _dropDictation();
-        _installContentDocument(noteDocumentFromMarkdown(_pageMarkdown(note)));
-        _savedMarkdown = _contentMarkdown;
-        _linkBase = _pageMarkdown(note);
-        _updateWordCount();
-      });
-      if (pageRemoved && mounted) {
-        AdaptiveSnackBar.show(
-          context,
-          message: AppLocalizations.of(context)!.notePageRemoved,
-          type: AdaptiveSnackBarType.info,
-        );
-      }
     } catch (e) {
       if (mounted) _showError(e.toString());
     }
@@ -2834,8 +2564,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         if (mounted && updated != null) setState(() => _note = updated);
       } on NoteWriteDeniedException {
         // Access went away: the draft stays, and is not saved again.
-        _saveDebounce?.cancel();
-        if (mounted) setState(() => _writeRefused = true);
+        if (mounted) setState(_persistence.refuseWrite);
       } catch (e) {
         _showError(e.toString());
       }
@@ -3020,13 +2749,13 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
                   ),
                 );
               }
-              _hasChanges = true;
+              _persistence.dirty = true;
               _updateWordCount();
             }
             _showFileLinksOf(updatedNote);
           });
           _removingFile = false;
-          if (onPage) await _saveNote(showFeedback: false);
+          if (onPage) await _saveNote();
           if (!mounted) return;
 
           ConduitHaptics.lightImpact();
@@ -3054,8 +2783,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   String? _accessNotice(AppLocalizations l10n) {
     final note = _note;
     if (note == null) return null;
-    if (_writeRefused) return l10n.noteAccessRevokedNotice;
-    if (_pageMissing) return l10n.notePageMissingNotice;
+    if (_persistence.writeRefused) return l10n.noteAccessRevokedNotice;
+    if (_persistence.pageMissing) return l10n.notePageMissingNotice;
     return switch (noteWriteAccess(note, accountId: _openUserId)) {
       NoteWriteAccess.allowed => null,
       NoteWriteAccess.denied => switch (_sharedOwnerName(note)) {
@@ -3117,40 +2846,28 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     }
   }
 
-  Future<void> _saveDraftAsOwnNoteOnce() async {
-    final session = NoteRecoverySession(
-      api: _openApi,
-      db: _openDb,
-      authEpoch: _openAuthEpoch,
-      userId: _openUserId,
-    );
-    // The text of a page a sync removed takes only that page's recordings;
-    // the note keeps the others.
-    await _recovery.recover(session, pageId: _pageMissing ? _pageId : null);
-    // The recovery rebinds the editor to the new note, which the user owns.
-    if (mounted && !_hasChanges) {
-      setState(() {
-        _writeRefused = false;
-        _pageMissing = false;
-      });
-    }
-  }
+  NoteRecoverySession get _recoverySession => NoteRecoverySession(
+    api: _openApi,
+    db: _openDb,
+    authEpoch: _openAuthEpoch,
+    userId: _openUserId,
+  );
+
+  Future<void> _saveDraftAsOwnNoteOnce() => _recovery.recover(
+    _recoverySession,
+    pageId: _persistence.pageMissing ? _pageId : null,
+  );
 
   void _discardDraft() {
     if (_savingAsOwnNote) return;
-    _saveDebounce?.cancel();
-    // A save as a note of its own that failed is not retried for a draft the
-    // user discarded.
-    _recovery.forgetPendingRetry();
     setState(() {
-      _hasChanges = false;
-      _pageMissing = false;
+      _persistence.discard(_recovery.forgetPendingRetry);
       _titleController.text = _note?.title ?? '';
       if (_note != null) _settlePage(_note!);
       _installContentDocument(
         noteDocumentFromMarkdown(_note == null ? '' : _pageMarkdown(_note!)),
       );
-      _savedMarkdown = _contentMarkdown;
+      _persistence.savedMarkdown = _contentMarkdown;
       _linkBase = _note == null ? '' : _pageMarkdown(_note!);
       _updateWordCount();
     });
@@ -3192,7 +2909,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
                   ),
                 ],
               ),
-              if ((_writeRefused || _pageMissing) && _hasChanges) ...[
+              if ((_persistence.writeRefused || _persistence.pageMissing) &&
+                  _persistence.dirty) ...[
                 const SizedBox(height: Spacing.sm),
                 Wrap(
                   spacing: Spacing.sm,
