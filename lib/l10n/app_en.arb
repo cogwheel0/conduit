@@ -405,6 +405,45 @@
   "@files": {
     "description": "Generic plural label for files."
   },
+  "chatImageBudget": "Images ({used}/{max}) · {size} total",
+  "@chatImageBudget": {
+    "description": "Image count in this draft, maximum count and combined size limit for a Direct model.",
+    "placeholders": {
+      "used": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "chatDocumentBudget": "Documents ({used}/{max}) · {size} each",
+  "@chatDocumentBudget": {
+    "description": "Document count in this draft, maximum count and size limit per document for a Direct model.",
+    "placeholders": {
+      "used": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "chatPdfBudget": "PDFs · {size} total",
+  "@chatPdfBudget": {
+    "description": "Combined PDF size limit for a Direct model that accepts PDFs.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
   "cameraChatPurpose": "Conduit uses the camera to take photos you choose to attach to a chat.",
   "@cameraChatPurpose": {
     "description": "iOS camera permission explanation for taking pictures to attach in chat."

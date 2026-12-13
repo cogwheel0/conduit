@@ -210,6 +210,9 @@
   "@files": {
     "description": "Generic plural label for files."
   },
+  "chatImageBudget": "画像（{used}/{max}）· 合計{size}まで",
+  "chatDocumentBudget": "書類（{used}/{max}）· 1件あたり{size}まで",
+  "chatPdfBudget": "PDF · 合計{size}まで",
   "cameraChatPurpose": "Conduitはチャットに添付する写真を撮るためにカメラを使用します。",
   "takePhoto": "写真を撮影",
   "@takePhoto": {
