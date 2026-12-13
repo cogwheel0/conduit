@@ -8,5 +8,9 @@
       "enabled": true,
       "showsStop": false
     }
-  ]
+  ],
+  "inlineActionIds": [
+    "copy"
+  ],
+  "moreActionIds": []
 }

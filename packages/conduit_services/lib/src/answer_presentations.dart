@@ -1,8 +1,13 @@
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show isUnconfirmedLibreChatMessage;
+import 'package:conduit_core/features/chat/utils/message_action_layout.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
+    show directContextLengthOverridesProvider;
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show directModelAdvertisedContextLength;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -11,6 +16,7 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/utils/usage_summary.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:riverpod/riverpod.dart' show ProviderContainer;
 
 /// One snapshot per transcript. Index the catalog and question boundary once,
 /// so resolving the whole history doesn't rescan either for every answer.
@@ -18,6 +24,7 @@ final class AnswerPresentations {
   AnswerPresentations({
     required this.messages,
     this.currentUserId,
+    this.inlineMessageActions,
     this.terminalAgentChat = false,
     this.questionsReadOnly = false,
     this.queuedIds = const {},
@@ -41,6 +48,7 @@ final class AnswerPresentations {
 
   final List<ChatMessage> messages;
   final String? currentUserId;
+  final List<String>? inlineMessageActions;
   final bool terminalAgentChat;
   final bool questionsReadOnly;
   final Set<String> queuedIds;
@@ -145,7 +153,12 @@ final class AnswerPresentations {
         message.content,
       ),
     ), rejectsReasoningEffort: () => retryWithoutEffort);
+    final layout = messageActionLayout([
+      for (final a in actions) a.action.id,
+    ], inlineMessageActions);
     return AnswerPresentationDto(
+      inlineActionIds: layout.inline,
+      moreActionIds: layout.more,
       displayName: model.displayName,
       matchedModelId: model.matchedModel?.id,
       canRegenerate: actions.any(
@@ -170,6 +183,23 @@ final class AnswerPresentations {
 String? mergedAnswerText(Map<String, dynamic>? raw) {
   final text = ChatMergedResponse.tryFrom(raw)?.content.trim();
   return text == null || text.isEmpty ? null : text;
+}
+
+/// The context window of [modelId], as the phone's usage card reads it:
+/// the one the model advertises, else the one set for a Direct model.
+int? answerContextLength(
+  ProviderContainer container,
+  String? modelId,
+  Map<String, Model> models,
+) {
+  final model = models[modelId?.trim()];
+  if (model == null) return null;
+  try {
+    return directModelAdvertisedContextLength(model) ??
+        container.read(directContextLengthOverridesProvider)[model.id];
+  } on Object {
+    return null;
+  }
 }
 
 /// The core's reading of whatever shape the provider reported in; null

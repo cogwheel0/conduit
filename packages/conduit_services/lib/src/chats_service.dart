@@ -70,9 +70,7 @@ import 'package:conduit_core/features/chat/views/transcript_rows.dart'
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
-    show directContextLengthOverridesProvider, directModelRegistryProvider;
-import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
-    show directModelAdvertisedContextLength;
+    show directModelRegistryProvider;
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart'
     show expandedFoldersProvider;
 import 'package:conduit_core/features/sharing/models/resource_access.dart';
@@ -111,6 +109,8 @@ import 'package:conduit_core/services/chat_search.dart'
         searchChats;
 import 'package:conduit_core/services/conversation_parsing.dart'
     show kMessageRatingMetadataKey;
+import 'package:conduit_core/services/settings_service.dart'
+    show appSettingsProvider;
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
@@ -3354,6 +3354,9 @@ final class ChatsService {
     final prepared = await blocks.prepare(entries, _blockParser);
 
     final answers = AnswerPresentations(
+      inlineMessageActions: _container
+          .read(appSettingsProvider)
+          .inlineMessageActions,
       currentUserId: _container.read(currentUserProvider2)?.id,
       terminalAgentChat: mutations.conversationUsesTerminalAgent(
         _container.read(selectedModelProvider),
@@ -3405,19 +3408,6 @@ final class ChatsService {
       return _container.read(modelsProvider).value ?? const <Model>[];
     } on Object {
       return const <Model>[];
-    }
-  }
-
-  /// The context window of [modelId], as the phone's usage card reads it:
-  /// the one the model advertises, else the one set for a Direct model.
-  int? _contextLength(String? modelId, Map<String, Model> models) {
-    final model = models[modelId?.trim()];
-    if (model == null) return null;
-    try {
-      return directModelAdvertisedContextLength(model) ??
-          _container.read(directContextLengthOverridesProvider)[model.id];
-    } on Object {
-      return null;
     }
   }
 
@@ -3479,7 +3469,11 @@ final class ChatsService {
             ]),
             usage: answerUsage(
               version.usage,
-              contextLength: _contextLength(version.model, models),
+              contextLength: answerContextLength(
+                _container,
+                version.model,
+                models,
+              ),
             ),
             blocks: parsedVersions[index]?.blocks ?? const <MessageBlockDto>[],
             artifacts:
@@ -3495,7 +3489,7 @@ final class ChatsService {
       sources: chatSourceDtos([...message.sources, ...carriedHere]),
       usage: answerUsage(
         message.usage,
-        contextLength: _contextLength(message.model, models),
+        contextLength: answerContextLength(_container, message.model, models),
       ),
       rating: switch (message.metadata?[kMessageRatingMetadataKey]) {
         final int rating => rating,

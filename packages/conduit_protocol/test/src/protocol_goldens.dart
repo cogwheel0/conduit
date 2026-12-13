@@ -10053,7 +10053,11 @@ const Map<String, String> protocolGoldens = <String, String>{
       "enabled": true,
       "showsStop": false
     }
-  ]
+  ],
+  "inlineActionIds": [
+    "copy"
+  ],
+  "moreActionIds": []
 }''',
 
   'chatMessageCompared': r'''
@@ -10073,7 +10077,11 @@ const Map<String, String> protocolGoldens = <String, String>{
         "enabled": true,
         "showsStop": false
       }
-    ]
+    ],
+    "inlineActionIds": [
+      "copy"
+    ],
+    "moreActionIds": []
   },
   "streaming": false,
   "versions": [

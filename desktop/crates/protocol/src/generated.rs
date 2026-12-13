@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-518deb61b078";
+pub const PROTOCOL_VERSION: &str = "wire-6d27160e6098";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -1783,6 +1783,17 @@ pub struct AnswerPresentationDto {
     pub can_regenerate: bool,
     /// In display order. Hosts omit unsupported ids and never infer missing actions.
     pub footer_actions: Vec<AnswerFooterActionDto>,
+    /// Ordered by the core's messageActionLayout, including disabled actions.
+    /// Together these lists partition `footerActions` by id exactly once.
+    /// Preferences naming unavailable actions add nothing. Clients look up
+    /// each id in `footerActions` and skip actions they cannot present.
+    /// If either list is absent, use the previous `footerActions` layout.
+    /// An empty list is intentional. Re-read after settings.changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inline_action_ids: Option<Vec<String>>,
+    /// The More menu in display order. See `inlineActionIds`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub more_action_ids: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

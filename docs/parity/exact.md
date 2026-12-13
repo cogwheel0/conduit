@@ -10,6 +10,7 @@ and backends have the feature.
 
 | Surface | Owes |
 | --- | --- |
+| Message Actions | Use the current answer’s `inlineActionIds` and `moreActionIds` in order, with availability from `footerActions`. Refresh after `settings.changed`. |
 | Sign-in | Server discovery, SSO and proxy authentication, recovery, certificate and connection options, and a way back from connection errors. |
 | Sidebar | Persistent folder expansion, multiple selections, shares, account-scoped search filters, and full archived history. |
 | Folder pages | Sharing and access changes, offline knowledge availability and verification of scheduled task run times and failures. Check the blank system prompt label and knowledge search field with TalkBack on both Android builds. |
