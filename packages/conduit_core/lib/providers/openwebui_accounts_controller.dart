@@ -84,9 +84,8 @@ final accountChangeReplyGuardProvider = Provider<bool Function()>((ref) {
   return () {
     try {
       return (_rootChatEnds(ref) && ref.read(isChatStreamingProvider)) ||
-          _accountChatScopes(
-            ref,
-          ).any((scope) => scope.container.read(isChatStreamingProvider));
+          _accountChatScopes(ref)
+              .any((scope) => scope.container.read(isChatStreamingProvider));
     } catch (_) {
       return false;
     }
@@ -733,3 +732,23 @@ final openWebUiDuplicateAccountReconcilerProvider = Provider<void>((ref) {
     unawaited(reconcile(auth, sessionAccountId));
   });
 });
+
+/// Makes [accountId] the active account through [controller], asking
+/// [confirmStopReply] first when that would stop a reply still being
+/// written. Returns how the change went, or null when the user kept the
+/// reply.
+///
+/// The account picker and a tapped notification both switch through this,
+/// so they ask, and stop the reply, alike.
+Future<OpenWebUiAccountChangeResult?> switchOpenWebUiAccountConfirming(
+  OpenWebUiAccountsController controller,
+  String accountId, {
+  required Future<bool> Function() confirmStopReply,
+}) async {
+  final result = await controller.switchTo(accountId);
+  if (result != OpenWebUiAccountChangeResult.blockedByActiveReply) {
+    return result;
+  }
+  if (!await confirmStopReply()) return null;
+  return controller.switchTo(accountId, force: true);
+}

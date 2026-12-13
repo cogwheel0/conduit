@@ -1,0 +1,380 @@
+import 'package:riverpod/riverpod.dart';
+
+import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show authStatusProvider;
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/notifications/models/app_notification.dart';
+import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/notifications/services/cp1_notification_mapper.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
+import 'package:conduit_core/providers/primary_account_switcher.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
+
+import 'package:conduit_core/features/navigation/providers/conversation_selection.dart';
+
+import '../models/notification_tap.dart';
+
+enum NotificationSelectionAction { navigate, ignore, unavailable, error }
+
+NotificationSelectionAction notificationSelectionAction(
+  ConversationSelectionDisposition disposition, {
+  required bool direct,
+  bool alreadyOpen = false,
+}) => switch (disposition) {
+  ConversationSelectionDisposition.committed =>
+    NotificationSelectionAction.navigate,
+  ConversationSelectionDisposition.canceled =>
+    direct && !alreadyOpen
+        ? NotificationSelectionAction.unavailable
+        : NotificationSelectionAction.ignore,
+  ConversationSelectionDisposition.failed =>
+    direct
+        ? NotificationSelectionAction.unavailable
+        : NotificationSelectionAction.error,
+};
+
+enum NotificationAdmission { open, wait, signIn, stop }
+
+NotificationAdmission notificationAdmission(
+  AuthStatus status, {
+  required bool accountInUse,
+}) {
+  if (!accountInUse) return NotificationAdmission.stop;
+  return switch (status) {
+    AuthStatus.authenticated => NotificationAdmission.open,
+    AuthStatus.unauthenticated ||
+    AuthStatus.tokenExpired ||
+    AuthStatus.credentialError => NotificationAdmission.signIn,
+    AuthStatus.error => NotificationAdmission.stop,
+    AuthStatus.initial || AuthStatus.loading => NotificationAdmission.wait,
+  };
+}
+
+enum NotificationDestination { chat, channel, session, jobs, direct }
+
+/// Validate the kind before switching account. Only legacy taps omit scope.
+({NotificationScope? scope, NotificationDestination destination})?
+notificationDestination(NotificationKind kind, String? rawScope) {
+  final scope = NotificationScope.tryParse(rawScope);
+  if (rawScope != null && scope == null) return null;
+  final reply =
+      kind == NotificationKind.chatCompletion ||
+      kind == NotificationKind.replyFailed;
+  final destination = switch (scope) {
+    OpenWebUiNotificationScope() ||
+    null when reply => NotificationDestination.chat,
+    OpenWebUiNotificationScope() || null
+        when kind == NotificationKind.channelMessage =>
+      NotificationDestination.channel,
+    HermesNotificationScope() when reply => NotificationDestination.session,
+    HermesNotificationScope() when kind == NotificationKind.scheduledTask =>
+      NotificationDestination.jobs,
+    DirectNotificationScope() when reply => NotificationDestination.direct,
+    _ => null,
+  };
+  return destination == null ? null : (scope: scope, destination: destination);
+}
+
+/// What opening a tapped notification needs from the screen: asking,
+/// telling, and going places. [NotificationTapRouter] decides what to do;
+/// this does it.
+abstract interface class NotificationTapNavigator {
+  /// Asks whether to switch accounts although that stops a reply still being
+  /// written, as the Accounts page asks.
+  Future<bool> confirmSwitchStopsReply();
+
+  /// Opens sign-in for the active account, which a switch left signed out.
+  void openSignIn();
+
+  /// Makes [connectionId] the Hermes connection in use, with Hermes on, as
+  /// the Accounts page does. Returns whether it is.
+  Future<bool> useHermesConnection(String connectionId);
+
+  /// While LibreChat owns the Chats tab: gives the tab back to Open WebUI
+  /// with [accountId] in use, as the Accounts page does. [force] stops a
+  /// reply still being written.
+  Future<PrimarySwitchResult> useOpenWebUiForChats(
+    String accountId, {
+    required bool force,
+  });
+
+  /// Says the notification's account or connection is no longer here.
+  void showTargetUnavailable();
+
+  /// Says the notification could not be opened.
+  void showError();
+
+  /// Opens chat [chatId] of the active Open WebUI account.
+  Future<void> openOpenWebUiChat(String chatId);
+
+  /// Opens channel [channelId] of the active Open WebUI account.
+  void openChannel(String channelId);
+
+  /// Opens session [sessionId] of the Hermes connection [connectionId], which
+  /// was just put in use; nothing, when another connection took its place
+  /// meanwhile. [title] is the notification's, for when the session list
+  /// doesn't say.
+  Future<void> openHermesSession(
+    String sessionId, {
+    required String connectionId,
+    required String title,
+  });
+
+  /// Opens the Hermes scheduled tasks of the connection in use.
+  void openHermesJobs();
+
+  /// Opens the on-device conversation [conversationId], or says it is gone.
+  Future<void> openDirectConversation(
+    String conversationId, {
+    required String title,
+  });
+}
+
+/// Opens what a tapped notification points at, in the account or connection
+/// that posted it.
+///
+/// A notification of an Open WebUI account that isn't active switches to it
+/// first, asking and signing in exactly as switching from the Accounts page
+/// does. A Hermes one switches connection first. A Direct one opens the
+/// on-device conversation. One whose account or connection was removed says
+/// so and stays where the app is.
+class NotificationTapRouter {
+  NotificationTapRouter(
+    this._ref,
+    this._navigator, {
+    Duration settleTimeout = const Duration(seconds: 5),
+  }) : _settleTimeout = settleTimeout;
+
+  final Ref _ref;
+  final NotificationTapNavigator _navigator;
+  final Duration _settleTimeout;
+
+  /// Opens a tapped system notification.
+  Future<void> openTap(NotificationTap tap) => _open(
+    kind: tap.kind,
+    scope: tap.scope,
+    sourceId: tap.sourceId,
+    title: '',
+  );
+
+  /// Opens [notification], as the "View" action of its in-app banner does.
+  Future<void> openNotification(AppNotification notification) => _open(
+    kind: notification.kind,
+    scope: notification.scope,
+    sourceId: notification.sourceId,
+    title: notification.title,
+  );
+
+  /// Opens a tapped push: the decrypted `cp/1` [payload] of the subscription
+  /// for [scope]. Returns false, opening nothing, when it isn't a valid
+  /// payload.
+  Future<bool> openCp1(Object? payload, {required String scope}) async {
+    final notification = appNotificationFromCp1(payload, scope: scope);
+    if (notification == null) return false;
+    await openNotification(notification);
+    return true;
+  }
+
+  Future<void> _open({
+    required NotificationKind kind,
+    required String? scope,
+    required String sourceId,
+    required String title,
+  }) async {
+    // Fire-and-forget from tap streams / cold launch — never let a navigation
+    // failure surface as an uncaught async error.
+    try {
+      final target = notificationDestination(kind, scope);
+      if (target == null || sourceId.isEmpty) return;
+      switch (target.scope) {
+        case OpenWebUiNotificationScope(:final accountId):
+          if (!await _enterOpenWebUiAccount(accountId) ||
+              !_accountInUse(accountId)) {
+            return;
+          }
+        case HermesNotificationScope(:final connectionId):
+          if (!await _enterHermesConnection(connectionId)) return;
+        case DirectNotificationScope() || null:
+          break;
+      }
+      if (!_ref.mounted) return;
+      switch (target.destination) {
+        case NotificationDestination.channel:
+          _navigator.openChannel(sourceId);
+        case NotificationDestination.chat:
+          await _navigator.openOpenWebUiChat(sourceId);
+        case NotificationDestination.jobs:
+          _navigator.openHermesJobs();
+        case NotificationDestination.session:
+          await _navigator.openHermesSession(
+            sourceId,
+            connectionId:
+                (target.scope as HermesNotificationScope).connectionId,
+            title: title,
+          );
+        case NotificationDestination.direct:
+          await _navigator.openDirectConversation(sourceId, title: title);
+      }
+    } catch (e, st) {
+      DebugLogger.error(
+        'notification deep-link failed',
+        error: e,
+        stackTrace: st,
+        scope: 'notifications/center',
+      );
+    }
+  }
+
+  bool _accountInUse(String accountId) =>
+      _ref.mounted &&
+      _ref.read(primaryAccountKindProvider) == PrimaryAccountKind.openWebUi &&
+      _ref.read(settledActiveAccountIdProvider) == accountId;
+
+  /// Makes [accountId] active and signed in. Returns whether it is, having
+  /// said why not when it was removed or the switch failed.
+  Future<bool> _enterOpenWebUiAccount(String accountId) async {
+    final entries = await _ref.read(openWebUiAccountsProvider.future);
+    if (!_ref.mounted) return false;
+    final entry = entries.where((entry) => entry.id == accountId).firstOrNull;
+    if (entry == null) {
+      _navigator.showTargetUnavailable();
+      return false;
+    }
+    if (_ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
+      return _takeTabFromLibreChat(accountId, hasSession: entry.hasSession);
+    }
+    final OpenWebUiAccountChangeResult? result;
+    try {
+      result = await switchOpenWebUiAccountConfirming(
+        _ref.read(openWebUiAccountsControllerProvider),
+        accountId,
+        confirmStopReply: _navigator.confirmSwitchStopsReply,
+      );
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'account-switch-failed',
+        scope: 'notifications/center',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _navigator.showError();
+      return false;
+    }
+    switch (result) {
+      case null || OpenWebUiAccountChangeResult.blockedByActiveReply:
+        return false;
+      case OpenWebUiAccountChangeResult.needsSignIn:
+        _navigator.openSignIn();
+        return false;
+      case OpenWebUiAccountChangeResult.done ||
+          OpenWebUiAccountChangeResult.alreadyActive:
+        return _awaitSettledAccount(accountId);
+    }
+  }
+
+  /// While LibreChat owns the Chats tab, Open WebUI is parked and none of its
+  /// accounts is in use: [accountId] takes the tab back the way the accounts
+  /// page does, so the tab and the account in use agree.
+  Future<bool> _takeTabFromLibreChat(
+    String accountId, {
+    required bool hasSession,
+  }) async {
+    PrimarySwitchResult result;
+    try {
+      result = await _navigator.useOpenWebUiForChats(accountId, force: false);
+      if (result == PrimarySwitchResult.blockedByActiveReply) {
+        if (!await _navigator.confirmSwitchStopsReply()) return false;
+        result = await _navigator.useOpenWebUiForChats(accountId, force: true);
+      }
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'primary-switch-failed',
+        scope: 'notifications/center',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _navigator.showError();
+      return false;
+    }
+    switch (result) {
+      case PrimarySwitchResult.unknownAccount:
+        _navigator.showTargetUnavailable();
+        return false;
+      case PrimarySwitchResult.blockedByActiveReply:
+        return false;
+      case PrimarySwitchResult.done:
+        if (!hasSession) {
+          _navigator.openSignIn();
+          return false;
+        }
+        if (!await _awaitSettledAccount(accountId)) return false;
+        // A saved session can still be refused once the account is in use:
+        // the switch from LibreChat doesn't say so.
+        switch (await _awaitSignedIn(accountId)) {
+          case true:
+            return true;
+          case false:
+            if (_accountInUse(accountId)) _navigator.openSignIn();
+            return false;
+          case null:
+            return false;
+        }
+    }
+  }
+
+  /// Whether [accountId] is signed in, once its auth has settled: false
+  /// when it needs a sign-in. Null when there is nothing to open or ask: the
+  /// server couldn't be reached (the app shows that itself, with a retry),
+  /// another account or LibreChat took over meanwhile, or nothing settled in
+  /// time. The auth status is the active account's, so it only counts while
+  /// [accountId] still is.
+  Future<bool?> _awaitSignedIn(String accountId) async {
+    final deadline = DateTime.now().add(_settleTimeout);
+    while (true) {
+      if (!_ref.mounted) return null;
+      switch (notificationAdmission(
+        _ref.read(authStatusProvider),
+        accountInUse: _accountInUse(accountId),
+      )) {
+        case NotificationAdmission.open:
+          return true;
+        case NotificationAdmission.signIn:
+          return false;
+        case NotificationAdmission.stop:
+          return null;
+        case NotificationAdmission.wait:
+          break;
+      }
+      if (DateTime.now().isAfter(deadline)) return null;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
+
+  /// Waits for the switch to [accountId] to settle, so the chat opens from
+  /// that account's storage. False when it doesn't in time.
+  Future<bool> _awaitSettledAccount(String accountId) async {
+    final deadline = DateTime.now().add(_settleTimeout);
+    while (!_accountInUse(accountId)) {
+      if (!_ref.mounted || DateTime.now().isAfter(deadline)) return false;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    return true;
+  }
+
+  /// Makes [connectionId] the Hermes connection in use, with Hermes on.
+  Future<bool> _enterHermesConnection(String connectionId) async {
+    final connections = _ref.read(hermesConnectionsProvider);
+    if (!connections.any((connection) => connection.id == connectionId)) {
+      _navigator.showTargetUnavailable();
+      return false;
+    }
+    if (_ref.read(hermesActiveConnectionIdProvider) == connectionId &&
+        _ref.read(hermesEnabledProvider)) {
+      return true;
+    }
+    return _navigator.useHermesConnection(connectionId);
+  }
+}
