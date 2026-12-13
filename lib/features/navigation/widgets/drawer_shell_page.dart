@@ -18,7 +18,8 @@ import '../../../shared/widgets/sidebar_layout_constants.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/terminal/models/terminal_models.dart'
+    show TerminalAvailability;
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart'
     show hermesOpenRoomProvider;
 import 'package:conduit_core/providers/app_providers.dart';
@@ -325,12 +326,9 @@ class _SidebarOverlayDismissListenerState
       _requestRouteRevision = NavigationService.currentRouteRevision;
       _requestHistoryRevision = _historyRevision;
     }
-    final hasBackend =
-        !ref.read(hermesOnlyModeProvider) &&
-        ref.read(openWebUiAccountAvailableProvider);
-    final servers = ref.read(terminalAvailableServersProvider);
-    if (hasBackend && (servers.isLoading || servers.hasError)) return;
-    if (!hasBackend || servers.requireValue.isEmpty) {
+    final availability = ref.read(terminalRouteAvailabilityProvider);
+    if (availability == TerminalAvailability.pending) return;
+    if (availability == TerminalAvailability.unavailable) {
       ref.read(terminalDisplayFileProvider.notifier).clear();
       return;
     }
@@ -370,7 +368,7 @@ class _SidebarOverlayDismissListenerState
     });
     ref.listen(terminalDisplayFileProvider, (_, _) => _displayRequestedFile());
     ref.listen(
-      terminalAvailableServersProvider,
+      terminalRouteAvailabilityProvider,
       (_, _) => _displayRequestedFile(),
     );
     ref.listen(

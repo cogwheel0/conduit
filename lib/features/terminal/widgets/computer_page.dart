@@ -33,20 +33,6 @@ Future<void> openComputerWorkspace(BuildContext context, WidgetRef ref) async {
   );
 }
 
-/// What the address dialog navigates to: typed text without a scheme, such
-/// as `example.com` or `localhost:3000`, is an https address, as in a
-/// browser's address bar. A host and port is not a scheme.
-String computerAddressUrl(String typed) {
-  final address = typed.trim();
-  final hasScheme =
-      RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://').hasMatch(address) ||
-      RegExp(
-        r'^(about|data|blob|view-source|mailto):',
-        caseSensitive: false,
-      ).hasMatch(address);
-  return hasScheme ? address : 'https://$address';
-}
-
 /// Menu commands of the Computer viewer's More button.
 abstract final class ComputerMenuAction {
   static const back = 'back';
@@ -248,12 +234,13 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
   /// screen, or an empty browser to open a tab in.
   void _syncControl() {
     if (!mounted) return;
-    final control =
-        _active &&
-        _scopeValid &&
-        !_stopping &&
-        !_agentWorking &&
-        (_status == 'live' || _status == 'empty');
+    final control = canControlComputer(
+      active: _active,
+      scopeValid: _scopeValid,
+      stopping: _stopping,
+      agentWorking: _agentWorking,
+      status: _status,
+    );
     if (control == _controlling) return;
     setState(() {
       _controlling = control;
@@ -523,9 +510,8 @@ class _ComputerPageState extends ConsumerState<ComputerPage>
           connect: () async {
             await widget.service.closeBrowserTab(choice.id!);
             final tabs = await widget.service.browserTabs();
-            if (tabs.isEmpty) return null;
-            final selected =
-                tabs.where((tab) => tab.selected).firstOrNull ?? tabs.first;
+            final selected = preferredBrowserTab(tabs);
+            if (selected == null) return null;
             return widget.service.selectBrowserTab(selected.id);
           },
         );

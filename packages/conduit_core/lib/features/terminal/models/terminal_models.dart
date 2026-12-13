@@ -1,7 +1,30 @@
 import 'dart:typed_data';
 
+import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 import 'package:conduit_core/features/tether/tether_offers.dart';
 import 'package:conduit_core/utils/utf16_sanitizer.dart';
+
+/// A pending probe, including an offline failure, keeps an existing route
+/// or a request to display a file until discovery gives a definite answer.
+enum TerminalAvailability { unavailable, pending, available }
+
+TerminalAvailability terminalAvailability({
+  required bool hermesOnly,
+  required bool hasAccount,
+  required int? serverCount,
+}) {
+  if (hermesOnly || !hasAccount) return TerminalAvailability.unavailable;
+  if (serverCount == null) return TerminalAvailability.pending;
+  return serverCount > 0
+      ? TerminalAvailability.available
+      : TerminalAvailability.unavailable;
+}
+
+/// Only one current machine may match a returned menu action.
+TerminalServerInfo? terminalForAction(
+  Iterable<TerminalServerInfo> servers,
+  String token,
+) => servers.where((server) => server.actionToken == token).singleOrNull;
 
 enum TerminalServerKind { direct, system }
 
@@ -49,6 +72,9 @@ class TerminalServerInfo {
 
   /// The model a [requiresModelContext] terminal is used for ([forModel]).
   final String? modelId;
+
+  /// Direct machines use a URL for selection. Keep it out of menu action ids.
+  String get actionToken => personalToolServerFingerprint({'url': selectionId});
 
   bool get isDirect => kind == TerminalServerKind.direct;
 

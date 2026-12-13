@@ -119,6 +119,41 @@ const openWebUiCookieNames = {
   'mfa_challenge',
 };
 
+bool isTerminalPreviewPort(int port) => port > 0 && port <= 65535;
+
+/// A history navigation or a form submission cannot be replayed as a GET.
+bool terminalPreviewPreservesRequest({required bool history, String? method}) =>
+    history || (method != null && method.toUpperCase() != 'GET');
+
+/// Some hosts report a gesture directly. Others need both a tap and a
+/// matching link activation to distinguish it from a scripted redirect.
+bool terminalPreviewNeedsConfirmation({
+  required bool userActivated,
+  required bool linkActivated,
+  required bool tapped,
+}) => !userActivated && !(tapped && linkActivated);
+
+/// Cookie assignments accepted by a private preview store.
+List<String> terminalPreviewCookieAssignments(
+  Map<String, String> cookies,
+  Uri target,
+) {
+  if ((target.scheme != 'http' && target.scheme != 'https') ||
+      target.host.isEmpty) {
+    return const [];
+  }
+  final secure = target.scheme == 'https';
+  return [
+    for (final entry in cookies.entries)
+      if (_cookieName.hasMatch(entry.key) && _cookieValue.hasMatch(entry.value))
+        '${entry.key}=${entry.value}; path=/'
+            '${secure ? '; secure; samesite=none' : ''}',
+  ];
+}
+
+final _cookieName = RegExp(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$");
+final _cookieValue = RegExp(r'^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$');
+
 const _localHosts = {'localhost', '127.0.0.1', '0.0.0.0', '::1'};
 
 /// Whether [uri] is an address on the terminal's own machine, which a
@@ -200,9 +235,7 @@ final class TerminalPreviewNavigator {
     final origin = '${_base.scheme}://${_base.authority}';
     final path = remote.path.isEmpty ? '/' : remote.path;
     if (usesSession) {
-      final host = remote.host.contains(':')
-          ? '[${remote.host}]'
-          : remote.host;
+      final host = remote.host.contains(':') ? '[${remote.host}]' : remote.host;
       final authority = remote.hasPort ? '$host:${remote.port}' : host;
       return Uri.parse(
         '$origin$_prefix/frame/${remote.scheme}/'
@@ -244,7 +277,7 @@ final class TerminalPreviewNavigator {
     }
     final slash = rest.indexOf('/');
     final port = int.tryParse(slash < 0 ? rest : rest.substring(0, slash));
-    if (port == null || port < 1 || port > 65535) return null;
+    if (port == null || !isTerminalPreviewPort(port)) return null;
     final path = slash < 0 ? '' : rest.substring(slash + 1);
     return Uri.tryParse(
       'http://localhost:$port/$path${_queryAndFragment(page)}',
@@ -268,6 +301,9 @@ final class TerminalPreviewNavigator {
     if (target.scheme == 'about') return const TerminalPreviewAllow();
     if (target.scheme != 'http' && target.scheme != 'https') {
       return TerminalPreviewOpenExternally(target);
+    }
+    if (target.host.isEmpty || !isTerminalPreviewPort(target.port)) {
+      return const TerminalPreviewBlock();
     }
     final remote = remoteUri(target);
     if (remote != null) {
