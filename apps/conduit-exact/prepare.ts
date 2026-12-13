@@ -3,7 +3,7 @@ import { join } from 'node:path'
 
 const root = join(import.meta.dir, '../..')
 const source = await Bun.file(join(import.meta.dir, 'app.contract')).text()
-const keys = ['cameraChatPurpose', ...new Set([...source.matchAll(/\bt\("([^"]+)"/g)].map(match => match[1]))].sort()
+const keys = ['cameraChatPurpose', 'saveChatPhotoPurpose', ...new Set([...source.matchAll(/\bt\("([^"]+)"/g)].map(match => match[1]))].sort()
 const directory = join(import.meta.dir, 'strings')
 await mkdir(directory, { recursive: true })
 for await (const file of new Bun.Glob('app_*.arb').scan(join(root, 'lib/l10n'))) {

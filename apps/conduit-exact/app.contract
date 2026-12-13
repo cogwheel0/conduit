@@ -1,4 +1,5 @@
 use takePhotoWithCameraApp, Photo from "@exact/camera"
+use addToPhotoLibrary, PhotoAdded from "@exact/photos"
 
 routes nav
   home "/"
@@ -521,6 +522,12 @@ component App
   derive saving = notePick or pending(fileUpdate) or pending(opened) or pending(written) or pending(erased) or pending(pinned)
   state tray: Attachment[] = []
   state previewId = ""
+  state photoSaveId = ""
+  state exportingPhoto = false
+  mutation savedPhoto as shape PhotoAdded
+  derive canSavePhoto = windowState.platform == "ios" or windowState.platform == "android" or windowState.platform == "macos"
+  derive savingPhoto = exportingPhoto or pending(savedPhoto)
+  derive photoSaveStatus = not canSavePhoto ? "hidden" : savingPhoto ? "saving" : photoSaveId == "" or photoSaveId != previewId ? "" : failed(savedPhoto) ? "error" : "saved"
   state pictureOwner = ""
   state pictureChat = ""
   state pictureMessage = ""
@@ -1685,8 +1692,25 @@ component App
     if tray.filter(f => f.id == id and f.target != "openWebUi").length > 0
       send released = releaseFiles([id])
     tray = tray.filter(f => f.id != id)
+  action savePhoto(source: string)
+    if canSavePhoto and not savingPhoto and photoIndex >= 0
+      photoSaveId = previewId
+      if windowState.platform == "macos"
+        let filename = match source.split("/").at(-1) { case some(file) => file, case none => "Conduit" }
+        exportingPhoto = true
+        saveFile("export-photo", source, filename)
+      else
+        send savedPhoto = addToPhotoLibrary(path=source, android.relativePath="Pictures/Conduit")
+  action didExport(name: string)
+    exportingPhoto = false
+    if name == ""
+      photoSaveId = ""
+  action cancelExport
+    exportingPhoto = false
+    photoSaveId = ""
   action previewPhoto(id: string)
     if not busy and draftPhotos.map(f => f.id).includes(id)
+      photoSaveId = ""
       previewId = id
       nav = push(nav, "/draft-photo")
   action openPicture(message: Message, file: MessageFile)
@@ -1696,6 +1720,7 @@ component App
       pictureMessage = message.id
       let ids = message.files.map(f => f.picture)
       pictureFiles = message.files.filter((f, i) => f.picture != "" and ids.indexOf(f.picture) == i)
+      photoSaveId = ""
       previewId = file.picture
       nav = push(nav, "/picture")
       send loadedPicture = savedImage(openAccount, active, message.id, file.picture)
@@ -1710,6 +1735,7 @@ component App
     if offset != 0 and photoIndex >= 0 and index >= 0 and index < photoIds.length
       match photoIds.at(index)
         case some(id)
+          photoSaveId = ""
           previewId = id
           if pictureCurrent
             send loadedPicture = savedImage(pictureOwner, pictureChat, pictureMessage, id)
@@ -2615,6 +2641,8 @@ component App
                     image "symbol:send"
         if e.name == "draftPhoto" or e.name == "picture"
           column navigationKey=`${e.id}` navigationPresentation="fullscreen" navigationBar="none" position="absolute" inset=0
+            if windowState.platform == "macos"
+              input id="export-photo" testId="export-photo" display="none" change=didExport cancel=cancelExport
             row align-items="center" flex-wrap="wrap" gap=8 padding="8px 12px"
               button id="back" min-width=48 min-height=48 press=back testId=(viewingSaved ? "close-picture" : "close-preview")
                 text t("close")
@@ -2644,7 +2672,7 @@ component App
                             else
                               match loadedPicture
                                 case some(item)
-                                  PhotoViewer(source=item.path, name=file.name, canShare=windowState.canShareFiles)
+                                  PhotoViewer(source=item.path, name=file.name, canShare=windowState.canShareFiles, save=savePhoto(item.path), saveState=photoSaveStatus)
                                 case none
                           else
                             text file.name padding=16 overflow-wrap="break-word"
@@ -2653,7 +2681,7 @@ component App
                       match draftPhotos.at(index)
                         case some(photo)
                           if index == photoIndex
-                            PhotoViewer(source=photo.preview, name=photo.name, canShare=windowState.canShareFiles)
+                            PhotoViewer(source=photo.preview, name=photo.name, canShare=windowState.canShareFiles, save=savePhoto(photo.preview), saveState=photoSaveStatus)
                           else if index == photoIndex - 1 or index == photoIndex + 1
                             image photo.preview alt="" width="100%" flex=1 min-height=0 object-fit="contain" margin-bottom=64
                         case none
@@ -3301,6 +3329,8 @@ component PhotoViewer
     source: string
     name: string
     canShare: bool
+    save: action
+    saveState: string
   state zoom = 1
   state unreadable = false
   action zoomed(x: number, y: number, event: ScrollEvent)
@@ -3320,12 +3350,21 @@ component PhotoViewer
       else
         scroll testId="preview-scroll" flex=1 min-height=0 width="100%" -exact-max-zoom=4 scrollZoom=zoom scroll=zoomed
           image source alt=name width="100%" height="100%" object-fit="contain" testId="preview-image" error=imageFailed
-        row align-items="center" justify-content="center" gap=12 padding=8
+        if saveState == "saving"
+          progress aria-label=t("loadingContent")
+        else if saveState == "error"
+          text t("imageSaveFailed") role="alert" padding=8 overflow-wrap="break-word" testId="save-photo-error"
+        else if saveState == "saved"
+          text t("imageSaved") role="status" padding=8 overflow-wrap="break-word" testId="photo-saved"
+        row align-items="center" justify-content="center" flex-wrap="wrap" gap=8 padding=8
           button min-width=48 min-height=48 press=zoomTo(1) aria-pressed=(zoom == 1) testId="zoom-fit"
             text "1×"
           text `${round(zoom * 100)}%` testId="zoom-level" font-variant-numeric="tabular-nums"
           button min-width=48 min-height=48 press=zoomTo(2) aria-pressed=(zoom == 2) testId="zoom-double"
             text "2×"
+          if saveState != "hidden"
+            button min-width=48 min-height=48 press=save disabled=(saveState == "saving") aria-label=t("saveImage") testId="save-photo"
+              image "symbol:download"
           if canShare
             button min-width=48 min-height=48 press=sharePhoto aria-label=t("libraryShareTitle") testId="share-photo"
               image "symbol:share"

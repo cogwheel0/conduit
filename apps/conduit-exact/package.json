@@ -7,6 +7,7 @@
   },
   "dependencies": {
     "@exact/camera": "file:.exact/checkout/packages/camera",
-    "@exact/media-capture": "file:.exact/checkout/packages/media-capture"
+    "@exact/media-capture": "file:.exact/checkout/packages/media-capture",
+    "@exact/photos": "file:.exact/checkout/packages/photos"
   }
 }

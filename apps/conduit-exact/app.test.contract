@@ -239,8 +239,20 @@ test "image-only models accept photos from the library or camera and preserve dr
   expect enabled "next-photo"
   expect tree has "preview-image"
   expect enabled "share-photo"
+  prefer permission.photos-add denied
+  tap "save-photo"
+  clock data
+  clock settle
+  expect tree has "save-photo-error"
+  prefer permission.photos-add granted
+  tap "save-photo"
+  clock data
+  clock settle
+  expect tree missing "save-photo-error"
+  expect tree has "photo-saved"
   tap "photo-pages" wheel 950 0
   clock settle
+  expect tree missing "photo-saved"
   expect disabled "next-photo"
   tap "photo-pages" wheel -950 0
   clock settle

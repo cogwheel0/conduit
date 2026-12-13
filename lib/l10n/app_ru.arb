@@ -67,6 +67,7 @@
   "chatImageBudget": "Изображения ({used}/{max}) · всего {size}",
   "chatDocumentBudget": "Документы ({used}/{max}) · по {size} на файл",
   "chatPdfBudget": "PDF · всего {size}",
+  "saveChatPhotoPurpose": "Conduit добавляет в медиатеку изображения, которые вы решили сохранить из чата.",
   "cameraChatPurpose": "Conduit использует камеру, чтобы вы могли сделать фото и прикрепить его к чату.",
   "takePhoto": "Сделать фото",
   "document": "Документ",

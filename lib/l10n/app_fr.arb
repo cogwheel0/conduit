@@ -61,6 +61,7 @@
   "chatImageBudget": "Images ({used}/{max}) · {size} au total",
   "chatDocumentBudget": "Documents ({used}/{max}) · {size} par fichier",
   "chatPdfBudget": "PDF · {size} au total",
+  "saveChatPhotoPurpose": "Conduit ajoute à votre photothèque les images que vous choisissez d’enregistrer depuis une discussion.",
   "cameraChatPurpose": "Conduit utilise l’appareil photo pour prendre les photos que vous souhaitez joindre à une discussion.",
   "takePhoto": "Prendre une photo",
   "document": "Document",

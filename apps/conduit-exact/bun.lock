@@ -7,6 +7,7 @@
       "dependencies": {
         "@exact/camera": "file:.exact/checkout/packages/camera",
         "@exact/media-capture": "file:.exact/checkout/packages/media-capture",
+        "@exact/photos": "file:.exact/checkout/packages/photos",
       },
     },
   },
@@ -14,5 +15,7 @@
     "@exact/camera": ["@exact/camera@file:.exact/checkout/packages/camera", { "peerDependencies": { "@exact/media-capture": "1.0.0" }, "optionalPeers": ["@exact/media-capture"] }],
 
     "@exact/media-capture": ["@exact/media-capture@file:.exact/checkout/packages/media-capture", {}],
+
+    "@exact/photos": ["@exact/photos@file:.exact/checkout/packages/photos", {}],
   }
 }
