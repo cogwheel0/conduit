@@ -61,6 +61,7 @@
   "chatImageBudget": "圖片（{used}/{max}）· 總計 {size}",
   "chatDocumentBudget": "文件（{used}/{max}）· 每個檔案 {size}",
   "chatPdfBudget": "PDF · 總計 {size}",
+  "saveChatPhotoPurpose": "Conduit 會將你選擇從聊天中儲存的圖片加入照片圖庫。",
   "cameraChatPurpose": "Conduit 會使用相機拍攝你想附加至聊天的照片。",
   "takePhoto": "拍照",
   "document": "文檔",

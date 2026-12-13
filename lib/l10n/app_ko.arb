@@ -102,6 +102,7 @@
   "chatImageBudget": "이미지({used}/{max}) · 총 {size}",
   "chatDocumentBudget": "문서({used}/{max}) · 파일당 {size}",
   "chatPdfBudget": "PDF · 총 {size}",
+  "saveChatPhotoPurpose": "Conduit은 채팅에서 저장하기로 선택한 이미지를 사진 보관함에 추가합니다.",
   "cameraChatPurpose": "Conduit은 채팅에 첨부할 사진을 찍기 위해 카메라를 사용합니다.",
   "takePhoto": "사진 촬영",
   "document": "문서",

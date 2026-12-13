@@ -396,6 +396,7 @@
   "chatImageBudget": "Obrazy ({used}/{max}) · łącznie {size}",
   "chatDocumentBudget": "Dokumenty ({used}/{max}) · po {size} na plik",
   "chatPdfBudget": "Pliki PDF · łącznie {size}",
+  "saveChatPhotoPurpose": "Conduit dodaje do biblioteki zdjęć obrazy wybrane do zapisania z czatu.",
   "cameraChatPurpose": "Conduit korzysta z aparatu do robienia zdjęć, które chcesz dołączyć do czatu.",
   "takePhoto": "Zrób zdjęcie",
   "@takePhoto": {

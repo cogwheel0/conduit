@@ -213,6 +213,7 @@
   "chatImageBudget": "Obrázky ({used}/{max}) · celkem {size}",
   "chatDocumentBudget": "Dokumenty ({used}/{max}) · každý do {size}",
   "chatPdfBudget": "PDF · celkem {size}",
+  "saveChatPhotoPurpose": "Conduit přidá obrázky, které se rozhodnete uložit z chatu, do vaší knihovny fotografií.",
   "cameraChatPurpose": "Conduit používá fotoaparát k pořízení fotek, které chcete připojit k chatu.",
   "takePhoto": "Pořídit fotografii",
   "@takePhoto": {
