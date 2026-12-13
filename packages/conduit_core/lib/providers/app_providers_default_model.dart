@@ -470,57 +470,23 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       }
     }
 
-    // 2) Fallback: cached resolved default model (offline/fast startup).
-    try {
-      final cached = await storage.getLocalDefaultModel();
-      if (!ref.mounted) return null;
-      reviewerRedirect = reviewerRedirectAfterAwait();
-      if (reviewerRedirect != null) return await reviewerRedirect;
-      if (!authenticatedResolutionIsCurrent(selectionSnapshot)) {
-        return await Future<Model?>.value(ref.read(selectedModelProvider));
-      }
-      if (cached != null && !ref.read(isManualModelSelectionProvider)) {
-        final cachedMatch = await selectCachedModel(storage, cached.id);
-        if (!ref.mounted) return null;
-        reviewerRedirect = reviewerRedirectAfterAwait();
-        if (reviewerRedirect != null) return await reviewerRedirect;
-        if (!authenticatedResolutionIsCurrent(selectionSnapshot)) {
-          return await Future<Model?>.value(ref.read(selectedModelProvider));
-        }
-        if (cachedMatch == null) {
-          await storage.saveLocalDefaultModel(null);
-          if (!ref.mounted) return null;
-          reviewerRedirect = reviewerRedirectAfterAwait();
-          if (reviewerRedirect != null) return await reviewerRedirect;
-          if (!authenticatedResolutionIsCurrent(selectionSnapshot)) {
-            return await Future<Model?>.value(ref.read(selectedModelProvider));
-          }
-        } else {
-          ref.read(selectedModelProvider.notifier).set(cachedMatch);
-          DebugLogger.log(
-            'cached-default',
-            scope: 'models/default',
-            data: {
-              'backend': _modelBackendForDiagnostics(cachedMatch),
-              'source': 'cache',
-            },
-          );
-          return cachedMatch;
-        }
-      }
-    } catch (_) {
-      if (!ref.mounted) return null;
-      reviewerRedirect = reviewerRedirectAfterAwait();
-      if (reviewerRedirect != null) return await reviewerRedirect;
-      if (!authenticatedResolutionIsCurrent(selectionSnapshot)) {
-        return await Future<Model?>.value(ref.read(selectedModelProvider));
-      }
+    // A cached choice may be the local preference the user just cleared.
+    // Keep it for offline use, but give the account first say in automatic mode.
+    final cached = await storage.getLocalDefaultModel().catchError((_) => null);
+    if (!ref.mounted) return null;
+    reviewerRedirect = reviewerRedirectAfterAwait();
+    if (reviewerRedirect != null) return await reviewerRedirect;
+    if (!authenticatedResolutionIsCurrent(selectionSnapshot)) {
+      return await Future<Model?>.value(ref.read(selectedModelProvider));
     }
 
-    // 3) Fallback: server-provided automatic resolution when no app-local
-    // preference exists.
     try {
-      final serverDefault = await api.getDefaultModel();
+      final lookup = api.getDefaultModel();
+      // Stay inside the host's five-second default resolution window when
+      // a cached choice is available and an offline request stalls.
+      final serverDefault = await (cached == null
+          ? lookup
+          : lookup.timeout(const Duration(seconds: 3)));
       if (!ref.mounted) return null;
       reviewerRedirect = reviewerRedirectAfterAwait();
       if (reviewerRedirect != null) return await reviewerRedirect;
@@ -580,6 +546,48 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       if (!ref.mounted) return null;
       reviewerRedirect = reviewerRedirectAfterAwait();
       if (reviewerRedirect != null) return await reviewerRedirect;
+    }
+
+    if (!authenticatedResolutionIsCurrent(selectionSnapshot)) {
+      return await Future<Model?>.value(ref.read(selectedModelProvider));
+    }
+    try {
+      if (cached != null && !ref.read(isManualModelSelectionProvider)) {
+        final cachedMatch = await selectCachedModel(storage, cached.id);
+        if (!ref.mounted) return null;
+        reviewerRedirect = reviewerRedirectAfterAwait();
+        if (reviewerRedirect != null) return await reviewerRedirect;
+        if (!authenticatedResolutionIsCurrent(selectionSnapshot)) {
+          return await Future<Model?>.value(ref.read(selectedModelProvider));
+        }
+        if (cachedMatch == null) {
+          await storage.saveLocalDefaultModel(null);
+          if (!ref.mounted) return null;
+          reviewerRedirect = reviewerRedirectAfterAwait();
+          if (reviewerRedirect != null) return await reviewerRedirect;
+          if (!authenticatedResolutionIsCurrent(selectionSnapshot)) {
+            return await Future<Model?>.value(ref.read(selectedModelProvider));
+          }
+        } else {
+          ref.read(selectedModelProvider.notifier).set(cachedMatch);
+          DebugLogger.log(
+            'cached-default',
+            scope: 'models/default',
+            data: {
+              'backend': _modelBackendForDiagnostics(cachedMatch),
+              'source': 'cache',
+            },
+          );
+          return cachedMatch;
+        }
+      }
+    } catch (_) {
+      if (!ref.mounted) return null;
+      reviewerRedirect = reviewerRedirectAfterAwait();
+      if (reviewerRedirect != null) return await reviewerRedirect;
+      if (!authenticatedResolutionIsCurrent(selectionSnapshot)) {
+        return await Future<Model?>.value(ref.read(selectedModelProvider));
+      }
     }
 
     // 4) Fallback: fetch models and pick first available

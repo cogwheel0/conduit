@@ -550,8 +550,7 @@ void main() {
       check(defaultResolved).equals(1);
       check(storage.defaultsCleared).equals(0);
 
-      // The server's choice is no saved default, and the one cached from
-      // the server is asked for again.
+      // Ask again without deleting the offline fallback.
       await act(
         container,
         settingsDefaultModelPageId,
@@ -559,7 +558,7 @@ void main() {
         const SettingsValue.text('server-choice'),
       );
       check(container.read(appSettingsProvider).defaultModel).isNull();
-      check(storage.defaultsCleared).equals(1);
+      check(storage.defaultsCleared).equals(0);
       check(defaultResolved).equals(2);
 
       // A model is saved by its id, whatever the id is.

@@ -425,29 +425,17 @@ final class FolderDefaultModels {
 /// Call this when starting a new conversation or when settings change.
 ///
 /// [isCurrent], when given, says whether the draft this restore belongs to is
-/// still the one to receive the default. It is checked after the storage await
-/// and handed to the resolution through [defaultModelRestoreGuardProvider], so
-/// the late global default is dropped, not applied, once the draft has moved on.
+/// still the one to receive the default. [defaultModelRestoreGuardProvider]
+/// prevents a late answer from replacing a newer draft's selection.
 Future<void> restoreDefaultModel(
   dynamic ref, {
   bool Function()? isCurrent,
 }) async {
   bool mounted() => ref is! Ref || ref.mounted;
-  bool owned() => mounted() && (isCurrent?.call() ?? true);
-  if (!owned()) return;
+  if (!mounted() || !(isCurrent?.call() ?? true)) return;
 
   // Mark that this is not a manual selection
   ref.read(isManualModelSelectionProvider.notifier).set(false);
-
-  // If auto-select (no explicit default), clear the cached default model
-  // so defaultModelProvider will fetch from server
-  final settingsDefault = ref.read(appSettingsProvider).defaultModel;
-  if (settingsDefault == null || settingsDefault.isEmpty) {
-    final storage = ref.read(optimizedStorageServiceProvider);
-    await storage.saveLocalDefaultModel(null);
-    if (!owned()) return;
-    DebugLogger.log('cleared-cached-default', scope: 'chat/model');
-  }
 
   // Invalidate and re-read to force defaultModelProvider to use settings priority
   final guard = ref.read(defaultModelRestoreGuardProvider.notifier);
