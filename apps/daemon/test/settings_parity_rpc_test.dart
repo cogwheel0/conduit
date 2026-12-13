@@ -2010,7 +2010,7 @@ final class _Api extends ApiService {
   }
 
   @override
-  Future<Map<String, dynamic>?> getModelDetails(String modelId) =>
+  Future<Map<String, dynamic>?> getModelRecord(String modelId) =>
       details(modelId);
 
   @override
