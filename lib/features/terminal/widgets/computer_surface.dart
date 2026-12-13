@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:conduit_core/features/terminal/controllers/computer_viewer.dart';
+
 import 'package:conduit_core/features/terminal/models/computer_models.dart';
 import 'package:conduit_core/features/terminal/services/computer_socket_relay.dart';
 import 'package:flutter/foundation.dart';
@@ -13,6 +15,18 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 class ComputerSurfaceController {
   InAppWebViewController? _web;
   bool _visible = true;
+  bool _desktopSite = false;
+  ComputerViewport? _viewport;
+
+  Map<String, Object> _resolvedViewport() {
+    final size = _viewport;
+    if (size != null && !_desktopSite) return size.toJson();
+    return computerViewport(
+      width: size?.width.toDouble() ?? 1024,
+      height: size?.height.toDouble() ?? 768,
+      desktopSite: true,
+    ).toJson();
+  }
 
   Future<void> _call(String name, Object? value) async {
     final web = _web;
@@ -43,8 +57,13 @@ class ComputerSurfaceController {
   Future<void> reconnect() => _call('reconnect', null);
   Future<void> audio(bool enabled) => _call('audio', enabled);
   Future<void> trackpad(bool enabled) => _call('trackpad', enabled);
-  Future<void> display(String quality, bool desktopSite) =>
-      _call('display', {'quality': quality, 'desktopSite': desktopSite});
+  Future<void> display(String quality, bool desktopSite) {
+    _desktopSite = desktopSite;
+    return _call('display', {
+      'quality': quality,
+      'viewport': _resolvedViewport(),
+    });
+  }
 }
 
 class ComputerSurfaceView extends StatefulWidget {
@@ -73,14 +92,8 @@ class _ComputerSurfaceViewState extends State<ComputerSurfaceView> {
   ComputerSocketRelay? _relay;
   late final Future<String> _document = _load();
   bool _started = false;
-  Size? _sentSize;
-  InAppWebViewController? _web;
 
-  Map<String, Object> _viewport(Size size) => {
-    'width': size.width.round().clamp(320, 1280),
-    'height': size.height.round().clamp(240, 1080),
-    'mobile': size.width < 600,
-  };
+  InAppWebViewController? _web;
 
   Future<String> _load() async {
     final script = await rootBundle.loadString('assets/computer/viewer.js');
@@ -115,18 +128,26 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:auto;o
   }
 
   void _sendViewport(Size size) {
-    if (_sentSize == size) return;
-    _sentSize = size;
-    unawaited(widget.controller._call('viewport', _viewport(size)));
+    final controller = widget.controller;
+    if (!identical(_web, controller._web)) return;
+    final next = nextComputerViewport(
+      sent: controller._viewport,
+      held: widget.holdViewport,
+      width: size.width,
+      height: size.height,
+    );
+    if (next == null) return;
+    controller._viewport = next;
+    unawaited(controller._call('viewport', controller._resolvedViewport()));
   }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final size = constraints.biggest;
-      if (!widget.holdViewport && _sentSize != size) {
+      if (_started) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _started && !widget.holdViewport) _sendViewport(size);
+          if (mounted && _started) _sendViewport(size);
         });
       }
       return FutureBuilder<String>(
@@ -175,15 +196,29 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:auto;o
                 handlerName: 'computer',
                 callback: (JavaScriptHandlerFunctionData data) {
                   if (!mounted ||
+                      !identical(web, widget.controller._web) ||
                       !data.isMainFrame ||
                       data.origin.toString() != _origin ||
                       data.args.length != 1 ||
                       data.args.first is! Map) {
-                    return;
+                    return null;
                   }
-                  widget.onState(
-                    Map<String, dynamic>.from(data.args.first as Map),
+                  final message = Map<String, dynamic>.from(
+                    data.args.first as Map,
                   );
+                  if (message['status'] == 'lost') {
+                    final code = message['code'];
+                    final attempt = message['attempt'];
+                    if (code is! int || attempt is! int) return null;
+                    return {
+                      'delayMs': computerRetryDelay(
+                        code,
+                        attempt,
+                      )?.inMilliseconds,
+                    };
+                  }
+                  widget.onState(message);
+                  return null;
                 },
               );
             },
@@ -194,7 +229,9 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:auto;o
                 final relay = await ComputerSocketRelay.start(
                   widget.connection,
                 );
-                if (!mounted || !context.mounted) {
+                if (!mounted ||
+                    !context.mounted ||
+                    !identical(web, widget.controller._web)) {
                   await relay.close();
                   return;
                 }
@@ -202,11 +239,20 @@ html,body{margin:0;width:100%;height:100%;background:transparent;overflow:auto;o
                 final size = context.size;
                 final config = widget.connection.toViewerConfig()
                   ..['url'] = relay.streamUri.toString()
-                  ..['visible'] = widget.controller._visible;
+                  ..['visible'] = widget.controller._visible
+                  ..['connectTimeoutMs'] =
+                      ComputerViewer.connectTimeout.inMilliseconds;
                 if (size != null) {
-                  _sentSize = size;
-                  config['viewport'] = _viewport(size);
+                  widget.controller._viewport =
+                      nextComputerViewport(
+                        sent: widget.controller._viewport,
+                        held: widget.holdViewport,
+                        width: size.width,
+                        height: size.height,
+                      ) ??
+                      widget.controller._viewport;
                 }
+                config['viewport'] = widget.controller._resolvedViewport();
                 await web.evaluateJavascript(
                   source:
                       '(() => { const start = () => window.computer.start(${jsonEncode(config)}); if (window.computer) start(); else window.addEventListener("computerReady", start, {once:true}); })()',

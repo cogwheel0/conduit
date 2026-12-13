@@ -1,3 +1,4 @@
+import 'package:conduit_core/features/terminal/controllers/computer_viewer.dart';
 import 'package:flutter/widgets.dart';
 import 'package:conduit_core/features/terminal/models/computer_models.dart';
 import 'package:conduit_core/features/terminal/services/computer_service.dart';
@@ -8,9 +9,8 @@ import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/platform_ui/vocabulary.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 
-enum ComputerTabAction { select, create, close, control }
-
-typedef ComputerTabChoice = ({ComputerTabAction action, String? id});
+export 'package:conduit_core/features/terminal/controllers/computer_viewer.dart'
+    show ComputerTabAction, ComputerTabChoice;
 
 Future<ComputerTabChoice?> showComputerBrowserTabs(
   BuildContext context, {
