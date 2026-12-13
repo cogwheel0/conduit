@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart';
@@ -6,6 +9,43 @@ import 'package:test/test.dart';
 
 void main() {
   group('deliver value', () {
+    final cases = jsonDecode(
+      File('test/fixtures/hermes_job_delivery.json').readAsStringSync(),
+    ) as List;
+    for (final row in cases.cast<Map<String, dynamic>>()) {
+      test(row['case'] as String, () {
+        final saved =
+            'x' * (row['padding'] as int? ?? 0) + (row['saved'] as String);
+        final selected = parseHermesDeliveryTargets(saved);
+        final target = row['target'] as String;
+        final option = HermesDeliveryOption(
+          target: target,
+          name: target,
+          kind: hermesDeliveryKind(target),
+          available: row['available'] as bool? ?? true,
+        );
+        final enabled = canToggleHermesDeliveryTarget(
+          selected,
+          option,
+          reservedCharacters: row['reserved'] as int? ?? 0,
+        );
+        check(enabled).equals(row['enabled'] as bool);
+        if (enabled) {
+          final next = toggleHermesDeliveryTarget(
+            saved,
+            target,
+            selected: !selected.contains(target),
+          );
+          if (row.containsKey('next')) {
+            check(next).equals(row['next'] as String);
+          }
+          if (row.containsKey('length')) {
+            check(next.length).equals(row['length'] as int);
+          }
+        }
+      });
+    }
+
     test('splits, trims, and de-duplicates targets', () {
       check(parseHermesDeliveryTargets(' local, telegram ,local,'))
           .deepEquals(['local', 'telegram']);
@@ -34,9 +74,8 @@ void main() {
       check(parseHermesDeliveryTargets(toggled))
         ..length.equals(71)
         ..last.equals('telegram');
-      check(
-        toggleHermesDeliveryTarget(toggled, 'telegram', selected: false),
-      ).equals(saved);
+      check(toggleHermesDeliveryTarget(toggled, 'telegram', selected: false))
+          .equals(saved);
     });
 
     test('matches the same targets in any order', () {
@@ -49,8 +88,7 @@ void main() {
   group('target kinds', () {
     test('classifies each kind of token', () {
       check(hermesDeliveryKind('local')).equals(HermesDeliveryKind.local);
-      check(hermesDeliveryKind('telegram'))
-          .equals(HermesDeliveryKind.platform);
+      check(hermesDeliveryKind('telegram')).equals(HermesDeliveryKind.platform);
       check(hermesDeliveryKind('bot-chat:research'))
           .equals(HermesDeliveryKind.botChat);
       check(hermesDeliveryKind('bot-chat')).equals(HermesDeliveryKind.botChat);
@@ -65,7 +103,8 @@ void main() {
       check(hermesRoomDeliveryAddress('room:standup.2@ops')).isNotNull()
         ..has((a) => a.roomId, 'roomId').equals('standup.2')
         ..has((a) => a.profile, 'profile').equals('ops');
-      check(hermesRoomDeliveryAddress('room:standup')).isNotNull()
+      check(hermesRoomDeliveryAddress('room:standup'))
+          .isNotNull()
           .has((a) => a.profile, 'profile')
           .isNull();
       check(hermesRoomDeliveryAddress('room:@ops')).isNull();

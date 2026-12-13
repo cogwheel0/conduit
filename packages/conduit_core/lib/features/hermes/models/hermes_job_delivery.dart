@@ -1,4 +1,5 @@
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
+import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 
@@ -44,6 +45,19 @@ List<String> parseHermesDeliveryTargets(String? value) {
     targets.add(target);
   }
   return targets.isEmpty ? const [kHermesLocalDeliveryTarget] : targets;
+}
+
+/// [selected] comes from [parseHermesDeliveryTargets]. A saved target can
+/// still be removed when its platform no longer has a home channel.
+bool canToggleHermesDeliveryTarget(
+  List<String> selected,
+  HermesDeliveryOption option, {
+  int reservedCharacters = 0,
+}) {
+  if (selected.contains(option.target)) return selected.length > 1;
+  if (!option.available) return false;
+  final length = selected.join(',').length + 1 + option.target.length;
+  return length + reservedCharacters <= kMaxHermesJobDeliverCharacters;
 }
 
 /// [value] with [target] selected or not. The last target cannot be cleared:
