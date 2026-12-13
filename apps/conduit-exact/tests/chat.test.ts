@@ -138,6 +138,21 @@ test('a Direct turn streams through the core, then reopens from local history', 
     expect(chat.rows.map(row => row.body)).toEqual(['Name a leaf.','A green leaf.'])
     expect(chat.rows[0].files.map(f => f.name)).toContain('Garden note.txt')
     expect(chat.rows[1].actions.some(a => a.id === 'copy' && a.enabled)).toBe(true)
+    const auto = await sources.actionSettings([true], ...env)
+    expect(auto.automatic).toBe(true)
+    expect(auto.offered).toContain('copy')
+    const manual = await sources.setActions([auto,false,['share','copy']], ...env)
+    expect(manual.inline).toEqual(['share','copy'])
+    const answer = async () => (await sources.transcript([id], ...env)).rows[1]
+    const ordered = await answer()
+    expect(ordered.actions.slice(0,ordered.inlineCount ?? 0).map(a=>a.id)).toEqual(['share','copy'])
+    const stale = await sources.setActions([auto,true,[]], ...env).catch((e:Error)=>e.message)
+    expect(stale).toBe('Actions changed')
+    const empty = await sources.setActions([manual,false,[]], ...env)
+    expect(empty.automatic).toBe(false)
+    expect((await answer()).inlineCount).toBe(0)
+    expect(await sources.setActions([empty,true,[]], ...env)).toEqual(auto)
+    expect((await answer()).inlineCount).toBe(chat.rows[1].inlineCount)
     expect(chat.streaming).toBe(false)
     const outline = await sources.outline([id], ...env)
     expect(outline.map(row => row.id)).toEqual(chat.rows.map(row => row.id))
@@ -372,6 +387,13 @@ test('an older answer can offer a retry and a newer one can lack actions', async
           {id:'later',role:'assistant',content:'Second',modelName:'Legacy'},
           {id:'old-question',role:'user',content:'Old question'},
           {id:'new-question',role:'user',content:'New question',questionActions:['edit','copy','delete']},
+          {id:'custom',role:'assistant',content:'Daisy',answer:{
+            canRegenerate:false,footerActions:[{id:'copy',enabled:true},{id:'retry',enabled:true},{id:'share',enabled:true},{id:'delete',enabled:true}],
+            inlineActionIds:['unknown','delete','retry','tts'],moreActionIds:['share','copy','delete'],
+          }},
+          {id:'overflow',role:'assistant',content:'Oak',answer:{
+            canRegenerate:true,footerActions:[{id:'copy',enabled:true}],inlineActionIds:[],moreActionIds:['copy'],
+          }},
           {id:'last',role:'assistant',content:'Current',blocks:[{kind:'followUps',followUps:['More?','What next?']}]},
           {id:'hidden',role:'assistant',content:'Hidden',hidden:true},
         ],
@@ -380,7 +402,13 @@ test('an older answer can offer a retry and a newer one can lack actions', async
   }
   const {rows} = await sources.transcript(['forest'],{} as Store,{} as Storage,host)
   expect(rows[0].suggestions).toEqual([])
-  expect(rows[4].suggestions.map(s => s.name)).toEqual(['More?','What next?'])
+  expect(rows[4].actions).toEqual([
+    {id:'delete',enabled:true},{id:'retry',enabled:false},{id:'share',enabled:true},{id:'copy',enabled:true},
+  ])
+  expect(rows[4].inlineCount).toBe(2)
+  expect(rows[5].inlineCount).toBe(0)
+  expect(rows[5].actions).toEqual([{id:'copy',enabled:true}])
+  expect(rows[6].suggestions.map(s => s.name)).toEqual(['More?','What next?'])
   expect(rows[0].actions).toEqual([
     {id:'copy',enabled:false},{id:'share',enabled:true},{id:'retry',enabled:true},
     {id:'retry-without-effort',enabled:true},{id:'usage',enabled:true},{id:'fork',enabled:true},{id:'delete',enabled:true},

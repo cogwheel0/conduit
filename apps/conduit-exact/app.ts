@@ -34,7 +34,7 @@ type ControlList = {
 }
 type Summary = { id: string, title: string, readOnly: boolean, answering: boolean }
 type FooterAction = { id: string, enabled: boolean }
-type AnswerInfo = { displayName?: string, canRegenerate: boolean, footerActions: FooterAction[] }
+type AnswerInfo = { displayName?: string, canRegenerate: boolean, footerActions: FooterAction[], inlineActionIds?:string[], moreActionIds?:string[] }
 type Usage = {
   generationPerSecond?: number, generationTokens?: number, promptPerSecond?: number, promptTokens?: number,
   reasoningTokens?: number, totalTokens?: number, totalSeconds?: number, queueSeconds?: number,
@@ -212,7 +212,7 @@ function statistics(u?: Usage) {
   }
 }
 
-function footer(answer?: AnswerInfo): FooterAction[] {
+function offeredActions(answer?: AnswerInfo): FooterAction[] {
   if (!answer?.footerActions) return []
   return answer.footerActions.flatMap<FooterAction>(({id,enabled}) => {
     switch (id) {
@@ -232,6 +232,22 @@ function footer(answer?: AnswerInfo): FooterAction[] {
         return []
     }
   })
+}
+
+function footer(answer?:AnswerInfo) {
+  const actions=offeredActions(answer)
+  if (!answer?.inlineActionIds || !answer.moreActionIds) return {actions,inlineCount:null}
+  // Position comes only from the layout. Permissions still come from the
+  // offered action. A stray id can never introduce a command.
+  const remaining=new Map(actions.map(a=>[a.id,a]))
+  const take=(ids:string[])=>ids.flatMap(id=>{
+    const action=remaining.get(id)
+    if (!action) return []
+    remaining.delete(id)
+    return [action]
+  })
+  const inline=take(answer.inlineActionIds)
+  return {actions:inline.concat(take(answer.moreActionIds)),inlineCount:inline.length}
 }
 
 type Feedback = {rating?:number, details?:{score?:number, reason?:string, comment?:string}}
@@ -455,9 +471,9 @@ export const sources: Sources = {
           author: assistant ? m.answer?.displayName || m.modelName || '' : '',
           usage: assistant ? statistics(m.usage) : null,
           versions: (assistant || m.role === 'user') && !m.queued ? versions(m,chat) : [],
-          actions: assistant ? footer(m.answer) : !report && m.role === 'user'
+          ...assistant ? footer(m.answer) : {inlineCount:null,actions: !report && m.role === 'user'
             ? (m.questionActions ?? []).filter(id => ['edit','copy','delete'].includes(id)).map(id => ({id,enabled:true}))
-            : [],
+            : []},
           rating: ratingFor(m,chat),
           editable: assistant && !!m.answer && !!chat.abilities.branch && !chat.readOnly && !chat.summary.readOnly &&
             !m.queued && !m.errorCode && !m.streaming && !m.comparison?.length && !!m.id,

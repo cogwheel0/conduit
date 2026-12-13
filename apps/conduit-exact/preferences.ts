@@ -4,7 +4,32 @@ import { call } from './protocol'
 type App = { themeMode:string }
 type Settings = { advancedFeaturesEnabled:boolean, sendOnEnter:boolean, temporaryChatByDefault:boolean, showComposerNotesButton:boolean, defaultModel?:string }
 
-export const preferences: Pick<Sources,'preferences'|'theme'|'toggleSetting'|'connection'|'reconnect'|'defaultModel'> = {
+type ActionSettings = {
+  messageActions?:string[],inlineMessageActions?:string[],defaultInlineMessageActions?:string[],
+}
+
+function actionSettings(data:ActionSettings) {
+  const offered=data.messageActions ?? []
+  return {
+    automatic:data.inlineMessageActions == null,
+    offered,
+    inline:data.inlineMessageActions ?? data.defaultInlineMessageActions ?? [],
+  }
+}
+
+export const preferences: Pick<Sources,'actionSettings'|'setActions'|'preferences'|'theme'|'toggleSetting'|'connection'|'reconnect'|'defaultModel'> = {
+  actionSettings:async ([open],_store,_storage,host)=>{
+    if (!open || !host?.available) return actionSettings({})
+    host.watch('settings')
+    return actionSettings(await call<ActionSettings>(host,'settings.get'))
+  },
+  setActions:async ([prior,automatic,ids],_store,_storage,host)=>{
+    const current=actionSettings(await call<ActionSettings>(host,'settings.get'))
+    if (current.automatic!==prior.automatic || current.inline.length!==prior.inline.length ||
+        current.inline.some((id,i)=>id!==prior.inline[i])) throw Error('Actions changed')
+    const patch=automatic ? {clear:['inlineMessageActions']} : {inlineMessageActions:ids}
+    return actionSettings(await call<ActionSettings>(host,'settings.set',patch))
+  },
   connection: async (_, _store, _storage, host) => {
     if (!host?.available) return {available:false,connected:false}
     host.watch('connection')

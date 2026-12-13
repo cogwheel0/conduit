@@ -1091,6 +1091,67 @@ test "a LibreChat outage leaves another connection unselected until the user pic
   expect state modelName == "Elm"
   expect enabled "send"
 
+test "Message Actions can move everything to More and restore automatic placement"
+  answer source preferences with {"advanced":false,"mode":"system","enter":false,"temporary":false,"notesButton":true,"notes":true,"defaultId":""}
+  answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
+  answer source actionSettings with {"automatic":true,"inline":["copy","tts"],"offered":["copy","tts","delete"]}
+  clock data
+  tap "settings"
+  clock settle
+  tap "message-actions"
+  clock data
+  clock settle
+  expect disabled "reset-actions"
+  expect tree missing "inline-copy"
+  answer source setActions with {"automatic":false,"inline":["copy","tts"],"offered":["copy","tts","delete"]}
+  tap "automatic-actions"
+  answer source actionSettings with {"automatic":false,"inline":["copy","tts"],"offered":["copy","tts","delete"]}
+  clock data
+  expect tree has "grip-copy"
+  expect tree missing "up-action-copy"
+  answer source setActions with {"automatic":false,"inline":["tts","copy"],"offered":["copy","tts","delete"]}
+  tap "up-action-tts"
+  answer source actionSettings with {"automatic":false,"inline":["tts","copy"],"offered":["copy","tts","delete"]}
+  clock data
+  expect tree has "up-action-copy"
+  expect tree missing "up-action-tts"
+  expect tree has "more-delete"
+  fail source setActions times 1
+  tap "inline-copy"
+  clock data
+  expect tree has "retry-actions"
+  answer source actionSettings with {"automatic":false,"inline":[],"offered":["copy","tts","delete"]}
+  tap "retry-actions"
+  clock data
+  expect tree missing "grip-copy"
+  expect enabled "more-copy"
+  expect disabled "more-tts"
+  answer source setActions with {"automatic":true,"inline":["copy","tts"],"offered":["copy","tts","delete"]}
+  tap "reset-actions"
+  answer source actionSettings with {"automatic":true,"inline":["copy","tts"],"offered":["copy","tts","delete"]}
+  clock data
+  expect disabled "reset-actions"
+  tap "actions-done"
+  clock settle
+  expect tree has "message-actions"
+
+test "Message Actions keep statistics in More and hide empty menus on read-only answers"
+  answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
+  answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
+  tap "chat-a"
+  clock settle
+  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","author":"Bamboo","body":"First","files":[],"report":false,"mine":false,"inlineCount":0,"actions":[{"id":"usage","enabled":true},{"id":"fork","enabled":true}],"queued":null,"usage":{"percent":"25%","used":"128","total":"512","generationRate":"18.4","generationTokens":"0","promptRate":"","promptTokens":"","reasoningTokens":"","totalTokens":"128","totalSeconds":"0.64","queueSeconds":"0.005","loadSeconds":"","incomplete":true},"sections":[],"versions":[],"editable":false,"comparison":[],"suggestions":[]},{"id":"seed","author":"Elm","body":"Next","files":[],"report":false,"mine":false,"inlineCount":0,"actions":[{"id":"fork","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"comparison":[],"suggestions":[]}],"branchable":false,"deletable":true,"continuable":false,"readOnly":true,"streaming":false,"error":false}
+  clock data
+  expect tree missing "usage-leaf"
+  expect tree missing "answer-more-seed"
+  tap "answer-more-leaf"
+  clock settle
+  expect tree missing "more-fork-leaf"
+  tap "more-usage-leaf"
+  clock settle
+  expect text "generation-count" == "0"
+
 test "answer actions belong to the message chosen by the core"
   answer source chats with {"rows":[{"id":"a","title":"Garden","archived":false,"pinned":false,"local":false,"unread":false,"editable":true,"snippet":"","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"more":false,"archived":0,"expanded":false,"complete":true,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}

@@ -10,7 +10,7 @@ and backends have the feature.
 
 | Surface | Owes |
 | --- | --- |
-| Message Actions | Use the current answer’s `inlineActionIds` and `moreActionIds` in order, with availability from `footerActions`. Refresh after `settings.changed`. |
+| Message Actions | Verify drag reordering on iPhone, iPad and Mac, and the full settings and answer flow on iPad. |
 | Sign-in | Server discovery, SSO and proxy authentication, recovery, certificate and connection options, and a way back from connection errors. |
 | Sidebar | Persistent folder expansion, multiple selections, shares, account-scoped search filters, and full archived history. |
 | Folder pages | Sharing and access changes, offline knowledge availability and verification of scheduled task run times and failures. Check the blank system prompt label and knowledge search field with TalkBack on both Android builds. |
@@ -23,7 +23,7 @@ and backends have the feature.
 | Composer | Physical camera capture, sending from system photo selection, image conversion, per-file upload progress and cancellation, real provider PDF verification and reasons for server upload failures, recordings, mentions, prompt and tool selection, expanded editing, and queue recovery with files. |
 | Voice | Dictation, playback, calls, device routing and background controls where the host provides them. |
 | Notes | Previews and downloads, upload progress and cancellation, recordings, conflict resolution, sharing, permission changes and offline editing. |
-| Settings | The core's page descriptions, account and chat data, appearance and accessibility, image model defaults and per-model prompts, message actions, privacy, notifications and integrations. |
+| Settings | The core's page descriptions, account and chat data, appearance and accessibility, image model defaults and per-model prompts, privacy, notifications and integrations. |
 | Connectivity | Show live-update health from chat as well as Settings, report sync state and surface conflicts and queued sends across conversations. |
 | Navigation | Tablet and split-view layouts, including two controls reported covered on the unfolded iPhone Duo empty chat list. Keyboard and focus navigation, deep links, large type, screen-reader navigation and long-list performance across screens. |
 

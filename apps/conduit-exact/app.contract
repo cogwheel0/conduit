@@ -9,6 +9,7 @@ routes nav
     settings "/settings"
       defaults "/defaults"
     personalPrompt "/personal-prompt"
+    messageActions "/message-actions"
     folders "/folders"
     project "/project"
     actions "/actions"
@@ -438,6 +439,11 @@ shape Catalog
   groups: ModelGroup[]
   canPin: bool
 
+shape ActionSettings
+  automatic: bool
+  inline: string[]
+  offered: string[]
+
 shape FooterAction
   id: string
   enabled: bool
@@ -559,9 +565,14 @@ shape Message
   body: string
   author: string
   actions: FooterAction[]
+  inlineCount: option<number>
   mine: bool
   report: bool
   files: MessageFile[]
+
+fn actionTitle(id: string): string = id == "copy" ? t("copy") : id == "regenerate" ? t("regenerate") : id == "retry" ? t("retry") : id == "retry-without-effort" ? t("retryWithoutReasoningEffort") : id == "tts" ? t("ttsListen") : id == "usage" ? t("usageInfo") : id == "merge" ? t("chatMergeResponsesAction") : id == "stop-merge" ? t("chatMergeStopAction") : id == "fork" ? t("chatBranchForkChat") : id == "share" ? t("shareSystemSheet") : id == "delete" ? t("delete") : id
+fn inlineEnd(m: Message): number = match m.inlineCount { case some(n) => n, case none => m.actions.length }
+fn moreFor(m: Message, share: bool, readOnly: bool): FooterAction[] = m.actions.slice(inlineEnd(m)).filter(a => a.id == "copy" or (a.id == "share" and share) or (a.id == "usage" and m.usage != none) or (not readOnly and (a.id == "delete" or a.id == "fork" or a.id == "retry" or a.id == "retry-without-effort" or a.id == "regenerate" or (m.comparison.length > 0 and (a.id == "merge" or a.id == "stop-merge")))))
 
 fn displayed(m: Message, picks: string[]): ComparedAnswer = match m.comparison.filter(a => picks.includes(a.id)).at(0) { case some(a) => a, case none => match m.comparison.filter(a => a.id == m.id).at(0) { case some(a) => a, case none => ComparedAnswer(index=-1, sources=[], usage=none, current=true, position=1, total=1, previous="", next="", mergeable=false, preview="", canStop=false, id=m.id, name=m.author, number=0, numbered=false, failed=false, streaming=false, body=m.body, sections=m.sections, merged="") } }
 fn alternate(a: ComparedAnswer): AnswerVersion = AnswerVersion(id=a.id, index=a.index, position=a.position, current=false, author=a.name, body=a.body, streaming=a.streaming, usage=a.usage, sources=(a.sections.filter(b => b.kind == "sources").length > 0 ? [] : a.sources), selectable=false)
@@ -630,6 +641,11 @@ component App
   resource prefs = preferences() as shape Preferences else empty()
   resource socket = connection() as shape Connection else empty()
   mutation retried as shape Reply refreshes socket, history, catalog
+  state actionAttempt = false
+  resource actionPrefs = actionSettings(top(nav).name == "messageActions") as shape ActionSettings else empty()
+  mutation actionWrite as shape ActionSettings refreshes actionPrefs, thread
+  derive changingActions = pending(actionWrite) or not current(actionPrefs)
+  derive otherActions = actionPrefs.offered.filter(id => not actionPrefs.inline.includes(id))
   mutation styled as shape Reply refreshes prefs
   mutation toggled as shape Reply refreshes prefs, destination
   derive changing = pending(styled) or pending(toggled)
@@ -1060,6 +1076,28 @@ component App
     change(applyTheme)
   action applyTheme
     setScheme(prefs.mode)
+  action editActions
+    actionAttempt = false
+    nav = push(nav, "/message-actions")
+  action refreshActions
+    actionAttempt = false
+    refresh actionPrefs
+  action saveActionOrder(autoMode: bool, order: string[])
+    if not changingActions
+      actionAttempt = true
+      send actionWrite = setActions(actionPrefs, autoMode, order)
+  action automaticActions(v: bool)
+    saveActionOrder(v, actionPrefs.inline)
+  action toggleAction(id: string, v: bool)
+    if not actionPrefs.automatic and actionPrefs.offered.includes(id)
+      let rest = actionPrefs.inline.filter(item => item != id)
+      saveActionOrder(false, v ? rest.concat([id]) : rest)
+  action moveAction(id: string, before: option<string>)
+    if not actionPrefs.automatic and actionPrefs.inline.includes(id)
+      let rest = actionPrefs.inline.filter(item => item != id)
+      let at = match before { case some(next) => rest.indexOf(next), case none => rest.length }
+      if at >= 0 and at != actionPrefs.inline.indexOf(id)
+        saveActionOrder(false, rest.slice(0, at).concat([id]).concat(rest.slice(at)))
   action settings
     accountEditor = ""
     nav = push(nav, "/settings")
@@ -1470,7 +1508,7 @@ component App
       term = ""
       nav = top(nav).name == "chat" or top(nav).name == "actions" ? replace(nav, url) : go(nav, url)
   action back
-    if not pending(pickedEffort) and not pending(pickedFast) and not profileBusy and not ratingSaving and not folderBusy and not pending(selectedVersion) and not working and not attaching and not sending and not pending(queued) and not saving
+    if not pending(actionWrite) and not pending(pickedEffort) and not pending(pickedFast) and not profileBusy and not ratingSaving and not folderBusy and not pending(selectedVersion) and not working and not attaching and not sending and not pending(queued) and not saving
       if top(nav).name == "personalPrompt"
         if not pending(writtenPrompt)
           if promptDirty and settingCurrent
@@ -2949,7 +2987,7 @@ component App
                                 text t("cancel")
                       case none
                         row flex-wrap="wrap" gap=4
-                          for a in m.actions key=a.id
+                          for a in m.actions.slice(0, inlineEnd(m)) key=a.id
                             if a.id == "copy"
                               button min-width=48 min-height=48 press=copyMessage(m.id) disabled=(not a.enabled or pending(copied)) aria-label=t("copy") testId=`copy-${m.id}`
                                 image "symbol:copy"
@@ -2974,6 +3012,32 @@ component App
                             else if not thread.readOnly and (a.id == "retry" or a.id == "retry-without-effort")
                               button min-width=48 min-height=48 press=restart(m.id, a.id) disabled=(not a.enabled or busy) testId=`${a.id}-${m.id}`
                                 text (a.id == "retry" ? t("retry") : t("retryWithoutReasoningEffort")) overflow-wrap="break-word"
+                          if moreFor(m, windowState.canShare, thread.readOnly).length > 0
+                            button min-width=48 min-height=48 popovertarget=`footer-${m.id}` aria-label=t("more") testId=`answer-more-${m.id}`
+                              image "symbol:more"
+                            column id=`footer-${m.id}` popover="auto" role="menu"
+                              for a in moreFor(m, windowState.canShare, thread.readOnly) key=a.id
+                                if a.id == "copy"
+                                  button popovertarget=`footer-${m.id}` popovertargetaction="hide" press=copyMessage(m.id) disabled=(not a.enabled or pending(copied)) testId=`more-${a.id}-${m.id}`
+                                    text actionTitle(a.id)
+                                else if a.id == "merge" or a.id == "stop-merge"
+                                  button popovertarget=`footer-${m.id}` popovertargetaction="hide" press=mergeAnswers(m, a.id) disabled=(not a.enabled or pending(restarted) or (a.id == "merge" and (busy or openAccount == "" or m.comparison.filter(v => v.mergeable).length < 2))) testId=`more-${a.id}-${m.id}`
+                                    text actionTitle(a.id)
+                                else if a.id == "usage"
+                                  button popovertarget=`footer-${m.id}` popovertargetaction="hide" press=statistics(m.id, -1) disabled=(not a.enabled) testId=`more-${a.id}-${m.id}`
+                                    text actionTitle(a.id)
+                                else if a.id == "fork"
+                                  button popovertarget=`footer-${m.id}` popovertargetaction="hide" press=branch(m.id) disabled=(not a.enabled or busy or tray.length > 0) testId=`more-${a.id}-${m.id}`
+                                    text actionTitle(a.id)
+                                else if a.id == "share"
+                                  button popovertarget=`footer-${m.id}` popovertargetaction="hide" press=shareMessage(m.id) disabled=(not a.enabled or pending(sharedText)) testId=`more-${a.id}-${m.id}`
+                                    text actionTitle(a.id)
+                                else if a.id == "delete"
+                                  button popovertarget=`footer-${m.id}` popovertargetaction="hide" press=checkDeletion(m.id) disabled=(not a.enabled or busy) destructive=true testId=`more-${a.id}-${m.id}`
+                                    text actionTitle(a.id)
+                                else if a.id == "regenerate" or a.id == "retry" or a.id == "retry-without-effort"
+                                  button popovertarget=`footer-${m.id}` popovertargetaction="hide" press=restart(m.id, a.id) disabled=(not a.enabled or busy) testId=`more-${a.id}-${m.id}`
+                                    text actionTitle(a.id)
                           if windowState.platform == "macos" and canBranch and openAccount != "" and not streaming
                             match m.rating
                               case some(vote)
@@ -3487,6 +3551,8 @@ component App
                     if prefs.mode == mode
                       image "symbol:checkmark"
               section
+                button press=editActions min-height=48 testId="message-actions"
+                  text t("messageActionsTitle") overflow-wrap="break-word"
                 button press=defaults disabled=(changing or pending(prefs) or failed(prefs)) testId="default-model" min-height=48 text-align="left"
                   column flex=1 min-width=0 align-items="flex-start"
                     text t("defaultModel") overflow-wrap="break-word"
@@ -3740,6 +3806,61 @@ component App
                       if not choosingDefault and catalog.canPin
                         button press=pinChoice(m.id, not m.pinned) disabled=modelBusy min-width=48 min-height=48 testId=`pin-model-${m.id}` aria-label=(m.pinned ? t("unpin") : t("pin"))
                           text (m.pinned ? t("unpin") : t("pin"))
+        if e.name == "messageActions"
+          column navigationKey=`${e.id}` navigationScroll="message-action-list" position="absolute" inset=0
+            header display="flex" align-items="center" gap=8 padding="8px 16px" flex-wrap="wrap"
+              button id="back" press=back disabled=pending(actionWrite) testId="actions-done"
+                text t("back")
+              h2 t("messageActionsTitle") flex="1 1 7rem" min-width=0 overflow-wrap="break-word"
+            list id="message-action-list" appearance="auto" listStyle="inset-grouped" reorderdrop=moveAction background-color="-exact-grouped-background" flex=1 min-height=0
+              if pending(actionWrite) or pending(actionPrefs)
+                section
+                  progress aria-label=t("loadingContent")
+              if failed(actionPrefs) or (actionAttempt and failed(actionWrite))
+                section
+                  button press=refreshActions min-height=48 testId="retry-actions"
+                    text t("retry")
+              if current(actionPrefs) and actionPrefs.offered.length > 0
+                section
+                  row
+                    text t("messageActionsAutomatic") flex=1 min-width=0 overflow-wrap="break-word"
+                    input type="checkbox" switch min-height=28 -exact-control-size=(windowState.platform == "macos" ? "large" : "medium") checked=actionPrefs.automatic change=automaticActions disabled=changingActions aria-label=t("messageActionsAutomatic") testId="automatic-actions"
+                  footer
+                    text t("messageActionsDescription")
+                if not actionPrefs.automatic
+                  if actionPrefs.inline.length > 0
+                    section
+                      header
+                        text t("messageActionsInline")
+                      for id, index in actionPrefs.inline key=id
+                        row gap=8 min-height=48
+                          box reorderFor="message-action-list" display="flex" min-width=48 min-height=48 align-items="center" justify-content="center" touch-action="none" aria-label=`${t("messageActionsReorder")} ${actionTitle(id)}` testId=`grip-${id}` disabled=changingActions
+                            text "≡" font="-exact-title2"
+                          column flex=1 min-width=0
+                            text actionTitle(id) overflow-wrap="break-word"
+                            if id == "tts" or (id == "share" and not windowState.canShare)
+                              text t("settingsRowNotAvailable") color="-exact-secondary-label" font="-exact-footnote" overflow-wrap="break-word"
+                          if index > 0
+                            button press=moveAction(id, actionPrefs.inline.at(index - 1)) aria-label=t("folderProjectMoveUp", name=actionTitle(id)) min-width=48 min-height=48 disabled=changingActions testId=`up-action-${id}`
+                              text "↑"
+                          input type="checkbox" switch min-height=28 -exact-control-size=(windowState.platform == "macos" ? "large" : "medium") checked=true change=toggleAction(id) disabled=changingActions aria-label=actionTitle(id) testId=`inline-${id}`
+                  if otherActions.length > 0
+                    section
+                      header
+                        text t("more")
+                      for id in otherActions key=id
+                        row gap=8 min-height=48
+                          column flex=1 min-width=0
+                            text actionTitle(id) overflow-wrap="break-word"
+                            if id == "tts" or (id == "share" and not windowState.canShare)
+                              text t("settingsRowNotAvailable") color="-exact-secondary-label" font="-exact-footnote" overflow-wrap="break-word"
+                          input type="checkbox" switch min-height=28 -exact-control-size=(windowState.platform == "macos" ? "large" : "medium") checked=false change=toggleAction(id) disabled=(changingActions or id == "tts" or (id == "share" and not windowState.canShare)) aria-label=actionTitle(id) testId=`more-${id}`
+                section
+                  button press=automaticActions(true) min-height=48 disabled=(changingActions or actionPrefs.automatic) testId="reset-actions"
+                    text t("messageActionsReset") overflow-wrap="break-word"
+              else if not pending(actionPrefs) and not failed(actionPrefs)
+                section
+                  text t("settingsRowNotAvailable") overflow-wrap="break-word"
         if e.name == "personalPrompt"
           column navigationKey=`${e.id}` position="absolute" inset=0
             header display="flex" align-items="center" gap=8 padding="8px 16px" flex-wrap="wrap"
