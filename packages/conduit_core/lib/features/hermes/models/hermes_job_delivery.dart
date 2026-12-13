@@ -6,6 +6,42 @@ import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 /// Hermes' "save only" target: the run is kept in Hermes and sent nowhere.
 const String kHermesLocalDeliveryTarget = 'local';
 
+/// The plugin's name in the Hermes plugin hub.
+const String kConduitHermesPluginName = 'conduit';
+
+/// The `deliver` value of a Hermes cron job with Conduit pushes on or off.
+///
+/// `deliver` is a comma-separated list of targets; empty means `local`.
+/// Turning pushes on appends `conduit`, turning them off removes it.
+String hermesDeliverWithConduit(String? deliver, {required bool notify}) {
+  final targets = [
+    for (final part in (deliver ?? '').split(','))
+      if (part.trim().isNotEmpty) part.trim(),
+  ];
+  if (targets.isEmpty) targets.add(kHermesLocalDeliveryTarget);
+  targets.removeWhere((target) => target == kConduitHermesPluginName);
+  if (notify) {
+    targets.add(kConduitHermesPluginName);
+  } else if (targets.isEmpty) {
+    targets.add(kHermesLocalDeliveryTarget);
+  }
+  return targets.join(',');
+}
+
+/// Saving a checklist preserves the existing push setting. Leave a
+/// matching list untouched so a save cannot reorder its targets.
+String hermesJobDeliverKeepingNotifyMe(
+  String deliver, {
+  required bool notify,
+}) => hermesDeliverIncludesConduit(deliver) == notify
+    ? deliver
+    : hermesDeliverWithConduit(deliver, notify: notify);
+
+/// Whether a cron job's [deliver] includes Conduit pushes.
+bool hermesDeliverIncludesConduit(String? deliver) => (deliver ?? '')
+    .split(',')
+    .any((part) => part.trim() == kConduitHermesPluginName);
+
 const String _botChatToken = 'bot-chat';
 const String _roomPrefix = 'room:';
 const int _maxDeliveryNameCharacters = 256;
@@ -170,6 +206,12 @@ class HermesDeliveryOptions {
   ]);
 
   final List<HermesDeliveryOption> options;
+
+  /// Push is controlled separately from the job editor's checklist.
+  HermesDeliveryOptions get checklist => HermesDeliveryOptions([
+    for (final option in options)
+      if (option.target != kConduitHermesPluginName) option,
+  ]);
 
   HermesDeliveryOption? optionFor(String target) {
     for (final option in options) {

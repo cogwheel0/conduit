@@ -185,6 +185,27 @@ enum HermesRoomRouting {
   };
 }
 
+/// Older gateways omit routing. Keep an existing auto selection visible
+/// even when the driver has not reported its modes yet.
+List<HermesRoomRouting> hermesRoomRoutingModes(
+  HermesRoomRouting? current,
+  Set<HermesRoomRouting>? advertised,
+) => current == null
+    ? const []
+    : [
+        HermesRoomRouting.everyone,
+        HermesRoomRouting.lead,
+        if (current == HermesRoomRouting.auto ||
+            (advertised?.contains(HermesRoomRouting.auto) ?? false))
+          HermesRoomRouting.auto,
+      ];
+
+/// Remember the last lead across mode changes until the draft is saved.
+String? hermesRoomLeadOnRoutingChange(
+  String? lead,
+  List<HermesRoomMember> members,
+) => lead ?? members.firstOrNull?.memberId;
+
 /// A room's purpose, shared notes, and routing (`groups.state.context`).
 class HermesRoomContext {
   const HermesRoomContext({

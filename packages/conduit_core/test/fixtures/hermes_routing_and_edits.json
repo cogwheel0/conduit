@@ -1,0 +1,54 @@
+{
+  "about":"Members are in roster order. Omitted booleans are false except enabled, scheduling and deliveryEditable. Carets count UTF-16 units. Job saves start with the fields below, then apply changes. Null patch fields are omitted on the server. notifyChange is a separate operation after a successful save.",
+  "members":[
+    {"member_id":"a","profile":"reef","display_name":"Coral"},
+    {"member_id":"b","profile":"eve"},
+    {"member_id":"c","profile":"cove"},
+    {"member_id":"d","profile":"bay"},
+    {"member_id":"e","profile":"delta"},
+    {"member_id":"f","profile":"cape"}
+  ],
+  "routing":[
+    {"advertised":["auto"],"expected":{"modes":[]}},
+    {"current":"everyone","expected":{"modes":["everyone","lead"],"nextLead":"a"}},
+    {"current":"lead","lead":"c","advertised":["auto"],"expected":{"modes":["everyone","lead","auto"],"nextLead":"c"}},
+    {"current":"auto","advertised":[],"expected":{"modes":["everyone","lead","auto"],"nextLead":"a"}},
+    {"current":"everyone","emptyRoster":true,"expected":{"modes":["everyone","lead"],"nextLead":null}}
+  ],
+  "targets":[
+    {"text":"@","expected":["reef","eve","cove","bay","delta","everyone"]},
+    {"text":"🌊 @Ev now","caret":6,"expected":["eve","everyone"]},
+    {"text":"@Co","expected":["reef","cove"]},
+    {"text":"@ve","expected":["eve","cove"]},
+    {"text":"x@ev","expected":[]},
+    {"text":"@","enabled":false,"expected":[]}
+  ],
+  "composer":[
+    {"text":"  ","canStop":true,"expected":{"send":null,"stop":true}},
+    {"text":" @reef tide ","canStop":true,"expected":{"send":"@reef tide","stop":false}},
+    {"text":"tide","sending":true,"expected":{"send":null,"stop":false}},
+    {"text":"tide","enabled":false,"expected":{"send":null,"stop":false}},
+    {"text":"","sending":true,"canStop":true,"expected":{"send":null,"stop":false}}
+  ],
+  "deliveryRooms":[
+    {"profile":"tide-2","targets":[{"id":"conduit"},{"id":"mail","home_target_set":false}],"rooms":[{"room_id":"bay:one"},{"room_id":"bay:one"},{"room_id":"shore","disbanded_at":1}],"expected":[["local","local",true],["mail","platform",false],["room:bay:one@tide-2","room",true]]},
+    {"profile":"bad profile","rooms":[{"room_id":"bay"}],"expected":[["local","local",true]]},
+    {"profile":"tide","rooms":[{"room_id":"bad/other"}],"saved":"room:lost@tide,room:bad@,conduit","expected":[["local","local",true],["room:lost@tide","room",true],["room:bad@","other",true]]}
+  ],
+  "fields":{"name":" Tide ","prompt":" List shells ","schedule":" weekdays at noon "},
+  "jobs":[
+    {"notify":true,"expected":{"opened":"local","reserved":8,"edited":false,"deliver":"local","catchUp":"hermesDefault","notify":true,"notifyChange":true}},
+    {"notify":false,"scheduling":false,"expected":{"opened":"local","reserved":8,"edited":false,"deliver":null,"catchUp":null,"notify":false,"notifyChange":null}},
+    {"editing":true,"deliver":"origin, conduit, origin,local","notify":true,"change":{"deliver":"local,origin"},"expected":{"opened":"origin,local","reserved":8,"edited":false,"deliver":null,"catchUp":null,"notify":true,"notifyChange":null}},
+    {"editing":true,"deliver":"conduit","notify":true,"change":{"deliver":"room:bay@tide","catchUp":"runOnce","notify":false},"expected":{"opened":"local","reserved":8,"edited":true,"deliver":"room:bay@tide,conduit","catchUp":"runOnce","notify":false,"notifyChange":false}},
+    {"editing":true,"deliver":"origin","catchUp":"skip","notify":false,"change":{"notify":true},"expected":{"opened":"origin","reserved":8,"edited":true,"deliver":null,"catchUp":null,"notify":true,"notifyChange":true}},
+    {"editing":true,"deliveryEditable":false,"change":{"deliver":"origin","catchUp":"skip"},"expected":{"opened":"local","reserved":0,"edited":true,"deliver":null,"catchUp":"skip","notify":null,"notifyChange":null}},
+    {"editing":true,"notify":true,"notifyUnavailable":true,"deliver":"conduit,origin","change":{"deliver":"origin,local"},"expected":{"opened":"origin","reserved":8,"edited":true,"deliver":"origin,local,conduit","catchUp":null,"notify":null,"notifyChange":null}},
+    {"editing":true,"scheduling":false,"change":{"deliver":"origin","catchUp":"skip","name":" Current "},"expected":{"opened":"local","reserved":0,"edited":true,"deliver":null,"catchUp":null,"notify":null,"notifyChange":null}}
+  ],
+  "validation":[
+    {"name":" ","prompt":" ","schedule":" ","expected":{"name":"required","prompt":"required","schedule":"required"}},
+    {"name":"🌊","repeat":201,"schedule":"90 25 * * *","expected":{"name":"tooLong","prompt":null,"schedule":"invalidSchedule"}},
+    {"name":"🌊","repeat":200,"schedule":"2028-02-29","expected":{"name":null,"prompt":null,"schedule":null}}
+  ]
+}
