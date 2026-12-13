@@ -6,7 +6,8 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import 'package:conduit_core/features/support/support_links.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/toggle_filter.dart';
-import 'package:conduit_core/auth/api_auth_interceptor.dart' show ApiAuthSnapshot;
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show ApiAuthSnapshot;
 import 'package:conduit_core/models/interface_settings.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/persistence/account_scoped_preferences.dart';
@@ -15,6 +16,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/model_system_prompt.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:dio/dio.dart' show DioException;
 import 'package:riverpod/riverpod.dart';
 
 import 'event_bus.dart';
@@ -566,7 +568,21 @@ final class CoreSettingsService {
       _modelPrompt(_requireApi(), ref);
 
   Future<ModelPrompt> _modelPrompt(ApiService api, ModelPromptRef ref) async {
-    final detail = await api.getModelRecord(ref.modelId);
+    final Map<String, dynamic>? detail;
+    try {
+      detail = await api.getModelRecord(ref.modelId);
+    } on DioException {
+      throw const RpcError(
+        code: ConduitErrorCodes.connectionFailed,
+        args: {'reason': 'fetchFailed'},
+        retryable: true,
+      );
+    } on FormatException {
+      throw const RpcError(
+        code: ConduitErrorCodes.connectionFailed,
+        args: {'reason': 'fetchFailed'},
+      );
+    }
     if (detail == null) return ModelPrompt(modelId: ref.modelId);
     return ModelPrompt(
       modelId: ref.modelId,
@@ -598,6 +614,7 @@ final class CoreSettingsService {
     if (!current.editable || !current.writable) {
       throw RpcError(
         code: ConduitErrorCodes.conflict,
+        args: {'reason': current.editable ? 'readOnly' : 'missingRecord'},
         debugMessage: current.editable
             ? 'no write access to ${edit.modelId}'
             : '${edit.modelId} has no editable server record',
