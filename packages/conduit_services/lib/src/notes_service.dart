@@ -28,6 +28,7 @@ import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
@@ -1031,7 +1032,7 @@ final class NotesService {
 
   static String _preview(String markdown) {
     final text = markdown.trim();
-    return text.length <= 200 ? text : '${text.substring(0, 200)}…';
+    return text.length <= 200 ? text : '${takeUtf16Prefix(text, 200)}…';
   }
 }
 

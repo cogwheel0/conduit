@@ -151,6 +151,33 @@ void main() {
       },
     );
 
+    test('note summaries never split an emoji at the preview limit', () async {
+      final notes = NotesService(container);
+      addTearDown(notes.close);
+      final prefix = 'a' * 198;
+      for (final (id, body, expected) in [
+        ('fits', '$prefix🌱', '$prefix🌱'),
+        ('after', '$prefix🌱b', '$prefix🌱…'),
+        ('across', '${prefix}b🌱', '${prefix}b…'),
+      ]) {
+        await first
+            .into(first.notes)
+            .insert(
+              serverToNoteRow({
+                'id': id,
+                'title': 'Seedlings',
+                'data': {
+                  'content': {'md': body},
+                },
+                'created_at': 1,
+                'updated_at': 1,
+              }).copyWith(dirtyData: const Value(true)),
+            );
+        final summary = (await notes.get(id))!.summary;
+        expect(summary.preview, expected, reason: id);
+      }
+    });
+
     test('keeps a note opened under one account out of the next', () async {
       // An edit of account A's note still waiting for its outbox: opened
       // from this computer's copy.
