@@ -22,6 +22,7 @@ routes nav
     rating "/rating"
     serverFiles "/server-files"
     fileLimits "/file-limits"
+    draftPhoto "/draft-photo"
 
 shape Draft
   id: string
@@ -509,6 +510,9 @@ component App
   derive dirty = match editor { case some(o) => noteTitle != o.title or noteBody != o.body or (o.id == "" and noteBody != ""), case none => false }
   derive saving = notePick or pending(fileUpdate) or pending(opened) or pending(written) or pending(erased) or pending(pinned)
   state tray: Attachment[] = []
+  state previewId = ""
+  derive draftPhotos = mismatch or folderMismatch ? [] : tray.filter(f => f.preview != "")
+  derive photoIndex = draftPhotos.map(f => f.id).indexOf(previewId)
   state remainingFiles: UploadPick[] = []
   state picking = false
   state fileOwnerChanged = false
@@ -1654,6 +1658,17 @@ component App
     if tray.filter(f => f.id == id and f.target != "openWebUi").length > 0
       send released = releaseFiles([id])
     tray = tray.filter(f => f.id != id)
+  action previewPhoto(id: string)
+    if not busy and draftPhotos.map(f => f.id).includes(id)
+      previewId = id
+      nav = push(nav, "/draft-photo")
+  action movePhoto(offset: number)
+    let index = photoIndex + offset
+    if photoIndex >= 0 and index >= 0 and index < draftPhotos.length
+      match draftPhotos.at(index)
+        case some(file)
+          previewId = file.id
+        case none
   action clearTray
     captureAttempted = false
     remainingFiles = []
@@ -2485,8 +2500,9 @@ component App
                           text t("removeFile")
                   for file in tray key=file.id
                     row padding="4px 12px"
-                      if file.preview != "" and not mismatch
-                        image file.preview width=80 height=60 border-radius=6 object-fit="cover" alt="" testId=`thumbnail-${file.id}`
+                      if file.preview != "" and not mismatch and not folderMismatch
+                        button press=previewPhoto(file.id) disabled=busy padding=0 aria-label=`${t("preview")} ${file.name}` testId=`preview-${file.id}`
+                          image file.preview width=80 height=60 border-radius=6 object-fit="cover" alt="" testId=`thumbnail-${file.id}`
                       text (file.owner == "" or file.owner == openAccount ? file.name : t("attachments")) flex=1 overflow-wrap="break-word"
                       button min-width=48 min-height=48 press=removeFile(file.id) disabled=busy aria-label=t("removeFile") testId=`discard-${file.id}`
                         image "symbol:delete"
@@ -2539,6 +2555,22 @@ component App
                 else
                   button min-width=48 min-height=48 press=post disabled=(not canSend or busy or targetModel == "" or failed(thread) or pending(thread)) buttonStyle="filled" margin="4px 0" retainFocus=true aria-label=t("send") testId="send"
                     image "symbol:send"
+        if e.name == "draftPhoto"
+          column navigationKey=`${e.id}` navigationPresentation="fullscreen" navigationBar="none" position="absolute" inset=0
+            row align-items="center" flex-wrap="wrap" gap=8 padding="8px 12px"
+              button id="back" min-width=48 min-height=48 press=back testId="close-preview"
+                text t("close")
+              if photoIndex >= 0 and draftPhotos.length > 1
+                text t("imageViewerPosition", current=photoIndex + 1, total=draftPhotos.length) flex=1 min-width=0 aria-live="polite" testId="preview-position"
+                button min-width=48 min-height=48 press=movePhoto(-1) disabled=(photoIndex == 0) aria-label=t("previousLabel") aria-keyshortcuts="ArrowLeft" testId="previous-photo"
+                  image "symbol:back"
+                button min-width=48 min-height=48 press=movePhoto(1) disabled=(photoIndex + 1 == draftPhotos.length) aria-label=t("nextLabel") aria-keyshortcuts="ArrowRight" testId="next-photo"
+                  image "symbol:forward-chevron"
+            if photoIndex < 0
+              text t("attachmentOwnerChanged") role="alert" padding=16 overflow-wrap="break-word"
+            else
+              for photo in draftPhotos.filter(f => f.id == previewId) key=photo.id
+                DraftPhoto(file=photo)
         if e.name == "fileLimits"
           column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="limit-list" position="absolute" inset=0
             header display="flex" align-items="center" padding="8px 12px" gap=8 flex-wrap="wrap"
@@ -3177,3 +3209,29 @@ component App
           text t("cancel")
         button commandfor="sign-out" command="close" press=signOut testId="confirm-sign-out" destructive=true
           text t("signOut")
+
+component DraftPhoto
+  props
+    file: Attachment
+  state zoom = 1
+  state unreadable = false
+  action zoomed(x: number, y: number, event: ScrollEvent)
+    zoom = event.scrollZoom
+  action zoomTo(scale: number)
+    zoom = scale
+  action imageFailed(message: string)
+    unreadable = true
+
+  view
+    column flex=1 min-height=0
+      if unreadable
+        text t("unableToLoadImage") role="alert" padding=16 testId="preview-error"
+      else
+        scroll testId="preview-scroll" flex=1 min-height=0 width="100%" -exact-max-zoom=4 scrollZoom=zoom scroll=zoomed
+          image file.preview alt=file.name width="100%" height="100%" object-fit="contain" testId="preview-image" error=imageFailed
+        row align-items="center" justify-content="center" gap=12 padding=8
+          button min-width=48 min-height=48 press=zoomTo(1) aria-pressed=(zoom == 1) testId="zoom-fit"
+            text "1×"
+          text `${round(zoom * 100)}%` testId="zoom-level" font-variant-numeric="tabular-nums"
+          button min-width=48 min-height=48 press=zoomTo(2) aria-pressed=(zoom == 2) testId="zoom-double"
+            text "2×"

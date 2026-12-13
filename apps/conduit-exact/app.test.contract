@@ -150,7 +150,7 @@ test "image-only models accept photos from the library or camera and preserve dr
   answer source chats with {"rows":[],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   answer source attachmentTarget with {"files":false,"images":true,"serverFiles":false,"compare":false,"id":"device","backend":"device"}
-  answer source uploadFiles with [{"preview":"","owner":"","id":"photo","name":"Photo.jpg","size":12,"image":true,"model":"elm","chat":"new","target":"device"}]
+  answer source uploadFiles with [{"preview":"app:/tmp/picked/photo-2.jpg","owner":"","id":"photo","name":"Photo.jpg","size":12,"image":true,"model":"elm","chat":"new","target":"device"}]
   clock data
   tap "new"
   clock settle
@@ -182,6 +182,37 @@ test "image-only models accept photos from the library or camera and preserve dr
   clock data
   clock settle
   expect tree has "discard-photo"
+  answer source uploadFiles with [{"preview":"app:/tmp/picked/photo-3.jpg","owner":"","id":"second","name":"Photo.jpg","size":12,"image":true,"model":"elm","chat":"new","target":"device"}]
+  tap "attach"
+  clock settle
+  tap "choose-camera"
+  tap "@camera-app" take
+  clock data
+  clock settle
+  tap "preview-photo"
+  clock settle
+  expect disabled "previous-photo"
+  expect enabled "next-photo"
+  expect tree has "preview-image"
+  tap "zoom-double"
+  clock settle
+  expect text "zoom-level" == "200%"
+  tap "next-photo"
+  clock settle
+  expect text "zoom-level" == "100%"
+  expect disabled "next-photo"
+  tap "previous-photo"
+  clock settle
+  tap "close-preview"
+  clock settle
+  tap "preview-second"
+  clock settle
+  expect disabled "next-photo"
+  back
+  clock settle
+  expect tree has "discard-photo"
+  expect tree has "discard-second"
+  expect text "composer" == "Fern"
   expect enabled "send"
 
 test "Direct file limits reflect the tray and close without losing the draft"
