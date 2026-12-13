@@ -524,14 +524,15 @@ component App
   state pictureOwner = ""
   state pictureChat = ""
   state pictureMessage = ""
-  state pictureId = ""
-  state pictureName = ""
-  mutation loadedPicture as shape Picture then pictureReady
+  state pictureFiles: MessageFile[] = []
+  mutation loadedPicture as shape Picture queue then pictureReady
   mutation closedPicture as shape Reply
-  derive pictureCurrent = top(nav).name == "picture" and pictureOwner != "" and current(people) and pictureOwner == openAccount and active == pictureChat
+  derive viewingSaved = top(nav).name == "picture"
+  derive pictureCurrent = viewingSaved and pictureOwner != "" and current(people) and pictureOwner == openAccount and active == pictureChat
   derive draftPhotos = mismatch or folderMismatch ? [] : tray.filter(f => f.preview != "")
-  derive photoIndex = draftPhotos.map(f => f.id).indexOf(previewId)
-  task showSelectedPhoto when top(nav).name == "draftPhoto" and photoIndex >= 0 and draftPhotos.length > 1 key=previewId
+  derive photoIds = viewingSaved ? (pictureCurrent ? pictureFiles.map(f => f.picture) : []) : draftPhotos.map(f => f.id)
+  derive photoIndex = photoIds.indexOf(previewId)
+  task showSelectedPhoto when (viewingSaved or top(nav).name == "draftPhoto") and photoIndex >= 0 and photoIds.length > 1 key=previewId
     change(alignPhoto)
   state remainingFiles: UploadPick[] = []
   state picking = false
@@ -1241,7 +1242,8 @@ component App
       else if top(nav).name == "picture"
         send closedPicture = closeImage()
         pictureOwner = ""
-        pictureName = ""
+        pictureFiles = []
+        previewId = ""
         nav = back(nav)
       else if top(nav).name == "rating"
         closeRating()
@@ -1687,27 +1689,30 @@ component App
     if not busy and draftPhotos.map(f => f.id).includes(id)
       previewId = id
       nav = push(nav, "/draft-photo")
-  action openPicture(message: string, file: MessageFile)
+  action openPicture(message: Message, file: MessageFile)
     if current(people) and current(thread) and openAccount != "" and file.picture != "" and not pending(loadedPicture) and not pending(closedPicture)
       pictureOwner = openAccount
       pictureChat = active
-      pictureMessage = message
-      pictureId = file.picture
-      pictureName = file.name
+      pictureMessage = message.id
+      let ids = message.files.map(f => f.picture)
+      pictureFiles = message.files.filter((f, i) => f.picture != "" and ids.indexOf(f.picture) == i)
+      previewId = file.picture
       nav = push(nav, "/picture")
-      send loadedPicture = savedImage(openAccount, active, message, file.picture)
+      send loadedPicture = savedImage(openAccount, active, message.id, file.picture)
   action retryPicture
-    if pictureCurrent and not pending(loadedPicture)
-      send loadedPicture = savedImage(pictureOwner, pictureChat, pictureMessage, pictureId)
+    if pictureCurrent and photoIndex >= 0 and not pending(loadedPicture)
+      send loadedPicture = savedImage(pictureOwner, pictureChat, pictureMessage, previewId)
   action pictureReady
     if top(nav).name != "picture" or active != pictureChat or (current(people) and pictureOwner != openAccount)
       send closedPicture = closeImage()
   action movePhoto(offset: number)
     let index = photoIndex + offset
-    if photoIndex >= 0 and index >= 0 and index < draftPhotos.length
-      match draftPhotos.at(index)
-        case some(file)
-          previewId = file.id
+    if offset != 0 and photoIndex >= 0 and index >= 0 and index < photoIds.length
+      match photoIds.at(index)
+        case some(id)
+          previewId = id
+          if pictureCurrent
+            send loadedPicture = savedImage(pictureOwner, pictureChat, pictureMessage, id)
         case none
   action alignPhoto
     if photoIndex >= 0
@@ -2246,7 +2251,7 @@ component App
                       text m.author font="-exact-headline" padding="4px 14px" overflow-wrap="break-word" testId=`author-${reply.id}`
                     for file in m.files key=file.id
                       if file.picture != "" and current(people) and openAccount != ""
-                        button min-height=48 press=openPicture(m.id, file) disabled=(pending(loadedPicture) or pending(closedPicture) or not current(thread)) aria-label=`${t("preview")} ${file.name}` testId=`picture-${m.id}-${file.id}`
+                        button min-height=48 press=openPicture(m, file) disabled=(pending(loadedPicture) or pending(closedPicture) or not current(thread)) aria-label=`${t("preview")} ${file.name}` testId=`picture-${m.id}-${file.id}`
                           text file.name overflow-wrap="break-word"
                       else
                         text file.name font="-exact-footnote" overflow-wrap="break-word"
@@ -2608,45 +2613,50 @@ component App
                 else
                   button min-width=48 min-height=48 press=post disabled=(not canSend or busy or targetModel == "" or failed(thread) or pending(thread)) buttonStyle="filled" margin="4px 0" retainFocus=true aria-label=t("send") testId="send"
                     image "symbol:send"
-        if e.name == "picture"
-          column navigationKey=`${e.id}` navigationPresentation="fullscreen" navigationBar="none" position="absolute" inset=0
-            row align-items="center" padding="8px 12px"
-              button id="back" min-width=48 min-height=48 press=back testId="close-picture"
-                text t("close")
-            if not pictureCurrent
-              text t("attachmentOwnerChanged") role="alert" padding=16 overflow-wrap="break-word"
-            else if pending(loadedPicture)
-              progress aria-label=t("loadingContent")
-            else if failed(loadedPicture)
-              text t("unableToLoadImage") role="alert" padding=16 testId="picture-failed"
-              button min-height=48 press=retryPicture testId="retry-picture"
-                text t("retry")
-            else
-              match loadedPicture
-                case some(item)
-                  PhotoViewer(source=item.path, name=pictureName, canShare=windowState.canShareFiles)
-                case none
-        if e.name == "draftPhoto"
+        if e.name == "draftPhoto" or e.name == "picture"
           column navigationKey=`${e.id}` navigationPresentation="fullscreen" navigationBar="none" position="absolute" inset=0
             row align-items="center" flex-wrap="wrap" gap=8 padding="8px 12px"
-              button id="back" min-width=48 min-height=48 press=back testId="close-preview"
+              button id="back" min-width=48 min-height=48 press=back testId=(viewingSaved ? "close-picture" : "close-preview")
                 text t("close")
-              if photoIndex >= 0 and draftPhotos.length > 1
-                text t("imageViewerPosition", current=photoIndex + 1, total=draftPhotos.length) flex=1 min-width=0 aria-live="polite" testId="preview-position"
-                button min-width=48 min-height=48 press=movePhoto(-1) disabled=(photoIndex == 0) aria-label=t("previousLabel") aria-keyshortcuts="ArrowLeft" testId="previous-photo"
-                  image "symbol:back"
-                button min-width=48 min-height=48 press=movePhoto(1) disabled=(photoIndex + 1 == draftPhotos.length) aria-label=t("nextLabel") aria-keyshortcuts="ArrowRight" testId="next-photo"
-                  image "symbol:forward-chevron"
+              if photoIndex >= 0 and photoIds.length > 1
+                text t("imageViewerPosition", current=photoIndex + 1, total=photoIds.length) flex="1 1 auto" min-width=0 aria-live="polite" testId="preview-position"
+                row gap=8 align-items="center"
+                  button min-width=48 min-height=48 press=movePhoto(-1) disabled=(photoIndex == 0) aria-label=t("previousLabel") aria-keyshortcuts="ArrowLeft" testId="previous-photo"
+                    image "symbol:back"
+                  button min-width=48 min-height=48 press=movePhoto(1) disabled=(photoIndex + 1 == photoIds.length) aria-label=t("nextLabel") aria-keyshortcuts="ArrowRight" testId="next-photo"
+                    image "symbol:forward-chevron"
             if photoIndex < 0
               text t("attachmentOwnerChanged") role="alert" padding=16 overflow-wrap="break-word"
             else
               scroll id="photo-pages" testId="photo-pages" flex=1 min-height=0 width="100%" display="flex" overflow-x="auto" overflow-y="hidden" scroll-snap-type="x mandatory" scrollend=settlePhoto
-                for photo, index in draftPhotos key=photo.id
+                for id, index in photoIds key=id
                   column id=`photo-page-${index}` flex="0 0 100%" min-width=0 height="100%" scroll-snap-align="start" scroll-snap-stop="always"
-                    if index == photoIndex
-                      PhotoViewer(source=photo.preview, name=photo.name, canShare=windowState.canShareFiles)
-                    else if index == photoIndex - 1 or index == photoIndex + 1
-                      image photo.preview alt="" width="100%" flex=1 min-height=0 object-fit="contain" margin-bottom=64
+                    if viewingSaved
+                      match pictureFiles.at(index)
+                        case some(file)
+                          if index == photoIndex
+                            if pending(loadedPicture)
+                              progress aria-label=t("loadingContent")
+                            else if failed(loadedPicture)
+                              text t("unableToLoadImage") role="alert" padding=16 testId="picture-failed"
+                              button min-height=48 press=retryPicture testId="retry-picture"
+                                text t("retry")
+                            else
+                              match loadedPicture
+                                case some(item)
+                                  PhotoViewer(source=item.path, name=file.name, canShare=windowState.canShareFiles)
+                                case none
+                          else
+                            text file.name padding=16 overflow-wrap="break-word"
+                        case none
+                    else
+                      match draftPhotos.at(index)
+                        case some(photo)
+                          if index == photoIndex
+                            PhotoViewer(source=photo.preview, name=photo.name, canShare=windowState.canShareFiles)
+                          else if index == photoIndex - 1 or index == photoIndex + 1
+                            image photo.preview alt="" width="100%" flex=1 min-height=0 object-fit="contain" margin-bottom=64
+                        case none
         if e.name == "fileLimits"
           column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="limit-list" position="absolute" inset=0
             header display="flex" align-items="center" padding="8px 12px" gap=8 flex-wrap="wrap"

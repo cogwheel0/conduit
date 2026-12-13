@@ -104,24 +104,43 @@ test "account removal requires confirmation"
 
 test "a saved image can be retried or closed without losing the chat"
   answer source accounts with {"adding":false,"rows":[{"id":"garden","kind":"openWebUi","name":"Garden","active":true,"signedIn":true}],"hermesEnabled":false,"gateway":""}
-  fail source savedImage times 2
+  fail source savedImage times 5
   answer source closeImage with {"id":""}
   answer source chats with {"rows":[{"snippet":"","editable":true,"archived":false,"pinned":false,"local":false,"unread":false,"id":"a","title":"Garden","markUnread":false,"generateTitle":false,"duplicate":false,"move":false,"folder":""}],"complete":true,"more":false,"archived":0,"expanded":false,"folders":false,"folderName":"","folderWritable":false}
   answer source options with {"models":[{"id":"elm","name":"Elm"}],"selected":"elm","connections":[],"canPin":false,"groups":[{"index":0,"label":"","items":[{"id":"elm","name":"Elm","pinned":false,"subtitle":""}]}]}
   tap "chat-a"
   clock settle
-  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","body":"**A green leaf.**","files":[{"id":"0","name":"Iris.jpg","picture":"iris"},{"id":"1","name":"Leaf.txt","picture":""}],"report":false,"mine":false,"author":"Elm","actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"comparison":[],"suggestions":[]}],"branchable":false,"deletable":true,"continuable":true,"readOnly":true,"streaming":false,"error":false}
+  answer source transcript with {"comparable":false,"hasOlder":false,"title":"Garden","rows":[{"id":"leaf","body":"**A green leaf.**","files":[{"id":"0","name":"Iris.jpg","picture":"iris"},{"id":"1","name":"Leaf.txt","picture":""},{"id":"2","name":"Lily.png","picture":"lily"},{"id":"3","name":"Iris copy.jpg","picture":"iris"}],"report":false,"mine":false,"author":"Elm","actions":[{"id":"copy","enabled":true}],"queued":null,"sections":[],"versions":[],"editable":false,"comparison":[],"suggestions":[]}],"branchable":false,"deletable":true,"continuable":true,"readOnly":true,"streaming":false,"error":false}
   clock data
   expect tree missing "picture-leaf-1"
   tap "picture-leaf-0"
   clock data
   clock settle
   expect tree has "picture-failed"
+  expect text "preview-position" == "1 of 2"
+  expect disabled "previous-photo"
   tap "retry-picture"
   clock data
   clock settle
   expect tree has "picture-failed"
+  tap "next-photo"
+  clock data
+  clock settle
+  expect text "preview-position" == "2 of 2"
+  expect disabled "next-photo"
+  expect tree has "retry-picture"
+  tap "previous-photo"
+  clock data
+  clock settle
+  expect disabled "previous-photo"
   back
+  clock data
+  clock settle
+  tap "picture-leaf-2"
+  clock data
+  clock settle
+  expect text "preview-position" == "2 of 2"
+  tap "close-picture"
   clock data
   clock settle
   expect enabled "picture-leaf-0"
