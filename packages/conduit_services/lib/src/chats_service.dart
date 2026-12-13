@@ -136,6 +136,7 @@ import 'package:conduit_core/features/chat/services/code_execution.dart'
         chatRunsCode,
         codeExecutionAvailableProvider,
         runCodeOnServer;
+import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
@@ -2712,7 +2713,7 @@ final class ChatsService {
         .replaceAll(RegExp(r'<details[\s\S]*?</details>'), ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
-    return text.length <= 80 ? text : '${text.substring(0, 79)}…';
+    return text.length <= 80 ? text : '${takeUtf16Prefix(text, 79)}…';
   }
 
   /// Every conversation in a folder, for its page and the sidebar's open

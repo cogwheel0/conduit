@@ -32,6 +32,7 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -1129,7 +1130,7 @@ final class HermesCardsService {
   }
 
   static String _short(String text) =>
-      text.length <= 200 ? text : '${text.substring(0, 199)}…';
+      text.length <= 200 ? text : '${takeUtf16Prefix(text, 199)}…';
 }
 
 final class _Watch {
