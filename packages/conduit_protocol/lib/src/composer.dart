@@ -40,6 +40,14 @@ abstract class ComposerTemporary with _$ComposerTemporary {
 @freezed
 abstract class ComposerOptions with _$ComposerOptions {
   const factory ComposerOptions({
+    /// The model display name or native Hermes bot title, already shortened
+    /// for the localized composer hint. A blank bot title falls back to the
+    /// model. Absent without a known model or when the addressed chat or
+    /// model could not be resolved. Independent of showModelNameInComposer.
+    /// Refresh on models.changed and chats.changed. settings.changed only
+    /// affects whether to use this name.
+    String? placeholderName,
+
     @Default(false) bool webSearch,
     @Default(false) bool imageGeneration,
     @Default(<ToolSummary>[]) List<ToolSummary> tools,

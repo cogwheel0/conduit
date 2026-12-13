@@ -3051,6 +3051,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     inputs: <PromptInput>[PromptInput(name: 'team', label: 'Team')],
   ),
   'composerOptions': const ComposerOptions(
+    placeholderName: 'Tide',
     webSearch: true,
     tools: <ToolSummary>[ToolSummary(id: 'weather', name: 'Weather')],
     mcpTools: <ToolSummary>[ToolSummary(id: 'local_mcp:mcp-1', name: 'Docs')],

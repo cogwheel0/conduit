@@ -1,1 +1,1 @@
-export const protocolVersion = "wire-c5f98dd702d5"
+export const protocolVersion = "wire-ea8c5cfbd1e6"

@@ -1,0 +1,86 @@
+{
+  "characters": "1.4.1",
+  "maxGraphemes": 24,
+  "cases": [
+    {
+      "input": null,
+      "expected": null
+    },
+    {
+      "input": " \n\t ",
+      "expected": null
+    },
+    {
+      "input": "  Bay\t  View\n  ",
+      "expected": "Bay View"
+    },
+    {
+      "input": "مرحبا بالعالم",
+      "expected": "مرحبا بالعالم"
+    },
+    {
+      "input": "̀́",
+      "expected": "̀́"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaa",
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaa",
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaa…"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaa👩🏽‍💻bc",
+      "expected": "aaaaaaaaaaaaaaaaaaaaaa👩🏽‍💻…"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaa👍🏽bc",
+      "expected": "aaaaaaaaaaaaaaaaaaaaaa👍🏽…"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaa🇳🇿bc",
+      "expected": "aaaaaaaaaaaaaaaaaaaaaa🇳🇿…"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaa🇲bc",
+      "expected": "aaaaaaaaaaaaaaaaaaaaaa🇲…"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaa1️⃣bc",
+      "expected": "aaaaaaaaaaaaaaaaaaaaaa1️⃣…"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaÁ̄bc",
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaÁ̄…"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaa각bc",
+      "expected": "aaaaaaaaaaaaaaaaaaaaaa각…"
+    },
+    {
+      "input": "️aaaaaaaaaaaaaaaaaaaaaabc",
+      "expected": "️aaaaaaaaaaaaaaaaaaaaaa…"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaa🇺🇸🇲bc",
+      "expected": "aaaaaaaaaaaaaaaaaaaaa🇺🇸🇲…"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaa   bc",
+      "expected": "aaaaaaaaaaaaaaaaaaaaaa…"
+    },
+    {
+      "inputUtf16": [
+        55296
+      ],
+      "expectedUtf16": [
+        55296
+      ]
+    }
+  ]
+}

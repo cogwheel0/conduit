@@ -6,6 +6,9 @@ import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachmentDestination, AttachmentRoute;
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
+import 'package:conduit_core/features/chat/composer/composer_placeholder.dart';
+import 'package:conduit_core/utils/model_display_name.dart'
+    show displayNameForModel;
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
     show alwaysConvertImageFormats;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -17,6 +20,8 @@ import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dar
     show voiceCallEligibilityProvider;
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
+    show chatHermesBotPresentation;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show isHermesModel;
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
@@ -223,6 +228,13 @@ final class ComposerService {
         : null;
     account.require('the composer options are answered');
     return ComposerOptions(
+      placeholderName:
+          unknown || model == null || (chatId != null && conversation == null)
+          ? null
+          : composerPlaceholderName(
+              chatHermesBotPresentation(conversation)?.title ??
+                  displayNameForModel(model),
+            ),
       folderTerminal: folderTerminal,
       agentChat: agentChat,
       ownEffortControl:

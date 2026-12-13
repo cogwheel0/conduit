@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-c5f98dd702d5"
+public let protocolVersion = "wire-ea8c5cfbd1e6"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -17202,6 +17202,13 @@ public struct ComposerTemporary: Codable, Equatable, Sendable {
 /// model, the same way the mobile app decides it, so the two front ends
 /// offer the same switches for the same account.
 public struct ComposerOptions: Codable, Equatable, Sendable {
+  /// The model display name or native Hermes bot title, already shortened
+  /// for the localized composer hint. A blank bot title falls back to the
+  /// model. Absent without a known model or when the addressed chat or
+  /// model could not be resolved. Independent of showModelNameInComposer.
+  /// Refresh on models.changed and chats.changed. settings.changed only
+  /// affects whether to use this name.
+  public var placeholderName: String?
   public var webSearch: Bool
   public var imageGeneration: Bool
   public var tools: [ToolSummary]
@@ -17301,6 +17308,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   public var folderTerminal: FolderTerminal?
 
   public init(
+    placeholderName: String? = nil,
     webSearch: Bool = false,
     imageGeneration: Bool = false,
     tools: [ToolSummary] = [],
@@ -17328,6 +17336,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     ownEffortControl: Bool = false,
     folderTerminal: FolderTerminal? = nil
   ) {
+    self.placeholderName = placeholderName
     self.webSearch = webSearch
     self.imageGeneration = imageGeneration
     self.tools = tools
@@ -17357,6 +17366,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   }
 
   private enum CodingKeys: String, CodingKey {
+    case placeholderName
     case webSearch
     case imageGeneration
     case tools
@@ -17387,6 +17397,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.placeholderName = try container.decodeIfPresent(String.self, forKey: .placeholderName)
     self.webSearch = try container.decodeIfPresent(Bool.self, forKey: .webSearch) ?? false
     self.imageGeneration = try container.decodeIfPresent(Bool.self, forKey: .imageGeneration) ?? false
     self.tools = try container.decodeIfPresent([ToolSummary].self, forKey: .tools) ?? []
@@ -17417,6 +17428,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.placeholderName, forKey: .placeholderName)
     try container.encode(self.webSearch, forKey: .webSearch)
     try container.encode(self.imageGeneration, forKey: .imageGeneration)
     try container.encode(self.tools, forKey: .tools)
