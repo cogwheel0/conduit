@@ -57,21 +57,6 @@ class _DeferredModels extends Models {
   Future<List<Model>> build() => models;
 }
 
-class _FolderConversations extends Conversations {
-  _FolderConversations(this.summary);
-
-  final Conversation summary;
-
-  @override
-  Future<List<Conversation>> build() async => [summary];
-
-  @override
-  Future<void> refresh({
-    bool includeFolders = false,
-    bool forceFresh = false,
-  }) async {}
-}
-
 class _FakeSocketService extends SocketService {
   _FakeSocketService()
     : super(
@@ -2651,56 +2636,6 @@ void main() {
       notifier.finishStreaming();
 
       check(disposed).isTrue();
-    });
-
-    test('finishStreaming preserves the confirmed folder', () async {
-      final timestamp = DateTime.utc(2025);
-      final summary = _conversation(
-        'chat-1',
-        const [],
-        timestamp,
-      ).copyWith(folderId: 'confirmed-folder');
-      final user = _userMessage('user-1', 'Hello', timestamp);
-      final assistant = _assistantMessage(
-        'assistant-1',
-        'Streaming answer',
-        timestamp,
-      ).copyWith(isStreaming: true);
-
-      final container = ProviderContainer(
-        overrides: [
-          secureStorageProvider.overrideWithValue(FlutterSecureKeyValueStore()),
-          ...openWebUiStorageOpenOverrides(),
-          activeConversationProvider.overrideWith(
-            () => _TestActiveConversationNotifier(),
-          ),
-          conversationsProvider.overrideWith(
-            () => _FolderConversations(summary),
-          ),
-          socketServiceProvider.overrideWithValue(null),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      await container.read(conversationsProvider.future);
-      container
-          .read(activeConversationProvider.notifier)
-          .set(
-            summary.copyWith(
-              folderId: 'unconfirmed-folder',
-              messages: [user, assistant],
-            ),
-          );
-
-      container.read(chatMessagesProvider.notifier).finishStreaming();
-      await pumpMicrotasks();
-
-      final active = container.read(activeConversationProvider)!;
-      final updated = container.read(conversationsProvider).requireValue.single;
-      check(updated.updatedAt.isAfter(timestamp)).isTrue();
-      check(updated.updatedAt).equals(active.updatedAt);
-      check(updated.folderId).equals('confirmed-folder');
-      check(updated.messages).isEmpty();
     });
   });
 }

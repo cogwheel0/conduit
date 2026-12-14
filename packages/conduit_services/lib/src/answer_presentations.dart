@@ -42,7 +42,7 @@ final class AnswerPresentations {
        _busy =
            answering ||
            mergeTarget != null ||
-           messages.any((m) => m.isStreaming),
+           messages.any(_messageHasRunningAnswer),
        _firstQuestion = messages.indexWhere((m) => m.role == 'user'),
        _last = includesLatest ? messages.length - 1 : -1;
 
@@ -125,7 +125,7 @@ final class AnswerPresentations {
       readOnly: readOnly,
       voiceReply: voice,
       allowsRegenerate: assistantAllowsRegenerate(
-        terminalAgentChat: _terminal,
+        terminalAgentChat: terminalAgentChat || _terminal,
         answerModel: message.model,
       ),
       regenerateAvailable: writable && !voice && !temporary,
@@ -222,4 +222,11 @@ ChatUsageDto? answerUsage(Map<String, dynamic>? usage, {int? contextLength}) {
     queueSeconds: summary.queueSeconds,
     loadSeconds: summary.loadSeconds,
   );
+}
+
+bool _messageHasRunningAnswer(ChatMessage message) {
+  if (message.isStreaming) return true;
+  final unfinished = message.metadata?[kMessageUnfinishedAnswersMetadataKey];
+  return unfinished is List &&
+      unfinished.any((id) => id is String && id.isNotEmpty);
 }

@@ -481,9 +481,16 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           // Calls, dictation and note recordings share a microphone.
           final shared = _sharedAudio!;
           if (!shared.acquire(RecorderUse.call, this)) {
-            result = shared.use == RecorderUse.call
-                ? ChatVoiceModeStartResult.alreadyActive
-                : ChatVoiceModeStartResult.failed;
+            if (shared.use == RecorderUse.call) {
+              result = ChatVoiceModeStartResult.alreadyActive;
+            } else {
+              // Dictation or a note recording has it: said for this attempt,
+              // not left to an earlier call's error.
+              _setError(
+                'The microphone is in use by another recording.',
+                ChatVoiceModeError.inputUnavailable,
+              );
+            }
             return;
           }
           _resetRuntime();

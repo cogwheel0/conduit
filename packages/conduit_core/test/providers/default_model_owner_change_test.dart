@@ -30,6 +30,11 @@ const _server = ServerConfig(
 
 const _serverDefault = Model(id: 'server-default', name: 'Server default');
 
+const _remoteOnlyDefault = Model(
+  id: 'remote-only-default',
+  name: 'Remote-only default',
+);
+
 const _oldDefault = Model(id: 'old', name: 'Old default');
 
 final class _Storage implements OptimizedStorageService {
@@ -54,11 +59,16 @@ final class _Storage implements OptimizedStorageService {
 
 /// The server's default arrives when the test says, the first time.
 final class _DefaultModelApi extends ApiService {
-  _DefaultModelApi(WorkerManager workerManager, this.firstAnswer, this.models)
-    : super(serverConfig: _server, workerManager: workerManager);
+  _DefaultModelApi(
+    WorkerManager workerManager,
+    this.firstAnswer,
+    this.models, {
+    this.modelsAnswer,
+  }) : super(serverConfig: _server, workerManager: workerManager);
 
   final Future<String?> firstAnswer;
   final List<Model> models;
+  final Future<List<Model>>? modelsAnswer;
   final asked = Completer<void>();
   var calls = 0;
 
@@ -73,7 +83,7 @@ final class _DefaultModelApi extends ApiService {
   Future<List<Model>> getModels({
     bool includeHidden = false,
     ApiAuthSnapshot? authSnapshot,
-  }) async => models;
+  }) => modelsAnswer ?? Future.value(models);
 }
 
 final class _Models extends Models {
@@ -98,10 +108,16 @@ void main() {
     Future<String?> answer,
     _Storage storage, {
     String preference = '',
+    Future<List<Model>>? modelsAnswer,
   }) async {
     final workerManager = WorkerManager();
     final visible = storage.models.where((m) => !m.isHidden).toList();
-    final api = _DefaultModelApi(workerManager, answer, visible);
+    final api = _DefaultModelApi(
+      workerManager,
+      answer,
+      visible,
+      modelsAnswer: modelsAnswer,
+    );
     final container = ProviderContainer(
       overrides: [
         reviewerModeProvider.overrideWithValue(false),
@@ -188,6 +204,27 @@ void main() {
     },
   );
 
+  test('a stalled model-list lookup falls back before the host deadline and cannot overwrite the result', () {
+    fakeAsync((clock) {
+      final modelsAnswer = Completer<List<Model>>();
+      final storage = _Storage()..cached = _oldDefault;
+      Model? selected;
+      signedIn(
+        Future.value(_remoteOnlyDefault.id),
+        storage,
+        modelsAnswer: modelsAnswer.future,
+      ).then((pair) async {
+        selected = await pair.$1.read(defaultModelProvider.future);
+      });
+      clock.flushMicrotasks();
+      check(selected).isNull();
+      clock.elapse(const Duration(seconds: 4));
+      check(selected).equals(_oldDefault);
+      modelsAnswer.complete(const [_remoteOnlyDefault]);
+      clock.flushMicrotasks();
+      check(storage.cached).equals(_oldDefault);
+    });
+  });
   test(
     'a default looked up while the account settled is looked up again',
     () async {

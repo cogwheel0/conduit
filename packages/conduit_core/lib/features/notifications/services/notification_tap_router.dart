@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
@@ -207,6 +208,14 @@ class NotificationTapRouter {
         case NotificationDestination.chat:
           await _navigator.openOpenWebUiChat(sourceId);
         case NotificationDestination.jobs:
+          // The jobs page reads whichever connection is in use: another may
+          // have taken over while this one was being switched to.
+          final connectionId =
+              (target.scope as HermesNotificationScope).connectionId;
+          if (_ref.read(hermesActiveConnectionIdProvider) != connectionId ||
+              !_ref.read(hermesEnabledProvider)) {
+            return;
+          }
           _navigator.openHermesJobs();
         case NotificationDestination.session:
           await _navigator.openHermesSession(
@@ -267,7 +276,7 @@ class NotificationTapRouter {
       case null || OpenWebUiAccountChangeResult.blockedByActiveReply:
         return false;
       case OpenWebUiAccountChangeResult.needsSignIn:
-        _navigator.openSignIn();
+        await _openSignInFor(accountId);
         return false;
       case OpenWebUiAccountChangeResult.done ||
           OpenWebUiAccountChangeResult.alreadyActive:
@@ -307,7 +316,7 @@ class NotificationTapRouter {
         return false;
       case PrimarySwitchResult.done:
         if (!hasSession) {
-          _navigator.openSignIn();
+          await _openSignInFor(accountId);
           return false;
         }
         if (!await _awaitSettledAccount(accountId)) return false;
@@ -325,6 +334,16 @@ class NotificationTapRouter {
     }
   }
 
+  /// Opens sign-in for [accountId] only once it is the account in use and its
+  /// auth says it needs one. A switch that another auth attempt overtook
+  /// reports the same as a signed-out account, and opens nothing.
+  Future<void> _openSignInFor(String accountId) async {
+    if (await _awaitSettledAccount(accountId) &&
+        await _awaitSignedIn(accountId) == false) {
+      _navigator.openSignIn();
+    }
+  }
+
   /// Whether [accountId] is signed in, once its auth has settled: false
   /// when it needs a sign-in. Null when there is nothing to open or ask: the
   /// server couldn't be reached (the app shows that itself, with a retry),
@@ -332,7 +351,7 @@ class NotificationTapRouter {
   /// time. The auth status is the active account's, so it only counts while
   /// [accountId] still is.
   Future<bool?> _awaitSignedIn(String accountId) async {
-    final deadline = DateTime.now().add(_settleTimeout);
+    final deadline = clock.now().add(_settleTimeout);
     while (true) {
       if (!_ref.mounted) return null;
       switch (notificationAdmission(
@@ -348,7 +367,7 @@ class NotificationTapRouter {
         case NotificationAdmission.wait:
           break;
       }
-      if (DateTime.now().isAfter(deadline)) return null;
+      if (clock.now().isAfter(deadline)) return null;
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
   }
@@ -356,9 +375,9 @@ class NotificationTapRouter {
   /// Waits for the switch to [accountId] to settle, so the chat opens from
   /// that account's storage. False when it doesn't in time.
   Future<bool> _awaitSettledAccount(String accountId) async {
-    final deadline = DateTime.now().add(_settleTimeout);
+    final deadline = clock.now().add(_settleTimeout);
     while (!_accountInUse(accountId)) {
-      if (!_ref.mounted || DateTime.now().isAfter(deadline)) return false;
+      if (!_ref.mounted || clock.now().isAfter(deadline)) return false;
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
     return true;

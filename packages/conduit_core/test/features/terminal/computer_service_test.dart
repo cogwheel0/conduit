@@ -305,23 +305,29 @@ void main() {
     },
   );
 
-  test(
-    'new browser belongs to current chat and rejects unsupported Chrome mode',
-    () async {
+  test('new browser belongs to current chat and closes a tab Chrome cannot run', () async {
+    // No Chrome at all, then an activation that still answers a proxy.
+    for (final activated in [null, '"chrome_available":true,"mode":"proxy"']) {
+      requests.clear();
       respond = (request) async {
-        request.response.write(
-          request.uri.path.endsWith('/tabs') ? '{"tabs":[]}' : '{"id":"new-tab","token":"scoped-capability","chrome_available":false}',
-        );
+        request.response.write(switch (request.method) {
+          'PATCH' => '{"id":"new-tab","token":"scoped-capability",$activated}',
+          'DELETE' => '{}',
+          _ =>
+            '{"id":"new-tab","token":"scoped-capability","chrome_available":${activated != null}}',
+        });
       };
       await expectLater(
         service.createBrowserTab(),
         throwsA(isA<ComputerBrowserUnavailable>()),
       );
-      expect(requests.first.method, 'POST');
       expect(requests.first.scope, 'chat-fixture');
-      expect(requests.any((request) => request.method == 'PATCH'), isFalse);
-    },
-  );
+      expect(
+        requests.map((request) => request.method),
+        activated == null ? ['POST', 'DELETE'] : ['POST', 'PATCH', 'DELETE'],
+      );
+    }
+  });
 
   test('draft identifiers are never sent as saved chat scopes', () async {
     final draft = ComputerService(
@@ -344,7 +350,7 @@ void main() {
         request.response.write(
           request.uri.path.endsWith('/tabs')
               ? '{"current_session_id":"second","tabs":[{"session_id":"first","title":"Sketches","url":"https://studio.example","selected":false},{"session_id":"second","title":"Materials","selected":true}]}'
-              : '{"id":"first","token":"synthetic-viewer-capability","chrome_available":true}',
+              : '{"id":"first","token":"synthetic-viewer-capability","chrome_available":true,"mode":"chrome"}',
         );
       };
       final tabs = await service.browserTabs();

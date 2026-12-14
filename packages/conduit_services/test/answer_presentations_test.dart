@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
+import 'package:conduit_core/models/chat_comparison.dart'
+    show kMessageUnfinishedAnswersMetadataKey;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -36,6 +38,8 @@ void main() {
               'parentId': row['parent'] ?? question.id,
               if (row['completionHeld'] == true) 'completionHeld': true,
               if (row['hidden'] == true) 'archivedVariant': true,
+              if (row['unfinished'] case final List unfinished)
+                kMessageUnfinishedAnswersMetadataKey: unfinished.cast<String>(),
             },
           ),
       ];
@@ -82,6 +86,8 @@ void main() {
         metadata: {
           if (held) 'completionHeld': true,
           if (row['voice'] == true) 'voice': {'model': 'm'},
+          if (row['unfinished'] case final List unfinished)
+            kMessageUnfinishedAnswersMetadataKey: unfinished.cast<String>(),
         },
       );
       final messages = [
@@ -101,6 +107,7 @@ void main() {
             models: models,
             lookup: chatModelLookup(models),
             chatModel: row['chatModel'] as String?,
+            terminalAgentChat: row['terminal'] == true,
             abilities: ChatAbilities(
               deleteMessages: !hermes && row['noDelete'] != true,
               merge: comparison,
