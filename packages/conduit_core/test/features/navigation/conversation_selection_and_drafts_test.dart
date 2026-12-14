@@ -103,6 +103,8 @@ Future<void> _select(_Row row) async {
   if (row['certified'] == true) certify();
   final controller = container.read(_selection.notifier);
   final pending = controller.select(target);
+  var settled = false;
+  unawaited(pending.whenComplete(() => settled = true));
   expect(
     container.read(_selection).pendingConversationId,
     conversationScopedId(target),
@@ -133,6 +135,12 @@ Future<void> _select(_Row row) async {
       }
     case 'supersede':
       await controller.select(other);
+  }
+  if (row['result'] == 'canceled' && event != 'sessionChanged') {
+    // Cancellation answers at once, not when the load it left finishes. An
+    // Open WebUI session change is still only seen once the load returns.
+    await pumpEventQueue();
+    expect(settled, isTrue);
   }
   gate.complete(target);
   final result = await pending;
