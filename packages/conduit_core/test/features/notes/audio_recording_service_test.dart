@@ -65,8 +65,11 @@ void main() {
         saved.complete(false);
         expect(await first, isFalse);
         expect(handoff.canConfirm, isTrue);
+        // The retry stages the original recording, still on disk.
         expect(
-          await handoff.confirm((file) async => file.path == path),
+          await handoff.confirm(
+            (file) async => file.path == path && (await file.length()) == 2048,
+          ),
           isTrue,
         );
         expect(handoff.canConfirm, isFalse);
