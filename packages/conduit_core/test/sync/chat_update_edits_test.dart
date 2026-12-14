@@ -273,6 +273,47 @@ void main() {
     });
   }
 
+  for (final confirmed in [false, true]) {
+    test('a turn sent after a model pick, confirmed=$confirmed', () async {
+      const id = 'reef';
+      await seedServerChat(id, {
+        'models': ['blue'],
+      });
+      server.seedChat(
+        id: id,
+        blob: {
+          'title': 'Title $id',
+          'models': ['blue'],
+        },
+        createdAt: 1,
+        updatedAt: 1,
+      );
+      await db.chatsDao.setChatModels(id, const [
+        'coral',
+      ], confirmed: confirmed);
+      if (confirmed) {
+        server.updateChat(id, {
+          'models': ['coral'],
+        });
+      }
+      await db.chatsDao.appendMessagesWithUpdateOp(
+        chatId: id,
+        messages: const [],
+        enqueueCompletion: false,
+      );
+      final op = (await db.outboxDao.pendingForChat(id)).single;
+      expect(jsonDecode(op.payload), {
+        'v': 2,
+        if (!confirmed) 'modelsEdit': true,
+      });
+      // The app quit before the pick's own save landed.
+      db.chatsDao.releaseUnconfirmedModelList(id);
+      await pushQueued(id);
+      final blob = server.getChatById(id)!['chat'] as Map;
+      expect(blob['models'], ['coral']);
+    });
+  }
+
   test('only actual changes mark the envelope fields', () async {
     await seedServerChat('c1');
     await db.chatsDao.updateEnvelopeWithOutbox(

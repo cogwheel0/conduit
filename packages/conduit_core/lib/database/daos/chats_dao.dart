@@ -3011,10 +3011,12 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       );
 
       if (enqueueUpdate) {
+        // An unsaved pick rides this op, which outlives the pick's retries.
+        final models = wroteModels || _unconfirmedModelLists.contains(chatId);
         await _outboxDao.enqueue(
           kind: OutboxKind.updateChat,
           chatId: chatId,
-          payload: {if (wroteModels) 'modelsEdit': true},
+          payload: {if (models) 'modelsEdit': true},
         );
       }
 
