@@ -36,6 +36,9 @@ final class FormulaRenderer: NSObject {
     var scale: Double
     /// CSS colour, made here from the text colour's components.
     var color: String
+    /// A display formula, or maths inside a sentence (smaller limits and
+    /// fractions, as TeX sets it in a line).
+    var display = true
 
     /// Whether a picture made for `other` looks right where this key is
     /// asked for: the same ink, size and scale. One that does not (the look
@@ -50,6 +53,8 @@ final class FormulaRenderer: NSObject {
     /// In points.
     var width: Double
     var height: Double
+    /// How far it rises above its baseline, in points: the rest is below.
+    var ascent: Double = 0
   }
 
   enum Outcome: Equatable, Sendable {
@@ -245,8 +250,11 @@ final class FormulaRenderer: NSObject {
       // once it is dropped nothing keeps it, or its process, alive, even
       // when the page's thread never comes back to answer.
       webView.callAsyncJavaScript(
-        "return await Promise.race([conduitRender(tex, pxPerEm, maxPixels, color), window.conduitAborted]);",
-        arguments: ["tex": key.tex, "pxPerEm": pxPerEm, "maxPixels": Double(Self.maxPixels), "color": key.color],
+        "return await Promise.race([conduitRender(tex, display, pxPerEm, maxPixels, color), window.conduitAborted]);",
+        arguments: [
+          "tex": key.tex, "display": key.display, "pxPerEm": pxPerEm, "maxPixels": Double(Self.maxPixels),
+          "color": key.color,
+        ],
         in: nil, in: .page
       ) { result in
         MainActor.assumeIsolated {
@@ -277,8 +285,9 @@ final class FormulaRenderer: NSObject {
     switch outcome {
     case .success(let value): reply = value
     case .failure:
-      guard self.webView === webView else { return .lost }
-      return .refused
+      // The page throwing is not the formula's fault (a TeX error answers
+      // null): it is tried again when it shows again.
+      return .lost
     }
     guard self.webView === webView else { return .lost }
     rendered += 1
@@ -287,7 +296,8 @@ final class FormulaRenderer: NSObject {
       let data = Data(base64Encoded: String(png[png.index(after: comma)...])),
       let width = reply["width"] as? Double, let height = reply["height"] as? Double
     else { return .refused }
-    return .picture(Picture(png: data, width: width / key.scale, height: height / key.scale))
+    let ascent = reply["ascent"] as? Double ?? height
+    return .picture(Picture(png: data, width: width / key.scale, height: height / key.scale, ascent: ascent / key.scale))
   }
 
   // MARK: The web view
@@ -438,6 +448,12 @@ enum FormulaPage {
   /// PNG is what goes back.
   static let render = """
     "use strict";
+    // MathJax breaks maths inside a sentence at its relations into several
+    // pictures, for the browser to wrap: one picture is wanted here.
+    (function () {
+      const output = window.MathJax && window.MathJax.flutterTeXLiteDOM && window.MathJax.flutterTeXLiteDOM.outputJax;
+      if (output && output.options && output.options.linebreaks) output.options.linebreaks.inline = false;
+    })();
     // What every call races against: settled when Swift gives a formula up
     // at its deadline, so a call that would never end does end.
     (function () {
@@ -445,9 +461,9 @@ enum FormulaPage {
       window.conduitAborted = new Promise((settle) => { abort = settle; });
       window.conduitAbort = function () { abort(null); };
     })();
-    window.conduitRender = async function (tex, pxPerEm, maxPixels, color) {
+    window.conduitRender = async function (tex, display, pxPerEm, maxPixels, color) {
       if (typeof tex !== "string") return null;
-      const text = window.MathJax.flutterTeXLiteDOM.math2SVG(tex, "teX", { display: true });
+      const text = window.MathJax.flutterTeXLiteDOM.math2SVG(tex, "teX", { display: display === true });
       if (!text || text.indexOf('data-mml-node="merror"') >= 0) return null;
       const svg = new DOMParser().parseFromString(text, "image/svg+xml").documentElement;
       if (!svg || svg.nodeName !== "svg") return null;
@@ -466,7 +482,9 @@ enum FormulaPage {
       canvas.width = Math.ceil(width);
       canvas.height = Math.ceil(height);
       canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
-      return { png: canvas.toDataURL("image/png"), width: canvas.width, height: canvas.height };
+      // The baseline is the view box's y = 0: what is above it rises.
+      const ascent = Math.max(0, Math.min(canvas.height, -box[1] / 1000 * pxPerEm));
+      return { png: canvas.toDataURL("image/png"), width: canvas.width, height: canvas.height, ascent: ascent };
     };
     """
 }

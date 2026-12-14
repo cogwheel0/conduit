@@ -1,0 +1,414 @@
+import Foundation
+
+/// Maths inside a sentence, lifted out of the markdown before Foundation's
+/// parser (which would read a `_` or `*` in it as emphasis) and put back as
+/// written, marked with `key`, for the page to draw.
+///
+/// It reads only what the core's producer writes for a plain renderer
+/// (`normalizeTextForPlainMarkdown` in `conduit_markdown`), and is that
+/// writer's exact inverse; it never recognises maths a model wrote. The
+/// producer's grammar:
+///
+/// - An inline formula is a run of n dollars, the TeX on one line, and a run
+///   of n dollars, where n is one more than the longest `$` run in the TeX
+///   (escaped or not). When the TeX starts or ends with `$`, one space pads
+///   each side. So the TeX never holds n dollars together: its closer is
+///   the first run of n after the opener, and a longer run there is the
+///   closer and the next formula's opener.
+/// - Every other `$` in prose is escaped (`\$`), and so is every `<`
+///   (`&lt;`): an unescaped `$` outside code is a delimiter.
+/// - Left alone (verbatim): fenced code (a fence indented at most three
+///   spaces; a backtick fence's info string holds no backtick; it closes on
+///   a run of its character at least as long, indented at most three
+///   spaces, followed only by spaces), indented code, code spans (a maximal
+///   backtick run not escaped, to the next maximal run of the same length),
+///   and angle autolinks. A link's destination is not maths either: it is
+///   the link's address.
+/// - A display formula is a block on lines of its own, cut out before this
+///   runs (`TranscriptMarkdown.splitMath`).
+///
+/// The test of this is the core's table, `inline_math.json`, which the core
+/// checks the producer against too.
+enum InlineMath {
+  static let key = NSAttributedString.Key("conduit.inlineMath")
+  private static let open: Character = "\u{E000}"
+  private static let close: Character = "\u{E001}"
+
+  /// What a token stands for: a formula's TeX, or a private-use character
+  /// the input already held. Every marker in lifted text is a token this
+  /// wrote, so none can be taken for another.
+  enum Piece: Equatable {
+    case math(String)
+    case literal(Character)
+  }
+
+  /// The formulas `markdown` holds, their TeX in order, and the markdown
+  /// with each one (delimiters and all) taken out: what the shared cases
+  /// (`inline_math.json`) hold a host to.
+  static func spans(_ markdown: String) -> (tex: [String], outside: String) {
+    let (text, pieces) = lift(markdown)
+    let tex = pieces.compactMap { if case .math(let tex) = $0 { tex } else { nil } }
+    let outside = restore(text, pieces) { _ in "" }
+    return (tex, outside)
+  }
+
+  /// Where a segment's layout with its formulas drawn is kept: apart from
+  /// the layout of its words alone, and apart for each look (light or dark,
+  /// contrast, scale), since its pictures hold their ink.
+  static func drawnKey(_ key: SegmentKey, look: String) -> SegmentKey {
+    SegmentKey(chunk: key.chunk + "\u{0}maths \(look)", segment: key.segment, width: key.width, textSize: key.textSize)
+  }
+
+  /// `markdown` with each formula, and each private-use marker it held, a
+  /// token; and what each token stands for. A paragraph at a time, as the
+  /// markdown parser reads it.
+  static func lift(_ markdown: String) -> (text: String, pieces: [Piece]) {
+    guard markdown.contains("$") || markdown.contains(open) || markdown.contains(close) else { return (markdown, []) }
+    var pieces: [Piece] = []
+    var out: [String] = []
+    var paragraph: [Substring] = []
+    var fence: (Character, Int)?
+    func flush() {
+      guard !paragraph.isEmpty else { return }
+      out.append(liftParagraph(Array(paragraph.joined(separator: "\n")), into: &pieces))
+      paragraph = []
+    }
+    for line in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
+      if let opened = fence {
+        if closes(line, opened) { fence = nil }
+        out.append(String(line))
+        continue
+      }
+      if let opened = opens(line) {
+        flush()
+        fence = opened
+        out.append(String(line))
+        continue
+      }
+      // Indented code starts only where no paragraph runs: indented, a
+      // paragraph's line goes on.
+      if line.allSatisfy({ $0 == " " || $0 == "\t" }) || (paragraph.isEmpty && TranscriptMarkdown.indentation(line) >= 4) {
+        flush()
+        out.append(String(line))
+        continue
+      }
+      paragraph.append(line)
+    }
+    flush()
+    return (out.joined(separator: "\n"), pieces)
+  }
+
+  /// A fence opening on `line`: its character and run.
+  private static func opens(_ line: Substring) -> (Character, Int)? {
+    let spaces = line.prefix { $0 == " " }.count
+    guard spaces <= 3 else { return nil }
+    let rest = line.dropFirst(spaces)
+    guard let marker = rest.first, marker == "`" || marker == "~" else { return nil }
+    let run = rest.prefix { $0 == marker }.count
+    guard run >= 3 else { return nil }
+    if marker == "`", rest.dropFirst(run).contains("`") { return nil }
+    return (marker, run)
+  }
+
+  private static func closes(_ line: Substring, _ fence: (Character, Int)) -> Bool {
+    let spaces = line.prefix { $0 == " " }.count
+    guard spaces <= 3 else { return false }
+    let rest = line.dropFirst(spaces)
+    let run = rest.prefix { $0 == fence.0 }.count
+    return run >= fence.1 && rest.dropFirst(run).allSatisfy { $0 == " " || $0 == "\t" }
+  }
+
+  private static func liftParagraph(_ text: [Character], into pieces: inout [Piece]) -> String {
+    var out = ""
+    out.reserveCapacity(text.count)
+    let spanEnds = codeSpans(text)
+    var index = 0
+    func token(_ piece: Piece) {
+      pieces.append(piece)
+      out.append(open)
+      out += String(pieces.count - 1)
+      out.append(close)
+    }
+    func copy(to end: Int) {
+      while index < end {
+        let character = text[index]
+        if character == open || character == close { token(.literal(character)) } else { out.append(character) }
+        index += 1
+      }
+    }
+    while index < text.count {
+      let character = text[index]
+      if let end = spanEnds[index] {
+        copy(to: end)
+      } else if character == "`" {
+        // A run that opens nothing (escaped, or no run of its length after
+        // it) is text.
+        var end = index
+        while end < text.count, text[end] == "`" { end += 1 }
+        copy(to: end)
+      } else if character == "<", let end = autolinkEnd(text, from: index) {
+        copy(to: end)
+      } else if character == "]", index + 1 < text.count, text[index + 1] == "(",
+        let end = destinationEnd(text, from: index + 1)
+      {
+        // The link's address, as written: never maths, never tokens.
+        out += String(text[index..<end])
+        index = end
+      } else if character == "$", !escaped(text, index), let (tex, end) = formula(text, from: index) {
+        token(.math(tex))
+        index = end
+      } else if character == "$" {
+        var end = index
+        while end < text.count, text[end] == "$" { end += 1 }
+        copy(to: end)
+      } else {
+        copy(to: index + 1)
+      }
+    }
+    return out
+  }
+
+  private static func escaped(_ text: [Character], _ index: Int) -> Bool {
+    var count = 0
+    var cursor = index - 1
+    while cursor >= 0, text[cursor] == "\\" {
+      count += 1
+      cursor -= 1
+    }
+    return count % 2 == 1
+  }
+
+  /// Each code span's end, by where it starts: a maximal backtick run not
+  /// escaped, closed by the next maximal run of the same length. Found in
+  /// one pass over the runs.
+  private static func codeSpans(_ text: [Character]) -> [Int: Int] {
+    var runs: [(start: Int, length: Int)] = []
+    var index = 0
+    while index < text.count {
+      guard text[index] == "`" else {
+        index += 1
+        continue
+      }
+      var end = index
+      while end < text.count, text[end] == "`" { end += 1 }
+      runs.append((index, end - index))
+      index = end
+    }
+    var ends: [Int: Int] = [:]
+    var waiting: [Int: [Int]] = [:]
+    // From the last run back: the nearest later run of each length.
+    var nextOfLength: [Int?] = Array(repeating: nil, count: runs.count)
+    for position in runs.indices.reversed() {
+      nextOfLength[position] = waiting[runs[position].length]?.last
+      waiting[runs[position].length, default: []].append(position)
+    }
+    var position = 0
+    while position < runs.count {
+      let run = runs[position]
+      if !escaped(text, run.start), let closer = nextOfLength[position] {
+        ends[run.start] = runs[closer].start + runs[closer].length
+        position = closer + 1
+      } else {
+        position += 1
+      }
+    }
+    return ends
+  }
+
+  /// Past an angle autolink at `start`: `<scheme:…>` (a scheme of two or
+  /// more characters) or `<name@host>`.
+  private static func autolinkEnd(_ text: [Character], from start: Int) -> Int? {
+    var index = start + 1
+    while index < text.count, !text[index].isWhitespace, text[index] != ">", text[index] != "<" { index += 1 }
+    guard index < text.count, text[index] == ">" else { return nil }
+    let body = text[(start + 1)..<index]
+    if let colon = body.firstIndex(of: ":") {
+      let scheme = body[body.startIndex..<colon]
+      guard scheme.count >= 2, let first = scheme.first, first.isASCII, first.isLetter,
+        scheme.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "+-.".contains($0)) })
+      else { return nil }
+      return index + 1
+    }
+    guard let at = body.firstIndex(of: "@"), at > body.startIndex, at < body.index(before: body.endIndex) else { return nil }
+    return index + 1
+  }
+
+  /// Past an inline link's destination, `(` at `start` to its `)`: the
+  /// producer's pattern (`_linkDestination`), an address without spaces
+  /// whose parentheses balance one level deep and an optional title. It
+  /// stops at the first character that cannot go on, so no scan runs past
+  /// its line or crosses another's.
+  private static func destinationEnd(_ text: [Character], from start: Int) -> Int? {
+    var index = start + 1
+    func skipBlanks() { while index < text.count, text[index] == " " || text[index] == "\t" { index += 1 } }
+    skipBlanks()
+    var nested = false
+    while index < text.count {
+      let character = text[index]
+      if character == "\\" {
+        guard index + 1 < text.count, text[index + 1] != "\n" else { return nil }
+        index += 2
+      } else if character == "(" {
+        guard !nested else { return nil }
+        nested = true
+        index += 1
+      } else if character == ")" {
+        if nested {
+          nested = false
+          index += 1
+        } else {
+          return index + 1
+        }
+      } else if character.isWhitespace {
+        break
+      } else {
+        index += 1
+      }
+    }
+    guard !nested else { return nil }
+    skipBlanks()
+    if index < text.count, let quote = text[index].quoteCloser {
+      index += 1
+      while index < text.count, text[index] != quote {
+        if text[index] == "\n" || (quote == ")" && text[index] == "(") { return nil }
+        index += text[index] == "\\" ? 2 : 1
+      }
+      guard index < text.count else { return nil }
+      index += 1
+      skipBlanks()
+    }
+    guard index < text.count, text[index] == ")" else { return nil }
+    return index + 1
+  }
+
+  /// A formula at `start`: its TeX and where it ends, by the producer's run
+  /// rule, on one line; nil when what is there is not what it writes.
+  private static func formula(_ text: [Character], from start: Int) -> (String, Int)? {
+    var opener = start
+    while opener < text.count, text[opener] == "$" { opener += 1 }
+    let length = opener - start
+    var index = opener
+    var run = 0
+    var longest = 0
+    while index < text.count, text[index] != "\n" {
+      if text[index] == "$" {
+        run += 1
+        if run == length {
+          let closer = index - length + 1
+          guard closer > opener, longest == length - 1 else { return nil }
+          var tex = String(text[opener..<closer])
+          // The padding the producer adds when the TeX starts or ends with
+          // a dollar.
+          if tex.count >= 3, tex.first == " ", tex.last == " " {
+            let inner = tex.dropFirst().dropLast()
+            if inner.first == "$" || inner.last == "$" { tex = String(inner) }
+          }
+          return (tex, index + 1)
+        }
+      } else {
+        longest = max(longest, run)
+        run = 0
+      }
+      index += 1
+    }
+    return nil
+  }
+
+  /// One span's mark: its TeX, and which span it is, so two of the same
+  /// formula side by side stay two (attributes that compare equal merge).
+  /// Equal by both, so the same segment parsed again compares equal.
+  final class Span: NSObject {
+    let tex: String
+    let index: Int
+    init(tex: String, index: Int) {
+      self.tex = tex
+      self.index = index
+    }
+
+    override func isEqual(_ object: Any?) -> Bool {
+      guard let other = object as? Span else { return false }
+      return other.tex == tex && other.index == index
+    }
+
+    override var hash: Int { tex.hashValue ^ index }
+  }
+
+  /// Each token put back: a formula as `$tex$`, in the token's attributes,
+  /// marked with `key`; a private-use character as itself.
+  static func restore(_ text: NSAttributedString, _ pieces: [Piece]) -> NSAttributedString {
+    guard !pieces.isEmpty, text.string.contains(open) else { return text }
+    let result = NSMutableAttributedString(attributedString: text)
+    for (range, index) in tokens(in: result.string).reversed() where pieces.indices.contains(index) {
+      var attributes = result.attributes(at: range.location, effectiveRange: nil)
+      let shown: String
+      switch pieces[index] {
+      case .math(let tex):
+        attributes[key] = Span(tex: tex, index: index)
+        shown = "$\(tex)$"
+      case .literal(let character):
+        shown = String(character)
+      }
+      result.replaceCharacters(in: range, with: NSAttributedString(string: shown, attributes: attributes))
+    }
+    return result
+  }
+
+  /// Each token in a plain string (a table's cell) put back as written.
+  static func restore(_ string: String, _ pieces: [Piece]) -> String {
+    restore(string, pieces) { "$\($0)$" }
+  }
+
+  private static func restore(_ string: String, _ pieces: [Piece], math: (String) -> String) -> String {
+    guard !pieces.isEmpty, string.contains(open) else { return string }
+    let result = NSMutableString(string: string)
+    for (range, index) in tokens(in: string).reversed() where pieces.indices.contains(index) {
+      switch pieces[index] {
+      case .math(let tex): result.replaceCharacters(in: range, with: math(tex))
+      case .literal(let character): result.replaceCharacters(in: range, with: String(character))
+      }
+    }
+    return result as String
+  }
+
+  /// The text a selection copies: a formula drawn as a picture is its
+  /// source, `$tex$`, not the picture's object character.
+  static func sourceText(_ text: NSAttributedString) -> String {
+    let result = NSMutableString(string: text.string)
+    var replacements: [(NSRange, String)] = []
+    text.enumerateAttribute(key, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+      guard let span = value as? Span, (text.string as NSString).substring(with: range) == "\u{FFFC}" else { return }
+      replacements.append((range, "$\(span.tex)$"))
+    }
+    for (range, source) in replacements.reversed() { result.replaceCharacters(in: range, with: source) }
+    return result as String
+  }
+
+  private static func tokens(in string: String) -> [(NSRange, Int)] {
+    let text = string as NSString
+    var found: [(NSRange, Int)] = []
+    var location = 0
+    while location < text.length {
+      let start = text.range(of: String(open), range: NSRange(location: location, length: text.length - location))
+      guard start.location != NSNotFound else { break }
+      let after = start.location + start.length
+      let end = text.range(of: String(close), range: NSRange(location: after, length: text.length - after))
+      guard end.location != NSNotFound, let index = Int(text.substring(with: NSRange(location: after, length: end.location - after)))
+      else { break }
+      found.append((NSRange(location: start.location, length: end.location + end.length - start.location), index))
+      location = end.location + end.length
+    }
+    return found
+  }
+}
+
+extension Character {
+  /// The character that closes a link title opened by this one.
+  fileprivate var quoteCloser: Character? {
+    switch self {
+    case "\"": "\""
+    case "'": "'"
+    case "(": ")"
+    default: nil
+    }
+  }
+}
