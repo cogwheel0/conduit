@@ -13,7 +13,8 @@ typedef DiagramLayout = Future<DiagramSceneDto> Function(DiagramQuery query);
 /// the phone's Flutter page draws with, as a scene a host only paints.
 ///
 /// The source comes from a model, so it is bounded: [maxCodeLength]
-/// characters before anything runs, [maxOps] things drawn, and [limit] to
+/// characters before anything runs, [maxOps] things drawn, a picture within
+/// [maxSide] and [maxArea], and [limit] to
 /// lay out, in an isolate of its own that is killed at the limit, so a
 /// diagram that would never finish holds neither the host's isolate nor a
 /// thread. At most [maxRunning] lay out at once; the rest wait their turn.
@@ -27,6 +28,11 @@ final class DiagramsService {
 
   static const int maxCodeLength = 20000;
   static const int maxOps = 3000;
+
+  /// A scene past these, in points, is more than any host usefully draws:
+  /// a side, and the whole.
+  static const double maxSide = 8000;
+  static const double maxArea = 16000000;
   static const int maxRunning = 2;
   static const int _kept = 32;
 
@@ -129,6 +135,12 @@ final class DiagramsService {
           ? mermaid.MermaidTheme.darkTheme
           : mermaid.MermaidTheme.defaultTheme,
     ).render(code);
+    final size = scene.size;
+    if (size.width > maxSide ||
+        size.height > maxSide ||
+        size.width * size.height > maxArea) {
+      throw _refused('tooLarge', 'a picture too large to draw');
+    }
     final ops = <DiagramOpDto>[];
     void add(mermaid.SceneNode node) {
       if (ops.length > maxOps) {

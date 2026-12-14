@@ -46,6 +46,18 @@ void main() {
     expect(fills(dark), isNot(fills(light)));
   });
 
+  test('a scene larger than any host draws is refused as too large', () async {
+    final diagrams = DiagramsService();
+    final chain = [
+      for (var i = 0; i < 200; i++)
+        '  n$i[Buoy $i] --> n${i + 1}[Buoy ${i + 1}]',
+    ].join('\n');
+    await expectLater(
+      diagrams.render(DiagramQuery(code: 'graph TD\n$chain')),
+      throwsA(_refused(ConduitErrorCodes.invalidParams, 'tooLarge')),
+    );
+  });
+
   test(
     'a scene with a number that is not finite is refused, not sent',
     () async {
