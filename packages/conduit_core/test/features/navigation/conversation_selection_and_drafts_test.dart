@@ -309,6 +309,11 @@ void main() {
         if (row.containsKey('persisted')) {
           expect(red.rows['a'], row['persisted']);
         }
+        if (row['stored'] case final _Row stored) {
+          for (final MapEntry(:key, :value) in stored.entries) {
+            expect(red.rows[key], value, reason: 'red/$key');
+          }
+        }
       });
     }
     for (final row in rows('dictation')) {
