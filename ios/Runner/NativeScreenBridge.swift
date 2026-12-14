@@ -547,6 +547,18 @@ extension NativeScreenBridge: NativeChatPageHostApi {
     }
 
     private func chatPageHandOff(_ request: NativeChatPageController.HandOff) {
+      // A branch's Hermes session opens as the drawer's Hermes list opens
+      // one: the chat page's own hand-off opens only the sidebar's chats.
+      if case .openHermesSession(let id) = request {
+        let page = chatPage
+        let asked = page?.conversation
+        Task { [weak self, weak page] in
+          // Cancelled (something newer took over) says nothing.
+          guard await self?.handOff(.openHermesSession(id)) == .failed, let page, self?.chatPage === page else { return }
+          page.sayCannotOpen(asked: asked)
+        }
+        return
+      }
       // Picks the app does not take are not left in the staging folder.
       let staged: [String] =
         switch request {
@@ -565,6 +577,7 @@ extension NativeScreenBridge: NativeChatPageHostApi {
         case .openSettings: PlatformNativeChatPageHandOff(kind: .openSettings)
         case .openComputer: PlatformNativeChatPageHandOff(kind: .openComputer)
         case .openChat(let chatId): PlatformNativeChatPageHandOff(kind: .openChat, chatId: chatId)
+        case .openHermesSession: preconditionFailure("handed to the drawer above")
         case .stepAside: PlatformNativeChatPageHandOff(kind: .stepAside)
         case .draft(let text, let chatId, let revision):
           PlatformNativeChatPageHandOff(
