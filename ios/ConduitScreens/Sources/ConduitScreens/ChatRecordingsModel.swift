@@ -20,7 +20,9 @@ public final class ChatRecordingsModel {
 
   /// What went wrong, as the line says it.
   public enum Problem: Equatable, Sendable {
-    /// The core's: the capture was cut short, or it was not turned into text.
+    /// The core's: the capture was cut short, or it was not turned into
+    /// text. Also the page's own when the read that checks a transcription's
+    /// words failed.
     case capture, transcription
     /// The page's own: Export or Discard failed here.
     case export, discard
@@ -111,8 +113,19 @@ public final class ChatRecordingsModel {
 
   // MARK: Reading
 
+  /// What a read came to.
+  public enum Read: Equatable, Sendable {
+    /// Its list was taken.
+    case taken
+    /// It failed for the draft still shown.
+    case failed
+    /// The page moved on, or a newer read or discard overtook it.
+    case dropped
+  }
+
   /// Reads the draft's recordings and whether Transcribe on Device can run.
-  public func refresh() async {
+  @discardableResult
+  public func refresh() async -> Read {
     let accounts = accounts
     let chatId = current().chatId
     let temporary = temporary()
@@ -121,9 +134,14 @@ public final class ChatRecordingsModel {
     let list = try? await client.call(Methods.RecordingsList.self, RecordingTarget(chatId: chatId, openChat: true))
     let status = try? await client.call(Methods.DictationStatus.self, DictationTarget())
     guard self.accounts == accounts, current().chatId == chatId, self.temporary() == temporary, reads == read
-    else { return }
+    else { return .dropped }
     if let status { localUnavailable = status.localUnavailable }
-    if let list { take(list, accounts, chatId) } else { onChange?() }
+    guard let list else {
+      onChange?()
+      return .failed
+    }
+    take(list, accounts, chatId)
+    return .taken
   }
 
   // MARK: Actions
@@ -147,7 +165,8 @@ public final class ChatRecordingsModel {
       RecordingTranscribe(id: id, chatId: ready.chatId, engine: onDevice ? "local" : "server", openChat: true))
     guard still(ready) else { return nil }
     let seen = taken
-    await refresh()
+    let read = await refresh()
+    if text != nil, unchecked(read, since: seen, ready, id) { fail(.transcription, id) }
     // A send meanwhile discarded it with the draft: its words are not the
     // next draft's, as Flutter's row retires them. Only a list read since
     // can say it is still there.
@@ -169,7 +188,8 @@ public final class ChatRecordingsModel {
       let bytes = try await client.fetch(Routes.recording(id: id), query: query)
       guard still(ready) else { return nil }
       let seen = taken
-      await refresh()
+      let read = await refresh()
+      if unchecked(read, since: seen, ready, id) { fail(.export, id) }
       guard still(ready), taken > seen, listed(id) else { return nil }
       if let local, local.problem == .export, local.id == id {
         self.local = nil
@@ -190,7 +210,7 @@ public final class ChatRecordingsModel {
       let list = try await client.call(
         Methods.RecordingsDiscard.self, RecordingRef(id: id, chatId: ready.chatId, openChat: true))
       guard still(ready) else { return }
-      local = nil
+      if local?.id == id { local = nil }
       // Newer than any read still out: its older list is dropped.
       reads += 1
       take(list, ready.owner.accounts, ready.chatId)
@@ -222,6 +242,12 @@ public final class ChatRecordingsModel {
   private func still(_ ready: Ready) -> Bool { ready.owner == owner && ready.chatId == current().chatId }
 
   private func listed(_ id: String) -> Bool { recordings.contains { $0.id == id } }
+
+  /// A result whose checking read failed, for the page that asked while it
+  /// still lists the recording: dropped, so the line says the action failed.
+  private func unchecked(_ read: Read, since seen: Int, _ ready: Ready, _ id: String) -> Bool {
+    read == .failed && taken == seen && still(ready) && listed(id)
+  }
 
   private func fail(_ problem: Problem, _ id: String) {
     local = (problem, id, seenNoted, owner)
