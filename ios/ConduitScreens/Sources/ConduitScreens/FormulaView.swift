@@ -23,13 +23,10 @@
       (key: FormulaRenderer.Key?, renderer: FormulaRenderer?, settled: Bool, onAside: (() -> Void)?)?
     /// The source box's height at a width, measured once per content.
     private var boxHeight: (width: CGFloat, height: CGFloat)?
-    /// Whether it says the formula's source, or only that it is one (inside
-    /// an answer, whose words the message says).
+    /// Whether its source box says its source (not inside an answer, whose
+    /// words the message says). A drawn formula always says its source.
     var speaksBody = true {
-      didSet {
-        box.speaksBody = speaksBody
-        updateAccessibility()
-      }
+      didSet { box.speaksBody = speaksBody }
     }
     /// The picture came: the chunk lays out again.
     var onLanded: (() -> Void)?
@@ -114,6 +111,9 @@
       box.show(title: "", text: "")
     }
 
+    /// Whether it shows its picture, not its source.
+    var drawn: Bool { shown != nil && !scroll.isHidden }
+
     func height(for width: CGFloat) -> CGFloat {
       if let shown { return ceil(shown.image.size.height + Self.padding * 2) }
       if let boxHeight, boxHeight.width == width { return boxHeight.height }
@@ -167,7 +167,7 @@
       } else {
         picture = nil
       }
-      guard let made = picture, let image = UIImage(data: made.png, scale: CGFloat(key.scale)) else { return nil }
+      guard let made = picture, let image = UIImage(data: made.png, scale: CGFloat(made.scale)) else { return nil }
       images.setObject(image, forKey: boxed, cost: FormulaRenderer.decodedCost(png: made.png))
       return image
     }
@@ -195,7 +195,8 @@
 
     private func updateAccessibility() {
       let name = strings?.nativeChatPageFormula ?? "formula"
-      scroll.accessibilityLabel = speaksBody ? "\(name), \(tex)" : name
+      // Shown only when drawn, and then the message says only its name.
+      scroll.accessibilityLabel = TranscriptWords.elementLabel(name: name, formula: tex)
       scroll.accessibilityCustomActions = strings.map { strings in
         [UIAccessibilityCustomAction(name: strings.copy) { [weak self] _ in
           self?.copyTex()

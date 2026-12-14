@@ -339,6 +339,13 @@
     /// Whether a code, table or formula box is among its pieces.
     var hasBoxes: Bool { pieces.contains { $0 is CodeBox || $0 is DiagramView || $0 is FormulaView } }
 
+    /// Whether segment `index` shows as a picture (a drawn diagram or
+    /// formula), which says its own words.
+    func drawn(_ index: Int) -> Bool {
+      guard pieces.indices.contains(index) else { return false }
+      return (pieces[index] as? DiagramView)?.drawn ?? (pieces[index] as? FormulaView)?.drawn ?? false
+    }
+
     /// Its prose is said by the message it belongs to: hidden from
     /// VoiceOver. Its boxes say only their buttons.
     func hideProse() {
