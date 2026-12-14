@@ -92,7 +92,9 @@ final class ChatPromptsService {
     );
   }
 
-  /// A prompt the server saved in [chatId]'s answer.
+  /// A prompt the server saved in [chatId]'s answer. Offered again by the
+  /// session [by] (a turn that waits on it), it is that session's from now
+  /// on, whoever offered it first.
   void offerStored(
     String chatId,
     OpenWebUiPendingToolPrompt pending, {
@@ -100,6 +102,7 @@ final class ChatPromptsService {
   }) {
     final held = _held[chatId];
     if (held != null && held.prompt.identity == pending.prompt.identity) {
+      if (by != null) held.by = by;
       return;
     }
     _hold(
