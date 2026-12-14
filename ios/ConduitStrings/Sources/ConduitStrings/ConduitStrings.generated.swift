@@ -528,6 +528,15 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Jiné"),
         "openWebUiPromptAnswerHint": .text("Napište svou odpověď"),
         "openWebUiPromptSubmit": .text("Odeslat"),
+        "hermesApprovalFallback": .text("Agent žádá o povolení pokračovat."),
+        "hermesApprovalAllowOnce": .text("Povolit jednou"),
+        "hermesApprovalAllowSession": .text("Povolit pro relaci"),
+        "hermesApprovalAlwaysAllow": .text("Vždy povolit"),
+        "hermesApprovalCost": .format("Odhadovaná cena: %1$@"),
+        "hermesApprovalSpentOfLimit": .format("Využito asi %1$@ z %2$@"),
+        "hermesApprovalSpent": .format("Využito asi %1$@"),
+        "hermesApprovalSpendLimit": .format("Limit %1$@"),
+        "hermesApprovalOverLimit": .text("Toto volání překročí limit útraty tohoto chatu. Můžete ho povolit jen jednou."),
       ])
     case "de":
       return (.oneOther, [
@@ -1046,6 +1055,15 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Sonstiges"),
         "openWebUiPromptAnswerHint": .text("Antwort eingeben"),
         "openWebUiPromptSubmit": .text("Absenden"),
+        "hermesApprovalFallback": .text("Der Agent bittet um Erlaubnis, fortzufahren."),
+        "hermesApprovalAllowOnce": .text("Einmal erlauben"),
+        "hermesApprovalAllowSession": .text("Für Sitzung erlauben"),
+        "hermesApprovalAlwaysAllow": .text("Immer erlauben"),
+        "hermesApprovalCost": .format("Geschätzte Kosten: %1$@"),
+        "hermesApprovalSpentOfLimit": .format("Etwa %1$@ von %2$@ verbraucht"),
+        "hermesApprovalSpent": .format("Etwa %1$@ verbraucht"),
+        "hermesApprovalSpendLimit": .format("Limit %1$@"),
+        "hermesApprovalOverLimit": .text("Dieser Aufruf überschreitet das Ausgabenlimit dieses Chats. Du kannst ihn nur einmal erlauben."),
       ])
     case "es":
       return (.oneManyOther, [
@@ -1564,6 +1582,15 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Otro"),
         "openWebUiPromptAnswerHint": .text("Escribe tu respuesta"),
         "openWebUiPromptSubmit": .text("Enviar"),
+        "hermesApprovalFallback": .text("El agente solicita permiso para continuar."),
+        "hermesApprovalAllowOnce": .text("Permitir una vez"),
+        "hermesApprovalAllowSession": .text("Permitir durante la sesión"),
+        "hermesApprovalAlwaysAllow": .text("Permitir siempre"),
+        "hermesApprovalCost": .format("Coste estimado: %1$@"),
+        "hermesApprovalSpentOfLimit": .format("Usado: aprox. %1$@ de %2$@"),
+        "hermesApprovalSpent": .format("Usado: aprox. %1$@"),
+        "hermesApprovalSpendLimit": .format("Límite: %1$@"),
+        "hermesApprovalOverLimit": .text("Esta llamada supera el límite de gasto de este chat. Solo puedes permitirla una vez."),
       ])
     case "fr":
       return (.french, [
@@ -2082,6 +2109,15 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Autre"),
         "openWebUiPromptAnswerHint": .text("Saisissez votre réponse"),
         "openWebUiPromptSubmit": .text("Envoyer"),
+        "hermesApprovalFallback": .text("L’agent demande l’autorisation de continuer."),
+        "hermesApprovalAllowOnce": .text("Autoriser une fois"),
+        "hermesApprovalAllowSession": .text("Autoriser pour la session"),
+        "hermesApprovalAlwaysAllow": .text("Toujours autoriser"),
+        "hermesApprovalCost": .format("Coût estimé : %1$@"),
+        "hermesApprovalSpentOfLimit": .format("Utilisé : environ %1$@ sur %2$@"),
+        "hermesApprovalSpent": .format("Utilisé : environ %1$@"),
+        "hermesApprovalSpendLimit": .format("Limite : %1$@"),
+        "hermesApprovalOverLimit": .text("Cet appel dépasse la limite de dépenses de ce chat. Vous ne pouvez l'autoriser qu'une fois."),
       ])
     case "it":
       return (.oneManyOther, [
@@ -2600,6 +2636,15 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Altro"),
         "openWebUiPromptAnswerHint": .text("Digita la risposta"),
         "openWebUiPromptSubmit": .text("Invia"),
+        "hermesApprovalFallback": .text("L'agente chiede il permesso di continuare."),
+        "hermesApprovalAllowOnce": .text("Consenti una volta"),
+        "hermesApprovalAllowSession": .text("Consenti per la sessione"),
+        "hermesApprovalAlwaysAllow": .text("Consenti sempre"),
+        "hermesApprovalCost": .format("Costo stimato: %1$@"),
+        "hermesApprovalSpentOfLimit": .format("Usati circa %1$@ su %2$@"),
+        "hermesApprovalSpent": .format("Usati circa %1$@"),
+        "hermesApprovalSpendLimit": .format("Limite %1$@"),
+        "hermesApprovalOverLimit": .text("Questa chiamata supera il limite di spesa di questa chat. Puoi consentirla solo una volta."),
       ])
     case "ja":
       return (.otherOnly, [
@@ -3118,6 +3163,15 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("その他"),
         "openWebUiPromptAnswerHint": .text("回答を入力"),
         "openWebUiPromptSubmit": .text("送信"),
+        "hermesApprovalFallback": .text("エージェントが続行の許可を求めています。"),
+        "hermesApprovalAllowOnce": .text("1 回だけ許可"),
+        "hermesApprovalAllowSession": .text("セッション中は許可"),
+        "hermesApprovalAlwaysAllow": .text("常に許可"),
+        "hermesApprovalCost": .format("推定コスト: %1$@"),
+        "hermesApprovalSpentOfLimit": .format("%2$@ 中 約 %1$@ 使用済み"),
+        "hermesApprovalSpent": .format("約 %1$@ 使用済み"),
+        "hermesApprovalSpendLimit": .format("上限 %1$@"),
+        "hermesApprovalOverLimit": .text("この呼び出しはこのチャットの利用上限を超えます。許可できるのは今回のみです。"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -3636,6 +3690,15 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("기타"),
         "openWebUiPromptAnswerHint": .text("답변 입력"),
         "openWebUiPromptSubmit": .text("제출"),
+        "hermesApprovalFallback": .text("에이전트가 계속 진행할 권한을 요청하고 있습니다."),
+        "hermesApprovalAllowOnce": .text("한 번만 허용"),
+        "hermesApprovalAllowSession": .text("세션 동안 허용"),
+        "hermesApprovalAlwaysAllow": .text("항상 허용"),
+        "hermesApprovalCost": .format("예상 비용: %1$@"),
+        "hermesApprovalSpentOfLimit": .format("%2$@ 중 약 %1$@ 사용"),
+        "hermesApprovalSpent": .format("약 %1$@ 사용"),
+        "hermesApprovalSpendLimit": .format("한도 %1$@"),
+        "hermesApprovalOverLimit": .text("이 호출은 이 채팅의 지출 한도를 넘습니다. 이번 한 번만 허용할 수 있습니다."),
       ])
     case "nl":
       return (.oneOther, [
@@ -4154,6 +4217,15 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Anders"),
         "openWebUiPromptAnswerHint": .text("Typ je antwoord"),
         "openWebUiPromptSubmit": .text("Indienen"),
+        "hermesApprovalFallback": .text("De agent vraagt toestemming om door te gaan."),
+        "hermesApprovalAllowOnce": .text("Eenmaal toestaan"),
+        "hermesApprovalAllowSession": .text("Toestaan voor sessie"),
+        "hermesApprovalAlwaysAllow": .text("Altijd toestaan"),
+        "hermesApprovalCost": .format("Geschatte kosten: %1$@"),
+        "hermesApprovalSpentOfLimit": .format("Ongeveer %1$@ van %2$@ gebruikt"),
+        "hermesApprovalSpent": .format("Ongeveer %1$@ gebruikt"),
+        "hermesApprovalSpendLimit": .format("Limiet %1$@"),
+        "hermesApprovalOverLimit": .text("Deze aanroep gaat over de bestedingslimiet van deze chat. Je kunt hem maar één keer toestaan."),
       ])
     case "pl":
       return (.polish, [
@@ -4672,6 +4744,15 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Inne"),
         "openWebUiPromptAnswerHint": .text("Wpisz odpowiedź"),
         "openWebUiPromptSubmit": .text("Prześlij"),
+        "hermesApprovalFallback": .text("Agent prosi o pozwolenie na kontynuowanie."),
+        "hermesApprovalAllowOnce": .text("Zezwól raz"),
+        "hermesApprovalAllowSession": .text("Zezwól w sesji"),
+        "hermesApprovalAlwaysAllow": .text("Zawsze zezwalaj"),
+        "hermesApprovalCost": .format("Szacowany koszt: %1$@"),
+        "hermesApprovalSpentOfLimit": .format("Wykorzystano około %1$@ z %2$@"),
+        "hermesApprovalSpent": .format("Wykorzystano około %1$@"),
+        "hermesApprovalSpendLimit": .format("Limit %1$@"),
+        "hermesApprovalOverLimit": .text("To wywołanie przekracza limit wydatków tego czatu. Możesz zezwolić na nie tylko raz."),
       ])
     case "ru":
       return (.russian, [
@@ -5190,6 +5271,15 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Другое"),
         "openWebUiPromptAnswerHint": .text("Введите ответ"),
         "openWebUiPromptSubmit": .text("Отправить"),
+        "hermesApprovalFallback": .text("Агент запрашивает разрешение на продолжение."),
+        "hermesApprovalAllowOnce": .text("Разрешить один раз"),
+        "hermesApprovalAllowSession": .text("Разрешить на сеанс"),
+        "hermesApprovalAlwaysAllow": .text("Всегда разрешать"),
+        "hermesApprovalCost": .format("Ориентировочная стоимость: %1$@"),
+        "hermesApprovalSpentOfLimit": .format("Использовано около %1$@ из %2$@"),
+        "hermesApprovalSpent": .format("Использовано около %1$@"),
+        "hermesApprovalSpendLimit": .format("Лимит %1$@"),
+        "hermesApprovalOverLimit": .text("Этот вызов превышает лимит расходов чата. Его можно разрешить только один раз."),
       ])
     case "sk":
       return (.czech, [
@@ -5708,6 +5798,15 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Iné"),
         "openWebUiPromptAnswerHint": .text("Napíšte svoju odpoveď"),
         "openWebUiPromptSubmit": .text("Odoslať"),
+        "hermesApprovalFallback": .text("Agent žiada o povolenie pokračovať."),
+        "hermesApprovalAllowOnce": .text("Povoliť raz"),
+        "hermesApprovalAllowSession": .text("Povoliť pre reláciu"),
+        "hermesApprovalAlwaysAllow": .text("Vždy povoliť"),
+        "hermesApprovalCost": .format("Odhadovaná cena: %1$@"),
+        "hermesApprovalSpentOfLimit": .format("Využité približne %1$@ z %2$@"),
+        "hermesApprovalSpent": .format("Využité približne %1$@"),
+        "hermesApprovalSpendLimit": .format("Limit %1$@"),
+        "hermesApprovalOverLimit": .text("Toto volanie prekročí limit výdavkov tohto chatu. Môžete ho povoliť iba raz."),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -6226,6 +6325,15 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("其他"),
         "openWebUiPromptAnswerHint": .text("输入你的回答"),
         "openWebUiPromptSubmit": .text("提交"),
+        "hermesApprovalFallback": .text("智能体正在请求继续操作的许可。"),
+        "hermesApprovalAllowOnce": .text("允许一次"),
+        "hermesApprovalAllowSession": .text("本次会话允许"),
+        "hermesApprovalAlwaysAllow": .text("始终允许"),
+        "hermesApprovalCost": .format("预计费用：%1$@"),
+        "hermesApprovalSpentOfLimit": .format("已用约 %1$@，上限 %2$@"),
+        "hermesApprovalSpent": .format("已用约 %1$@"),
+        "hermesApprovalSpendLimit": .format("上限 %1$@"),
+        "hermesApprovalOverLimit": .text("此调用会超出本聊天的花费上限，只能允许这一次。"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -6744,6 +6852,15 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("其他"),
         "openWebUiPromptAnswerHint": .text("輸入你的回答"),
         "openWebUiPromptSubmit": .text("提交"),
+        "hermesApprovalFallback": .text("代理程式正在請求繼續執行的權限。"),
+        "hermesApprovalAllowOnce": .text("允許一次"),
+        "hermesApprovalAllowSession": .text("本次工作階段允許"),
+        "hermesApprovalAlwaysAllow": .text("永遠允許"),
+        "hermesApprovalCost": .format("預估費用：%1$@"),
+        "hermesApprovalSpentOfLimit": .format("已用約 %1$@，上限 %2$@"),
+        "hermesApprovalSpent": .format("已用約 %1$@"),
+        "hermesApprovalSpendLimit": .format("上限 %1$@"),
+        "hermesApprovalOverLimit": .text("此呼叫會超出本聊天的花費上限，只能允許這一次。"),
       ])
     default:
       return (.oneOther, [
@@ -7262,6 +7379,15 @@ extension ConduitStrings {
         "openWebUiPromptOther": .text("Other"),
         "openWebUiPromptAnswerHint": .text("Type your answer"),
         "openWebUiPromptSubmit": .text("Submit"),
+        "hermesApprovalFallback": .text("The agent is requesting permission to continue."),
+        "hermesApprovalAllowOnce": .text("Allow Once"),
+        "hermesApprovalAllowSession": .text("Allow for Session"),
+        "hermesApprovalAlwaysAllow": .text("Always Allow"),
+        "hermesApprovalCost": .format("Estimated cost: %1$@"),
+        "hermesApprovalSpentOfLimit": .format("Used about %1$@ of %2$@"),
+        "hermesApprovalSpent": .format("Used about %1$@"),
+        "hermesApprovalSpendLimit": .format("Limit %1$@"),
+        "hermesApprovalOverLimit": .text("This call goes past this chat's spend limit. You can only allow it once."),
       ])
     }
   }
@@ -7736,6 +7862,11 @@ extension ConduitStrings {
     ("openWebUiPromptOther", \.openWebUiPromptOther),
     ("openWebUiPromptAnswerHint", \.openWebUiPromptAnswerHint),
     ("openWebUiPromptSubmit", \.openWebUiPromptSubmit),
+    ("hermesApprovalFallback", \.hermesApprovalFallback),
+    ("hermesApprovalAllowOnce", \.hermesApprovalAllowOnce),
+    ("hermesApprovalAllowSession", \.hermesApprovalAllowSession),
+    ("hermesApprovalAlwaysAllow", \.hermesApprovalAlwaysAllow),
+    ("hermesApprovalOverLimit", \.hermesApprovalOverLimit),
   ]
 
   /// Archived
@@ -10406,4 +10537,57 @@ extension ConduitStrings {
   ///
   /// Action that submits all answers to an Open WebUI ask-user prompt.
   public var openWebUiPromptSubmit: String { self.table.text("openWebUiPromptSubmit") }
+
+  /// The agent is requesting permission to continue.
+  ///
+  /// Fallback description for a Hermes approval request.
+  public var hermesApprovalFallback: String { self.table.text("hermesApprovalFallback") }
+
+  /// Allow Once
+  ///
+  /// Approval option that permits a Hermes tool call once.
+  public var hermesApprovalAllowOnce: String { self.table.text("hermesApprovalAllowOnce") }
+
+  /// Allow for Session
+  ///
+  /// Approval option that permits a Hermes tool call for the session.
+  public var hermesApprovalAllowSession: String { self.table.text("hermesApprovalAllowSession") }
+
+  /// Always Allow
+  ///
+  /// Approval option that always permits a Hermes tool call.
+  public var hermesApprovalAlwaysAllow: String { self.table.text("hermesApprovalAlwaysAllow") }
+
+  /// Estimated cost: {cost}
+  ///
+  /// Screen reader text for the price chip on a Hermes approval for a paid tool. cost is the price as Hermes states it, for example 5 credits.
+  public func hermesApprovalCost(cost a1: String) -> String {
+    self.table.format("hermesApprovalCost", [a1 as NSString])
+  }
+
+  /// Used about {spent} of {limit}
+  ///
+  /// Chip on a Hermes approval for a paid tool: what this chat spent on the tool's server, which Hermes gives as an estimate, and its spend limit there. spent includes the unit, for example 20 credits.
+  public func hermesApprovalSpentOfLimit(spent a1: String, limit a2: String) -> String {
+    self.table.format("hermesApprovalSpentOfLimit", [a1 as NSString, a2 as NSString])
+  }
+
+  /// Used about {spent}
+  ///
+  /// Chip on a Hermes approval for a paid tool: what this chat spent on the tool's server, which Hermes gives as an estimate; the server has no spend limit.
+  public func hermesApprovalSpent(spent a1: String) -> String {
+    self.table.format("hermesApprovalSpent", [a1 as NSString])
+  }
+
+  /// Limit {limit}
+  ///
+  /// Chip on a Hermes approval for a paid tool: this chat's spend limit on the tool's server, before anything was spent.
+  public func hermesApprovalSpendLimit(limit a1: String) -> String {
+    self.table.format("hermesApprovalSpendLimit", [a1 as NSString])
+  }
+
+  /// This call goes past this chat's spend limit. You can only allow it once.
+  ///
+  /// Warning on a Hermes approval whose paid tool call would take the chat past its spend limit.
+  public var hermesApprovalOverLimit: String { self.table.text("hermesApprovalOverLimit") }
 }

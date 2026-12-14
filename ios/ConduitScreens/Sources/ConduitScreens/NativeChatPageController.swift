@@ -522,6 +522,8 @@
     let recordingsRow = ChatRecordingsRow()
     /// The question or approval Open WebUI waits on (`ChatPagePrompt.swift`).
     lazy var prompt: ChatPromptModel? = client.map { ChatPromptModel(client: $0) { [weak self] in self?.model?.chatId } }
+    /// The Hermes approval waiting in the chat shown (`ChatPageApproval.swift`).
+    lazy var approval: ChatApprovalModel? = client.map { ChatApprovalModel(client: $0) { [weak self] in self?.model?.chatId } }
     let promptCard = ChatPromptCard()
 
     init(model: TranscriptModel?, client: ScreenHostClient?, strings: ConduitStrings) {

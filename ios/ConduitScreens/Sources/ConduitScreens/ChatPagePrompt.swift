@@ -8,10 +8,15 @@
   /// approval, the tool's name (or the server's title), its arguments in
   /// monospace (or the server's words), what went wrong if the last answer
   /// failed, and Deny and Approve (Cancel and Confirm); for questions,
-  /// `ChatPromptQuestionsView`. Plain, on the page's own background.
+  /// `ChatPromptQuestionsView`; for a Hermes approval,
+  /// `ChatHermesApprovalView`. Plain, on the page's own background.
   final class ChatPromptCard: UIView {
     var onDecide: ((String, Bool) -> Void)?
     var onAnswer: ((String, [ChatPromptAnswerItem]) -> Void)?
+    var onChoice: ((String, String) -> Void)? {
+      get { hermes.onChoice }
+      set { hermes.onChoice = newValue }
+    }
     var onTyping: ((Bool) -> Void)? {
       get { questions.onTyping }
       set { questions.onTyping = newValue }
@@ -35,6 +40,7 @@
     /// the card's (`wirePrompt` sets its edges and colour).
     let backing = UIView()
     private let questions = ChatPromptQuestionsView()
+    private let hermes = ChatHermesApprovalView()
     private var scrollHeight: NSLayoutConstraint!
     private var scrollAtLeast: NSLayoutConstraint!
     private var shownId: String?
@@ -68,7 +74,7 @@
       decision.spacing = 4
       questions.onAnswer = { [weak self] id, answers in self?.onAnswer?(id, answers) }
       questions.onDecline = { [weak self] id in self?.onDecide?(id, false) }
-      let column = UIStackView(arrangedSubviews: [decision, questions])
+      let column = UIStackView(arrangedSubviews: [decision, questions, hermes])
       column.axis = .vertical
       column.translatesAutoresizingMaskIntoConstraints = false
       backing.translatesAutoresizingMaskIntoConstraints = false
@@ -100,6 +106,7 @@
 
     func show(_ prompt: ChatPromptDto, deciding: Bool, failed: Bool, strings: ConduitStrings) {
       last = (prompt, deciding, failed, strings)
+      hermes.isHidden = true
       let asks = prompt.kind == .askUser
       decision.isHidden = asks
       if !asks { questions.endTyping() }
@@ -125,6 +132,16 @@
       for button in [refuse, approve] { button.isEnabled = !deciding }
       buttons.refresh()
       setNeedsLayout()
+    }
+
+    /// A Hermes approval in place of an Open WebUI prompt.
+    func show(_ approval: ChatApprovalModel.Approval, deciding: Bool, failed: Bool, strings: ConduitStrings) {
+      last = nil
+      questions.endTyping()
+      decision.isHidden = true
+      questions.isHidden = true
+      hermes.isHidden = false
+      hermes.show(approval, deciding: deciding, failed: failed, strings: strings)
     }
 
     override func layoutSubviews() {
@@ -191,12 +208,20 @@
         self.composer.isHidden = self.facts.readOnly || typing
         self.view.setNeedsLayout()
       }
+      promptCard.onChoice = { [weak self] requestId, choice in
+        guard let approval = self?.approval else { return }
+        Task { await approval.choose(requestId, choice) }
+      }
       prompt?.onChange = { [weak self] in self?.showPrompt() }
+      approval?.onChange = { [weak self] in self?.showPrompt() }
     }
 
     /// The card while an approval, a confirmation or questions wait in the
     /// chat shown (none in a read-only chat, whose box is not offered). A
     /// prompt the page does not draw steps it aside to Flutter's page, once.
+    /// An Open WebUI prompt and a Hermes approval never wait in one chat (a
+    /// chat is an Open WebUI one or a Hermes session); were both there, the
+    /// Open WebUI prompt shows first, as on Flutter's page.
     func showPrompt() {
       guard let prompt else { return }
       switch prompt.takeArrival() {
@@ -216,10 +241,18 @@
       case .none:
         break
       }
+      if case .none = prompt.shown, let arrived = approval?.takeArrival() {
+        UIAccessibility.post(
+          notification: .announcement,
+          argument: "\(strings.hermesApprovalRequired), \(arrived.summary.isEmpty ? strings.hermesApprovalFallback : arrived.summary)")
+      }
       promptCard.backing.backgroundColor = view.backgroundColor
       var shown = false
       if case .card(let waiting) = prompt.shown, !facts.readOnly {
         promptCard.show(waiting, deciding: prompt.deciding != nil, failed: prompt.failed, strings: strings)
+        shown = true
+      } else if let approval, let waiting = approval.approval, !facts.readOnly {
+        promptCard.show(waiting, deciding: approval.deciding != nil, failed: approval.failed, strings: strings)
         shown = true
       }
       // The card going takes the keyboard its field had, and the message box

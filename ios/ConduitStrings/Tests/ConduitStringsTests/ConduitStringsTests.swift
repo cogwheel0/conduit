@@ -37,6 +37,7 @@ final class ConduitStringsTests: XCTestCase {
       "chatComparisonSlotLabel", "chatCompareErrorModelUnavailable", "chatCompareErrorVision",
       "chatCompareErrorTerminal", "chatCompareErrorInterpreter", "chatCompareErrorEffortOverride",
       "chatCompareModelPair",
+      "hermesApprovalCost", "hermesApprovalSpentOfLimit", "hermesApprovalSpent", "hermesApprovalSpendLimit",
     ]
     XCTAssertEqual(
       ConduitStrings.textAccessors.map(\.key),
