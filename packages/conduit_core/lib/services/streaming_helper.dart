@@ -4061,11 +4061,9 @@ ActiveChatStream attachUnifiedChunkedStreaming({
           }
         }
       } else if (type == 'request:elicitation' && payload != null) {
-        // Reaches a stream only where the host draws the form
-        // (`SocketService.answersElicitation`); otherwise the socket has
-        // already declined it. The form belongs to the answer whose tool
-        // asked, named by its id or the server id this stream has bound:
-        // Compare's other answers share the chat and the session.
+        // The form belongs to the answer whose tool asked, named by its id
+        // or the server id this stream has bound: Compare's other answers
+        // share the chat and the session.
         if (!socketEventIsForThisReply(ev)) {
           return;
         }

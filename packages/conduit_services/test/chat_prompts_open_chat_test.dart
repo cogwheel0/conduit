@@ -22,7 +22,8 @@ import 'package:conduit_core/providers/app_providers.dart'
         activeConversationProvider,
         loadConversationProvider,
         modelsProvider,
-        selectedModelProvider;
+        selectedModelProvider,
+        socketServiceProvider;
 import 'package:riverpod/riverpod.dart' show NotifierProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -451,7 +452,7 @@ void main() {
       ),
       authToken: 'token-lab',
       allowWebsocketUpgrade: false,
-    )..answersElicitation = true;
+    );
     addTearDown(socket.dispose);
     await openInApp(chatId);
     final answers = <Object?>[];
@@ -986,13 +987,15 @@ void main() {
     });
   });
 
-  test('signing out takes a waiting MCP server\'s form away, unanswered '
-      'through the windows', () async {
+  test('signing out ends a waiting MCP server\'s form with the socket it came '
+      'over, unanswered, and the windows cannot answer it', () async {
     const chatId = 'chat-berth';
     seed(chatId);
     await openInApp(chatId);
+    final socket = runtime.container.read(socketServiceProvider);
+    check(socket).isNotNull();
     final answers = <Object?>[];
-    formIn(chatId, answers);
+    formIn(chatId, answers, socket: socket);
     final offered = ChatPromptState.fromJson(
       (await hears(prompted(chatId, (p) => p != null))).payload,
     ).prompt!;
@@ -1005,7 +1008,9 @@ void main() {
         const ChatElicitationValueDto(name: 'berth', choices: [0]),
       ]).accepted,
     ).isFalse();
+    // Its answer could only have gone over the socket the sign-out closed.
     check(answers).isEmpty();
+    check(runtime.container.read(openWebUiLivePromptProvider)).isNull();
   });
 
   // One live prompt at a time: each kind in its own run.
