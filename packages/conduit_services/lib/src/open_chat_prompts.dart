@@ -52,11 +52,14 @@ extension OpenChatPrompts on TurnsService {
         ) &&
         conversationUsesOpenWebUiStorage(conversation) &&
         !isTemporaryChat(conversation.id);
-    prompts.followStored(
-      chatId,
-      shown ? findPendingOpenWebUiToolPrompt(session.scope.messages) : null,
-      by: session,
-    );
+    final messages = session.scope.messages;
+    prompts
+      ..settleAnswered(chatId, messages)
+      ..followStored(
+        chatId,
+        shown ? findPendingOpenWebUiToolPrompt(messages) : null,
+        by: session,
+      );
     // A live prompt waited behind the saved one: it comes back once that
     // has gone.
     if (prompts.current(chatId) == null) {
@@ -68,12 +71,11 @@ extension OpenChatPrompts on TurnsService {
     }
   }
 
-  /// [session] no longer follows the app's chat: its prompts are not
-  /// answered through it.
-  void _leaveAppChatPrompts(_ChatSession session) {
-    final chatId = session.chatId;
-    if (chatId != null) _chatPrompts?.withdrawBy(chatId, session);
-  }
+  /// [session] has closed: what it offered is nobody's. The app's open chat,
+  /// left, takes its prompts with it (they are not answered through it); a
+  /// scope's saved prompt stays offered for whoever follows its chat next.
+  void _releasePrompts(_ChatSession session) =>
+      _chatPrompts?.release(session, keepStored: !session.root);
 
   void _hostAppLivePrompt(
     _ChatSession session,

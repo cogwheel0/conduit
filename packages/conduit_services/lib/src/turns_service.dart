@@ -4988,6 +4988,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // another device).
       _chatPrompts?.offerStored(promptChat, toolPrompt, by: session);
     }
+    if (promptChat != null) {
+      _chatPrompts?.settleAnswered(promptChat, <ChatMessage>[answer]);
+    }
     final hermes = pendingHermesApprovalOf(session.scope.container, answer);
     if (hermes != null &&
         session.scope.conversation != null &&
@@ -5837,7 +5840,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   void _close(_ChatSession session, {bool afterRead = false}) {
     session.linger?.cancel();
     if (identical(_appChat, session)) _appChat = null;
-    if (session.root) _leaveAppChatPrompts(session);
+    _releasePrompts(session);
     final turn = session.turn;
     // The app's answer runs on, followed no more: nothing of it is sent or
     // settled from here.

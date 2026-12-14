@@ -8,9 +8,12 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatSessionRegistryProvider;
+    show chatMessagesProvider, chatSessionRegistryProvider;
+import 'package:conduit_core/features/chat/providers/openwebui_prompt_resolution.dart'
+    show resolvePersistedOpenWebUiPrompt;
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/features/navigation/providers/conversation_selection.dart';
+import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
         activeConversationProvider,
@@ -40,6 +43,7 @@ void main() {
   late ChatPromptsService prompts;
   late TurnsService turns;
   late FakeOwuiAuthServer owui;
+  late AccountsService accounts;
   late List<EventEnvelope> heard;
   late List<(bool Function(EventEnvelope), Completer<EventEnvelope>)> waiting;
 
@@ -79,7 +83,7 @@ void main() {
     );
     addTearDown(owui.close);
     owui.models = const <String>['harbor-model'];
-    final accounts = AccountsService(
+    accounts = AccountsService(
       runtime.container,
       events: events,
       turns: turns,
@@ -419,6 +423,124 @@ void main() {
     );
     check(decided.accepted).isTrue();
     check(answers).deepEquals(<Object?>[false]);
+  });
+
+  test('a saved prompt a closed session offered goes once the app answers '
+      'it on its own card', () async {
+    const chatId = 'chat-porch';
+    seed(chatId);
+    seed('chat-cellar');
+    await openInApp('chat-cellar', show: false);
+    // A window's turn in the chat, in a scope of its own: the tool it calls
+    // waits for approval, as the stream tells it and the server saves it.
+    subscribeWindow(events, turns, 'window', const <String>[chatId]);
+    final stream = owui.chats.holdStream = Completer<void>();
+    final sent = await turns.send(
+      const SendTurn(chatId: chatId, model: 'harbor-model', text: 'Paint?'),
+    );
+    await hears((e) => e.event == ConduitEvents.turnStarted);
+    final call = <String, dynamic>{
+      'type': 'function_call',
+      'id': 'fc-paint',
+      'call_id': 'call-paint',
+      'name': 'paint_porch',
+      'arguments': '{"colour":"green"}',
+      'status': 'pending',
+    };
+    final scope = runtime.container
+        .read(chatSessionRegistryProvider)
+        .scopes
+        .singleWhere((s) => s.conversation?.id == chatId);
+    scope.container
+        .read(chatMessagesProvider.notifier)
+        .updateMessageById(
+          sent.assistantMessageId,
+          (m) => m.copyWith(output: <Map<String, dynamic>>[call]),
+        );
+    final offered = ChatPromptState.fromJson(
+      (await hears(prompted(chatId, (p) => p != null))).payload,
+    ).prompt!;
+    stream.complete();
+    await hears(
+      (e) =>
+          e.event == ConduitEvents.turnCompleted &&
+          e.payload['messageId'] == sent.assistantMessageId,
+    );
+    final stored = owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
+    final answer =
+        (stored['history'] as Map<String, dynamic>)['messages'][sent
+                .assistantMessageId]
+            as Map<String, dynamic>;
+    answer['output'] = <Object>[Map<String, dynamic>.of(call)];
+    // The window's session lets go of the chat.
+    turns.forgetIdle(chatId);
+    check(
+      runtime.container
+          .read(chatSessionRegistryProvider)
+          .scopes
+          .where((s) => s.conversation?.id == chatId),
+    ).isEmpty();
+
+    // The app opens it and answers on its own card, as Flutter's does.
+    await openInApp(chatId);
+    check(prompts.current(chatId)?.id).equals(offered.id);
+    final pending = findPendingOpenWebUiToolPrompt(
+      runtime.container.read(chatMessagesProvider),
+    )!;
+    await resolvePersistedOpenWebUiPrompt(
+      runtime.container,
+      ownerConversationId: chatId,
+      pending: pending,
+      action: OpenWebUiToolCallAction.approve,
+    );
+    (answer['output'] as List).first
+      ..['status'] = 'queued'
+      ..['approved'] = true;
+
+    await hears(prompted(chatId, (p) => p == null));
+    check(prompts.current(chatId)).isNull();
+    // The resumed answer ends before the test does.
+    bool ended(EventEnvelope e) =>
+        (e.event == ConduitEvents.turnCompleted ||
+            e.event == ConduitEvents.turnFailed) &&
+        e.payload['messageId'] == sent.assistantMessageId;
+    await hears((e) => ended(e) && heard.where(ended).length >= 2);
+  });
+
+  test('a live prompt answered on the app\'s own card goes from the windows',
+      () async {
+    const chatId = 'chat-bin';
+    seed(chatId);
+    await openInApp(chatId);
+    final answers = <Object?>[];
+    confirmationIn(chatId, answers);
+    final offered = ChatPromptState.fromJson(
+      (await hears(prompted(chatId, (p) => p != null))).payload,
+    ).prompt!;
+
+    runtime.container
+        .read(openWebUiLivePromptProvider.notifier)
+        .decide(offered.id, false);
+
+    await hears(prompted(chatId, (p) => p == null));
+    check(answers).deepEquals(<Object?>[false]);
+    final again = await prompts.decide(
+      ChatPromptDecision(chatId: chatId, promptId: offered.id, approved: true),
+    );
+    check(again.accepted).isFalse();
+  });
+
+  test('signing out takes the open chat\'s prompts away', () async {
+    const chatId = 'chat-shelf';
+    seed(chatId, asking: true);
+    await openInApp(chatId);
+    await hears(prompted(chatId, (p) => p != null));
+
+    await accounts.signOut(const AccountSignOut());
+
+    await hears(prompted(chatId, (p) => p == null));
+    check(prompts.current(chatId)).isNull();
+    check(owui.chats.resolutions).isEmpty();
   });
 
   test('nothing is answered when the window goes', () async {
