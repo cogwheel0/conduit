@@ -207,6 +207,14 @@ class NotificationTapRouter {
         case NotificationDestination.chat:
           await _navigator.openOpenWebUiChat(sourceId);
         case NotificationDestination.jobs:
+          // The jobs page reads whichever connection is in use: another may
+          // have taken over while this one was being switched to.
+          final connectionId =
+              (target.scope as HermesNotificationScope).connectionId;
+          if (_ref.read(hermesActiveConnectionIdProvider) != connectionId ||
+              !_ref.read(hermesEnabledProvider)) {
+            return;
+          }
           _navigator.openHermesJobs();
         case NotificationDestination.session:
           await _navigator.openHermesSession(

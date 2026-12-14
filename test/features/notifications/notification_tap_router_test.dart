@@ -20,18 +20,17 @@ OpenWebUiAccountEntry _entry(
   String id, {
   bool active = false,
   bool hasSession = true,
-}) =>
-    OpenWebUiAccountEntry(
-      account: OpenWebUiAccount(id: id, serverId: '$id-server', userId: 'u'),
-      server: OpenWebUiServer(
-        id: '$id-server',
-        name: id,
-        endpoints: [OpenWebUiEndpoint(id: 'lan', url: 'https://$id.example')],
-      ),
-      summary: const OpenWebUiAccountSummary(name: 'Ada'),
-      isActive: active,
-      hasSession: hasSession,
-    );
+}) => OpenWebUiAccountEntry(
+  account: OpenWebUiAccount(id: id, serverId: '$id-server', userId: 'u'),
+  server: OpenWebUiServer(
+    id: '$id-server',
+    name: id,
+    endpoints: [OpenWebUiEndpoint(id: 'lan', url: 'https://$id.example')],
+  ),
+  summary: const OpenWebUiAccountSummary(name: 'Ada'),
+  isActive: active,
+  hasSession: hasSession,
+);
 
 const _hermesHome = HermesConnectionProfile(
   id: 'conn-home',
@@ -219,9 +218,7 @@ void main() {
       // As the switcher does: Open WebUI owns the Chats tab again, with the
       // account in use.
       ..onPrimaryDone = (id) {
-        container
-            .read(_primaryKind.notifier)
-            .set(PrimaryAccountKind.openWebUi);
+        container.read(_primaryKind.notifier).set(PrimaryAccountKind.openWebUi);
         settled.settle(id);
       };
     final routerProvider = Provider<NotificationTapRouter>(
@@ -252,7 +249,9 @@ void main() {
         hermesEnabledProvider.overrideWithValue(hermesEnabled),
         authStatusProvider.overrideWith((ref) => ref.watch(_authStatus)),
         _authStatus.overrideWith(() => _AuthStatus(authStatus)),
-        primaryAccountKindProvider.overrideWith((ref) => ref.watch(_primaryKind)),
+        primaryAccountKindProvider.overrideWith(
+          (ref) => ref.watch(_primaryKind),
+        ),
         _primaryKind.overrideWith(
           () => _PrimaryKind(
             libreChat
@@ -326,9 +325,8 @@ void main() {
       await router.openTap(
         tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
       );
-      check(
-        accounts.switches,
-      ).deepEquals([('acct-2', false), ('acct-2', true)]);
+      check(accounts.switches)
+          .deepEquals([('acct-2', false), ('acct-2', true)]);
       check(navigator.calls).deepEquals(['confirm', 'chat:c2']);
     });
 
@@ -394,9 +392,8 @@ void main() {
         await router.openTap(
           tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
         );
-        check(
-          navigator.primarySwitches,
-        ).deepEquals([('acct-2', false), ('acct-2', true)]);
+        check(navigator.primarySwitches)
+            .deepEquals([('acct-2', false), ('acct-2', true)]);
         check(navigator.calls).deepEquals(['confirm', 'chat:c2']);
       });
 
@@ -451,42 +448,48 @@ void main() {
         check(navigator.calls).isEmpty();
       });
 
-      test('another account taking over while auth loads opens nothing', () async {
-        final router = build(
-          libreChat: true,
-          primaryResults: [PrimarySwitchResult.done],
-          authStatus: AuthStatus.loading,
-        );
-        final opening = router.openTap(
-          tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
-        );
-        // acct-2 is in use, its auth still loading, when acct-1 takes over
-        // and is signed in: that must not open acct-2's chat in acct-1.
-        await Future<void>.delayed(const Duration(milliseconds: 60));
-        settled.settle('acct-1');
-        container.read(_authStatus.notifier).set(AuthStatus.authenticated);
-        await opening;
-        check(navigator.calls).isEmpty();
-      });
+      test(
+        'another account taking over while auth loads opens nothing',
+        () async {
+          final router = build(
+            libreChat: true,
+            primaryResults: [PrimarySwitchResult.done],
+            authStatus: AuthStatus.loading,
+          );
+          final opening = router.openTap(
+            tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
+          );
+          // acct-2 is in use, its auth still loading, when acct-1 takes over
+          // and is signed in: that must not open acct-2's chat in acct-1.
+          await Future<void>.delayed(const Duration(milliseconds: 60));
+          settled.settle('acct-1');
+          container.read(_authStatus.notifier).set(AuthStatus.authenticated);
+          await opening;
+          check(navigator.calls).isEmpty();
+        },
+      );
 
-      test('LibreChat taking the tab back while auth loads opens nothing', () async {
-        final router = build(
-          libreChat: true,
-          primaryResults: [PrimarySwitchResult.done],
-          authStatus: AuthStatus.loading,
-        );
-        final opening = router.openTap(
-          tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
-        );
-        await Future<void>.delayed(const Duration(milliseconds: 60));
-        // Parked again, its auth reads as signed out: no sign-in for it.
-        container
-            .read(_primaryKind.notifier)
-            .set(PrimaryAccountKind.libreChat);
-        container.read(_authStatus.notifier).set(AuthStatus.unauthenticated);
-        await opening;
-        check(navigator.calls).isEmpty();
-      });
+      test(
+        'LibreChat taking the tab back while auth loads opens nothing',
+        () async {
+          final router = build(
+            libreChat: true,
+            primaryResults: [PrimarySwitchResult.done],
+            authStatus: AuthStatus.loading,
+          );
+          final opening = router.openTap(
+            tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 60));
+          // Parked again, its auth reads as signed out: no sign-in for it.
+          container
+              .read(_primaryKind.notifier)
+              .set(PrimaryAccountKind.libreChat);
+          container.read(_authStatus.notifier).set(AuthStatus.unauthenticated);
+          await opening;
+          check(navigator.calls).isEmpty();
+        },
+      );
 
       test('an account gone meanwhile says so', () async {
         final router = build(
@@ -521,9 +524,8 @@ void main() {
           dedupKey: 'hermes:conn-home|hermes:s-1:t-1',
         ),
       );
-      check(
-        navigator.calls,
-      ).deepEquals(['hermes-session:conn-home/s-1:Refactor plan']);
+      check(navigator.calls)
+          .deepEquals(['hermes-session:conn-home/s-1:Refactor plan']);
     });
 
     test('another connection is used first', () async {
@@ -553,13 +555,30 @@ void main() {
       check(navigator.calls).deepEquals(['use-hermes:conn-work']);
     });
 
-    test('a scheduled task opens the jobs page', () async {
-      final router = build();
-      await router.openTap(
-        tap(NotificationKind.scheduledTask, 'job-1', scope: 'hermes:conn-home'),
-      );
-      check(navigator.calls).deepEquals(['hermes-jobs']);
-    });
+    test(
+      'a scheduled task opens the jobs page of its own connection',
+      () async {
+        final router = build();
+        await router.openTap(
+          tap(
+            NotificationKind.scheduledTask,
+            'job-1',
+            scope: 'hermes:conn-home',
+          ),
+        );
+        check(navigator.calls).deepEquals(['hermes-jobs']);
+        // A switch that ends with another connection in use opens nothing.
+        navigator.calls.clear();
+        await router.openTap(
+          tap(
+            NotificationKind.scheduledTask,
+            'job-1',
+            scope: 'hermes:conn-work',
+          ),
+        );
+        check(navigator.calls).deepEquals(['use-hermes:conn-work']);
+      },
+    );
 
     test('a removed connection says so', () async {
       final router = build();
@@ -607,9 +626,7 @@ void main() {
 
     test('an invalid cp/1 payload opens nothing', () async {
       final router = build();
-      check(
-        await router.openCp1({'v': 2}, scope: 'owui:acct-1'),
-      ).isFalse();
+      check(await router.openCp1({'v': 2}, scope: 'owui:acct-1')).isFalse();
       check(navigator.calls).isEmpty();
     });
   });
@@ -658,9 +675,8 @@ void main() {
     });
 
     test('unknown kinds and junk are rejected', () {
-      check(
-        NotificationTap.tryDecode('{"kind":"poke","sourceId":"c1"}'),
-      ).isNull();
+      check(NotificationTap.tryDecode('{"kind":"poke","sourceId":"c1"}'))
+          .isNull();
       check(NotificationTap.tryDecode('not json')).isNull();
       check(NotificationTap.tryDecode(null)).isNull();
     });
