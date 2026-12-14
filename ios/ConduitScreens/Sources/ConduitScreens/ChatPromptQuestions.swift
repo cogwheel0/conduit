@@ -277,9 +277,6 @@ enum PromptButtonRows {
     /// What the window's start was last set for: set again only when one of
     /// these changes, so the person's own scrolling stays.
     private var startedFor: (tier: Tier, height: CGFloat, question: Int, typing: Bool)?
-    /// A change of what the window holds waits for the next turn of the run
-    /// loop: the stacks are not rearranged inside the layout that asked.
-    private var holding = false
     private var promptId: String?
     private var answers = PromptAnswers([])
     private var deciding = false
@@ -456,19 +453,14 @@ enum PromptButtonRows {
       super.layoutSubviews()
       let width = scroll.bounds.width
       guard width > 0 else { return }
-      func height(_ view: UIView) -> CGFloat {
-        if let label = view as? UILabel {
-          return label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        }
-        return view.systemLayoutSizeFitting(
-          CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
-          withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel
-        ).height
-      }
-      let fits = height(body)
+      // Sizes are read as laid out: an option's wrapped title and meaning
+      // measure true only then (fitting a button reports about one line).
+      scroll.layoutIfNeeded()
+      let fits = body.bounds.height
       if scrollHeight.constant != fits {
         scrollHeight.constant = fits
         super.layoutSubviews()
+        scroll.layoutIfNeeded()
       }
       // The room the card has for the header, the question and the window
       // together, as laid out now (the same whichever of them scroll).
@@ -476,27 +468,28 @@ enum PromptButtonRows {
       var room = scroll.bounds.height
       if tier != .all { room += headerRow.bounds.height + gap }
       if tier == .options { room += question.bounds.height + gap }
-      let headerHeight = height(headerRow)
-      let questionHeight = height(question)
-      let choices = height(options) + (other.isHidden ? 0 : body.spacing + height(other))
-      let oneOption = min(choices, options.arrangedSubviews.first.map(height) ?? choices)
+      let headerHeight = headerRow.bounds.height
+      let questionHeight = question.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+      let fieldShown = !other.isHidden
+      let choices = options.bounds.height + (fieldShown ? body.spacing + other.bounds.height : 0)
+      // What the window must hold whole: the field while it is typed in,
+      // else the first option.
+      let first = options.arrangedSubviews.first?.bounds.height ?? choices
+      let must = min(choices, typing && fieldShown ? other.bounds.height : first)
       let wanted: Tier =
-        room + 0.5 >= headerHeight + gap + questionHeight + gap + oneOption
-        ? .options : room + 0.5 >= headerHeight + gap + oneOption ? .question : .all
+        room + 0.5 >= headerHeight + gap + questionHeight + gap + must
+        ? .options : room + 0.5 >= headerHeight + gap + must ? .question : .all
       if wanted != tier {
-        guard !holding else { return }
-        holding = true
-        DispatchQueue.main.async { [weak self] in
-          guard let self else { return }
-          self.holding = false
-          self.hold(wanted)
-        }
+        hold(wanted)
         return
       }
       // The window starts at the own-words field while it is typed in; else
       // with the first option whole in view when it fits, and at its top
-      // when not even it does.
-      let now = (tier: tier, height: scroll.bounds.height, question: answers.questionIndex, typing: typing)
+      // when not even it does. Set when the window's height, the tier, the
+      // question or the typing changes (the keyboard, the message box
+      // stepping aside), so a person's own scrolling otherwise stays.
+      let window = scroll.bounds.height
+      let now = (tier: tier, height: window, question: answers.questionIndex, typing: typing)
       guard
         startedFor.map({
           $0.tier != now.tier || $0.height != now.height || $0.question != now.question || $0.typing != now.typing
@@ -504,14 +497,16 @@ enum PromptButtonRows {
       else { return }
       startedFor = now
       var start: CGFloat = 0
-      if typing {
+      if typing && fieldShown {
         let frame = other.convert(other.bounds, to: body)
-        start = max(0, frame.maxY - scroll.bounds.height)
+        start = frame.maxY > window ? min(frame.minY, frame.maxY - window) : 0
       } else if tier != .options, let first = options.arrangedSubviews.first {
         let frame = first.convert(first.bounds, to: body)
-        if frame.maxY > scroll.bounds.height { start = min(frame.minY, frame.maxY - scroll.bounds.height) }
+        if frame.maxY > window { start = min(frame.minY, frame.maxY - window) }
       }
-      scroll.contentOffset.y = min(max(0, start), max(0, scroll.contentSize.height - scroll.bounds.height))
+      // Bounded by the content as laid out now, not by a content size the
+      // scroll view has not taken up yet.
+      scroll.contentOffset.y = min(max(0, start), max(0, fits - window))
     }
 
     /// Puts the header and the question where `tier` has them: above the
