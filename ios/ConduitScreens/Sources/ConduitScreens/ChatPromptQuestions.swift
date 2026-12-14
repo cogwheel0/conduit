@@ -236,6 +236,17 @@ enum PromptButtonRows {
   final class ChatPromptQuestionsView: UIView, UITextFieldDelegate {
     var onAnswer: ((String, [ChatPromptAnswerItem]) -> Void)?
     var onDecline: ((String) -> Void)?
+    /// The own-words field took the keyboard (true) or let it go (false):
+    /// the page gives the card the message box's room meanwhile.
+    var onTyping: ((Bool) -> Void)?
+
+    /// The own-words field has the keyboard.
+    var typing: Bool { other.isFirstResponder }
+
+    /// Lets the keyboard go (the card is going away).
+    func endTyping() {
+      if other.isFirstResponder { other.resignFirstResponder() }
+    }
 
     private let header = UILabel()
     private let progress = UILabel()
@@ -265,7 +276,10 @@ enum PromptButtonRows {
     private var tier = Tier.options
     /// What the window's start was last set for: set again only when one of
     /// these changes, so the person's own scrolling stays.
-    private var startedFor: (tier: Tier, height: CGFloat, question: Int)?
+    private var startedFor: (tier: Tier, height: CGFloat, question: Int, typing: Bool)?
+    /// A change of what the window holds waits for the next turn of the run
+    /// loop: the stacks are not rearranged inside the layout that asked.
+    private var holding = false
     private var promptId: String?
     private var answers = PromptAnswers([])
     private var deciding = false
@@ -470,17 +484,30 @@ enum PromptButtonRows {
         room + 0.5 >= headerHeight + gap + questionHeight + gap + oneOption
         ? .options : room + 0.5 >= headerHeight + gap + oneOption ? .question : .all
       if wanted != tier {
-        hold(wanted)
+        guard !holding else { return }
+        holding = true
+        DispatchQueue.main.async { [weak self] in
+          guard let self else { return }
+          self.holding = false
+          self.hold(wanted)
+        }
         return
       }
-      // The window starts with the first option whole in view when it fits,
-      // and at its top when not even it does.
-      let now = (tier: tier, height: scroll.bounds.height, question: answers.questionIndex)
-      guard startedFor.map({ $0.tier != now.tier || $0.height != now.height || $0.question != now.question }) ?? true
+      // The window starts at the own-words field while it is typed in; else
+      // with the first option whole in view when it fits, and at its top
+      // when not even it does.
+      let now = (tier: tier, height: scroll.bounds.height, question: answers.questionIndex, typing: typing)
+      guard
+        startedFor.map({
+          $0.tier != now.tier || $0.height != now.height || $0.question != now.question || $0.typing != now.typing
+        }) ?? true
       else { return }
       startedFor = now
       var start: CGFloat = 0
-      if tier != .options, let first = options.arrangedSubviews.first {
+      if typing {
+        let frame = other.convert(other.bounds, to: body)
+        start = max(0, frame.maxY - scroll.bounds.height)
+      } else if tier != .options, let first = options.arrangedSubviews.first {
         let frame = first.convert(first.bounds, to: body)
         if frame.maxY > scroll.bounds.height { start = min(frame.minY, frame.maxY - scroll.bounds.height) }
       }
@@ -527,9 +554,16 @@ enum PromptButtonRows {
       guard let current = answers.question else { return }
       answers.selectOther(current.id, textField.text ?? "")
       redraw()
-      // The options' window may be short: the field shows while it is typed in.
-      layoutIfNeeded()
-      scroll.scrollRectToVisible(other.frame, animated: !UIAccessibility.isReduceMotionEnabled)
+      // The window starts at the field once the page has made room
+      // (`layoutSubviews`).
+      startedFor = nil
+      onTyping?(true)
+    }
+
+    func textFieldDidEndEditing(_ textField: UITextField) {
+      startedFor = nil
+      onTyping?(false)
+      setNeedsLayout()
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {

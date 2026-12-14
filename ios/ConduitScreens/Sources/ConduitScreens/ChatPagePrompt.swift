@@ -12,6 +12,15 @@
   final class ChatPromptCard: UIView {
     var onDecide: ((String, Bool) -> Void)?
     var onAnswer: ((String, [ChatPromptAnswerItem]) -> Void)?
+    var onTyping: ((Bool) -> Void)? {
+      get { questions.onTyping }
+      set { questions.onTyping = newValue }
+    }
+
+    /// The questions' own-words field has the keyboard.
+    var typing: Bool { questions.typing }
+
+    func endTyping() { questions.endTyping() }
 
     private let title = UILabel()
     private let message = UILabel()
@@ -173,6 +182,14 @@
         guard let prompt = self?.prompt else { return }
         Task { await prompt.answer(id, answers) }
       }
+      // While the card's own field has the keyboard, the message box steps
+      // aside so the card has its room (at the largest text sizes nothing
+      // else would show the field); the draft in it is not touched.
+      promptCard.onTyping = { [weak self] typing in
+        guard let self else { return }
+        self.composer.isHidden = self.facts.readOnly || typing
+        self.view.setNeedsLayout()
+      }
       prompt?.onChange = { [weak self] in self?.showPrompt() }
     }
 
@@ -204,6 +221,9 @@
         promptCard.show(waiting, deciding: prompt.deciding != nil, failed: prompt.failed, strings: strings)
         shown = true
       }
+      // The card going takes the keyboard its field had, and the message box
+      // comes back.
+      if !shown { promptCard.endTyping() }
       guard promptCard.isHidden == shown else { return }
       let change = {
         self.promptCard.isHidden = !shown
