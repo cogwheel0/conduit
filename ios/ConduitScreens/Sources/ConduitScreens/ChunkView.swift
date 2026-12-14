@@ -177,8 +177,8 @@
 
     // MARK: Reuse
 
-    /// The views for `next` in order; those left over are emptied, hidden
-    /// and kept, up to `maxSpares`.
+    /// The views for `next` in order; those left over are emptied, which
+    /// stops what they wait for, and up to `maxSpares` are hidden and kept.
     private func arrange(_ next: [Int]) {
       let have = pieces + spares
       let plan = SegmentViews.plan(have: have.map(Self.kind(of:)), next: next)
@@ -188,11 +188,11 @@
         if piece.superview !== self { addSubview(piece) }
       }
       let left = plan.left.map { have[$0] }
-      spares = Array(left.prefix(Self.maxSpares))
-      for view in spares {
+      for view in left {
         view.isHidden = true
         Self.empty(view)
       }
+      spares = Array(left.prefix(Self.maxSpares))
       for view in left.dropFirst(Self.maxSpares) { view.removeFromSuperview() }
       kinds = next
     }
