@@ -196,24 +196,6 @@ void main() {
         .setMockMessageHandler('flutter/assets', null);
   });
 
-  test('a typed address without a scheme opens over https', () {
-    expect(
-      computerAddressUrl(' example.com/path '),
-      'https://example.com/path',
-    );
-    expect(
-      computerAddressUrl('http://192.168.1.4:8080'),
-      'http://192.168.1.4:8080',
-    );
-    expect(computerAddressUrl('about:blank'), 'about:blank');
-    // A host and port is an address, not a scheme.
-    expect(computerAddressUrl('localhost:3000'), 'https://localhost:3000');
-    expect(
-      computerAddressUrl('example.com:8080/board'),
-      'https://example.com:8080/board',
-    );
-  });
-
   testWidgets('on iOS 26 Keyboard and More share one glass capsule', (
     tester,
   ) async {

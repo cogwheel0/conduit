@@ -1,0 +1,38 @@
+{
+  "routes": [
+    {"id":"series","instance_id":"series_8","available":false,"destination":"event","target":"series|series_8"},
+    {"id":"auto_invalid","available":true,"destination":null},
+    {"id":"auto_1","calendar_id":"__scheduled_tasks__","meta":{"automation_id":"a"},"available":true,"destination":"task","target":"a"},
+    {"id":"run_2","calendar_id":"__scheduled_tasks__","meta":{"automation_id":"a","chat_id":"channel:c"},"available":true,"destination":"channel","target":"c","run":"channel"},
+    {"id":"run_3","calendar_id":"__scheduled_tasks__","meta":{"automation_id":"a","chat_id":"chat1"},"available":true,"destination":"chat","target":"chat1","run":"chat"},
+    {"id":"run_4","calendar_id":"__scheduled_tasks__","meta":{"automation_id":"a","chat_id":"channel: "},"available":true,"destination":"task","target":"a"},
+    {"id":"run_5","calendar_id":"__scheduled_tasks__","meta":{"chat_id":"chat2"},"available":true,"destination":null,"run":"chat"},
+    {"id":"run_6","calendar_id":"__scheduled_tasks__","meta":{"automation_id":"a","chat_id":"channel:c"},"available":false,"destination":null,"run":"channel"}
+  ],
+  "calendars":[{"id":"mine","user_id":"self"},{"id":"other","user_id":"peer"}],
+  "event":{"id":"e","calendar_id":"mine","start_at":8,"attendees":[{"user_id":"self","status":"pending"}]},
+  "details":[
+    {"detail":"loading","edit":false,"reply":false},
+    {"detail":"skipped","calendar":"hidden","fetch":false,"edit":false,"reply":true},
+    {"status":403,"refresh":true,"edit":false,"reply":true},
+    {"status":404,"refresh":true,"edit":false,"reply":false},
+    {"status":503,"edit":true,"reply":true},
+    {"detail":"skipped","stale":true,"edit":false,"reply":false},
+    {"detail":"skipped","lostOwner":true,"fetch":false,"edit":false,"reply":false},
+    {"detail":"fresh","fresh":{"calendar_id":"other","start_at":5},"when":5,"edit":false,"reply":true},
+    {"detail":"fresh","fresh":{"is_cancelled":true},"edit":false,"reply":false},
+    {"detail":"fresh","fresh":{"attendees":[],"rrule":"FREQ=DAILY","start_at":2},"when":8,"edit":true,"reply":false},
+    {"detail":"fresh","fresh":{"attendees":[{"user_id":"self","status":"tentative"}]},"edit":true,"reply":true,"answer":"tentative"}
+  ],
+  "replies":[
+    {"choose":"pending","answer":"pending","sending":false},
+    {"choose":"accepted","answer":"accepted","sending":true},
+    {"choose":"declined","answer":"accepted","sending":true},
+    {"finish":null,"answer":"pending","sending":false},
+    {"choose":"tentative","answer":"tentative","sending":true},
+    {"finish":"accepted","answer":"accepted","sending":false},
+    {"choose":"declined","answer":"declined","sending":true},
+    {"finish":null,"answer":"accepted","sending":false},
+    {"choose":"tentative","deleting":true,"answer":"accepted","sending":false}
+  ]
+}

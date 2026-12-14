@@ -4,16 +4,7 @@ import 'package:riverpod/riverpod.dart';
 
 import '../voice_mode/chat_voice_mode_controller.dart';
 
-enum VoiceCallState {
-  idle,
-  connecting,
-  listening,
-  paused,
-  processing,
-  speaking,
-  error,
-  disconnected,
-}
+export 'package:conduit_core/voice/voice_session.dart' show VoiceCallState;
 
 enum VoiceCallPauseReason { user, mute, system }
 
@@ -79,7 +70,7 @@ class VoiceCallService {
   }
 
   void syncFromSnapshot(ChatVoiceModeSnapshot snapshot) {
-    final mappedState = _mapState(snapshot.phase);
+    final mappedState = snapshot.callState;
     if (_state != mappedState) {
       _state = mappedState;
       _stateController.add(mappedState);
@@ -88,21 +79,6 @@ class VoiceCallService {
     _transcriptController.add(snapshot.transcript);
     _responseController.add(snapshot.assistantPreview);
     _intensityController.add(snapshot.intensity);
-  }
-
-  VoiceCallState _mapState(ChatVoiceModePhase phase) {
-    return switch (phase) {
-      ChatVoiceModePhase.idle => VoiceCallState.idle,
-      ChatVoiceModePhase.starting => VoiceCallState.connecting,
-      ChatVoiceModePhase.listening => VoiceCallState.listening,
-      ChatVoiceModePhase.paused ||
-      ChatVoiceModePhase.muted => VoiceCallState.paused,
-      ChatVoiceModePhase.sending => VoiceCallState.processing,
-      ChatVoiceModePhase.speaking => VoiceCallState.speaking,
-      ChatVoiceModePhase.ending ||
-      ChatVoiceModePhase.ended => VoiceCallState.disconnected,
-      ChatVoiceModePhase.error => VoiceCallState.error,
-    };
   }
 }
 

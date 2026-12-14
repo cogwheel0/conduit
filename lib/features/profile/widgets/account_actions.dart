@@ -92,10 +92,7 @@ Future<bool> useHermesConnectionReading(
       stackTrace: stackTrace,
     );
     if (context.mounted) {
-      UiUtils.showMessage(
-        context,
-        AppLocalizations.of(context)!.errorMessage,
-      );
+      UiUtils.showMessage(context, AppLocalizations.of(context)!.errorMessage);
     }
     return false;
   }
@@ -217,26 +214,6 @@ Future<bool> recheckActiveAccountSession(ProviderContainer container) async {
   return false;
 }
 
-/// Makes [accountId] the active account through [controller], asking
-/// [confirmStopReply] first when that would stop a reply still being
-/// written. Returns how the change went, or null when the user kept the
-/// reply.
-///
-/// [switchToSavedAccount] and a tapped notification both switch through this,
-/// so they ask, and stop the reply, alike.
-Future<OpenWebUiAccountChangeResult?> switchOpenWebUiAccountConfirming(
-  OpenWebUiAccountsController controller,
-  String accountId, {
-  required Future<bool> Function() confirmStopReply,
-}) async {
-  final result = await controller.switchTo(accountId);
-  if (result != OpenWebUiAccountChangeResult.blockedByActiveReply) {
-    return result;
-  }
-  if (!await confirmStopReply()) return null;
-  return controller.switchTo(accountId, force: true);
-}
-
 /// Whether the active account may be left for one being signed in to: at
 /// once when no reply is being written, else once the user agrees to stop
 /// it, which this then does.
@@ -244,16 +221,14 @@ Future<OpenWebUiAccountChangeResult?> switchOpenWebUiAccountConfirming(
 /// Signing in to an added account makes it the active one before the
 /// accounts controller is involved, so this asks what [switchToSavedAccount]
 /// asks when the controller reports a reply in the way.
-Future<bool> confirmLeavingActiveAccount(
-  BuildContext context,
-  WidgetRef ref,
-) => _mayStopReply(
-  context,
-  ref.read,
-  guard: accountChangeReplyGuardProvider,
-  stop: accountChangeStopRepliesProvider,
-  confirm: () => confirmSwitchStopsReply(context),
-);
+Future<bool> confirmLeavingActiveAccount(BuildContext context, WidgetRef ref) =>
+    _mayStopReply(
+      context,
+      ref.read,
+      guard: accountChangeReplyGuardProvider,
+      stop: accountChangeStopRepliesProvider,
+      confirm: () => confirmSwitchStopsReply(context),
+    );
 
 /// Whether the address the active account uses may be changed or removed:
 /// at once when no reply is being written, else once the user agrees to
@@ -488,10 +463,8 @@ Future<void> signOutOfLibreChatAccount(
         container.read,
         guard: accountChangeReplyGuardProvider,
         stop: accountChangeStopRepliesProvider,
-        confirm: () => _confirmSignOutStopsReply(
-          context,
-          anchorContext: anchorContext,
-        ),
+        confirm: () =>
+            _confirmSignOutStopsReply(context, anchorContext: anchorContext),
       )) {
     return;
   }

@@ -1,5 +1,6 @@
 import 'dart:collection';
 
+import 'package:conduit_core/features/notifications/models/webhook_draft.dart';
 import 'package:conduit_core/features/notifications/providers/notification_target_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -191,15 +192,21 @@ final class WebhooksService {
     return _current(token);
   }
 
-  Future<WebhookList> create(WebhookCreate params) {
-    final url = params.url.trim();
-    if (url.isEmpty) {
-      throw const RpcError(
+  String? _url(String? value, {required bool creating}) {
+    final url = value?.trim() ?? '';
+    final issue = webhookUrlIssue(url, creating: creating);
+    if (issue != null) {
+      throw RpcError(
         code: ConduitErrorCodes.invalidParams,
-        debugMessage: 'a destination needs a URL',
-        args: <String, String>{'reason': 'urlRequired'},
+        debugMessage: 'a destination needs a valid HTTP URL',
+        args: <String, String>{'reason': issue.name},
       );
     }
+    return url.isEmpty ? null : url;
+  }
+
+  Future<WebhookList> create(WebhookCreate params) {
+    final url = _url(params.url, creating: true)!;
     return _run(
       params.owner,
       (owner) => _targets.create(
@@ -220,10 +227,7 @@ final class WebhooksService {
       enabled: params.enabled,
       events: params.events,
       delivery: params.delivery,
-      replacementUrl: switch (params.url?.trim()) {
-        final url? when url.isNotEmpty => url,
-        _ => null,
-      },
+      replacementUrl: _url(params.url, creating: false),
       owner: owner,
     ),
   );

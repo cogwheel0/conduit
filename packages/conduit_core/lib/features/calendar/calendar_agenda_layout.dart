@@ -29,17 +29,7 @@ List<CalendarAgendaDay> groupAgendaByDay(
 ) {
   final byDay = <CalendarWallTime, List<CalendarAgendaItem>>{};
   for (final item in items) {
-    final span = switch (item) {
-      CalendarEventModel() => daySpan(
-        startNs: item.startAtNs,
-        endNs: item.endAtNs,
-        zone: zone,
-      ),
-      ScheduledTaskCalendarEntry() => daySpan(
-        startNs: item.startAtNs,
-        zone: zone,
-      ),
-    };
+    final span = calendarItemSpan(item, zone);
     for (final day in daysInRange(span, range)) {
       byDay.putIfAbsent(day, () => <CalendarAgendaItem>[]).add(item);
     }
@@ -201,4 +191,91 @@ CalendarWallTime calendarDefaultStart({
     );
   }
   return CalendarWallTime(day.year, day.month, day.day, 9);
+}
+
+/// `#rrggbb` as an opaque ARGB colour, or null when the server stored none or
+/// something else.
+int? calendarColorArgb(String? value) {
+  final match = RegExp(r'^#?([0-9a-fA-F]{6})$').firstMatch(value?.trim() ?? '');
+  if (match == null) return null;
+  return 0xFF000000 | int.parse(match.group(1)!, radix: 16);
+}
+
+/// The first day of [day]'s month.
+CalendarWallTime calendarMonthOf(CalendarWallTime day) =>
+    CalendarWallTime(day.year, day.month, 1);
+
+/// How many days [month]'s month has.
+int calendarDaysInMonth(CalendarWallTime month) =>
+    DateTime.utc(month.year, month.month + 1, 0).day;
+
+/// The days an agenda item touches in [zone].
+({CalendarWallTime first, CalendarWallTime last}) calendarItemSpan(
+  CalendarAgendaItem item,
+  CalendarZone zone,
+) => switch (item) {
+  final CalendarEventModel event => daySpan(
+    startNs: event.startAtNs,
+    endNs: event.endAtNs,
+    zone: zone,
+  ),
+  final ScheduledTaskCalendarEntry entry => daySpan(
+    startNs: entry.startAtNs,
+    zone: zone,
+  ),
+};
+
+/// The colour [item] is marked in: its own, else its calendar's.
+int? calendarItemColor(CalendarAgendaItem item, CalendarAgendaData data) {
+  final calendar = switch (item) {
+    final CalendarEventModel event =>
+      data.calendars.where((c) => c.id == event.calendarId).firstOrNull,
+    ScheduledTaskCalendarEntry() =>
+      data.calendars.where((c) => c.isVirtual).firstOrNull,
+  };
+  final own = item is CalendarEventModel ? item.color : null;
+  return calendarColorArgb(own) ?? calendarColorArgb(calendar?.color);
+}
+
+/// The items on [day], by start.
+List<CalendarAgendaItem> calendarItemsOn(
+  CalendarAgendaData data,
+  CalendarWallTime day,
+  CalendarZone zone,
+) {
+  final items = [
+    for (final item in data.items)
+      if (_covers(calendarItemSpan(item, zone), day)) item,
+  ]..sort((a, b) => a.startAtNs.compareTo(b.startAtNs));
+  return items;
+}
+
+bool _covers(
+  ({CalendarWallTime first, CalendarWallTime last}) span,
+  CalendarWallTime day,
+) => span.first.compareTo(day) <= 0 && span.last.compareTo(day) >= 0;
+
+/// Up to three distinct colours on each occupied day, in agenda order.
+Map<CalendarWallTime, List<int>> calendarMonthColors(
+  CalendarAgendaData data,
+  CalendarWallTime month,
+  CalendarZone zone, {
+  required int fallback,
+}) {
+  final first = calendarMonthOf(month);
+  final range = CalendarRange.days(
+    first,
+    calendarDaysInMonth(first),
+    zone: zone,
+  );
+  final marks = <CalendarWallTime, List<int>>{};
+  for (final day in groupAgendaByDay(data.items, range, zone)) {
+    final colors = <int>{};
+    for (final item in day.items) {
+      colors.add(calendarItemColor(item, data) ?? fallback);
+      if (colors.length == 3) break;
+    }
+    marks[day.day] = colors.toList();
+  }
+  return marks;
 }

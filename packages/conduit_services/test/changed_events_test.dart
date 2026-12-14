@@ -9,8 +9,11 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 void main() {
+  final lines = File('CHANGED_EVENTS.md').readAsLinesSync();
+  final ordering = lines.indexOf('## Cross-client ordering');
+
   test('each *.changed event has exactly one publication rule', () {
-    final rows = File('CHANGED_EVENTS.md').readAsLinesSync();
+    final rows = lines.take(ordering);
     final names = RegExp(r'^\| `([\w.]+)` \| .+ \|$');
     expect(
       [
@@ -21,6 +24,27 @@ void main() {
         ConduitEvents.all.where((name) => name.endsWith('.changed')),
       ),
     );
+  });
+
+  test('each protocol event has exactly one ordering classification', () {
+    expect(ordering, isNonNegative);
+    final table = lines
+        .skip(ordering + 1)
+        .where((line) => line.startsWith('|'));
+    expect(table.first, '| Event | Class | Depends on order with |');
+    final names = <String>[];
+    for (final row in table.skip(2)) {
+      final cells = row.split('|').map((cell) => cell.trim()).toList();
+      expect(cells, hasLength(5), reason: row);
+      expect(
+        cells[2],
+        isIn(['Boundary', 'Turn', 'Refetch', 'Pair', 'Scoped']),
+        reason: row,
+      );
+      expect(cells[3], isNotEmpty, reason: row);
+      names.add(cells[1]);
+    }
+    expect(names, unorderedEquals(ConduitEvents.all.map((name) => '`$name`')));
   });
 
   test(

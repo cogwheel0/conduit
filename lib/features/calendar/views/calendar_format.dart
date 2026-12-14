@@ -123,9 +123,8 @@ String formatCalendarRowTime(
 /// `#rrggbb` as a colour, or null when the server stored none or something
 /// else.
 Color? parseCalendarColor(String? value) {
-  final match = RegExp(r'^#?([0-9a-fA-F]{6})$').firstMatch(value?.trim() ?? '');
-  if (match == null) return null;
-  return Color(0xFF000000 | int.parse(match.group(1)!, radix: 16));
+  final argb = calendarColorArgb(value);
+  return argb == null ? null : Color(argb);
 }
 
 String repeatLabel(AppLocalizations l10n, CalendarRepeat repeat) =>

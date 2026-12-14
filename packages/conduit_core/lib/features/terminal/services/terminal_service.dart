@@ -82,7 +82,7 @@ List<TerminalListeningPort> _parseListeningPorts(Object? rawPorts) {
           process: _stringValue(port['process']),
         );
       })
-      .where((port) => port.port > 0)
+      .where((port) => isTerminalPreviewPort(port.port))
       .toList(growable: false);
 }
 

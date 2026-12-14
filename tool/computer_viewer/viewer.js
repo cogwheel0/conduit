@@ -1,5 +1,5 @@
 import RFB from '@novnc/novnc';
-import {patchHeader, remotePoint, canSendInput} from './protocol.js';
+import {patchHeader, remotePoint, canSendInput, lostDelayMs} from './protocol.js';
 import {createPointer} from './pointer.js';
 import {createAudio} from './audio.js';
 import {createTrackpad} from './trackpad.js';
@@ -24,7 +24,7 @@ const pointer = createPointer();
 const audio = createAudio(state => report('audio', state));
 
 function report(status, extra = {}) {
-  window.flutter_inappwebview?.callHandler('computer', {status, ...extra});
+  return window.flutter_inappwebview?.callHandler('computer', {status, ...extra});
 }
 function send(message) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
@@ -92,13 +92,17 @@ function close() {
   canvas.classList.remove('zoomed');
   surface.classList.remove('zoomed');
 }
-function lost(code = 1006) {
+async function lost(code = 1006) {
   if (disposed || !visible) return;
   close();
-  // Authentication, expired sessions and a competing viewer need an explicit retry.
-  const permanent = code >= 4000 || code === 1008;
-  report(permanent ? 'unavailable' : 'reconnecting');
-  if (!permanent) retryTimer = setTimeout(connect, Math.min(10000, 1000 * 2 ** retries++));
+  const epoch = generation, attempt = retries++;
+  let decision;
+  try { decision = await report('lost', {code, attempt}); } catch {}
+  if (epoch !== generation || disposed || !visible) return;
+  const delayMs = lostDelayMs(decision, code, attempt);
+  if (!Number.isFinite(delayMs)) { report('unavailable'); return; }
+  report('reconnecting');
+  retryTimer = setTimeout(connect, delayMs);
 }
 function attachVnc(ws, epoch) {
   canvas.style.display = 'none';
@@ -152,7 +156,7 @@ function connect() {
   report('connecting');
   socket = new WebSocket(config.url);
   socket.binaryType = 'arraybuffer';
-  connectTimer = setTimeout(() => { if (epoch === generation) lost(); }, 20000);
+  connectTimer = setTimeout(() => { if (epoch === generation) lost(); }, config.connectTimeoutMs ?? 20000);
   socket.onclose = event => { if (epoch === generation) lost(event.code); };
   socket.onerror = () => {}; // onclose owns reconnects; never expose credential-bearing URLs.
   socket.onopen = () => {
@@ -375,9 +379,7 @@ function keyEvent(event, down) {
 window.addEventListener('blur', () => release());
 function sendViewport() {
   const viewport = config.viewport ?? {width: 1024, height: 768, mobile: false};
-  send({type: 'viewport', ...(config.desktopSite ? {
-    width: Math.max(1024, viewport.width), height: Math.max(768, viewport.height), mobile: false,
-  } : viewport)});
+  send({type: 'viewport', ...viewport});
 }
 window.computer = {
   start(value) {
@@ -438,7 +440,7 @@ window.computer = {
   display(value) {
     if (!config || config.surface !== 'browser') return;
     if (['low', 'balanced', 'crisp'].includes(value.quality)) config.quality = value.quality;
-    config.desktopSite = value.desktopSite === true;
+    if (value.viewport) config.viewport = value.viewport;
     if (visible) { send({type: 'quality', quality: config.quality ?? 'crisp'}); sendViewport(); }
   },
   audio(enabled) {

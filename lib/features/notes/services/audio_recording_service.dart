@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:conduit_core/features/notes/services/audio_recording_service.dart';
+import 'package:conduit_core/voice/recorder_ownership.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
@@ -123,9 +124,11 @@ class _PlatformAudioRecordingBackgroundCoordinator
 
 /// The note recording service over `record`, with the Android microphone
 /// lease.
-AudioRecordingService createNoteAudioRecordingService() =>
-    AudioRecordingService(
-      recorder: RecordNoteAudioRecorder(),
-      backgroundCoordinator: _PlatformAudioRecordingBackgroundCoordinator(),
-      temporaryDirectoryProvider: getTemporaryDirectory,
-    );
+AudioRecordingService createNoteAudioRecordingService(
+  RecorderOwnership ownership,
+) => AudioRecordingService(
+  recorder: RecordNoteAudioRecorder(),
+  ownership: ownership,
+  backgroundCoordinator: _PlatformAudioRecordingBackgroundCoordinator(),
+  temporaryDirectoryProvider: getTemporaryDirectory,
+);

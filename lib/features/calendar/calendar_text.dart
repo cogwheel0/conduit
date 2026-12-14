@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:intl/intl.dart';
 
+import 'package:conduit_core/features/calendar/calendar_agenda_layout.dart';
 import 'package:conduit_core/features/calendar/calendar_time.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -25,14 +26,6 @@ const calendarColorPalette = <({String hex, String name})>[
   (hex: '#8b5cf6', name: 'purple'),
   (hex: '#14b8a6', name: 'teal'),
 ];
-
-/// `#rrggbb` as an opaque ARGB colour, or null when the server stored none or
-/// something else.
-int? calendarColorArgb(String? value) {
-  final match = RegExp(r'^#?([0-9a-fA-F]{6})$').firstMatch(value?.trim() ?? '');
-  if (match == null) return null;
-  return 0xFF000000 | int.parse(match.group(1)!, radix: 16);
-}
 
 /// [text] with the narrow spaces some locales put before AM and PM made
 /// plain, as the rest of the app writes times.
@@ -111,18 +104,22 @@ String calendarRowTimeText(
   required CalendarZone zone,
   required CalendarWallTime day,
 }) {
-  if (allDay) return l10n.calendarAllDay;
-  final start = wallTimeAt(startNs, zone);
-  final startClock = calendarClockText(clock, start);
-  if (endNs == null || endNs <= startNs) return startClock;
-  final end = wallTimeAt(endNs, zone);
-  final span = daySpan(startNs: startNs, endNs: endNs, zone: zone);
-  if (span.first.sameDate(span.last)) {
-    return '$startClock – ${calendarClockText(clock, end)}';
-  }
-  if (day.sameDate(span.first)) return l10n.calendarStartsAt(startClock);
-  if (day.sameDate(span.last) && day.sameDate(end)) {
-    return l10n.calendarEndsAt(calendarClockText(clock, end));
-  }
-  return l10n.calendarAllDay;
+  return switch (calendarRowTime(
+    startNs: startNs,
+    endNs: endNs,
+    allDay: allDay,
+    zone: zone,
+    day: day,
+  )) {
+    CalendarRowAllDay() => l10n.calendarAllDay,
+    CalendarRowAt(:final start) => calendarClockText(clock, start),
+    CalendarRowRange(:final start, :final end) =>
+      '${calendarClockText(clock, start)} – ${calendarClockText(clock, end)}',
+    CalendarRowStartsAt(:final start) => l10n.calendarStartsAt(
+      calendarClockText(clock, start),
+    ),
+    CalendarRowEndsAt(:final end) => l10n.calendarEndsAt(
+      calendarClockText(clock, end),
+    ),
+  };
 }

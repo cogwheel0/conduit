@@ -141,3 +141,35 @@ class ComputerConnection {
     'audio': audioAvailable,
   };
 }
+
+/// What the address dialog navigates to: typed text without a scheme, such
+/// as `example.com` or `localhost:3000`, is an https address, as in a
+/// browser's address bar. A host and port is not a scheme.
+String computerAddressUrl(String typed) {
+  final address = typed.trim();
+  final hasScheme =
+      RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://').hasMatch(address) ||
+      RegExp(
+        r'^(about|data|blob|view-source|mailto):',
+        caseSensitive: false,
+      ).hasMatch(address);
+  return hasScheme ? address : 'https://$address';
+}
+
+ComputerBrowserTab? preferredBrowserTab(Iterable<ComputerBrowserTab> tabs) =>
+    tabs.where((tab) => tab.selected).firstOrNull ?? tabs.firstOrNull;
+
+/// An idle chat may give control even to an empty browser, so its first
+/// tab can be created. A waiting proxy session must be activated first.
+bool canControlComputer({
+  required bool active,
+  required bool scopeValid,
+  required bool stopping,
+  required bool agentWorking,
+  required String status,
+}) =>
+    active &&
+    scopeValid &&
+    !stopping &&
+    !agentWorking &&
+    (status == 'live' || status == 'empty');

@@ -91,6 +91,11 @@ class Automation {
 
   AutomationTarget get target => AutomationTarget.fromJson(action['target']);
 
+  bool get lastRunFailed => lastRun?.succeeded == false;
+
+  /// Paused tasks may still have computed occurrences on the server.
+  List<int> get upcomingRunsNs => isActive ? nextRunsNs ?? const [] : const [];
+
   /// The next time the server will run an active task, or null when it has no
   /// future run or is paused. A paused task still has `next_runs` computed
   /// from its rule, so those are not a promise.
@@ -206,10 +211,44 @@ class AutomationTarget {
   int get hashCode => Object.hash(isChannel, channelId);
 }
 
+enum AutomationDestinationKind { task, chat, channel }
+
+typedef AutomationDestination = ({AutomationDestinationKind kind, String id});
+
+/// A run without a result has no destination in run history. The calendar
+/// can still offer the task itself.
+AutomationDestination? automationResult(String? chatId) {
+  final id = chatId?.trim();
+  if (id == null || id.isEmpty) return null;
+  if (!id.startsWith(AutomationRun.channelPrefix)) {
+    return (kind: AutomationDestinationKind.chat, id: id);
+  }
+  final channel = id.substring(AutomationRun.channelPrefix.length).trim();
+  return channel.isEmpty
+      ? null
+      : (kind: AutomationDestinationKind.channel, id: channel);
+}
+
+mixin AutomationRunResult {
+  String? get chatId;
+
+  AutomationDestination? get result => automationResult(chatId);
+
+  String? get resultChannelId => switch (result) {
+    (kind: AutomationDestinationKind.channel, :final id) => id,
+    _ => null,
+  };
+
+  String? get resultChatId => switch (result) {
+    (kind: AutomationDestinationKind.chat, :final id) => id,
+    _ => null,
+  };
+}
+
 /// One entry of a task's history. Independent of the definition: a run is
 /// recorded when the server finishes one, not when one is requested.
 @immutable
-class AutomationRun {
+class AutomationRun with AutomationRunResult {
   const AutomationRun({
     required this.id,
     required this.automationId,
@@ -231,26 +270,12 @@ class AutomationRun {
   final String status;
 
   /// The result chat, or `channel:<id>` for a channel result.
+  @override
   final String? chatId;
   final String? error;
   final int? createdAtNs;
 
   bool get succeeded => status == statusSuccess;
-
-  /// The channel the result was posted to, or null for a chat result.
-  String? get resultChannelId {
-    final id = chatId;
-    if (id == null || !id.startsWith(channelPrefix)) return null;
-    final channel = id.substring(channelPrefix.length);
-    return channel.isEmpty ? null : channel;
-  }
-
-  /// The result chat, or null when there is none or it is a channel result.
-  String? get resultChatId {
-    final id = chatId;
-    if (id == null || id.isEmpty || id.startsWith(channelPrefix)) return null;
-    return id;
-  }
 
   factory AutomationRun.fromJson(Map<String, dynamic> json) {
     return AutomationRun(

@@ -207,14 +207,14 @@ final class ChannelsService {
   Future<ChannelList> save(ChannelEdit edit) async {
     final api = _api();
     final session = _session();
-    final name = edit.name.trim();
-    if (name.isEmpty) {
+    final fields = channelEditFields(edit.name, edit.description);
+    if (fields == null) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage: 'a channel needs a name',
       );
     }
-    final description = edit.description?.trim();
+    final (:name, :description) = fields;
     final channels = _container.read(channelsListProvider.notifier);
     if (edit.id == null) {
       // As mobile's New Channel: a group, with its maker as a member.
@@ -1186,8 +1186,7 @@ final class ChannelsService {
 
   ChannelSummary _summarize(Channel channel) {
     final me = _me;
-    // Open WebUI lets the owner or an admin change and delete a channel.
-    final owns = _admin || (me != null && channel.userId == me);
+    final actions = channelActions(channel, userId: me, admin: _admin);
     return ChannelSummary(
       id: channel.id,
       name: channel.name,
@@ -1195,8 +1194,8 @@ final class ChannelsService {
       private: channel.isPrivate,
       unread: channel.unreadCount,
       lastMessageAtMs: _ms(channel.lastMessageAt ?? channel.updatedAt),
-      manager: owns,
-      canPost: channel.writeAccess || channel.isManager || owns,
+      manager: actions.ownerOrAdmin,
+      canPost: actions.post,
       userCount: channel.userCount,
       kind: channel.isDm
           ? ChannelKind.dm
@@ -1205,8 +1204,8 @@ final class ChannelsService {
           : ChannelKind.standard,
       title: channelDisplayName(channel, fallback: '', excludingUserId: me),
       muted: channel.isChannelMuted,
-      canDelete: owns && !channel.isDm,
-      canLeave: channel.isDm || channel.isGroup,
+      canDelete: actions.delete,
+      canLeave: actions.leave,
     );
   }
 

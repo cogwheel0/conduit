@@ -1,3 +1,4 @@
+import 'package:conduit_core/features/channels/utils/channel_actions.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -141,14 +142,17 @@ Future<ChannelFormResult?> showChannelFormDialog(
             ConduitTextButton(
               text: submitText,
               onPressed: () {
-                final name = nameController.text.trim();
-                if (name.isEmpty) {
+                final fields = channelEditFields(
+                  nameController.text,
+                  descriptionController.text,
+                );
+                if (fields == null) {
                   return;
                 }
                 Navigator.of(dialogContext).pop(
                   ChannelFormResult(
-                    name: name,
-                    description: descriptionController.text.trim(),
+                    name: fields.name,
+                    description: fields.description!,
                     isPrivate: isPrivate,
                   ),
                 );

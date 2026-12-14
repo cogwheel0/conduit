@@ -8,8 +8,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/utils/model_logos.dart'
     show ModelLogos, modelLogoCatalogRevisionProvider;
+
 import 'package:share_plus/share_plus.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
@@ -909,13 +911,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     }
     final controller = ref.read(textToSpeechControllerProvider.notifier);
     final ttsState = ref.read(textToSpeechControllerProvider);
-    final isActiveMessage = ttsState.activeMessageId == messageId;
-    final hasActivePlayback =
-        isActiveMessage &&
-        ttsState.status != TtsPlaybackStatus.idle &&
-        ttsState.status != TtsPlaybackStatus.error;
-
-    if (hasActivePlayback) {
+    if (ttsState.toggleFor(messageId) != ReadAloudToggle.start) {
       await controller.toggleForMessage(
         messageId: messageId,
         text: _ttsPlainText,
@@ -964,12 +960,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
               (state) => state.activeMessageId == _messageId ? state : null,
             ),
           );
-          final isActive =
-              ttsState != null &&
-              ttsState.activeSentenceIndex >= 0 &&
-              (ttsState.status == TtsPlaybackStatus.speaking ||
-                  ttsState.status == TtsPlaybackStatus.paused ||
-                  ttsState.status == TtsPlaybackStatus.loading);
+          final isActive = ttsState != null && ttsState.highlightsSentence;
           final card = SizedBox(
             width: double.infinity,
             child: isActive
@@ -1915,9 +1906,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       surface: surface,
       errorText: message.error?.content,
       onRetry: widget.readOnly ? null : widget.onRegenerate,
-      onContinue: widget.readOnly
-          ? null
-          : () => _handleFollowUpTap('continue'),
+      onContinue: widget.readOnly ? null : () => _handleFollowUpTap('continue'),
     );
   }
 
@@ -2696,7 +2685,6 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   Model? _modelByIdOrSelected(String? modelId) =>
       modelByIdOrSelected(ref, modelId);
 
-
   String? get _answerModelId {
     final message = widget.message is ChatMessage
         ? widget.message as ChatMessage
@@ -2818,7 +2806,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       textToSpeechControllerProvider.select(
         (state) => (
           activeMessageId: state.activeMessageId,
-          status: state.status,
+          hasPlayback: state.hasPlayback,
           initialized: state.initialized,
           available: state.available,
         ),
@@ -2880,7 +2868,6 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         ? CupertinoIcons.stop_fill
         : Icons.stop;
 
-    final status = ttsState.status;
     final states = assistantFooterActions(
       (
         responseCompleted: _responseCompleted,
@@ -2900,11 +2887,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         ttsInitialized: ttsState.initialized,
         ttsAvailable: ttsState.available,
         ttsActiveHere: ttsState.activeMessageId == messageId,
-        ttsPlaying:
-            status == TtsPlaybackStatus.speaking ||
-            status == TtsPlaybackStatus.paused ||
-            status == TtsPlaybackStatus.loading ||
-            status == TtsPlaybackStatus.initializing,
+        ttsPlaying: ttsState.hasPlayback,
         preparingTts: _isPreparingTtsPlainText,
         mergeRunningHere: mergeIsRunningHere,
         canMerge: canMerge,

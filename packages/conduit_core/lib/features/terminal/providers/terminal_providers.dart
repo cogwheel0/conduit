@@ -8,6 +8,8 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'package:conduit_core/network/conduit_user_agent.dart';
 
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesOnlyModeProvider;
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -173,6 +175,17 @@ class _TerminalScopedAvailabilityNotifier
   }
 }
 
+final terminalRouteAvailabilityProvider = Provider<TerminalAvailability>((ref) {
+  final servers = ref.watch(terminalAvailableServersProvider);
+  return terminalAvailability(
+    hermesOnly: ref.watch(hermesOnlyModeProvider),
+    hasAccount: ref.watch(openWebUiAccountAvailableProvider),
+    serverCount: servers.isLoading || servers.hasError
+        ? null
+        : servers.value?.length,
+  );
+});
+
 /// Whether the Terminal tab should be visible. When the server list resolves,
 /// use it live (terminal is enabled iff at least one server exists); while it is
 /// loading or errored (e.g. offline), fall back to the cached last-known value
@@ -253,6 +266,10 @@ final class FolderMachine {
   /// per chat or per model (a template's `scope`) is only suggested.
   final bool fixed;
 
+  /// If a required machine is missing, explain the restriction on every row.
+  bool explainsLockOn(TerminalServerInfo server) =>
+      fixed && (selectionId == null || selectionId == server.selectionId);
+
   @override
   bool operator ==(Object other) =>
       other is FolderMachine &&
@@ -286,8 +303,7 @@ FolderMachine? folderMachineFor(
     machineId: machineId,
     selectionId: servers == null ? machineId : server?.selectionId,
     name: server?.displayName ?? machineId,
-    fixed:
-        !template || (server != null && scope != 'chat' && scope != 'model'),
+    fixed: !template || (server != null && scope != 'chat' && scope != 'model'),
   );
 }
 

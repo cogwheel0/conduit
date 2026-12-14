@@ -11,6 +11,7 @@ import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../../../platform/tailscale_webview_proxy.dart';
+
 import 'package:flutter/widgets.dart';
 import 'package:url_launcher/url_launcher.dart' show LaunchMode;
 
@@ -99,13 +100,7 @@ String terminalPreviewFormScript(String target) =>
   required Map<String, String> cookies,
   required Uri target,
 }) {
-  final secure = target.scheme == 'https';
-  final assignments = [
-    for (final entry in cookies.entries)
-      if (_cookieName.hasMatch(entry.key) && _cookieValue.hasMatch(entry.value))
-        '${entry.key}=${entry.value}; path=/'
-            '${secure ? '; secure; samesite=none' : ''}',
-  ];
+  final assignments = terminalPreviewCookieAssignments(cookies, target);
   if (assignments.isEmpty) return null;
   // Inside a script element: `<` is escaped so a value cannot close it.
   String literal(String value) => jsonEncode(value).replaceAll('<', r'\u003c');
@@ -119,9 +114,6 @@ String terminalPreviewFormScript(String target) =>
         '<!doctype html><meta charset="utf-8"><script>\n$script\n</script>',
   );
 }
-
-final _cookieName = RegExp(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$");
-final _cookieValue = RegExp(r'^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$');
 
 /// The scripts a preview's pages get: [terminalPreviewNavigationScript],
 /// and [terminalPreviewFormScript] when [navigator]'s forms need it.
@@ -210,17 +202,15 @@ Future<NavigationActionPolicy> terminalPreviewOverrideUrlLoading(
     return NavigationActionPolicy.ALLOW;
   }
   final type = action.navigationType;
-  final method = action.request.method?.toUpperCase();
   return host.navigate(
     target,
     userActivated: action.hasGesture == true,
     linkActivated: type == NavigationType.LINK_ACTIVATED,
-    // A form post cannot be made again with the credential added, so it
-    // goes as the page sent it, like back, forward and reload.
-    history:
-        type == NavigationType.BACK_FORWARD ||
-        type == NavigationType.RELOAD ||
-        (method != null && method != 'GET'),
+    history: terminalPreviewPreservesRequest(
+      history:
+          type == NavigationType.BACK_FORWARD || type == NavigationType.RELOAD,
+      method: action.request.method,
+    ),
   );
 }
 
@@ -353,8 +343,7 @@ class _TerminalPortPreviewPageState extends State<TerminalPortPreviewPage>
 
   @override
   void historyChanged({required bool canGoBack, required bool canGoForward}) {
-    if (!mounted ||
-        canGoBack == _canGoBack && canGoForward == _canGoForward) {
+    if (!mounted || canGoBack == _canGoBack && canGoForward == _canGoForward) {
       return;
     }
     setState(() {
@@ -387,7 +376,7 @@ class _TerminalPortPreviewPageState extends State<TerminalPortPreviewPage>
     // Any navigation spends the tap before it, so a page it opens cannot
     // leave on that tap too. A link Open Terminal's pages follow by script
     // is not one iOS says was followed, yet it was tapped all the same.
-    final tapped = _takeTap() && linkActivated;
+    final tapped = _takeTap();
     switch (preview.decide(target, history: history)) {
       case TerminalPreviewAllow():
         return NavigationActionPolicy.ALLOW;
@@ -403,10 +392,14 @@ class _TerminalPortPreviewPageState extends State<TerminalPortPreviewPage>
         // leave without a tap (a dev server's hosted login, a loop), and a
         // link followed through Open WebUI's proxy script looks the same, so
         // the user is asked first.
-        if (userActivated || tapped) {
-          unawaited(widget.openExternally(uri));
-        } else {
+        if (terminalPreviewNeedsConfirmation(
+          userActivated: userActivated,
+          tapped: tapped,
+          linkActivated: linkActivated,
+        )) {
           unawaited(_confirmLeave(uri));
+        } else {
+          unawaited(widget.openExternally(uri));
         }
         return NavigationActionPolicy.CANCEL;
       case TerminalPreviewBlock():
@@ -649,7 +642,9 @@ Widget buildTerminalPreviewWebView(
       if (isSeed(request.url)) {
         seeding = false;
         unawaited(
-          controller.loadUrl(urlRequest: URLRequest(url: WebUri.uri(firstPage))),
+          controller.loadUrl(
+            urlRequest: URLRequest(url: WebUri.uri(firstPage)),
+          ),
         );
         return;
       }

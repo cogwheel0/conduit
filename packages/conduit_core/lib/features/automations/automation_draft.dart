@@ -162,6 +162,31 @@ final class AutomationDraft {
   /// Whether [modelId] names a coding agent.
   bool get runsAgent => isTerminalAgentModelId(modelId.trim());
 
+  /// New forms have a default schedule. Compare to that initial form when
+  /// deciding whether closing it would discard an edit.
+  bool editedFrom(AutomationDraft? start) {
+    if (start == null) return isChanged;
+    return name != start.name ||
+        prompt != start.prompt ||
+        modelId != start.modelId ||
+        schedule != start.schedule ||
+        target != start.target ||
+        isActive != start.isActive ||
+        folderId != start.folderId ||
+        terminalId != start.terminalId ||
+        _cwd != start._cwd;
+  }
+
+  /// An existing task run by webhook or by hand may stay unscheduled.
+  bool get scheduleIncomplete => switch (schedule) {
+    WeeklyAutomationSchedule(:final days) => !days.any(
+      AutomationSchedule.weekdayCodes.contains,
+    ),
+    RawAutomationSchedule(:final rrule) =>
+      rrule.trim().isEmpty && original?.rrule.isEmpty != true,
+    _ => false,
+  };
+
   /// What stops this draft from being saved. Each set is what the account can
   /// pick right now; null means the list could not be read, so that part is
   /// left to the server instead of being refused on a guess.
@@ -170,7 +195,6 @@ final class AutomationDraft {
     Set<String>? folderIds,
     Set<String>? channelIds,
   }) {
-    final schedule = this.schedule;
     final selectedChannel = target.channelId;
     final selectedFolder = folderId;
     return [
@@ -196,13 +220,7 @@ final class AutomationDraft {
           folderIds != null &&
           !folderIds.contains(selectedFolder))
         AutomationDraftIssue.folderUnavailable,
-      // A task stored with no schedule, run by its webhook or by hand, may
-      // stay without one.
-      if ((schedule is WeeklyAutomationSchedule && schedule.days.isEmpty) ||
-          (schedule is RawAutomationSchedule &&
-              schedule.rrule.trim().isEmpty &&
-              original?.rrule.isEmpty != true))
-        AutomationDraftIssue.scheduleIncomplete,
+      if (scheduleIncomplete) AutomationDraftIssue.scheduleIncomplete,
     ];
   }
 
@@ -221,7 +239,10 @@ final class AutomationDraft {
       // action's code among them) stay as they are.
       if (task?.data['action'] case final Map<dynamic, dynamic> stored)
         ...stored.cast<String, dynamic>()
-      else ...{'target': ?task?.data['target'], 'machine': ?task?.terminal},
+      else ...{
+        'target': ?task?.data['target'],
+        'machine': ?task?.terminal,
+      },
       'prompt': prompt.trim(),
       'model_id': modelId.trim(),
     };

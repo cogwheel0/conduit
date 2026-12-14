@@ -1,0 +1,30 @@
+{
+  "moves": [
+    {"start":"2031-03-05T09:00","end":"2031-03-07T09:00","allDay":true,"moveTo":"2031-03-30T00:00","expected":"2031-04-01T00:00"},
+    {"start":"2031-03-05T09:00","end":"2031-03-05T10:30","allDay":false,"moveTo":"2031-03-31T23:30","expected":"2031-04-01T01:00"},
+    {"start":"2031-03-05T09:00","end":"2031-03-05T10:30","allDay":false,"moveTo":"2031-03-05T09:30","expected":"2031-03-05T10:30"}
+  ],
+  "attendees": [
+    {"add":"u1","ids":["u1"],"edited":true},
+    {"add":"u1","ids":["u1"],"edited":true},
+    {"add":"u2","ids":["u1","u2"],"edited":true},
+    {"remove":"u1","ids":["u2"],"edited":true},
+    {"remove":"u2","ids":[],"edited":false}
+  ],
+  "visibility":[
+    {"filter":["missing"],"toggle":"a","expected":["b"]},
+    {"filter":["a"],"toggle":"a","expected":null},
+    {"filter":["b"],"toggle":"a","expected":[]}
+  ],
+  "month":"2031-03-01",
+  "items":[
+    {"id":"span","start":"2031-02-28T20:30","end":"2031-03-02T00:00","color":"#123456"},
+    {"id":"moment","start":"2031-03-01T11:40","color":"invalid"},
+    {"id":"task","start":"2031-03-01T08:15","scheduled":true},
+    {"id":"fourth","start":"2031-03-01T15:05","color":"#334455"},
+    {"id":"later","start":"2031-04-01T08:00","scheduled":true}
+  ],
+  "calendars":[{"id":"a","color":"#224466"},{"id":"b","color":"#ff0022"},{"id":"__scheduled_tasks__","color":"#ab89ff"}],
+  "firstDay":["span","task","moment","fourth"],
+  "marks":{"2031-03-01":["123456","224466","ab89ff"]}
+}

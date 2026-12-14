@@ -270,37 +270,23 @@ final class IntegrationsService {
         enabled: d.enabled,
       );
 
-  /// Each field's own issue, as the phone's form shows them: the URL checked
-  /// with a stand-in path, the path or document with a stand-in URL.
   static void _validate(
     PersonalConnectionKind kind,
     PersonalConnectionDraft d,
   ) {
-    const validUrl = 'https://example.com';
-    final PersonalConnectionDraftIssue? urlIssue;
-    final PersonalConnectionDraftIssue? restIssue;
-    if (kind == PersonalConnectionKind.toolServer) {
-      final draft = _toolDraft(d);
-      urlIssue = draft
-          .copyWith(specType: 'url', path: 'openapi.json')
-          .validate();
-      restIssue = draft.copyWith(url: validUrl).validate();
-    } else {
-      final draft = _terminalDraft(d);
-      urlIssue = draft.copyWith(path: '/openapi.json').validate();
-      restIssue = draft.copyWith(url: validUrl).validate();
-    }
-    if (urlIssue == null && restIssue == null) return;
+    final issues = kind == PersonalConnectionKind.toolServer
+        ? _toolDraft(d).issues
+        : _terminalDraft(d).issues;
+    final args = <String, String>{
+      'url': ?issues.url?.name,
+      'path': ?issues.path?.name,
+      'spec': ?issues.spec?.name,
+    };
+    if (args.isEmpty) return;
     throw RpcError(
       code: ConduitErrorCodes.invalidParams,
       debugMessage: 'the form has a problem',
-      args: <String, String>{
-        'url': ?urlIssue?.name,
-        if (restIssue == PersonalConnectionDraftIssue.pathRequired)
-          'path': restIssue!.name,
-        if (restIssue == PersonalConnectionDraftIssue.specInvalid)
-          'spec': restIssue!.name,
-      },
+      args: args,
     );
   }
 

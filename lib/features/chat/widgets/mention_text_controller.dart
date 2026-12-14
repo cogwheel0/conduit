@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:conduit_core/features/chat/composer/composer_draft_binding.dart';
 import 'package:conduit_core/features/chat/composer/composer_mentions.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,7 +14,8 @@ export 'package:conduit_core/features/chat/composer/composer_mentions.dart'
 /// when the user selects a model from the `@` overlay). The ranges, how they
 /// follow edits and the wire format are conduit_core's
 /// [ComposerMentionTracker]: a mention whose text is modified is dropped.
-class MentionTextEditingController extends TextEditingController {
+class MentionTextEditingController extends TextEditingController
+    implements ComposerDraftInput {
   MentionTextEditingController({super.text});
 
   final ComposerMentionTracker _mentions = ComposerMentionTracker();
@@ -49,6 +51,7 @@ class MentionTextEditingController extends TextEditingController {
 
   /// Replaces the input with plain [nextText], dropping any tracked mentions
   /// and placing the caret at the end.
+  @override
   void replacePlainText(String nextText) {
     clearMentions();
     value = TextEditingValue(
@@ -66,6 +69,7 @@ class MentionTextEditingController extends TextEditingController {
 
   /// Saves only visible input and explicitly registered mentions. Literal
   /// wire-looking text must remain literal when the input is restored.
+  @override
   String snapshotDraft() => text.isEmpty
       ? ''
       : jsonEncode({
@@ -84,6 +88,7 @@ class MentionTextEditingController extends TextEditingController {
           ],
         });
 
+  @override
   bool restoreDraft(String snapshot) {
     if (snapshot.isEmpty) {
       clearMentions();

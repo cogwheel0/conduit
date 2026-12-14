@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:conduit_core/services/settings_service.dart';
-import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/terminal/models/terminal_models.dart'
+    show TerminalAvailability;
 
 import '../../terminal/providers/terminal_providers.dart';
 
@@ -147,12 +147,10 @@ class _SidebarDestinationPageState
       context,
       widget.destination,
     );
-    final servers = ref.watch(terminalAvailableServersProvider);
     final terminalDiscoveryPending =
         widget.destination == SidebarTabId.terminal &&
-        !ref.watch(hermesOnlyModeProvider) &&
-        ref.watch(openWebUiAccountAvailableProvider) &&
-        (servers.isLoading || servers.hasError);
+        ref.watch(terminalRouteAvailabilityProvider) ==
+            TerminalAvailability.pending;
     if (!enabled ||
         (!navigation.tabs.contains(widget.destination) &&
             !terminalDiscoveryPending)) {

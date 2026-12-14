@@ -1,5 +1,6 @@
 import 'dart:collection';
 
+import '../utils/structured_json.dart';
 import 'answer_tail_cursor.dart';
 import 'semantic_message_builder.dart';
 import 'structured_output.dart';
@@ -520,8 +521,6 @@ int _logicalLength(
   return length;
 }
 
-const int _maxStructuredValueDepth = 64;
-const int _maxStructuredValueNodes = 100000;
 const int _saturatedValueLogicalLength = 1 << 30;
 
 int _valueLogicalLength(Object? value) =>
@@ -545,8 +544,7 @@ final class _StructuredValueLengthTraversal {
 
   int _measure(Object? value, int depth) {
     if (_saturated) return 0;
-    if (depth > _maxStructuredValueDepth ||
-        ++_nodes > _maxStructuredValueNodes) {
+    if (depth > maxStructuredValueDepth || ++_nodes > maxStructuredValueNodes) {
       _saturated = true;
       return 0;
     }
@@ -991,8 +989,7 @@ final class _BoundedStructuredValueEquality {
   bool equals(Object? left, Object? right) => _equals(left, right, 0);
 
   bool _equals(Object? left, Object? right, int depth) {
-    if (depth > _maxStructuredValueDepth ||
-        ++_nodes > _maxStructuredValueNodes) {
+    if (depth > maxStructuredValueDepth || ++_nodes > maxStructuredValueNodes) {
       return false;
     }
     if (identical(left, right) || left == right) return true;
@@ -1212,8 +1209,5 @@ String _imageAltText(String? description) {
   if (description == null) return '';
   var text = description.replaceAll(RegExp(r'\s+'), ' ').trim();
   if (text.length > 200) text = '${text.substring(0, 199).trimRight()}…';
-  return text.replaceAllMapped(
-    RegExp(r'[\\\[\]]'),
-    (match) => '\\${match[0]}',
-  );
+  return text.replaceAllMapped(RegExp(r'[\\\[\]]'), (match) => '\\${match[0]}');
 }

@@ -106,11 +106,12 @@ test('real Open Terminal: pixels, Watch, typing, resize, blur and reconnect',
       await remote.waitForFunction(() => window.scrollY > 100);
       await remote.evaluate(() => window.scrollTo(0, 0));
     });
-    await viewer.evaluate(() => window.computer.display({quality: 'low', desktopSite: true}));
-    await viewer.evaluate(() => window.computer.viewport({width: 390, height: 600, mobile: true}));
+    // The host resolves Desktop Site before sending display preferences.
+    await viewer.evaluate(() => window.computer.display({quality: 'low',
+      viewport: {width: 1024, height: 768, mobile: false}}));
     await viewer.waitForFunction(() => document.querySelector('#frame').width === 1024);
-    await viewer.evaluate(() => window.computer.display({quality: 'crisp', desktopSite: false}));
-    await viewer.evaluate(() => window.computer.viewport({width: 390, height: 600, mobile: true}));
+    await viewer.evaluate(() => window.computer.display({quality: 'crisp',
+      viewport: {width: 390, height: 600, mobile: true}}));
     await viewer.waitForFunction(() => document.querySelector('#frame').width === 390 && document.querySelector('#frame').height === 600);
     const touch = await viewer.context().newCDPSession(viewer);
     await touch.send('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 1});

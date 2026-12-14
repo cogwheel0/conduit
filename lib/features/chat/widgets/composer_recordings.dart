@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/features/chat/composer/composer_recording_session.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart'
     show ComposerRecordingFailure, ComposerRecordingFailureNote;
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
@@ -208,33 +209,17 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
     // never ran keeps it.
     final store = widget.owner.store!.recordings;
     try {
-      final String text;
-      if (onDevice) {
-        final pcm = await store.readPcm(id);
-        if (!_ownsInput || generation != _transcriptionGeneration) return;
-        text = await _nativeStt.transcribeRecording(pcm, localeId: language);
-      } else {
-        if (speech?.canTranscribe != true) {
-          throw StateError('STT unavailable');
-        }
-        final wav = await store.readWav(id);
-        if (!_ownsInput || generation != _transcriptionGeneration) return;
-        text = await speech!.transcribe(
-          wav,
-          fileName: 'recording.wav',
-          mimeType: 'audio/wav',
-          language: language,
-        );
-      }
-      if (text.trim().isEmpty) throw StateError('Empty transcription');
-      if (_ownsInput && generation == _transcriptionGeneration) {
-        widget.onInsert(text.trim());
-        store.clearFailure(id);
-      }
-    } catch (_) {
-      if (_ownsInput && generation == _transcriptionGeneration) {
-        store.noteFailure(id, ComposerRecordingFailure.transcription);
-      }
+      await transcribeComposerRecording(
+        store: store,
+        id: id,
+        current: () => _ownsInput && generation == _transcriptionGeneration,
+        insert: widget.onInsert,
+        device: onDevice
+            ? (pcm) => _nativeStt.transcribeRecording(pcm, localeId: language)
+            : null,
+        server: speech,
+        language: language,
+      );
     } finally {
       if (mounted && generation == _transcriptionGeneration) {
         setState(() => _busy = null);

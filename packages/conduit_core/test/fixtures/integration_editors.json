@@ -1,0 +1,43 @@
+{
+  "urls":[
+    {"value":"  ","create":"urlRequired","update":null,"connection":"urlRequired"},
+    {"value":"https:///missing","create":"urlInvalid","update":"urlInvalid","connection":"urlInvalid"},
+    {"value":"file:///local","create":"urlInvalid","update":"urlInvalid","connection":"urlInvalid"},
+    {"value":"https://hook.example/...mask","create":"urlInvalid","update":"urlInvalid","connection":null},
+    {"value":"https://hook.example:99999/path","create":"urlInvalid","update":"urlInvalid","connection":"urlInvalid"},
+    {"value":"https://bad host.example/","create":"urlInvalid","update":"urlInvalid","connection":"urlInvalid"},
+    {"value":" https://blue.example/relay ","create":null,"update":null,"connection":null},
+    {"value":"http://box.example:8080","create":null,"update":null,"connection":null}
+  ],
+  "fields":[
+    {"url":"missing","path":"","issues":["urlInvalid","pathRequired"]},
+    {"url":"","path":"","spec":"{}","issues":["urlRequired","specInvalid"]},
+    {"url":"https://a.example","path":"","spec":"{\"paths\":{}}","issues":[]}
+  ],
+  "webhooks":[
+    {"catalog":["event.b","event.a","event.b"],"select":["event.a","event.b","unknown"],"url":" https://blue.example/relay ","choices":["event.b","event.a"],"dirty":true,"changes":{"url":"https://blue.example/relay","events":["event.b","event.a"],"enabled":true,"delivery":"away"}},
+    {"stored":{"events":["event.old","event.a"]},"catalog":["event.a"],"choices":["event.a"],"dirty":false,"changes":{"events":["event.a"]}},
+    {"stored":{"events":["event.old","event.a"]},"catalog":[],"remove":["event.old"],"choices":["event.old","event.a"],"dirty":true,"changes":{"events":["event.a"]}},
+    {"stored":{"events":["event.old"],"delivery":"future"},"catalog":[],"delivery":"unsupported","select":["new"],"choices":["event.old"],"dirty":false,"changes":{}},
+    {"stored":{"events":["event.b","event.a"]},"catalog":["event.a","event.b"],"enabled":false,"choices":["event.a","event.b"],"dirty":true,"changes":{"enabled":false}},
+    {"stored":{"events":["event.b"]},"catalog":["event.b"],"remove":["event.b"],"delivery":"always","choices":["event.b"],"dirty":true,"changes":{"events":[],"delivery":"always"}},
+    {"stored":{"events":[]},"catalog":[],"url":"https://green.example/relay","choices":[],"dirty":true,"changes":{"url":"https://green.example/relay"}}
+  ],
+  "switches":[
+    {"advanced":true,"available":true,"allowed":true},
+    {"advanced":true,"available":false,"allowed":false},
+    {"advanced":false,"available":true,"allowed":false},
+    {"advanced":true,"available":true,"pending":false,"allowed":false},
+    {"advanced":true,"available":true,"pending":true,"allowed":false},
+    {"advanced":true,"available":true,"deleting":true,"allowed":false}
+  ],
+  "terminals":[{"url":"https://a.example","enabled":true},{"url":"https://b.example","enabled":false}],
+  "edits":[
+    {"index":1,"enable":true,"enabled":[false,true]},
+    {"index":0,"enable":false,"enabled":[false,false]},
+    {"index":1,"patch":{"url":"https://a.example"},"failure":"duplicate"},
+    {"index":0,"patch":{"enabled":false},"concurrent":{"name":"Renamed"},"failure":"changed"},
+    {"index":0,"patch":{"name":"North"},"removed":true,"failure":"notFound"},
+    {"index":0,"patch":{"name":"North"},"enabled":[true,false]}
+  ]
+}

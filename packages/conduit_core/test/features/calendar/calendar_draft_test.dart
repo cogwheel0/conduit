@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/calendar/calendar_draft.dart';
 import 'package:conduit_core/features/calendar/calendar_time.dart';
@@ -296,6 +299,39 @@ void main() {
         base.copyWith(title: 'x', allDay: true, end: _wall(2026, 10, 6)).issues,
       ).isEmpty();
     });
+  });
+
+  final fixture = jsonDecode(
+    File('test/fixtures/calendar_editor.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+  CalendarWallTime wall(Object? value) =>
+      CalendarWallTime.fromFields(DateTime.parse('${value}Z'));
+  test('moving a calendar span preserves its duration past the end', () {
+    for (final row in (fixture['moves'] as List).cast<Map<String, dynamic>>()) {
+      final draft = CalendarEventDraft.create(
+        calendarId: 'a',
+        start: wall(row['start']),
+      ).copyWith(end: wall(row['end']), allDay: row['allDay'] as bool);
+      check(draft.withStart(wall(row['moveTo'])).end)
+          .equals(wall(row['expected']));
+    }
+  });
+
+  test('inviting and removing attendees updates the discard prompt', () {
+    final initial = CalendarEventDraft.create(
+      calendarId: 'a',
+      start: const CalendarWallTime(2031, 3, 1),
+    );
+    var draft = initial;
+    for (final row
+        in (fixture['attendees'] as List).cast<Map<String, dynamic>>()) {
+      draft = row['add'] != null
+          ? draft.invite(row['add'] as String)
+          : draft.removeAttendee(row['remove'] as String);
+      check(draft.attendees.map((a) => a.userId)).deepEquals(row['ids']);
+      check(draft.editedFrom(initial, zone: _zone))
+          .equals(row['edited'] as bool);
+    }
   });
 
   group('withStart', () {

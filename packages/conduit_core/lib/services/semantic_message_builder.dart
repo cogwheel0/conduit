@@ -8,6 +8,8 @@ import 'package:conduit_markdown/conduit_markdown.dart'
 import 'package:html_unescape/html_unescape.dart';
 import 'package:markdown/markdown.dart' as md;
 
+import '../utils/structured_json.dart';
+
 // Escape only the characters needed to neutralize HTML tags (`&`, `<`, `>`)
 // and keep double-quoted `<details>` attributes intact (`"`). The default
 // `HtmlEscape()` (HtmlEscapeMode.unknown) additionally escapes `/` -> `&#47;`
@@ -290,13 +292,8 @@ String _renderDetailsBlock(SemanticDetailsBlock block) {
       '</details>';
 }
 
-String _jsonAttributeValue(Object? value) {
-  try {
-    return jsonEncode(value);
-  } catch (_) {
-    return value?.toString() ?? '';
-  }
-}
+String _jsonAttributeValue(Object? value) =>
+    encodeStructuredJson(value) ?? '{}';
 
 String _formatBodyValue(Object value) {
   if (value is String) {

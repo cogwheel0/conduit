@@ -987,12 +987,15 @@ final class NotesService {
     // summary's Share Access… depends on: straight after signing in the
     // list can come first. The phone's list watches it and redraws; here
     // the app lists again. (The list itself waits for the account.)
+    // A reload can pass through loading with no previous data.
+    bool? announcedShare;
     _container.listen<AsyncValue<WorkspaceCapabilities>>(
       workspaceCapabilitiesProvider,
-      (previous, next) {
-        final was = previous?.asData?.value.notes.section.share;
+      (_, next) {
         final now = next.asData?.value.notes.section.share;
-        if (now != null && now != was) changed();
+        if (now == null || now == announcedShare) return;
+        announcedShare = now;
+        changed();
       },
     );
   }

@@ -1,0 +1,53 @@
+{
+  "delivery": [
+    {"scope":"direct","kind":"chatCompletion","steps":[
+      {"key":"a","effects":["sound","claim:1","post:1","claim:1"],"surface":"system"},
+      {"key":"a","effects":[],"surface":"suppressed"},
+      {"key":"b","claim":false,"effects":["sound","claim:2"],"surface":"suppressed"},
+      {"key":"c","signOut":"claim","effects":["sound","claim:3"],"surface":"suppressed"},
+      {"key":"d","signOut":"sound","effects":["sound"],"surface":"suppressed"},
+      {"key":"e","claimed":true,"effects":["sound","post:4"],"surface":"system"}
+    ]},
+    {"scope":"hermes:h","kind":"replyFailed","group":"hermes:room","steps":[
+      {"key":"a","foreground":true,"effects":["sound","banner"],"surface":"banner"},
+      {"key":"b","afterMs":119999,"effects":[],"surface":"suppressed"},
+      {"key":"c","afterMs":1,"effects":["sound","claim:1","post:1","claim:1"],"surface":"system"}
+    ]},
+    {"scope":"owui:a","kind":"channelMessage","steps":[
+      {"key":"frame","covered":true,"body":"<@U:1|Oak>","effects":["unread"],"surface":"suppressed"},
+      {"key":"push","claimed":true,"foreground":true,"body":"@Oak","effects":["sound","banner"],"surface":"banner"},
+      {"key":"other","alert":false,"effects":["unread"],"surface":"suppressed"}
+    ]}
+  ],
+  "destinations": [
+    {"scope":null,"kind":"replyFailed","target":"chat"},
+    {"scope":"owui:a","kind":"channelMessage","target":"channel"},
+    {"scope":"owui:a","kind":"scheduledTask","target":null},
+    {"scope":"hermes:h","kind":"chatCompletion","target":"session"},
+    {"scope":"hermes:h","kind":"scheduledTask","target":"jobs"},
+    {"scope":"hermes:h","kind":"channelMessage","target":null},
+    {"scope":"direct","kind":"replyFailed","target":"direct"},
+    {"scope":"direct","kind":"pushTest","target":null},
+    {"scope":"owui:","kind":"chatCompletion","target":null}
+  ],
+  "switches": [
+    {"results":["done"],"events":["switch"],"outcome":"done"},
+    {"results":["needsSignIn"],"events":["switch"],"outcome":"needsSignIn"},
+    {"results":["blockedByActiveReply"],"confirm":false,"events":["switch","confirm"],"outcome":null},
+    {"results":["blockedByActiveReply","done"],"confirm":true,"events":["switch","confirm","force"],"outcome":"done"}
+  ],
+  "auth": [
+    {"status":"authenticated","current":false,"outcome":"stop"},
+    {"status":"loading","current":true,"outcome":"wait"},
+    {"status":"tokenExpired","current":true,"outcome":"signIn"},
+    {"status":"error","current":true,"outcome":"stop"},
+    {"status":"authenticated","current":true,"outcome":"open"}
+  ],
+  "selection": [
+    {"direct":true,"result":"committed","action":"navigate"},
+    {"direct":true,"result":"canceled","alreadyOpen":true,"action":"ignore"},
+    {"direct":true,"result":"canceled","action":"unavailable"},
+    {"direct":false,"result":"canceled","action":"ignore"},
+    {"direct":false,"result":"failed","action":"error"}
+  ]
+}

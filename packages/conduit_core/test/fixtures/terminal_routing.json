@@ -1,0 +1,68 @@
+{
+  "discovery":[
+    {"hermesOnly":true,"account":true,"servers":1,"route":"unavailable"},
+    {"hermesOnly":false,"account":false,"servers":null,"route":"unavailable"},
+    {"hermesOnly":false,"account":true,"servers":null,"route":"pending"},
+    {"hermesOnly":false,"account":true,"servers":0,"route":"unavailable"},
+    {"hermesOnly":false,"account":true,"servers":2,"route":"available"}
+  ],
+  "machines":[
+    {"servers":["a","b"],"choice":"a","match":"a","fixed":true,"folder":"b","explain":["b"]},
+    {"servers":["a","b"],"choice":"gone","match":null,"fixed":true,"folder":null,"explain":["a","b"]},
+    {"servers":["a","a"],"choice":"a","match":null,"fixed":false,"folder":"a","explain":[]},
+    {"servers":["https://terminal.example","https://terminal.example/"],"choice":"https://terminal.example/","match":"https://terminal.example/","fixed":false,"folder":null,"explain":[]}
+  ],
+  "scopes":[
+    {"id":" new-chat ","saved":true,"proxy":"new-chat"},
+    {"id":"sidebar-terminal","saved":false,"proxy":"local:sidebar-terminal"},
+    {"id":"temporary:d","saved":false,"proxy":"temporary:d"},
+    {"id":"channel:e","saved":false,"proxy":"channel:e"},
+    {"id":"local:f","saved":false,"proxy":"local:f"}
+  ],
+  "tabs":[
+    {"tabs":[],"expected":null},
+    {"tabs":[{"session_id":"a"},{"session_id":"b"}],"expected":"a"},
+    {"tabs":[{"session_id":"a"},{"session_id":"b","selected":true}],"expected":"b"}
+  ],
+  "control":[
+    {"status":"empty","allowed":true},
+    {"status":"live","allowed":true},
+    {"status":"inactive","allowed":false},
+    {"status":"live","agent":true,"allowed":false},
+    {"status":"live","stopping":true,"allowed":false},
+    {"status":"live","scopeValid":false,"allowed":false},
+    {"status":"live","active":false,"allowed":false}
+  ],
+  "addresses":[
+    {"typed":" localhost:8100/a ","url":"https://localhost:8100/a"},
+    {"typed":"about:blank","url":"about:blank"},
+    {"typed":"http://lab.test","url":"http://lab.test"},
+    {"typed":" example.com/path ","url":"https://example.com/path"},
+    {"typed":"http://192.168.1.4:8080","url":"http://192.168.1.4:8080"},
+    {"typed":"localhost:3000","url":"https://localhost:3000"},
+    {"typed":"example.com:8080/board","url":"https://example.com:8080/board"}
+  ],
+  "base":"https://box.test/root",
+  "preview":[
+    {"url":"http://localhost:8130/a?q=5#test","action":"load","target":"https://box.test/root/proxy/8130/a?q=5#test"},
+    {"url":"https://[::1]/","action":"load","target":"https://box.test/root/proxy/443/"},
+    {"url":"http://127.0.0.1:0/","action":"block"},
+    {"url":"http://localhost:65536/","action":"block"},
+    {"url":"https://box.test/root/proxy/65536/","action":"block"},
+    {"url":"https://box.test/outside","action":"block"},
+    {"url":"https://box.test/root/proxy/80/a","method":"get","action":"load","target":"https://box.test/root/proxy/80/a"},
+    {"url":"https://box.test/root/proxy/80/a","method":"POST","action":"allow"},
+    {"url":"https://box.test/root/proxy/80/a","history":true,"action":"allow"},
+    {"url":"https://box.test/root/proxy/80/a","reissued":true,"action":"allow"},
+    {"url":"https://away.test/","action":"confirm"},
+    {"url":"https://away.test/","tap":true,"action":"confirm"},
+    {"url":"https://away.test/","link":true,"action":"confirm"},
+    {"url":"https://away.test/","tap":true,"link":true,"action":"external"},
+    {"url":"https://away.test/","gesture":true,"action":"external"}
+  ],
+  "cookies":[
+    {"target":"https://box.test/","values":{"sample":"one","bad key":"two","extra":"a;b"},"assignments":["sample=one; path=/; secure; samesite=none"]},
+    {"target":"http://box.test/","values":{"sample":"one"},"assignments":["sample=one; path=/"]},
+    {"target":"about:blank","values":{"sample":"one"},"assignments":[]}
+  ]
+}

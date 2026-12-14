@@ -653,9 +653,8 @@ void main() {
       ]);
       // Each section is a page of Settings's own.
       for (final section in WorkspaceSection.values) {
-        check(
-          rig.row(workspaceHubPageId, workspaceSectionPageId(section)),
-        ).isNotNull();
+        check(rig.row(workspaceHubPageId, workspaceSectionPageId(section)))
+            .isNotNull();
       }
       check(
         rig.container
@@ -1594,13 +1593,10 @@ void main() {
 
         // Sent from rows drawn before the server took these away.
         await rig.change(everyone, 'server');
-        await rig.change(
-          workspaceRowId(
-            'access-add',
-            '${WorkspaceSection.models.name}|$_model1Key',
-            'user|friend-1',
-          ),
-        );
+        final key = '${WorkspaceSection.models.name}|$_model1Key';
+        for (final field in ['access-add', 'access-edit']) {
+          await rig.change(workspaceRowId(field, key, 'user|friend-1'));
+        }
         check(rig.page(access).edited).isFalse();
         check(rig.row(access, everyone)!.value).equals('restricted');
       });

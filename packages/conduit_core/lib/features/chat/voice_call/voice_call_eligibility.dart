@@ -30,6 +30,13 @@ enum VoiceCallEligibilityReason {
   backendUnsupported,
 }
 
+/// An open LibreChat chat may have retained a selection from another backend.
+/// Starting a new chat does not use the open conversation.
+bool voiceCallConversationAllowed({
+  required bool startNewConversation,
+  required bool libreChatConversation,
+}) => startNewConversation || !libreChatConversation;
+
 /// Why a LibreChat model's call is refused, in English. A host that words
 /// refusals itself can recognise it by this text.
 const String voiceCallLibreChatRefusal =

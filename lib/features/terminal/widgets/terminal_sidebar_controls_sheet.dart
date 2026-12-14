@@ -121,12 +121,9 @@ Future<bool> _tryPresentNativeTerminalSidebarControlsSheet(
         items: [
           for (final s in servers)
             NativeSheetItemConfig(
-              id: '$_nativeServerActionPrefix${Uri.encodeComponent(s.selectionId)}',
+              id: '$_nativeServerActionPrefix${s.actionToken}',
               title: sanitizeUtf16(s.displayName),
-              subtitle:
-                  fixed != null &&
-                      (fixed.selectionId == null ||
-                          fixed.selectionId == s.selectionId)
+              subtitle: fixed != null && fixed.explainsLockOn(s)
                   ? l10n.folderMachineOnly(fixed.name)
                   : null,
               sfSymbol: s.isSystem
@@ -178,22 +175,22 @@ void _applyNativeTerminalControlsResult(
     return;
   }
   if (actionId.startsWith(_nativeServerActionPrefix)) {
-    final encoded = actionId.substring(_nativeServerActionPrefix.length);
-    final selectionId = Uri.decodeComponent(encoded);
     final servers = container
         .read(terminalAvailableServersProvider)
         .asData
         ?.value;
-    if (servers == null) {
+    if (servers == null ||
+        container.read(chatFolderMachineProvider)?.fixed == true) {
       return;
     }
-    for (final s in servers) {
-      if (s.selectionId == selectionId) {
-        unawaited(
-          container.read(terminalSelectionControllerProvider).select(s),
-        );
-        return;
-      }
+    final server = terminalForAction(
+      servers,
+      actionId.substring(_nativeServerActionPrefix.length),
+    );
+    if (server != null) {
+      unawaited(
+        container.read(terminalSelectionControllerProvider).select(server),
+      );
     }
     return;
   }

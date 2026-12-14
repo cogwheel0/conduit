@@ -75,7 +75,8 @@ class _SpeechPlaybackBarState extends ConsumerState<SpeechPlaybackBar> {
   Widget build(BuildContext context) {
     final playback = ref.watch(textToSpeechControllerProvider);
     final messageId = playback.activeMessageId;
-    if (messageId == null || playback.status == TtsPlaybackStatus.idle) {
+    final action = playback.primaryAction;
+    if (messageId == null || action == null) {
       // Read by the next reading's build only, so it needs no rebuild.
       _expandedMessageId = null;
       return const SizedBox.shrink();
@@ -83,24 +84,11 @@ class _SpeechPlaybackBarState extends ConsumerState<SpeechPlaybackBar> {
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
     final controller = ref.read(textToSpeechControllerProvider.notifier);
-    final failed = playback.status == TtsPlaybackStatus.error;
-    final paused = playback.status == TtsPlaybackStatus.paused;
-    final canSeek = playback.canSeek && !failed && !playback.isBusy;
-    // Scrubbing needs the reading's length to turn a point into a time.
-    final scrubbable = canSeek && playback.duration > Duration.zero;
-    final index = playback.activeSentenceIndex;
-    final sentences = playback.sentences;
-    final wordProgress =
-        index >= 0 && index < sentences.length && sentences[index].isNotEmpty
-        ? (playback.wordEndInSentence ?? 0) / sentences[index].length
-        : 0.0;
-    final progress = playback.duration > Duration.zero
-        ? (playback.elapsed.inMilliseconds / playback.duration.inMilliseconds)
-              .clamp(0.0, 1.0)
-        : sentences.isEmpty
-        ? 0.0
-        : ((index.clamp(0, sentences.length) + wordProgress) / sentences.length)
-              .clamp(0.0, 1.0);
+    final failed = action == PlaybackAction.retry;
+    final paused = action == PlaybackAction.resume;
+    final canSeek = playback.offersSkip;
+    final scrubbable = playback.offersScrubbing;
+    final progress = playback.progress;
 
     final elapsedStyle = theme.bodySmall?.copyWith(
       color: failed ? theme.error : theme.textPrimary,
@@ -177,9 +165,14 @@ class _SpeechPlaybackBarState extends ConsumerState<SpeechPlaybackBar> {
       label: l10n.ttsStop,
       onPressed: controller.stop,
     );
+    final compactAction = switch (action) {
+      PlaybackAction.retry => retry,
+      PlaybackAction.stop => stop,
+      PlaybackAction.pause || PlaybackAction.resume => toggle,
+    };
     final actions = [
       if (canSeek) backward,
-      if (failed) retry else if (!playback.isBusy) toggle,
+      if (action != PlaybackAction.stop) compactAction,
       if (canSeek) forward,
       stop,
     ];
@@ -230,12 +223,6 @@ class _SpeechPlaybackBarState extends ConsumerState<SpeechPlaybackBar> {
     final expanded = _expandedMessageId == messageId;
     void setExpanded(bool value) =>
         setState(() => _expandedMessageId = value ? messageId : null);
-    // The compact pill keeps the action the moment calls for.
-    final compactAction = failed
-        ? retry
-        : playback.isBusy
-        ? stop
-        : toggle;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../utils/structured_json.dart';
 import '../utils/unicode_prefix.dart';
 
 /// Typed representation of Open WebUI structured `output` items.
@@ -432,18 +433,11 @@ const _serverToolArgumentKeys = {'__labels__', '__approval__'};
 /// [arguments] without [_serverToolArgumentKeys], once they are complete
 /// JSON. A fragment still streaming is left as it is.
 Object? _shownToolArguments(Object? arguments) {
-  if (arguments is Map) {
-    if (!arguments.keys.any(_serverToolArgumentKeys.contains)) {
-      return arguments;
-    }
-    return {
-      for (final entry in arguments.entries)
-        if (!_serverToolArgumentKeys.contains(entry.key))
-          entry.key: entry.value,
-    };
+  if (arguments is! String) {
+    final shown = arguments is Map ? _visibleArguments(arguments) : arguments;
+    return isBoundedJson(shown) ? shown : const <String, dynamic>{};
   }
-  if (arguments is! String ||
-      !_serverToolArgumentKeys.any(arguments.contains)) {
+  if (!_serverToolArgumentKeys.any(arguments.contains)) {
     return arguments;
   }
   final Object? decoded;
@@ -453,7 +447,16 @@ Object? _shownToolArguments(Object? arguments) {
     return arguments;
   }
   if (decoded is! Map) return arguments;
-  return jsonEncode(_shownToolArguments(decoded));
+  return encodeStructuredJson(_visibleArguments(decoded)) ??
+      const <String, dynamic>{};
+}
+
+Map<dynamic, dynamic> _visibleArguments(Map<dynamic, dynamic> arguments) {
+  if (!arguments.keys.any(_serverToolArgumentKeys.contains)) return arguments;
+  return {
+    for (final entry in arguments.entries)
+      if (!_serverToolArgumentKeys.contains(entry.key)) entry.key: entry.value,
+  };
 }
 
 String? _label(Object? value) {
@@ -491,7 +494,7 @@ String _toolName(Map<String, dynamic> item, String itemType) {
     num() when value == 0 || value.isNaN => null,
     _ => value.toString(),
   };
-  final named = arguments is Map
+  final named = arguments is Map && isBoundedJson(arguments)
       ? truthy(arguments['title']) ?? truthy(arguments['task'])
       : null;
   return takeUnicodeScalarPrefix(named ?? kSubAgentToolName, 60);

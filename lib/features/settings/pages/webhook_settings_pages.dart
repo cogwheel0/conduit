@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:collection/collection.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/notifications/models/notification_target.dart';
+import 'package:conduit_core/features/notifications/models/webhook_draft.dart';
 import 'package:conduit_core/features/notifications/providers/notification_target_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
@@ -48,66 +48,9 @@ Future<NotificationTargetsData> readNotificationTargets(
   }
 }
 
-/// What a destination page holds before Done saves it: the URL and name
-/// typed, and the choices made, over the destination as the server has it.
-final class WebhookDraft {
-  WebhookDraft.from(NotificationTarget? target)
-    : enabled = target?.enabled ?? true,
-      delivery = target?.delivery ?? NotificationTarget.deliveryAway,
-      events = {...?target?.events};
-
-  String url = '';
-  String name = '';
-  bool enabled;
-  String delivery;
-  final Set<String> events;
-
-  /// Whether it holds anything [target] does not.
-  bool differsFrom(NotificationTarget? target) =>
-      url.trim().isNotEmpty ||
-      name.trim().isNotEmpty ||
-      enabled != (target?.enabled ?? true) ||
-      delivery != (target?.delivery ?? NotificationTarget.deliveryAway) ||
-      !const SetEquality<String>().equals(events, {...?target?.events});
-}
-
 /// A destination page's message under its title: what went wrong, or what
 /// was done (a test sent).
 typedef WebhookNotice = ({String text, bool problem});
-
-/// Events a destination holds that the server's catalog no longer lists. The
-/// server refuses any update of a destination that keeps one, so they are
-/// not shown and every save drops them. Empty while the catalog is unknown.
-Set<String> retiredWebhookEvents(
-  NotificationTarget? target,
-  List<NotificationEvent> catalog,
-) {
-  if (catalog.isEmpty) return const {};
-  final listed = {for (final event in catalog) event.event};
-  return {
-    for (final id in target?.events ?? const <String>[])
-      if (!listed.contains(id)) id,
-  };
-}
-
-/// The events a destination page lists: the catalog, then any event the
-/// destination holds that the catalog does not, so one this app cannot name
-/// is shown and kept.
-List<({String id, String label, String? description})> webhookEventRows(
-  AppLocalizations l10n,
-  NotificationTarget? target,
-  List<NotificationEvent> catalog,
-) {
-  final listed = {for (final event in catalog) event.event};
-  final retired = retiredWebhookEvents(target, catalog);
-  return [
-    for (final event in catalog)
-      (id: event.event, label: event.label, description: event.description),
-    for (final id in target?.events ?? const <String>[])
-      if (!listed.contains(id) && !retired.contains(id))
-        (id: id, label: id, description: l10n.notificationTargetUnknownEvent),
-  ];
-}
 
 String _deliveryLabel(AppLocalizations l10n, String delivery) =>
     switch (delivery) {
@@ -207,7 +150,7 @@ NativeSheetDetailConfig buildWebhookPage(
   WebhookNotice? notice,
 }) {
   String row(String field) => webhookRowId(field, pageId);
-  final events = webhookEventRows(l10n, target, catalog);
+  final events = webhookEventChoices(target, catalog);
   final dirty = draft.differsFrom(target);
   return NativeSheetDetailConfig(
     id: pageId,
@@ -322,12 +265,14 @@ NativeSheetDetailConfig buildWebhookPage(
           else
             for (final event in events)
               NativeSheetItemConfig(
-                id: row('event.${event.id}'),
+                id: row('event.${event.event}'),
                 title: event.label,
-                subtitle: event.description,
+                subtitle: catalog.isEmpty
+                    ? l10n.notificationTargetUnknownEvent
+                    : event.description,
                 sfSymbol: 'bell.badge',
                 kind: NativeSheetItemKind.toggle,
-                value: draft.events.contains(event.id),
+                value: draft.events.contains(event.event),
               ),
         ],
       ),
@@ -545,12 +490,12 @@ class WebhookSettingsPages extends SettingsPageModule {
       case 'enabled' when value is bool:
         draft.enabled = value;
       case 'delivery' when value is String:
-        draft.delivery = value;
+        draft.selectDelivery(value);
         // The note under the choice says what it does.
         await _applyPage(l10n, pageId, target: target, draft: draft);
       case final event when event.startsWith('event.') && value is bool:
         final eventId = event.substring('event.'.length);
-        value ? draft.events.add(eventId) : draft.events.remove(eventId);
+        draft.selectEvent(eventId, value, target, _data?.events ?? const []);
       case 'save':
         await _save(l10n, pageId, target, draft);
       case 'default' when target != null:
@@ -618,50 +563,33 @@ class WebhookSettingsPages extends SettingsPageModule {
     NotificationTarget? target,
     WebhookDraft draft,
   ) async {
-    final url = draft.url.trim();
-    if (target == null && url.isEmpty) {
-      await _say(
-        l10n,
-        pageId,
-        target,
-        draft,
-        l10n.notificationTargetUrlRequired,
-      );
+    final issue = webhookUrlIssue(draft.url, creating: target == null);
+    if (issue != null) {
+      await _say(l10n, pageId, target, draft, switch (issue) {
+        WebhookUrlIssue.urlRequired => l10n.notificationTargetUrlRequired,
+        WebhookUrlIssue.urlInvalid => l10n.invalidUrlFormat,
+      });
       return;
     }
-    final catalog = _data?.events ?? const <NotificationEvent>[];
-    final events = [
-      for (final row in webhookEventRows(l10n, target, catalog))
-        if (draft.events.contains(row.id)) row.id,
-    ];
+    final changes = draft.changes(target, _data?.events ?? const []);
     final saved = await _run(l10n, pageId, target, draft, (owner) async {
       if (target == null) {
         await _targets.create(
-          url: url,
+          url: changes.url!,
           id: draft.name,
-          enabled: draft.enabled,
-          events: events,
-          delivery: draft.delivery,
+          enabled: changes.enabled!,
+          events: changes.events!,
+          delivery: changes.delivery!,
           owner: owner,
         );
         return;
       }
-      // Only what changed goes out, so an edit that leaves the destination
-      // alone cannot touch the URL the server holds. The events go out too
-      // when the destination keeps one the server no longer lists: the
-      // server checks the stored ones, and refuses the whole update.
       await _targets.updateTarget(
         target.id,
-        enabled: draft.enabled != target.enabled ? draft.enabled : null,
-        events:
-            retiredWebhookEvents(target, catalog).isEmpty &&
-                const SetEquality<String>().equals(draft.events, {
-                  ...target.events,
-                })
-            ? null
-            : events,
-        delivery: draft.delivery != target.delivery ? draft.delivery : null,
-        replacementUrl: url.isEmpty ? null : url,
+        enabled: changes.enabled,
+        events: changes.events,
+        delivery: changes.delivery,
+        replacementUrl: changes.url,
         owner: owner,
       );
     });

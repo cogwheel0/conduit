@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:conduit_core/features/chat/read_aloud/device_speech_engine.dart';
+import 'package:conduit_core/voice/voice_routing.dart';
 import 'package:flutter/services.dart';
 
 export 'package:conduit_core/features/chat/read_aloud/device_speech_engine.dart'
@@ -23,7 +24,8 @@ class NativeTtsService implements DeviceSpeechEngine {
     'app.cogwheel.conduit/native_android_tts/events',
   );
 
-  bool get isSupportedPlatform => Platform.isIOS || Platform.isAndroid;
+  bool get isSupportedPlatform =>
+      PhoneVoiceHost.forSystem(Platform.operatingSystem).supportsSpeech;
 
   @override
   String get engineName => Platform.isIOS ? 'AVSpeech' : 'AndroidTTS';

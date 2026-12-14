@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:conduit/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit/features/workspace/widgets/workspace_access_grants.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -12,7 +11,8 @@ import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit_core/features/sharing/models/resource_access.dart';
 import 'package:conduit_core/features/sharing/providers/resource_access_controller.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
-import 'package:flutter/material.dart';
+import 'package:conduit_core/features/workspace/models/workspace_grant_editor.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Edits who can reach one chat, folder or note.
@@ -158,11 +158,12 @@ class _ResourceSharingSheetState extends ConsumerState<ResourceSharingSheet> {
       widget.onSaved?.call(fresh);
       // A later save starts from the server's answer.
       if (mounted) setState(() => _snapshot = fresh);
-      final kept = workspaceGrantKeys(fresh.editableGrants);
-      final keptAll =
-          kept.containsAll(workspaceGrantKeys(grants)) &&
-          (audience == null || fresh.audience == audience);
-      if (!keptAll) {
+      if (!workspaceGrantsRetained(
+        grants,
+        fresh.editableGrants,
+        picked: audience,
+        audience: fresh.audience,
+      )) {
         return WorkspaceAccessSaveOutcome.partial(
           keptGrants: fresh.editableGrants,
           keptAudience: fresh.audience,
@@ -186,14 +187,6 @@ class _ResourceSharingSheetState extends ConsumerState<ResourceSharingSheet> {
     }
   }
 
-  ResourceSharingCapabilities _capabilities(WorkspaceCapabilities all) {
-    return switch (widget.controller.kind) {
-      ResourceKind.chat => all.chats,
-      ResourceKind.folder => all.folders,
-      ResourceKind.note => all.notes,
-    };
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -201,25 +194,28 @@ class _ResourceSharingSheetState extends ConsumerState<ResourceSharingSheet> {
     final capabilities = ref.watch(workspaceCapabilitiesProvider);
 
     if (snapshot != null && capabilities.hasValue) {
-      final sharing = _capabilities(capabilities.requireValue);
+      final sharing = WorkspaceGrantRules.resource(
+        capabilities.requireValue,
+        snapshot,
+      );
       return WorkspaceAccessGrantSheet(
         initialGrants: snapshot.editableGrants,
         capabilities: sharing.section,
-        allowUserGrants: sharing.allowUserGrants,
-        allowGroupGrants: sharing.allowGroupGrants,
+        allowUserGrants: sharing.users,
+        allowGroupGrants: sharing.groups,
         // Open WebUI's chat audience is read-only; folders and notes can have
         // recipients who edit.
-        allowWriteGrants: widget.controller.kind != ResourceKind.chat,
-        readOnly: !snapshot.canEdit,
+        allowWriteGrants: sharing.write,
+        readOnly: sharing.readOnly,
         // Only a chat has "Anyone with the link"; a folder offers no general
         // access and a note follows its own public flag.
         audience: widget.controller.kind == ResourceKind.chat
             ? WorkspaceAudienceChoice(
                 initial: snapshot.audience,
-                canChooseOpen: sharing.shareOpenly,
+                canChooseOpen: sharing.open,
               )
             : null,
-        showVisibility: widget.controller.kind != ResourceKind.folder,
+        showVisibility: sharing.visibility,
         resourceName: widget.resourceName,
         owner: widget.owner,
         onSave: _save,
@@ -244,9 +240,7 @@ class _ResourceSharingSheetState extends ConsumerState<ResourceSharingSheet> {
               child: !failed
                   ? ConduitLoading.inline(context: context)
                   : Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: Spacing.lg,
-                      ),
+                      padding: const EdgeInsets.symmetric(vertical: Spacing.lg),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,

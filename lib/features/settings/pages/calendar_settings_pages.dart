@@ -3,7 +3,11 @@ import 'dart:async';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/automations/providers/automation_providers.dart'
     show automationsAvailableProvider;
+import 'package:conduit_core/features/calendar/calendar_agenda_layout.dart';
 import 'package:conduit_core/features/calendar/calendar_draft.dart';
+import 'package:conduit_core/features/calendar/calendar_event_actions.dart';
+import 'package:conduit_core/features/automations/models/automation.dart'
+    show AutomationDestinationKind;
 import 'package:conduit_core/features/calendar/calendar_time.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
@@ -30,12 +34,19 @@ import 'calendar_settings_page_builders.dart';
 final class _EventView {
   _EventView(this.event);
 
-  /// The agenda's copy, which is what is shown and answered from.
   final CalendarEventModel event;
   CalendarEventModel? fresh;
   CalendarEventDetail detail = CalendarEventDetail.skipped;
-  CalendarRsvp? answer;
-  bool responding = false;
+  CalendarReply reply = const CalendarReply();
+
+  CalendarEventState snapshot(CalendarAgendaData? data) => CalendarEventState(
+    event: event,
+    fresh: fresh,
+    detail: detail,
+    data: data,
+    reply: reply,
+    deleting: deleting,
+  );
   bool deleting = false;
   String? error;
 }
@@ -468,22 +479,25 @@ class CalendarSettingsPages extends SettingsPageModule {
         .whereType<ScheduledTaskCalendarEntry>()
         .where((item) => item.key == key)
         .firstOrNull;
-    if (entry == null ||
-        !_current(owner) ||
-        !_ref.read(automationsAvailableProvider)) {
+    if (entry == null || !_current(owner)) return;
+    final destination = entry.destination(
+      tasksAvailable: _ref.read(automationsAvailableProvider),
+    );
+    if (destination == null ||
+        destination.kind == AutomationDestinationKind.task) {
       return;
     }
-    final channelId = entry.resultChannelId;
-    final chatId = entry.resultChatId;
-    if (channelId == null && chatId == null) return;
     final bridge = NativeSheetBridge.instance;
     // Settings that did not close stays where it is, with nothing behind it.
     if (bridge.settingsSheetOpen && !await bridge.dismiss()) return;
-    if (!_notifier.isCurrentOwner(owner!)) return;
-    if (channelId != null) {
+    if (!_notifier.isCurrentOwner(owner!) ||
+        !_ref.read(automationsAvailableProvider)) {
+      return;
+    }
+    if (destination.kind == AutomationDestinationKind.channel) {
       NavigationService.router.goNamed(
         RouteNames.channel,
-        pathParameters: {'id': channelId},
+        pathParameters: {'id': destination.id},
       );
       return;
     }
@@ -494,7 +508,7 @@ class CalendarSettingsPages extends SettingsPageModule {
         .read(conversationSelectionProvider.notifier)
         .select(
           Conversation(
-            id: chatId!,
+            id: destination.id,
             title: entry.title,
             createdAt: when,
             updatedAt: when,
@@ -531,7 +545,7 @@ class CalendarSettingsPages extends SettingsPageModule {
           .whereType<CalendarEventModel>()
           .where((item) => item.key == key)
           .firstOrNull;
-      if (event == null) {
+      if (event == null || !event.isStored) {
         // Gone from the agenda since its row was drawn.
         await _surface.applyDetail(
           NativeSheetDetailConfig(
@@ -550,11 +564,7 @@ class CalendarSettingsPages extends SettingsPageModule {
         return;
       }
       view = _events[key] = _EventView(event);
-      // Only a calendar the account can read has a record to read; an
-      // invitation seen through the agenda alone stays the agenda's copy.
-      final readable =
-          _data?.calendars.any((c) => c.id == event.calendarId) ?? false;
-      if (readable) {
+      if (view.snapshot(_data).shouldFetch) {
         view.detail = CalendarEventDetail.loading;
         unawaited(_loadEvent(l10n, view));
       }
@@ -567,16 +577,8 @@ class CalendarSettingsPages extends SettingsPageModule {
       l10n,
       calendarClockFor(l10n),
       _zone,
-      CalendarEventState(
-        event: view.event,
-        fresh: view.fresh,
-        detail: view.detail,
-        data: _current(_owner) ? _data : null,
-        answer: view.answer,
-        responding: view.responding,
-        deleting: view.deleting,
-        error: view.error,
-      ),
+      view.snapshot(_current(_owner) ? _data : null),
+      error: view.error,
     );
     await _surface.applyDetail(
       built.page,
@@ -603,12 +605,8 @@ class CalendarSettingsPages extends SettingsPageModule {
         return;
       }
       final status = error.response?.statusCode;
-      view.detail = switch (status) {
-        403 => CalendarEventDetail.denied,
-        404 => CalendarEventDetail.gone,
-        _ => CalendarEventDetail.failed,
-      };
-      if (status == 403 || status == 404) unawaited(_load(l10n));
+      view.detail = CalendarEventDetail.failure(status);
+      if (view.detail.refreshAgenda) unawaited(_load(l10n));
     } catch (_) {
       if (!_current(owner) || !identical(_events[view.event.key], view)) {
         return;
@@ -628,53 +626,47 @@ class CalendarSettingsPages extends SettingsPageModule {
     CalendarRsvp status,
   ) async {
     final owner = _owner;
-    if (owner == null || view.responding || view.deleting) return;
-    final previous = view.answer;
+    if (owner == null) return;
+    final state = view.snapshot(_data);
+    final reply = state.beginReply(status);
+    if (reply == null) return;
     view
-      ..answer = status
-      ..responding = true
+      ..reply = reply
       ..error = null;
     await _drawEvent(l10n, view);
     try {
-      // The record the page offered the answer from: the event read just
-      // now, which can list an invitation the agenda's copy did not.
-      final stored = await _notifier.respond(
-        view.fresh ?? view.event,
-        status,
-        owner: owner,
-      );
+      if (!_current(owner) || !identical(_events[view.event.key], view)) return;
+      final stored = await _notifier.respond(state.shown, status, owner: owner);
       if (!_current(owner) || !identical(_events[view.event.key], view)) {
         return;
       }
-      view.answer = stored;
+      view.reply = reply.finish(stored);
     } catch (error) {
       if (!_current(owner) || !identical(_events[view.event.key], view)) {
         return;
       }
       view
-        ..answer = previous
+        ..reply = reply.finish(null)
         ..error = calendarErrorText(
           l10n,
           error,
           fallback: l10n.calendarRsvpFailed,
         );
-    } finally {
-      view.responding = false;
     }
     await _drawEvent(l10n, view);
   }
 
   Future<void> _delete(AppLocalizations l10n, _EventView view) async {
     final owner = _owner;
-    if (owner == null || view.responding || view.deleting) return;
+    final state = view.snapshot(_data);
+    if (owner == null || state.busy || !state.canEdit) return;
     view
       ..deleting = true
       ..error = null;
     await _drawEvent(l10n, view);
     try {
-      // The record the page offered Delete from: the event read just now,
-      // which can be in a calendar the agenda's copy was not.
-      await _notifier.deleteEvent(view.fresh ?? view.event, owner: owner);
+      if (!_current(owner) || !identical(_events[view.event.key], view)) return;
+      await _notifier.deleteEvent(state.shown, owner: owner);
       if (!_current(owner) || !identical(_events[view.event.key], view)) {
         return;
       }
@@ -734,26 +726,14 @@ class CalendarSettingsPages extends SettingsPageModule {
 
   /// The account's own default calendar when it can take events, otherwise
   /// the first calendar that can.
-  String? _defaultCalendarId() {
-    final data = _data;
-    final access = data?.access;
-    if (data == null || access == null) return null;
-    final writable = data.writableCalendars;
-    return (access.defaultCalendar(writable) ?? writable.firstOrNull)?.id;
-  }
+  String? _defaultCalendarId() => calendarDefaultCalendarId(_data);
 
-  /// The next whole hour when the chosen day is today, else 09:00 on it.
   CalendarWallTime _defaultStart() {
-    final today = _today();
-    final day = _selectedDay;
-    if (day == null || day.sameDate(today)) {
-      final now = _ref.read(calendarClockProvider)().toUtc();
-      final wall = wallTimeAt(now.microsecondsSinceEpoch * 1000, _zone);
-      return CalendarWallTime.fromFields(
-        DateTime.utc(wall.year, wall.month, wall.day, wall.hour + 1),
-      );
-    }
-    return CalendarWallTime(day.year, day.month, day.day, 9);
+    final now = _ref.read(calendarClockProvider)().toUtc();
+    return calendarDefaultStart(
+      day: _selectedDay,
+      now: wallTimeAt(now.microsecondsSinceEpoch * 1000, _zone),
+    );
   }
 
   /// Reads the stored event an editor edits: never an occurrence, whose
@@ -790,17 +770,7 @@ class CalendarSettingsPages extends SettingsPageModule {
     final draft = editor.draft;
     final opened = editor.opened;
     if (draft == null || opened == null) return false;
-    if (!draft.isNew) return draft.isChanged(zone: _zone);
-    return draft.title != opened.title ||
-        draft.description != opened.description ||
-        draft.location != opened.location ||
-        draft.calendarId != opened.calendarId ||
-        draft.allDay != opened.allDay ||
-        draft.start != opened.start ||
-        draft.end != opened.end ||
-        draft.repeat != opened.repeat ||
-        draft.attendees.length != opened.attendees.length ||
-        !draft.attendees.every(opened.attendees.contains);
+    return draft.editedFrom(opened, zone: _zone);
   }
 
   Future<void> _drawEditor(AppLocalizations l10n, _Editor editor) async {
@@ -825,37 +795,6 @@ class CalendarSettingsPages extends SettingsPageModule {
       built.page,
       detailSheets: _unknown(built.leadsTo),
     );
-  }
-
-  /// Moves the start, or the end, to [wall]. A start moved past the end
-  /// takes the end along, keeping the event's length.
-  CalendarEventDraft _withBoundary(
-    CalendarEventDraft draft,
-    CalendarWallTime wall, {
-    required bool end,
-  }) {
-    if (end) return draft.copyWith(end: wall);
-    var next = draft.copyWith(start: wall);
-    final currentEnd = draft.end;
-    if (currentEnd != null) {
-      final before = draft.allDay
-          ? currentEnd.dateOnly.compareTo(wall.dateOnly) < 0
-          : currentEnd.compareTo(wall) < 0;
-      if (before) {
-        final length = draft.allDay
-            ? currentEnd.dateOnly.fields
-                  .difference(draft.start.dateOnly.fields)
-                  .abs()
-            : currentEnd.fields.difference(draft.start.fields).abs();
-        next = next.copyWith(
-          end: draft.allDay
-              // Its days, from the new first one.
-              ? wall.dateOnly.addDays(length.inDays)
-              : CalendarWallTime.fromFields(wall.fields.add(length)),
-        );
-      }
-    }
-    return next;
   }
 
   Future<void> _changeEditor(
@@ -906,7 +845,7 @@ class CalendarSettingsPages extends SettingsPageModule {
                 picked.hour,
                 picked.minute,
               );
-        next = _withBoundary(draft, wall, end: isEnd);
+        next = isEnd ? draft.copyWith(end: wall) : draft.withStart(wall);
       case 'add-end':
         next = draft.copyWith(end: draft.start);
       case 'remove-end':
@@ -943,12 +882,7 @@ class CalendarSettingsPages extends SettingsPageModule {
         _queuedBefore(editor)) {
       return;
     }
-    editor.draft = draft.copyWith(
-      attendees: [
-        for (final person in draft.attendees)
-          if (person.userId != userId) person,
-      ],
-    );
+    editor.draft = draft.removeAttendee(userId);
     await _drawEditor(l10n, editor);
   }
 
@@ -1095,14 +1029,10 @@ class CalendarSettingsPages extends SettingsPageModule {
         .firstOrNull;
     if (editor == null || draft == null || person == null) return;
     if (!_current(_owner) || _queuedBefore(editor)) return;
-    if (!draft.attendees.any((a) => a.userId == userId)) {
+    final next = draft.invite(userId, name: person.name);
+    if (!identical(draft, next)) {
       editor.names[userId] = person.name;
-      editor.draft = draft.copyWith(
-        attendees: [
-          ...draft.attendees,
-          CalendarDraftAttendee(userId: userId, name: person.name),
-        ],
-      );
+      editor.draft = next;
     }
     _people.remove(key);
     await _surface.closeDetail(calendarPeoplePageId(key));
@@ -1133,12 +1063,9 @@ class CalendarSettingsPages extends SettingsPageModule {
   Future<void> _toggle(AppLocalizations l10n, String id) async {
     final owner = _owner;
     final data = _data;
-    if (owner == null || data == null || data.calendars.length < 2) return;
-    final all = {for (final c in data.calendars) c.id};
-    final next = {...calendarVisibleIds(data)};
-    if (!next.remove(id)) next.add(id);
-    if (next.isEmpty) return;
-    final filter = next.containsAll(all) ? <String>{} : next;
+    if (owner == null || data == null || !calendarsFilterable(data)) return;
+    final filter = toggledCalendarFilter(data, id);
+    if (filter == null) return;
     await _notifier.refresh(owner: owner, filter: filter);
     // Read again for another filter and failed: the pages say so, with
     // Retry, rather than load forever.
@@ -1298,7 +1225,7 @@ class CalendarSettingsPages extends SettingsPageModule {
           final status = CalendarRsvp.values
               .where((s) => s.name == value)
               .firstOrNull;
-          if (status != null && status != CalendarRsvp.pending) {
+          if (status != null) {
             await _respond(l10n, view, status);
           }
         case 'delete':

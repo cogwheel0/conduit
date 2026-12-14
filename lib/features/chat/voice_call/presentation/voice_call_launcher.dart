@@ -59,7 +59,7 @@ class VoiceCallLauncher {
           admittedModel: eligibility.model!,
         );
     final snapshot = _ref.read(chatVoiceModeControllerProvider);
-    if (result == ChatVoiceModeStartResult.failed || !snapshot.isActive) {
+    if (!snapshot.launchSucceeded(result)) {
       throw VoiceCallStartException(
         kind: snapshot.errorKind,
         message: snapshot.errorMessage ?? 'Unable to start a voice call.',
@@ -67,12 +67,13 @@ class VoiceCallLauncher {
     }
   }
 
-  /// A call in the open chat cannot run in a LibreChat chat, whatever the
-  /// selection holds: one reopened after its saved model went away keeps the
-  /// model chosen before. A call that starts a new chat is not in it.
   void _refuseOpenLibreChatChat(bool startNewConversation) {
-    if (!startNewConversation &&
-        isLibreChatConversation(_ref.read(activeConversationProvider))) {
+    if (!voiceCallConversationAllowed(
+      startNewConversation: startNewConversation,
+      libreChatConversation: isLibreChatConversation(
+        _ref.read(activeConversationProvider),
+      ),
+    )) {
       throw const VoiceCallStartException(
         kind: ChatVoiceModeError.message,
         message: voiceCallLibreChatRefusal,

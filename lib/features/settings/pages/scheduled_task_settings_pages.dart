@@ -84,22 +84,6 @@ String scheduledTaskRowId(String field, String key, [String? extra]) =>
     '$scheduledTaskRowPrefix$field:$key'
     '${extra == null ? '' : ':${Uri.encodeComponent(extra)}'}';
 
-/// Where a Run Now the user asked for on a task's page stands.
-enum ScheduledTaskRunPhase {
-  idle,
-
-  /// The run request is on its way to the server.
-  requesting,
-
-  /// The server accepted the request; history is read until the run shows.
-  waiting,
-  finished,
-  failed,
-
-  /// The run did not show in history in time. It may still finish.
-  timedOut,
-}
-
 NativeSheetItemConfig _note(
   String id,
   String title, [
@@ -307,7 +291,8 @@ NativeSheetItemConfig _taskRow(
   final key = _taskKey(task.id);
   final next = formatServerTime(clock, task.nextRunNs);
   final schedule = AutomationSchedule.parse(task.rrule);
-  final lastRunFailed = task.lastRun?.succeeded == false;
+  final lastRunFailed = task.lastRunFailed;
+  final actions = AutomationActions(active: task.isActive, available: !busy);
   return NativeSheetItemConfig(
     id: scheduledTaskPageId(task.id),
     title: task.name,
@@ -334,9 +319,13 @@ NativeSheetItemConfig _taskRow(
         : 'pause.circle',
     pending: busy ? true : null,
     rowActions: [
-      if (!busy)
+      if (actions.canToggle)
         NativeSheetRowAction(
-          id: scheduledTaskRowId('active', key, task.isActive ? 'off' : 'on'),
+          id: scheduledTaskRowId(
+            'active',
+            key,
+            actions.canPause ? 'off' : 'on',
+          ),
           label: task.isActive ? l10n.hermesJobPause : l10n.hermesJobResume,
           sfSymbol: task.isActive ? 'pause.circle' : 'play.circle',
         ),
@@ -389,9 +378,13 @@ final class _TaskView {
   int runPolls = 0;
   bool runPollInFlight = false;
 
-  bool get runBusy =>
-      runPhase == ScheduledTaskRunPhase.requesting ||
-      runPhase == ScheduledTaskRunPhase.waiting;
+  AutomationActions get actions => AutomationActions(
+    active: task?.isActive ?? false,
+    available: owner != null && task != null && loadError == null,
+    deleting: deleting,
+    pendingActive: pendingActive,
+    phase: runPhase,
+  );
 
   void stopPolling() {
     runPoll?.cancel();
@@ -405,33 +398,6 @@ typedef _TaskNames = ({
   List<({String id, String name})>? folders,
   List<Model>? models,
 });
-
-/// The newest run the page knows of, and when it ran: the task's own last
-/// run, unless Run Now or history has shown a newer one since the task was
-/// read, so the Last Run row agrees with history and the run notice.
-({AutomationRun? run, int? at}) _latestRun(_TaskView view, Automation task) {
-  var run = task.lastRun;
-  var at = run?.createdAtNs ?? task.lastRunAtNs;
-  final requested = view.requestedRun;
-  if (requested != null && requested.id != run?.id) {
-    final requestedAt = requested.createdAtNs;
-    if (requestedAt == null || at == null || requestedAt >= at) {
-      run = requested;
-      at = requestedAt;
-    }
-  }
-  for (final candidate in view.runs) {
-    final candidateAt = candidate.createdAtNs;
-    if (candidateAt == null) continue;
-    // An untimed run cannot be ordered, so a timed one replaces it only when
-    // there was none.
-    if (at == null ? run == null : candidateAt > at) {
-      run = candidate;
-      at = candidateAt;
-    }
-  }
-  return (run: run, at: at);
-}
 
 String _runStatus(AppLocalizations l10n, AutomationRun run) => run.succeeded
     ? l10n.scheduledTaskRunSucceeded
@@ -478,8 +444,13 @@ NativeSheetDetailConfig _buildTaskPage(
       ],
     );
   }
-  final next = task.isActive ? task.nextRunsNs : null;
-  final (run: lastRun, at: lastRunAtNs) = _latestRun(view, task);
+  final next = task.upcomingRunsNs;
+  final actions = view.actions;
+  final (run: lastRun, at: lastRunAtNs) = latestAutomationRun(
+    task,
+    requested: view.requestedRun,
+    history: view.runs,
+  );
   final lastRunAt = formatServerTime(clock, lastRunAtNs);
   final destination = task.target.isChannel
       ? [
@@ -537,12 +508,7 @@ NativeSheetDetailConfig _buildTaskPage(
             sfSymbol: 'power',
             kind: NativeSheetItemKind.toggle,
             value: pending ?? task.isActive,
-            // A Run Now on its way returns the task too; one change at a time
-            // keeps an older reply from undoing a newer one.
-            disabled:
-                pending != null ||
-                busy ||
-                view.runPhase == ScheduledTaskRunPhase.requesting,
+            disabled: !actions.canToggle,
           ),
           _note(
             '$pageId-schedule',
@@ -585,7 +551,7 @@ NativeSheetDetailConfig _buildTaskPage(
       NativeSheetSectionConfig(
         title: l10n.scheduledTaskNextRunsLabel,
         items: [
-          if (next == null || next.isEmpty)
+          if (next.isEmpty)
             _note(
               '$pageId-no-next-runs',
               task.isActive
@@ -624,8 +590,8 @@ NativeSheetDetailConfig _buildTaskPage(
             sfSymbol: 'play',
             accent: true,
             showsDisclosure: false,
-            pending: view.runBusy ? true : null,
-            disabled: view.runBusy || busy || pending != null,
+            pending: actions.runBusy ? true : null,
+            disabled: !actions.canRun,
           ),
           if (runNotice != null)
             _note('$pageId-run-notice', runNotice.$1, runNotice.$2),
@@ -685,8 +651,9 @@ NativeSheetItemConfig _runRow(
   AutomationRun run,
 ) {
   final time = formatServerTime(clock, run.createdAtNs) ?? '';
-  final hasChannel = run.resultChannelId != null;
-  final canOpen = hasChannel || run.resultChatId != null;
+  final destination = run.result;
+  final hasChannel = destination?.kind == AutomationDestinationKind.channel;
+  final canOpen = destination != null;
   return NativeSheetItemConfig(
     id: scheduledTaskRowId('open-run', key, run.id),
     title: time.isEmpty ? _runStatus(l10n, run) : time,
@@ -747,19 +714,7 @@ final class _TaskEditor {
 
   /// Whether leaving now would lose something the user entered.
   bool get edited {
-    final draft = this.draft;
-    if (draft == null) return false;
-    final start = this.start;
-    if (start == null) return draft.isChanged;
-    return draft.name != start.name ||
-        draft.prompt != start.prompt ||
-        draft.modelId != start.modelId ||
-        draft.schedule != start.schedule ||
-        draft.target != start.target ||
-        draft.isActive != start.isActive ||
-        draft.folderId != start.folderId ||
-        draft.terminalId != start.terminalId ||
-        (draft.terminalCwd ?? '').trim() != (start.terminalCwd ?? '').trim();
+    return draft?.editedFrom(start) ?? false;
   }
 
   void dispose() {
@@ -1185,7 +1140,7 @@ NativeSheetDetailConfig _buildDaysPage(
   final days = schedule is WeeklyAutomationSchedule
       ? schedule.days
       : const <String>{};
-  final empty = days.isEmpty;
+  final empty = editor.draft?.scheduleIncomplete ?? false;
   return NativeSheetDetailConfig(
     id: pageId,
     title: l10n.scheduledTaskDaysLabel,
@@ -1216,11 +1171,8 @@ NativeSheetDetailConfig _buildRulePage(
 ) {
   final pageId = '$scheduledTaskRulePagePrefix${editor.key}';
   final typed = AutomationSchedule.parse(editor.rule);
-  final schedule = editor.draft?.schedule;
   final incomplete =
-      editor.attempted &&
-      schedule is RawAutomationSchedule &&
-      schedule.rrule.trim().isEmpty;
+      editor.attempted && (editor.draft?.scheduleIncomplete ?? false);
   return NativeSheetDetailConfig(
     id: pageId,
     title: l10n.scheduledTaskAdvancedSchedule,
@@ -1771,9 +1723,8 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
     bool active,
   ) async {
     final owner = view.owner;
-    if (owner == null ||
-        view.pendingActive != null ||
-        view.runPhase == ScheduledTaskRunPhase.requesting) {
+    final actions = view.actions;
+    if (owner == null || !(active ? actions.canResume : actions.canPause)) {
       return;
     }
     view
@@ -1804,7 +1755,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
   /// reads. The request's reply only means the server accepted it.
   Future<void> _run(AppLocalizations l10n, _TaskView view) async {
     final owner = view.owner;
-    if (owner == null || view.runBusy || view.pendingActive != null) return;
+    if (owner == null || !view.actions.canRun) return;
     view
       ..stopPolling()
       ..runPhase = ScheduledTaskRunPhase.requesting
@@ -1960,17 +1911,16 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
       await _redrawTask(view);
       return;
     }
-    final channelId = run.resultChannelId;
-    final chatId = run.resultChatId;
-    if (channelId == null && chatId == null) return;
+    final destination = run.result;
+    if (destination == null || !_gateOpen) return;
     // The result opens over the app, so Settings closes first.
     final bridge = NativeSheetBridge.instance;
-    if (bridge.settingsSheetOpen) await bridge.dismiss();
-    if (!_notifier.isCurrentOwner(owner)) return;
-    if (channelId != null) {
+    if (bridge.settingsSheetOpen && !await bridge.dismiss()) return;
+    if (!_notifier.isCurrentOwner(owner) || !_gateOpen) return;
+    if (destination.kind == AutomationDestinationKind.channel) {
       NavigationService.router.goNamed(
         RouteNames.channel,
-        pathParameters: {'id': channelId},
+        pathParameters: {'id': destination.id},
       );
       return;
     }
@@ -1982,7 +1932,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
         .read(conversationSelectionProvider.notifier)
         .select(
           Conversation(
-            id: chatId!,
+            id: destination.id,
             title: view.task?.name ?? '',
             createdAt: when,
             updatedAt: when,
@@ -2177,19 +2127,17 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
   /// Starts a control schedule of [kind], keeping the time of day when there
   /// is one. This is the explicit change that replaces a rule the controls
   /// could not edit.
-  AutomationSchedule _kindSchedule(
-    AutomationSchedule? schedule,
-    String kind,
-  ) => automationScheduleOfKind(
-    switch (kind) {
-      'once' => AutomationScheduleKind.once,
-      'weekly' => AutomationScheduleKind.weekly,
-      _ => AutomationScheduleKind.daily,
-    },
-    // No schedule yet starts at 9:00, as a rule the controls cannot edit.
-    current: schedule ?? DailyAutomationSchedule(hour: 9, minute: 0),
-    now: DateTime.now(),
-  );
+  AutomationSchedule _kindSchedule(AutomationSchedule? schedule, String kind) =>
+      automationScheduleOfKind(
+        switch (kind) {
+          'once' => AutomationScheduleKind.once,
+          'weekly' => AutomationScheduleKind.weekly,
+          _ => AutomationScheduleKind.daily,
+        },
+        // No schedule yet starts at 9:00, as a rule the controls cannot edit.
+        current: schedule ?? DailyAutomationSchedule(hour: 9, minute: 0),
+        now: DateTime.now(),
+      );
 
   /// Moves the schedule to [hour]:[minute], keeping its kind and day(s).
   AutomationSchedule _timeSchedule(
@@ -2471,16 +2419,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
         final day = DateTime.tryParse(value);
         final schedule = draft.schedule;
         if (day == null || schedule is! OnceAutomationSchedule) return true;
-        _setSchedule(
-          editor,
-          OnceAutomationSchedule(
-            year: day.year,
-            month: day.month,
-            day: day.day,
-            hour: schedule.hour,
-            minute: schedule.minute,
-          ),
-        );
+        _setSchedule(editor, schedule.onDate(day));
         await _update(l10n, editor, editor.draft!);
       case 'time' when value is String:
         final time = DateTime.tryParse(value);
@@ -2493,16 +2432,7 @@ class ScheduledTaskSettingsPages extends SettingsPageModule {
       case 'day' when extra != null:
         final schedule = draft.schedule;
         if (schedule is! WeeklyAutomationSchedule) return true;
-        _setSchedule(
-          editor,
-          WeeklyAutomationSchedule(
-            hour: schedule.hour,
-            minute: schedule.minute,
-            days: schedule.days.contains(extra)
-                ? ({...schedule.days}..remove(extra))
-                : {...schedule.days, extra},
-          ),
-        );
+        _setSchedule(editor, schedule.toggleDay(extra));
         editor.error = null;
         await _surface.applyDetail(_buildDaysPage(l10n, _clock(l10n), editor));
         // The editor, under the Days page, shows the days and now asks

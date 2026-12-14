@@ -1172,12 +1172,6 @@ exceptions:
     owner: terminal
     reason: "Existing use awaiting migration to the platform UI seam"
     removal: platform-ui-migration
-  - path: lib/features/workspace/widgets/resource_sharing_sheet.dart
-    package: "package:flutter/material.dart"
-    count: 1
-    owner: workspace
-    reason: "Existing use awaiting migration to the platform UI seam"
-    removal: platform-ui-migration
   - path: lib/features/workspace/widgets/workspace_access_grants.dart
     package: "package:cupertino_ui/cupertino_ui.dart"
     count: 1

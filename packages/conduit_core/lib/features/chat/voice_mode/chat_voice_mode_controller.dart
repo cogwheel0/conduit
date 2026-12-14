@@ -17,6 +17,7 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/voice/voice_session.dart';
+import 'package:conduit_core/voice/recorder_ownership.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/model.dart';
 
@@ -91,17 +92,6 @@ ChatVoiceModeError _errorKindOf(Object error) => switch (error) {
   }
   return (ends: true, chatId: callChatId);
 }
-
-/// Which controller's call holds the call audio every chat shares (see
-/// [ChatVoiceModeController._sharedAudio]); null when none does.
-final class _SharedCallAudio {
-  Object? owner;
-}
-
-/// Never overridden in a chat session scope: one for every chat.
-final _sharedCallAudioProvider = Provider<_SharedCallAudio>(
-  (_) => _SharedCallAudio(),
-);
 
 final chatVoiceModeControllerProvider =
     NotifierProvider<ChatVoiceModeController, ChatVoiceModeSnapshot>(
@@ -207,15 +197,15 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   /// Who holds the call audio every chat shares: the microphone input, the
   /// audio session, the background lease and the speech engine's call
   /// route. The root's, never a scope's.
-  _SharedCallAudio? _sharedAudio;
+  RecorderOwnership? _sharedAudio;
 
   /// Whether a call of this controller took the shared call audio and has
   /// not given it back. Another chat's call, or read aloud, may hold it
   /// otherwise: a controller that never had it leaves it alone.
-  bool get _holdsSharedAudio => identical(_sharedAudio?.owner, this);
+  bool get _holdsSharedAudio => _sharedAudio?.owns(this) ?? false;
 
   void _releaseSharedAudio() {
-    if (_holdsSharedAudio) _sharedAudio!.owner = null;
+    _sharedAudio?.release(this);
   }
 
   Completer<void>? _pendingStartReadinessCancellation;
@@ -297,7 +287,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   @override
   ChatVoiceModeSnapshot build() {
     _disposed = false;
-    _sharedAudio = ref.read(_sharedCallAudioProvider);
+    _sharedAudio = ref.read(recorderOwnershipProvider);
     _backgroundCoordinator = ref.read(
       chatVoiceModeBackgroundCoordinatorProvider,
     );
@@ -411,9 +401,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             // Given back once its own teardown is over, so another chat's
             // call never starts under it.
             .whenComplete(() {
-              if (holdsSharedAudio && identical(sharedAudio?.owner, this)) {
-                sharedAudio!.owner = null;
-              }
+              if (holdsSharedAudio) sharedAudio?.release(this);
             }),
       );
     });
@@ -490,14 +478,21 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
           final startToken = ++_token;
           token = startToken;
-          // Admitted: the call takes the shared call audio, unless a call in
-          // another chat holds it (they share one microphone input).
+          // Calls, dictation and note recordings share a microphone.
           final shared = _sharedAudio!;
-          if (shared.owner != null && !identical(shared.owner, this)) {
-            result = ChatVoiceModeStartResult.alreadyActive;
+          if (!shared.acquire(RecorderUse.call, this)) {
+            if (shared.use == RecorderUse.call) {
+              result = ChatVoiceModeStartResult.alreadyActive;
+            } else {
+              // Dictation or a note recording has it: said for this attempt,
+              // not left to an earlier call's error.
+              _setError(
+                'The microphone is in use by another recording.',
+                ChatVoiceModeError.inputUnavailable,
+              );
+            }
             return;
           }
-          shared.owner = this;
           _resetRuntime();
 
           void cancelIfRequested() {
@@ -943,7 +938,10 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
       if (_disposed) return;
 
-      state = state.copyWith(phase: ChatVoiceModePhase.paused, isSpeaking: false);
+      state = state.copyWith(
+        phase: ChatVoiceModePhase.paused,
+        isSpeaking: false,
+      );
     });
   }
 

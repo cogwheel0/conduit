@@ -5,6 +5,7 @@ library;
 import 'dart:convert';
 
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
+import 'package:conduit_core/utils/http_endpoint.dart';
 
 /// What a form does to the credential the server already stores.
 enum PersonalConnectionSecretMode {
@@ -23,6 +24,33 @@ enum PersonalConnectionDraftIssue {
   urlInvalid,
   pathRequired,
   specInvalid,
+}
+
+typedef PersonalConnectionIssues = ({
+  PersonalConnectionDraftIssue? url,
+  PersonalConnectionDraftIssue? path,
+  PersonalConnectionDraftIssue? spec,
+});
+
+PersonalConnectionIssues _fieldIssues(String url, String path, {String? spec}) {
+  PersonalConnectionDraftIssue? document;
+  if (spec != null) {
+    try {
+      final decoded = jsonDecode(spec);
+      if (decoded is! Map || decoded['paths'] is! Map) {
+        document = PersonalConnectionDraftIssue.specInvalid;
+      }
+    } on FormatException {
+      document = PersonalConnectionDraftIssue.specInvalid;
+    }
+  }
+  return (
+    url: _urlIssue(_stripTrailingSlash(_clean(url))),
+    path: spec == null && _clean(path).isEmpty
+        ? PersonalConnectionDraftIssue.pathRequired
+        : null,
+    spec: document,
+  );
 }
 
 /// How much of an entry the editor understands.
@@ -48,10 +76,7 @@ bool personalConnectionIsEditable(
 
 PersonalConnectionDraftIssue? _urlIssue(String url) {
   if (url.isEmpty) return PersonalConnectionDraftIssue.urlRequired;
-  final uri = Uri.tryParse(url);
-  if (uri == null ||
-      !uri.hasAuthority ||
-      (uri.scheme != 'http' && uri.scheme != 'https')) {
+  if (!isHttpEndpoint(url)) {
     return PersonalConnectionDraftIssue.urlInvalid;
   }
   return null;
@@ -168,23 +193,12 @@ class PersonalToolServerDraft {
     enabled: enabled ?? this.enabled,
   );
 
-  /// The first problem that stops this draft from being saved, or null.
+  PersonalConnectionIssues get issues =>
+      _fieldIssues(url, path, spec: specType == 'json' ? spec : null);
+
   PersonalConnectionDraftIssue? validate() {
-    final urlIssue = _urlIssue(_stripTrailingSlash(_clean(url)));
-    if (urlIssue != null) return urlIssue;
-    if (specType == 'json') {
-      try {
-        final decoded = jsonDecode(spec);
-        if (decoded is! Map || decoded['paths'] is! Map) {
-          return PersonalConnectionDraftIssue.specInvalid;
-        }
-      } on FormatException {
-        return PersonalConnectionDraftIssue.specInvalid;
-      }
-    } else if (_clean(path).isEmpty) {
-      return PersonalConnectionDraftIssue.pathRequired;
-    }
-    return null;
+    final found = issues;
+    return found.url ?? found.path ?? found.spec;
   }
 
   String get _effectiveKey =>
@@ -304,11 +318,11 @@ class PersonalTerminalDraft {
     enabled: enabled ?? this.enabled,
   );
 
+  PersonalConnectionIssues get issues => _fieldIssues(url, path);
+
   PersonalConnectionDraftIssue? validate() {
-    final urlIssue = _urlIssue(_stripTrailingSlash(_clean(url)));
-    if (urlIssue != null) return urlIssue;
-    if (_clean(path).isEmpty) return PersonalConnectionDraftIssue.pathRequired;
-    return null;
+    final found = issues;
+    return found.url ?? found.path;
   }
 
   Map<String, dynamic> toNewEntry() => <String, dynamic>{
