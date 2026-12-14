@@ -7,6 +7,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
+import 'package:conduit_core/features/chat/providers/chat_data_session.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 
 import 'models/settings_page.dart';
@@ -33,6 +34,21 @@ SettingsLoad settingsLoadOf(AsyncValue<Object?> value) {
   }
   return value.hasError ? SettingsLoad.failed : SettingsLoad.ready;
 }
+
+SettingsRow settingsToggle(
+  String id,
+  String title,
+  bool on, {
+  String? subtitle,
+  SettingsSymbol symbol = SettingsSymbol.circle,
+}) => SettingsRow(
+  id: id,
+  title: title,
+  subtitle: subtitle,
+  symbol: symbol,
+  kind: SettingsRowKind.toggle,
+  value: SettingsValue.flag(on),
+);
 
 /// The row a page shows while it waits.
 SettingsRow settingsLoadingRow(CoreStrings strings, String pageId) =>
@@ -100,6 +116,21 @@ final class SettingsPageOpens extends Notifier<int> {
   int opened() => ++state;
 }
 
+/// Each protocol window owns its own visit. A new visit can start while
+/// an earlier one is still saving, even for the same page and language.
+final class SettingsWindowVisit {
+  SettingsWindowVisit({
+    this.chatDataFiles = const ChatDataFiles(),
+    this.accountCurrent,
+  });
+  final ChatDataFiles chatDataFiles;
+  final bool Function()? accountCurrent;
+
+  bool _closed = false;
+  bool get active => !_closed;
+  void close() => _closed = true;
+}
+
 /// What has been typed on a page that saves as a whole and is not saved yet,
 /// by row id. The page's rule draws it over what is saved.
 ///
@@ -107,16 +138,18 @@ final class SettingsPageOpens extends Notifier<int> {
 /// starts empty on each visit and when the signed-in Open WebUI user or
 /// server changes, the account `SettingsPages.act` checks.
 final settingsDraftProvider = NotifierProvider.autoDispose
-    .family<SettingsDraft, Map<String, String>, String>(SettingsDraft.new);
+    .family<SettingsDraft, Map<String, String>, (String, SettingsWindowVisit?)>(
+      SettingsDraft.new,
+    );
 
 final class SettingsDraft extends Notifier<Map<String, String>> {
-  SettingsDraft(this.pageId);
+  SettingsDraft(this.scope);
 
-  final String pageId;
+  final (String, SettingsWindowVisit?) scope;
 
   @override
   Map<String, String> build() {
-    ref.watch(settingsPageOpensProvider(pageId));
+    if (scope.$2 == null) ref.watch(settingsPageOpensProvider(scope.$1));
     ref.watch(currentUserProvider2.select((user) => user?.id));
     ref.watch(apiServiceProvider.select((api) => api?.serverConfig.id));
     return const <String, String>{};

@@ -276,11 +276,8 @@ final class HermesConnectionController extends ChangeNotifier {
   }
 
   void setDesktopProfile(String value) {
-    final normalized = value.trim();
-    if (!HermesConfig.isValidDesktopProfile(normalized) ||
-        _desktopProfile == normalized) {
-      return;
-    }
+    final normalized = hermesProfileChange(_desktopProfile, value);
+    if (normalized == null) return;
     _desktopProfile = normalized;
     _markDraftChanged();
   }

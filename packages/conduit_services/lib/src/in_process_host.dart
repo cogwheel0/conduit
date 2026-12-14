@@ -6,6 +6,7 @@ import 'package:conduit_core/features/web_embed/web_embed_document.dart'
     show WebEmbedNetwork;
 import 'package:conduit_core/ports/flush_scheduler.dart';
 import 'package:conduit_core/ports/paths_port.dart';
+import 'package:conduit_core/features/chat/providers/chat_data_session.dart';
 import 'package:conduit_core/ports/post_frame_scheduler.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show activeServerProvider;
@@ -49,6 +50,7 @@ final class InProcessProtocolHost {
     LocalTranscriber? localTranscriber,
     MediaService? media,
     bool holdsDirectFiles = false,
+    ChatDataFiles chatDataFiles = const ChatDataFiles(),
     bool offersAppleModels = false,
     this.maxUnacknowledged = 64,
   }) : _container = container,
@@ -66,6 +68,7 @@ final class InProcessProtocolHost {
         offersAppleModels: offersAppleModels,
         // The app's container follows the app's language.
         offersSettingsPages: true,
+        chatDataFiles: chatDataFiles,
         // As the app's own embeds do.
         embedNetwork: WebEmbedNetwork.allowed,
         // A protocol chat may stream with no Flutter frame to come: its

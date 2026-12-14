@@ -1,0 +1,11 @@
+[
+  {"case":"empty delivery keeps local","saved":"","target":"local","enabled":false},
+  {"case":"duplicate destinations count once","saved":" local,local ","target":"local","enabled":false},
+  {"case":"no home channel","saved":"local","target":"slack","available":false,"enabled":false},
+  {"case":"remove unavailable destination and retain unknown route","saved":"origin, slack,origin","target":"slack","available":false,"enabled":true,"next":"origin"},
+  {"case":"append after saved routes","saved":"origin,local","target":"slack","enabled":true,"next":"origin,local,slack"},
+  {"case":"exactly 2048 UTF-16 units","padding":2040,"saved":"🌱","target":"slack","enabled":true,"length":2048},
+  {"case":"one unit too many","padding":2041,"saved":"🌱","target":"slack","enabled":false},
+  {"case":"room for notification suffix","padding":2034,"saved":"","target":"slack","reserved":8,"enabled":true,"length":2040},
+  {"case":"notification suffix exceeds limit","padding":2035,"saved":"","target":"slack","reserved":8,"enabled":false}
+]

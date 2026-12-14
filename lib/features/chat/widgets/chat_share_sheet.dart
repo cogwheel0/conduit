@@ -1,4 +1,5 @@
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/librechat/models/librechat_share.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/sharing/models/resource_access.dart';
 import 'package:conduit_core/features/sharing/providers/resource_access_controller.dart';
@@ -40,10 +41,6 @@ ResourceAccessController? _openAudience(
   );
 }
 
-/// How long the share sheet waits to learn whether a chat has a link before
-/// it shows what the chat itself knows.
-const Duration _linkLookupTimeout = Duration(seconds: 5);
-
 /// Asks LibreChat for chat [conversationId]'s link for as long as the sheet
 /// waits. An answer that comes later is dropped, not recorded on the chat,
 /// so copying never updates a link the sheet did not show.
@@ -53,7 +50,7 @@ Future<String?> _lookUpLibreChatLinkInTime(
 ) => chat.lookUpLibreChatShareLink(
   ref,
   conversationId,
-  timeout: _linkLookupTimeout,
+  timeout: chat.kChatShareLinkLookupTimeout,
 );
 
 /// The share id of LibreChat chat [conversationId]'s link as its server
@@ -90,7 +87,7 @@ Future<chat.OpenWebUiShareLinkLookup?> _lookUpOpenWebUiLink(
     return await chat.lookUpOpenWebUiShareLink(
       ref,
       conversationId,
-      timeout: _linkLookupTimeout,
+      timeout: chat.kChatShareLinkLookupTimeout,
     );
   } catch (_) {
     return null;
@@ -142,10 +139,14 @@ Future<void> _showNativeChatShareSheet({
   if (!context.mounted) return;
   // Another LibreChat account in use now would share or delete through its
   // own server, which can hold a chat with the same id: no sheet.
-  if (isLibreChatConversation(conversation) &&
-      container.read(activeLibreChatAccountProvider)?.id != askedFor) {
-    return;
-  }
+  final libreChat = isLibreChatConversation(conversation);
+  bool sameAccount() =>
+      !libreChat ||
+      !chat.libreChatActionAccountChanged(
+        openedFor: askedFor,
+        active: container.read(activeLibreChatAccountProvider)?.id,
+      );
+  if (!sameAccount()) return;
   if (state.unavailable != null) return;
   var linkShareId = state.shareId;
   var hasExistingShare = linkShareId.isNotEmpty;
@@ -174,7 +175,7 @@ Future<void> _showNativeChatShareSheet({
     final link = await chat.shareConversationLink(
       container,
       conversationId,
-      unconfirmedShareId: unconfirmedShareId,
+      unconfirmedShareId: libreChat ? linkShareId : unconfirmedShareId,
     );
     hasExistingShare = true;
     linkShareId = link.shareId;
@@ -194,10 +195,7 @@ Future<void> _showNativeChatShareSheet({
       await Clipboard.setData(ClipboardData(text: url));
       ConduitHaptics.success();
       if (announce) {
-        showMessage(
-          l10n.sharedChatCopied,
-          type: AdaptiveSnackBarType.success,
-        );
+        showMessage(l10n.sharedChatCopied, type: AdaptiveSnackBarType.success);
       }
     } catch (_) {
       showMessage(l10n.chatShareFailed, type: AdaptiveSnackBarType.error);
@@ -267,6 +265,7 @@ Future<void> _showNativeChatShareSheet({
       rethrowErrors: !reopened,
     );
 
+    if (!sameAccount()) return;
     final actionId = result?.actionId;
     final reopenAfterLink =
         !hadLink &&
@@ -371,8 +370,7 @@ class ChatShareSheet extends ConsumerStatefulWidget {
     Future<String?> Function(dynamic ref, String conversationId)?
     lookUpLibreChatLink,
   }) : share = share ?? SharePlus.instance.share,
-       lookUpLibreChatLink =
-           lookUpLibreChatLink ?? _lookUpLibreChatLinkInTime;
+       lookUpLibreChatLink = lookUpLibreChatLink ?? _lookUpLibreChatLinkInTime;
 
   final Conversation conversation;
   final Future<ShareResult> Function(ShareParams params) share;
@@ -393,6 +391,14 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
   late final ProviderContainer _container;
   ResourceAccessController? _audience;
   String? _shareId;
+  String? _libreChatAccount;
+
+  bool get _sameAccount =>
+      !isLibreChatConversation(widget.conversation) ||
+      !chat.libreChatActionAccountChanged(
+        openedFor: _libreChatAccount,
+        active: _container.read(activeLibreChatAccountProvider)?.id,
+      );
 
   /// [_shareId] as shown when the server could not confirm it.
   String? _unconfirmedShareId;
@@ -409,6 +415,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
     // Captured as the share flow opens, before any request or confirmation.
     _audience = _openAudience(ref, widget.conversation);
     if (isLibreChatConversation(widget.conversation)) {
+      _libreChatAccount = _container.read(activeLibreChatAccountProvider)?.id;
       _isLookingUp = true;
       _lookUpLink();
     } else if (_looksUpOpenWebUiLink(widget.conversation)) {
@@ -447,7 +454,8 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
     );
     if (!mounted) return;
     setState(() {
-      if (found != null) _shareId = found.isEmpty ? null : found;
+      final lookup = libreChatShareLookup(stored: _shareId, answer: found);
+      _shareId = lookup.shareId;
       _isLookingUp = false;
     });
   }
@@ -458,7 +466,10 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
     final link = await chat.shareConversationLink(
       _container,
       _conversationSelectionId,
-      unconfirmedShareId: _unconfirmedShareId,
+      // Use the sheet's snapshot even if another lookup changed the stored row.
+      unconfirmedShareId: isLibreChatConversation(widget.conversation)
+          ? _shareId ?? ''
+          : _unconfirmedShareId,
     );
     _unconfirmedShareId = null;
     if (mounted) {
@@ -472,17 +483,14 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
       chat.chatShareLinkUrl(_container, widget.conversation, _shareId ?? '');
 
   Future<void> _copyLink({bool asIs = false}) async {
-    if (_isSharing || _isDeleting || _isLookingUp) return;
+    if (_isSharing || _isDeleting || _isLookingUp || !_sameAccount) return;
     final l10n = AppLocalizations.of(context)!;
     setState(() => _isSharing = true);
     try {
       final url = asIs ? _linkAsIs() : await _ensureShareUrl();
       await Clipboard.setData(ClipboardData(text: url));
       ConduitHaptics.success();
-      _showSnack(
-        l10n.sharedChatCopied,
-        type: AdaptiveSnackBarType.success,
-      );
+      _showSnack(l10n.sharedChatCopied, type: AdaptiveSnackBarType.success);
     } catch (_) {
       _showSnack(l10n.chatShareFailed, type: AdaptiveSnackBarType.error);
     } finally {
@@ -493,7 +501,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
   }
 
   Future<void> _shareLink({bool asIs = false}) async {
-    if (_isSharing || _isDeleting || _isLookingUp) return;
+    if (_isSharing || _isDeleting || _isLookingUp || !_sameAccount) return;
     final l10n = AppLocalizations.of(context)!;
     setState(() => _isSharing = true);
     try {
@@ -509,7 +517,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
   }
 
   Future<void> _deleteLink() async {
-    if (_isDeleting || _isSharing || _isLookingUp) return;
+    if (_isDeleting || _isSharing || _isLookingUp || !_sameAccount) return;
     final l10n = AppLocalizations.of(context)!;
     setState(() => _isDeleting = true);
     try {
@@ -522,15 +530,9 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
         setState(() => _shareId = null);
       }
       ConduitHaptics.success();
-      _showSnack(
-        l10n.sharedLinkDeleted,
-        type: AdaptiveSnackBarType.success,
-      );
+      _showSnack(l10n.sharedLinkDeleted, type: AdaptiveSnackBarType.success);
     } catch (_) {
-      _showSnack(
-        l10n.deleteSharedLinkFailed,
-        type: AdaptiveSnackBarType.error,
-      );
+      _showSnack(l10n.deleteSharedLinkFailed, type: AdaptiveSnackBarType.error);
     } finally {
       if (mounted) {
         setState(() => _isDeleting = false);
@@ -567,7 +569,12 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
                   ?.value ??
               false;
     final rows = chatShareSheetRows(
-      unavailable: false,
+      unavailable:
+          isLibreChatConversation(widget.conversation) &&
+          chat.libreChatActionAccountChanged(
+            openedFor: _libreChatAccount,
+            active: ref.watch(activeLibreChatAccountProvider)?.id,
+          ),
       linked: hasExistingShare,
       canPublish: canPublish,
       audienceOffered: _audience != null,
@@ -627,11 +634,11 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
                 height: 1.35,
               ),
             ),
-            if (canPublish || asIs) ...[
+            if (rows.contains(ChatShareSheetRow.shareLink) || asIs) ...[
               const SizedBox(height: Spacing.lg),
               ConduitButton(
                 key: const Key('chat-share-copy'),
-                text: hasExistingShare && !asIs
+                text: rows.contains(ChatShareSheetRow.updateAndCopyLink)
                     ? l10n.updateAndCopyLink
                     : l10n.copyLink,
                 onPressed: _isDeleting || _isLookingUp
@@ -676,7 +683,7 @@ class _ChatShareSheetState extends ConsumerState<ChatShareSheet> {
                 ],
               ),
             ],
-            if (hasExistingShare) ...[
+            if (rows.contains(ChatShareSheetRow.deleteLink)) ...[
               const SizedBox(height: Spacing.md),
               InsetGroupedList(
                 children: [

@@ -23,6 +23,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
     required int page,
     bool includePinned = true,
     bool includeFolders = true,
+    ApiAuthSnapshot? authSnapshot,
   }) async {
     final response = await _dio.get(
       '/api/v1/chats/',
@@ -31,6 +32,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
         'include_pinned': includePinned,
         'include_folders': includeFolders,
       },
+      options: _withAuthSnapshot(Options(), authSnapshot),
     );
     return _coerceRawMapList(response.data);
   }
@@ -43,6 +45,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
   /// left alone and goes dead in Stage C.
   Future<List<Map<String, dynamic>>> getArchivedChatListPageRaw({
     required int page,
+    ApiAuthSnapshot? authSnapshot,
   }) async {
     final response = await _dio.get(
       '/api/v1/chats/archived',
@@ -51,6 +54,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
         'order_by': 'updated_at',
         'direction': 'desc',
       },
+      options: _withAuthSnapshot(Options(), authSnapshot),
     );
     return _coerceRawMapList(response.data);
   }
@@ -58,15 +62,23 @@ mixin _ChatsRawApi on _ApiServiceBase {
   /// GET `/api/v1/chats/pinned` — every chat the account has pinned and not
   /// archived, as raw `ChatTitleIdResponse` maps, in one unpaged answer
   /// (`get_pinned_chats_by_user_id`).
-  Future<List<Map<String, dynamic>>> getPinnedChatListRaw() async {
-    final response = await _dio.get('/api/v1/chats/pinned');
+  Future<List<Map<String, dynamic>>> getPinnedChatListRaw({
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    final response = await _dio.get(
+      '/api/v1/chats/pinned',
+      options: _withAuthSnapshot(Options(), authSnapshot),
+    );
     return _coerceRawMapList(response.data);
   }
 
   /// GET `/api/v1/chats/archived/count` — how many chats the account has
   /// archived; null when the answer is not a number.
-  Future<int?> getArchivedChatCountRaw() async {
-    final response = await _dio.get('/api/v1/chats/archived/count');
+  Future<int?> getArchivedChatCountRaw({ApiAuthSnapshot? authSnapshot}) async {
+    final response = await _dio.get(
+      '/api/v1/chats/archived/count',
+      options: _withAuthSnapshot(Options(), authSnapshot),
+    );
     final data = response.data;
     return data is num ? data.toInt() : null;
   }
@@ -520,11 +532,16 @@ mixin _ChatsRawApi on _ApiServiceBase {
   /// deleted (verified `routers/folders.py:delete_folder_by_id`).
   /// Returns `true` on success; `false` on 404 (already gone); 401/403 ->
   /// [SyncTerminalException].
-  Future<bool> deleteFolderRaw(String id, {bool deleteContents = false}) async {
+  Future<bool> deleteFolderRaw(
+    String id, {
+    bool deleteContents = false,
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
     try {
       await _dio.delete(
         '/api/v1/folders/$id',
         queryParameters: {'delete_contents': deleteContents},
+        options: _withAuthSnapshot(Options(), authSnapshot),
       );
       return true;
     } on DioException catch (e) {

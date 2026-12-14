@@ -5,13 +5,12 @@ import 'package:dio/dio.dart';
 
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/features/librechat/models/librechat_share.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 
-/// A conversation's share link: its share id, and whether it shares the
-/// chat's files (null when the server does not say, which LibreChat reads
-/// as sharing them).
-typedef LibreChatSharedLink = ({String shareId, bool? snapshotFiles});
+export 'package:conduit_core/features/librechat/models/librechat_share.dart'
+    show LibreChatSharedLink;
 
 /// The REST routes of one signed-in LibreChat server (v0.8.8), other than
 /// generation, which [LibreChatStreamClient] owns.
@@ -405,16 +404,8 @@ final class LibreChatApiService {
 
   /// Conversation [id]'s share link, or null when it has none.
   Future<LibreChatSharedLink?> sharedLink(String id) async {
-    final data = _map(
-      await _get('/api/share/link/${Uri.encodeComponent(id)}'),
-    );
-    final shareId = data['shareId'];
-    if (shareId is! String || shareId.isEmpty) return null;
-    final snapshotFiles = data['snapshotFiles'];
-    return (
-      shareId: shareId,
-      snapshotFiles: snapshotFiles is bool ? snapshotFiles : null,
-    );
+    final data = _map(await _get('/api/share/link/${Uri.encodeComponent(id)}'));
+    return libreChatSharedLink(data);
   }
 
   /// The share id of conversation [id]'s link, or null when it has none.
@@ -473,33 +464,32 @@ final class LibreChatApiService {
   /// Copies conversation [id] up to [messageId] into a new conversation.
   /// [option] is LibreChat's `directPath`, `includeBranches` or
   /// `targetLevel`. Returns the new conversation and its messages.
-  Future<({LibreChatConversation conversation, List<LibreChatMessage> messages})>
-  fork(
-    String id, {
-    required String messageId,
-    String option = 'directPath',
-  }) => _copy('/api/convos/fork', {
-    'conversationId': id,
-    'messageId': messageId,
-    'option': option,
-    'splitAtTarget': false,
-    'latestMessageId': messageId,
-  });
+  Future<
+    ({LibreChatConversation conversation, List<LibreChatMessage> messages})
+  >
+  fork(String id, {required String messageId, String option = 'directPath'}) =>
+      _copy('/api/convos/fork', {
+        'conversationId': id,
+        'messageId': messageId,
+        'option': option,
+        'splitAtTarget': false,
+        'latestMessageId': messageId,
+      });
 
   /// Copies conversation [id] whole into a new one.
-  Future<({LibreChatConversation conversation, List<LibreChatMessage> messages})>
-  duplicate(String id, {String? title}) => _copy('/api/convos/duplicate', {
-    'conversationId': id,
-    'title': ?title,
-  });
+  Future<
+    ({LibreChatConversation conversation, List<LibreChatMessage> messages})
+  >
+  duplicate(String id, {String? title}) =>
+      _copy('/api/convos/duplicate', {'conversationId': id, 'title': ?title});
 
-  Future<({LibreChatConversation conversation, List<LibreChatMessage> messages})>
+  Future<
+    ({LibreChatConversation conversation, List<LibreChatMessage> messages})
+  >
   _copy(String path, Map<String, dynamic> body) async {
     try {
       final data = _map((await _dio.post<dynamic>(path, data: body)).data);
-      final conversation = LibreChatConversation.fromJson(
-        data['conversation'],
-      );
+      final conversation = LibreChatConversation.fromJson(data['conversation']);
       if (conversation == null) {
         throw const LibreChatApiException(
           message: 'The LibreChat server did not return the new chat.',

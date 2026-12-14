@@ -4,14 +4,15 @@ part of 'chat_providers.dart';
 /// a command or write a file, and stops until someone answers.
 ///
 /// Read from the answer's `hermesApproval` metadata, where the run transport
-/// puts it. A host shows it and answers through [resolveHermesApproval];
-/// mobile's composer card does the same over its widget state.
+/// puts it. Hosts show it and answer through [resolveHermesApproval].
 final class HermesPendingApproval {
   const HermesPendingApproval._({
     required this.messageId,
     required this.approvalId,
     required this.runId,
     required this.choices,
+    required this.resolving,
+    this.cost,
     this.summary,
     this.executionGeneration,
     this.storedSessionId,
@@ -26,6 +27,10 @@ final class HermesPendingApproval {
 
   /// What the agent wants to do, in its own words.
   final String? summary;
+  final HermesApprovalCost? cost;
+
+  /// A visible card already being answered cannot be answered again.
+  final bool resolving;
 
   /// The answers the server offers, from `once`, `session`, `always` and
   /// `deny`. Empty means a plain yes or no.
@@ -62,17 +67,29 @@ final class HermesApprovalRun {
   final CancelToken cancelToken;
 }
 
-/// The approval [message], in the chat open in [ref], is waiting on, or null
-/// when it is not waiting or the run that asked is no longer running.
-///
-/// A `resolving` approval is not returned: it is already being answered. The
-/// run that asked is captured here, as mobile's approval card captures it
-/// when it is drawn, so [resolveHermesApproval] answers that run and no run
-/// that replaces it while the user decides.
-HermesPendingApproval? pendingHermesApprovalOf(
-  dynamic ref,
-  ChatMessage message,
-) {
+/// The newest open prompt, including an approval whose buttons are busy.
+/// Run and gateway ownership are checked again when building the card.
+ChatMessage? findPendingHermesComposerPrompt(
+  List<ChatMessage> messages, {
+  DateTime? now,
+}) {
+  for (final message in messages.reversed) {
+    if (_openApproval(message) != null ||
+        pendingHermesDecisionOf(message, now: now) != null) {
+      return message;
+    }
+  }
+  return null;
+}
+
+({
+  Map<Object?, Object?> data,
+  String runId,
+  String approvalId,
+  bool restored,
+  String? storedSessionId,
+})?
+_openApproval(ChatMessage message) {
   final metadata = message.metadata;
   if (metadata == null ||
       metadata['transport'] != kHermesTransport ||
@@ -82,7 +99,7 @@ HermesPendingApproval? pendingHermesApprovalOf(
   final approval = metadata[kHermesApprovalMeta];
   if (approval is! Map) return null;
   final state = approval['state'];
-  if (state != null && state != 'pending') return null;
+  if (state != null && state != 'pending' && state != 'resolving') return null;
   final approvalId = approval['approvalId'];
   final runId = approval['runId'];
   if (approvalId is! String ||
@@ -96,27 +113,48 @@ HermesPendingApproval? pendingHermesApprovalOf(
   if (restored && (storedSessionId == null || storedSessionId.isEmpty)) {
     return null;
   }
+  return (
+    data: approval,
+    runId: runId,
+    approvalId: approvalId,
+    restored: restored,
+    storedSessionId: storedSessionId,
+  );
+}
+
+/// Capture the exact run now, so a replacement cannot receive the answer.
+/// A composer may keep the card visible while a choice is being sent.
+HermesPendingApproval? pendingHermesApprovalOf(
+  dynamic ref,
+  ChatMessage message, {
+  bool includeResolving = false,
+}) {
+  final open = _openApproval(message);
+  if (open == null) return null;
+  final (:runId, :approvalId, :restored, :storedSessionId, data: approval) =
+      open;
+  final resolving = approval['state'] == 'resolving';
+  if (resolving && !includeResolving) return null;
   HermesApprovalRun? run;
   if (!restored) {
     run = _hermesApprovalRunOf(ref, messageId: message.id, runId: runId);
     if (run == null) return null;
   }
+  final shown = hermesApprovalPresentation(
+    approval['summary'] is String ? approval['summary'] as String : null,
+    approval['cost'],
+  );
   return HermesPendingApproval._(
     messageId: message.id,
     approvalId: approvalId,
     runId: runId,
-    summary: approval['summary'] is String
-        ? approval['summary'] as String
-        : null,
-    choices: switch (approval['choices']) {
-      final List values =>
-        values
-            .whereType<String>()
-            .where(const {'once', 'session', 'always', 'deny'}.contains)
-            .take(4)
-            .toList(growable: false),
-      _ => const <String>[],
-    },
+    resolving: resolving,
+    summary: shown.summary,
+    cost: shown.cost,
+    choices: hermesApprovalChoices(
+      approval['choices'],
+      overLimit: shown.cost?.overLimit == true,
+    ),
     executionGeneration: approval['executionGeneration'] is int
         ? approval['executionGeneration'] as int
         : null,
@@ -157,12 +195,52 @@ HermesApprovalRun? _hermesApprovalRunOf(
   );
 }
 
+/// Apply a live approval change only to the message and run it was drawn
+/// from. A null result leaves both the visible and retained copies alone.
+ChatMessage? transitionHermesApproval(
+  ChatMessage message, {
+  required String messageId,
+  required String runId,
+  required String approvalId,
+  required String expectedState,
+  required String nextState,
+}) {
+  final metadata = message.metadata;
+  if (message.id != messageId ||
+      metadata == null ||
+      metadata['transport'] != kHermesTransport) {
+    return null;
+  }
+  final stored = metadata[kHermesApprovalMeta];
+  if (stored is! Map ||
+      stored['approvalId'] != approvalId ||
+      stored['runId'] != runId ||
+      (stored['state'] ?? 'pending') != expectedState) {
+    return null;
+  }
+  return message.copyWith(
+    metadata: {
+      ...metadata,
+      kHermesApprovalMeta: {
+        ...stored.cast<String, dynamic>(),
+        'state': nextState,
+      },
+    },
+  );
+}
+
+/// A stale or already answered request must not be offered for retry.
+String hermesApprovalFailureState(String? code) =>
+    code == HermesApiErrorCode.approvalNotPending ||
+        code == HermesApiErrorCode.staleGeneration
+    ? 'settled'
+    : 'pending';
+
 /// Answers [approval] with [choice] (`once`, `session`, `always` or `deny`)
 /// for the chat open in [ref], and reports whether Hermes took the answer.
 ///
-/// The same steps as mobile's approval card: the run read with the approval
-/// must still be the one running (a replacement that reuses the message or
-/// run id cannot receive the old run's answer), the approval moves from
+/// Only the run read with the approval can receive the answer, even when
+/// a replacement reuses its message or run id. The approval moves from
 /// `pending` to `resolving` while the answer is sent, and then to `approved`
 /// or `denied`. A failed send puts it back to `pending`, unless Hermes said
 /// the prompt is no longer waiting or belongs to an older execution: it is
@@ -172,7 +250,9 @@ Future<bool> resolveHermesApproval(
   dynamic ref,
   HermesPendingApproval approval, {
   required String choice,
+  bool Function()? isCurrent,
 }) async {
+  if (approval.resolving || isCurrent?.call() == false) return false;
   final approved = choice != 'deny';
   final service = ref.read(hermesApiServiceProvider) as HermesBackendService?;
   if (service == null) {
@@ -186,6 +266,7 @@ Future<bool> resolveHermesApproval(
       ref,
       service: service,
       conversation: conversation,
+      isCurrent: isCurrent,
       approval: approval,
       choice: choice,
     );
@@ -235,6 +316,8 @@ Future<bool> resolveHermesApproval(
       nextState: next,
     );
     if (projection.found && !projection.changed) return false;
+    // A detached composer still settles the retained projection.
+    if (isCurrent?.call() == false) return projection.changed;
     final current = ref.read(activeConversationProvider) as Conversation?;
     final currentKey = current == null
         ? null
@@ -255,23 +338,16 @@ Future<bool> resolveHermesApproval(
     var visibleChanged = false;
     if (visibleOwnsGeneration) {
       messagesNotifier.updateMessageById(approval.messageId, (message) {
-        if (message.metadata?['transport'] != kHermesTransport) return message;
-        final metadata = Map<String, dynamic>.from(
-          message.metadata ?? const {},
+        final updated = transitionHermesApproval(
+          message,
+          messageId: approval.messageId,
+          runId: approval.runId,
+          approvalId: approval.approvalId,
+          expectedState: expected,
+          nextState: next,
         );
-        final stored = metadata[kHermesApprovalMeta];
-        if (stored is! Map ||
-            stored['approvalId'] != approval.approvalId ||
-            stored['runId'] != approval.runId ||
-            (stored['state'] ?? 'pending') != expected) {
-          return message;
-        }
-        metadata[kHermesApprovalMeta] = {
-          ...stored.cast<String, dynamic>(),
-          'state': next,
-        };
-        visibleChanged = true;
-        return message.copyWith(metadata: metadata);
+        visibleChanged = updated != null;
+        return updated ?? message;
       });
     }
     return projection.found ? projection.changed : visibleChanged;
@@ -315,11 +391,12 @@ Future<bool> resolveHermesApproval(
       scope: 'chat/hermes_approval',
       data: {'errorType': error.runtimeType.toString()},
     );
-    final settled =
-        error is HermesApiException &&
-        (error.code == HermesApiErrorCode.approvalNotPending ||
-            error.code == HermesApiErrorCode.staleGeneration);
-    setState(settled ? 'settled' : 'pending', expected: 'resolving');
+    setState(
+      hermesApprovalFailureState(
+        error is HermesApiException ? error.code : null,
+      ),
+      expected: 'resolving',
+    );
     return false;
   }
   setState(approved ? 'approved' : 'denied', expected: 'resolving');
@@ -329,6 +406,7 @@ Future<bool> resolveHermesApproval(
 Future<bool> _resolveRestoredHermesDesktopApproval(
   dynamic ref, {
   required HermesBackendService service,
+  required bool Function()? isCurrent,
   required Conversation conversation,
   required HermesPendingApproval approval,
   required String choice,
@@ -341,6 +419,7 @@ Future<bool> _resolveRestoredHermesDesktopApproval(
       ref.read(hermesConfigProvider.notifier) as HermesConfigController;
   final admission = configController.captureSessionActionAdmission();
   bool ownsDecision() {
+    if (isCurrent?.call() == false) return false;
     if (!identical(ref.read(hermesApiServiceProvider), service)) return false;
     final active = ref.read(activeConversationProvider) as Conversation?;
     final activeStoredId = active?.metadata['hermesSessionId']?.toString();
@@ -385,8 +464,8 @@ Future<bool> _resolveRestoredHermesDesktopApproval(
     if (ownsDecision()) update('resolving', 'pending');
     return false;
   }
-  if (!configController.sessionActionAdmissionIsCurrent(admission) ||
-      !ownsDecision()) {
+  if (!ownsDecision() ||
+      !configController.sessionActionAdmissionIsCurrent(admission)) {
     return false;
   }
   update('resolving', choice == 'deny' ? 'denied' : 'approved');

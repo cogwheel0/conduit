@@ -1,6 +1,13 @@
 @TestOn('vm')
 library;
 
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageKind;
+import 'package:conduit_core/providers/app_providers.dart'
+    show withChatStorageProvenance;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
@@ -19,32 +26,37 @@ void main() {
     userId: owner,
   );
 
-  test('another user\'s chat is read-only', () {
-    expect(
-      chatSummaryOf(chat(owner: 'user-b'), currentUserId: 'user-a').readOnly,
-      isTrue,
-    );
-  });
-
-  test('the account\'s own chat is not', () {
-    expect(
-      chatSummaryOf(chat(owner: 'user-a'), currentUserId: 'user-a').readOnly,
-      isFalse,
-    );
-  });
-
-  test('a chat with no owner on record is not (direct, Hermes, older '
-      'rows)', () {
-    expect(chatSummaryOf(chat(), currentUserId: 'user-a').readOnly, isFalse);
-  });
-
-  test('an owner with the signed-in user not yet known reads as read-only, '
-      'failing closed', () {
-    expect(
-      chatSummaryOf(chat(owner: 'user-b'), currentUserId: null).readOnly,
-      isTrue,
-    );
-  });
+  final fixture = jsonDecode(
+    File('../conduit_core/test/fixtures/chat_summaries.json')
+        .readAsStringSync(),
+  ) as Map<String, dynamic>;
+  for (final row
+      in (fixture['summaries'] as List).cast<Map<String, dynamic>>()) {
+    test(row['case'] as String, () {
+      final base = chat(owner: row['owner'] as String?);
+      final offset = row['readOffset'] as int?;
+      final stored = base.copyWith(
+        lastReadAt: offset == null
+            ? null
+            : base.updatedAt.add(Duration(seconds: offset)),
+        pinned: row['pinned'] == true,
+        archived: row['archived'] == true,
+        shareId: row['shared'] == true ? 'link' : null,
+      );
+      final summary = chatSummaryOf(
+        row['device'] == true
+            ? withChatStorageProvenance(stored, ChatStorageKind.directLocal)
+            : stored,
+        currentUserId: row['loading'] == true ? null : 'self',
+        generating: row['answering'] == true,
+        awaitingApproval: row['approval'] == true,
+      );
+      expect([
+        for (final entry in summary.toJson().entries)
+          if (entry.value == true) entry.key,
+      ], unorderedEquals(row['flags'] as List));
+    });
+  }
 
   group('a folder shared with the account', () {
     test('says whose it is and whether chats may be put in it', () {
@@ -98,21 +110,6 @@ void main() {
         ('chat-1', 'folder-1', true),
         ('chat-2', 'folder-1', false),
       ]);
-    });
-  });
-
-  group('unread', () {
-    test('a chat never read shows as unread, but not while it answers', () {
-      expect(chatSummaryOf(chat(), currentUserId: 'user-a').unread, isTrue);
-      expect(
-        chatSummaryOf(chat(), currentUserId: 'user-a', generating: true).unread,
-        isFalse,
-      );
-    });
-
-    test('a chat read since it last changed does not', () {
-      final read = chat().copyWith(lastReadAt: DateTime.utc(2026, 11, 3));
-      expect(chatSummaryOf(read, currentUserId: 'user-a').unread, isFalse);
     });
   });
 

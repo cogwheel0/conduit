@@ -35,10 +35,12 @@ final class AuthService {
   AuthService(this._container, {EventBus? events}) : _events = events {
     // Another account in use moves the owner on; a reload of the same one
     // (as when the server ends the session) does not.
-    _ownerWatch = _container.listen<String?>(
-      activeServerProvider.select((server) => server.value?.id),
+    _ownerWatch = _container.listen<AsyncValue<ServerConfig?>>(
+      activeServerProvider,
       (previous, next) {
-        if (previous != next) {
+        final id = next.value?.id;
+        if (next.hasValue) _twoStep.selectServer(id);
+        if (previous?.value?.id != id) {
           _owner++;
           // In the same step: never shown under another account, never back.
           _settingsCodes = null;
@@ -101,13 +103,13 @@ final class AuthService {
 
   /// A password or LDAP sign-in waiting on its second step. Held here, as
   /// the phone's sign-in page holds it: the challenge token never leaves.
-  _PendingTwoStep? _twoStep;
+  final _twoStep = OpenWebUiTwoStepFlow();
 
   /// Moves on with every sign-in begun here and every change of the account
   /// in use: a two-step change asked under one owner ends no session and
   /// hands nothing to the sign-in under another ([owner]).
   int _owner = 0;
-  ProviderSubscription<String?>? _ownerWatch;
+  ProviderSubscription<AsyncValue<ServerConfig?>>? _ownerWatch;
   ProviderSubscription<String?>? _sessionWatch;
 
   /// The last session's token, as a digest only: never the token.
@@ -118,6 +120,7 @@ final class AuthService {
   void _sessionSeen(String session) {
     if (_lastSession == session) return;
     _lastSession = session;
+    _twoStep.cancel();
     _owner++;
     _settingsCodes = null;
   }
@@ -195,7 +198,7 @@ final class AuthService {
     String account = '',
   }) async {
     _owner++;
-    _twoStep = null;
+    _twoStep.cancel();
     _settingsCodes = null;
     // The server a second step belongs to, once it has settled: during
     // startup it is still being read, and a step filed under none would be
@@ -204,14 +207,17 @@ final class AuthService {
       _container,
       activeServerProvider.future,
     ))?.id;
+    final owner = _owner;
     try {
       await run();
     } on OpenWebUiTwoStepRequired catch (required) {
-      _twoStep = _PendingTwoStep(
-        serverId: serverId,
-        account: account,
-        challenge: required.challenge,
-      );
+      if (owner != _owner) {
+        throw const RpcError(
+          code: ConduitErrorCodes.twoStepExpired,
+          args: {'reason': 'superseded'},
+        );
+      }
+      _twoStep.begin(required.challenge, serverId: serverId, account: account);
       _announce();
     } on RpcError {
       rethrow;
@@ -223,16 +229,16 @@ final class AuthService {
 
   /// What to add to an authenticator app for an `enroll` step.
   Future<TwoStepSetup> twoStepSetup() async {
-    final pending = _pendingAt({OpenWebUiTwoStepKind.enroll});
+    final pending = _pendingAt(OpenWebUiTwoStepAction.setup);
     final challenge = pending.challenge;
     final OpenWebUiTwoStepSetup setup;
     try {
       setup = await _manager.startTwoStepEnrollment(challenge);
     } catch (error) {
-      throw _twoStepError(error);
+      throw _twoStepError(pending, error);
     }
     // A key for an attempt cancelled or replaced meanwhile: not this one's.
-    _requireAttempt(pending, challenge);
+    _requireAttempt(pending);
     return TwoStepSetup(
       manualKey: setup.manualKey,
       qrSvg: setup.qrSvg,
@@ -245,10 +251,7 @@ final class AuthService {
   /// Answers a `verify` or `enroll` step. A new authenticator comes with
   /// recovery codes, which are shown before the session is signed in to.
   Future<AuthSnapshot> twoStepVerify(TwoStepCode params) async {
-    final pending = _pendingAt({
-      OpenWebUiTwoStepKind.verify,
-      OpenWebUiTwoStepKind.enroll,
-    });
+    final pending = _pendingAt(OpenWebUiTwoStepAction.verify);
     if (params.code.trim().isEmpty) {
       throw const RpcError(code: ConduitErrorCodes.twoStepInvalidCode);
     }
@@ -258,17 +261,15 @@ final class AuthService {
       session = await _manager.submitTwoStepCode(
         challenge,
         params.code,
-        recovery:
-            params.recovery && challenge.kind == OpenWebUiTwoStepKind.verify,
+        recovery: params.recovery && pending.allowsRecoveryCode,
       );
     } catch (error) {
-      throw _twoStepError(error);
+      throw _twoStepError(pending, error);
     }
     // Cancelled, or another sign-in began, while the code was checked: the
     // session it brought finishes nothing.
-    _requireAttempt(pending, challenge);
-    if (session.recoveryCodes.isNotEmpty) {
-      pending.issued = session;
+    _requireAttempt(pending);
+    if (_twoStep.holdForRecoveryCodes(pending, session)) {
       _announce();
       return _snapshot();
     }
@@ -278,7 +279,7 @@ final class AuthService {
   /// Redeems an administrator's recovery token: the step moves on to
   /// adding a new authenticator.
   Future<AuthSnapshot> twoStepRedeem(TwoStepResetToken params) async {
-    final pending = _pendingAt({OpenWebUiTwoStepKind.recover});
+    final pending = _pendingAt(OpenWebUiTwoStepAction.redeem);
     if (params.resetToken.trim().isEmpty) {
       throw const RpcError(code: ConduitErrorCodes.twoStepInvalidCode);
     }
@@ -290,10 +291,14 @@ final class AuthService {
         params.resetToken,
       );
     } catch (error) {
-      throw _twoStepError(error);
+      throw _twoStepError(pending, error);
     }
-    _requireAttempt(pending, challenge);
-    pending.challenge = next;
+    _requireAttempt(pending);
+    try {
+      _twoStep.redeemed(pending, next);
+    } on OpenWebUiTwoStepException catch (error) {
+      throw _twoStepError(pending, error);
+    }
     _announce();
     return _snapshot();
   }
@@ -361,38 +366,45 @@ final class AuthService {
   /// Back to the sign-in form. The attempt ends in the core too, where its
   /// session would be committed: a code still being checked signs nobody in.
   Future<AuthSnapshot> twoStepCancel() async {
-    if (_twoStep != null) {
+    if (_twoStep.current != null) {
       _manager.cancelTwoStepSignIn();
       _announce();
     }
-    _twoStep = null;
+    _twoStep.cancel();
     return _snapshot();
   }
 
   Future<AuthSnapshot> _finishTwoStep(
-    _PendingTwoStep pending,
+    OpenWebUiTwoStepAttempt pending,
     OpenWebUiTwoStepSession session,
   ) async {
     // Checked with no wait before the core commits the session: once it
     // starts, this attempt is the one in charge.
-    _requireAttempt(pending, pending.challenge);
+    _requireAttempt(pending);
+    if (!_twoStep.beginCommit(pending)) {
+      throw const RpcError(code: ConduitErrorCodes.twoStepExpired);
+    }
     final bool signedIn;
     try {
       signedIn = await _manager.finishTwoStepSignIn(session);
     } catch (error) {
-      // The code was right; a refused session means starting again.
-      throw _signInError(error);
+      final refusal = _signInError(error);
+      final retry = refusal.code != ConduitErrorCodes.twoStepExpired;
+      final current = identical(_currentTwoStep(), pending);
+      _twoStep.endCommit(pending, retry: retry);
+      if (current && !retry) {
+        _manager.cancelTwoStepSignIn();
+        _announce();
+      }
+      throw refusal;
     }
+    _twoStep.endCommit(pending, retry: false);
     if (!signedIn) {
-      // A newer sign-in or sign-out took over meanwhile.
       throw const RpcError(code: ConduitErrorCodes.signInFailed);
     }
-    if (identical(_twoStep, pending)) _twoStep = null;
     return _snapshot();
   }
 
-  /// The pending step, if it is still for the active server. A server still
-  /// being read (no answer yet) is not another one: the step stays.
   /// The codes from Settings as [accountId]'s recovery-codes step, if
   /// there are any for it.
   TwoStepChallenge? _codesStep(String? accountId) {
@@ -408,29 +420,14 @@ final class AuthService {
     );
   }
 
-  _PendingTwoStep? _currentTwoStep() {
-    final pending = _twoStep;
-    if (pending == null) return null;
+  OpenWebUiTwoStepAttempt? _currentTwoStep() {
     final active = _container.read(activeServerProvider);
-    if (!active.hasValue) return pending;
-    if (pending.serverId != active.value?.id) {
-      _twoStep = null;
-      return null;
-    }
-    return pending;
+    if (active.hasValue) _twoStep.selectServer(active.value?.id);
+    return _twoStep.current;
   }
 
-  /// The ticket every answer of a two-step attempt is checked against after
-  /// its wait, and before the session is signed in to: still this attempt
-  /// ([pending], for the same server and account) at the same step
-  /// ([challenge]). Cancelling, a new sign-in, another server or a step
-  /// moved on ends it.
-  void _requireAttempt(
-    _PendingTwoStep pending,
-    OpenWebUiTwoStepChallenge challenge,
-  ) {
-    if (identical(_currentTwoStep(), pending) &&
-        identical(pending.challenge, challenge)) {
+  void _requireAttempt(OpenWebUiTwoStepAttempt pending) {
+    if (identical(_currentTwoStep(), pending) && _twoStep.canAnswer(pending)) {
       return;
     }
     throw const RpcError(
@@ -439,12 +436,24 @@ final class AuthService {
     );
   }
 
-  _PendingTwoStep _pendingAt(Set<OpenWebUiTwoStepKind> kinds) {
+  void _failStep(
+    OpenWebUiTwoStepAttempt pending,
+    OpenWebUiTwoStepFailure failure,
+  ) {
+    _requireAttempt(pending);
+    _twoStep.failed(pending, failure);
+    if (_twoStep.current == null) {
+      _manager.cancelTwoStepSignIn();
+      _announce();
+    }
+  }
+
+  OpenWebUiTwoStepAttempt _pendingAt(OpenWebUiTwoStepAction action) {
     final pending = _currentTwoStep();
     if (pending == null) {
       throw const RpcError(code: ConduitErrorCodes.twoStepExpired);
     }
-    if (pending.issued != null || !kinds.contains(pending.challenge.kind)) {
+    if (!_twoStep.canAnswer(pending) || !pending.allows(action)) {
       throw RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage: 'the two-step sign-in is at ${pending.stage.name}',
@@ -480,10 +489,11 @@ final class AuthService {
     SignInFailure.failed => ConduitErrorCodes.signInFailed,
   };
 
-  static RpcError _twoStepError(Object error) {
+  RpcError _twoStepError(OpenWebUiTwoStepAttempt pending, Object error) {
     final failure = error is OpenWebUiTwoStepException
         ? error.failure
         : OpenWebUiTwoStepFailure.failed;
+    _failStep(pending, failure);
     return RpcError(
       code: switch (failure) {
         OpenWebUiTwoStepFailure.invalidCode =>
@@ -830,7 +840,7 @@ final class AuthService {
     }
     final signedIn = state.isAuthenticated;
     if (signedIn) {
-      _twoStep = null;
+      _twoStep.cancel();
       _settingsCodes = null;
     }
     final pending = _settingsCodes;
@@ -889,23 +899,7 @@ final class AuthService {
   );
 }
 
-/// A sign-in at its second step: the server it began on, the username that
-/// labels the authenticator entry, the server's step, and -- once a new
-/// authenticator was confirmed -- the session waiting on its recovery codes
-/// being seen.
-final class _PendingTwoStep {
-  _PendingTwoStep({
-    required this.serverId,
-    required this.account,
-    required this.challenge,
-  });
-
-  final String? serverId;
-  final String account;
-
-  OpenWebUiTwoStepChallenge challenge;
-  OpenWebUiTwoStepSession? issued;
-
+extension on OpenWebUiTwoStepAttempt {
   TwoStepStage get stage {
     if (issued != null) return TwoStepStage.recoveryCodes;
     return switch (challenge.kind) {

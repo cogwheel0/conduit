@@ -1,0 +1,12 @@
+{
+  "about": "Each case starts on Open WebUI account A with its temporary-chat default off. Hold webhooks.list at its unavailable reply boundary and a settingsPages.act(privacy, temporary-chat-default, true) before its write. Replay changes in order, then resume both. primary changes only the primary account, session replaces the authentication epoch, preference changes only the active preference key. error applies to both requests. A rejected request has reason account and writes nothing. replacementDefault, if given, is the next account's displayed value while the action waits. pageEvents lists the temporary-chat values sent to the acting window after the reply is refused. A fresh request under the final owner must succeed.",
+  "cases": [
+    {"case":"stable owner", "changes":[], "error":null, "written":true},
+    {"case":"different server", "changes":[{"primary":"B"}], "replacementDefault":true, "error":"auth.sessionExpired", "written":false, "pageEvents":[true]},
+    {"case":"switch away and back", "changes":[{"primary":"B"},{"primary":"A"}], "error":"auth.sessionExpired", "written":false},
+    {"case":"LibreChat takes over", "changes":[{"primary":"librechat:C"}], "error":"auth.sessionExpired", "written":false},
+    {"case":"same account signs in again", "changes":[{"session":"new"}], "error":"auth.sessionExpired", "written":false},
+    {"case":"preferences move before selection settles", "changes":[{"preference":"B"}], "error":"auth.sessionExpired", "written":false},
+    {"case":"signed out", "changes":[{"primary":null}], "error":"auth.sessionExpired", "written":false}
+  ]
+}

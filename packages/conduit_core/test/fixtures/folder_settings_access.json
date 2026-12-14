@@ -1,0 +1,8 @@
+[
+  {"case":"owner without prompt permission","shared":false,"role":"user","accountPrompt":false,"rename":true,"write":true,"manageAccess":true,"editPrompt":false},
+  {"case":"owner with prompt permission","shared":false,"role":"user","accountPrompt":true,"rename":true,"write":true,"manageAccess":true,"editPrompt":true},
+  {"case":"shared write is not ownership","shared":true,"permission":"write","role":"user","accountPrompt":true,"rename":false,"write":true,"manageAccess":false,"editPrompt":true},
+  {"case":"unknown role has no admin rights","shared":true,"permission":"read","accountPrompt":true,"rename":false,"write":false,"manageAccess":false,"editPrompt":false},
+  {"case":"admin may manage access without a write grant","shared":true,"permission":"read","role":"admin","accountPrompt":true,"rename":false,"write":false,"manageAccess":true,"editPrompt":false},
+  {"case":"detail overrides listed write grant","shared":true,"permission":"write","writeAccess":false,"role":"user","accountPrompt":true,"rename":false,"write":false,"manageAccess":false,"editPrompt":false}
+]

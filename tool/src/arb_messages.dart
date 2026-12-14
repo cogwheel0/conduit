@@ -5,7 +5,8 @@
 //
 // The subset: plain text, `{name}` placeholders typed String or int (untyped
 // ones are strings), and `plural` with CLDR categories, `=0` and `#`.
-// Anything else in a listed key (`select`, `=1`, a double or a date
+// The core also emits `=1` as `one` just like Flutter.
+// Anything else in a listed key (`select`, a double or a date
 // placeholder, a nested plural) is refused with the key's name.
 import 'dart:convert';
 import 'dart:io';
@@ -21,7 +22,12 @@ class StringsException implements Exception {
 /// Who reads the messages, for what a refusal says: the generator's path
 /// and what it writes for (`iOS`, `the core`).
 class ArbTarget {
-  const ArbTarget({required this.tool, required this.name});
+  const ArbTarget({
+    required this.tool,
+    required this.name,
+    this.singularSelector = false,
+  });
+  final bool singularSelector;
   final String tool;
   final String name;
 }
@@ -194,6 +200,7 @@ class _Parser {
       final selector = _selector();
       final category = switch (selector) {
         '=0' => 'zero',
+        '=1' when target.singularSelector => 'one',
         _ when pluralCategories.contains(selector) => selector,
         _ => fail(
           'plural case "$selector" is not written for ${target.name} (use a '

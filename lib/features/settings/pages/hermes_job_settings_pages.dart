@@ -5,6 +5,7 @@ import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart';
+import 'package:conduit_core/features/hermes/models/hermes_job_editor.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/utils/hermes_schedule_format.dart';
@@ -12,11 +13,6 @@ import 'package:conduit_core/features/hermes/utils/hermes_schedule_validation.da
 import 'package:conduit_core/features/push/models/push_status.dart';
 import 'package:conduit_core/features/push/models/push_target.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
-import 'package:conduit_core/features/push/services/hermes_push_backend.dart'
-    show
-        hermesDeliverIncludesConduit,
-        hermesDeliverWithConduit,
-        kConduitHermesPluginName;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart';
@@ -113,9 +109,17 @@ final class HermesJobsState {
   final String? notice;
   final HermesDeliveryOptions? deliveryOptions;
 
-  bool canStop(HermesJob job) => desktop && writable && !stopUnsupported;
-
-  bool runLive(HermesJob job) => job.runInFlight || runPending.contains(job.id);
+  ({bool live, bool run, bool showStop, bool stop, bool edit}) actions(
+    HermesJob job,
+  ) => hermesJobActions(
+    writable: writable,
+    desktop: desktop,
+    stopUnsupported: stopUnsupported,
+    busy: busy.contains(job.id),
+    runInFlight: job.runInFlight,
+    runPending: runPending.contains(job.id),
+    stopping: stopping.contains(job.id),
+  );
 }
 
 String _jobKey(String jobId) => Uri.encodeComponent(jobId);
@@ -197,7 +201,8 @@ NativeSheetItemConfig _jobRow(
 ) {
   final key = _jobKey(job.id);
   // Only the Desktop Gateway says how a run is going.
-  final live = state.desktop && state.runLive(job);
+  final actions = state.actions(job);
+  final live = state.desktop && actions.live;
   final stopping = state.stopping.contains(job.id);
   final busy = state.busy.contains(job.id);
   return NativeSheetItemConfig(
@@ -215,26 +220,26 @@ NativeSheetItemConfig _jobRow(
     sfSymbol: job.enabled ? 'clock' : 'pause.circle',
     pending: busy || live ? true : null,
     rowActions: [
-      if (state.writable && !busy && !job.runInFlight)
+      if (actions.run)
         NativeSheetRowAction(
           id: hermesJobRowId('run', key),
           label: l10n.hermesJobRunNow,
           sfSymbol: 'play',
         ),
-      if (state.canStop(job) && live && !stopping)
+      if (actions.stop)
         NativeSheetRowAction(
           id: hermesJobRowId('stop', key),
           label: l10n.hermesJobStop,
           sfSymbol: 'stop',
           destructive: true,
         ),
-      if (state.writable && !busy)
+      if (actions.edit)
         NativeSheetRowAction(
           id: hermesJobRowId('enabled', key, job.enabled ? 'off' : 'on'),
           label: job.enabled ? l10n.hermesJobPause : l10n.hermesJobResume,
           sfSymbol: job.enabled ? 'pause.circle' : 'play.circle',
         ),
-      if (state.writable && !busy)
+      if (actions.edit)
         NativeSheetRowAction(
           id: hermesJobRowId('delete', key),
           label: l10n.hermesJobDelete,
@@ -292,9 +297,9 @@ NativeSheetDetailConfig buildHermesJobPage(
       ],
     );
   }
-  final live = state.runLive(job);
+  final actions = state.actions(job);
+  final live = actions.live;
   final stopping = state.stopping.contains(job.id);
-  final busy = state.busy.contains(job.id);
   final cancelReason = live ? null : job.lastCancelReason;
   final outcome = stopping
       ? l10n.hermesJobStopping
@@ -323,7 +328,7 @@ NativeSheetDetailConfig buildHermesJobPage(
             sfSymbol: 'power',
             kind: NativeSheetItemKind.toggle,
             value: job.enabled,
-            disabled: !state.writable || busy,
+            disabled: !actions.edit,
           ),
         ],
       ),
@@ -394,9 +399,9 @@ NativeSheetDetailConfig buildHermesJobPage(
               accent: true,
               showsDisclosure: false,
               pending: live ? true : null,
-              disabled: busy || job.runInFlight,
+              disabled: !actions.run,
             ),
-            if (state.canStop(job) && (live || stopping))
+            if (actions.showStop)
               NativeSheetItemConfig(
                 id: hermesJobRowId('stop', key),
                 title: stopping ? l10n.hermesJobStopping : l10n.hermesJobStop,
@@ -410,7 +415,7 @@ NativeSheetDetailConfig buildHermesJobPage(
               id: hermesJobEditorPageId(job.id),
               title: l10n.hermesJobEdit,
               sfSymbol: 'pencil',
-              disabled: busy,
+              disabled: !actions.edit,
             ),
           ],
         ),
@@ -451,7 +456,7 @@ NativeSheetDetailConfig buildHermesJobPage(
               sfSymbol: 'trash',
               destructive: true,
               showsDisclosure: false,
-              disabled: busy,
+              disabled: !actions.edit,
               confirmMessage: l10n.hermesJobDeleteMessage,
             ),
           ],
@@ -461,35 +466,20 @@ NativeSheetDetailConfig buildHermesJobPage(
 }
 
 /// A scheduled agent's editor, as typed so far.
-final class HermesJobDraft {
+final class HermesJobDraft extends HermesJobEditorDraft {
   HermesJobDraft({
     this.jobId,
-    this.name = '',
-    this.prompt = '',
-    this.schedule = '',
-    String? deliver,
-    this.catchUp = HermesJobCatchUp.hermesDefault,
-    this.deliveryEditable = true,
+    super.name,
+    super.prompt,
+    super.schedule,
+    super.deliver,
+    super.catchUp,
+    super.deliveryEditable,
     this.connectionId,
     this.notifyConnectionId,
-    this.notify,
+    super.notify,
     this.notifyHint,
-  }) : deliversToConduit = hermesDeliverIncludesConduit(deliver),
-       initialName = name,
-       initialPrompt = prompt,
-       initialSchedule = schedule,
-       initialNotify = notify,
-       initialCatchUp = catchUp,
-       // Conduit's own target is "Notify me", not a row of the checklist:
-       // a save keeps it as the job had it.
-       initialDeliver = hermesDeliverWithConduit(
-         parseHermesDeliveryTargets(deliver).join(','),
-         notify: false,
-       ),
-       deliver = hermesDeliverWithConduit(
-         parseHermesDeliveryTargets(deliver).join(','),
-         notify: false,
-       );
+  }) : super(editing: jobId != null, notifyUnavailable: notifyHint != null);
 
   factory HermesJobDraft.of(
     HermesJob job, {
@@ -512,31 +502,12 @@ final class HermesJobDraft {
       notifyConnectionId: pushConnection,
       notify: pushConnection == null
           ? null
-          : PushCoordinator.hermesJobNotifies(job.deliveryTarget),
+          : hermesDeliverIncludesConduit(job.deliveryTarget),
       notifyHint: pushConnection == null ? null : notifyHint,
     );
   }
 
   final String? jobId;
-  String name;
-  String prompt;
-  String schedule;
-  String deliver;
-  HermesJobCatchUp catchUp;
-  final String? initialDeliver;
-  final HermesJobCatchUp initialCatchUp;
-
-  /// The text the editor opened with: put back as it was, a field is no
-  /// longer an edit.
-  final String initialName;
-  final String initialPrompt;
-  final String initialSchedule;
-
-  /// Whether the job's targets were read, so its Deliver To can be edited.
-  final bool deliveryEditable;
-
-  /// Whether the job delivers to Conduit already, which a save keeps.
-  final bool deliversToConduit;
 
   /// The connection in use as the editor opened: the job is that one's.
   final String? connectionId;
@@ -544,21 +515,8 @@ final class HermesJobDraft {
   /// The connection push reaches, where "Notify me" is offered.
   final String? notifyConnectionId;
 
-  /// "Notify me", or null where it is not offered; [notifyHint] says why
-  /// it cannot be changed, when it cannot.
-  bool? notify;
-  final bool? initialNotify;
   final String? notifyHint;
 
-  /// Whether anything differs from what the editor opened with; set back,
-  /// Back no longer asks.
-  bool get edited =>
-      name != initialName ||
-      prompt != initialPrompt ||
-      schedule != initialSchedule ||
-      catchUp != initialCatchUp ||
-      notify != initialNotify ||
-      !hermesDeliveryTargetsMatch(deliver, initialDeliver);
   bool shownEdited = false;
   bool showErrors = false;
   bool saving = false;
@@ -707,28 +665,17 @@ NativeSheetDetailConfig buildHermesJobDeliveryPage(
   bool loading = false,
 }) {
   final selected = parseHermesDeliveryTargets(draft.deliver);
-  // Conduit's own target is "Notify me", on the editor.
-  final all = HermesDeliveryOptions([
-    for (final option in (options ?? HermesDeliveryOptions.localOnly).options)
-      if (option.target != kConduitHermesPluginName) option,
-  ]).withSelected(selected);
-  // Room for `,conduit`, which saving or "Notify me" adds.
-  final reserved = draft.deliversToConduit || draft.initialNotify != null
-      ? kConduitHermesPluginName.length + 1
-      : 0;
+  final all = (options ?? HermesDeliveryOptions.localOnly).checklist
+      .withSelected(selected);
   List<HermesDeliveryOption> ofKind(Set<HermesDeliveryKind> kinds) =>
       all.where((option) => kinds.contains(option.kind)).toList();
   NativeSheetItemConfig row(HermesDeliveryOption option) {
     final checked = selected.contains(option.target);
-    final locked = checked
-        ? selected.length <= 1
-        : !option.available ||
-              toggleHermesDeliveryTarget(
-                    draft.deliver,
-                    option.target,
-                    selected: true,
-                  ).length >
-                  kMaxHermesJobDeliverCharacters - reserved;
+    final locked = !canToggleHermesDeliveryTarget(
+      selected,
+      option,
+      reservedCharacters: draft.reservedCharacters,
+    );
     return NativeSheetItemConfig(
       id: hermesJobRowId('deliver', key, option.target),
       title: hermesDeliveryOptionLabel(l10n, option),
@@ -1319,34 +1266,16 @@ class HermesJobSettingsPages extends SettingsPageModule {
     HermesJobDraft draft,
   ) async {
     if (draft.saving) return;
-    final name = draft.name.trim();
-    final prompt = draft.prompt.trim();
-    final schedule = draft.schedule.trim();
-    if (!hermesJobDraftIsValid(
-      validateHermesJobDraft(name: name, prompt: prompt, schedule: schedule),
-    )) {
+    final result = draft.save(scheduling: _desktop);
+    if (result == null) {
       draft.showErrors = true;
       await _applyEditor(l10n, key, draft, withPages: false);
       return;
     }
-    final editing = draft.jobId != null;
-    final scheduling = _desktop;
-    final deliverChanged =
-        !editing ||
-        !hermesDeliveryTargetsMatch(draft.deliver, draft.initialDeliver);
-    final catchUpChanged = !editing || draft.catchUp != draft.initialCatchUp;
-    final deliver = scheduling && draft.deliveryEditable && deliverChanged
-        ? hermesDeliverWithConduit(
-            draft.deliver,
-            notify: draft.deliversToConduit,
-          )
-        : null;
+    final editing = draft.editing;
     final notifyConnection = draft.notifyConnectionId;
-    final notify = draft.notifyHint == null ? draft.notify : null;
-    final changesNotify =
-        notifyConnection != null &&
-        notify != null &&
-        (editing ? notify != draft.initialNotify : notify);
+    final notify = draft.notifyChange;
+    final changesNotify = notifyConnection != null && notify != null;
     // Another connection became active while the editor was open (say, by
     // opening a notification): the job was meant for the one before.
     if (_ref.read(hermesApiServiceProvider) == null ||
@@ -1381,19 +1310,19 @@ class HermesJobSettingsPages extends SettingsPageModule {
       if (editing) {
         await jobs.edit(
           draft.jobId!,
-          name: name,
-          prompt: prompt,
-          schedule: schedule,
-          deliver: deliver,
-          catchUp: scheduling && catchUpChanged ? draft.catchUp : null,
+          name: result.name,
+          prompt: result.prompt,
+          schedule: result.schedule,
+          deliver: result.deliver,
+          catchUp: result.catchUp,
         );
       } else {
         final job = await jobs.create(
-          name: name,
-          prompt: prompt,
-          schedule: schedule,
-          deliver: deliver,
-          catchUp: scheduling ? draft.catchUp : HermesJobCatchUp.hermesDefault,
+          name: result.name,
+          prompt: result.prompt,
+          schedule: result.schedule,
+          deliver: result.deliver,
+          catchUp: result.catchUp ?? HermesJobCatchUp.hermesDefault,
         );
         jobId = job?.id;
       }

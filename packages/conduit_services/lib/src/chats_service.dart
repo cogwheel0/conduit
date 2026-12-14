@@ -136,6 +136,7 @@ import 'package:conduit_core/features/chat/services/code_execution.dart'
         chatRunsCode,
         codeExecutionAvailableProvider,
         runCodeOnServer;
+import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
@@ -231,15 +232,13 @@ abstract interface class ChatTurns {
   /// nothing it pulls lands over a change made after.
   Future<void> settled(String chatId);
 
-  /// The messages of [chatId]'s open scope, as its turns left them, or the
-  /// app's own when it is the chat the app has open; null when it has none.
+  /// Messages of [chatId]'s open scope or app chat, or null if not open.
   List<core.ChatMessage>? openMessages(String chatId);
 
   /// The live container open for [chatId], if any.
   ProviderContainer? scopeOf(String chatId);
 
-  /// [chatId] as the app has it open, transcript and all; null for any
-  /// chat the app does not have open.
+  /// [chatId] as the app has it open, or null if not open.
   Conversation? appConversation(String chatId);
 
   /// Whether [chatId] is the app's open chat and a temporary one, as the
@@ -2715,7 +2714,7 @@ final class ChatsService {
         .replaceAll(RegExp(r'<details[\s\S]*?</details>'), ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
-    return text.length <= 80 ? text : '${text.substring(0, 79)}…';
+    return text.length <= 80 ? text : '${takeUtf16Prefix(text, 79)}…';
   }
 
   /// Every conversation in a folder, for its page and the sidebar's open
@@ -2854,16 +2853,21 @@ final class ChatsService {
     return list();
   }
 
-  /// Deletes a folder the account owns, and its subfolders with it. Their
-  /// chats are kept, out of any folder (the core's `Folders.deleteFolder`).
+  /// Deletes a folder and its subfolders; their chats stay unfiled.
   Future<ChatList> deleteFolder(String folderId) async {
+    final account = captureAccount();
     await _folderAction((folders) => folders.deleteFolder(folderId));
+    account.require('listing the chats kept after folder deletion');
+    // Drift may not have published the transaction to the live list yet.
+    _recentSearch.forget();
+    _container.invalidate(conversationsProvider);
     _folderChanged();
-    return list();
+    final updated = await list();
+    account.require('returning the chats kept after folder deletion');
+    return updated;
   }
 
-  /// Opens or closes a folder, as the phone's sidebar does: on the phone's
-  /// own host that sidebar follows, and the choice is kept on the server.
+  /// Opens or closes a folder and keeps the choice on the server.
   Future<ChatList> setFolderExpanded(SetFolderExpanded request) async {
     await _folderAction((folders) async {
       // Loaded first, so a folder that is not there is refused.

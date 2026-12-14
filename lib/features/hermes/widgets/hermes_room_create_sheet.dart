@@ -18,6 +18,43 @@ import '../../../shared/widgets/themed_sheets.dart';
 import 'hermes_room_avatars.dart';
 import 'hermes_rooms_section.dart';
 
+/// Bounds a Hermes text field by Unicode code points (`runes.length`) to match
+/// the gateway's Python `len()` limits, truncating on grapheme boundaries so
+/// multi-code-point emoji are never split mid-cluster.
+final class HermesCodePointLengthFormatter extends TextInputFormatter {
+  const HermesCodePointLengthFormatter(this.maxCodePoints);
+
+  final int maxCodePoints;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    if (newValue.composing.isValid && !newValue.composing.isCollapsed) {
+      return newValue;
+    }
+    if (newValue.text.runes.length <= maxCodePoints) return newValue;
+    if (oldValue.text.runes.length == maxCodePoints &&
+        newValue.text.runes.length > oldValue.text.runes.length) {
+      return oldValue;
+    }
+    final buffer = StringBuffer();
+    var count = 0;
+    for (final grapheme in newValue.text.characters) {
+      final next = count + grapheme.runes.length;
+      if (next > maxCodePoints) break;
+      buffer.write(grapheme);
+      count = next;
+    }
+    final truncated = buffer.toString();
+    return TextEditingValue(
+      text: truncated,
+      selection: TextSelection.collapsed(offset: truncated.length),
+    );
+  }
+}
+
 /// Asks for a name and two to six bots, creates the room, and opens it.
 Future<void> showHermesRoomCreateSheet(BuildContext context) async {
   final roomId = await ThemedSheets.showSurface<String>(
@@ -64,9 +101,8 @@ class _HermesRoomCreateSheetState extends ConsumerState<HermesRoomCreateSheet> {
 
   bool get _ready =>
       !_creating &&
-      _name.text.trim().isNotEmpty &&
-      _picked.length >= kMinHermesRoomSeats &&
-      _picked.length <= kMaxHermesRoomSeats;
+      hermesRoomName(_name.text) != null &&
+      hermesRoomFits(_picked.length);
 
   /// The picked bots, each resolved against the roster now listed; null
   /// when one of them is no longer listed.
@@ -80,7 +116,7 @@ class _HermesRoomCreateSheetState extends ConsumerState<HermesRoomCreateSheet> {
     final members = _members(bots);
     if (!_ready ||
         members == null ||
-        members.length < kMinHermesRoomSeats ||
+        !hermesRoomFits(members.length) ||
         service is! HermesDesktopApiService) {
       return;
     }
@@ -97,6 +133,10 @@ class _HermesRoomCreateSheetState extends ConsumerState<HermesRoomCreateSheet> {
         name: _name.text.trim(),
         members: members,
       );
+      if (!identical(service, container.read(hermesApiServiceProvider))) {
+        if (mounted) Navigator.of(context).pop();
+        return;
+      }
       container.invalidate(hermesRoomsProvider);
       if (mounted) Navigator.of(context).pop(room.id);
     } catch (error) {
@@ -180,6 +220,9 @@ class _HermesRoomCreateSheetState extends ConsumerState<HermesRoomCreateSheet> {
                 controller: _name,
                 placeholder: l10n.hermesRoomNameHint,
                 maxLength: kMaxHermesRoomNameInput,
+                inputFormatters: const [
+                  HermesCodePointLengthFormatter(kMaxHermesRoomNameInput),
+                ],
                 textCapitalization: TextCapitalization.sentences,
                 textInputAction: TextInputAction.done,
                 enabled: !_creating,
@@ -198,8 +241,7 @@ class _HermesRoomCreateSheetState extends ConsumerState<HermesRoomCreateSheet> {
                   key: ValueKey<String>('hermes-room-create-bot-${bot.name}'),
                   bot: bot,
                   picked: _picked.contains(bot.name),
-                  onChanged:
-                      _creating || (full && !_picked.contains(bot.name))
+                  onChanged: _creating || (full && !_picked.contains(bot.name))
                       ? null
                       : (picked) => _toggle(bot.name, picked),
                 ),

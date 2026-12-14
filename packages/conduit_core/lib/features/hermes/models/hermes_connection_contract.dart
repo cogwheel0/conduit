@@ -58,3 +58,10 @@ abstract interface class HermesConnectionGateway {
   /// null when it offers none.
   Future<String?> suggestDisplayName(HermesConfig draft);
 }
+
+String? hermesProfileChange(String current, String input) {
+  final next = input.trim();
+  return HermesConfig.isValidDesktopProfile(next) && next != current
+      ? next
+      : null;
+}

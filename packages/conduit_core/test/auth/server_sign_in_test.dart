@@ -1,0 +1,71 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
+import 'package:conduit_core/auth/server_sign_in.dart';
+import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/ports/browser_auth_port.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:test/test.dart';
+
+class _Browser extends NullBrowserAuthPort {
+  @override
+  bool get isSupported => true;
+}
+
+Map<String, dynamic> _fixture(String name) =>
+    jsonDecode(File('test/fixtures/$name.json').readAsStringSync())
+        as Map<String, dynamic>;
+
+void main() {
+  final rules = _fixture('server_sign_in');
+  for (final row in (rules['methods'] as List).cast<Map<String, dynamic>>()) {
+    test(row['name'] as String, () {
+      final raw = row['config'] as Map<String, dynamic>?;
+      final config = raw == null ? null : BackendConfig.fromJson(raw);
+      final choice = ServerSignIn(
+        config: config,
+        webViewSupported: row['webView'] == true,
+        browser: browserSignInAvailabilityFor(
+          port: row['browser'] == true
+              ? _Browser()
+              : const NullBrowserAuthPort(),
+          backendConfig: config,
+        ),
+        browserConfigured: row['configured'] == true,
+      );
+      expect(choice.modes.map((mode) => mode.name), row['modes']);
+      expect(choice.route.name, row['route']);
+      expect(choice.initial.name, row['initial']);
+    });
+  }
+  for (final row in (rules['discovery'] as List).cast<Map<String, dynamic>>()) {
+    test('discovery leads to ${row['step']}', () {
+      final step = serverDiscoveryStep(
+        HealthCheckResult.values.byName(row['health'] as String),
+        embedded: row['embedded'] == true,
+        webViewSupported: row['webView'] == true,
+      );
+      expect(step.name, row['step']);
+    });
+  }
+  final selection = _fixture('server_sign_in_selection');
+  final selected = selection['selected'] as Map<String, dynamic>;
+  for (final row in (selection['cases'] as List).cast<Map<String, dynamic>>()) {
+    final change = row['change'] as Map<String, dynamic>;
+    test(
+      'sign-in client with ${change.keys.join(', ')} = ${change.values.first}',
+      () {
+        final actual = ServerConfig.fromJson({...selected, ...change});
+        expect(
+          authenticationServerMatchesSelection(
+            actual,
+            ServerConfig.fromJson(selected),
+          ),
+          row['matches'],
+        );
+      },
+    );
+  }
+}

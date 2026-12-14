@@ -26,7 +26,7 @@ void fakeTimeTest(String description, Future<void> Function() body) {
       var callbacks = 0;
       bool admit() => ++callbacks <= _callbackBudget;
       runZoned(
-        () => body().then(
+        () => body().then<void>(
           (_) => done = true,
           onError: (Object e, StackTrace s) {
             error = e;

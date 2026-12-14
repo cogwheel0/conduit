@@ -185,6 +185,27 @@ enum HermesRoomRouting {
   };
 }
 
+/// Older gateways omit routing. Keep an existing auto selection visible
+/// even when the driver has not reported its modes yet.
+List<HermesRoomRouting> hermesRoomRoutingModes(
+  HermesRoomRouting? current,
+  Set<HermesRoomRouting>? advertised,
+) => current == null
+    ? const []
+    : [
+        HermesRoomRouting.everyone,
+        HermesRoomRouting.lead,
+        if (current == HermesRoomRouting.auto ||
+            (advertised?.contains(HermesRoomRouting.auto) ?? false))
+          HermesRoomRouting.auto,
+      ];
+
+/// Remember the last lead across mode changes until the draft is saved.
+String? hermesRoomLeadOnRoutingChange(
+  String? lead,
+  List<HermesRoomMember> members,
+) => lead ?? members.firstOrNull?.memberId;
+
 /// A room's purpose, shared notes, and routing (`groups.state.context`).
 class HermesRoomContext {
   const HermesRoomContext({
@@ -203,6 +224,32 @@ class HermesRoomContext {
 
   /// The lead bot, when [routing] is [HermesRoomRouting.lead].
   final String? leadMemberId;
+
+  HermesRoomContext normalized() => HermesRoomContext(
+    purpose: purpose.trim(),
+    notes: notes.trim(),
+    routing: routing,
+    leadMemberId: routing == HermesRoomRouting.lead ? leadMemberId : null,
+  );
+
+  bool get notesTooLong =>
+      hermesRoomNotesBytes(notes) > kMaxHermesRoomNotesBytes;
+
+  /// Hermes counts the purpose in Unicode characters, not UTF-16 units.
+  bool get tooLong =>
+      notesTooLong ||
+      purpose.trim().runes.length > kMaxHermesRoomPurposeCharacters;
+  bool get missingLead =>
+      routing == HermesRoomRouting.lead && leadMemberId == null;
+
+  bool canSaveOver(HermesRoomContext? saved) =>
+      saved != null &&
+      !tooLong &&
+      !missingLead &&
+      (purpose.trim() != saved.purpose.trim() ||
+          notes.trim() != saved.notes.trim() ||
+          routing != saved.routing ||
+          leadMemberId != saved.leadMemberId);
 
   static HermesRoomContext? fromJson(Object? json) {
     if (json is! Map) return null;
@@ -229,3 +276,51 @@ class HermesRoomContext {
 
 /// The UTF-8 size Hermes measures room notes by, after trimming.
 int hermesRoomNotesBytes(String notes) => utf8.encode(notes.trim()).length;
+
+/// Hermes counts a room name in Unicode characters, not UTF-16 units.
+String? hermesRoomName(String? input) {
+  final name = input?.trim();
+  return name == null ||
+          name.isEmpty ||
+          name.runes.length > kMaxHermesRoomNameInput
+      ? null
+      : name;
+}
+
+bool hermesRoomFits(int seats) =>
+    seats >= kMinHermesRoomSeats && seats <= kMaxHermesRoomSeats;
+
+/// A paused discussion can still be stopped from its card. The toolbar
+/// offers Stop only while the driver or one of the members is working.
+({bool manage, bool discuss, bool stop}) hermesRoomActions({
+  required bool present,
+  required bool gone,
+  required bool driver,
+  required bool working,
+  required bool memberActive,
+}) {
+  final manage = present && !gone;
+  final discuss = manage && driver;
+  return (
+    manage: manage,
+    discuss: discuss,
+    stop: discuss && (working || memberActive),
+  );
+}
+
+/// A send that settled in the log releases its draft. A refusal or any
+/// intervening edit leaves the field alone.
+bool hermesRoomDraftSettled({
+  required String? previous,
+  required String? unsent,
+  required bool sentSince,
+  required bool wasSending,
+  required bool sending,
+  required String draft,
+}) =>
+    previous != null &&
+    unsent == null &&
+    !sentSince &&
+    !wasSending &&
+    !sending &&
+    draft.trim() == previous;

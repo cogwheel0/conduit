@@ -1,7 +1,10 @@
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/sync/sync_api_client.dart';
+import 'package:drift/native.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
@@ -97,6 +100,59 @@ void main() {
       check(sourceProxyCredential).equals('proxy-secret');
       check(sourceAuthorization).equals('Bearer session-secret');
       check(destinationRequests).equals(0);
+    },
+  );
+
+  test(
+    'queued note and folder sync never follows a replacement session',
+    () async {
+      final workers = WorkerManager(worker: const InlineWorkerPort());
+      addTearDown(workers.dispose);
+      final api = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'a',
+          name: 'A',
+          url: 'https://a.example',
+        ),
+        workerManager: workers,
+        authToken: 'session-one',
+      );
+      addTearDown(api.dispose);
+      final adapter = _RecordingAdapter();
+      api.dio.httpClientAdapter = adapter;
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final client = ApiSyncApiClient(
+        api,
+        ownsDatabase: (candidate) => identical(candidate, db),
+      ).ownedBy(db)!;
+      api.updateAuthToken('session-two');
+      for (final send in <Future<Object?> Function()>[
+        () => client.getNoteListRaw(),
+        () => client.getNoteRaw('n'),
+        () => client.createNote(title: 'Field notes', data: {}),
+        () => client.updateNote('n', {'title': 'New heading'}),
+        () => client.deleteNote('n'),
+        () => client.togglePinNote('n'),
+        client.getFoldersRaw,
+        () => client.createFolder(name: 'Sketches'),
+        () => client.updateFolder('f', name: 'Drawings'),
+        () => client.updateFolderParent('f', null),
+        () => client.updateFolderExpanded('f', true),
+        () => client.deleteFolder('f'),
+      ]) {
+        await expectLater(
+          send(),
+          throwsA(
+            isA<DioException>().having(
+              (e) => e.type,
+              'type',
+              DioExceptionType.cancel,
+            ),
+          ),
+        );
+      }
+      expect(adapter.requests, isEmpty);
     },
   );
 

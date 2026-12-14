@@ -43,10 +43,10 @@ class HermesApprovalCard extends StatelessWidget {
     final resolved =
         state == HermesApprovalState.approved ||
         state == HermesApprovalState.denied;
-    // Past the spend limit Hermes takes an answer for this call only.
-    final offered = cost?.overLimit == true
-        ? choices.where(const {'once', 'deny'}.contains).toList()
-        : choices;
+    final offered = hermesApprovalChoices(
+      choices,
+      overLimit: cost?.overLimit == true,
+    );
 
     return ComposerPromptSurface(
       semanticsLabel: l10n.hermesApprovalRequired,

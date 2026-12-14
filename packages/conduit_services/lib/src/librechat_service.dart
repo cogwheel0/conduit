@@ -6,6 +6,8 @@ import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
     show isLibreChatModel;
+import 'package:conduit_core/features/librechat/models/librechat_prompts.dart'
+    show LibreChatMemoryDraft;
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server_info.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
@@ -15,7 +17,12 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart'
     show LibreChatApiService;
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart'
-    show LibreChatAuthService, LibreChatSignedIn, LibreChatTwoFactorRequired;
+    show
+        LibreChatAuthService,
+        LibreChatSignedIn,
+        LibreChatTwoFactorRequired,
+        LibreChatTwoFactorFlow,
+        LibreChatTwoFactorFailure;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/features/librechat/services/librechat_probe.dart'
@@ -70,7 +77,7 @@ final class LibreChatService {
 
   /// How long a two-step sign-in waits for its code: LibreChat's token
   /// lasts five minutes.
-  static const Duration twoFactorWindow = Duration(minutes: 5);
+  static const Duration twoFactorWindow = LibreChatTwoFactorFlow.window;
 
   /// Servers the window probed, by base address: signing in there reuses
   /// what the probe read (the SSO buttons, the server's own address).
@@ -94,12 +101,12 @@ final class LibreChatService {
   /// A newer sign-in begins: the ones before it are superseded. Captured
   /// before the step's first wait.
   _Begun _beginSignIn() {
+    for (final flow in _flows.values) {
+      flow.challenge.cancel();
+    }
     _flows.clear();
     _ssoStarted = null;
-    return (
-      round: ++_signInRound,
-      account: AccountScope.capture(_container),
-    );
+    return (round: ++_signInRound, account: AccountScope.capture(_container));
   }
 
   /// Whether a step [begun] is still the sign-in under way: no newer one
@@ -202,13 +209,11 @@ final class LibreChatService {
         case LibreChatTwoFactorRequired(:final tempToken):
           // Superseded meanwhile: no flow waits for its code.
           if (!_current(begun)) return _superseded;
-          _expireFlows();
           final flowId = _uuid.v4();
           _flows[flowId] = _TwoFactorFlow(
             server: target.server,
             info: target.info,
-            tempToken: tempToken,
-            started: _clock(),
+            challenge: LibreChatTwoFactorFlow(tempToken, _clock()),
             begun: begun,
           );
           return LibreChatSignInResult(
@@ -228,9 +233,9 @@ final class LibreChatService {
   /// a flow that is gone supersedes nothing, and tries of one flow's code
   /// never supersede each other: the server takes its token once.
   Future<LibreChatSignInResult> verify(LibreChatVerify request) async {
-    _expireFlows();
     final flow = _flows[request.flowId];
-    if (flow == null || !_current(flow.begun)) {
+    if (flow == null ||
+        !flow.challenge.canVerify(_clock(), current: _current(flow.begun))) {
       // Begun under another account than the one in charge now: the flow
       // is no good for this one.
       _flows.remove(request.flowId);
@@ -248,15 +253,13 @@ final class LibreChatService {
     }
     final auth = _auth(flow.server);
     try {
-      final session = await auth.verifyTwoFactor(
-        tempToken: flow.tempToken,
-        code: request.backupCode ? null : code,
-        backupCode: request.backupCode ? code : null,
+      final session = await flow.challenge.verify(
+        auth,
+        code,
+        backup: request.backupCode,
       );
-      // The server took the code: the flow is done, whatever comes next.
-      if (identical(_flows[request.flowId], flow)) {
-        _flows.remove(request.flowId);
-      }
+      if (!flow.challenge.consume()) return _superseded;
+      _flows.remove(request.flowId);
       return await _finish(
         (server: flow.server, info: flow.info),
         session,
@@ -264,13 +267,19 @@ final class LibreChatService {
         begun: begun,
       );
     } on LibreChatApiException catch (error) {
-      if (error.statusCode == 401) {
-        return LibreChatSignInResult(
-          outcome: LibreChatSignInOutcome.invalidCode,
-          flowId: request.flowId,
-        );
+      if (!_current(begun)) flow.challenge.cancel();
+      switch (flow.challenge.refused(error)) {
+        case LibreChatTwoFactorFailure.expired:
+          _flows.remove(request.flowId);
+          return _superseded;
+        case LibreChatTwoFactorFailure.invalidCode:
+          return LibreChatSignInResult(
+            outcome: LibreChatSignInOutcome.invalidCode,
+            flowId: request.flowId,
+          );
+        case LibreChatTwoFactorFailure.rejected:
+          return _failure(error, StackTrace.current);
       }
-      return _failure(error, StackTrace.current);
     } on Object catch (error, stackTrace) {
       return _failure(error, stackTrace);
     } finally {
@@ -428,13 +437,6 @@ final class LibreChatService {
     adapter: _container.read(libreChatHttpAdapterProvider),
   );
 
-  void _expireFlows() {
-    final now = _clock();
-    _flows.removeWhere(
-      (_, flow) => now.difference(flow.started) > twoFactorWindow,
-    );
-  }
-
   /// A step that failed: the server's refusal in its own words, as the
   /// phone's form shows it, or a plain failure.
   LibreChatSignInResult _failure(Object error, StackTrace stackTrace) {
@@ -534,19 +536,23 @@ final class LibreChatService {
       totalTokens: state.memories.totalTokens,
       tokenLimit: state.memories.tokenLimit,
       usagePercent: usage == null ? null : (usage * 100).round(),
-      canCreate: capabilities.createMemories,
-      canUpdate: capabilities.updateMemories,
-      canOptOut: capabilities.optOutMemories,
+      canCreate: capabilities.memoryActions.create,
+      canUpdate: capabilities.memoryActions.edit,
+      canOptOut: capabilities.memoryActions.toggle,
     );
   }
 
   Future<LibreChatMemories> saveMemory(LibreChatMemoryEdit request) async {
     _requireSignedIn();
-    final key = request.key.trim();
-    if (!RegExp(r'^[a-z_]+$').hasMatch(key)) {
+    final draft = LibreChatMemoryDraft(
+      originalKey: request.originalKey,
+      key: request.key,
+      value: request.value,
+    );
+    if (!draft.validKey) {
       throw RpcError(
         code: ConduitErrorCodes.invalidParams,
-        args: <String, String>{'key': key},
+        args: <String, String>{'key': draft.key},
         debugMessage: 'a memory key takes lowercase letters and underscores',
       );
     }
@@ -554,9 +560,9 @@ final class LibreChatService {
       () => _container
           .read(libreChatMemoriesProvider.notifier)
           .save(
-            originalKey: request.originalKey,
-            key: key,
-            value: request.value,
+            originalKey: draft.originalKey,
+            key: draft.key,
+            value: draft.value,
           ),
     );
     return memories();
@@ -651,15 +657,13 @@ final class _TwoFactorFlow {
   _TwoFactorFlow({
     required this.server,
     required this.info,
-    required this.tempToken,
-    required this.started,
+    required this.challenge,
     required this.begun,
   });
 
   final LibreChatServer server;
   final LibreChatServerInfo info;
-  final String tempToken;
-  final DateTime started;
+  final LibreChatTwoFactorFlow challenge;
 
   /// The password step's round and account in charge.
   final _Begun begun;

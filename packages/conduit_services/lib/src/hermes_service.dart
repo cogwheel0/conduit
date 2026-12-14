@@ -37,6 +37,7 @@ import 'hermes_rooms_service.dart' show HermesBotChats;
 import 'settled.dart';
 
 part 'hermes_service_read_state.dart';
+part 'hermes_service_search.dart';
 part 'hermes_service_session_changes.dart';
 
 /// The chat id a Hermes session opens as, the same one mobile uses.
@@ -84,12 +85,14 @@ final class HermesService {
     );
     // A title Hermes gives a session (it names a chat during its turn):
     // the windows read the list, and the chat's header, again.
-    _titleWatch = _container.listen<
-      AsyncValue<({String sessionId, String title})>
-    >(hermesSessionTitleChangesProvider, (_, next) {
-      final sessionId = next.value?.sessionId;
-      if (sessionId != null) unawaited(_announceRetitled(sessionId));
-    });
+    _titleWatch = _container
+        .listen<AsyncValue<({String sessionId, String title})>>(
+          hermesSessionTitleChangesProvider,
+          (_, next) {
+            final sessionId = next.value?.sessionId;
+            if (sessionId != null) unawaited(_announceRetitled(sessionId));
+          },
+        );
     // Show Scheduled Runs changes what the lists hold: the windows read
     // them again.
     _scheduledWatch = _container.listen<bool>(
@@ -801,7 +804,7 @@ final class HermesService {
       _stillServer(generation);
       session = session.copyWith(
         hidden: hidden,
-        pinned: hidden && session.pinned ? false : null,
+        pinned: session.flagChange(hidden: hidden).pinned,
       );
     }
     if (request.archived case final archived?) {
@@ -809,7 +812,7 @@ final class HermesService {
       _stillServer(generation);
       session = session.copyWith(
         archived: archived,
-        pinned: archived && session.pinned ? false : null,
+        pinned: session.flagChange(archived: archived).pinned,
       );
     }
     if (request.pinned case final pinned?) {
@@ -886,7 +889,13 @@ final class HermesService {
 
   Future<HermesSessions> _rename(HermesRename request) async {
     final generation = _serverGeneration;
-    final title = request.title.trim();
+    final title = hermesSessionRename(request.title);
+    if (title == null) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'a session needs a title',
+      );
+    }
     await _sessions().rename(request.id, title);
     _stillServer(generation);
     // A session opened past the list keeps its row here.
@@ -1056,16 +1065,20 @@ final class HermesService {
     final service = _container.read(hermesApiServiceProvider);
     final readOnly = chatState(sessionId).readOnly;
     final gateway = service is HermesDesktopApiService;
+    final actions = hermesSessionAbilities(
+      gateway: gateway,
+      readOnly: readOnly,
+    );
     return ChatAbilities(
-      branchFromHere: !readOnly,
-      undoLastTurn: !readOnly && gateway,
+      branchFromHere: actions.branch,
+      undoLastTurn: actions.undo,
       // A Desktop Gateway keeps every message of a session, which Hermes
       // Desktop exports as one JSON file.
-      export: gateway,
-      exportJsonOnly: gateway,
+      export: actions.export,
+      exportJsonOnly: actions.export,
       // Restoring changes files where the session works; another app's
       // session is left to it.
-      rollback: !readOnly && gateway,
+      rollback: actions.rollback,
       hermesWork: service != null,
       hermesContext: service != null,
     );
@@ -1074,133 +1087,6 @@ final class HermesService {
   // ---------------------------------------------------------------------------
   // Search, export and checkpoints
   // ---------------------------------------------------------------------------
-
-  /// The Desktop Gateway's full-text search of its sessions. Not offered
-  /// (`offered` false) without one, or when its gateway has no search; an
-  /// answer from a connection no longer in use is dropped.
-  ///
-  /// Asked to [HermesSessionSearch.matchTitles], a connection that cannot
-  /// search answers as the phone's list does: the listed sessions whose
-  /// titles match, and why.
-  Future<HermesSessionSearchResults> search(HermesSessionSearch request) =>
-      _guard(() async {
-        final service = _container.read(hermesApiServiceProvider);
-        if (service is! HermesDesktopApiService) {
-          return request.matchTitles && service != null
-              ? _titleMatches(
-                  service,
-                  request.query,
-                  HermesSearchTitlesOnly.noServerSearch,
-                )
-              : const HermesSessionSearchResults();
-        }
-        final generation = _serverGeneration;
-        final List<HermesSessionSearchHit> hits;
-        try {
-          hits = await service.searchSessions(
-            request.query,
-            limit: request.limit,
-          );
-        } on HermesSessionSearchUnavailable {
-          return request.matchTitles
-              ? _titleMatches(
-                  service,
-                  request.query,
-                  HermesSearchTitlesOnly.noServerSearch,
-                )
-              : const HermesSessionSearchResults();
-        } on Object {
-          if (!request.matchTitles) rethrow;
-          return _titleMatches(
-            service,
-            request.query,
-            HermesSearchTitlesOnly.unreachable,
-          );
-        }
-        if (generation != _serverGeneration ||
-            !identical(_container.read(hermesApiServiceProvider), service)) {
-          return const HermesSessionSearchResults();
-        }
-        // The phone's list leaves out what this device hid, which Hermes's
-        // search still finds.
-        final hiddenHere = request.matchTitles
-            ? hermesSessionsHiddenHere(service)
-            : const <String>{};
-        return HermesSessionSearchResults(
-          offered: true,
-          hits: [
-            for (final hit in hits)
-              if (!hiddenHere.contains(hit.sessionId))
-                HermesSessionSearchHitDto(
-                  sessionId: hit.sessionId,
-                  chatId: hermesChatId(hit.sessionId),
-                  title: hit.title,
-                  snippet: hit.snippet,
-                  updatedAtMs: hit.updatedAt?.millisecondsSinceEpoch,
-                  archived: hit.archived,
-                ),
-          ],
-        );
-      });
-
-  /// The listed sessions of [service]'s connection whose titles hold
-  /// [query] ([hermesSessionTitleMatches]), as hits; none once another
-  /// connection is in use.
-  Future<HermesSessionSearchResults> _titleMatches(
-    HermesBackendService service,
-    String query,
-    HermesSearchTitlesOnly why,
-  ) async {
-    final generation = _serverGeneration;
-    final listed = <HermesSessionSummary>[];
-    for (final (future, held) in [
-      (
-        hermesSessionsProvider.future,
-        () => _container.read(hermesSessionsProvider).value,
-      ),
-      (
-        hermesArchivedSessionsProvider.future,
-        () => _container.read(hermesArchivedSessionsProvider).value,
-      ),
-    ]) {
-      try {
-        listed.addAll(await readSettled(_container, future));
-      } on Object {
-        // A read that failed (offline) leaves the rows the list last held,
-        // which the windows still show: their titles match, while that
-        // list was this connection's (`_rowsOf` on the phone).
-        final rows = held();
-        if (rows != null && identical(hermesSessionListOwner(rows), service)) {
-          listed.addAll(rows);
-        }
-      }
-    }
-    if (generation != _serverGeneration ||
-        !identical(_container.read(hermesApiServiceProvider), service)) {
-      return const HermesSessionSearchResults();
-    }
-    final found = hermesSessionTitleMatches(
-      listed,
-      query,
-      showScheduled: _container
-          .read(appSettingsProvider)
-          .hermesShowScheduledSessions,
-      hiddenHere: hermesSessionsHiddenHere(service),
-    );
-    return HermesSessionSearchResults(
-      titlesOnly: why,
-      hits: [
-        for (final session in found)
-          HermesSessionSearchHitDto(
-            sessionId: session.id,
-            chatId: hermesChatId(session.id),
-            title: session.title,
-            updatedAtMs: session.updatedAt?.millisecondsSinceEpoch,
-            archived: session.archived,
-          ),
-      ],
-    );
-  }
 
   HermesDesktopApiService _gateway() {
     final service = _container.read(hermesApiServiceProvider);
@@ -1288,18 +1174,26 @@ final class HermesService {
   ) => _guard(() async {
     final sessionId = _sessionOfChat(request.chatId);
     final asked = request.connection;
-    if (asked == null) {
-      throw const RpcError(
-        code: ConduitErrorCodes.invalidParams,
-        debugMessage: 'a restore names the connection it was confirmed for',
-      );
-    }
-    connection.require(asked);
-    if (chatState(sessionId).readOnly) {
-      throw const RpcError(
-        code: ConduitErrorCodes.unsupported,
-        debugMessage: 'another Hermes app owns this session',
-      );
+    final current = connection.current;
+    switch (hermesRestoreBlocker(
+      requested: asked,
+      current: current,
+      readOnly: chatState(sessionId).readOnly,
+    )) {
+      case HermesRestoreBlocker.missingConnection:
+        throw const RpcError(
+          code: ConduitErrorCodes.invalidParams,
+          debugMessage: 'a restore names the connection it was confirmed for',
+        );
+      case HermesRestoreBlocker.changedConnection:
+        throw HermesConnectionKey.stale(asked!, current);
+      case HermesRestoreBlocker.readOnly:
+        throw const RpcError(
+          code: ConduitErrorCodes.unsupported,
+          debugMessage: 'another Hermes app owns this session',
+        );
+      case null:
+        break;
     }
     final result = await _gateway().restoreCheckpoint(sessionId, request.hash);
     return HermesCheckpointRestored(
@@ -1681,8 +1575,7 @@ final class HermesService {
     );
     // A window that already used up the older rows is not walked back by a
     // page another window asked for earlier.
-    _paging[sessionId] =
-        !latestPaging.hasOlder && nextPaging.hasOlder
+    _paging[sessionId] = !latestPaging.hasOlder && nextPaging.hasOlder
         ? latestPaging
         : nextPaging;
     // A settle or an undo drops the kept transcript, and the window this page

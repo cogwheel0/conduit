@@ -232,3 +232,30 @@ final class HermesRestoreResult {
     );
   }
 }
+
+/// A read may come from an older window without a connection key. A
+/// restore must name the connection on which it was confirmed.
+enum HermesRestoreBlocker { missingConnection, changedConnection, readOnly }
+
+HermesRestoreBlocker? hermesRestoreBlocker({
+  required String? requested,
+  required String current,
+  required bool readOnly,
+}) {
+  if (requested == null) return HermesRestoreBlocker.missingConnection;
+  if (requested != current) return HermesRestoreBlocker.changedConnection;
+  return readOnly ? HermesRestoreBlocker.readOnly : null;
+}
+
+enum HermesRestoredHistory { unchanged, reload, stale }
+
+HermesRestoredHistory hermesRestoredHistory({
+  required bool success,
+  required int removed,
+  required bool sameGateway,
+}) {
+  if (!success || removed <= 0) return HermesRestoredHistory.unchanged;
+  return sameGateway
+      ? HermesRestoredHistory.reload
+      : HermesRestoredHistory.stale;
+}

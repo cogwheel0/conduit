@@ -4,20 +4,26 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/settings_pages/settings_pages.dart';
 import 'package:conduit_core/features/settings_pages/settings_row_fallback.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/socket_transport_availability.dart';
 import 'package:conduit_core/models/toggle_filter.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/persistence_providers.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_theme/conduit_theme.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -112,12 +118,17 @@ void main() {
     List<Future<List<Model>>>? models,
     ToolsList Function()? tools,
     bool openWebUi = true,
+    bool enforced = false,
+    bool websocket = true,
   }) {
     final answers = models ?? [Future.value(const <Model>[])];
     final container = ProviderContainer(
       // A failure is final at once: no retry waits on a timer.
       retry: (_, _) => null,
       overrides: [
+        hiveBoxesOpenerProvider.overrideWithValue(
+          () => throw StateError('unused'),
+        ),
         appSettingsProvider.overrideWith(() => _Settings(settings)),
         modelsProvider.overrideWith(() => _Models(answers)),
         toolsListProvider.overrideWith(
@@ -125,6 +136,16 @@ void main() {
         ),
         selectedModelProvider.overrideWith(_Selected.new),
         openWebUiAccountAvailableProvider.overrideWithValue(openWebUi),
+        temporaryChatEnforcedProvider.overrideWithValue(enforced),
+        openWebUiDirectConnectionsAvailableProvider.overrideWith(
+          (ref) => ref.watch(_account) != 'user-2',
+        ),
+        socketTransportOptionsProvider.overrideWithValue(
+          SocketTransportAvailability(
+            allowPolling: true,
+            allowWebsocketOnly: websocket,
+          ),
+        ),
         apiServiceProvider.overrideWithValue(null),
         currentUserProvider2.overrideWith((ref) {
           final id = ref.watch(_account);
@@ -163,6 +184,219 @@ void main() {
     for (final section in page!.sections)
       for (final row in section.rows) row.id,
   ];
+
+  test(
+    'Privacy shows a forced temporary chat without changing the stored default',
+    () async {
+      final c = containerWith(enforced: true);
+      final row = c
+          .read(settingsPageProvider(_page('privacy')))!
+          .sections
+          .single
+          .rows
+          .single;
+      expect(row.disabled, isTrue);
+      expect(row.value, const SettingsValue.flag(true));
+      await c
+          .read(settingsPagesProvider)
+          .act('privacy', row.id, const SettingsValue.flag(true));
+      expect(c.read(appSettingsProvider).temporaryChatByDefault, isFalse);
+      expect(
+        (await SettingsService.loadSettings()).temporaryChatByDefault,
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'LibreChat cannot change the Open WebUI chat default or transport',
+    () async {
+      final c = containerWith(openWebUi: false);
+      await c
+          .read(preferredBackendProvider.notifier)
+          .set(PreferredBackend.libreChat);
+      final pages = c.read(settingsPagesProvider);
+      for (final id in ['privacy', 'data', 'data-connection']) {
+        final page = c.read(settingsPageProvider(_page(id)))!;
+        expect(page.id, id);
+        expect(page.sections.first.rows.first.kind, SettingsRowKind.info);
+      }
+      await pages.act(
+        'privacy',
+        'temporary-chat-default',
+        const SettingsValue.flag(true),
+      );
+      await pages.act(
+        'data',
+        'transport-mode',
+        const SettingsValue.text('polling'),
+      );
+      expect(c.read(appSettingsProvider).temporaryChatByDefault, isFalse);
+      expect(c.read(appSettingsProvider).socketTransportMode, 'ws');
+      final stored = await SettingsService.loadSettings();
+      expect(stored.temporaryChatByDefault, isFalse);
+      expect(stored.socketTransportMode, 'ws');
+    },
+  );
+
+  test(
+    'Data drops history sync and refuses a stale edit when access changes',
+    () async {
+      final c = containerWith();
+      final seen = follow(c, _page('data'));
+      const key = 'direct.history-sync';
+      expect(ids(seen.last), contains(key));
+      await c
+          .read(settingsPagesProvider)
+          .act('data', key, const SettingsValue.flag(false));
+      await c.pump();
+      expect(
+        seen.last!.sections[1].footer,
+        CoreStrings.of('en').directHistoryLocalOnlySubtitle,
+      );
+      c.read(_account.notifier).becomes('user-2');
+      await c.pump();
+      expect(ids(seen.last), isNot(contains(key)));
+      await c
+          .read(settingsPagesProvider)
+          .act('data', key, const SettingsValue.flag(true));
+      expect(
+        c.read(directHistoryPolicyProvider),
+        DirectHistoryPolicy.localOnly,
+      );
+    },
+  );
+
+  test(
+    'a fixed server mode overrides the preference without rewriting it',
+    () async {
+      final c = containerWith(websocket: false);
+      final page = c.read(settingsPageProvider(_page('data')))!;
+      expect(
+        page.sections.first.rows.single.subtitle,
+        CoreStrings.of('en').transportModePolling,
+      );
+      await c
+          .read(settingsPagesProvider)
+          .act('data', 'transport-mode', const SettingsValue.text('polling'));
+      expect(c.read(appSettingsProvider).socketTransportMode, 'ws');
+      expect((await SettingsService.loadSettings()).socketTransportMode, 'ws');
+    },
+  );
+
+  test(
+    'Accessibility rejects wrong, disabled and out-of-range slider edits',
+    () async {
+      final c = containerWith();
+      final pages = c.read(settingsPagesProvider);
+      Future<void> speed(double speed) => pages.act(
+        'accessibility',
+        'animation-speed',
+        SettingsValue.number(speed),
+      );
+      await speed(1.5);
+      await speed(double.nan);
+      await speed(3);
+      await speed(0.2);
+      await pages.act(
+        'accessibility',
+        'animation-speed',
+        const SettingsValue.flag(true),
+      );
+      await pages.act(
+        'accessibility',
+        'reduce-motion',
+        const SettingsValue.flag(true),
+      );
+      await speed(1);
+      final row = c
+          .read(settingsPageProvider(_page('accessibility')))!
+          .sections
+          .single
+          .rows
+          .firstWhere((r) => r.id == 'animation-speed');
+      expect(row.disabled, isTrue);
+      expect(row.value, const SettingsValue.number(1.5));
+      expect(await SettingsService.getAnimationSpeed(), 1.5);
+      await pages.act(
+        'accessibility',
+        'reduce-motion',
+        const SettingsValue.flag(false),
+      );
+      await speed(0.5);
+      expect(await SettingsService.getAnimationSpeed(), 0.5);
+    },
+  );
+
+  test('Appearance uses stored phone modes and updates both previews with the palette', () async {
+    await PreferencesStore.put(PreferenceKeys.themeMode, 'ThemeMode.dark');
+    final c = containerWith();
+    final pages = c.read(settingsPagesProvider);
+    final seen = follow(c, _page('appearance'));
+    SettingsRow tiles() => seen.last!.sections.first.rows.single;
+    final old = tiles().options.first;
+    expect(tiles().value, const SettingsValue.text('dark'));
+    expect(old.swatches, hasLength(4));
+    expect(old.darkSwatches, hasLength(4));
+    await pages.act(
+      'appearance',
+      'theme-palette',
+      const SettingsValue.text('tangerine'),
+    );
+    await c.pump();
+    final tangerine = kConduitPalettes.singleWhere((p) => p.id == 'tangerine');
+    List<int> preview(ThemeVariant v) => [
+      v.background,
+      v.foreground,
+      v.card,
+      v.border,
+    ];
+    expect(tiles().options.first.swatches, preview(tangerine.light));
+    expect(tiles().options.first.darkSwatches, preview(tangerine.dark));
+    await pages.act(
+      'appearance',
+      'theme-palette',
+      const SettingsValue.text('missing'),
+    );
+    await pages.act(
+      'appearance',
+      'theme-light',
+      const SettingsValue.text('extra'),
+    );
+    expect(
+      PreferencesStore.getString(PreferenceKeys.themePalette),
+      'tangerine',
+    );
+    expect(
+      PreferencesStore.getString(PreferenceKeys.themeMode),
+      'ThemeMode.dark',
+    );
+  });
+
+  test(
+    'a transport-only edit updates the live Data page and the socket listener',
+    () async {
+      final container = containerWith();
+      final seen = follow(container, _page('data'));
+      final modes = <String>[];
+      container.listen(
+        appSettingsProvider.select((s) => s.socketTransportMode),
+        (_, mode) => modes.add(mode),
+      );
+      await container
+          .read(appSettingsProvider.notifier)
+          .setSocketTransportMode('polling');
+      await container.pump();
+      expect(modes, ['polling']);
+      expect(
+        seen.last!.sections
+            .expand((s) => s.rows)
+            .firstWhere((r) => r.id == 'transport-mode')
+            .value,
+        const SettingsValue.text('polling'),
+      );
+    },
+  );
 
   test('Chats is loading until the models arrive, keeps its rows through a '
       'refresh, and says so when they cannot be read', () async {

@@ -1,9 +1,46 @@
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
+import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 
 /// Hermes' "save only" target: the run is kept in Hermes and sent nowhere.
 const String kHermesLocalDeliveryTarget = 'local';
+
+/// The plugin's name in the Hermes plugin hub.
+const String kConduitHermesPluginName = 'conduit';
+
+/// The `deliver` value of a Hermes cron job with Conduit pushes on or off.
+///
+/// `deliver` is a comma-separated list of targets; empty means `local`.
+/// Turning pushes on appends `conduit`, turning them off removes it.
+String hermesDeliverWithConduit(String? deliver, {required bool notify}) {
+  final targets = [
+    for (final part in (deliver ?? '').split(','))
+      if (part.trim().isNotEmpty) part.trim(),
+  ];
+  if (targets.isEmpty) targets.add(kHermesLocalDeliveryTarget);
+  targets.removeWhere((target) => target == kConduitHermesPluginName);
+  if (notify) {
+    targets.add(kConduitHermesPluginName);
+  } else if (targets.isEmpty) {
+    targets.add(kHermesLocalDeliveryTarget);
+  }
+  return targets.join(',');
+}
+
+/// Saving a checklist preserves the existing push setting. Leave a
+/// matching list untouched so a save cannot reorder its targets.
+String hermesJobDeliverKeepingNotifyMe(
+  String deliver, {
+  required bool notify,
+}) => hermesDeliverIncludesConduit(deliver) == notify
+    ? deliver
+    : hermesDeliverWithConduit(deliver, notify: notify);
+
+/// Whether a cron job's [deliver] includes Conduit pushes.
+bool hermesDeliverIncludesConduit(String? deliver) => (deliver ?? '')
+    .split(',')
+    .any((part) => part.trim() == kConduitHermesPluginName);
 
 const String _botChatToken = 'bot-chat';
 const String _roomPrefix = 'room:';
@@ -44,6 +81,19 @@ List<String> parseHermesDeliveryTargets(String? value) {
     targets.add(target);
   }
   return targets.isEmpty ? const [kHermesLocalDeliveryTarget] : targets;
+}
+
+/// [selected] comes from [parseHermesDeliveryTargets]. A saved target can
+/// still be removed when its platform no longer has a home channel.
+bool canToggleHermesDeliveryTarget(
+  List<String> selected,
+  HermesDeliveryOption option, {
+  int reservedCharacters = 0,
+}) {
+  if (selected.contains(option.target)) return selected.length > 1;
+  if (!option.available) return false;
+  final length = selected.join(',').length + 1 + option.target.length;
+  return length + reservedCharacters <= kMaxHermesJobDeliverCharacters;
 }
 
 /// [value] with [target] selected or not. The last target cannot be cleared:
@@ -156,6 +206,12 @@ class HermesDeliveryOptions {
   ]);
 
   final List<HermesDeliveryOption> options;
+
+  /// Push is controlled separately from the job editor's checklist.
+  HermesDeliveryOptions get checklist => HermesDeliveryOptions([
+    for (final option in options)
+      if (option.target != kConduitHermesPluginName) option,
+  ]);
 
   HermesDeliveryOption? optionFor(String target) {
     for (final option in options) {

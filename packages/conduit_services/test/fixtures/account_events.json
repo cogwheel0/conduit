@@ -1,0 +1,37 @@
+{
+  "about": "Two independent inputs per scenario. For accounts.changed start with both saved accounts signed in and B active, except final sign-out starts with A alone. Restore selects A twice. Handover signs B out while a second registry refresh overlaps. The privacy page is open with B's temporary-chat default on and A's off. settingsPages.changed lists values sent to this window during handover. Final sign-out removes A. Expect exactly these settled active IDs, in order. For auth.changed start a fresh observer after seeding initialAuth. Each step advances virtual time by afterMs before publishing the optional status. token labels are opaque identities. counts are cumulative publications at each step, before subscription filters.",
+  "restore": {
+    "accounts.changed": ["A"],
+    "initialAuth": "unauthenticated",
+    "auth": [
+      {"afterMs":0, "status":"loading", "count":0},
+      {"afterMs":149, "status":"authenticated", "token":"A", "count":0},
+      {"afterMs":1, "count":1},
+      {"afterMs":0, "status":"authenticated", "token":"renewed", "count":1},
+      {"afterMs":150, "count":1}
+    ]
+  },
+  "handover": {
+    "accounts.changed": ["A"],
+    "settingsPages.changed": [false],
+    "initialAuth": "authenticated",
+    "auth": [
+      {"afterMs":0, "status":"unauthenticated", "count":0},
+      {"afterMs":50, "status":"loading", "count":0},
+      {"afterMs":99, "status":"authenticated", "token":"A", "count":0},
+      {"afterMs":1, "count":1},
+      {"afterMs":150, "count":1}
+    ]
+  },
+  "signOut": {
+    "accounts.changed": [null],
+    "initialAuth": "authenticated",
+    "auth": [
+      {"afterMs":0, "status":"unauthenticated", "count":0},
+      {"afterMs":149, "count":0},
+      {"afterMs":1, "count":1},
+      {"afterMs":150, "status":"unauthenticated", "count":1},
+      {"afterMs":150, "count":1}
+    ]
+  }
+}

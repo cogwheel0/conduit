@@ -1,9 +1,26 @@
 import 'dart:collection';
 import 'dart:convert';
 
+import 'package:conduit_core/features/direct_connections/models/direct_custom_header.dart';
 import 'package:conduit_core/features/direct_connections/models/ollama_keep_alive.dart';
 import 'package:conduit_core/features/direct_connections/models/ollama_thinking.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+
+enum DirectCredentialIssue {
+  httpsRequired('TLS client credentials require an HTTPS URL.'),
+  invalidHeader('A custom header is invalid.'),
+  reservedHeader(
+    'Authorization, Host, and Content-Length cannot be custom headers.',
+  ),
+  apiKeyConflict('Remove the duplicate api-key custom header.'),
+  invalidLineBreak('A credential contains an invalid line break.');
+
+  const DirectCredentialIssue(this.message);
+  final String message;
+}
+
+/// Profiles may store the files separately. Only a pair enables client TLS.
+enum DirectClientCertificate { none, incomplete, ready }
 
 /// Built-in adapter key for OpenAI-compatible APIs.
 const String kOpenAiCompatibleAdapterKey = 'openai-compatible';
@@ -229,9 +246,27 @@ final class DirectConnectionProfile {
 
   bool get isUsable => enabled && validateOrNull() == null;
 
+  DirectClientCertificate get clientCertificate {
+    final certificate = mtlsCertificateChainPem?.trim().isNotEmpty ?? false;
+    final key = mtlsPrivateKeyPem?.trim().isNotEmpty ?? false;
+    if (certificate && key) return DirectClientCertificate.ready;
+    if (certificate ||
+        key ||
+        (mtlsPrivateKeyPassword?.trim().isNotEmpty ?? false)) {
+      return DirectClientCertificate.incomplete;
+    }
+    return DirectClientCertificate.none;
+  }
+
   bool get hasMutualTlsCredentials =>
-      (mtlsCertificateChainPem?.trim().isNotEmpty ?? false) &&
-      (mtlsPrivateKeyPem?.trim().isNotEmpty ?? false);
+      clientCertificate == DirectClientCertificate.ready;
+
+  bool get hasOriginBoundSecrets =>
+      (apiKey?.isNotEmpty ?? false) || customHeaders.isNotEmpty;
+
+  bool get suppliesApiKeyHeader =>
+      apiKeyAuthMode == DirectApiKeyAuthMode.apiKeyHeader &&
+      (apiKey ?? '').trim().isNotEmpty;
 
   /// Canonical scheme/host/port used to bind credentials to an origin.
   String? get origin => originOf(baseUrl);
@@ -265,8 +300,6 @@ final class DirectConnectionProfile {
       return null;
     }
     if (originOf(baseUrl) == null) return 'Use a valid http(s) URL.';
-    final uri = Uri.parse(baseUrl.trim());
-
     final normalizedApiVersion = apiVersion?.trim();
     if (normalizedApiVersion != null &&
         normalizedApiVersion.isNotEmpty &&
@@ -286,38 +319,40 @@ final class DirectConnectionProfile {
       return 'A model tag is invalid.';
     }
 
-    if (uri.scheme.toLowerCase() == 'http' && _hasTlsCredentialMaterial) {
-      return 'TLS client credentials require an HTTPS URL.';
-    }
+    return credentialIssue?.message;
+  }
 
-    for (final entry in customHeaders.entries) {
-      if (!isValidCustomHeaderName(entry.key) ||
-          !isValidCustomHeaderValue(entry.value)) {
-        return 'A custom header is invalid.';
-      }
-      if (reservedHeaderNames.contains(entry.key.trim().toLowerCase())) {
-        return 'Authorization, Host, and Content-Length cannot be custom headers.';
-      }
+  bool get _hasTlsCredentialMaterial =>
+      clientCertificate != DirectClientCertificate.none;
+
+  DirectCredentialIssue? get credentialIssue {
+    if (Uri.tryParse(baseUrl.trim())?.scheme == 'http' &&
+        _hasTlsCredentialMaterial) {
+      return DirectCredentialIssue.httpsRequired;
     }
-    if (apiKeyAuthMode == DirectApiKeyAuthMode.apiKeyHeader &&
-        (apiKey ?? '').trim().isNotEmpty &&
+    for (final entry in customHeaders.entries) {
+      final error = validateDirectCustomHeader(
+        const [],
+        name: entry.key,
+        value: entry.value,
+      );
+      if (error?.issue == DirectHeaderValidationIssue.reservedName) {
+        return DirectCredentialIssue.reservedHeader;
+      }
+      if (error != null) return DirectCredentialIssue.invalidHeader;
+    }
+    if (suppliesApiKeyHeader &&
         customHeaders.keys.any(
-          (name) => name.trim().toLowerCase() == 'api-key',
+          (name) => directHeaderConflictsWithAuth(name, apiKeyHeader: true),
         )) {
-      return 'Remove the duplicate api-key custom header.';
+      return DirectCredentialIssue.apiKeyConflict;
     }
     if (_containsLineBreak(apiKey ?? '') ||
         _containsLineBreak(mtlsPrivateKeyPassword ?? '')) {
-      return 'A credential contains an invalid line break.';
+      return DirectCredentialIssue.invalidLineBreak;
     }
     return null;
   }
-
-  bool get _hasTlsCredentialMaterial => [
-    mtlsCertificateChainPem,
-    mtlsPrivateKeyPem,
-    mtlsPrivateKeyPassword,
-  ].any((value) => value?.trim().isNotEmpty ?? false);
 
   /// Returns a copy with all origin-bound secrets removed.
   DirectConnectionProfile withoutSecrets({String? baseUrl}) =>
@@ -537,26 +572,11 @@ final class DirectConnectionProfile {
     return uri.replace(path: path);
   }
 
-  static const Set<String> reservedHeaderNames = {
-    'authorization',
-    'host',
-    'content-length',
-  };
-
-  /// Mirrors the field-name validation performed by `dart:io`.
+  static const reservedHeaderNames = directReservedHeaderNames;
   static bool isValidCustomHeaderName(String value) =>
-      RegExp(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$").hasMatch(value);
-
-  /// Mirrors the field-value validation performed by `dart:io`: printable
-  /// ASCII, including spaces, plus horizontal tabs.
-  static bool isValidCustomHeaderValue(String value) {
-    for (final codeUnit in value.codeUnits) {
-      if (codeUnit != 0x09 && (codeUnit < 0x20 || codeUnit >= 0x7f)) {
-        return false;
-      }
-    }
-    return true;
-  }
+      isValidDirectHeaderName(value);
+  static bool isValidCustomHeaderValue(String value) =>
+      isValidDirectHeaderValue(value);
 
   static const Object _keep = Object();
 }

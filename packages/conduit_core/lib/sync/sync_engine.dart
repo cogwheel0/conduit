@@ -663,7 +663,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
 
   PullSync? _buildPullSync({SyncItemProgressCallback? onProgress}) {
     final db = _boundDb;
-    final client = _boundClient;
+    final client = db == null ? null : _boundClient?.ownedBy(db);
     final chatLocks = _boundChatLocks;
     if (db == null || client == null || chatLocks == null) return null;
     final remapper = _ensureRemapper();
@@ -742,7 +742,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   /// domain. Null until db/client/remapper are ready.
   NotePullSync? _buildNotePullSync({int? sessionEpoch}) {
     final db = _boundDb;
-    final client = _boundClient;
+    final client = db == null ? null : _boundClient?.ownedBy(db);
     final noteLocks = _boundNoteLocks;
     if (db == null || client == null || noteLocks == null) return null;
     final remapper = _ensureRemapper();
@@ -1065,7 +1065,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   /// reason; [reconcileNow] drives [ReconcileReason.manualRefresh].
   DeletionReconcile? _buildReconcile() {
     final db = _boundDb;
-    final client = _boundClient;
+    final client = db == null ? null : _boundClient?.ownedBy(db);
     final chatLocks = _boundChatLocks;
     final clock = _boundClock;
     if (db == null || client == null || chatLocks == null || clock == null) {
@@ -1084,7 +1084,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   /// list/probe endpoints + note lock domain). Mirrors [_buildReconcile].
   NoteDeletionReconcile? _buildNoteReconcile() {
     final db = _boundDb;
-    final client = _boundClient;
+    final client = db == null ? null : _boundClient?.ownedBy(db);
     final noteLocks = _boundNoteLocks;
     final clock = _boundClock;
     if (db == null || client == null || noteLocks == null || clock == null) {

@@ -1015,13 +1015,15 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     }
     final voice = _voiceService;
     final recording = _recordingSession;
-    unawaited(() async {
-      try {
-        await voice?.stopListening();
-      } finally {
-        await recording?.close();
-      }
-    }().catchError((Object _) {}));
+    unawaited(
+      () async {
+        try {
+          await voice?.stopListening();
+        } finally {
+          await recording?.close();
+        }
+      }().catchError((Object _) {}),
+    );
     super.dispose();
   }
 
@@ -2252,11 +2254,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   /// Whether `@` offers models to switch to. A LibreChat turn takes no
   /// mention, and a LibreChat chat goes on only with LibreChat's models.
-  bool get _modelMentionsAvailable {
-    final model = ref.read(selectedModelProvider);
-    if (model != null && isLibreChatModel(model)) return false;
-    return !isLibreChatConversation(ref.read(activeConversationProvider));
-  }
+  bool get _modelMentionsAvailable => chatModelMentionsAvailable(
+    ref.read(activeConversationProvider),
+    ref.read(selectedModelProvider),
+  );
 
   PromptCommandMatch? _resolvePromptCommand(
     String text,
@@ -2322,11 +2323,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// open chat but a LibreChat one takes LibreChat's models (and in that
   /// one `@` is off).
   List<Model> _filterModels(List<Model> models) {
-    final chatOpen = ref.read(activeConversationProvider) != null;
     return filterModelsForMention(
-      chatOpen
-          ? models.where((model) => !isLibreChatModel(model)).toList()
-          : models,
+      chatPickerModels(ref.read(activeConversationProvider), models),
       _currentPromptCommand,
     );
   }
@@ -2569,13 +2567,17 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // the user made (LibreChat keeps none on the chat, and a refresh of its
     // models would otherwise go back to the default).
     if (isLibreChatModel(model)) {
+      if (!applyChatModelPick(
+        ref,
+        model,
+        target: captureChatModelPickTarget(ref),
+      )) {
+        return;
+      }
       _controller.value = TextEditingValue(
         text: _controller.text.replaceRange(range.start, range.end, ''),
         selection: TextSelection.collapsed(offset: range.start),
       );
-      ref.read(isManualModelSelectionProvider.notifier).set(true);
-      ref.read(selectedModelProvider.notifier).set(model);
-      unawaited(saveChatModelChoice(ref, model));
       setState(() {
         _hasText = _controller.text.trim().isNotEmpty;
         _showPromptOverlay = false;
@@ -3550,7 +3552,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       mcpContent: kinds.mcpContent,
     );
   }
-
 
   List<IosKeyboardAttachmentActionConfig> _nativeKeyboardAttachmentActions({
     required AppLocalizations l10n,

@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:conduit_core/database/daos/chats_dao.dart'
+    show ServerChatBulkScope;
+import 'package:conduit_core/features/chat/providers/chat_data_session.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_backup.dart';
 import 'package:conduit_core/features/chat/services/chat_data_controls.dart';
@@ -10,19 +14,21 @@ import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'account_scope.dart';
 import 'event_bus.dart';
-import 'settled.dart';
 
 /// `data.*`: Chat Data Controls over core's `ChatDataControlsService` (the
 /// whole library's export and import, and the account-wide archive,
 /// unarchive, unshare and delete), and the realtime socket's health for
 /// Settings › Data & Connection.
 ///
-/// Each action captures the signed-in account when it starts, as the phone's
-/// page does when it opens, and core refuses to apply an answer once that
-/// account is no longer the one signed in.
+/// Each window acts only on the account and local work its summary showed.
 final class DataService {
-  DataService(this._container, {EventBus? events}) : _events = events {
+  DataService(
+    this._container, {
+    EventBus? events,
+    this.files = const ChatDataFiles(),
+  }) : _events = events {
     if (events != null) {
       _socket = _container.listen<SocketService?>(
         socketServiceProvider,
@@ -33,17 +39,14 @@ final class DataService {
   }
 
   final ProviderContainer _container;
+  final ChatDataFiles files;
   final EventBus? _events;
   StreamSubscription<SocketHealth>? _health;
   ProviderSubscription<SocketService?>? _socket;
 
-  /// The chats only on this computer that each window's last summary
-  /// counted, with the account it counted them for: a delete all refuses to
-  /// go ahead if one of them reached the server since (core's
-  /// `localWorkChanged`), as the phone's page holds them, and when the
-  /// window's summary was another account's or it was shown none, since
-  /// what it confirmed is not this account's.
-  final Expando<_Shown> _shown = Expando<_Shown>('data.summary');
+  /// No file selection, preview or delete confirmation crosses windows.
+  final _shown = Map<Object, _Shown>.identity();
+  ProviderSubscription<int>? _switches;
 
   /// The key for a caller that names no window (one window, or a test).
   static final Object _anyCaller = Object();
@@ -59,180 +62,190 @@ final class DataService {
   }
 
   Future<void> dispose() async {
+    _switches?.close();
+    _shown.clear();
     _socket?.close();
     _socket = null;
     await _health?.cancel();
   }
 
-  ChatDataControlsOwner? _owner() => captureChatDataControlsOwner(_container);
+  void forgetWindow(Object caller) => _shown.remove(caller);
 
-  ChatDataControlsOwner _requireOwner() =>
-      _owner() ??
-      (throw const RpcError(
-        code: ConduitErrorCodes.unauthenticated,
-        debugMessage: 'no Open WebUI account is in use',
-      ));
+  Future<ChatDataSummary> summary({Object? caller}) =>
+      _load(caller ?? _anyCaller);
 
-  Future<bool> _allowed(String action) async {
+  Future<ChatDataSummary> sync({Object? caller}) async {
+    final key = caller ?? _anyCaller;
+    final shown = _shown[key];
+    if (shown == null && caller != null ||
+        shown != null && !shown.session.current) {
+      throw _expired;
+    }
+    return _load(key, sync: true);
+  }
+
+  static const _expired = RpcError(
+    code: ConduitErrorCodes.sessionExpired,
+    args: {'reason': 'account'},
+  );
+
+  Future<ChatDataSummary> _load(Object key, {bool sync = false}) async {
+    // Release even an abandoned preview as soon as its account leaves.
+    _switches ??= _container.listen(
+      accountSwitchCountProvider,
+      (_, _) => _shown.clear(),
+    );
+    // A refresh for the same account only updates the counts: an action in
+    // flight and a preview not yet restored stay this caller's.
+    final kept = _shown[key];
+    final shown = kept != null && kept.session.current ? kept : _start(key);
+    final session = shown.session;
+    if (session.owner?.accountId == null) return const ChatDataSummary();
     try {
-      return await readSettled(
-        _container,
-        openWebUiChatActionAllowedProvider(action).future,
+      if (sync) await session.sync();
+      final scope = await session.scope();
+      final canExport = await session.allowed('export');
+      final canImport = await session.allowed('import');
+      final canDelete = await session.allowed('delete');
+      session.requireCurrent();
+      shown.scope = scope;
+      return ChatDataSummary(
+        available: true,
+        serverChats: scope.serverChats,
+        localOnly: scope.localOnlyChatIds.length,
+        unsent: scope.chatsWithUnsentWork,
+        running: scope.runningResponses,
+        canExport: canExport,
+        canImport: canImport,
+        canDelete: canDelete,
       );
-    } on Object {
-      return false;
+    } on ChatDataControlsException catch (error) {
+      if (error.failure == ChatDataControlsFailure.ownerChanged) throw _expired;
+      rethrow;
     }
   }
 
-  Future<ChatDataSummary> summary({Object? caller}) async {
-    final owner = _owner();
-    if (owner == null) return const ChatDataSummary();
-    final scope = await chatDataControlsServiceForOwner(
-      _container,
-      owner,
-    ).scope();
-    _shown[caller ?? _anyCaller] = (
-      owner: owner,
-      localOnly: scope.localOnlyChatIds.toSet(),
-    );
-    return ChatDataSummary(
-      available: true,
-      serverChats: scope.serverChats,
-      localOnly: scope.localOnlyChatIds.length,
-      unsent: scope.chatsWithUnsentWork,
-      running: scope.runningResponses,
-      canExport: await _allowed('export'),
-      canImport: await _allowed('import'),
-      canDelete: await _allowed('delete'),
-    );
-  }
-
-  /// Sends what this computer holds for the account and pulls, then counts.
-  Future<ChatDataSummary> sync({Object? caller}) async {
-    await syncChatDataControlsOwner(_container, _requireOwner());
-    return summary(caller: caller);
-  }
-
-  Future<DataActionResult> export(DataExportRequest request) async {
-    final owner = _requireOwner();
-    final sink = BackupFileSink(File(request.path));
-    try {
-      final result = await chatDataControlsServiceForOwner(
+  /// A new session for [key]; it ends when the caller closes, the account
+  /// switches, or a later summary finds it no longer current.
+  _Shown _start(Object key) {
+    final account = AccountScope.capture(_container);
+    late final _Shown shown;
+    shown = _Shown(
+      ChatDataSession(
         _container,
-        owner,
-      ).exportLibrary(sink);
-      // Core's last check passed after the sink committed: only now does the
-      // file take the place of whatever was there.
-      await sink.deliver();
-      return DataActionResult(count: result.chats);
+        files: files,
+        stillCurrent: () => identical(_shown[key], shown) && account.isCurrent,
+      ),
+    );
+    return _shown[key] = shown;
+  }
+
+  Future<DataActionResult> _act(
+    Object? caller,
+    Future<DataActionResult> Function(_Shown shown) action, {
+    bool deleting = false,
+  }) async {
+    final shown = _shown[caller ?? _anyCaller];
+    if (shown == null || shown.scope == null || !shown.session.current) {
+      return DataActionResult(
+        failure: deleting ? 'localWorkChanged' : 'ownerChanged',
+      );
+    }
+    if (shown.busy) return const DataActionResult(failure: 'failed');
+    shown.busy = true;
+    try {
+      final result = await action(shown);
+      shown.session.requireCurrent();
+      return result;
     } on ChatBackupException catch (error) {
-      await sink.abort();
-      return DataActionResult(failure: error.failure.name, index: error.index);
+      return shown.session.current
+          ? DataActionResult(failure: error.failure.name, index: error.index)
+          : const DataActionResult(failure: 'ownerChanged');
     } on ChatDataControlsException catch (error) {
-      await sink.abort();
       return DataActionResult(failure: error.failure.name);
     } on Object {
-      await sink.abort();
       return const DataActionResult(failure: 'failed');
+    } finally {
+      shown.busy = false;
     }
   }
 
-  Future<ChatImportPreview> _prepare(DataImportRequest request) async {
-    final file = File(request.path);
-    if (!file.existsSync()) {
-      throw const ChatBackupException(ChatBackupFailure.notJson);
-    }
-    if (file.lengthSync() > kMaxChatImportBytes) {
-      throw const ChatBackupException(ChatBackupFailure.fileTooLarge);
-    }
-    return prepareChatImportFile(_container, await file.readAsBytes());
+  void _requireFileSupport(bool supported) {
+    if (!supported) throw const RpcError(code: ConduitErrorCodes.unsupported);
   }
 
-  /// Reads and checks a backup and counts it, sending nothing (what the
-  /// confirmation names).
-  Future<DataActionResult> previewImport(DataImportRequest request) async {
-    try {
-      final preview = await _prepare(request);
+  Future<DataActionResult> export(
+    DataExportRequest request, {
+    Object? caller,
+  }) async {
+    _requireFileSupport(files.stage != null);
+    return _act(
+      caller,
+      (shown) async =>
+          DataActionResult(count: await shown.session.export(request.path)),
+    );
+  }
+
+  Future<DataActionResult> previewImport(
+    DataImportRequest request, {
+    Object? caller,
+  }) async {
+    _requireFileSupport(files.read != null);
+    return _act(caller, (shown) async {
+      shown.preview = null;
+      final preview = await shown.session.preview(request.path);
+      shown.session.requireCurrent();
+      shown.preview = (path: request.path, file: preview);
       return DataActionResult(count: preview.chats, messages: preview.messages);
-    } on ChatBackupException catch (error) {
-      return DataActionResult(failure: error.failure.name, index: error.index);
-    } on Object {
-      // A file that cannot be read: as the import itself answers it.
-      return const DataActionResult(failure: 'failed');
-    }
+    });
   }
 
-  Future<DataActionResult> import(DataImportRequest request) async {
-    final owner = _requireOwner();
-    try {
-      final preview = await _prepare(request);
-      final result = await chatDataControlsServiceForOwner(
-        _container,
-        owner,
-      ).importChats(preview);
-      if (chatDataControlsOwnerIsCurrent(_container, owner)) {
-        refreshConversationsCache(_container);
+  Future<DataActionResult> import(
+    DataImportRequest request, {
+    Object? caller,
+  }) async {
+    _requireFileSupport(files.read != null);
+    return _act(caller, (shown) async {
+      final pending = shown.preview;
+      // Consume before sending. Replaying after an uncertain result could
+      // otherwise create a second copy of every chat.
+      shown.preview = null;
+      if (pending == null || pending.path != request.path) {
+        return const DataActionResult(failure: 'failed');
       }
+      final result = await shown.session.restore(pending.file);
       return DataActionResult(
         count: result.imported,
         stored: result.stored,
-        messages: preview.messages,
+        messages: pending.file.messages,
       );
-    } on ChatBackupException catch (error) {
-      return DataActionResult(failure: error.failure.name, index: error.index);
-    } on ChatDataControlsException catch (error) {
-      return DataActionResult(failure: error.failure.name);
-    } on Object {
-      return const DataActionResult(failure: 'failed');
-    }
+    });
   }
 
-  Future<DataActionResult> archiveAll() =>
-      _bulk(ChatBulkChange.archive, (service) => service.archiveAll());
-
-  Future<DataActionResult> unarchiveAll() =>
-      _bulk(ChatBulkChange.unarchive, (service) => service.unarchiveAll());
-
-  Future<DataActionResult> unshareAll() =>
-      _bulk(ChatBulkChange.unshare, (service) => service.unshareAll());
-
-  Future<DataActionResult> deleteAll(
-    DataDeleteAll request, {
-    Object? caller,
-  }) async {
-    final shown = _shown[caller ?? _anyCaller];
-    if (shown == null ||
-        !chatDataControlsOwnerIsCurrent(_container, shown.owner)) {
-      return DataActionResult(
-        failure: ChatDataControlsFailure.localWorkChanged.name,
-      );
-    }
-    return _bulk(
-      ChatBulkChange.delete,
-      (service) => service.deleteAll(
-        discardUnsyncedWork: request.discardUnsent,
-        knownLocalOnlyChatIds: shown.localOnly,
-      ),
-    );
-  }
+  Future<DataActionResult> archiveAll({Object? caller}) =>
+      _bulk(caller, ChatBulkChange.archive);
+  Future<DataActionResult> unarchiveAll({Object? caller}) =>
+      _bulk(caller, ChatBulkChange.unarchive);
+  Future<DataActionResult> unshareAll({Object? caller}) =>
+      _bulk(caller, ChatBulkChange.unshare);
+  Future<DataActionResult> deleteAll(DataDeleteAll request, {Object? caller}) =>
+      _bulk(caller, ChatBulkChange.delete, discard: request.discardUnsent);
 
   Future<DataActionResult> _bulk(
-    ChatBulkChange change,
-    Future<ChatBulkOutcome> Function(ChatDataControlsService service) run,
-  ) async {
-    final owner = _requireOwner();
-    try {
-      final outcome = await run(
-        chatDataControlsServiceForOwner(_container, owner),
-      );
-      applyChatBulkOutcome(_container, owner, change, outcome);
-      return DataActionResult(count: outcome.changed);
-    } on ChatDataControlsException catch (error) {
-      return DataActionResult(failure: error.failure.name);
-    } on Object {
-      return const DataActionResult(failure: 'failed');
-    }
-  }
+    Object? caller,
+    ChatBulkChange change, {
+    bool discard = false,
+  }) => _act(
+    caller,
+    (shown) async => DataActionResult(
+      count: await shown.session.change(
+        change,
+        shown: shown.scope!,
+        discardUnsent: discard,
+      ),
+    ),
+    deleting: change == ChatBulkChange.delete,
+  );
 
   /// Live Updates › Retry: asks the realtime socket to connect now, as the
   /// phone's button does (core's `ensureConnected`, which the socket's own
@@ -279,13 +292,41 @@ final class DataService {
   }
 }
 
-typedef _Shown = ({ChatDataControlsOwner owner, Set<String> localOnly});
+final class _Shown {
+  _Shown(this.session);
+  final ChatDataSession session;
+  ServerChatBulkScope? scope;
+  ({String path, ChatImportPreview file})? preview;
+  bool busy = false;
+}
+
+/// The desktop's native picker yields paths in the daemon's filesystem.
+final localChatDataFiles = ChatDataFiles(
+  stage: (path) => BackupFileSink(File(path)),
+  read: (path) async {
+    final file = File(path);
+    if (!await file.exists()) {
+      throw const ChatBackupException(ChatBackupFailure.notJson);
+    }
+    if (await file.length() > kMaxChatImportBytes) {
+      throw const ChatBackupException(ChatBackupFailure.fileTooLarge);
+    }
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in file.openRead()) {
+      if (bytes.length + chunk.length > kMaxChatImportBytes) {
+        throw const ChatBackupException(ChatBackupFailure.fileTooLarge);
+      }
+      bytes.add(chunk);
+    }
+    return bytes.takeBytes();
+  },
+);
 
 /// A library backup written beside its destination and moved into place by
-/// [deliver], once the export has passed every check, so a cut-off or
+/// [publish], once the export has passed every check, so a cut-off or
 /// stopped export never leaves a file that looks complete, and never
 /// replaces the one that was there.
-final class BackupFileSink implements ChatBackupSink {
+final class BackupFileSink implements ChatBackupDestination {
   BackupFileSink(this._target)
     : _partial = File('${_target.path}.partial-${pid}_${_seq++}');
 
@@ -300,7 +341,7 @@ final class BackupFileSink implements ChatBackupSink {
   }
 
   /// Finishes writing. Core checks once more after this; the file is
-  /// handed over only by [deliver].
+  /// handed over only by [publish].
   @override
   Future<void> commit() async {
     final out = _out ??= _partial.openWrite();
@@ -324,7 +365,8 @@ final class BackupFileSink implements ChatBackupSink {
   }
 
   /// Moves the committed backup into place.
-  Future<void> deliver() async {
-    await _partial.rename(_target.path);
+  @override
+  void publish() {
+    _partial.renameSync(_target.path);
   }
 }

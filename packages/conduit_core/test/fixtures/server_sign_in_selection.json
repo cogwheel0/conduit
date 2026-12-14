@@ -1,0 +1,22 @@
+{
+  "selected": {
+    "id":"route-a", "name":"Test route", "url":"https://route.invalid/chat/",
+    "customHeaders":{"X-Route":"sample"}, "allowSelfSignedCertificates":true,
+    "mtlsCertificateChainPem":"synthetic-chain", "mtlsPrivateKeyPem":"synthetic-key",
+    "mtlsPrivateKeyPassword":"synthetic-label", "tailscaleRouting":"always"
+  },
+  "cases": [
+    {"change":{"url":"  HTTPS://ROUTE.invalid/chat///  ","name":"Renamed"},"matches":true},
+    {"change":{"id":"route-b"},"matches":false},
+    {"change":{"apiKey":"synthetic-stale"},"matches":false},
+    {"change":{"url":"https://route.invalid/Chat"},"matches":false},
+    {"change":{"url":"https://route.invalid:8040/chat"},"matches":false},
+    {"change":{"customHeaders":{}},"matches":false},
+    {"change":{"allowSelfSignedCertificates":false},"matches":false},
+    {"change":{"mtlsCertificateChainPem":null},"matches":false},
+    {"change":{"mtlsPrivateKeyPem":null},"matches":false},
+    {"change":{"mtlsPrivateKeyPassword":null},"matches":false},
+    {"change":{"tailscaleRouting":"auto"},"matches":false},
+    {"change":{"tailscaleRouting":"never"},"matches":false}
+  ]
+}

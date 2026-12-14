@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
@@ -152,6 +154,11 @@ _createFixture({
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+  });
 
   test(
     'initial direct discovery does not discard persisted selection',
@@ -367,7 +374,7 @@ void main() {
       expect(adapter.listCalls, settledDiscoveryCalls);
       expect(api.getModelsCalls, settledApiCalls);
       expect(settledDiscoveryCalls, lessThanOrEqualTo(3));
-      expect(settledApiCalls, lessThanOrEqualTo(2));
+      expect(settledApiCalls, inInclusiveRange(1, 2));
 
       // A same-session dependency rebuild may reread the cache, but it must not
       // schedule another API refresh for ownership that already completed one.

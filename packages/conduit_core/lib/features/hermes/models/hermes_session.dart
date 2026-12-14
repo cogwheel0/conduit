@@ -56,6 +56,23 @@ String? hermesSessionListTitle(HermesSessionSummary session) {
   return null;
 }
 
+String? hermesSessionRename(String? input) {
+  final title = input?.trim();
+  return title == null || title.isEmpty ? null : title;
+}
+
+/// History edits belong to the app driving the session. The gateway alone
+/// keeps the transcript and working directory needed for Undo and Restore.
+({bool branch, bool undo, bool rollback, bool export}) hermesSessionAbilities({
+  required bool gateway,
+  required bool readOnly,
+}) => (
+  branch: !readOnly,
+  undo: gateway && !readOnly,
+  rollback: gateway && !readOnly,
+  export: gateway,
+);
+
 /// Lightweight summary of a Hermes server-side session, for the sessions list.
 class HermesSessionSummary {
   const HermesSessionSummary({
@@ -96,6 +113,19 @@ class HermesSessionSummary {
   /// (`last_read_at`). Null when the gateway keeps none: an older one, or
   /// the API server's list.
   final bool? unread;
+
+  /// Sparse flag patch. Hermes keeps a pinned chat listed even when archived.
+  ({bool? pinned, bool? archived, bool? hidden}) flagChange({
+    bool? pinned,
+    bool? archived,
+    bool? hidden,
+  }) => (
+    pinned: this.pinned && (archived == true || hidden == true)
+        ? false
+        : pinned,
+    archived: archived,
+    hidden: hidden,
+  );
 
   HermesSessionSummary copyWith({
     String? title,

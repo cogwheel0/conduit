@@ -208,3 +208,15 @@ HermesApprovalCost? _parse(String text) {
   }
   return (summary: summary, cost: HermesApprovalCost.fromJson(stored));
 }
+
+/// Hermes offers at most four scopes. Past the spend limit only decisions
+/// for this call remain. Empty means the host uses its yes/no controls.
+List<String> hermesApprovalChoices(Object? raw, {required bool overLimit}) {
+  if (raw is! List) return const [];
+  return raw
+      .whereType<String>()
+      .where(const {'once', 'session', 'always', 'deny'}.contains)
+      .take(4)
+      .where((choice) => !overLimit || choice == 'once' || choice == 'deny')
+      .toList(growable: false);
+}

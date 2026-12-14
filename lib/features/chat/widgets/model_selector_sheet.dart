@@ -6,6 +6,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/utils/model_logos.dart'
     show modelLogoCatalogRevisionProvider;
 
@@ -45,7 +46,7 @@ import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
     show isTerminalAgentModel;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
-        ChatMutationOwnerToken,
+        ChatSendOwner,
         ModelControlState,
         captureOpenWebUiReasoningPickTarget,
         modelControlChoicesProvider,
@@ -90,7 +91,7 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
 
   /// The chat and account this sheet opened for: it can stay open while
   /// another chat opens under it, and a pick is only for this one.
-  late final ChatMutationOwnerToken _pickTarget;
+  late final ChatSendOwner _pickTarget;
 
   @override
   void initState() {
@@ -390,7 +391,8 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
                             pickTarget: _pickTarget,
                           ),
                           const SizedBox(height: Spacing.md),
-                          if (widget.onPick == null && effortPolicy.visible) ...[
+                          if (widget.onPick == null &&
+                              effortPolicy.visible) ...[
                             _ActionCard(
                               icon: Platform.isIOS
                                   ? CupertinoIcons.timer
@@ -663,7 +665,7 @@ class _ModelGroup extends ConsumerWidget {
   final List<Model> models;
   final Future<void> Function(String modelId) onTogglePinnedModel;
   final String? selectedModelId;
-  final ChatMutationOwnerToken pickTarget;
+  final ChatSendOwner pickTarget;
   final ScrollController? scrollController;
   final ValueChanged<Model>? onPick;
 
@@ -798,11 +800,7 @@ class _ModelGroup extends ConsumerWidget {
               if (onPick != null) {
                 onPick(model);
               } else {
-                // An explicit choice, which a late default or New Chat must
-                // not replace.
-                if (applyChatModelPick(ref, model, target: pickTarget)) {
-                  ref.read(isManualModelSelectionProvider.notifier).set(true);
-                }
+                applyChatModelPick(ref, model, target: pickTarget);
               }
               Navigator.of(context).pop();
             },

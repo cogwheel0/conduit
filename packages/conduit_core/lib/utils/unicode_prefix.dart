@@ -1,3 +1,14 @@
+/// Keeps a UTF-16 length budget without leaving half a surrogate pair
+/// for a JSON reader to decode.
+String takeUtf16Prefix(String value, int maxUnits) {
+  if (maxUnits < 0) throw RangeError.value(maxUnits, 'maxUnits');
+  if (value.length <= maxUnits) return value;
+  if (maxUnits == 0) return '';
+  final last = value.codeUnitAt(maxUnits - 1);
+  final end = last >= 0xD800 && last <= 0xDBFF ? maxUnits - 1 : maxUnits;
+  return value.substring(0, end);
+}
+
 /// Returns at most [maxScalars] Unicode scalar values from the start of
 /// [value].
 ///

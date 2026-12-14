@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
@@ -26,6 +25,8 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+import 'support/recording_note_adapter.dart';
 
 const _testUser = User(
   id: 'user-1',
@@ -1226,7 +1227,7 @@ void main() {
 
     late AppDatabase db;
     late ApiService api;
-    late _RecordingAdapter wire;
+    late RecordingNoteAdapter wire;
     late ProviderContainer container;
     late Object opening;
     var epoch = Object();
@@ -1279,7 +1280,7 @@ void main() {
 
     setUp(() {
       db = AppDatabase(NativeDatabase.memory());
-      wire = _RecordingAdapter();
+      wire = RecordingNoteAdapter();
       api = ApiService(
         serverConfig: const ServerConfig(
           id: 'test',
@@ -1397,7 +1398,7 @@ void main() {
 
     late AppDatabase db;
     late ApiService api;
-    late _RecordingAdapter wire;
+    late RecordingNoteAdapter wire;
     late ProviderContainer container;
     var epoch = Object();
     var user = _testUser;
@@ -1436,7 +1437,7 @@ void main() {
 
     setUp(() {
       db = AppDatabase(NativeDatabase.memory());
-      wire = _RecordingAdapter();
+      wire = RecordingNoteAdapter();
       api = ApiService(
         serverConfig: const ServerConfig(
           id: 'test',
@@ -1734,7 +1735,10 @@ class _FakeNotesApiService extends ApiService {
   final updatedIds = <String>[];
 
   @override
-  Future<(List<Map<String, dynamic>>, bool)> getNotes({int? page}) async {
+  Future<(List<Map<String, dynamic>>, bool)> getNotes({
+    int? page,
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
     notesListRequests++;
     final gate = notesGate;
     if (gate != null) {
@@ -1856,47 +1860,4 @@ Note _buildNote({
       isPinned: isPinned,
     ),
   );
-}
-
-/// Answers every request with a note the account may edit, recording which
-/// bearer token each one carried.
-class _RecordingAdapter implements HttpClientAdapter {
-  final authorizations = <String>[];
-
-  /// What the server currently says about the note; defaults to a writable
-  /// one for [shared-1].
-  Map<String, dynamic>? body;
-
-  /// When set, a response waits for it, so a test can change account while a
-  /// request is in flight.
-  Future<void>? hold;
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<List<int>>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    authorizations.add('${options.headers['Authorization']}');
-    final gate = hold;
-    if (gate != null) await gate;
-    return ResponseBody.fromString(
-      jsonEncode(
-        body ??
-            {
-              'id': 'shared-1',
-              'user_id': 'creator-9',
-              'write_access': true,
-              'access_grants': <Map<String, dynamic>>[],
-            },
-      ),
-      200,
-      headers: {
-        Headers.contentTypeHeader: [Headers.jsonContentType],
-      },
-    );
-  }
-
-  @override
-  void close({bool force = false}) {}
 }

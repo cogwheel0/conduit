@@ -4,9 +4,14 @@ mixin _FoldersTagsApi on _ApiServiceBase {
   // Folders
   /// Returns a record with (folders data, feature enabled flag).
   /// When the folders feature is disabled server-side (403), returns ([], false).
-  Future<(List<Map<String, dynamic>>, bool)> getFolders() async {
+  Future<(List<Map<String, dynamic>>, bool)> getFolders({
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
     try {
-      final response = await _dio.get('/api/v1/folders/');
+      final response = await _dio.get(
+        '/api/v1/folders/',
+        options: _withAuthSnapshot(Options(), authSnapshot),
+      );
       DebugLogger.log(
         'fetch-status',
         scope: 'api/folders',
@@ -89,9 +94,14 @@ mixin _FoldersTagsApi on _ApiServiceBase {
   /// `owner_name` and `permission` (`read`|`write`). Children of a shared
   /// folder are included by the server. Returns `[]` on 403 (feature off) and
   /// 404 (server predates the route).
-  Future<List<Map<String, dynamic>>> getSharedFolders() async {
+  Future<List<Map<String, dynamic>>> getSharedFolders({
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
     try {
-      final response = await _dio.get('/api/v1/folders/shared');
+      final response = await _dio.get(
+        '/api/v1/folders/shared',
+        options: _withAuthSnapshot(Options(), authSnapshot),
+      );
       return _coerceRawMapList(response.data);
     } on DioException catch (e) {
       final code = e.response?.statusCode;
@@ -153,6 +163,7 @@ mixin _FoldersTagsApi on _ApiServiceBase {
     String? parentId,
     Map<String, dynamic>? data,
     Map<String, dynamic>? meta,
+    ApiAuthSnapshot? authSnapshot,
   }) async {
     _traceApi('Creating folder: $name');
     final response = await _dio.post(
@@ -163,6 +174,7 @@ mixin _FoldersTagsApi on _ApiServiceBase {
         'data': ?data,
         'meta': ?meta,
       },
+      options: _withAuthSnapshot(Options(), authSnapshot),
     );
     return response.data as Map<String, dynamic>;
   }
@@ -188,6 +200,14 @@ mixin _FoldersTagsApi on _ApiServiceBase {
     String? name,
     Map<String, dynamic>? data,
     Map<String, dynamic>? meta,
+  }) => updateFolderForSession(id, name: name, data: data, meta: meta);
+
+  Future<Map<String, dynamic>?> updateFolderForSession(
+    String id, {
+    String? name,
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? meta,
+    ApiAuthSnapshot? authSnapshot,
   }) async {
     _traceApi('Updating folder: $id');
     final payload = <String, dynamic>{
@@ -201,26 +221,37 @@ mixin _FoldersTagsApi on _ApiServiceBase {
     final response = await _dio.post(
       '/api/v1/folders/$id/update',
       data: payload,
+      options: _withAuthSnapshot(Options(), authSnapshot),
     );
     final responseData = response.data;
     return responseData is Map<String, dynamic> ? responseData : null;
   }
 
-  Future<void> updateFolderParent(String id, String? parentId) async {
+  Future<void> updateFolderParent(
+    String id,
+    String? parentId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
     _traceApi('Updating folder parent: $id -> $parentId');
     await _dio.post(
       '/api/v1/folders/$id/update/parent',
       data: {'parent_id': parentId},
+      options: _withAuthSnapshot(Options(), authSnapshot),
     );
   }
 
   /// Whether the folder shows its contents in the sidebar, which the server
   /// keeps for the folder's owner.
-  Future<void> updateFolderExpanded(String id, bool isExpanded) async {
+  Future<void> updateFolderExpanded(
+    String id,
+    bool isExpanded, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
     _traceApi('Updating folder expanded: $id -> $isExpanded');
     await _dio.post(
       '/api/v1/folders/$id/update/expanded',
       data: {'is_expanded': isExpanded},
+      options: _withAuthSnapshot(Options(), authSnapshot),
     );
   }
 

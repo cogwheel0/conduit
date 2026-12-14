@@ -15,6 +15,8 @@ import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 
 import 'package:conduit_core/sync/sync_api_client.dart';
+import 'package:conduit_core/sync/outbox_drainer.dart'
+    show OutboxDeferralException;
 
 /// Note pull overlap window in server NANOSECONDS (CDT-RFC-001 D-11, R-09).
 ///
@@ -254,6 +256,9 @@ class NotePushSync {
   /// unknown; read when an op replays, as the server can change meanwhile.
   final bool? Function()? _notePagesServer;
 
+  SyncApiClient _ownedClient() =>
+      _client.ownedBy(_db) ?? (throw const _NoteSessionUnavailable());
+
   // ---- noteCreate (§7.3 analog) ----
 
   /// Pushes a new local note [localId], remaps it to the server id, clears the
@@ -271,6 +276,7 @@ class NotePushSync {
       return localId;
     }
 
+    final client = _ownedClient();
     return _noteLocks.runExclusive(localId, () async {
       final note = await _db.notesDao.getNote(localId);
       if (note == null || note.deleted) {
@@ -280,7 +286,7 @@ class NotePushSync {
       // A conflict copy of a note read from a 0.12.5 server carries its
       // pages; the server refuses those in a create and rebuilds them anyway.
       final data = noteDataForCreate(decodeNoteData(note.data));
-      final resp = await _client.createNote(
+      final resp = await client.createNote(
         title: note.title,
         data: data,
         // Own-notes sync NEVER sends meta/access_grants (D-11): meta round-trips
@@ -331,13 +337,15 @@ class NotePushSync {
   /// whole, as builds before page-aware edits did, has that edit kept as a
   /// conflict copy.
   Future<void> pushNoteUpdate(String noteId, Map<String, dynamic> patch) async {
+    final client = _ownedClient();
+    final accountId = _currentAccountId?.call();
     await _noteLocks.runExclusive(noteId, () async {
       final note = await _db.notesDao.getNote(noteId);
       if (note == null || note.deleted) {
         // A noteDelete op will handle a tombstoned/absent note.
         return;
       }
-      if (!await _mayReplayEdit(note)) {
+      if (!await _mayReplayEdit(client, note, accountId)) {
         // The draft stays in the row, dirty. Parking is the same outcome the
         // server's own 403 produces, reached without sending the edit.
         throw SyncTerminalException(
@@ -364,12 +372,12 @@ class NotePushSync {
           : const <_NoteContentSave>[];
       Map<String, dynamic>? resp;
       if (saves.isEmpty) {
-        resp = await _client.updateNote(noteId, {'title': note.title});
+        resp = await client.updateNote(noteId, {'title': note.title});
       }
       for (final save in saves) {
         // A retry after a later page failed sends the earlier ones again,
         // which leaves them as they are.
-        resp = await _sendContentSave(noteId, note.title, save);
+        resp = await _sendContentSave(client, noteId, note.title, save);
         if (resp == null) break;
       }
       if (resp == null) {
@@ -470,8 +478,7 @@ class NotePushSync {
     if (pagesServer == true) {
       return <_NoteContentSave>[
         _NoteContentSave(
-          linked ??
-              noteContentUpdateBody(content, pageId: kNoteMainPageId),
+          linked ?? noteContentUpdateBody(content, pageId: kNoteMainPageId),
         ),
       ];
     }
@@ -485,12 +492,13 @@ class NotePushSync {
   }
 
   Future<Map<String, dynamic>?> _sendContentSave(
+    SyncApiClient client,
     String noteId,
     String title,
     _NoteContentSave save,
   ) async {
     try {
-      return await _client.updateNote(noteId, {'title': title, ...save.body});
+      return await client.updateNote(noteId, {'title': title, ...save.body});
     } on SyncRejectedException catch (error) {
       final fallback = save.ifRejected;
       if (fallback == null) rethrow;
@@ -499,7 +507,7 @@ class NotePushSync {
         scope: 'sync/notes',
         data: {'noteId': noteId, 'status': error.statusCode},
       );
-      return _client.updateNote(noteId, {'title': title, ...fallback});
+      return client.updateNote(noteId, {'title': title, ...fallback});
     }
   }
 
@@ -508,8 +516,11 @@ class NotePushSync {
   /// queued may be gone; an account's own note skips the extra request. Caller
   /// holds the note lock. A 404 reads as "may send" so the update's own 404
   /// handling stays the single place for it.
-  Future<bool> _mayReplayEdit(NoteRow note) async {
-    final accountId = _currentAccountId?.call();
+  Future<bool> _mayReplayEdit(
+    SyncApiClient client,
+    NoteRow note,
+    String? accountId,
+  ) async {
     if (noteRowIsOwnedBy(note, accountId: accountId)) {
       return noteRowWriteAccess(note, accountId: accountId) !=
           NoteWriteAccess.denied;
@@ -518,7 +529,7 @@ class NotePushSync {
     // must be seen, so shared notes always ask.
     final Map<String, dynamic>? detail;
     try {
-      detail = await _client.getNoteRaw(note.id);
+      detail = await client.getNoteRaw(note.id);
     } on SyncTerminalException catch (error) {
       if (error.statusCode == 403) {
         await _db.notesDao.storeNoteAccessProjection(
@@ -552,8 +563,9 @@ class NotePushSync {
   /// local rows. 401/403 propagates so the drainer parks the op (rows stay
   /// tombstoned).
   Future<void> pushNoteDelete(String noteId) async {
+    final client = _ownedClient();
     await _noteLocks.runExclusive(noteId, () async {
-      await _client.deleteNote(noteId);
+      await client.deleteNote(noteId);
       await _db.notesDao.purgeReconciledNote(noteId);
     });
   }
@@ -567,8 +579,9 @@ class NotePushSync {
   /// the pin dirty axis on success. Does NOT touch the title/data/updated_at
   /// axes.
   Future<void> pushNotePin(String noteId, {required bool desired}) async {
+    final client = _ownedClient();
     await _noteLocks.runExclusive(noteId, () async {
-      final raw = await _client.getNoteRaw(noteId);
+      final raw = await client.getNoteRaw(noteId);
       if (raw == null) {
         // 404: gone server-side; nothing to pin.
         DebugLogger.warning(
@@ -583,8 +596,8 @@ class NotePushSync {
       }
       var livePinned = raw['is_pinned'] == true;
       if (livePinned != desired) {
-        await _client.togglePinNote(noteId);
-        final confirmedRaw = await _client.getNoteRaw(noteId);
+        await client.togglePinNote(noteId);
+        final confirmedRaw = await client.getNoteRaw(noteId);
         if (confirmedRaw == null) {
           DebugLogger.warning(
             'pin-confirm-404',
@@ -661,4 +674,8 @@ class _NoteContentSave {
 
   final Map<String, dynamic> body;
   final Map<String, dynamic>? ifRejected;
+}
+
+final class _NoteSessionUnavailable implements OutboxDeferralException {
+  const _NoteSessionUnavailable();
 }

@@ -1,0 +1,9 @@
+[
+  {"text":"🌿","limit":0,"prefix":""},
+  {"text":"🌿","limit":1,"prefix":""},
+  {"text":"🌿","limit":2,"prefix":"🌿"},
+  {"text":"a🌿b","limit":2,"prefix":"a"},
+  {"text":"a🌿b","limit":3,"prefix":"a🌿"},
+  {"text":"abc","limit":2,"prefix":"ab"},
+  {"text":"abc","limit":5,"prefix":"abc"}
+]

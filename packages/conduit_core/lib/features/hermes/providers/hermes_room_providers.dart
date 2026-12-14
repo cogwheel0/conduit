@@ -23,20 +23,20 @@ const Duration kHermesRoomPollInterval = Duration(seconds: 2);
 /// a gateway without rooms, which hides the sidebar section. A read that
 /// failed for another reason is an error, which also hides the section
 /// until the sidebar is refreshed.
-final hermesRoomCapabilitiesProvider = FutureProvider<HermesRoomCapabilities?>(
-  (ref) async {
-    final service = ref.watch(hermesApiServiceProvider);
-    if (service is! HermesDesktopApiService) return null;
-    ref.watch(hermesDesktopContractProvider);
-    try {
-      return await service.roomCapabilities();
-    } on HermesDesktopRpcException catch (error) {
-      // Only a gateway without the method has no rooms.
-      if (error.code == -32601) return null;
-      rethrow;
-    }
-  },
-);
+final hermesRoomCapabilitiesProvider = FutureProvider<HermesRoomCapabilities?>((
+  ref,
+) async {
+  final service = ref.watch(hermesApiServiceProvider);
+  if (service is! HermesDesktopApiService) return null;
+  ref.watch(hermesDesktopContractProvider);
+  try {
+    return await service.roomCapabilities();
+  } on HermesDesktopRpcException catch (error) {
+    // Only a gateway without the method has no rooms.
+    if (error.code == -32601) return null;
+    rethrow;
+  }
+});
 
 /// Whether the Hermes sidebar tab shows its Rooms section expanded.
 class HermesShowRoomsNotifier extends Notifier<bool> {
@@ -62,10 +62,9 @@ class HermesShowRoomsNotifier extends Notifier<bool> {
   }
 }
 
-final hermesShowRoomsProvider =
-    NotifierProvider<HermesShowRoomsNotifier, bool>(
-      HermesShowRoomsNotifier.new,
-    );
+final hermesShowRoomsProvider = NotifierProvider<HermesShowRoomsNotifier, bool>(
+  HermesShowRoomsNotifier.new,
+);
 
 /// The room on screen, which the sidebar marks as selected.
 class HermesOpenRoomNotifier extends Notifier<String?> {
@@ -130,6 +129,14 @@ class HermesRoomView {
   HermesRoom? get room => snapshot?.room;
   HermesRoomContext? get context => snapshot?.context;
   HermesRoomDriverStatus? get driver => snapshot?.driver;
+
+  ({bool manage, bool discuss, bool stop}) get actions => hermesRoomActions(
+    present: room != null,
+    gone: gone,
+    driver: driver != null,
+    working: driver?.working ?? false,
+    memberActive: driver?.memberActivity.isNotEmpty ?? false,
+  );
 
   HermesRoomView copyWith({
     HermesRoomState? snapshot,

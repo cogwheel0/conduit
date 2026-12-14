@@ -1,0 +1,35 @@
+{
+  "about": "Menu lists are sets of enabled flags. Unless overridden, a durable own chat has an API, network, import, export, folders and markUnread support, no link or link capability. Null permission means loading. Flags are the true ChatSummary booleans before any window selection. Times are offsets from updatedAt in seconds. The drawer also gates Mark as Unread on chat menu support.",
+  "menus": [
+    {"case":"Open WebUI owner","storage":"openWebUi","enabled":["share","duplicate","move","markUnread","generateTitle","export","tags"]},
+    {"case":"offline owner","storage":"openWebUi","online":false,"enabled":["share","move","markUnread","generateTitle","export","tags"]},
+    {"case":"permissions pending","storage":"openWebUi","import":null,"export":null,"enabled":["share","move","markUnread","generateTitle","tags"]},
+    {"case":"restricted server","storage":"openWebUi","import":false,"export":false,"folders":false,"markUnread":false,"enabled":["share","generateTitle","tags"]},
+    {"case":"another user's folder chat","storage":"openWebUi","otherOwner":true,"enabled":["export"]},
+    {"case":"temporary chat","storage":"openWebUi","id":"local:draft","enabled":[]},
+    {"case":"LibreChat without links","storage":"libreChat","enabled":["duplicate"]},
+    {"case":"LibreChat with links","storage":"libreChat","sharedLinks":true,"enabled":["share","duplicate"]},
+    {"case":"LibreChat offline existing link","storage":"libreChat","online":false,"shared":true,"enabled":["share"]},
+    {"case":"LibreChat offline without links","storage":"libreChat","online":false,"enabled":[]},
+    {"case":"Direct and Apple local database","storage":"directLocal","sharedLinks":true,"enabled":[]},
+    {"case":"native Hermes session","storage":"hermes","id":"local:hermes_test","enabled":[]}
+  ],
+  "drawer": [
+    {"read":true,"unread":false,"canMarkUnread":true},
+    {"read":true,"searching":true,"unread":false,"canMarkUnread":false},
+    {"read":false,"unread":true,"canMarkUnread":false},
+    {"read":false,"selected":true,"unread":false,"canMarkUnread":false},
+    {"read":false,"generating":true,"unread":false,"canMarkUnread":true}
+  ],
+  "summaries": [
+    {"case":"never read","flags":["unread"]},
+    {"case":"read at last update","readOffset":0,"flags":[]},
+    {"case":"read after last update","readOffset":1,"flags":[]},
+    {"case":"changed after reading","readOffset":-1,"shared":true,"pinned":true,"flags":["pinned","shared","unread"]},
+    {"case":"answering suppresses unread","answering":true,"approval":true,"flags":["answering","awaitingApproval"]},
+    {"case":"owner unknown to current account","owner":"other","archived":true,"flags":["archived","readOnly","unread"]},
+    {"case":"account still loading","owner":"self","loading":true,"flags":["readOnly","unread"]},
+    {"case":"own chat","owner":"self","flags":["unread"]},
+    {"case":"device storage","device":true,"flags":["unread","onDevice"]}
+  ]
+}

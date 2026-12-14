@@ -2769,7 +2769,9 @@ final class HermesTranscriptPagingState {
     honoredLatest: honoredLatest ?? this.honoredLatest,
     byCursor: byCursor,
     isLoadingOlder: isLoadingOlder ?? this.isLoadingOlder,
-    olderRequest: clearOlderRequest ? null : (olderRequest ?? this.olderRequest),
+    olderRequest: clearOlderRequest
+        ? null
+        : (olderRequest ?? this.olderRequest),
   );
 }
 
@@ -3109,20 +3111,12 @@ class HermesSessionsController
   /// Archives [session] (unpinned, or Hermes would keep listing it) or
   /// brings it back.
   Future<void> setArchived(HermesSessionSummary session, bool archived) =>
-      _setFlags(
-        session,
-        archived: archived,
-        pinned: archived && session.pinned ? false : null,
-      );
+      _setFlags(session, archived: archived);
 
   /// Hides [session] from every list (it stays reachable from Hermes
   /// settings) or shows it again.
   Future<void> setHidden(HermesSessionSummary session, bool hidden) =>
-      _setFlags(
-        session,
-        hidden: hidden,
-        pinned: hidden && session.pinned ? false : null,
-      );
+      _setFlags(session, hidden: hidden);
 
   /// Marks [session] read or [unread] on the gateway, which keeps read
   /// state for every app that shows the session. Refused for a session whose
@@ -3172,6 +3166,11 @@ class HermesSessionsController
     }
     final service = _service;
     if (service == null) return;
+    final flags = session.flagChange(
+      pinned: pinned,
+      archived: archived,
+      hidden: hidden,
+    );
     final scope = hermesSetAsideScope(service.config);
     // No Hermes list shows a hidden chat, and the API server lists no
     // archived ones: this device keeps the way back to them. The record
@@ -3208,9 +3207,9 @@ class HermesSessionsController
       sessionId: session.id,
       change: () => service.setSessionFlags(
         session.id,
-        pinned: pinned,
-        archived: archived,
-        hidden: hidden,
+        pinned: flags.pinned,
+        archived: flags.archived,
+        hidden: flags.hidden,
       ),
     );
     // Saved again: a lookup that ran before the change was marked may have
@@ -3248,9 +3247,9 @@ class HermesSessionsController
     final current = state.asData?.value;
     if (current != null) {
       final updated = session.copyWith(
-        pinned: pinned,
-        archived: archived,
-        hidden: hidden,
+        pinned: flags.pinned,
+        archived: flags.archived,
+        hidden: flags.hidden,
       );
       state = AsyncData(
         _hermesListedBy(

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -71,6 +72,41 @@ void main() {
 
   Future<void> configure(List<String> ids) =>
       storage.saveServerConfigs(ids.map(server).toList(growable: false));
+
+  test(
+    'a live token certified only for another saved account is refused',
+    () async {
+      await configure(['a', 'b']);
+      await storage.setActiveServerId('a');
+      const markers = PreferencesOpenWebUiAccountOwnerMarkerStore();
+      await markers.write(
+        'b',
+        openWebUiAccountOwnerMarker(token: 'session-for-b', userId: 'reader')!,
+      );
+      await storage.saveAuthToken('session-for-b');
+      check(await storage.getAuthTokenStrict()).isNull();
+      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'b');
+      check(await storage.vaultedTokenFor('a')).isNull();
+    },
+  );
+
+  test(
+    'switching before the first token read keeps the selected vault intact',
+    () async {
+      await configure(['a', 'b', 'c']);
+      await storage.setActiveServerId('a');
+      await SecureCredentialStorage(instance: secureStore)
+          .saveServerToken('a', 'saved-a');
+      const markers = PreferencesOpenWebUiAccountOwnerMarkerStore();
+      await markers.write(
+        'b',
+        openWebUiAccountOwnerMarker(token: 'session-b', userId: 'reader')!,
+      );
+      await storage.saveAuthToken('session-b');
+      await storage.switchActiveServer(fromServerId: 'a', toServerId: 'c');
+      check(await storage.vaultedTokenFor('a')).equals('saved-a');
+    },
+  );
 
   group('switchActiveServer', () {
     test(

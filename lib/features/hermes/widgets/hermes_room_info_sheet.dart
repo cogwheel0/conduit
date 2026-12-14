@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesApiServiceProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
 
@@ -15,6 +17,7 @@ import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/sheet_handle.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import 'hermes_room_avatars.dart';
+import 'hermes_room_create_sheet.dart' show HermesCodePointLengthFormatter;
 
 /// What the info sheet asks the room page to do once it closes.
 enum HermesRoomInfoAction { stop, disband }
@@ -90,31 +93,18 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
   }
 
   HermesRoomContext get _draft => HermesRoomContext(
-    purpose: _purpose.text.trim(),
-    notes: _notes.text.trim(),
+    purpose: _purpose.text,
+    notes: _notes.text,
     routing: _routing,
-    leadMemberId: _routing == HermesRoomRouting.lead ? _lead : null,
-  );
-
-  bool get _dirty {
-    final saved = _saved;
-    final draft = _draft;
-    return saved != null &&
-        (draft.purpose != saved.purpose.trim() ||
-            draft.notes != saved.notes.trim() ||
-            draft.routing != saved.routing ||
-            draft.leadMemberId != saved.leadMemberId);
-  }
-
-  bool get _notesTooLong =>
-      hermesRoomNotesBytes(_notes.text) > kMaxHermesRoomNotesBytes;
-
-  bool get _valid =>
-      !_notesTooLong &&
-      (_routing != HermesRoomRouting.lead || _lead != null);
+    leadMemberId: _lead,
+  ).normalized();
 
   Future<void> _save() async {
-    if (!_dirty || !_valid || _saving) return;
+    if (_saving ||
+        !_draft.canSaveOver(_saved) ||
+        !ref.read(hermesRoomProvider(widget.roomId)).actions.manage) {
+      return;
+    }
     final l10n = AppLocalizations.of(context)!;
     final draft = _draft;
     setState(() {
@@ -143,6 +133,7 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
 
   Future<void> _rename(HermesRoom room) async {
     final l10n = AppLocalizations.of(context)!;
+    final owner = ref.read(hermesApiServiceProvider);
     final name = await ThemedDialogs.promptTextInput(
       context,
       title: l10n.hermesRoomRenameTitle,
@@ -150,11 +141,15 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
       initialValue: room.name,
       confirmText: l10n.rename,
     );
-    if (name == null || name.trim().isEmpty || !mounted) return;
+    final title = hermesRoomName(name);
+    if (title == null ||
+        !mounted ||
+        !identical(owner, ref.read(hermesApiServiceProvider)) ||
+        !ref.read(hermesRoomProvider(widget.roomId)).actions.manage) {
+      return;
+    }
     try {
-      await ref
-          .read(hermesRoomProvider(widget.roomId).notifier)
-          .rename(name.trim());
+      await ref.read(hermesRoomProvider(widget.roomId).notifier).rename(title);
     } catch (error) {
       if (!mounted) return;
       final detail = hermesRoomRefusalDetail(error);
@@ -184,11 +179,11 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
       view.driver?.memberActivity ?? const [],
       DateTime.now(),
     );
-    final modes = view.driver?.routingModes;
+    final actions = view.actions;
+    final draft = _draft;
+    final editable = actions.manage && !_saving && _saved != null;
     final routing = _routing;
-    final offersAuto =
-        routing == HermesRoomRouting.auto ||
-        (modes?.contains(HermesRoomRouting.auto) ?? false);
+    final modes = hermesRoomRoutingModes(routing, view.driver?.routingModes);
     final label = AppTypography.bodySmallStyle.copyWith(
       color: theme.textSecondary,
       fontWeight: FontWeight.w600,
@@ -241,7 +236,7 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
                     icon: Icons.edit_outlined,
                     tooltip: l10n.rename,
                     isCompact: true,
-                    onPressed: view.gone ? null : () => _rename(room),
+                    onPressed: actions.manage ? () => _rename(room) : null,
                   ),
                 ],
               ),
@@ -253,7 +248,12 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
                 controller: _purpose,
                 placeholder: l10n.hermesRoomPurposeHint,
                 maxLength: kMaxHermesRoomPurposeCharacters,
-                enabled: !_saving && _saved != null,
+                inputFormatters: const [
+                  HermesCodePointLengthFormatter(
+                    kMaxHermesRoomPurposeCharacters,
+                  ),
+                ],
+                enabled: editable,
                 textCapitalization: TextCapitalization.sentences,
               ),
               const SizedBox(height: Spacing.md),
@@ -266,10 +266,10 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
                 minLines: 3,
                 maxLines: 8,
                 keyboardType: TextInputType.multiline,
-                enabled: !_saving && _saved != null,
+                enabled: editable,
                 textCapitalization: TextCapitalization.sentences,
               ),
-              if (_notesTooLong) ...[
+              if (draft.notesTooLong) ...[
                 const SizedBox(height: Spacing.xxs),
                 Text(
                   l10n.hermesRoomNotesTooLong,
@@ -283,19 +283,18 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
                 AdaptiveSegmentedControl(
                   key: const ValueKey<String>('hermes-room-routing'),
                   labels: [
-                    l10n.hermesRoomEveryone,
-                    l10n.hermesRoomRoutingLead,
-                    if (offersAuto) l10n.hermesRoomRoutingAuto,
+                    for (final mode in modes)
+                      switch (mode) {
+                        HermesRoomRouting.everyone => l10n.hermesRoomEveryone,
+                        HermesRoomRouting.lead => l10n.hermesRoomRoutingLead,
+                        HermesRoomRouting.auto => l10n.hermesRoomRoutingAuto,
+                      },
                   ],
-                  selectedIndex: switch (routing) {
-                    HermesRoomRouting.everyone => 0,
-                    HermesRoomRouting.lead => 1,
-                    HermesRoomRouting.auto => 2,
-                  },
-                  enabled: !_saving,
+                  selectedIndex: modes.indexOf(routing),
+                  enabled: editable,
                   onValueChanged: (index) => setState(() {
-                    _routing = HermesRoomRouting.values[index];
-                    _lead ??= room.members.firstOrNull?.memberId;
+                    _routing = modes[index];
+                    _lead = hermesRoomLeadOnRoutingChange(_lead, room.members);
                   }),
                 ),
                 const SizedBox(height: Spacing.xs),
@@ -316,7 +315,7 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
                 text: l10n.save,
                 isFullWidth: true,
                 isLoading: _saving,
-                onPressed: _dirty && _valid && !view.gone ? _save : null,
+                onPressed: editable && draft.canSaveOver(_saved) ? _save : null,
               ),
               const SizedBox(height: Spacing.lg),
               Text(l10n.hermesRoomMembers, style: label),
@@ -327,13 +326,13 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
                   lead:
                       routing == HermesRoomRouting.lead &&
                       _lead == member.memberId,
-                  onPickLead: routing == HermesRoomRouting.lead && !_saving
+                  onPickLead: routing == HermesRoomRouting.lead && editable
                       ? () => setState(() => _lead = member.memberId)
                       : null,
                 ),
               Text(l10n.hermesRoomMembersFixed, style: hint),
               const SizedBox(height: Spacing.lg),
-              if (view.driver != null && !view.gone) ...[
+              if (actions.discuss) ...[
                 ConduitButton(
                   key: const ValueKey<String>('hermes-room-info-stop'),
                   text: l10n.hermesRoomStopWork,
@@ -344,7 +343,7 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
                 ),
                 const SizedBox(height: Spacing.sm),
               ],
-              if (!view.gone)
+              if (actions.manage)
                 ConduitButton(
                   key: const ValueKey<String>('hermes-room-disband'),
                   text: l10n.hermesRoomDisband,

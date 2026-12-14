@@ -1,0 +1,13 @@
+[
+  {"case":"missing name","existing":[],"name":"","value":"","issue":"nameRequired"},
+  {"case":"invalid name before invalid value","existing":[],"name":"X Sample","value":"\n","issue":"invalidName"},
+  {"case":"reserved before duplicate","existing":["host"],"name":"Host","value":"","issue":"reservedName","headerName":"Host"},
+  {"case":"duplicate before invalid value","existing":["X-Color"],"name":"x-COLOR","value":"\n","issue":"duplicateName","headerName":"x-COLOR"},
+  {"case":"provider allows connection","existing":[],"name":"Connection","value":"close","issue":null},
+  {"case":"MCP reserves connection","mcp":true,"existing":[],"name":"Connection","value":"close","issue":"reservedName","headerName":"Connection"},
+  {"case":"MCP inherits reserved names","mcp":true,"existing":[],"name":"HOST","value":"","issue":"reservedName","headerName":"HOST"},
+  {"case":"tab in value","mcp":true,"existing":[],"name":"X-Color","value":"blue\tgreen","issue":null},
+  {"case":"empty value","existing":[],"name":"X-Color","value":"","issue":null},
+  {"case":"line break in value","existing":[],"name":"X-Color","value":"blue\ngreen","issue":"invalidValue"},
+  {"case":"non-ASCII value","existing":[],"name":"X-Color","value":"rosé","issue":"invalidValue"}
+]

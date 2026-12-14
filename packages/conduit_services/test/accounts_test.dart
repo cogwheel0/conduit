@@ -2,8 +2,11 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatSessionProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatSessionRegistryProvider;
 import 'package:conduit_core/database/database_provider.dart'
@@ -12,6 +15,8 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/providers/account_change_reset.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
+        activeServer,
+        activeServerProvider,
         defaultModelProvider,
         searchQueryProvider,
         settledActiveAccountIdProvider;
@@ -36,6 +41,8 @@ import 'support/scripted_openai.dart';
 /// One daemon for the file, and the tests run in order: `PreferencesStore`
 /// and Hive are process-wide.
 void main() {
+  Completer<void>? handover;
+  final resolving = Completer<void>();
   late Directory temporary;
   late CoreRuntime runtime;
   late FakeOwuiAuthServer owui;
@@ -49,7 +56,19 @@ void main() {
 
   setUpAll(() async {
     temporary = Directory.systemTemp.createTempSync('accounts-test');
-    runtime = await startTestCore(temporary);
+    runtime = await startTestCore(
+      temporary,
+      overrides: [
+        activeServerProvider.overrideWith((ref) async {
+          final active = await activeServer(ref);
+          if (handover case final gate?) {
+            if (!resolving.isCompleted) resolving.complete();
+            await gate.future;
+          }
+          return active;
+        }),
+      ],
+    );
     owui = await FakeOwuiAuthServer.start(
       users: const {
         'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
@@ -129,6 +148,25 @@ void main() {
 
   late String adaAccount;
   late String bobAccount;
+
+  final traces = jsonDecode(
+    File('test/fixtures/account_events.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+  void checkTrace(String operation) {
+    final trace = traces[operation] as Map<String, dynamic>;
+    expect(
+      announced.map(
+        (event) => switch (event.activeAccountId) {
+          null => null,
+          final id when id == adaAccount => 'A',
+          final id when id == bobAccount => 'B',
+          _ => 'unknown',
+        },
+      ),
+      trace['accounts.changed'],
+      reason: operation,
+    );
+  }
 
   test('a fresh daemon has no accounts', () async {
     final list = await accounts.list();
@@ -217,6 +255,7 @@ void main() {
   });
 
   test('switching restores the other account\'s session', () async {
+    announced.clear();
     final switched = await accounts.switchTo(AccountRef(accountId: adaAccount));
     expect(switched.outcome, AccountChangeOutcome.done);
     expect(switched.accounts.activeAccountId, adaAccount);
@@ -227,6 +266,7 @@ void main() {
 
     final again = await accounts.switchTo(AccountRef(accountId: adaAccount));
     expect(again.outcome, AccountChangeOutcome.alreadyActive);
+    checkTrace('restore');
   });
 
   test('over a container an app shares, a switch is reset once, by the '
@@ -377,7 +417,9 @@ void main() {
     /// New Chat's model under [accountId], once the change to it has
     /// settled: the account's default is restored as it changes.
     Future<String?> newChatUnder(String accountId) async {
-      final switched = await accounts.switchTo(AccountRef(accountId: accountId));
+      final switched = await accounts.switchTo(
+        AccountRef(accountId: accountId),
+      );
       expect(switched.outcome, AccountChangeOutcome.done);
       await pumpEventQueue();
       await runtime.container.read(defaultModelProvider.future);
@@ -407,13 +449,63 @@ void main() {
   });
 
   test('signing out hands over to the next account', () async {
+    final pageEvents = EventBus();
+    final pages = SettingsPagesService(runtime.container, events: pageEvents);
+    addTearDown(pages.close);
+    final defaults = <bool?>[];
+    pageEvents.attach('observer', (event) {
+      expect(event.event, ConduitEvents.settingsPagesChanged);
+      defaults.add(
+        SettingsPage.fromJson(event.payload)
+            .sections
+            .single
+            .rows
+            .single
+            .value
+            ?.flag,
+      );
+    });
+    pages.open(
+      'observer',
+      const SettingsPageOpen(
+        pageId: 'privacy',
+        platform: SettingsPlatform.ios,
+        kinds: [SettingsRowKind.toggle],
+      ),
+    );
+    final saved = await pages.act(
+      'observer',
+      const SettingsPageAct(
+        pageId: 'privacy',
+        rowId: 'temporary-chat-default',
+        value: SettingsValue(flag: true),
+      ),
+    );
+    expect(saved.sections.single.rows.single.value?.flag, isTrue);
+    expect(defaults, isEmpty);
+    announced.clear();
     final before = owui.signedOut.length;
-    final signedOut = await accounts.signOut(const AccountSignOut());
+    final gate = handover = Completer<void>();
+    final result = accounts.signOut(const AccountSignOut());
+    await resolving.future;
+    // A second source of account notifications refreshes while the active
+    // server is resolving and the registry has dropped the old account.
+    runtime.container.invalidate(libreChatSessionProvider);
+    await runtime.container.pump();
+    await accounts.list();
+    await runtime.container.pump();
+    handover = null;
+    gate.complete();
+    final signedOut = await result;
     expect(signedOut.outcome, AccountChangeOutcome.done);
     // Bob is gone, with his session ended on the server; Ada takes over,
     // still signed in.
     expect(signedOut.accounts.accounts.map((a) => a.id), [adaAccount]);
     expect(signedOut.accounts.activeAccountId, adaAccount);
+    checkTrace('handover');
+    await runtime.container.pump();
+    final handoverTrace = traces['handover'] as Map<String, dynamic>;
+    expect(defaults, handoverTrace['settingsPages.changed']);
     expect(owui.signedOut.skip(before), contains('bob@example.com'));
     final status = await auth.status();
     expect(status.isAuthenticated, isTrue);
@@ -423,12 +515,13 @@ void main() {
   test(
     'removing the last account leaves none, for the backend chooser',
     () async {
+      announced.clear();
       final removed = await accounts.remove(AccountRef(accountId: adaAccount));
       expect(removed.outcome, AccountChangeOutcome.done);
       expect(removed.accounts.accounts, isEmpty);
       expect(removed.accounts.activeAccountId, isNull);
       expect(owui.signedOut, contains('ada@example.com'));
-      expect(announced.last.activeAccountId, isNull);
+      checkTrace('signOut');
       // Nothing left to sign out of.
       await expectLater(
         accounts.signOut(const AccountSignOut()),

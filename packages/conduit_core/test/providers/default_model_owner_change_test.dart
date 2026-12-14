@@ -20,6 +20,8 @@ import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import 'model_catalog_fixture.dart';
+
 const _server = ServerConfig(
   id: 'account',
   name: 'Home',
@@ -37,12 +39,10 @@ const _oldDefault = Model(id: 'old', name: 'Old default');
 
 final class _Storage implements OptimizedStorageService {
   Model? cached;
+  List<Model> models = const [_serverDefault, _oldDefault];
 
   @override
-  Future<List<Model>> getLocalModels() async => const [
-    _serverDefault,
-    _oldDefault,
-  ];
+  Future<List<Model>> getLocalModels() async => models;
 
   @override
   Future<Model?> getLocalDefaultModel() async => cached;
@@ -61,11 +61,13 @@ final class _Storage implements OptimizedStorageService {
 final class _DefaultModelApi extends ApiService {
   _DefaultModelApi(
     WorkerManager workerManager,
-    this.firstAnswer, {
+    this.firstAnswer,
+    this.models, {
     this.modelsAnswer,
   }) : super(serverConfig: _server, workerManager: workerManager);
 
   final Future<String?> firstAnswer;
+  final List<Model> models;
   final Future<List<Model>>? modelsAnswer;
   final asked = Completer<void>();
   var calls = 0;
@@ -81,12 +83,14 @@ final class _DefaultModelApi extends ApiService {
   Future<List<Model>> getModels({
     bool includeHidden = false,
     ApiAuthSnapshot? authSnapshot,
-  }) => modelsAnswer ?? Future.value(const [_serverDefault]);
+  }) => modelsAnswer ?? Future.value(models);
 }
 
 final class _Models extends Models {
+  _Models(this.models);
+  final List<Model> models;
   @override
-  Future<List<Model>> build() async => const [_serverDefault, _oldDefault];
+  Future<List<Model>> build() async => models;
 }
 
 final class _Preferred extends PreferredBackendController {
@@ -107,9 +111,11 @@ void main() {
     Future<List<Model>>? modelsAnswer,
   }) async {
     final workerManager = WorkerManager();
+    final visible = storage.models.where((m) => !m.isHidden).toList();
     final api = _DefaultModelApi(
       workerManager,
       answer,
+      visible,
       modelsAnswer: modelsAnswer,
     );
     final container = ProviderContainer(
@@ -126,7 +132,7 @@ void main() {
           AppSettings(defaultModel: preference),
         ),
         optimizedStorageServiceProvider.overrideWithValue(storage),
-        modelsProvider.overrideWith(_Models.new),
+        modelsProvider.overrideWith(() => _Models(visible)),
         hermesConfigProvider.overrideWith(_Hermes.new),
       ],
     );
@@ -140,14 +146,51 @@ void main() {
     return (container, api);
   }
 
-  test('automatic selection replaces a previously cached choice with the server default', () async {
-    final storage = _Storage()..cached = _oldDefault;
-    final (c, api) = await signedIn(Future.value(_serverDefault.id), storage);
-    check(await c.read(defaultModelProvider.future)).equals(_serverDefault);
-    check(c.read(selectedModelProvider)).equals(_serverDefault);
-    check(storage.cached).equals(_serverDefault);
-    check(api.calls).equals(1);
-  });
+  for (final row
+      in (modelCatalog['defaults'] as List).cast<Map<String, dynamic>>()) {
+    test('default model / ${row['case']}', () {
+      fakeAsync((clock) {
+        final storage = _Storage()
+          ..models = cachedCatalog
+          ..cached = cachedCatalog
+              .where((m) => m.id == row['cached'])
+              .firstOrNull;
+        final answer = Completer<String?>();
+        late ProviderContainer container;
+        late _DefaultModelApi api;
+        var done = false;
+        Model? resolved;
+        signedIn(
+          answer.future,
+          storage,
+          preference: row['preference'] as String? ?? '',
+        ).then((pair) async {
+          (container, api) = pair;
+          resolved = await container.read(defaultModelProvider.future);
+          done = true;
+        });
+        clock.flushMicrotasks();
+        final delay = row['delayMs'] as int? ?? 0;
+        final at = row['resolveMs'] as int? ?? 0;
+        Timer(
+          Duration(milliseconds: delay),
+          () => answer.complete(row['answer'] as String?),
+        );
+        if (at > 0) {
+          clock.elapse(Duration(milliseconds: at - 1));
+          expect(done, isFalse);
+        }
+        clock.elapse(Duration(milliseconds: at > 0 ? 1 : 0));
+        expect(done, isTrue);
+        expect(resolved?.id, row['selected']);
+        expect(container.read(selectedModelProvider)?.id, row['selected']);
+        if (delay > at) clock.elapse(Duration(milliseconds: delay - at));
+        expect(api.calls, row['calls']);
+        expect(storage.cached?.id, row['saved'] ?? row['selected']);
+        expect(container.read(selectedModelProvider)?.id, row['selected']);
+      });
+    });
+  }
 
   test(
     'offline New Chat restores the cached model when the server has no answer',
@@ -161,53 +204,27 @@ void main() {
     },
   );
 
-  for (final stage in const ['default-model', 'model-list']) {
-    test(
-      'a stalled $stage lookup falls back before the host deadline and cannot overwrite the result',
-      () {
-        fakeAsync((clock) {
-          final defaultAnswer = Completer<String?>();
-          final modelsAnswer = Completer<List<Model>>();
-          final storage = _Storage()..cached = _oldDefault;
-          Model? selected;
-          signedIn(
-            stage == 'default-model'
-                ? defaultAnswer.future
-                : Future.value(_remoteOnlyDefault.id),
-            storage,
-            modelsAnswer: stage == 'model-list' ? modelsAnswer.future : null,
-          ).then((pair) async {
-            selected = await pair.$1.read(defaultModelProvider.future);
-          });
-          clock.flushMicrotasks();
-          check(selected).isNull();
-          clock.elapse(const Duration(seconds: 4));
-          check(selected).equals(_oldDefault);
-          if (stage == 'default-model') {
-            defaultAnswer.complete(_serverDefault.id);
-          } else {
-            modelsAnswer.complete(const [_remoteOnlyDefault]);
-          }
-          clock.flushMicrotasks();
-          check(storage.cached).equals(_oldDefault);
-        });
-      },
-    );
-  }
-
-  test(
-    'an explicit preference still wins without looking up a server default',
-    () async {
-      final (c, api) = await signedIn(
-        Future.value(_serverDefault.id),
-        _Storage(),
-        preference: _oldDefault.id,
-      );
-      check(await c.read(defaultModelProvider.future)).equals(_oldDefault);
-      check(api.calls).equals(0);
-    },
-  );
-
+  test('a stalled model-list lookup falls back before the host deadline and cannot overwrite the result', () {
+    fakeAsync((clock) {
+      final modelsAnswer = Completer<List<Model>>();
+      final storage = _Storage()..cached = _oldDefault;
+      Model? selected;
+      signedIn(
+        Future.value(_remoteOnlyDefault.id),
+        storage,
+        modelsAnswer: modelsAnswer.future,
+      ).then((pair) async {
+        selected = await pair.$1.read(defaultModelProvider.future);
+      });
+      clock.flushMicrotasks();
+      check(selected).isNull();
+      clock.elapse(const Duration(seconds: 4));
+      check(selected).equals(_oldDefault);
+      modelsAnswer.complete(const [_remoteOnlyDefault]);
+      clock.flushMicrotasks();
+      check(storage.cached).equals(_oldDefault);
+    });
+  });
   test(
     'a default looked up while the account settled is looked up again',
     () async {

@@ -1,3 +1,4 @@
+import 'package:conduit_core/features/chat/views/code_block.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
@@ -84,42 +85,28 @@ abstract final class CodeSyntaxTheme {
   static Map<String, TextStyle> _build(_SyntaxPalette p) {
     TextStyle color(Color value) => TextStyle(color: value);
     final keyword = TextStyle(color: p.keyword, fontWeight: _keywordWeight);
-    return <String, TextStyle>{
-      'keyword': keyword,
-      'selector-tag': keyword,
-      'meta-keyword': keyword,
-      'literal': keyword,
-      'doctag': TextStyle(color: p.comment, fontWeight: _keywordWeight),
-      'comment': color(p.comment),
-      'quote': color(p.comment),
-      'string': color(p.string),
-      'meta-string': color(p.string),
-      'regexp': color(p.string),
-      'symbol': color(p.string),
-      'number': color(p.number),
-      'bullet': color(p.number),
-      'title': color(p.declaration),
-      'section': const TextStyle(fontWeight: _keywordWeight),
-      'selector-id': color(p.declaration),
-      'selector-class': color(p.declaration),
-      'link': color(p.declaration),
-      'type': color(p.type),
-      'class': color(p.type),
-      'built_in': color(p.builtIn),
-      'builtin-name': color(p.builtIn),
-      'name': color(p.keyword),
-      'attr': color(p.attribute),
-      'attribute': color(p.attribute),
-      'selector-attr': color(p.attribute),
-      'selector-pseudo': color(p.attribute),
-      'meta': color(p.meta),
-      'variable': color(p.variable),
-      'template-variable': color(p.variable),
-      'addition': color(p.addition),
-      'deletion': color(p.deletion),
-      'emphasis': const TextStyle(fontStyle: FontStyle.italic),
-      'strong': const TextStyle(fontWeight: _keywordWeight),
+    final styles = <CodeTokenRole, TextStyle>{
+      CodeTokenRole.keyword: keyword,
+      CodeTokenRole.docTag: TextStyle(
+        color: p.comment,
+        fontWeight: _keywordWeight,
+      ),
+      CodeTokenRole.comment: color(p.comment),
+      CodeTokenRole.string: color(p.string),
+      CodeTokenRole.number: color(p.number),
+      CodeTokenRole.declaration: color(p.declaration),
+      CodeTokenRole.strong: const TextStyle(fontWeight: _keywordWeight),
+      CodeTokenRole.type: color(p.type),
+      CodeTokenRole.builtIn: color(p.builtIn),
+      CodeTokenRole.name: color(p.keyword),
+      CodeTokenRole.attribute: color(p.attribute),
+      CodeTokenRole.meta: color(p.meta),
+      CodeTokenRole.variable: color(p.variable),
+      CodeTokenRole.addition: color(p.addition),
+      CodeTokenRole.deletion: color(p.deletion),
+      CodeTokenRole.emphasis: const TextStyle(fontStyle: FontStyle.italic),
     };
+    return codeTokenRoles.map((key, role) => MapEntry(key, styles[role]!));
   }
 }
 

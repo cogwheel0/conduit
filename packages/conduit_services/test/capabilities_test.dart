@@ -2,16 +2,33 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit_core/admin/openwebui_admin_access.dart';
+import 'package:conduit_core/features/automations/providers/automation_providers.dart';
+import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show codeInterpreterAvailableProvider;
+import 'package:conduit_core/features/chat/services/code_execution.dart'
+    show codeExecutionAvailableProvider;
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
+    show appleOnDeviceEnabledProvider, applePccPlatformSupportedProvider;
+import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/navigation/models/account_features.dart';
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
 import 'package:conduit_core/features/navigation/providers/account_features_provider.dart';
+import 'package:conduit_core/features/navigation/providers/sidebar_availability_provider.dart';
+import 'package:conduit_core/features/notifications/providers/notification_target_providers.dart';
 import 'package:conduit_core/features/tether/tether_devices.dart';
+import 'package:conduit_core/features/workspace/models/workspace_capabilities.dart';
+import 'package:conduit_core/features/workspace/providers/workspace_capabilities_provider.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
-import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
@@ -23,119 +40,117 @@ import 'support/core.dart';
 /// `system.capabilities` follows the account, and `capabilities.changed`
 /// says when it moved.
 void main() {
-  group('the flags for an account', () {
-    const openWebUi = SidebarTabAvailability(
-      hermesOnly: false,
-      hasOpenWebUi: true,
-      hermesEnabled: false,
-      notesEnabled: true,
-      terminalEnabled: false,
-      channelsEnabled: true,
-    );
-
-    test('sections follow the phone, the rest the server', () {
-      final capabilities = CapabilitiesService.capabilitiesOf(
-        const AccountFeatures(
-          sidebar: openWebUi,
-          folders: true,
-          calendar: true,
-          memories: true,
-          workspaceSections: <WorkspaceSection>[WorkspaceSection.prompts],
-        ),
-        config: const BackendConfig(
-          enableWebsocket: false,
-          enableMessageRating: false,
-        ),
-      );
-      expect(capabilities.notes, isTrue);
-      // Channels are the phone's flag, not the socket's guess.
-      expect(capabilities.channels, isTrue);
-      expect(capabilities.terminal, isFalse);
-      expect(capabilities.hermes, isFalse);
-      expect(capabilities.calendar, isTrue);
-      expect(capabilities.automations, isFalse);
-      expect(capabilities.workspace, isTrue);
-      expect(capabilities.workspacePrompts, isTrue);
-      expect(capabilities.workspaceModels, isFalse);
-      expect(capabilities.folders, isTrue);
-      expect(capabilities.memories, isTrue);
-      // The server answers these.
-      expect(capabilities.messageRating, isFalse);
-      expect(capabilities.bulkSelection, isTrue);
-    });
-
-    test('scheduled tasks are offered only with Advanced on', () {
-      Capabilities of({required bool advanced}) =>
-          CapabilitiesService.capabilitiesOf(
-            AccountFeatures(
-              sidebar: openWebUi,
-              automations: true,
-              scheduledTasks: advanced,
-            ),
-          );
-      expect(of(advanced: false).automations, isTrue);
-      expect(of(advanced: false).scheduledTasks, isFalse);
-      expect(of(advanced: true).scheduledTasks, isTrue);
-    });
-
-    test("the Admin Panel and its groups follow the core's rules for the "
-        'account', () {
-      Capabilities of({required bool admin, bool groups = false}) =>
-          CapabilitiesService.capabilitiesOf(
-            AccountFeatures(
-              sidebar: openWebUi,
-              adminPanel: admin,
-              adminGroups: groups,
-            ),
-          );
-      expect(of(admin: true).adminPanel, isTrue);
-      expect(of(admin: false).adminPanel, isFalse);
-      expect(of(admin: true, groups: true).adminGroups, isTrue);
-      expect(of(admin: true).adminGroups, isFalse);
-    });
-
-    test('with no server, the server-only flags stay off', () {
-      final capabilities = CapabilitiesService.capabilitiesOf(
-        const AccountFeatures(),
-      );
-      expect(capabilities, Capabilities.none);
-    });
-  });
-
-  // The backend config is cached once for every server: a config another
-  // server answered (an account switch, a refresh still in flight) must
-  // never show its flags for the active one.
-  test("a config another server answered is not the active one's", () async {
-    ProviderContainer over(String? configServer) => ProviderContainer(
-      overrides: [
-        accountFeaturesProvider.overrideWithValue(const AccountFeatures()),
-        openWebUiAccountAvailableProvider.overrideWithValue(true),
-        activeServerProvider.overrideWith(
-          (ref) async =>
-              const ServerConfig(id: 'b', name: 'B', url: 'https://b.example'),
-        ),
-        backendConfigProvider.overrideWith(
-          () => _Config(
-            BackendConfig(
-              serverId: configServer,
-              enableDirectConnections: true,
-              enableMessageRating: true,
+  final fixture = jsonDecode(
+    File('../conduit_core/test/fixtures/account_capabilities.json')
+        .readAsStringSync(),
+  ) as Map<String, dynamic>;
+  for (final row in (fixture['cases'] as List).cast<Map<String, dynamic>>()) {
+    test(row['case'] as String, () async {
+      final inputs = (row['inputs'] as List? ?? []).cast<String>();
+      final on = inputs.contains;
+      final libre = row['libreChat'] as Map<String, dynamic>?;
+      final config = row['config'] as Map<String, dynamic>?;
+      final container = ProviderContainer(
+        overrides: [
+          primaryAccountKindProvider.overrideWithValue(
+            libre == null
+                ? PrimaryAccountKind.openWebUi
+                : PrimaryAccountKind.libreChat,
+          ),
+          openWebUiAccountAvailableProvider.overrideWithValue(on('openWebUi')),
+          activeServerProvider.overrideWith(
+            (ref) async => !on('openWebUi')
+                ? null
+                : const ServerConfig(
+                    id: 'active',
+                    name: 'Active',
+                    url: 'https://active.invalid',
+                  ),
+          ),
+          backendConfigProvider.overrideWith(
+            () =>
+                _Config(config == null ? null : BackendConfig.fromJson(config)),
+          ),
+          sidebarTabAvailabilityProvider.overrideWithValue(
+            SidebarTabAvailability(
+              hasOpenWebUi: on('openWebUi'),
+              hermesOnly: on('hermesOnly'),
+              hermesEnabled: on('hermes'),
+              notesEnabled: on('notes'),
+              terminalEnabled: on('terminal'),
+              channelsEnabled: on('channels'),
             ),
           ),
-        ),
-      ],
-    );
-    for (final (server, shown) in [('a', false), (null, false), ('b', true)]) {
-      final container = over(server);
+          appSettingsProvider.overrideWithValue(
+            AppSettings(advancedFeaturesEnabled: on('advanced')),
+          ),
+          foldersAvailableProvider.overrideWithValue(on('folders')),
+          calendarAvailableProvider.overrideWithValue(on('calendar')),
+          automationsAvailableProvider.overrideWithValue(on('automations')),
+          notificationTargetsAvailableProvider.overrideWithValue(
+            on('webhooks'),
+          ),
+          memoriesPermittedProvider.overrideWith((ref) async => on('memories')),
+          codeInterpreterAvailableProvider.overrideWithValue(
+            on('codeInterpreter'),
+          ),
+          codeExecutionAvailableProvider.overrideWithValue(on('codeExecution')),
+          openWebUiImageGenerationAllowedProvider.overrideWithValue(
+            on('imageGeneration'),
+          ),
+          openWebUiWebSearchAllowedProvider.overrideWithValue(on('webSearch')),
+          openWebUiAdminPanelOfferedProvider.overrideWithValue(
+            on('adminPanel'),
+          ),
+          openWebUiAdminGroupsOfferedProvider.overrideWithValue(
+            on('adminGroups'),
+          ),
+          applePccPlatformSupportedProvider.overrideWithValue(
+            on('appleSupported'),
+          ),
+          appleOnDeviceEnabledProvider.overrideWithBuild(
+            (ref, notifier) => on('appleEnabled'),
+          ),
+          workspaceCapabilitiesProvider.overrideWith(
+            (ref) async => WorkspaceCapabilities.fromPermissions({
+              'workspace': row['workspace'],
+            }),
+          ),
+          libreChatCapabilitiesProvider.overrideWith(
+            (ref) async => LibreChatCapabilities.from(
+              startupConfig: libre?['startup'] as Map<String, dynamic>? ?? {},
+              permissions: libre?['permissions'] as Map<String, dynamic>? ?? {},
+              endpoints: libre?['endpoints'] as Map<String, dynamic>? ?? {},
+            ),
+          ),
+          tetherDevicesProvider.overrideWith(_Devices.new),
+        ],
+      );
       addTearDown(container.dispose);
-      await container.read(activeServerProvider.future);
-      await container.read(backendConfigProvider.future);
       final service = CapabilitiesService(container);
       addTearDown(service.dispose);
-      expect(service.current.directConnections, shown, reason: '$server');
-      expect(service.current.messageRating, shown, reason: '$server');
-    }
-  });
+      await container.read(activeServerProvider.future);
+      await container.read(backendConfigProvider.future);
+      await container.read(memoriesPermittedProvider.future);
+      await container.read(workspaceCapabilitiesProvider.future);
+      await container.read(libreChatCapabilitiesProvider.future);
+      final result = service.current;
+      if (inputs.isEmpty && libre == null && config == null) {
+        expect(result, Capabilities.none);
+      }
+      Iterable<String> enabled(Map<String, dynamic> flags) =>
+          flags.keys.where((key) => flags[key] == true);
+      expect(enabled(result.toJson()), unorderedEquals(row['enabled'] as List));
+      if (libre == null) {
+        expect(result.libreChat, isNull);
+      } else {
+        expect(
+          enabled(result.libreChat!.toJson()),
+          unorderedEquals(row['libreEnabled'] as List),
+        );
+      }
+    });
+  }
 
   test('a Tether device changing what it offers is announced', () {
     final container = ProviderContainer(
@@ -240,7 +255,7 @@ void main() {
 final class _Config extends BackendConfigNotifier {
   _Config(this.config);
 
-  final BackendConfig config;
+  final BackendConfig? config;
 
   @override
   Future<BackendConfig?> build() async => config;

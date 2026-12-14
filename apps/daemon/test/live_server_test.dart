@@ -4154,7 +4154,7 @@ void main() {
         test(
           'Chat Data Controls count, export and read back a backup',
           () async {
-            final data = DataService(runtime.container);
+            final data = DataService(runtime.container, files: localChatDataFiles);
             // Sync first: the counts are of the chats stored here.
             final summary = await data.sync();
             expect(summary.available, isTrue);

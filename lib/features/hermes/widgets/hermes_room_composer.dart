@@ -12,9 +12,6 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import 'hermes_room_avatars.dart';
 
-/// The most bots the mention list shows at once.
-const int _kMaxMentionRows = 5;
-
 /// A room's message field: @mention completion for its bots, Send, and
 /// Stop while the room works and nothing is typed.
 class HermesRoomComposer extends StatefulWidget {
@@ -72,13 +69,14 @@ class _HermesRoomComposerState extends State<HermesRoomComposer> {
     // send started since the last update is what settled it.
     final sentSince = _sends != _sendsSeen;
     _sendsSeen = _sends;
-    final settled = oldWidget.unsentText;
-    if (settled != null &&
-        widget.unsentText == null &&
-        !sentSince &&
-        !oldWidget.sending &&
-        !widget.sending &&
-        _controller.text.trim() == settled) {
+    if (hermesRoomDraftSettled(
+      previous: oldWidget.unsentText,
+      unsent: widget.unsentText,
+      sentSince: sentSince,
+      wasSending: oldWidget.sending,
+      sending: widget.sending,
+      draft: _controller.text,
+    )) {
       _controller.clear();
     }
   }
@@ -114,10 +112,17 @@ class _HermesRoomComposerState extends State<HermesRoomComposer> {
     _focus.requestFocus();
   }
 
+  ({String? send, bool stop}) get _actions => hermesRoomComposerActions(
+    draft: _controller.text,
+    enabled: widget.enabled,
+    sending: widget.sending,
+    canStop: widget.onStop != null,
+  );
+
   Future<void> _send() async {
     final typed = _controller.text;
-    final text = typed.trim();
-    if (text.isEmpty || widget.sending || !widget.enabled) return;
+    final text = _actions.send;
+    if (text == null) return;
     _sends++;
     // The field stays editable while Hermes answers: words typed since
     // the send are the next message, so they stay.
@@ -130,25 +135,18 @@ class _HermesRoomComposerState extends State<HermesRoomComposer> {
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
     final l10n = AppLocalizations.of(context)!;
-    final typed = _controller.text.trim().isNotEmpty;
-    final mention = _mention;
-    final candidates = mention == null
-        ? const <HermesRoomMember>[]
-        : hermesRoomMentionCandidates(
-            widget.members,
-            mention.query,
-          ).take(_kMaxMentionRows).toList();
-    final everyone =
-        mention != null &&
-        'everyone'.startsWith(mention.query.toLowerCase());
-    final stop = widget.onStop;
-    final showStop = stop != null && !typed && !widget.sending;
+    final actions = _actions;
+    final targets = hermesRoomMentionTargets(
+      widget.members,
+      _mention,
+      enabled: widget.enabled,
+    );
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (widget.enabled && (candidates.isNotEmpty || everyone))
+        if (targets.members.isNotEmpty || targets.everyone)
           Container(
             key: const ValueKey<String>('hermes-room-mentions'),
             margin: const EdgeInsets.only(bottom: Spacing.xs),
@@ -163,7 +161,7 @@ class _HermesRoomComposerState extends State<HermesRoomComposer> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final member in candidates)
+                for (final member in targets.members)
                   _MentionRow(
                     key: ValueKey<String>(
                       'hermes-room-mention-${member.handle}',
@@ -173,7 +171,7 @@ class _HermesRoomComposerState extends State<HermesRoomComposer> {
                     handle: member.handle,
                     onTap: () => _insert(member.handle),
                   ),
-                if (everyone)
+                if (targets.everyone)
                   _MentionRow(
                     key: const ValueKey<String>('hermes-room-mention-everyone'),
                     leading: Icon(
@@ -246,25 +244,23 @@ class _HermesRoomComposerState extends State<HermesRoomComposer> {
                 ),
               ),
               const SizedBox(width: Spacing.xs),
-              if (showStop)
+              if (actions.stop)
                 ConduitIconButton(
                   key: const ValueKey<String>('hermes-room-stop'),
                   icon: Icons.stop_rounded,
                   tooltip: l10n.hermesRoomStopWork,
                   isActive: true,
                   isCompact: true,
-                  onPressed: stop,
+                  onPressed: widget.onStop,
                 )
               else
                 ConduitIconButton(
                   key: const ValueKey<String>('hermes-room-send'),
                   icon: Icons.arrow_upward_rounded,
                   tooltip: l10n.send,
-                  isActive: typed,
+                  isActive: _controller.text.trim().isNotEmpty,
                   isCompact: true,
-                  onPressed: typed && widget.enabled && !widget.sending
-                      ? _send
-                      : null,
+                  onPressed: actions.send != null ? _send : null,
                 ),
             ],
           ),

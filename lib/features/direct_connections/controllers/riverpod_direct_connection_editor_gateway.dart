@@ -276,7 +276,7 @@ final class _RiverpodOpenWebUiEditorGateway extends _RiverpodEditorGateway {
       profile: record?.profile,
       authentication: record == null
           ? null
-          : _openWebUiAuthentication(record.authType),
+          : directOpenWebUiAuthentication(record.authType),
       owner: DirectEditorOwner(
         serverId: snapshot.serverId,
         accountId: snapshot.accountId,
@@ -335,7 +335,10 @@ final class _RiverpodOpenWebUiEditorGateway extends _RiverpodEditorGateway {
       if (mode.isNew) {
         await container
             .read(openWebUiDirectConnectionsProvider.notifier)
-            .add(intent.draft, authType: _authType(intent.authentication));
+            .add(
+              intent.draft,
+              authType: directOpenWebUiAuthType(intent.authentication),
+            );
         return;
       }
       final previous = _previousRecord;
@@ -345,7 +348,7 @@ final class _RiverpodOpenWebUiEditorGateway extends _RiverpodEditorGateway {
           .updateConnection(
             previous,
             intent.draft,
-            authType: _authType(intent.authentication),
+            authType: directOpenWebUiAuthType(intent.authentication),
           );
     } on OpenWebUiDirectConnectionConflictException catch (error, stackTrace) {
       Error.throwWithStackTrace(DirectEditorSaveConflict(error), stackTrace);
@@ -385,19 +388,4 @@ final class _RiverpodOpenWebUiEditorGateway extends _RiverpodEditorGateway {
       );
     }
   }
-
-  String? _authType(DirectAuthenticationMode authentication) =>
-      switch (authentication) {
-        DirectAuthenticationMode.bearer => 'bearer',
-        DirectAuthenticationMode.none => 'none',
-        DirectAuthenticationMode.apiKeyHeader ||
-        DirectAuthenticationMode.unsupported => null,
-      };
 }
-
-DirectAuthenticationMode _openWebUiAuthentication(String authType) =>
-    switch (authType) {
-      'bearer' => DirectAuthenticationMode.bearer,
-      'none' => DirectAuthenticationMode.none,
-      _ => DirectAuthenticationMode.unsupported,
-    };

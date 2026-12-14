@@ -11,6 +11,27 @@ import 'package:conduit_core/features/direct_connections/services/direct_connect
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('the api-key header is reserved only while the editor supplies it', () {
+    final editor = _EditorHarness();
+    addTearDown(editor.dispose);
+    final form = editor.form..hydrate(null);
+    form.setAuthentication(DirectAuthenticationMode.apiKeyHeader);
+    form.apiKey.text = 'sample';
+    form.headerName.text = '  Api-Key  ';
+    form.headerValue.text = 'custom';
+    expect(form.commitPendingCustomHeader(), isFalse);
+    expect(form.headerError?.issue, DirectHeaderValidationIssue.reservedName);
+    form.setAuthentication(DirectAuthenticationMode.bearer);
+    expect(form.headerError, isNull);
+    expect(form.commitPendingCustomHeader(), isTrue);
+    expect(form.customHeaders, {'Api-Key': 'custom'});
+    form.setAuthentication(DirectAuthenticationMode.apiKeyHeader);
+    expect(form.headerError?.issue, DirectHeaderValidationIssue.reservedName);
+    expect(form.isReadyToSubmit, isFalse);
+    form.removeCustomHeader('Api-Key');
+    expect(form.isReadyToSubmit, isTrue);
+  });
+
   test('form owns provider transitions and profile creation', () {
     final editor = _EditorHarness();
     addTearDown(editor.dispose);

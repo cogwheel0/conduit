@@ -1,8 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_custom_header.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_mcp_server.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_http_client.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
@@ -10,6 +15,154 @@ import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 void main() {
+  group('Direct authentication', () {
+    final cases = jsonDecode(
+      File('test/fixtures/direct_authentication.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    Iterable<Map<String, dynamic>> rows(String name) =>
+        (cases[name] as List).cast<Map<String, dynamic>>();
+
+    for (final row in rows('editor')) {
+      test(row['case'] as String, () {
+        final policy = DirectConnectionEditorMode.create(
+          source: DirectConnectionEditorSource.values.byName(
+            row['source'] as String,
+          ),
+        ).policy;
+        expect([
+          for (final mode in DirectAuthenticationMode.values)
+            if (policy.allowsAuthentication(
+              mode,
+              isOpenRouter: row['openRouter'] as bool,
+            ))
+              mode.name,
+        ], row['allowed']);
+      });
+    }
+    for (final row in rows('managedAuth')) {
+      test('managed auth ${row['type']}', () {
+        final mode = directOpenWebUiAuthentication(row['type'] as String);
+        expect(mode.name, row['mode']);
+        expect(directOpenWebUiAuthType(mode), row['write']);
+      });
+    }
+    for (final row in rows('keyRequirement')) {
+      test(row['case'] as String, () {
+        final source = DirectConnectionEditorSource.values.byName(
+          row['source'] as String,
+        );
+        final saved = row['saved'] as String?;
+        expect(
+          requiresDirectApiKey(
+            authentication: DirectAuthenticationMode.values.byName(
+              row['mode'] as String,
+            ),
+            mode: saved == null
+                ? DirectConnectionEditorMode.create(source: source)
+                : DirectConnectionEditorMode.edit(
+                    profileId: 'sample',
+                    source: source,
+                  ),
+            savedAuthentication: saved == null
+                ? null
+                : DirectAuthenticationMode.values.byName(saved),
+            apiKeyDirty: row['dirty'] == true,
+            originChanged: row['changed'] == true,
+          ),
+          row['required'],
+        );
+      });
+    }
+    for (final row in rows('review')) {
+      test(row['case'] as String, () {
+        expect(
+          directOriginSecretsReviewed(
+            saved: _profile(
+              apiKey: 'sample',
+              customHeaders: {'X-Example': 'blue'},
+            ),
+            originChanged: row['changed'] as bool,
+            apiKeyDirty: row['keyDirty'] as bool,
+            headersDirty: row['headersDirty'] as bool,
+          ),
+          row['reviewed'],
+        );
+      });
+    }
+    for (final row in rows('origin')) {
+      test(row['case'] as String, () {
+        final saved = _profile(
+          apiKey: 'sample',
+          customHeaders: {'X-Example': 'blue'},
+          mtlsCertificateChainPem: 'sample-chain',
+          mtlsPrivateKeyPem: 'sample-key',
+          mtlsPrivateKeyPassword: 'sample',
+          allowSelfSignedCertificates: true,
+        );
+        final updated = DirectConnectionProfile.secureUpdate(
+          previous: saved,
+          next: saved.copyWith(baseUrl: row['next'] as String),
+          secretsConfirmedForNewOrigin: row['confirmed'] as bool,
+        );
+        expect(updated.apiKey != null, row['keepAuth']);
+        expect(updated.customHeaders.isNotEmpty, row['keepAuth']);
+        expect(updated.allowSelfSignedCertificates, row['keepTls']);
+        expect(
+          updated.clientCertificate,
+          row['keepTls'] == true
+              ? DirectClientCertificate.ready
+              : DirectClientCertificate.none,
+        );
+      });
+    }
+    for (final row in rows('profiles')) {
+      test(row['case'] as String, () {
+        final profile = _profile(
+          baseUrl: row['http'] == true
+              ? 'http://example.test'
+              : 'https://example.test',
+          apiKeyAuthMode: row['apiKeyHeader'] == true
+              ? DirectApiKeyAuthMode.apiKeyHeader
+              : DirectApiKeyAuthMode.bearer,
+          apiKey: row['apiKey'] as String?,
+          customHeaders:
+              (row['headers'] as Map?)?.cast<String, String>() ?? const {},
+          allowSelfSignedCertificates: row['selfSigned'] == true,
+          mtlsCertificateChainPem: row['certificate'] as String?,
+          mtlsPrivateKeyPem: row['privateKey'] as String?,
+          mtlsPrivateKeyPassword: row['password'] as String?,
+        );
+        expect(profile.credentialIssue?.name, row['issue']);
+        expect(profile.validateOrNull() == null, row['issue'] == null);
+        expect(profile.clientCertificate.name, row['client'] ?? 'none');
+        expect(profile.hasMutualTlsCredentials, row['client'] == 'ready');
+        if (row.containsKey('request')) {
+          expect(directRequestHeaders(profile), row['request']);
+        }
+      });
+    }
+  });
+
+  group('custom header editor', () {
+    final cases = jsonDecode(
+      File('test/fixtures/direct_custom_headers.json').readAsStringSync(),
+    ) as List;
+    for (final row in cases.cast<Map<String, dynamic>>()) {
+      test(row['case'] as String, () {
+        final error = validateDirectCustomHeader(
+          (row['existing'] as List).cast<String>(),
+          name: row['name'] as String,
+          value: row['value'] as String,
+          reserved: row['mcp'] == true
+              ? DirectMcpServer.reservedHeaderNames
+              : DirectConnectionProfile.reservedHeaderNames,
+        );
+        check(error?.issue.name).equals(row['issue'] as String?);
+        check(error?.headerName).equals(row['headerName'] as String?);
+      });
+    }
+  });
+
   test('OpenRouter identity requires its exact HTTPS API root', () {
     check(isOpenRouterApiBaseUrl(kOpenRouterApiBaseUrl)).isTrue();
     check(isOpenRouterApiBaseUrl('https://eu.openrouter.ai/api/v1/')).isTrue();

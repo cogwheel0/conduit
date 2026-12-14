@@ -801,10 +801,6 @@ final class HermesRoomsService implements HermesBotChats {
       now,
     );
     final context = state.context;
-    final routing = context?.routing;
-    final offersAuto =
-        routing == core.HermesRoomRouting.auto ||
-        (driver?.routingModes?.contains(core.HermesRoomRouting.auto) ?? false);
     return HermesRoomView(
       roomId: roomId,
       loaded: state.loaded,
@@ -826,13 +822,13 @@ final class HermesRoomsService implements HermesBotChats {
       working: _working(state),
       sending: state.sending,
       unsentText: state.unsentText,
-      routingModes: routing == null
-          ? const <HermesRoomRouting>[]
-          : <HermesRoomRouting>[
-              HermesRoomRouting.everyone,
-              HermesRoomRouting.lead,
-              if (offersAuto) HermesRoomRouting.auto,
-            ],
+      routingModes: [
+        for (final mode in core.hermesRoomRoutingModes(
+          context?.routing,
+          driver?.routingModes,
+        ))
+          HermesRoomRouting.values.byName(mode.name),
+      ],
       items: <HermesRoomItemDto>[
         for (final (index, item) in items.indexed)
           _itemDto(item, index == 0 ? null : items[index - 1]),
@@ -942,10 +938,7 @@ final class HermesRoomsService implements HermesBotChats {
       summary: action.isApproval
           ? action.command ?? approval?.description ?? approval?.command
           : null,
-      choices: <String>[
-        if (action.canAllowOnce) 'once',
-        if (action.canDeny) 'deny',
-      ],
+      choices: action.choices,
     );
   }
 
@@ -988,16 +981,15 @@ final class HermesRoomsService implements HermesBotChats {
     connection.require(request.connection);
     final began = connection.current;
     final service = _requireDesktop();
-    final name = request.name.trim();
-    if (name.isEmpty || name.length > core.kMaxHermesRoomNameInput) {
+    final name = core.hermesRoomName(request.name);
+    if (name == null) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage: 'a room needs a name of at most 200 characters',
       );
     }
     final picked = request.bots.toSet().toList();
-    if (picked.length < core.kMinHermesRoomSeats ||
-        picked.length > core.kMaxHermesRoomSeats) {
+    if (!core.hermesRoomFits(picked.length)) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage: 'a room seats two to six bots',
@@ -1103,8 +1095,8 @@ final class HermesRoomsService implements HermesBotChats {
       });
 
   Future<HermesRoomDto> rename(HermesRoomRename request) {
-    final name = request.name.trim();
-    if (name.isEmpty || name.length > core.kMaxHermesRoomNameInput) {
+    final name = core.hermesRoomName(request.name);
+    if (name == null) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage: 'a room needs a name of at most 200 characters',
@@ -1129,32 +1121,28 @@ final class HermesRoomsService implements HermesBotChats {
 
   Future<HermesRoomContextDto> saveContext(HermesRoomContextEdit request) {
     final edit = request.context;
-    if (core.hermesRoomNotesBytes(edit.notes) > core.kMaxHermesRoomNotesBytes ||
-        edit.purpose.trim().length > core.kMaxHermesRoomPurposeCharacters) {
+    final draft = core.HermesRoomContext(
+      purpose: edit.purpose,
+      notes: edit.notes,
+      routing: edit.routing == null
+          ? null
+          : core.HermesRoomRouting.values.byName(edit.routing!.name),
+      leadMemberId: edit.leadMemberId,
+    ).normalized();
+    if (draft.tooLong) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage: 'the purpose or the notes are too long',
       );
     }
-    if (edit.routing == HermesRoomRouting.lead && edit.leadMemberId == null) {
+    if (draft.missingLead) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
         debugMessage: 'a lead answers only with a lead bot',
       );
     }
     return _withRoom(request.roomId, request.connection, (controller, _) async {
-      final saved = await controller.saveContext(
-        core.HermesRoomContext(
-          purpose: edit.purpose.trim(),
-          notes: edit.notes.trim(),
-          routing: edit.routing == null
-              ? null
-              : core.HermesRoomRouting.values.byName(edit.routing!.name),
-          leadMemberId: edit.routing == HermesRoomRouting.lead
-              ? edit.leadMemberId
-              : null,
-        ),
-      );
+      final saved = await controller.saveContext(draft);
       return _contextDto(saved);
     });
   }

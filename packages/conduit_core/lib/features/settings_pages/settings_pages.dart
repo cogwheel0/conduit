@@ -8,18 +8,24 @@ library;
 
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart';
+import 'package:conduit_core/providers/host_ports.dart'
+    show appLanguageTagProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'chat_model_settings_pages.dart';
+import 'chat_data_settings_page.dart';
 import 'chats_settings_pages.dart';
 import 'models/settings_page.dart';
+import 'preference_settings_pages.dart';
 import 'settings_page_parts.dart';
 import 'settings_row_fallback.dart';
 import 'tailscale_settings_pages.dart';
 
+export 'chat_data_settings_page.dart' show settingsChatDataPageId;
 export 'chat_model_settings_pages.dart'
     show
         isSettingsModelPromptPageId,
@@ -33,6 +39,14 @@ export 'chats_settings_pages.dart'
         settingsMessageActionsPageId,
         settingsQuickPillsPageId;
 export 'models/settings_page.dart';
+export 'preference_settings_pages.dart'
+    show
+        settingsAccessibilityPageId,
+        settingsAppearancePageId,
+        settingsDataPageId,
+        settingsPrivacyPageId,
+        settingsThemeProvider;
+export 'settings_page_parts.dart' show SettingsWindowVisit;
 export 'tailscale_settings_pages.dart' show settingsTailscalePageId;
 
 /// One Settings page as it is now, or null for a page the core does not
@@ -42,16 +56,45 @@ export 'tailscale_settings_pages.dart' show settingsTailscalePageId;
 /// server lists, the account in use, the app's language. A page described
 /// for one account is therefore never left standing for the next.
 final settingsPageProvider = Provider.autoDispose
-    .family<SettingsPage?, SettingsPageRequest>((ref, request) {
-      final strings = ref.watch(coreStringsProvider);
-      final page =
-          chatsSettingsPage(ref, request.pageId, request.client, strings) ??
-          chatModelSettingsPage(ref, request.pageId, strings) ??
-          tailscaleSettingsPage(ref, request.pageId, strings);
-      return page == null
-          ? null
-          : settingsPageFor(page, request.client, strings);
-    });
+    .family<SettingsPage?, SettingsPageRequest>(
+      (ref, request) => _describe(ref, request, ref.watch(coreStringsProvider)),
+    );
+
+/// A daemon can serve windows with different system languages. A language
+/// chosen in the app still applies to every open page.
+final windowSettingsPageProvider = Provider.autoDispose
+    .family<SettingsPage?, (SettingsPageRequest, String, SettingsWindowVisit?)>(
+      (ref, args) {
+        final (request, language, window) = args;
+        final locale = coreStringsLocaleFor([
+          ?ref.watch(appLanguageTagProvider),
+          language,
+        ]);
+        return _describe(
+          ref,
+          request,
+          locale == null
+              ? ref.watch(coreStringsProvider)
+              : CoreStrings.of(locale),
+          window: window,
+        );
+      },
+    );
+
+SettingsPage? _describe(
+  Ref ref,
+  SettingsPageRequest request,
+  CoreStrings strings, {
+  SettingsWindowVisit? window,
+}) {
+  final page =
+      preferenceSettingsPage(ref, request.pageId, strings) ??
+      chatsSettingsPage(ref, request.pageId, request.client, strings) ??
+      chatModelSettingsPage(ref, request.pageId, strings) ??
+      chatDataSettingsPage(ref, request.pageId, strings, window) ??
+      tailscaleSettingsPage(ref, request.pageId, strings, window: window);
+  return page == null ? null : settingsPageFor(page, request.client, strings);
+}
 
 final settingsPagesProvider = Provider<SettingsPages>(SettingsPages.new);
 
@@ -94,25 +137,47 @@ final class SettingsPages {
   ///
   /// [visit] is the visit of the page the change was made on ([opened]);
   /// none is the visit now. What a page holds for one visit is not changed
-  /// by a change made on another.
+  /// by a change made on another. A host can supply [stillCurrent] to
+  /// reject a queued edit after a switch away and back to the same user.
   Future<void> act(
     String pageId,
     String rowId, [
     SettingsValue? value,
     int? visit,
+    SettingsWindowVisit? window,
+    bool Function()? stillCurrent,
   ]) {
     final owner = _owner();
     final int sentOn = visit ?? _ref.read(settingsPageOpensProvider(pageId));
-    return _queue = _queue.then((_) async {
-      if (!_ref.mounted || owner != _owner()) return;
+    Future<void> apply() async {
+      if (!_ref.mounted ||
+          owner != _owner() ||
+          window?.active == false ||
+          stillCurrent?.call() == false) {
+        return;
+      }
       try {
         // Found without waiting: whichever page acts starts in the turn
         // the account was just checked in, so what it reads of the account
         // is the one that asked.
-        if (isChatsSettingsPage(pageId)) {
+        if (pageId == settingsChatDataPageId) {
+          if (window == null &&
+              sentOn != _ref.read(settingsPageOpensProvider(pageId))) {
+            return;
+          }
+          await actOnChatDataSettingsPage(_ref, rowId, value, window);
+        } else if (isPreferenceSettingsPage(pageId)) {
+          await actOnPreferenceSettingsPage(_ref, pageId, rowId, value);
+        } else if (isChatsSettingsPage(pageId)) {
           await actOnChatsSettingsPage(_ref, pageId, rowId, value);
         } else if (isTailscaleSettingsPage(pageId)) {
-          await actOnTailscaleSettingsPage(_ref, rowId, value, visit: sentOn);
+          await actOnTailscaleSettingsPage(
+            _ref,
+            rowId,
+            value,
+            visit: sentOn,
+            window: window,
+          );
         } else {
           await actOnChatModelSettingsPage(_ref, pageId, rowId, value);
         }
@@ -125,6 +190,12 @@ final class SettingsPages {
           data: {'page': pageId, 'row': rowId},
         );
       }
-    });
+    }
+
+    // The service admits one action per Chat Data Controls visit. A native
+    // picker can stay open indefinitely, even after the window has gone.
+    // Other visits and preference changes must still be able to proceed.
+    if (pageId == settingsChatDataPageId && window != null) return apply();
+    return _queue = _queue.then((_) => apply());
   }
 }

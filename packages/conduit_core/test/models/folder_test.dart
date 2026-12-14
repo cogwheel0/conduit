@@ -1,11 +1,36 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/models/folder.dart';
+import 'package:conduit_core/models/folder_settings_access.dart';
 import 'package:test/test.dart';
 
 /// Shared folders (issue #710) are stored through the same folders table as
 /// owned ones; `shared`, `owner_name` and `permission` ride in rawExtra and
 /// must survive the raw -> Folder -> raw round trip.
 void main() {
+  final cases = jsonDecode(
+    File('test/fixtures/folder_settings_access.json').readAsStringSync(),
+  ) as List;
+  for (final row in cases.cast<Map<String, dynamic>>()) {
+    test(row['case'] as String, () {
+      final folder = Folder(
+        id: 'f',
+        name: 'Project',
+        shared: row['shared'] as bool,
+        permission: row['permission'] as String?,
+        writeAccess: row['writeAccess'] as bool?,
+      );
+      check(folder.canRenameFolder).equals(row['rename'] as bool);
+      check(folder.canWrite).equals(row['write'] as bool);
+      check(folder.canManageFolderAccess(row['role'] as String?))
+          .equals(row['manageAccess'] as bool);
+      check(folder.canEditProjectPrompt(row['accountPrompt'] as bool))
+          .equals(row['editPrompt'] as bool);
+    });
+  }
+
   group('Folder shared fields', () {
     test('owned folder defaults to writable and not shared', () {
       final folder = Folder.fromJson({'id': 'a', 'name': 'Mine'});

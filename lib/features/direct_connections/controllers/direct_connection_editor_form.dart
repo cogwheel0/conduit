@@ -14,7 +14,11 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
     required this.mode,
     this.defaultName = 'My provider',
   }) {
-    headers = DirectCustomHeadersController(onChanged: _handleHeaderChanged);
+    headers = DirectCustomHeadersController(
+      onChanged: _handleHeaderChanged,
+      apiKeyHeader: () =>
+          authentication == DirectAuthenticationMode.apiKeyHeader,
+    );
     name.addListener(_generalTextChanged);
     baseUrl.addListener(_baseUrlTextChanged);
     apiKey.addListener(_apiKeyTextChanged);
@@ -74,13 +78,28 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
   bool get showAdvancedSettings => _showAdvancedSettings;
   bool get originSecretsConfirmed => _originSecretsConfirmed;
   DirectDraftErrors get errors => _errors;
-  DirectHeaderValidationError? get headerError => headers.error;
+  DirectHeaderValidationError? get headerError {
+    final conflict = _draftSnapshot.conflictingHeader;
+    return headers.error ??
+        (conflict == null
+            ? null
+            : DirectHeaderValidationError(
+                DirectHeaderValidationIssue.reservedName,
+                headerName: conflict,
+              ));
+  }
+
   bool get isOllama => adapterKey == kOllamaAdapterKey;
   bool get isOpenRouter => providerPreset == kOpenRouterProviderPreset;
   DirectConnectionEditorPolicy get policy => mode.policy;
-  bool get canSelectApiKeyHeader => policy.allowsApiKeyHeader && !isOpenRouter;
-  bool get canSelectNoAuthentication =>
-      policy.allowsManagedAnonymousAuth || !isOpenRouter;
+  bool get canSelectApiKeyHeader => policy.allowsAuthentication(
+    DirectAuthenticationMode.apiKeyHeader,
+    isOpenRouter: isOpenRouter,
+  );
+  bool get canSelectNoAuthentication => policy.allowsAuthentication(
+    DirectAuthenticationMode.none,
+    isOpenRouter: isOpenRouter,
+  );
   bool get canAddCustomHeader => headerName.text.trim().isNotEmpty;
   int get draftRevision => _draftRevision;
 
@@ -89,19 +108,15 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
     baseUrl: baseUrl.text,
   );
 
-  bool get savedHasOriginBoundSecrets {
-    final saved = savedProfile;
-    return saved != null &&
-        ((saved.apiKey?.isNotEmpty ?? false) || saved.customHeaders.isNotEmpty);
-  }
+  bool get savedHasOriginBoundSecrets =>
+      savedProfile?.hasOriginBoundSecrets ?? false;
 
-  bool get originBoundSecretsReviewed {
-    final saved = savedProfile;
-    if (saved == null || !originChanged) return true;
-    final apiKeyReviewed = !(saved.apiKey?.isNotEmpty ?? false) || apiKeyDirty;
-    final headersReviewed = saved.customHeaders.isEmpty || headers.isDirty;
-    return apiKeyReviewed && headersReviewed;
-  }
+  bool get originBoundSecretsReviewed => directOriginSecretsReviewed(
+    saved: savedProfile,
+    originChanged: originChanged,
+    apiKeyDirty: apiKeyDirty,
+    headersDirty: headers.isDirty,
+  );
 
   bool get apiKeyRequired => _draftSnapshot.apiKeyRequired;
 
@@ -202,9 +217,10 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
 
   void setAuthentication(DirectAuthenticationMode value) {
     if (authentication == value ||
-        value == DirectAuthenticationMode.unsupported) {
+        !policy.allowsAuthentication(value, isOpenRouter: isOpenRouter)) {
       return;
     }
+    headers.clearError();
     _authentication = value;
     _apiKeyDirty = true;
     _originSecretsConfirmed = false;

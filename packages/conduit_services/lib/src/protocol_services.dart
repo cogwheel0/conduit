@@ -1,3 +1,4 @@
+import 'package:conduit_core/features/chat/providers/chat_data_session.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
     show composerDraftContextProvider;
 import 'package:conduit_core/features/web_embed/web_embed_document.dart'
@@ -84,6 +85,7 @@ final class ProtocolHostPorts {
     this.sharesAppContainer = false,
     this.offersAppleModels = false,
     this.offersSettingsPages = false,
+    this.chatDataFiles = const ChatDataFiles(),
     this.embedNetwork = WebEmbedNetwork.blocked,
   });
 
@@ -121,10 +123,12 @@ final class ProtocolHostPorts {
   final bool offersAppleModels;
 
   /// The host serves `settingsPages.*`, whose text the core words in the
-  /// app's language: the container must know that language
-  /// (`coreStringsLocaleProvider`), and follow it when it changes. Without
-  /// it the namespace answers `rpc.unsupported`.
+  /// app's language. A standalone host uses the window's handshake locale
+  /// when no language is selected.
   final bool offersSettingsPages;
+
+  /// Only hosts with a native picker and access to its selections opt in.
+  final ChatDataFiles chatDataFiles;
 
   /// Whether the page `embeds.document` gives may reach the network: the
   /// phones allow it, as their own embeds do; the Mac's pages block it.
@@ -281,7 +285,12 @@ final class ProtocolServices {
     _webSearch = WebSearchService(container);
     _tailscale = TailscaleService(container, events: events);
     if (ports.offersSettingsPages) {
-      _settingsPages = SettingsPagesService(container, events: events);
+      _settingsPages = SettingsPagesService(
+        container,
+        events: events,
+        useWindowLocale: !shared,
+        chatDataFiles: ports.chatDataFiles,
+      );
     }
     _notes = NotesService(container, events: events, paths: ports.paths);
     _channels = ChannelsService(
@@ -331,7 +340,7 @@ final class ProtocolServices {
     _calendar = CalendarService(container, events: events);
     _automations = AutomationsService(container, events: events);
     _releaseNotes = ReleaseNotesRpcService(container);
-    _data = DataService(container, events: events);
+    _data = DataService(container, events: events, files: ports.chatDataFiles);
     _chatSettings = ChatSettingsService(
       container,
       scopeOf: (chatId) => turns.scopeOf(chatId),

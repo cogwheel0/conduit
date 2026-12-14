@@ -20,9 +20,12 @@ import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/auth/proxy_session.dart';
+import 'package:conduit_core/auth/server_sign_in.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+
 import '../../tailscale/widgets/tailscale_peer_picker.dart';
+
 import 'package:conduit_core/models/user.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
@@ -658,43 +661,47 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
         scope: 'auth/connection',
       );
 
-      // Handle proxy authentication requirement
-      if (healthResult == HealthCheckResult.proxyAuthRequired) {
-        DebugLogger.log(
-          'Server behind proxy detected, prompting for proxy auth',
-          scope: 'auth/connection',
-        );
-        api.dispose();
-        connectionApi = null;
-        if (_embedded) {
-          // Left while the address was checked: the sheet is gone.
-          if (!mounted) return;
-          // Its sign-in is a page of its own: the connection page goes on
-          // from here.
-          widget.onChecked!(
-            ServerConnectionHandoff(
-              config: tempConfig,
-              browserSignInClientId: _offersBrowserSignIn && _browserSignIn
-                  ? _browserSignInClientIdController.text
-                  : null,
-            ),
+      final step = serverDiscoveryStep(
+        healthResult,
+        embedded: _embedded,
+        webViewSupported: isWebViewSupported,
+      );
+      switch (step) {
+        case ServerDiscoveryStep.handOffProxy:
+        case ServerDiscoveryStep.signInToProxy:
+          DebugLogger.log(
+            'Server behind proxy detected, prompting for proxy auth',
+            scope: 'auth/connection',
           );
+          api.dispose();
+          connectionApi = null;
+          if (step == ServerDiscoveryStep.handOffProxy) {
+            // Left while the address was checked: the sheet is gone.
+            if (!mounted) return;
+            // Its sign-in is a page of its own: the connection page goes on
+            // from here.
+            widget.onChecked!(
+              ServerConnectionHandoff(
+                config: tempConfig,
+                browserSignInClientId: _offersBrowserSignIn && _browserSignIn
+                    ? _browserSignInClientIdController.text
+                    : null,
+              ),
+            );
+            return;
+          }
+          await _handleProxyAuth(tempConfig, workerManager, sessionRevision);
           return;
-        }
-        await _handleProxyAuth(tempConfig, workerManager, sessionRevision);
-        return;
-      }
-
-      if (healthResult == HealthCheckResult.unreachable) {
-        throw Exception(l10n.couldNotConnectGeneric);
-      }
-
-      if (healthResult == HealthCheckResult.notOpenWebUI) {
-        throw Exception(l10n.serverNotOpenWebUI);
-      }
-
-      if (healthResult == HealthCheckResult.unhealthy) {
-        throw Exception(l10n.serverErrorUnavailable);
+        case ServerDiscoveryStep.proxyUnsupported:
+          throw Exception(l10n.proxyAuthPlatformNotSupported);
+        case ServerDiscoveryStep.unreachable:
+          throw Exception(l10n.couldNotConnectGeneric);
+        case ServerDiscoveryStep.notOpenWebUI:
+          throw Exception(l10n.serverNotOpenWebUI);
+        case ServerDiscoveryStep.unhealthy:
+          throw Exception(l10n.serverErrorUnavailable);
+        case ServerDiscoveryStep.verifyConfig:
+          break;
       }
 
       // Then verify it's actually an OpenWebUI server and get its config
@@ -781,14 +788,6 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     WorkerManager workerManager,
     int sessionRevision,
   ) async {
-    // Check if WebView is supported
-    if (!isWebViewSupported) {
-      throw Exception(
-        AppLocalizations.of(context)?.proxyAuthPlatformNotSupported ??
-            'Proxy authentication requires a mobile device.',
-      );
-    }
-
     // Show proxy auth page
     final proxyConfig = ProxyAuthConfig(
       serverConfig: tempConfig,

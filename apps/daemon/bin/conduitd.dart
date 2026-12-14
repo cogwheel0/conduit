@@ -163,48 +163,9 @@ Future<int> _run(List<String> args) async {
     return 70; // EX_SOFTWARE
   }
 
-  // The one line the app parses. Nothing else may ever reach stdout; that is
-  // why DaemonLog writes to stderr.
-  stdout.writeln(jsonEncode(<String, Object>{'ready': true, 'port': port}));
-  await stdout.flush();
-
-  if (!installModelLogoCatalog()) {
-    log.info('no model logo catalog; direct models show their initials');
-  }
-
-  // After the port is published, deliberately. The core reads a database and
-  // a secure store off disk, and the app should not be kept waiting on that
-  // before it can open a window -- `servers.*` and `auth.*` answer
-  // `rpc.daemonUnavailable` for the short window in between.
+  // A supervisor may stop us as soon as it sees the port. A core that
+  // finishes starting after a stop is disposed by attachCore.
   server.coreStarting();
-  try {
-    server.attachCore(
-      await CoreRuntime.start(
-        host: await openDesktopCoreHost(
-          config: config,
-          directories: directories,
-        ),
-        policy: desktopCorePolicy,
-      ),
-    );
-    log.info('core runtime ready');
-  } on SecureStoreCorruptException catch (error) {
-    // The one startup failure that must not degrade quietly: continuing with
-    // an empty store would show onboarding to a signed-in user and look like
-    // their servers had vanished.
-    log.error('secure store unreadable', error);
-    await server.stop();
-    await stdinSubscription.cancel();
-    await log.close();
-    return 77; // EX_NOPERM
-  } on Object catch (error, stack) {
-    log.error('failed to start the core', error, stack);
-    await server.stop();
-    await stdinSubscription.cancel();
-    await log.close();
-    return 70; // EX_SOFTWARE
-  }
-
   // Every way of stopping takes the same path, `DaemonServer.requestStop`.
   final signals = <StreamSubscription<ProcessSignal>>[
     ProcessSignal.sigint.watch().listen((_) => server.requestStop('SIGINT')),
@@ -216,29 +177,69 @@ Future<int> _run(List<String> args) async {
       ),
   ];
 
-  // Closing stdin is how the app stops the daemon, and also what happens
-  // when the app dies: either way nobody is left to serve. Without this the
-  // daemon would outlive a crashed app and keep the user's sockets and sync
-  // running with no window to show for it.
-  unawaited(
-    stdinClosed.future.then((_) {
-      server.requestStop('stdin closed');
-      // Nothing may keep the process once its app is gone (see the last
-      // flush in [main]): a stop that has not ended the process in 10 s,
-      // whatever it still waits on, is cut short.
-      Timer(const Duration(seconds: 10), () {
-        log.warn('still running 10 s after stdin closed: exiting now');
-        exit(0);
-      });
-    }),
-  );
+  try {
+    // The one line the app parses. Nothing else may ever reach stdout; that is
+    // why DaemonLog writes to stderr.
+    stdout.writeln(jsonEncode(<String, Object>{'ready': true, 'port': port}));
+    await stdout.flush();
 
-  await server.onStopped;
-  for (final signal in signals) {
-    await signal.cancel();
+    if (!installModelLogoCatalog()) {
+      log.info('no model logo catalog; direct models show their initials');
+    }
+
+    // After the port is published, deliberately. The core reads a database and
+    // a secure store off disk, and the app should not be kept waiting on that
+    // before it can open a window -- `servers.*` and `auth.*` answer
+    // `rpc.daemonUnavailable` for the short window in between.
+    try {
+      server.attachCore(
+        await CoreRuntime.start(
+          host: await openDesktopCoreHost(
+            config: config,
+            directories: directories,
+          ),
+          policy: desktopCorePolicy,
+        ),
+      );
+      if (server.uiRequests != null) log.info('core runtime ready');
+    } on SecureStoreCorruptException catch (error) {
+      // The one startup failure that must not degrade quietly: continuing with
+      // an empty store would show onboarding to a signed-in user and look like
+      // their servers had vanished.
+      log.error('secure store unreadable', error);
+      await server.stop();
+      return 77; // EX_NOPERM
+    } on Object catch (error, stack) {
+      log.error('failed to start the core', error, stack);
+      await server.stop();
+      return 70; // EX_SOFTWARE
+    }
+
+    // Closing stdin is how the app stops the daemon, and also what happens
+    // when the app dies: either way nobody is left to serve. Without this the
+    // daemon would outlive a crashed app and keep the user's sockets and sync
+    // running with no window to show for it.
+    unawaited(
+      stdinClosed.future.then((_) {
+        server.requestStop('stdin closed');
+        // Nothing may keep the process once its app is gone (see the last
+        // flush in [main]): a stop that has not ended the process in 10 s,
+        // whatever it still waits on, is cut short.
+        Timer(const Duration(seconds: 10), () {
+          log.warn('still running 10 s after stdin closed: exiting now');
+          exit(0);
+        });
+      }),
+    );
+
+    await server.onStopped;
+    log.info('exited cleanly');
+    return 0;
+  } finally {
+    for (final signal in signals) {
+      await signal.cancel();
+    }
+    await stdinSubscription.cancel();
+    await log.close();
   }
-  await stdinSubscription.cancel();
-  log.info('exited cleanly');
-  await log.close();
-  return 0;
 }

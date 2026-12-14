@@ -4,11 +4,14 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit/features/hermes/views/hermes_room_page.dart';
+import 'package:conduit/features/hermes/widgets/hermes_room_create_sheet.dart'
+    show HermesCodePointLengthFormatter;
 import 'package:conduit/features/hermes/widgets/hermes_room_timeline.dart';
 import 'package:conduit/features/hermes/widgets/hermes_rooms_section.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/timeline_day_headers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -213,15 +216,14 @@ class _FakeRoom extends HermesRoomController {
   Future<void> disband() async => disbanded++;
 }
 
-Widget _app({required List overrides, required Widget home}) =>
-    ProviderScope(
-      overrides: [...overrides],
-      child: MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: home,
-      ),
-    );
+Widget _app({required List overrides, required Widget home}) => ProviderScope(
+  overrides: [...overrides],
+  child: MaterialApp(
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: home,
+  ),
+);
 
 void main() {
   setUp(() async {
@@ -338,11 +340,49 @@ void main() {
       );
       await tester.pump();
       check(submit().onPressed).isNotNull();
+
+      // 101 two-code-point emoji (101 graphemes, 202 code points) truncate to
+      // Hermes' 200-code-point limit so Create stays enabled.
+      const heart = '\u2764\uFE0F';
+      await tester.enterText(
+        find.byKey(const ValueKey('hermes-room-create-name')),
+        heart * 101,
+      );
+      await tester.pump();
+      final entered = tester
+          .widget<AdaptiveTextField>(
+            find.byKey(const ValueKey('hermes-room-create-name')),
+          )
+          .controller!
+          .text;
+      check(entered).equals(heart * 100);
+      check(entered.runes.length).equals(kMaxHermesRoomNameInput);
+      check(submit().onPressed).isNotNull();
+
+      // An active IME composition past the limit is preserved until committed.
+      const formatter = HermesCodePointLengthFormatter(kMaxHermesRoomNameInput);
+      final base = 'a' * (kMaxHermesRoomNameInput - 1);
+      final composing = TextEditingValue(
+        text: '${base}ni',
+        selection: TextSelection.collapsed(offset: base.length + 2),
+        composing: TextRange(start: base.length, end: base.length + 2),
+      );
+      final kept = formatter.formatEditUpdate(
+        TextEditingValue(text: base),
+        composing,
+      );
+      check(kept).equals(composing);
+      final committed = formatter.formatEditUpdate(
+        kept,
+        TextEditingValue(
+          text: '${base}ni',
+          selection: TextSelection.collapsed(offset: base.length + 2),
+        ),
+      );
+      check(committed.text).equals('${base}n');
     });
 
-    testWidgets('a picked bot the roster drops is not seated', (
-      tester,
-    ) async {
+    testWidgets('a picked bot the roster drops is not seated', (tester) async {
       final roster = [..._bots];
       await pumpSection(
         tester,
@@ -360,18 +400,15 @@ void main() {
         'Planning',
       );
       for (final bot in ['research', 'scout']) {
-        await tester.tap(
-          find.byKey(ValueKey('hermes-room-create-bot-$bot')),
-        );
+        await tester.tap(find.byKey(ValueKey('hermes-room-create-bot-$bot')));
         await tester.pump();
       }
       check(submit().onPressed).isNotNull();
 
       // The roster refreshes without one of the picked bots.
       roster.removeWhere((bot) => bot.name == 'scout');
-      ProviderScope.containerOf(
-        tester.element(find.byType(HermesRoomsSection)),
-      ).invalidate(hermesBotsProvider);
+      ProviderScope.containerOf(tester.element(find.byType(HermesRoomsSection)))
+          .invalidate(hermesBotsProvider);
       await tester.pumpAndSettle();
 
       check(submit().onPressed).isNull();
@@ -393,14 +430,10 @@ void main() {
         'Planning',
       );
       for (final bot in ['research', 'scout']) {
-        await tester.tap(
-          find.byKey(ValueKey('hermes-room-create-bot-$bot')),
-        );
+        await tester.tap(find.byKey(ValueKey('hermes-room-create-bot-$bot')));
         await tester.pump();
       }
-      await tester.tap(
-        find.byKey(const ValueKey('hermes-room-create-submit')),
-      );
+      await tester.tap(find.byKey(const ValueKey('hermes-room-create-submit')));
       await tester.pump();
       final reads = roomReads;
 
@@ -633,10 +666,9 @@ void main() {
               ),
             )
             .map((label) => label.day.kind);
-        check(labels.toList()).unorderedEquals([
-          TimelineDayKind.yesterday,
-          TimelineDayKind.today,
-        ]);
+        check(
+          labels.toList(),
+        ).unorderedEquals([TimelineDayKind.yesterday, TimelineDayKind.today]);
         await unmount(tester);
       });
     });
@@ -880,6 +912,23 @@ void main() {
       );
       check(save().onPressed).isNull();
 
+      // 251 two-code-point emoji (251 graphemes, 502 code points) truncate to
+      // Hermes' 500-code-point limit so Save stays enabled.
+      const heart = '\u2764\uFE0F';
+      final purposeField = find.byKey(const ValueKey('hermes-room-purpose'));
+      await tester.enterText(purposeField, heart * 251);
+      await tester.pump();
+      final enteredPurpose = tester
+          .widget<AdaptiveTextField>(purposeField)
+          .controller!
+          .text;
+      check(enteredPurpose).equals(heart * 250);
+      check(enteredPurpose.runes.length)
+          .equals(kMaxHermesRoomPurposeCharacters);
+      check(save().onPressed).isNotNull();
+      await tester.enterText(purposeField, 'Plan the week');
+      await tester.pump();
+
       await tester.enterText(
         find.byKey(const ValueKey('hermes-room-notes')),
         'Keep it short',
@@ -973,10 +1022,7 @@ void main() {
     });
 
     testWidgets('says when the room is gone', (tester) async {
-      await pumpRoom(
-        tester,
-        const HermesRoomView(loaded: true, gone: true),
-      );
+      await pumpRoom(tester, const HermesRoomView(loaded: true, gone: true));
 
       expect(find.text('This room is no longer available.'), findsOneWidget);
 

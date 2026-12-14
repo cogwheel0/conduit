@@ -1,8 +1,10 @@
+import 'package:conduit_core/features/chat/providers/chat_data_session.dart';
 import 'package:conduit_core/features/settings_pages/settings_pages.dart'
     as core;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
+import 'account_scope.dart';
 import 'event_bus.dart';
 
 /// Implements `settingsPages.*`: which pages each session has open, the
@@ -12,17 +14,27 @@ import 'event_bus.dart';
 /// (`conduit_core/features/settings_pages`), which a host can also use
 /// without this service.
 final class SettingsPagesService {
-  SettingsPagesService(this._container, {required EventBus events})
-    : _events = events;
+  SettingsPagesService(
+    this._container, {
+    required EventBus events,
+    this.useWindowLocale = false,
+    this.chatDataFiles = const ChatDataFiles(),
+  }) : _events = events;
 
   final ProviderContainer _container;
   final EventBus _events;
+  final bool useWindowLocale;
+  final ChatDataFiles chatDataFiles;
 
   /// Session → page id → the page it has open.
   final Map<String, Map<String, _OpenPage>> _open =
       <String, Map<String, _OpenPage>>{};
 
-  SettingsPage open(String sessionId, SettingsPageOpen request) {
+  SettingsPage open(
+    String sessionId,
+    SettingsPageOpen request, {
+    String? locale,
+  }) {
     final asked = core.SettingsPageRequest(
       pageId: request.pageId,
       client: core.SettingsClient(
@@ -33,10 +45,30 @@ final class SettingsPagesService {
         },
       ),
     );
-    final open = _OpenPage(asked);
+    core.SettingsWindowVisit? window;
+    if (request.pageId == core.settingsChatDataPageId) {
+      final account = AccountScope.capture(_container);
+      window = core.SettingsWindowVisit(
+        chatDataFiles: chatDataFiles,
+        accountCurrent: () => account.isCurrent,
+      );
+    } else if (useWindowLocale &&
+        request.pageId == core.settingsTailscalePageId) {
+      window = core.SettingsWindowVisit();
+    }
+    final open = _OpenPage(
+      useWindowLocale || window != null
+          ? core.windowSettingsPageProvider((
+              asked,
+              useWindowLocale ? locale ?? '' : '',
+              window,
+            ))
+          : core.settingsPageProvider(asked),
+      window,
+    );
     _container.read(core.settingsPagesProvider).opened(request.pageId);
     final subscription = _container.listen<core.SettingsPage?>(
-      core.settingsPageProvider(asked),
+      open.provider,
       (_, next) => _changed(sessionId, open, next),
     );
     final core.SettingsPage? page;
@@ -75,6 +107,21 @@ final class SettingsPagesService {
             'has not opened',
       );
     }
+    final row = open.sent!.sections
+        .expand((s) => s.rows)
+        .where((r) => r.id == request.rowId)
+        .firstOrNull;
+    if (request.pageId == core.settingsChatDataPageId &&
+        (row == null ||
+            open.acting > 0 ||
+            open.window?.accountCurrent?.call() == false)) {
+      return settingsPageDto(open.subscription!.read()!);
+    }
+    if (row != null &&
+        (row.disabled || row.kind == core.SettingsRowKind.info)) {
+      return settingsPageDto(open.sent!);
+    }
+    final account = AccountScope.capture(_container);
     // Its answer carries the page, so what changes meanwhile is not also
     // announced to it. Reading the page tells its listeners, so it is read
     // while they are still held back.
@@ -83,7 +130,15 @@ final class SettingsPagesService {
     try {
       await _container
           .read(core.settingsPagesProvider)
-          .act(request.pageId, request.rowId, _value(request.value));
+          .act(
+            request.pageId,
+            request.rowId,
+            _value(request.value),
+            null,
+            open.window,
+            () => account.isCurrent,
+          );
+      account.require('the Settings page was answered');
       // Opened again while the change was made: answered as the client
       // draws it now. Left: answered all the same, once.
       final now = _open[sessionId]?[request.pageId];
@@ -91,10 +146,15 @@ final class SettingsPagesService {
         page = now.subscription!.read();
         if (page != null) now.sent = page;
       } else {
-        page = _container.read(core.settingsPageProvider(open.request));
+        page = _container.read(open.provider);
       }
     } finally {
       open.acting--;
+      // An account switch can supersede the reply that would have carried
+      // the new page. Deliver any withheld change to a still-open window.
+      if (!open.closed && open.acting == 0) {
+        _changed(sessionId, open, open.subscription!.read());
+      }
     }
     if (page == null) {
       throw RpcError(
@@ -125,7 +185,10 @@ final class SettingsPagesService {
   }
 
   void _changed(String sessionId, _OpenPage open, core.SettingsPage? next) {
-    if (open.closed || open.acting > 0) return;
+    if (open.closed) return;
+    // Clear an expired account immediately, even while a picker or the
+    // server is still holding the previous request.
+    if (open.acting > 0 && open.window?.accountCurrent?.call() != false) return;
     // A page that stopped being described keeps what it last showed.
     if (next == null || next == open.sent) return;
     open.sent = next;
@@ -149,9 +212,11 @@ final class SettingsPagesService {
 }
 
 final class _OpenPage {
-  _OpenPage(this.request);
+  _OpenPage(this.provider, this.window);
 
-  final core.SettingsPageRequest request;
+  final core.SettingsWindowVisit? window;
+
+  final Provider<core.SettingsPage?> provider;
   ProviderSubscription<core.SettingsPage?>? subscription;
 
   /// What the session was last sent, by an answer or by the event.
@@ -163,6 +228,7 @@ final class _OpenPage {
 
   void close() {
     closed = true;
+    window?.close();
     subscription?.close();
   }
 }

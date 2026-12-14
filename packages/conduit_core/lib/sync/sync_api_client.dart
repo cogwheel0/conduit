@@ -149,7 +149,7 @@ abstract interface class SyncApiClient {
   Future<(List<Map<String, dynamic>>, bool)> getFoldersRaw();
 
   /// This client bound to the session that owns [db]'s account as it is
-  /// asked: every chat request it makes goes as that session, and one made
+  /// asked: every request it makes goes as that session, and one made
   /// once another session has replaced it is refused unsent. Null while no
   /// session owns [db].
   SyncApiClient? ownedBy(AppDatabase db);
@@ -336,12 +336,16 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
   final ApiService api;
   final bool Function(AppDatabase db) _ownsDatabase;
 
-  /// The session this client's chat requests go as, once [ownedBy] bound it.
+  /// The session this client's requests go as, once [ownedBy] bound it.
   final ApiAuthSnapshot? _session;
 
   @override
   SyncApiClient? ownedBy(AppDatabase db) => _ownsDatabase(db)
-      ? ApiSyncApiClient._owned(api, _ownsDatabase, api.captureAuthSnapshot())
+      ? ApiSyncApiClient._owned(
+          api,
+          _ownsDatabase,
+          _session ?? api.captureAuthSnapshot(),
+        )
       : null;
 
   @override
@@ -350,22 +354,24 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
       page: page,
       includePinned: true,
       includeFolders: true,
+      authSnapshot: _session,
     );
   }
 
   @override
   Future<List<Map<String, dynamic>>> getArchivedChatListPage(int page) {
-    return api.getArchivedChatListPageRaw(page: page);
+    return api.getArchivedChatListPageRaw(page: page, authSnapshot: _session);
   }
 
   @override
   Future<Set<String>> getPinnedChatIds() async => {
-    for (final item in await api.getPinnedChatListRaw())
+    for (final item in await api.getPinnedChatListRaw(authSnapshot: _session))
       if (item['id'] case final String id when id.isNotEmpty) id,
   };
 
   @override
-  Future<int?> getArchivedChatCount() => api.getArchivedChatCountRaw();
+  Future<int?> getArchivedChatCount() =>
+      api.getArchivedChatCountRaw(authSnapshot: _session);
 
   @override
   Future<Map<String, dynamic>?> getChatRaw(String id) {
@@ -378,7 +384,7 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
     // normal-user 401 NOT_FOUND both mean "gone". Any other failure rethrows
     // so the reconcile loop skips (does NOT purge) this candidate this run.
     try {
-      final resp = await api.getChatRaw(id);
+      final resp = await api.getChatRaw(id, authSnapshot: _session);
       return resp != null;
     } on DioException catch (e) {
       final status = e.response?.statusCode;
@@ -423,7 +429,7 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
 
   @override
   Future<(List<Map<String, dynamic>>, bool)> getFoldersRaw() async {
-    final (owned, enabled) = await api.getFolders();
+    final (owned, enabled) = await api.getFolders(authSnapshot: _session);
     if (!enabled) return (owned, false);
     // Shared folders ride the same pull so they land in the folders table
     // tagged `shared: true` (kept verbatim in rawExtra). Owned wins on an id
@@ -432,7 +438,7 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
     // it, so a partial (owned-only) list would drop cached shared folders.
     // Servers without the route answer 404, which `getSharedFolders` maps to
     // an empty list rather than an error.
-    final shared = await api.getSharedFolders();
+    final shared = await api.getSharedFolders(authSnapshot: _session);
     final ownedIds = {for (final raw in owned) raw['id']};
     return (
       [
@@ -569,6 +575,7 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
   }) async {
     try {
       return await api.createFolder(
+        authSnapshot: _session,
         name: name,
         parentId: parentId,
         data: data,
@@ -594,8 +601,9 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
     Map<String, dynamic>? meta,
   }) async {
     try {
-      final resp = await api.updateFolder(
+      final resp = await api.updateFolderForSession(
         id,
+        authSnapshot: _session,
         name: name,
         data: data,
         meta: meta,
@@ -630,7 +638,7 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
   @override
   Future<bool> updateFolderParent(String id, String? parentId) async {
     try {
-      await api.updateFolderParent(id, parentId);
+      await api.updateFolderParent(id, parentId, authSnapshot: _session);
       return true;
     } on DioException catch (e) {
       final code = e.response?.statusCode;
@@ -648,7 +656,7 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
   @override
   Future<bool> updateFolderExpanded(String id, bool isExpanded) async {
     try {
-      await api.updateFolderExpanded(id, isExpanded);
+      await api.updateFolderExpanded(id, isExpanded, authSnapshot: _session);
       return true;
     } on DioException catch (e) {
       final code = e.response?.statusCode;
@@ -665,37 +673,48 @@ class ApiSyncApiClient implements SyncApiClient, ChatOwnershipProbe {
 
   @override
   Future<bool> deleteFolder(String id, {bool deleteContents = false}) =>
-      api.deleteFolderRaw(id, deleteContents: deleteContents);
+      api.deleteFolderRaw(
+        id,
+        deleteContents: deleteContents,
+        authSnapshot: _session,
+      );
 
   // ---- Phase 5 NOTES ----
 
   @override
   Future<(List<Map<String, dynamic>>, bool)> getNoteListRaw({int? page}) {
-    return api.getNotes(page: page);
+    return api.getNotes(page: page, authSnapshot: _session);
   }
 
   @override
-  Future<Map<String, dynamic>?> getNoteRaw(String id) => api.getNoteRaw(id);
+  Future<Map<String, dynamic>?> getNoteRaw(String id) =>
+      api.getNoteRaw(id, authSnapshot: _session);
 
   @override
   Future<Map<String, dynamic>> createNote({
     required String title,
     required Map<String, dynamic> data,
     Map<String, dynamic>? meta,
-  }) => api.createNoteRaw(title: title, data: data, meta: meta);
+  }) => api.createNoteRaw(
+    title: title,
+    data: data,
+    meta: meta,
+    authSnapshot: _session,
+  );
 
   @override
   Future<Map<String, dynamic>?> updateNote(
     String id,
     Map<String, dynamic> patch,
-  ) => api.updateNoteRaw(id, patch);
+  ) => api.updateNoteRaw(id, patch, authSnapshot: _session);
 
   @override
-  Future<bool> deleteNote(String id) => api.deleteNoteRaw(id);
+  Future<bool> deleteNote(String id) =>
+      api.deleteNoteRaw(id, authSnapshot: _session);
 
   @override
   Future<Map<String, dynamic>?> togglePinNote(String id) =>
-      api.togglePinNoteRaw(id);
+      api.togglePinNoteRaw(id, authSnapshot: _session);
 }
 
 /// Overridable seam for engine tests; null when no [ApiService] is available

@@ -70,6 +70,23 @@ void main() {
 
   Future<void> settle() => Future<void>.delayed(Duration.zero);
 
+  test(
+    'channels.changed includes a refresh that keeps the previous list',
+    () async {
+      await container.read(channelsListProvider.future);
+      final listed = container.read(channelsListProvider.notifier) as _Listed;
+      final changes = heard.where(
+        (e) => e.event == ConduitEvents.channelsChanged,
+      );
+      expect(changes, hasLength(1));
+      listed.publish(const AsyncLoading());
+      expect(container.read(channelsListProvider).hasValue, isTrue);
+      expect(changes, hasLength(2));
+      listed.publish(const AsyncData([]));
+      expect(changes, hasLength(3));
+    },
+  );
+
   List<ChannelPosted> posted() => <ChannelPosted>[
     for (final envelope in heard)
       if (envelope.event == ConduitEvents.channelsPosted)
@@ -385,7 +402,6 @@ void main() {
   });
 }
 
-
 const _server = ServerConfig(
   id: 'server',
   name: 'Home server',
@@ -428,6 +444,8 @@ final class _Api extends ApiService {
 }
 
 class _Listed extends ChannelsList {
+  void publish(AsyncValue<List<Channel>> next) => state = next;
+
   @override
   Future<List<Channel>> build() async => const <Channel>[
     Channel(id: 'c1', name: 'garden-club', type: 'group', userId: 'me'),

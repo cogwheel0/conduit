@@ -40,11 +40,6 @@ import 'package:conduit_core/features/hermes/utils/hermes_schedule_format.dart'
     as core_cadence
     show HermesCadenceKind;
 import 'package:conduit_core/features/hermes/utils/hermes_schedule_validation.dart';
-import 'package:conduit_core/features/push/services/hermes_push_backend.dart'
-    show
-        hermesDeliverIncludesConduit,
-        hermesDeliverWithConduit,
-        kConduitHermesPluginName;
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -57,15 +52,8 @@ import 'hermes_dashboard_cookies.dart';
 import 'hermes_service.dart';
 import 'settled.dart';
 
-/// A job's `deliver` as the editor sent it ([deliver], its targets, which
-/// never list Conduit's push plugin), with the plugin kept as [notify]
-/// says: a phone's Notify Me survives an edit made on this Mac.
-String hermesJobDeliverKeepingNotifyMe(String deliver, {required bool notify}) {
-  final has = parseHermesDeliveryTargets(deliver)
-      .contains(kConduitHermesPluginName);
-  if (has == notify) return deliver;
-  return hermesDeliverWithConduit(deliver, notify: notify);
-}
+export 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart'
+    show hermesJobDeliverKeepingNotifyMe;
 
 /// How long a Run Now waits for Hermes to refuse it before answering: the
 /// gateway answers a trigger only once its run ends, so a run that started
@@ -1227,24 +1215,25 @@ final class HermesAdminService {
   }
 
   /// Where the connection's jobs can deliver (`hermes.jobs.delivery`).
-  Future<HermesDeliveryOptions> deliveryOptions() => _bound(null, (
-    scope,
-  ) async {
-    final service = _container.read(hermesApiServiceProvider);
-    if (service is! HermesDesktopApiService) {
-      return const HermesDeliveryOptions();
-    }
-    _deliveryOptions = null;
-    final options = await _cachedDeliveryOptions(service);
-    return HermesDeliveryOptions(
-      available: true,
-      options: <HermesDeliveryTargetDto>[
-        for (final option
-            in (options ?? delivery.HermesDeliveryOptions.localOnly).options)
-          if (option.target != kConduitHermesPluginName) _target(option),
-      ],
-    );
-  });
+  Future<HermesDeliveryOptions> deliveryOptions() =>
+      _bound(null, (scope) async {
+        final service = _container.read(hermesApiServiceProvider);
+        if (service is! HermesDesktopApiService) {
+          return const HermesDeliveryOptions();
+        }
+        _deliveryOptions = null;
+        final options = await _cachedDeliveryOptions(service);
+        return HermesDeliveryOptions(
+          available: true,
+          options: <HermesDeliveryTargetDto>[
+            for (final option
+                in (options ?? delivery.HermesDeliveryOptions.localOnly)
+                    .checklist
+                    .options)
+              _target(option),
+          ],
+        );
+      });
 
   Future<HermesJobs> saveJob(HermesJobEdit edit) => _change(edit.connection, (
     scope,

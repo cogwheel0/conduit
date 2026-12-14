@@ -5,6 +5,8 @@ import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart'
+    show kConduitHermesPluginName;
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart'
     show HermesDashboardUnavailable;
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart'
@@ -13,6 +15,12 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service
 import 'package:conduit_core/features/hermes/services/hermes_json_guard.dart';
 import 'package:conduit_core/features/push/models/push_status.dart';
 import 'package:conduit_core/features/push/services/push_backend.dart';
+
+export 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart'
+    show
+        kConduitHermesPluginName,
+        hermesDeliverWithConduit,
+        hermesDeliverIncludesConduit;
 
 /// The mirror repository the Hermes `conduit` plugin is installed from.
 const String kConduitHermesPluginRepo = 'cogwheel0/conduit-hermes-push';
@@ -43,9 +51,6 @@ bool hermesPluginRefIsPinned(String ref) =>
 final bool kConduitHermesPluginPinned = hermesPluginRefIsPinned(
   kConduitHermesPluginRef,
 );
-
-/// The plugin's name in the Hermes plugin hub.
-const String kConduitHermesPluginName = 'conduit';
 
 /// How long a Hermes reply stays watched after Conduit starts it (the
 /// plugin's maximum).
@@ -100,30 +105,6 @@ String? pushStatusCategory(int status) {
   if (status >= 500) return 'server_error';
   return 'rejected';
 }
-
-/// The `deliver` value of a Hermes cron job with Conduit pushes on or off.
-///
-/// `deliver` is a comma-separated list of targets; empty means `local`.
-/// Turning pushes on appends `conduit`, turning them off removes it.
-String hermesDeliverWithConduit(String? deliver, {required bool notify}) {
-  final targets = [
-    for (final part in (deliver ?? '').split(','))
-      if (part.trim().isNotEmpty) part.trim(),
-  ];
-  if (targets.isEmpty) targets.add('local');
-  targets.removeWhere((target) => target == kConduitHermesPluginName);
-  if (notify) {
-    targets.add(kConduitHermesPluginName);
-  } else if (targets.isEmpty) {
-    targets.add('local');
-  }
-  return targets.join(',');
-}
-
-/// Whether a cron job's [deliver] includes Conduit pushes.
-bool hermesDeliverIncludesConduit(String? deliver) => (deliver ?? '')
-    .split(',')
-    .any((part) => part.trim() == kConduitHermesPluginName);
 
 /// What the Hermes dashboard REST surface needs to look like for push setup.
 abstract interface class HermesDashboardClient {

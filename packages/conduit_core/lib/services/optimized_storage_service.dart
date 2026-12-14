@@ -27,9 +27,12 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../utils/json_normalization.dart';
 import 'cache_manager.dart';
+import 'optimized_storage_exceptions.dart';
 import 'secure_credential_storage.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
+
+export 'optimized_storage_exceptions.dart';
 
 typedef OptimizedStorageDatabaseResolver =
     FutureOr<OptimizedStorageDatabaseHandle?> Function();
@@ -153,26 +156,6 @@ typedef StoredBrowserSignInSession = ({
 /// to end), and the first step that failed, if any did.
 typedef SignOutSessionResult = ({bool inUse, String? token, Object? error});
 
-/// Signals that a staged session could not be returned to a known durable
-/// server/token pair after its forward commit had started.
-///
-/// Callers must treat durable ownership as indeterminate and clear in-memory
-/// credentials rather than republishing either the previous or candidate
-/// token. The underlying errors are retained for diagnostics but deliberately
-/// omitted from [toString] so platform storage details are not exposed to UI.
-final class ServerConfigSessionRollbackException implements Exception {
-  const ServerConfigSessionRollbackException({
-    required this.commitError,
-    required this.rollbackError,
-  });
-
-  final Object commitError;
-  final Object rollbackError;
-
-  @override
-  String toString() => 'Server config session rollback did not complete';
-}
-
 /// One operation-scoped database reference for structured cache access.
 ///
 /// Production supplies a manager lifetime lease so a server switch cannot
@@ -199,22 +182,6 @@ typedef StoredAtWrite = void Function(
   OpenWebUiRegistry registry,
   String? activeAccountId,
 );
-
-/// Thrown by a save of a server's routes that would give one of them the
-/// connection of a route of [serverId], another saved server: the same URL,
-/// headers, certificate policy and client identity
-/// ([OpenWebUiEndpoint.sameConnection]). Two saved servers never reach Open
-/// WebUI the same way, or an account added on one of them would be filed
-/// under whichever matched first. Nothing is saved.
-final class ServerConnectionTaken implements Exception {
-  const ServerConnectionTaken(this.serverId);
-
-  /// The saved server whose connection it is.
-  final String serverId;
-
-  @override
-  String toString() => 'ServerConnectionTaken($serverId)';
-}
 
 /// Optimized storage service backed by Hive for non-sensitive data and
 /// SecureKeyValueStore for credentials.
@@ -562,48 +529,68 @@ class OptimizedStorageService {
     }
   }
 
-  Future<String?> getAuthToken() =>
-      _authStateLock.synchronized(_getAuthTokenUnlocked);
-
-  /// Reads the token without converting a Keychain failure into token absence.
-  ///
-  /// A confirmed missing token is cached immediately and does not trigger a
-  /// retry. Transient platform failures are retried once, then propagated so
-  /// bootstrap cannot publish a false signed-out state.
-  Future<String?> getAuthTokenStrict() {
-    return _authStateLock.synchronized(
-      () => _retrySecureStorageRead(
-        _getAuthTokenStrictUnlocked,
-        scope: 'storage/optimized/auth-token',
-      ),
-    );
-  }
-
-  Future<String?> _getAuthTokenUnlocked() async {
-    if (_authTokenReadSuppressed) return null;
-    final (hit: hasCachedToken, value: cachedToken) = _cacheManager
-        .lookup<String>(_authTokenKey);
-    if (hasCachedToken) {
-      DebugLogger.log('Using cached auth token', scope: 'storage/optimized');
-      return cachedToken;
-    }
-
+  Future<String?> getAuthToken() async {
     try {
-      final token = await _retrySecureStorageRead(
-        _secureCredentialStorage.getAuthTokenStrict,
-        scope: 'storage/optimized/auth-token',
-      );
-      // A successful null read is authoritative and worth negative-caching on
-      // the iOS hot path. Exceptions never reach this write.
-      _cacheManager.write(_authTokenKey, token, ttl: _authTokenTtl);
-      return token;
+      return await getAuthTokenStrict();
     } catch (error) {
-      DebugLogger.log(
-        'Failed to retrieve auth token: $error',
+      DebugLogger.warning(
+        'auth-token-read-failed',
         scope: 'storage/optimized',
+        data: {'errorType': error.runtimeType.toString()},
       );
       return null;
     }
+  }
+
+  /// The live slot and the registry are secure, but a restored preference
+  /// can select a different account. Check ownership before publishing the
+  /// bearer, even to the client used to validate the session itself.
+  Future<String?> getAuthTokenStrict() => _authStateLock.synchronized(
+    () => _readOwnedLiveTokenUnlocked(scope: 'storage/optimized/auth-token'),
+  );
+
+  /// A switch or park can run before bootstrap reads the token. Check the
+  /// same ownership evidence before moving that live slot into a vault.
+  /// Called with the auth lock held and the server config lock free.
+  Future<String?> _readOwnedLiveTokenUnlocked({
+    required String scope,
+    bool bypassReadSuppression = false,
+  }) async {
+    final token = await _retrySecureStorageRead(
+      () => _getAuthTokenStrictUnlocked(
+        bypassReadSuppression: bypassReadSuppression,
+      ),
+      scope: scope,
+    );
+    if (token == null || token.isEmpty) return token;
+    return _serverConfigsLock.synchronized(() async {
+      final configs = await _getServerConfigsStrictRetryingUnlocked();
+      final active = _effectiveActiveServerId(
+        configs: configs,
+        rawActiveServerId: _readActiveServerIdState().rawServerId,
+      );
+      if (!_tokenOwnerConflicts(token, active, configs)) return token;
+      _sessionLeftInVaultFor = active;
+      await _deleteAuthTokenUnlocked();
+      return null;
+    });
+  }
+
+  bool _tokenOwnerConflicts(
+    String token,
+    String? active,
+    List<ServerConfig> configs,
+  ) {
+    const markers = PreferencesOpenWebUiAccountOwnerMarkerStore();
+    bool matches(String id) => openWebUiAccountOwnerMarkerMatchesToken(
+      marker: markers.read(id),
+      token: token,
+    );
+    final foreign = configs.where((config) => config.id != active);
+    return foreign.any((config) => config.isActive) ||
+        (active != null &&
+            !matches(active) &&
+            foreign.any((config) => matches(config.id)));
   }
 
   Future<String?> _getAuthTokenStrictUnlocked({
@@ -816,15 +803,15 @@ class OptimizedStorageService {
       // user out for re-selecting the server they are on is a quiet enough
       // failure that only a test asking for it would find it.
       if (from == toServerId) {
+        final live = await _readOwnedLiveTokenUnlocked(
+          bypassReadSuppression: true,
+          scope: 'storage/optimized/token-switch-noop',
+        );
         // It may be active only by storage's fallback; name it, so the
         // stricter active id agrees. Its session is already the live one.
         if (_rawStoredActiveServerId() != toServerId) {
           await _setActiveServerIdUnlocked(toServerId);
         }
-        final live = await _retrySecureStorageRead(
-          () => _getAuthTokenStrictUnlocked(bypassReadSuppression: true),
-          scope: 'storage/optimized/token-switch-noop',
-        );
         if (live != null && live.isNotEmpty) return true;
         final credentials = _savedCredentialsReadSuppressed
             ? null
@@ -892,13 +879,13 @@ class OptimizedStorageService {
   ) async {
     // Empty live slots after a park that could not be undone are not a
     // session given up: the vault holds the account's session, and keeps it.
-    final keepVaulted = _sessionLeftInVaultFor == accountId;
     final token = _authTokenReadSuppressed
         ? null
-        : await _retrySecureStorageRead(
-            () => _getAuthTokenStrictUnlocked(bypassReadSuppression: true),
+        : await _readOwnedLiveTokenUnlocked(
+            bypassReadSuppression: true,
             scope: 'storage/optimized/token-stash',
           );
+    final keepVaulted = _sessionLeftInVaultFor == accountId;
     if (token != null && token.isNotEmpty) {
       await _secureCredentialStorage.saveServerToken(accountId, token);
     } else if (!keepVaulted) {
@@ -1012,6 +999,7 @@ class OptimizedStorageService {
   /// in to one account never signs another out. Each vault slot it writes is
   /// recorded in [undo] first, for a rollback to restore.
   Future<void> _stashForeignSessionUnlocked({
+    required List<ServerConfig> previousConfigs,
     required String targetAccountId,
     required String? previousActiveId,
     required _VaultUndo undo,
@@ -1023,7 +1011,9 @@ class OptimizedStorageService {
         () => _getAuthTokenStrictUnlocked(bypassReadSuppression: true),
         scope: 'storage/optimized/token-stash',
       );
-      if (token != null && token.isNotEmpty) {
+      if (token != null &&
+          token.isNotEmpty &&
+          !_tokenOwnerConflicts(token, previousActiveId, previousConfigs)) {
         await _rememberVaultedTokenUnlocked(undo, previousActiveId);
         await _secureCredentialStorage.saveServerToken(previousActiveId, token);
       }
@@ -1845,6 +1835,7 @@ class OptimizedStorageService {
           // account's own session is not filed; it is signed in to afresh.
           await _stashForeignSessionUnlocked(
             targetAccountId: selected.id,
+            previousConfigs: previousConfigs,
             previousActiveId: previousActiveId,
             undo: vaultUndo,
           );
@@ -2236,6 +2227,7 @@ class OptimizedStorageService {
           persistenceStarted = true;
           await _stashForeignSessionUnlocked(
             targetAccountId: targetConfig.id,
+            previousConfigs: previousConfigs,
             previousActiveId: _effectiveActiveServerId(
               configs: previousConfigs,
               rawActiveServerId: previousActiveServerId,
@@ -2633,6 +2625,7 @@ class OptimizedStorageService {
           // vault before the live slots are handed to the candidate.
           await _stashForeignSessionUnlocked(
             targetAccountId: candidate.id,
+            previousConfigs: staged.baselineConfigs,
             previousActiveId: staged.baselineActiveServerId,
             undo: vaultUndo,
           );
@@ -6375,13 +6368,4 @@ List<Map<String, dynamic>> _decodeStoredJsonListWorker(
   }
 
   return <Map<String, dynamic>>[];
-}
-
-/// The saved servers or accounts changed after a caller read them: what it
-/// was about to stage was made from what was saved before.
-final class ServerConfigsChangedException implements Exception {
-  const ServerConfigsChangedException();
-
-  @override
-  String toString() => 'The saved servers changed meanwhile.';
 }

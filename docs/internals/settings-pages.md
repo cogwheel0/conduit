@@ -5,12 +5,12 @@ generic renderer on each platform: which pages there are, their rows, what
 each row shows and what it does. The Mac app does not use this; its Settings
 is built by hand.
 
-Today the Flutter app reads the core's pages in process
-([`core_settings_pages.dart`](../../lib/features/settings/pages/core_settings_pages.dart))
-and maps each into the form both of its renderers take: the iPhone's native
-sheet, over Pigeon, and Flutter's own Settings pages. Every other page is
-still described by Flutter app code. The native sheet reading the core
-itself is owed in `docs/parity/iphone.md`.
+The Flutter app reads a subset of the core's pages in process.
+Its [adapter](../../lib/features/settings/pages/core_settings_pages.dart)
+selects the pages it owns and maps them for the iPhone's native sheet over
+Pigeon and for Flutter's own Settings pages. A page available through the
+protocol can still have a separate Flutter implementation. The native sheet
+reading the core itself is owed in `docs/parity/iphone.md`.
 
 The pages the core describes so far are in
 [`settings_pages.dart`](../../packages/conduit_core/lib/features/settings_pages/settings_pages.dart).
@@ -39,9 +39,17 @@ string, on every platform, to draw a page it knows nothing about.
 - Do not widen the exception. Errors, questions and everything outside
   `settingsPages.*` still travel as keys and codes.
 
-`conduitd` lists the namespace in `Capabilities.notOffered`: it knows the
-language chosen in Settings but not which one the window resolved from the
-system's list, and its language provider does not follow a change.
+`conduitd` uses each window’s handshake locale as its system language.
+A language chosen through `settings.setApp` applies to every window until
+cleared. Send the system locale at handshake so clearing returns to it.
+The shared Flutter host follows the app’s language providers directly.
+
+Both hosts serve the same page descriptions. The protocol has iOS and
+Android presentation profiles. Only Android includes the assistant trigger.
+The daemon delegates speech, calls, Apple models and location to window
+bridges, while a shared Flutter container keeps its own platform services.
+A described row does not grant an OS permission or install a platform
+service. Clients still check host capabilities and the row’s disabled state.
 
 ## Core first, then a thin service
 
@@ -74,6 +82,17 @@ app does not get.
   [`settings_symbols.json`](../../packages/conduit_core/test/fixtures/settings_symbols.json)
   too, and each renderer's test fails until it draws it. The wire still
   carries a plain string.
+- **A protocol action belongs to the session and account that sent it.**
+  A switch away and back while the edit waits still cancels it. If the
+  reply is refused, the window receives any changed page that the reply
+  would have carried. Device preferences such as the palette remain shared.
+- **Chat Data Controls bind to the account at open.** Reopen after a
+  switch. Each file action needs both a native picker and the matching
+  read or staging callback in `ChatDataFiles`. The picker runs on a tap,
+  so these rows accept no paths from the renderer. Import confirms the
+  exact preview held for that visit. A desktop window with its own picker
+  uses `data.*` instead. Read `data.summary` first in that same window,
+  then preview before import. A new summary retires the old preview.
 - **Row ids are the core's.** A client sends one back and reads nothing from
   it. Where a row leads is its `opens`, not its id.
 - **Text being typed is the renderer's**, because typing cannot wait for a
@@ -85,10 +104,9 @@ app does not get.
   the signed-in Open WebUI user or server changes, the account
   `SettingsPages.act` checks; a LibreChat switch does not reset it. A
   change sent on one visit and still waiting when the page is opened again
-  is dropped. The draft is one per page in a container: two clients
-  opening the same page in one container would share it, and the second
-  opening would empty the first's. Only one client opens these pages
-  today. A secret in it is never put on a page: its field stays empty, and
+  is dropped. Each daemon window has its own draft and notices for each visit.
+  Leaving or reopening releases them. The saved node configuration remains
+  shared. A secret in it is never put on a page: its field stays empty, and
   its placeholder says one is there. Flutter's adapter, which sends other
   committed text straight back to the renderer, does not send a secret's.
 - **A page has no subtitle.** Today's renderers draw a page that is one list

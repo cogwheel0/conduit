@@ -100,14 +100,14 @@ NativeSheetDetailConfig buildLibreChatMemoriesPage(
             NativeSheetItemConfig(
               id: libreChatMemoriesEnabledId,
               title: l10n.memoryTitle,
-              subtitle: capabilities.optOutMemories
+              subtitle: capabilities.memoryActions.toggle
                   ? null
                   : state.enabled
                   ? l10n.enabled
                   : l10n.disabled,
               sfSymbol: 'bookmark',
               // The server decides whether this account may switch it.
-              kind: capabilities.optOutMemories
+              kind: capabilities.memoryActions.toggle
                   ? NativeSheetItemKind.toggle
                   : NativeSheetItemKind.info,
               value: state.enabled,
@@ -120,7 +120,7 @@ NativeSheetDetailConfig buildLibreChatMemoriesPage(
               ? l10n.savedMemoriesCount(memories!.memories.length)
               : l10n.libreChatMemoryUsage(memories!.totalTokens, limit),
           items: [
-            if (capabilities.createMemories)
+            if (capabilities.memoryActions.create)
               NativeSheetItemConfig(
                 id: libreChatMemoryNewPageId,
                 title: l10n.addMemory,
@@ -143,7 +143,7 @@ NativeSheetDetailConfig buildLibreChatMemoriesPage(
                   subtitle: truncateNativeSheetMemory(memory.value),
                   sfSymbol: 'quote.bubble',
                   // Without leave to change memories, a row only reads.
-                  kind: capabilities.updateMemories
+                  kind: capabilities.memoryActions.edit
                       ? NativeSheetItemKind.navigation
                       : NativeSheetItemKind.info,
                 ),
@@ -258,7 +258,9 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
       : null;
 
   LibreChatMemory? _memory(String pageId) {
-    if (!pageId.startsWith(libreChatMemoryPagePrefix)) return null;
+    if (!_sameAccount || !pageId.startsWith(libreChatMemoryPagePrefix)) {
+      return null;
+    }
     final key = Uri.decodeComponent(
       pageId.substring(libreChatMemoryPagePrefix.length),
     );
@@ -274,10 +276,12 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
   /// Whether the account the list was read for is still the one in charge:
   /// still LibreChat's active account, with LibreChat, not Open WebUI, the
   /// primary account.
-  bool get _sameAccount =>
-      _accountId != null &&
-      _ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat &&
-      _ref.read(activeLibreChatAccountProvider)?.id == _accountId;
+  bool get _sameAccount => ownsLibreChatMemories(
+    openedFor: _accountId,
+    active: _ref.read(activeLibreChatAccountProvider)?.id,
+    primary:
+        _ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat,
+  );
 
   @override
   bool ownsPage(String detailId) =>
@@ -302,35 +306,29 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
   Future<void> _hydrateList(AppLocalizations l10n) async {
     _drafts.clear();
     _notices.clear();
-    _session++;
-    // Open WebUI in charge since the row was drawn: LibreChat's memories
-    // are not read, nor shown, for it.
-    if (_ref.read(primaryAccountKindProvider) != PrimaryAccountKind.libreChat) {
-      _accountId = null;
-      _capabilities = null;
-      await _surface.applyDetail(
-        buildLibreChatMemoriesPage(
-          l10n,
-          state: null,
-          capabilities: null,
-          notice: l10n.personalizationMemoryAccountChanged,
-        ),
-      );
-      return;
-    }
-    _accountId = _ref.read(activeLibreChatAccountProvider)?.id;
+    final session = ++_session;
+    _capabilities = null;
+    _accountId =
+        _ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+        ? _ref.read(activeLibreChatAccountProvider)?.id
+        : null;
     await _applyList(l10n);
+    if (session != _session || !_sameAccount) return;
     LibreChatMemoryState? state;
     // Listened to while they load, so they rebuild as what they watch
     // arrives rather than leave a read waiting on a replaced build.
     final capabilities = _ref.listen(libreChatCapabilitiesProvider, (_, _) {});
     ProviderSubscription<Object?>? memories;
-    LibreChatCapabilities? allowed;
     try {
       const patience = Duration(seconds: 15);
-      allowed = await _ref
+      final allowed = await _ref
           .read(libreChatCapabilitiesProvider.future)
           .timeout(patience);
+      if (session != _session) return;
+      if (!_sameAccount) {
+        await _applyList(l10n);
+        return;
+      }
       _capabilities = allowed;
       // Without leave to read memories the server refuses the list, so it
       // is not asked; the page says memories are not available.
@@ -341,6 +339,8 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
             .timeout(patience);
       }
     } catch (error, stackTrace) {
+      if (session != _session) return;
+      if (!_sameAccount) return _applyList(l10n);
       DebugLogger.error(
         'librechat-memories-load-failed',
         scope: 'settings/librechat',
@@ -348,13 +348,12 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
         stackTrace: stackTrace,
       );
       _listNotice = l10n.errorMessage;
-      // Not read this time: an earlier answer no longer stands, and the
-      // page offers Retry instead of what it said.
-      if (allowed == null) _capabilities = null;
     } finally {
       capabilities.close();
       memories?.close();
     }
+    if (session != _session) return;
+    if (!_sameAccount) return _applyList(l10n);
     await _surface.applyDetail(
       buildLibreChatMemoriesPage(
         l10n,
@@ -379,14 +378,19 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
     _listNotice = null;
   }
 
-  Future<void> _applyList(AppLocalizations l10n) => _surface.applyDetail(
-    buildLibreChatMemoriesPage(
-      l10n,
-      state: _state,
-      capabilities: _capabilities,
-      notice: _listNotice,
-    ),
-  );
+  Future<void> _applyList(AppLocalizations l10n) {
+    final current = _sameAccount;
+    return _surface.applyDetail(
+      buildLibreChatMemoriesPage(
+        l10n,
+        state: current ? _state : null,
+        capabilities: current ? _capabilities : null,
+        notice: current
+            ? _listNotice
+            : l10n.personalizationMemoryAccountChanged,
+      ),
+    );
+  }
 
   Future<void> _applyPage(
     AppLocalizations l10n,
@@ -399,7 +403,7 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
       pageId: pageId,
       memory: memory,
       draft: draft,
-      canDelete: _capabilities?.updateMemories ?? false,
+      canDelete: _capabilities?.memoryActions.edit ?? false,
       notice: _notices[pageId],
     ),
   );
@@ -429,6 +433,11 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
     // nothing.
     final draft = _drafts[pageId];
     if (draft == null) return true;
+    if ((field == 'save' || field == 'delete') && !_sameAccount) {
+      _notices[pageId] = l10n.personalizationMemoryAccountChanged;
+      await _applyPage(l10n, pageId, null, draft);
+      return true;
+    }
     final memory = _memory(pageId);
     switch (field) {
       case 'key' when value is String:
@@ -437,7 +446,8 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
         _drafts[pageId] = (key: draft.key, value: value);
       case 'save':
         await _save(l10n, pageId, memory, draft);
-      case 'delete' when memory != null:
+      case 'delete'
+          when memory != null && _capabilities?.memoryActions.edit == true:
         await _act(l10n, pageId, memory, draft, () async {
           await _memories.delete(memory.key);
         });
@@ -446,17 +456,18 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
   }
 
   Future<void> _setEnabled(AppLocalizations l10n, bool enabled) async {
-    if (!_sameAccount) {
-      _listNotice = l10n.personalizationMemoryAccountChanged;
-    } else {
-      try {
-        await _memories.setEnabled(enabled);
-      } catch (error) {
-        _listNotice = error is LibreChatApiException
-            ? error.message
-            : l10n.errorMessage;
-      }
+    if (_capabilities?.memoryActions.toggle != true) return;
+    if (!_sameAccount) return _applyList(l10n);
+    final session = _session;
+    try {
+      await _memories.setEnabled(enabled);
+    } catch (error) {
+      if (session != _session) return;
+      _listNotice = error is LibreChatApiException
+          ? error.message
+          : l10n.errorMessage;
     }
+    if (session != _session) return;
     await _applyList(l10n);
     _listNotice = null;
   }
@@ -467,8 +478,19 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
     LibreChatMemory? memory,
     ({String key, String value}) draft,
   ) async {
-    final key = draft.key.trim();
-    if (key.isEmpty) {
+    final rights = _capabilities?.memoryActions;
+    if (pageId == libreChatMemoryNewPageId) {
+      if (rights?.create != true) return;
+    } else if (memory == null || rights?.edit != true) {
+      // A missing row must never turn an edit into a create.
+      return;
+    }
+    final edit = LibreChatMemoryDraft(
+      originalKey: memory?.key,
+      key: draft.key,
+      value: draft.value,
+    );
+    if (edit.missingKey) {
       _notices[pageId] = l10n.libreChatMemoryKeyRequired;
       await _applyPage(l10n, pageId, memory, draft);
       return;
@@ -476,9 +498,9 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
     // An empty value goes to the server too, which says whether it takes it.
     await _act(l10n, pageId, memory, draft, () async {
       await _memories.save(
-        originalKey: memory?.key,
-        key: key,
-        value: draft.value.trim(),
+        originalKey: edit.originalKey,
+        key: edit.key,
+        value: edit.value,
       );
     });
   }
@@ -492,25 +514,20 @@ class LibreChatMemorySettingsPages extends SettingsPageModule {
     ({String key, String value}) draft,
     Future<void> Function() action,
   ) async {
-    if (!_sameAccount) {
-      _notices[pageId] = l10n.personalizationMemoryAccountChanged;
-      await _applyPage(l10n, pageId, memory, draft);
-      return;
-    }
     // Back on the list, and the page opened again, before it was answered:
     // the answer is not the new visit's to show or close.
     final session = _session;
     try {
       await action();
     } catch (error) {
-      if (session != _session) return;
+      if (session != _session || !_sameAccount) return;
       _notices[pageId] = error is LibreChatApiException
           ? error.message
           : l10n.errorMessage;
       await _applyPage(l10n, pageId, memory, draft);
       return;
     }
-    if (session != _session) return;
+    if (session != _session || !_sameAccount) return;
     _drafts.remove(pageId);
     _notices.remove(pageId);
     // The list reads the memories again as it appears.

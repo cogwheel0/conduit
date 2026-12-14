@@ -1,0 +1,17 @@
+{
+  "about": "Only lowercase HTTP(S) and protocol-relative sources are remote addresses. An invalid remote has no load URI. Chart extraction separates inline scripts for replay and adds a canvas only when the remaining markup lacks one.",
+  "sources": [
+    {"input":" //cards.example/panel ","address":"https://cards.example/panel","uri":"https://cards.example/panel"},
+    {"input":"http://cards.example/a","address":"http://cards.example/a","uri":"http://cards.example/a"},
+    {"input":"https://CARDS.example","address":"https://CARDS.example","uri":"https://cards.example"},
+    {"input":"https:///empty","address":"https:///empty","uri":null},
+    {"input":"//","address":"https://","uri":null},
+    {"input":"file:///panel","address":null,"uri":null},
+    {"input":"<article>Tile</article>","address":null,"uri":null}
+  ],
+  "charts": [
+    {"input":"<CANVAS></CANVAS><script> a() </script><SCRIPT> b() </SCRIPT>","markup":"<CANVAS></CANVAS>","scripts":["a()","b()"],"needsCanvas":false},
+    {"input":"<script> '<canvas>' </script><script> </script>","markup":"","scripts":["'<canvas>'"],"needsCanvas":true},
+    {"input":"<script src='plot.js'></script><canvasBox/>","markup":"<script src='plot.js'></script><canvasBox/>","scripts":[],"needsCanvas":true}
+  ]
+}

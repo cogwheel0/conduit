@@ -171,6 +171,8 @@ class DaemonServer {
       system: _system,
       ports: ProtocolHostPorts(
         window: core.window,
+        offersSettingsPages: true,
+        chatDataFiles: localChatDataFiles,
         paths: directories,
         localTranscriber: WhisperTranscriber(
           Directory(p.join(directories.paths.userData, 'whisper')),

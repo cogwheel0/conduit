@@ -407,6 +407,60 @@ void main() {
           .contains(_en.tailscaleSettingsSaved);
     });
 
+    for (final resetWithoutSavedKey in const [false, true]) {
+      test(
+        '${resetWithoutSavedKey ? 'signing out without a saved key' : 'clearing the saved key'} '
+        'drops a key typed in another window, which keeps its other fields',
+        () async {
+          await pumpEventQueue();
+          if (resetWithoutSavedKey) {
+            await act('tailscale.enabled', const SettingsValue.flag(true));
+            check(container.read(tailscaleControllerProvider).config.hasAuthKey)
+                .isFalse();
+          } else {
+            await act('tailscale.auth-key', const SettingsValue.text(_key));
+            await act('tailscale.save');
+          }
+          final other = SettingsWindowVisit();
+          final page = container.listen(
+            windowSettingsPageProvider((
+              const SettingsPageRequest(
+                pageId: settingsTailscalePageId,
+                client: _client,
+              ),
+              'en',
+              other,
+            )),
+            (_, _) {},
+          );
+          addTearDown(page.close);
+          Future<void> actThere(String rowId, [SettingsValue? value]) async {
+            await container
+                .read(settingsPagesProvider)
+                .act(settingsTailscalePageId, rowId, value, null, other);
+            await pumpEventQueue();
+          }
+
+          await actThere('tailscale.auth-key', const SettingsValue.text(_key));
+          await actThere(
+            'tailscale.hostname',
+            const SettingsValue.text('my-mac'),
+          );
+          await act(
+            resetWithoutSavedKey
+                ? 'tailscale.sign-out'
+                : 'tailscale.clear-auth-key',
+          );
+          await actThere('tailscale.save');
+
+          check(await secure.read(key: 'tailscale_auth_key_v1')).isNull();
+          final config = container.read(tailscaleControllerProvider).config;
+          check(config.hasAuthKey).isFalse();
+          check(config.hostname).equals('my-mac');
+        },
+      );
+    }
+
     test('a Save that fails keeps what was typed and says so', () async {
       await pumpEventQueue();
       secure.refuseKey = true;
