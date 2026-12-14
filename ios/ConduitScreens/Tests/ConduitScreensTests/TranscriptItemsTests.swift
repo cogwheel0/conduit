@@ -399,4 +399,15 @@ final class TranscriptItemsTests: XCTestCase {
     let body = words + String(repeating: "x", count: bytes - 2 - words.utf8.count)
     return body + "\n\n"
   }
+
+  /// The last chunk of an answer settles once the answer has finished and
+  /// its paced text has caught up, read back from the server or not.
+  func testTheLastChunkSettlesOnceTheAnswerHasFinishedAndCaughtUp() {
+    XCTAssertTrue(TranscriptItems.settled(chunk: 0, of: 2, live: true, finished: false, caughtUp: false))
+    XCTAssertFalse(TranscriptItems.settled(chunk: 1, of: 2, live: true, finished: false, caughtUp: false))
+    XCTAssertFalse(TranscriptItems.settled(chunk: 1, of: 2, live: true, finished: true, caughtUp: false))
+    XCTAssertTrue(TranscriptItems.settled(chunk: 1, of: 2, live: true, finished: true, caughtUp: true))
+    XCTAssertTrue(TranscriptItems.settled(chunk: 1, of: 2, live: true, finished: true, caughtUp: nil))
+    XCTAssertTrue(TranscriptItems.settled(chunk: 1, of: 2, live: false, finished: true, caughtUp: nil))
+  }
 }
