@@ -880,39 +880,29 @@ void main() {
     check(answers).isEmpty();
   });
 
-  test('nothing is answered when the window goes', () async {
-    const chatId = 'chat-gate';
-    seed(chatId);
-    await openInApp(chatId);
-    final answers = <Object?>[];
-    confirmationIn(chatId, answers);
-    await hears(prompted(chatId, (p) => p != null));
+  // One live prompt at a time: each kind in its own run.
+  for (final (kind, ask)
+      in <(OpenWebUiComposerPromptKind, void Function(String, List<Object?>))>[
+        (OpenWebUiComposerPromptKind.confirmation, confirmationIn),
+        (OpenWebUiComposerPromptKind.elicitation, formIn),
+      ]) {
+    test('the window going answers no prompt (${kind.name})', () async {
+      const chatId = 'chat-gate';
+      seed(chatId);
+      await openInApp(chatId);
+      final answers = <Object?>[];
+      ask(chatId, answers);
+      await hears(prompted(chatId, (p) => p != null));
 
-    // The window closes as a session ends: the broker settles what it
-    // holds with its defaults, and the prompt is not among them.
-    events.detach('window');
-    ui.onWindowsChanged();
+      // The window closes as a session ends: the broker settles what it
+      // holds with its defaults, and the prompt is not among them.
+      events.detach('window');
+      ui.onWindowsChanged();
 
-    check(answers).isEmpty();
-    check(
-      runtime.container.read(openWebUiLivePromptProvider)?.prompt.title,
-    ).equals('Empty the bin?');
-  });
-
-  test('nothing answers an MCP server\'s form when the window goes', () async {
-    const chatId = 'chat-gate';
-    seed(chatId);
-    await openInApp(chatId);
-    final answers = <Object?>[];
-    formIn(chatId, answers);
-    await hears(prompted(chatId, (p) => p != null));
-
-    events.detach('window');
-    ui.onWindowsChanged();
-
-    check(answers).isEmpty();
-    check(
-      runtime.container.read(openWebUiLivePromptProvider)?.prompt.kind,
-    ).equals(OpenWebUiComposerPromptKind.elicitation);
-  });
+      check(answers).isEmpty();
+      check(
+        runtime.container.read(openWebUiLivePromptProvider)?.prompt.kind,
+      ).equals(kind);
+    });
+  }
 }
