@@ -594,37 +594,53 @@ void main() {
       },
     );
 
-    test('delete unblocks once the running response ends', () async {
-      await db.chatsDao.upsertServerChat(
-        rows: parseChatRowsWorker({
-          'id': 'seed',
-          'user_id': 'owner',
-          'chat': {'title': 'Seed'},
-          'created_at': 1,
-          'updated_at': 1,
-        }),
-        userId: 'owner',
-      );
-      final seq = await db.transaction(
-        () => db.outboxDao.enqueue(
-          kind: OutboxKind.requestCompletion,
-          chatId: 'seed',
-          payload: const RequestCompletionPayload(
-            assistantMessageId: 'reply',
-            model: 'model',
-          ).toJson(),
-        ),
-      );
-      await db.customStatement(
-        "UPDATE outbox_ops SET status = 'inFlight' WHERE seq = $seq",
-      );
-      start(files);
-      expect(_row(await open('one'), 'delete').disabled, isTrue);
-      await db.outboxDao.markDone(seq);
-      await db.chatsDao.serverWideScope('owner');
-      await pumpEventQueue();
-      expect(_row(latest['one']!, 'delete').disabled, isFalse);
-    });
+    for (final endDuringOpen in const [false, true]) {
+      test('delete unblocks once the running response ends '
+          '(${endDuringOpen ? 'during initial scope load' : 'after open'})', () async {
+        await db.chatsDao.upsertServerChat(
+          rows: parseChatRowsWorker({
+            'id': 'seed',
+            'user_id': 'owner',
+            'chat': {'title': 'Seed'},
+            'created_at': 1,
+            'updated_at': 1,
+          }),
+          userId: 'owner',
+        );
+        final seq = await db.transaction(
+          () => db.outboxDao.enqueue(
+            kind: OutboxKind.requestCompletion,
+            chatId: 'seed',
+            payload: const RequestCompletionPayload(
+              assistantMessageId: 'reply',
+              model: 'model',
+            ).toJson(),
+          ),
+        );
+        await db.customStatement(
+          "UPDATE outbox_ops SET status = 'inFlight' WHERE seq = $seq",
+        );
+        start(files);
+        if (endDuringOpen) {
+          // End the response right after the initial scope query is queued,
+          // before a post-scope stream subscription can receive its first row.
+          events.attach(
+            'one',
+            (event) => latest['one'] = SettingsPage.fromJson(event.payload),
+          );
+          latest['one'] = pages.open('one', _open);
+          await db.outboxDao.markDone(seq);
+        } else {
+          expect(_row(await open('one'), 'delete').disabled, isTrue);
+          await db.outboxDao.markDone(seq);
+        }
+        await db.chatsDao.serverWideScope('owner');
+        await pumpEventQueue();
+        await db.chatsDao.serverWideScope('owner');
+        await pumpEventQueue();
+        expect(_row(latest['one']!, 'delete').disabled, isFalse);
+      });
+    }
 
     test(
       'a stale picker or confirmation cannot act on a reopened page',

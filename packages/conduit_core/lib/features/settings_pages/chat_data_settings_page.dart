@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:conduit_core/database/daos/chats_dao.dart'
+    show ServerChatBulkScope;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_data_session.dart';
@@ -44,19 +48,62 @@ final _visit = Provider.autoDispose
     });
 
 /// A snapshot, so a confirmation acts on the counts it showed. While a
-/// response runs, Delete is blocked; the queue changing then reads it again,
-/// so the block lifts when the response ends.
+/// response runs, Delete is blocked; subscribing to the queue before reading
+/// the scope ensures a response ending during or right after the read still
+/// refreshes the page and lifts the block.
 final _scope = FutureProvider.autoDispose.family((
   Ref ref,
   ChatDataSession session,
 ) async {
+  final dao = session.owner?.database.outboxDao;
+  StreamSubscription<int>? queue;
+  var changed = false;
+  var watching = false;
+  if (dao != null) {
+    final ready = Completer<void>();
+    queue = dao.watchPendingCount().listen(
+      (_) {
+        if (!ready.isCompleted) {
+          ready.complete();
+          return;
+        }
+        if (watching) {
+          ref.invalidateSelf();
+        } else {
+          changed = true;
+        }
+      },
+      onError: (_) {
+        if (!ready.isCompleted) ready.complete();
+      },
+    );
+    ref.onDispose(() {
+      if (!ready.isCompleted) ready.complete();
+      unawaited(queue?.cancel());
+    });
+    await ready.future;
+  }
+  if (!ref.mounted) {
+    await queue?.cancel();
+    return const ServerChatBulkScope(
+      serverChats: 0,
+      unsyncedEdits: 0,
+      queuedResponses: 0,
+      chatsWithUnsentWork: 0,
+      runningResponses: 0,
+      pendingDeletes: 0,
+      localOnlyChatIds: <String>[],
+    );
+  }
   final scope = await session.scope();
   if (scope.runningResponses > 0 && ref.mounted) {
-    final queue = session.owner!.database.outboxDao
-        .watchPendingCount()
-        .skip(1)
-        .listen((_) => ref.invalidateSelf());
-    ref.onDispose(queue.cancel);
+    if (changed) {
+      ref.invalidateSelf();
+    } else {
+      watching = true;
+    }
+  } else {
+    await queue?.cancel();
   }
   return scope;
 });
