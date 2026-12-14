@@ -74,8 +74,8 @@ final class TranscriptWordsTests: XCTestCase {
     XCTAssertEqual(message, "Sides:\n\nFormula")
     XCTAssertEqual(TranscriptWords.elementLabel(name: "Formula", formula: "a^2 + b^2 = c^2"), "Formula, a^2 + b^2 = c^2")
     XCTAssertEqual(
-      TranscriptWords.elementLabel(name: "Diagram", diagram: ["Ferry", "Ferry", "Harbour", "Harbour", "Request berth"]),
-      "Diagram, Ferry, Harbour, Request berth")
+      TranscriptWords.elementLabel(name: "Diagram", diagram: ["Ferry", "Harbour", "Request berth", "Request berth"]),
+      "Diagram, Ferry, Harbour, Request berth, Request berth", "a message sent twice is said twice")
   }
 
   func testAQuestionOfFilesAloneIsHeardByItsFiles() {

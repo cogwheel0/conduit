@@ -92,11 +92,11 @@ public struct TranscriptWords {
   }
 
   /// What a diagram drawn as a picture says as its own element: its name,
-  /// as a formula's, then its labels. A label drawn twice in a row (a
-  /// sequence diagram's participant, at its top and bottom) is said once.
+  /// as a formula's, then its labels as drawn. A scene does not say which
+  /// label is which, so none is left out: a participant drawn at the top
+  /// and bottom is said twice, and so is a message sent twice.
   public static func elementLabel(name: String, diagram labels: [String]) -> String {
-    let said = labels.reduce(into: [String]()) { said, label in if said.last != label { said.append(label) } }
-    return ([name] + said).joined(separator: ", ")
+    ([name] + labels).joined(separator: ", ")
   }
 
   /// Why a question sent from the page did not go, in the app's words.
