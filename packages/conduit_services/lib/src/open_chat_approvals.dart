@@ -157,21 +157,27 @@ extension OpenChatApprovals on TurnsService {
       await _decideMcpApproval(id, choice);
     } on Object catch (error, stackTrace) {
       // As the app's card: a remembered approval that could not be saved
-      // leaves the approval waiting, asked again. Only through this
-      // attempt's own request: one put meanwhile (another account in
-      // charge) already asks it.
+      // leaves the approval waiting.
       DebugLogger.error(
         'mcp-approval-failed',
         scope: 'daemon/turns',
         error: error,
         stackTrace: stackTrace,
       );
-      final key = '$chatId mcp:$id';
-      if (identical(session.appApprovals[key]?.future, until)) {
-        session.appApprovals.remove(key)!.complete();
-        _hostAppApprovals(session);
-      }
+      _askAgain(session, '$chatId mcp:$id', until);
     }
+  }
+
+  /// A window's answer the core did not take, for the request [until] put
+  /// under [key]: the approval, if it still waits, is asked again, as the
+  /// app's card stays with its buttons live. Only through this attempt's
+  /// own request: one put meanwhile (another account in charge) already
+  /// asks it. A new request waits for a person's answer, so an answer
+  /// refused every time is tried only as often as someone answers.
+  void _askAgain(_ChatSession session, String key, Future<void> until) {
+    if (!identical(session.appApprovals[key]?.future, until)) return;
+    session.appApprovals.remove(key)!.complete();
+    _hostAppApprovals(session);
   }
 
   /// Answers Direct MCP approval [id] with [choice] as the app's card does:
@@ -226,6 +232,7 @@ extension OpenChatApprovals on TurnsService {
     );
     if (!answered) {
       DebugLogger.warning('hermes-approval-not-taken', scope: 'daemon/turns');
+      _askAgain(session, '$chatId hermes:${approval.approvalId}', until);
     }
   }
 
