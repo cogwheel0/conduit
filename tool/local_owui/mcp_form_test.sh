@@ -23,7 +23,8 @@ if [ ! -x "$venv/bin/python" ]; then
 fi
 
 dir=$(mktemp -d)
-trap 'kill "${s:-}" 2>/dev/null && wait "${s:-}" 2>/dev/null; rm -rf "${dir:?}"' EXIT
+# The server's own exit status (143, stopped) must not become this script's.
+trap 'kill "${s:-}" 2>/dev/null; wait "${s:-}" 2>/dev/null || true; rm -rf "${dir:?}"' EXIT
 port=$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 python3 -I "$tool/fake_model.py" --port "$port" --log "$dir/log.jsonl" > "$dir/server.out" 2>&1 &
 s=$!
@@ -38,6 +39,8 @@ failures=0
 ask() { "$venv/bin/python" -I "$tool/mcp_form_client.py" "$url" "$1" "$2"; }
 
 # Checks the client's JSON on stdin with a Python expression over `out`.
+# Fed by `< <(ask ...)`, not a pipe, so that it runs in this shell and
+# counts its failure.
 expect() {
   local name=$1 expr=$2 out
   out=$(cat)
@@ -48,20 +51,20 @@ expect() {
   fi
 }
 
-ask form accept | expect 'a form reaches the client and its accept comes back' \
+expect 'a form reaches the client and its accept comes back' \
   "out['asked'][0]['mode'] == 'form'
    and sorted(out['asked'][0]['requestedSchema']['properties']) == sorted(['berth', 'vessel', 'contact', 'arrival', 'eta', 'crew', 'draught', 'pilot', 'services'])
    and out['result'][0].startswith('The berth desk got: accept')
-   and '\"vessel\": \"Kite\"' in out['result'][0]"
-ask form decline | expect 'a declined form says so' \
-  "out['result'] == ['The berth desk got: decline']"
-ask link accept | expect 'a page to open reaches the client as URL mode' \
+   and '\"vessel\": \"Kite\"' in out['result'][0]" < <(ask form accept)
+expect 'a declined form says so' \
+  "out['result'] == ['The berth desk got: decline']" < <(ask form decline)
+expect 'a page to open reaches the client as URL mode' \
   "out['asked'][0]['mode'] == 'url'
    and out['asked'][0]['url'] == 'http://127.0.0.1:$port/page/berth-agreement'
-   and out['result'] == ['The berth desk got: accept']"
-ask odd cancel | expect 'a form with a nested field reaches the client as it is' \
+   and out['result'] == ['The berth desk got: accept']" < <(ask link accept)
+expect 'a form with a nested field reaches the client as it is' \
   "out['asked'][0]['requestedSchema']['properties']['mooring']['type'] == 'object'
-   and out['result'] == ['The berth desk got: cancel']"
+   and out['result'] == ['The berth desk got: cancel']" < <(ask odd cancel)
 
 page=$(python3 -I -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:$port/page/berth-agreement').status)")
 if [ "$page" = 200 ]; then echo 'ok    the page to open is served'; else
@@ -77,4 +80,5 @@ EOF
 then echo 'ok    the log keeps the actions and field names, not the values'; else
   echo 'FAIL  the log keeps the actions and field names, not the values'; failures=$((failures + 1)); fi
 
-[ "$failures" = 0 ] && echo 'mcp_form: all ok' || { echo "mcp_form: $failures failed"; exit 1; }
+if [ "$failures" = 0 ]; then echo 'mcp_form: all ok'; exit 0; fi
+echo "mcp_form: $failures failed"; exit 1
