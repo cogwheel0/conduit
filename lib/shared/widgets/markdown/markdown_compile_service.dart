@@ -13,6 +13,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_markdown/conduit_markdown.dart';
 
 import 'compiled_markdown_document.dart';
+import 'settled_prepared_memo.dart';
 
 import 'package:conduit_core/utils/streaming_markdown_preparation.dart';
 
@@ -94,9 +95,10 @@ class MarkdownCompileService {
   static const int _settledPreparedMemoMaxEntries = 128;
   // Weight-bounded LRU; an entry heavier than the whole budget is refused.
   static const int _settledPreparedMemoMaxWeight = 8388608;
-  int _settledPreparedMemoWeight = 0;
-  final LinkedHashMap<String, String> _settledPreparedMemo =
-      LinkedHashMap<String, String>();
+  final SettledPreparedMemo _settledPreparedMemo = SettledPreparedMemo(
+    maxEntries: _settledPreparedMemoMaxEntries,
+    maxWeight: _settledPreparedMemoMaxWeight,
+  );
   final Map<String, Future<CompiledMarkdownDocument>> _inFlight =
       <String, Future<CompiledMarkdownDocument>>{};
   final Map<String, int> _inFlightCacheEpochs = <String, int>{};
@@ -149,7 +151,6 @@ class MarkdownCompileService {
 
   void handleMemoryPressure() {
     _settledPreparedMemo.clear();
-    _settledPreparedMemoWeight = 0;
     retireIdleWorkers(clearCompiledCache: true);
   }
 
@@ -161,34 +162,11 @@ class MarkdownCompileService {
   /// Settled preparation is deterministic per raw input, so remounting a row
   /// can skip the full-string normalization passes entirely and go straight
   /// to the compiled-document cache.
-  String? peekSettledPrepared(String content) {
-    final prepared = _settledPreparedMemo.remove(content);
-    if (prepared == null) return null;
-    _settledPreparedMemo[content] = prepared;
-    return prepared;
-  }
+  String? peekSettledPrepared(String content) =>
+      _settledPreparedMemo.peek(content);
 
-  void memoizeSettledPrepared(String content, String preparedContent) {
-    final entryWeight = content.length + preparedContent.length;
-    if (content.isEmpty || entryWeight > _settledPreparedMemoMaxWeight) {
-      return;
-    }
-    final previous = _settledPreparedMemo.remove(content);
-    if (previous != null) {
-      _settledPreparedMemoWeight -= content.length + previous.length;
-    }
-    _settledPreparedMemo[content] = preparedContent;
-    _settledPreparedMemoWeight += entryWeight;
-    while (_settledPreparedMemoWeight > _settledPreparedMemoMaxWeight ||
-        _settledPreparedMemo.length > _settledPreparedMemoMaxEntries) {
-      final firstContent = _settledPreparedMemo.keys.first;
-      final evicted = _settledPreparedMemo.remove(firstContent);
-      if (evicted == null) {
-        break;
-      }
-      _settledPreparedMemoWeight -= firstContent.length + evicted.length;
-    }
-  }
+  void memoizeSettledPrepared(String content, String preparedContent) =>
+      _settledPreparedMemo.memoize(content, preparedContent);
 
   bool shouldCompileSynchronously(
     String preparedContent, {

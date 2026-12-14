@@ -613,7 +613,6 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   bool _geometryUnavailable = false;
   bool _geometryRecoveryCallbackScheduled = false;
 
-  // The initial sync has no previous entries.
   late List<({String id, int sourceIndex, Object? rebuildKey})>
   _timelineEntries = const [];
   late List<String> _messageIds;
@@ -844,7 +843,6 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
         !identical(oldWidget.rowRebuildKeys, widget.rowRebuildKeys) ||
         rowBuilderChanged;
     if (rowBuilderChanged) _rowWidgetCache.clear();
-    // Rebuild-key changes invalidate their extents in _syncTimelineEntries.
     if (oldWidget.horizontalPadding != widget.horizontalPadding) {
       _rowExtents.clear();
       _rowExtentIndex = null;
@@ -1078,7 +1076,6 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
         final rebuildKey = widget.rowRebuildKeys.isEmpty
             ? widget.rowBuilder
             : widget.rowRebuildKeys[index];
-        // Forget a row's extent only when its rebuild key changed.
         final previousKey = previousKeyById[id];
         if (previousKeyById.containsKey(id) && previousKey != rebuildKey) {
           _rowExtents.remove(id);
