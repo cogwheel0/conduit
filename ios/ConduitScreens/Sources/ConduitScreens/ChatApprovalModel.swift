@@ -157,7 +157,9 @@ public final class ChatApprovalModel {
         Methods.UiRespond.self, UiResponse(requestId: requestId, choice: choice))
       // Answered already (on Flutter's card, or by another window): it goes.
       if !result.accepted { drop(requestId) }
-      return result.accepted && self.owned == owned
+      // Its ui.settled comes before the answer is taken, so the request may
+      // be gone already.
+      return result.accepted && accounts == owned.accounts && current() == owned.chatId
     } catch {
       if self.owned == owned { failedFor = owned }
       return false

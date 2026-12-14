@@ -81,6 +81,8 @@ final class ChatApprovalModelTests: XCTestCase {
     host.unhold(Methods.UiRespond.self)
     let second = await model.choose("r-1", "deny")
     XCTAssertFalse(second)
+    // The services settle a request before they say they took its answer.
+    settled("r-1")
     host.release(Methods.UiRespond.self)
     let took = await first.value
     XCTAssertTrue(took)
