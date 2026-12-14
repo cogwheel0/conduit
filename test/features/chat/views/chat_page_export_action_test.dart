@@ -224,11 +224,11 @@ void main() {
     await db.chatsDao.upsertServerChat(
       rows: ChatBlobMapper.blobToRows(
         chatId: 'stored-chat',
-        title: 'A chat',
+        title: 'Original title',
         createdAt: 1,
         updatedAt: 2,
         blob: <String, dynamic>{
-          'title': 'A chat',
+          'title': 'Original title',
           'history': <String, dynamic>{
             'currentId': 'a2',
             'messages': <String, dynamic>{
@@ -378,6 +378,7 @@ void main() {
     // The branch the chat is not on is still in the file.
     expect(messages.keys, containsAll(['u1', 'a1', 'a2']));
     // The edit the server never received is the one exported.
+    expect(chat['title'], 'A chat');
     expect(
       find.text(_en.chatExportUnsentNote),
       findsOneWidget,
