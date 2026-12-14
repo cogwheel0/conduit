@@ -2143,10 +2143,8 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     final lease = manager.tryAcquireLease(location.database);
     var persisted = false;
     try {
-      // A null lease is expected for provider-test databases that were not
-      // opened by DatabaseManager. For a managed database it means close or
-      // deletion has already claimed the executor, so a retained retry must
-      // wait for a later adoption against the reopened location.
+      // Only unmanaged test databases can persist without a lease. A managed
+      // database being closed must wait for adoption after reopening.
       if (managedDatabase && lease == null) return;
       if (!registry.retainedFinalizedOutputIsCurrent(output)) return;
       SyncEngine? capturedSyncEngine;
@@ -2166,6 +2164,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         ref,
         owner: owner,
         assistant: output.message,
+        retainedRetry: true,
         isCurrentGeneration: () =>
             registry.retainedFinalizedOutputIsCurrent(output),
       );
