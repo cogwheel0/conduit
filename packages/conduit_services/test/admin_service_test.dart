@@ -2277,7 +2277,7 @@ void main() {
     };
     var n = 0;
     for (final MapEntry(key: how, value: end) in ends.entries) {
-      // Attach the reject check before closing the FIFO so it cannot race.
+      // A named pipe: the read really waits on it until the test writes.
       final path = '${dir.path}/people-${n++}.csv';
       check((await Process.run('mkfifo', [path])).exitCode).equals(0);
       final reading = admin.importPreview(
