@@ -125,7 +125,7 @@ final class AnswerPresentations {
       readOnly: readOnly,
       voiceReply: voice,
       allowsRegenerate: assistantAllowsRegenerate(
-        terminalAgentChat: _terminal,
+        terminalAgentChat: terminalAgentChat || _terminal,
         answerModel: message.model,
       ),
       regenerateAvailable: writable && !voice && !temporary,

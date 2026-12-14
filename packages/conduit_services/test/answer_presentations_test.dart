@@ -229,6 +229,52 @@ void main() {
       expect(settledPresentation.questionActionsAt(0), contains('delete'));
     },
   );
+
+  test('terminalAgentChat disables regeneration even when chatModel and answer use ordinary model ids', () {
+    final question = ChatMessage(
+      id: 'q1',
+      role: 'user',
+      content: 'Inspect the build.',
+      timestamp: DateTime.utc(2026),
+      metadata: const {'authorUserId': 'owner'},
+    );
+    final answer = ChatMessage(
+      id: 'a1',
+      role: 'assistant',
+      content: 'Build succeeded.',
+      model: 'm',
+      timestamp: DateTime.utc(2026),
+      metadata: const {'parentId': 'q1'},
+    );
+    final presentation = AnswerPresentations(
+      messages: [question, answer],
+      models: models,
+      lookup: chatModelLookup(models),
+      abilities: const ChatAbilities(deleteMessages: true),
+      readOnly: false,
+      temporary: false,
+      currentUserId: 'owner',
+      botTitle: null,
+      chatModel: 'm',
+      terminalAgentChat: true,
+      mergeTarget: null,
+      answering: false,
+      includesLatest: true,
+    );
+    expect(presentation.questionActionsAt(0), isNot(contains('edit')));
+    final footer = presentation.at(
+      1,
+      answer,
+      queued: false,
+      retryWithoutEffort: false,
+      mergeable: false,
+    )!;
+    expect(footer.canRegenerate, isFalse);
+    expect(
+      footer.footerActions.map((a) => a.id),
+      isNot(contains('regenerate')),
+    );
+  });
 }
 
 Iterable<Map<String, dynamic>> _cases(String name) {
