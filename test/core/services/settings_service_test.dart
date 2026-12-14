@@ -378,11 +378,11 @@ void main() {
         check(a).not((it) => it.equals(b));
       });
 
-      test('socketTransportMode is excluded from equality', () {
+      // A transport-only edit has to reach the socket and the Data page.
+      test('differs when socketTransportMode differs', () {
         final a = const AppSettings().copyWith(socketTransportMode: 'ws');
         final b = const AppSettings().copyWith(socketTransportMode: 'polling');
-        // socketTransportMode is intentionally not in ==
-        check(a).equals(b);
+        check(a).not((it) => it.equals(b));
       });
 
       test('not equal to a non-AppSettings object', () {
@@ -405,11 +405,12 @@ void main() {
         check(a.hashCode).equals(b.hashCode);
       });
 
-      test('socketTransportMode is excluded from hashCode', () {
+      test('socketTransportMode is part of hashCode', () {
         final a = const AppSettings().copyWith(socketTransportMode: 'ws');
-        final b = const AppSettings().copyWith(socketTransportMode: 'polling');
-        check(a).equals(b);
+        final b = const AppSettings().copyWith(socketTransportMode: 'ws');
+        final c = const AppSettings().copyWith(socketTransportMode: 'polling');
         check(a.hashCode).equals(b.hashCode);
+        check(a.hashCode).not((it) => it.equals(c.hashCode));
       });
     });
   });
