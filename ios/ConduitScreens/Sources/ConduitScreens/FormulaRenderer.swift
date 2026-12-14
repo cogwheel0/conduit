@@ -222,6 +222,12 @@ final class FormulaRenderer: NSObject {
     case lost
   }
 
+  /// Tells the page to settle the call still out. Not awaited: a page whose
+  /// thread is blocked never answers, and nothing may wait on it.
+  private static func abort(_ webView: WKWebView) {
+    webView.evaluateJavaScript("window.conduitAbort(); 1", completionHandler: nil)
+  }
+
   private func draw(_ key: Key) async -> Drawn {
     guard let webView = await view() else { return .lost }
     let pxPerEm = key.size * key.scale
@@ -256,7 +262,7 @@ final class FormulaRenderer: NSObject {
       // settle the call; one whose thread is blocked never hears it, and
       // goes with the view.
       if self.webView === webView { drop() }
-      webView.evaluateJavaScript("window.conduitAbort(); 1", completionHandler: nil)
+      Self.abort(webView)
       return .refused
     }
     let reply: Any?
