@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-e5e4a0908a1b"
+public let protocolVersion = "wire-ea8c5cfbd1e6"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -3981,6 +3981,107 @@ public struct AdminSettingsResult: Codable, Equatable, Sendable, CustomStringCon
     try container.encode(self.notStored, forKey: .notStored)
     try container.encode(self.notKnown, forKey: .notKnown)
     try container.encodeIfPresent(self.read, forKey: .read)
+  }
+}
+
+/// The current answer, with its model resolved against the local catalog.
+public struct AnswerPresentationDto: Codable, Equatable, Sendable {
+  public var displayName: String?
+  public var matchedModelId: String?
+  /// An enabled Regenerate or Retry action is present.
+  public var canRegenerate: Bool
+  /// In display order. Hosts omit unsupported ids and never infer missing actions.
+  public var footerActions: [AnswerFooterActionDto]
+  /// Ordered by the core's messageActionLayout, including disabled actions.
+  /// Together these lists partition [footerActions] by id exactly once.
+  /// Preferences naming unavailable actions add nothing. Clients look up
+  /// each id in [footerActions] and skip actions they cannot present.
+  /// If either list is absent, use the previous [footerActions] layout.
+  /// An empty list is intentional. Re-read after settings.changed.
+  public var inlineActionIds: [String]?
+  /// The More menu in display order. See [inlineActionIds].
+  public var moreActionIds: [String]?
+
+  public init(
+    displayName: String? = nil,
+    matchedModelId: String? = nil,
+    canRegenerate: Bool,
+    footerActions: [AnswerFooterActionDto],
+    inlineActionIds: [String]? = nil,
+    moreActionIds: [String]? = nil
+  ) {
+    self.displayName = displayName
+    self.matchedModelId = matchedModelId
+    self.canRegenerate = canRegenerate
+    self.footerActions = footerActions
+    self.inlineActionIds = inlineActionIds
+    self.moreActionIds = moreActionIds
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case displayName
+    case matchedModelId
+    case canRegenerate
+    case footerActions
+    case inlineActionIds
+    case moreActionIds
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.displayName = try container.decodeIfPresent(String.self, forKey: .displayName)
+    self.matchedModelId = try container.decodeIfPresent(String.self, forKey: .matchedModelId)
+    self.canRegenerate = try container.decode(Bool.self, forKey: .canRegenerate)
+    self.footerActions = try container.decode([AnswerFooterActionDto].self, forKey: .footerActions)
+    self.inlineActionIds = try container.decodeIfPresent([String].self, forKey: .inlineActionIds)
+    self.moreActionIds = try container.decodeIfPresent([String].self, forKey: .moreActionIds)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.displayName, forKey: .displayName)
+    try container.encodeIfPresent(self.matchedModelId, forKey: .matchedModelId)
+    try container.encode(self.canRegenerate, forKey: .canRegenerate)
+    try container.encode(self.footerActions, forKey: .footerActions)
+    try container.encodeIfPresent(self.inlineActionIds, forKey: .inlineActionIds)
+    try container.encodeIfPresent(self.moreActionIds, forKey: .moreActionIds)
+  }
+}
+
+public struct AnswerFooterActionDto: Codable, Equatable, Sendable {
+  /// The action id used by Message Actions, e.g. retry-without-effort.
+  public var id: String
+  public var enabled: Bool
+  public var showsStop: Bool
+
+  public init(
+    id: String,
+    enabled: Bool,
+    showsStop: Bool
+  ) {
+    self.id = id
+    self.enabled = enabled
+    self.showsStop = showsStop
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case enabled
+    case showsStop
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.enabled = try container.decode(Bool.self, forKey: .enabled)
+    self.showsStop = try container.decode(Bool.self, forKey: .showsStop)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.enabled, forKey: .enabled)
+    try container.encode(self.showsStop, forKey: .showsStop)
   }
 }
 
@@ -13205,20 +13306,19 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   public var content: String
   public var timestampMs: Int
   public var model: String?
-  /// The name [model] went by when it answered, as the stored answer keeps
-  /// it (the core's `modelName`): what the header shows when [model] is
-  /// not among the models on offer, as a Hermes answer's agent id after a
-  /// confirmed model switch. Null when the answer kept none.
+  /// The stored model name, independent of the current catalog.
   public var modelName: String?
+  /// Current assistant rows only. Absent means no footer actions.
+  public var answer: AnswerPresentationDto?
+  /// Enabled question actions in menu order (edit, copy, delete). Ignore
+  /// unknown ids. Absent or empty means no actions.
+  public var questionActions: [String]?
   /// True while the daemon is still appending to [content].
   public var streaming: Bool
   /// Set when the turn failed; localized in the UI like every other code.
   public var errorCode: String?
-  /// Other answers to the same prompt, oldest first.
-  ///
-  /// A regenerate creates a sibling on the server instead of replacing
-  /// the answer. Without these, the answer that was regenerated away
-  /// could not be reached from this app at all.
+  /// Earlier answers to the same prompt, oldest first. Regeneration
+  /// creates a sibling on the server and leaves the prior answer in place.
   public var versions: [ChatMessageVersionDto]
   /// What the answer drew on -- web results, files, a knowledge base --
   /// then the sources of earlier answers it cites (Open WebUI numbers
@@ -13259,10 +13359,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
   /// an error, with text. The current answer of each column, as the core
   /// picks them.
   public var mergeableIds: [String]
-  /// This message and its [versions], by id, in the order the server keeps
-  /// them (its parent's `childrenIds`), so a window shows where the one on
-  /// screen stands (`2 / 3`) whichever is current. Empty when it has no
-  /// versions.
+  /// This message and its versions in server order, for the version
+  /// counter. Empty without versions.
   public var siblingIds: [String]
   /// An assistant answer whose request is waiting to go out: sent while
   /// offline, or retried after failing. Null once it has gone (or for
@@ -13301,6 +13399,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     timestampMs: Int,
     model: String? = nil,
     modelName: String? = nil,
+    answer: AnswerPresentationDto? = nil,
+    questionActions: [String]? = nil,
     streaming: Bool = false,
     errorCode: String? = nil,
     versions: [ChatMessageVersionDto] = [],
@@ -13329,6 +13429,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.timestampMs = timestampMs
     self.model = model
     self.modelName = modelName
+    self.answer = answer
+    self.questionActions = questionActions
     self.streaming = streaming
     self.errorCode = errorCode
     self.versions = versions
@@ -13359,6 +13461,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     case timestampMs
     case model
     case modelName
+    case answer
+    case questionActions
     case streaming
     case errorCode
     case versions
@@ -13390,6 +13494,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     self.timestampMs = try container.decode(Int.self, forKey: .timestampMs)
     self.model = try container.decodeIfPresent(String.self, forKey: .model)
     self.modelName = try container.decodeIfPresent(String.self, forKey: .modelName)
+    self.answer = try container.decodeIfPresent(AnswerPresentationDto.self, forKey: .answer)
+    self.questionActions = try container.decodeIfPresent([String].self, forKey: .questionActions)
     self.streaming = try container.decodeIfPresent(Bool.self, forKey: .streaming) ?? false
     self.errorCode = try container.decodeIfPresent(String.self, forKey: .errorCode)
     self.versions = try container.decodeIfPresent([ChatMessageVersionDto].self, forKey: .versions) ?? []
@@ -13421,6 +13527,8 @@ public struct ChatMessageDto: Codable, Equatable, Sendable {
     try container.encode(self.timestampMs, forKey: .timestampMs)
     try container.encodeIfPresent(self.model, forKey: .model)
     try container.encodeIfPresent(self.modelName, forKey: .modelName)
+    try container.encodeIfPresent(self.answer, forKey: .answer)
+    try container.encodeIfPresent(self.questionActions, forKey: .questionActions)
     try container.encode(self.streaming, forKey: .streaming)
     try container.encodeIfPresent(self.errorCode, forKey: .errorCode)
     try container.encode(self.versions, forKey: .versions)
@@ -14922,8 +15030,7 @@ public struct FolderKnowledgeItem: Codable, Equatable, Sendable {
   }
 }
 
-/// Reply to `folders.get` and `folders.update`: a folder's settings, as
-/// its page and settings sheet edit them.
+/// Settings returned by `folders.get` and `folders.update`.
 public struct FolderSettings: Codable, Equatable, Sendable {
   public var id: String
   public var name: String
@@ -14939,18 +15046,14 @@ public struct FolderSettings: Codable, Equatable, Sendable {
   public var ownerName: String?
   /// The name and icon may be changed (the account owns the folder).
   public var canRename: Bool
-  /// The system prompt, models and knowledge may be changed (the owner, or
-  /// a write grant).
+  /// The owner or a writer can change the models and knowledge.
   public var canWrite: Bool
-  /// The system prompt may be changed too (a write grant, and the
-  /// account's chat permissions allow system prompts).
+  /// System prompts also require the account's chat permission.
   public var canEditSystemPrompt: Bool
   /// Its access may be changed (Share Folder).
   public var canShare: Bool
-  /// The icons to choose from.
   public var iconChoices: [FolderIconChoice]
-  /// The models a folder may start its chats on: the server's own, not
-  /// this computer's Direct or Hermes ones.
+  /// Only server models can be folder defaults.
   public var modelChoices: [FolderModelChoice]
 
   public init(
@@ -15098,26 +15201,35 @@ public struct FolderUpdate: Codable, Equatable, Sendable {
 /// Reply to `folders.draftModel`: what a new chat in the folder starts on.
 public struct FolderDraftModel: Codable, Equatable, Sendable {
   public var folderId: String
-  /// The folder's default models this server offers, in slot order; the
-  /// first is the new chat's. Empty: the account's own default applies.
+  /// Available slots in order. Use the first or the account default if empty.
   public var modelIds: [String]
   /// The folder saved models, but the server offers none of them.
   public var missing: Bool
+  /// Start a stored draft with both slots, even with Advanced off.
+  public var compare: Bool
+  /// Warn that some saved slots could not be used, even if two remain.
+  public var comparisonFallback: Bool
 
   public init(
     folderId: String,
     modelIds: [String] = [],
-    missing: Bool = false
+    missing: Bool = false,
+    compare: Bool = false,
+    comparisonFallback: Bool = false
   ) {
     self.folderId = folderId
     self.modelIds = modelIds
     self.missing = missing
+    self.compare = compare
+    self.comparisonFallback = comparisonFallback
   }
 
   private enum CodingKeys: String, CodingKey {
     case folderId
     case modelIds
     case missing
+    case compare
+    case comparisonFallback
   }
 
   public init(from decoder: Decoder) throws {
@@ -15125,6 +15237,8 @@ public struct FolderDraftModel: Codable, Equatable, Sendable {
     self.folderId = try container.decode(String.self, forKey: .folderId)
     self.modelIds = try container.decodeIfPresent([String].self, forKey: .modelIds) ?? []
     self.missing = try container.decodeIfPresent(Bool.self, forKey: .missing) ?? false
+    self.compare = try container.decodeIfPresent(Bool.self, forKey: .compare) ?? false
+    self.comparisonFallback = try container.decodeIfPresent(Bool.self, forKey: .comparisonFallback) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -15132,6 +15246,8 @@ public struct FolderDraftModel: Codable, Equatable, Sendable {
     try container.encode(self.folderId, forKey: .folderId)
     try container.encode(self.modelIds, forKey: .modelIds)
     try container.encode(self.missing, forKey: .missing)
+    try container.encode(self.compare, forKey: .compare)
+    try container.encode(self.comparisonFallback, forKey: .comparisonFallback)
   }
 }
 
@@ -17086,6 +17202,13 @@ public struct ComposerTemporary: Codable, Equatable, Sendable {
 /// model, the same way the mobile app decides it, so the two front ends
 /// offer the same switches for the same account.
 public struct ComposerOptions: Codable, Equatable, Sendable {
+  /// The model display name or native Hermes bot title, already shortened
+  /// for the localized composer hint. A blank bot title falls back to the
+  /// model. Absent without a known model or when the addressed chat or
+  /// model could not be resolved. Independent of showModelNameInComposer.
+  /// Refresh on models.changed and chats.changed. settings.changed only
+  /// affects whether to use this name.
+  public var placeholderName: String?
   public var webSearch: Bool
   public var imageGeneration: Bool
   public var tools: [ToolSummary]
@@ -17185,6 +17308,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   public var folderTerminal: FolderTerminal?
 
   public init(
+    placeholderName: String? = nil,
     webSearch: Bool = false,
     imageGeneration: Bool = false,
     tools: [ToolSummary] = [],
@@ -17212,6 +17336,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     ownEffortControl: Bool = false,
     folderTerminal: FolderTerminal? = nil
   ) {
+    self.placeholderName = placeholderName
     self.webSearch = webSearch
     self.imageGeneration = imageGeneration
     self.tools = tools
@@ -17241,6 +17366,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   }
 
   private enum CodingKeys: String, CodingKey {
+    case placeholderName
     case webSearch
     case imageGeneration
     case tools
@@ -17271,6 +17397,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.placeholderName = try container.decodeIfPresent(String.self, forKey: .placeholderName)
     self.webSearch = try container.decodeIfPresent(Bool.self, forKey: .webSearch) ?? false
     self.imageGeneration = try container.decodeIfPresent(Bool.self, forKey: .imageGeneration) ?? false
     self.tools = try container.decodeIfPresent([ToolSummary].self, forKey: .tools) ?? []
@@ -17301,6 +17428,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(self.placeholderName, forKey: .placeholderName)
     try container.encode(self.webSearch, forKey: .webSearch)
     try container.encode(self.imageGeneration, forKey: .imageGeneration)
     try container.encode(self.tools, forKey: .tools)
@@ -17448,50 +17576,64 @@ public struct KnowledgeSummary: Codable, Equatable, Sendable {
 /// Params for `composer.knowledge`.
 public struct KnowledgeQuery: Codable, Equatable, Sendable {
   public var query: String
+  /// One-based for a picker with its own pages. Omit for the # menu.
+  public var page: Int?
 
   public init(
-    query: String = ""
+    query: String = "",
+    page: Int? = nil
   ) {
     self.query = query
+    self.page = page
   }
 
   private enum CodingKeys: String, CodingKey {
     case query
+    case page
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.query = try container.decodeIfPresent(String.self, forKey: .query) ?? ""
+    self.page = try container.decodeIfPresent(Int.self, forKey: .page)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.query, forKey: .query)
+    try container.encodeIfPresent(self.page, forKey: .page)
   }
 }
 
 /// Reply to `composer.knowledge`.
 public struct KnowledgeList: Codable, Equatable, Sendable {
   public var items: [KnowledgeSummary]
+  /// Matching collections across all pages, for a paged request.
+  public var total: Int?
 
   public init(
-    items: [KnowledgeSummary] = []
+    items: [KnowledgeSummary] = [],
+    total: Int? = nil
   ) {
     self.items = items
+    self.total = total
   }
 
   private enum CodingKeys: String, CodingKey {
     case items
+    case total
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.items = try container.decodeIfPresent([KnowledgeSummary].self, forKey: .items) ?? []
+    self.total = try container.decodeIfPresent(Int.self, forKey: .total)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.items, forKey: .items)
+    try container.encodeIfPresent(self.total, forKey: .total)
   }
 }
 
@@ -32608,6 +32750,39 @@ public struct MergeProgress: Codable, Equatable, Sendable {
   }
 }
 
+/// The model memory controls a picker can open on a self-hosted, device
+/// connection. A snapshot, not a grant. Read direct.ollamaModels again on
+/// opening it. Actions use the current profile and provider model id.
+public struct OllamaModelRef: Codable, Equatable, Sendable {
+  public var profileId: String
+  public var remoteModelId: String
+
+  public init(
+    profileId: String,
+    remoteModelId: String
+  ) {
+    self.profileId = profileId
+    self.remoteModelId = remoteModelId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case profileId
+    case remoteModelId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.profileId = try container.decode(String.self, forKey: .profileId)
+    self.remoteModelId = try container.decode(String.self, forKey: .remoteModelId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.profileId, forKey: .profileId)
+    try container.encode(self.remoteModelId, forKey: .remoteModelId)
+  }
+}
+
 /// A model the active server offers.
 public struct ModelSummary: Codable, Equatable, Sendable {
   public var id: String
@@ -32623,6 +32798,8 @@ public struct ModelSummary: Codable, Equatable, Sendable {
   /// server's own. Two connections can offer a model of the same name,
   /// and the server may too.
   public var connection: String?
+  /// Absent for Ollama Cloud, server-relayed and non-Ollama models.
+  public var ollama: OllamaModelRef?
   /// A direct model's maker (or provider): the id of a logo in the
   /// app's bundled models.dev catalog (`openai`, `ollama-cloud`). Null
   /// draws the model's initial.
@@ -32643,6 +32820,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     pinned: Bool = false,
     capabilities: [String] = [],
     connection: String? = nil,
+    ollama: OllamaModelRef? = nil,
     logo: String? = nil,
     agent: TerminalAgentDto? = nil,
     device: String? = nil
@@ -32653,6 +32831,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     self.pinned = pinned
     self.capabilities = capabilities
     self.connection = connection
+    self.ollama = ollama
     self.logo = logo
     self.agent = agent
     self.device = device
@@ -32665,6 +32844,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     case pinned
     case capabilities
     case connection
+    case ollama
     case logo
     case agent
     case device
@@ -32678,6 +32858,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     self.pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
     self.capabilities = try container.decodeIfPresent([String].self, forKey: .capabilities) ?? []
     self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+    self.ollama = try container.decodeIfPresent(OllamaModelRef.self, forKey: .ollama)
     self.logo = try container.decodeIfPresent(String.self, forKey: .logo)
     self.agent = try container.decodeIfPresent(TerminalAgentDto.self, forKey: .agent)
     self.device = try container.decodeIfPresent(String.self, forKey: .device)
@@ -32691,6 +32872,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     try container.encode(self.pinned, forKey: .pinned)
     try container.encode(self.capabilities, forKey: .capabilities)
     try container.encodeIfPresent(self.connection, forKey: .connection)
+    try container.encodeIfPresent(self.ollama, forKey: .ollama)
     try container.encodeIfPresent(self.logo, forKey: .logo)
     try container.encodeIfPresent(self.agent, forKey: .agent)
     try container.encodeIfPresent(self.device, forKey: .device)
@@ -32700,6 +32882,10 @@ public struct ModelSummary: Codable, Equatable, Sendable {
 /// Reply to `models.list`.
 public struct ModelList: Codable, Equatable, Sendable {
   public var models: [ModelSummary]
+  /// Show the default image generation model setting. One catalog model
+  /// must offer both OpenRouter and image generation. Hidden selections
+  /// and terminal agents do not count. Re-read on `models.changed`.
+  public var showImageGenerationModel: Bool
   /// The one new turns use when the caller does not name another. Null
   /// when the server offers none, which the composer shows rather than
   /// discovering at send time.
@@ -32741,6 +32927,7 @@ public struct ModelList: Codable, Equatable, Sendable {
 
   public init(
     models: [ModelSummary] = [],
+    showImageGenerationModel: Bool = false,
     selectedId: String? = nil,
     featuredIds: [String] = [],
     moreSections: [ModelSection] = [],
@@ -32752,6 +32939,7 @@ public struct ModelList: Codable, Equatable, Sendable {
     revision: Int = 0
   ) {
     self.models = models
+    self.showImageGenerationModel = showImageGenerationModel
     self.selectedId = selectedId
     self.featuredIds = featuredIds
     self.moreSections = moreSections
@@ -32765,6 +32953,7 @@ public struct ModelList: Codable, Equatable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case models
+    case showImageGenerationModel
     case selectedId
     case featuredIds
     case moreSections
@@ -32779,6 +32968,7 @@ public struct ModelList: Codable, Equatable, Sendable {
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.models = try container.decodeIfPresent([ModelSummary].self, forKey: .models) ?? []
+    self.showImageGenerationModel = try container.decodeIfPresent(Bool.self, forKey: .showImageGenerationModel) ?? false
     self.selectedId = try container.decodeIfPresent(String.self, forKey: .selectedId)
     self.featuredIds = try container.decodeIfPresent([String].self, forKey: .featuredIds) ?? []
     self.moreSections = try container.decodeIfPresent([ModelSection].self, forKey: .moreSections) ?? []
@@ -32793,6 +32983,7 @@ public struct ModelList: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.models, forKey: .models)
+    try container.encode(self.showImageGenerationModel, forKey: .showImageGenerationModel)
     try container.encodeIfPresent(self.selectedId, forKey: .selectedId)
     try container.encode(self.featuredIds, forKey: .featuredIds)
     try container.encode(self.moreSections, forKey: .moreSections)
@@ -54318,7 +54509,9 @@ public enum Conformance {
     "AdminUserQuery",
     "AdminUserRef",
     "AdminUserRow",
+    "AnswerFooterActionDto",
     "AnswerNotice",
+    "AnswerPresentationDto",
     "AnswerRef",
     "AnswerText",
     "ApiKeyCreated",
@@ -54826,6 +55019,7 @@ public enum Conformance {
     "OkResult",
     "OllamaModelAction",
     "OllamaModelList",
+    "OllamaModelRef",
     "OllamaModelStatus",
     "OpenChat",
     "OpenUrl",
@@ -55150,7 +55344,9 @@ public enum Conformance {
     case "AdminUserQuery": return try json.roundTrip(AdminUserQuery.self)
     case "AdminUserRef": return try json.roundTrip(AdminUserRef.self)
     case "AdminUserRow": return try json.roundTrip(AdminUserRow.self)
+    case "AnswerFooterActionDto": return try json.roundTrip(AnswerFooterActionDto.self)
     case "AnswerNotice": return try json.roundTrip(AnswerNotice.self)
+    case "AnswerPresentationDto": return try json.roundTrip(AnswerPresentationDto.self)
     case "AnswerRef": return try json.roundTrip(AnswerRef.self)
     case "AnswerText": return try json.roundTrip(AnswerText.self)
     case "ApiKeyCreated": return try json.roundTrip(ApiKeyCreated.self)
@@ -55658,6 +55854,7 @@ public enum Conformance {
     case "OkResult": return try json.roundTrip(OkResult.self)
     case "OllamaModelAction": return try json.roundTrip(OllamaModelAction.self)
     case "OllamaModelList": return try json.roundTrip(OllamaModelList.self)
+    case "OllamaModelRef": return try json.roundTrip(OllamaModelRef.self)
     case "OllamaModelStatus": return try json.roundTrip(OllamaModelStatus.self)
     case "OpenChat": return try json.roundTrip(OpenChat.self)
     case "OpenUrl": return try json.roundTrip(OpenUrl.self)

@@ -6,6 +6,8 @@ library;
 import 'package:conduit_markdown/conduit_markdown.dart'
     show ConduitMarkdownPreprocessor;
 
+import '../../../models/chat_comparison.dart';
+import '../../../models/chat_message.dart';
 import '../../terminal/models/terminal_agent_model.dart'
     show isTerminalAgentModelId;
 
@@ -109,6 +111,51 @@ List<UserMessageAction> userMessageActions({
     UserMessageAction.copy,
     if (!readOnly && deletable) UserMessageAction.delete,
   ];
+}
+
+/// Actions for a stored question before an inline editor opens. Editing
+/// replaces the rest of the branch, so a partial or pending turn must not
+/// be treated as a settled question and answer.
+List<UserMessageAction>? questionActionsForTurn(
+  ChatMessage question,
+  ChatMessage? reply, {
+  required bool terminalAgentChat,
+  required bool temporary,
+  required bool readOnly,
+  required bool busy,
+  required bool pending,
+  required bool deletable,
+  required String? currentUserId,
+}) {
+  if (question.role != 'user' || question.serverWritten != null) return null;
+  if (question.id.trim().isEmpty || question.content.trim().isEmpty) {
+    return const [];
+  }
+  final parent = reply?.metadata?['parentId'];
+  final settled =
+      !busy &&
+      !pending &&
+      !question.isHeldByServer &&
+      !question.isStreaming &&
+      question.isWrittenBy(currentUserId) &&
+      reply != null &&
+      reply.role == 'assistant' &&
+      reply.id.trim().isNotEmpty &&
+      !reply.isStreaming &&
+      (reply.content.trim().isNotEmpty ||
+          reply.error != null ||
+          (reply.files?.isNotEmpty ?? false) ||
+          (reply.output?.isNotEmpty ?? false)) &&
+      (parent == null || parent == question.id) &&
+      reply.metadata?[kCompletionHeldMetadataKey] != true;
+  return userMessageActions(
+    editing: false,
+    readOnly: readOnly || !settled,
+    allowsEdit:
+        !temporary &&
+        chatMessagesEditable(terminalAgentChat: terminalAgentChat),
+    deletable: deletable,
+  );
 }
 
 /// What an answer's footer needs to know to choose its actions.

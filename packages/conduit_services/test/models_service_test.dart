@@ -2036,17 +2036,17 @@ void main() {
     expect(list.selectedId, isNull);
   });
 
+  List<core.Model> catalogFor(List<String> models) => libreChatCatalog(
+    startupConfig: const <String, dynamic>{},
+    endpoints: const <String, dynamic>{
+      'Sample': <String, dynamic>{'order': 0},
+    },
+    models: {'Sample': models},
+  );
+
   test('with LibreChat in charge and nothing chosen, a turn takes '
       "LibreChat's first model, once its catalog arrives", () async {
-    final libreChatModels = libreChatCatalog(
-      startupConfig: const <String, dynamic>{},
-      endpoints: const <String, dynamic>{
-        'Sample': <String, dynamic>{'order': 0},
-      },
-      models: const <String, List<String>>{
-        'Sample': <String>['sample-model'],
-      },
-    );
+    final libreChatModels = catalogFor(['sample-model']);
     final catalog = Completer<List<core.Model>>();
     final container = ProviderContainer(
       overrides: [
@@ -2055,7 +2055,9 @@ void main() {
         ),
         libreChatModelCatalogProvider.overrideWith((ref) => catalog.future),
         // Listed meanwhile: usable, but not LibreChat's.
-        modelsProvider.overrideWith(() => _BesideLibreChat(const [_cached])),
+        modelsProvider.overrideWith(
+          () => _BesideLibreChat([hermesSyntheticModel()]),
+        ),
         defaultModelProvider.overrideWith(
           (ref) async => throw StateError('settings unavailable'),
         ),
@@ -2068,23 +2070,21 @@ void main() {
 
     // Asked while the catalog is still on its way, as mobile's send waits
     // for it.
-    final picking = ModelsService(container).modelFor(null);
+    final models = ModelsService(container);
+    final picking = models.modelFor(null);
+    ModelList? listed;
+    final listing = models.list().then((list) => listed = list);
     await pumpEventQueue();
+    check(listed).isNotNull();
+    check((await listing).selectedId).isNull();
+    check(listed!.models.single.id).equals(hermesSyntheticModel().id);
     catalog.complete(libreChatModels);
     check(await picking).equals(libreChatModels.single.id);
   });
 
   test('with LibreChat in charge, a default that names one of its models '
       'wins once the catalog arrives', () async {
-    final libreChatModels = libreChatCatalog(
-      startupConfig: const <String, dynamic>{},
-      endpoints: const <String, dynamic>{
-        'Sample': <String, dynamic>{'order': 0},
-      },
-      models: const <String, List<String>>{
-        'Sample': <String>['sample-model', 'chosen-model'],
-      },
-    );
+    final libreChatModels = catalogFor(['sample-model', 'chosen-model']);
     final chosen = libreChatModels.last;
     final catalog = Completer<List<core.Model>>();
     final container = ProviderContainer(
@@ -2114,15 +2114,7 @@ void main() {
 
   test("with LibreChat in charge, a chat's saved LibreChat model is found "
       'once the catalog arrives', () async {
-    final libreChatModels = libreChatCatalog(
-      startupConfig: const <String, dynamic>{},
-      endpoints: const <String, dynamic>{
-        'Sample': <String, dynamic>{'order': 0},
-      },
-      models: const <String, List<String>>{
-        'Sample': <String>['sample-model', 'saved-model'],
-      },
-    );
+    final libreChatModels = catalogFor(['sample-model', 'saved-model']);
     final saved = libreChatModels.last;
     final catalog = Completer<List<core.Model>>();
     final container = ProviderContainer(
@@ -2155,11 +2147,15 @@ void main() {
 
     final models = ModelsService(container);
     final turn = models.modelFor('lc-chat');
-    final listing = models.list(const ModelListQuery(chatId: 'lc-chat'));
+    const query = ModelListQuery(chatId: 'lc-chat');
+    ModelList? listed;
+    final listing = models.list(query).then((list) => listed = list);
     await pumpEventQueue();
+    check(listed).isNotNull();
+    check((await listing).selectedId).isNull();
     catalog.complete(libreChatModels);
     check(await turn).equals(saved.id);
-    check((await listing).selectedId).equals(saved.id);
+    check((await models.list(query)).selectedId).equals(saved.id);
   });
 
   test('with LibreChat in charge and its catalog loading, a chat on a model '

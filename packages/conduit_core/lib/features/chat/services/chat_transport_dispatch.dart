@@ -318,6 +318,7 @@ Future<bool> dispatchChatTransport({
   /// stream refuses events for the turn's other answers. Null is an ordinary
   /// single-answer dispatch.
   String? slotMessageId,
+  int? comparisonActivityMark,
 
   /// The assistant message ids of the turn's other answers. The stream sees the
   /// transcript as if only its own answer ended it.
@@ -400,7 +401,9 @@ Future<bool> dispatchChatTransport({
     session: session,
     conversationId: activeConversationId,
   )) {
-    ref.read(activeChatIdsProvider.notifier).setActive(activeConversationId!);
+    ref
+        .read(activeChatIdsProvider.notifier)
+        .setActive(activeConversationId!, since: comparisonActivityMark);
   }
 
   // 4. Build the effective session ID for socket event matching.

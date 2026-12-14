@@ -1,7 +1,10 @@
 {
   "folderId": "folder-1",
   "modelIds": [
-    "fake-model"
+    "fake-model",
+    "other-model"
   ],
-  "missing": false
+  "missing": false,
+  "compare": true,
+  "comparisonFallback": true
 }

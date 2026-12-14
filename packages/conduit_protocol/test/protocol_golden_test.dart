@@ -3,12 +3,32 @@ library;
 
 import 'dart:io';
 
+import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:test/test.dart';
 
 import 'src/golden_checks.dart';
 import 'src/protocol_fixtures.dart';
 
 void main() {
+  test('a previous answer has no layout, distinct from an empty toolbar', () {
+    final previous = AnswerPresentationDto.fromJson({
+      'canRegenerate': false,
+      'footerActions': [
+        {'id': 'copy', 'enabled': true, 'showsStop': false},
+      ],
+    });
+    expect(previous.inlineActionIds, isNull);
+    expect(previous.moreActionIds, isNull);
+    final allMore = AnswerPresentationDto.fromJson({
+      ...previous.toJson(),
+      'inlineActionIds': <String>[],
+      'moreActionIds': ['copy'],
+    });
+    expect(allMore.inlineActionIds, isEmpty);
+    expect(allMore.moreActionIds, ['copy']);
+    expect(allMore.footerActions, previous.footerActions);
+  });
+
   test('protocol goldens and invariants hold on the VM', () {
     final failures = runProtocolGoldenChecks();
     expect(

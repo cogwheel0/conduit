@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
+import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
@@ -59,6 +60,20 @@ final class _NoNotes extends NotesList {
 /// Holds the notes list's next read while set.
 Completer<void>? _listHold;
 
+final class _Certifying extends OpenWebUiAccountStorageIsolation {
+  final ready = Completer<void>();
+  final waiting = Completer<void>();
+
+  @override
+  void build() {}
+
+  @override
+  Future<void> get settled {
+    if (!waiting.isCompleted) waiting.complete();
+    return ready.future;
+  }
+}
+
 void main() {
   group('an account switch', () {
     late AppDatabase first;
@@ -82,6 +97,9 @@ void main() {
       await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-a');
       container = ProviderContainer(
         overrides: [
+          openWebUiAccountStorageIsolationProvider.overrideWith(
+            _Certifying.new,
+          ),
           appDatabaseProvider.overrideWith((ref) => active),
           notesListProvider.overrideWith(_NoNotes.new),
           currentUserProvider2.overrideWithValue(null),
@@ -105,6 +123,33 @@ void main() {
       await second.close();
       PreferencesStore.debugReset();
     });
+
+    test(
+      'a pending delete cannot follow a switch to another account',
+      () async {
+        final storage = container.read(
+          openWebUiAccountStorageIsolationProvider.notifier,
+        ) as _Certifying;
+        final notes = NotesService(container);
+        addTearDown(notes.close);
+        final deleting = notes.delete('trail-log');
+        await storage.waiting.future;
+        await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-b');
+        active = second;
+        container.invalidate(appDatabaseProvider);
+        storage.ready.complete();
+        await expectLater(
+          deleting,
+          throwsA(
+            isA<RpcError>().having(
+              (error) => error.code,
+              'code',
+              ConduitErrorCodes.sessionExpired,
+            ),
+          ),
+        );
+      },
+    );
 
     test('keeps a note opened under one account out of the next', () async {
       // An edit of account A's note still waiting for its outbox: opened
@@ -587,7 +632,7 @@ void main() {
     expect(firstDone, isTrue, reason: 'the second close did not wait');
     await first;
   });
-  test('a new note given as markdown is stored as written', () async {
+  test('offline saves wait for storage and keep markdown', () async {
     // Save as Note: an answer's words as the server stores them. As Quill
     // ops, each line end would have been a paragraph of its own.
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -598,9 +643,13 @@ void main() {
     await PreferencesStore.put(PreferenceKeys.activeServerId, 'server-a');
     final api = _OfflineApi();
     addTearDown(api.dispose);
+    final storage = _Certifying();
     final container = ProviderContainer(
       overrides: [
-        appDatabaseProvider.overrideWith((ref) => db),
+        openWebUiAccountStorageIsolationProvider.overrideWith(() => storage),
+        appDatabaseProvider.overrideWith(
+          (ref) => storage.ready.isCompleted ? db : null,
+        ),
         notesListProvider.overrideWith(_NoNotes.new),
         apiServiceProvider.overrideWith((ref) => api),
         isAuthenticatedProvider2.overrideWithValue(true),
@@ -613,13 +662,20 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
+    container.read(openWebUiAccountStorageIsolationProvider);
     final notes = NotesService(container);
     addTearDown(notes.close);
     const words =
         'A packet of basil seed costs about \$5 [1].\n\n'
         'Keep the receipt in case it fails to grow.';
 
-    await notes.save(const NoteSave(title: '2026-12-01', markdown: words));
+    final saving = notes.save(
+      const NoteSave(title: '2026-12-01', markdown: words),
+    );
+    await Future.any<void>([storage.waiting.future, saving.then((_) {})]);
+    storage.ready.complete();
+    container.invalidate(appDatabaseProvider);
+    await saving;
 
     final row = await db.select(db.notes).getSingle();
     final content = (noteRowToServer(row)['data'] as Map)['content'] as Map;

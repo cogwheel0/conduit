@@ -1000,6 +1000,10 @@ const Map<String, String> protocolGoldens = <String, String>{
       "pinned": false,
       "capabilities": [],
       "connection": "Home Ollama",
+      "ollama": {
+        "profileId": "home",
+        "remoteModelId": "llama3"
+      },
       "logo": "meta"
     },
     {
@@ -1010,6 +1014,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "device": "Studio Mac · Garage lab"
     }
   ],
+  "showImageGenerationModel": false,
   "selectedId": "gpt-4o",
   "featuredIds": [],
   "moreSections": [],
@@ -1537,6 +1542,12 @@ const Map<String, String> protocolGoldens = <String, String>{
   'directHistory': r'''
 {
   "localOnly": true
+}''',
+
+  'ollamaModelRef': r'''
+{
+  "profileId": "home",
+  "remoteModelId": "llama3:8b"
 }''',
 
   'ollamaModelStatus': r'''
@@ -6206,7 +6217,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'knowledgeQuery': r'''
 {
-  "query": "hand"
+  "query": "hand",
+  "page": 2
 }''',
 
   'knowledgeList': r'''
@@ -6216,7 +6228,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "id": "kb-1",
       "name": "Handbook"
     }
-  ]
+  ],
+  "total": 21
 }''',
 
   'promptSummary': r'''
@@ -6277,6 +6290,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'composerOptions': r'''
 {
+  "placeholderName": "Tide",
   "webSearch": true,
   "imageGeneration": false,
   "tools": [
@@ -7638,6 +7652,9 @@ const Map<String, String> protocolGoldens = <String, String>{
       "role": "user",
       "content": "How does the outbox order writes?",
       "timestampMs": 1758412700000,
+      "questionActions": [
+        "copy"
+      ],
       "streaming": false,
       "versions": [],
       "sources": [],
@@ -9758,6 +9775,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "capabilities": []
     }
   ],
+  "showImageGenerationModel": false,
   "selectedId": "fake-model",
   "featuredIds": [
     "fake-model"
@@ -9936,16 +9954,21 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "folderId": "folder-1",
   "modelIds": [
-    "fake-model"
+    "fake-model",
+    "other-model"
   ],
-  "missing": false
+  "missing": false,
+  "compare": true,
+  "comparisonFallback": true
 }''',
 
   'folderDraftModelMissing': r'''
 {
   "folderId": "folder-1",
   "modelIds": [],
-  "missing": true
+  "missing": true,
+  "compare": false,
+  "comparisonFallback": false
 }''',
 
   'sendTurnInFolder': r'''
@@ -10015,6 +10038,31 @@ const Map<String, String> protocolGoldens = <String, String>{
   "model": "fake-model-b"
 }''',
 
+  'answerFooterActionDto': r'''
+{
+  "id": "copy",
+  "enabled": true,
+  "showsStop": false
+}''',
+
+  'answerPresentationDto': r'''
+{
+  "displayName": "Example Model",
+  "matchedModelId": "fake-model",
+  "canRegenerate": false,
+  "footerActions": [
+    {
+      "id": "copy",
+      "enabled": true,
+      "showsStop": false
+    }
+  ],
+  "inlineActionIds": [
+    "copy"
+  ],
+  "moreActionIds": []
+}''',
+
   'chatMessageCompared': r'''
 {
   "id": "msg-a1",
@@ -10022,6 +10070,22 @@ const Map<String, String> protocolGoldens = <String, String>{
   "content": "Two coats are enough.",
   "timestampMs": 1758412800000,
   "model": "fake-model",
+  "answer": {
+    "displayName": "Example Model",
+    "matchedModelId": "fake-model",
+    "canRegenerate": false,
+    "footerActions": [
+      {
+        "id": "copy",
+        "enabled": true,
+        "showsStop": false
+      }
+    ],
+    "inlineActionIds": [
+      "copy"
+    ],
+    "moreActionIds": []
+  },
   "streaming": false,
   "versions": [
     {
@@ -13092,6 +13156,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "capabilities": []
     }
   ],
+  "showImageGenerationModel": false,
   "selectedId": "agent:buildbox:codex:gpt-5.1",
   "featuredIds": [],
   "moreSections": [],

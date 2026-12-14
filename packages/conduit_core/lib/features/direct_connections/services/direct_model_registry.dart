@@ -165,6 +165,31 @@ final class DirectModelRegistry {
     return identical(registered, minted) ? registered : null;
   }
 
+  /// A picker may still be showing a discovery result from before an edit.
+  DirectModelBinding? ollamaForPicker(
+    Model model,
+    Iterable<DirectConnectionProfile> profiles,
+  ) {
+    final binding = resolve(model);
+    if (binding == null ||
+        binding.adapterKey != kOllamaAdapterKey ||
+        binding.source != DirectModelSource.device) {
+      return null;
+    }
+    final minted = _authorityProfiles[binding.profileId];
+    final current = profiles
+        .where((p) => p.id == binding.profileId)
+        .firstOrNull;
+    if (minted == null ||
+        current == null ||
+        !current.enabled ||
+        !current.supportsOllamaModelLifecycle ||
+        !sameDirectConnectionProfileValues(minted, current)) {
+      return null;
+    }
+    return binding;
+  }
+
   /// Resolves only ids that were registered from current local profiles. A
   /// decodable `direct:` string by itself is never routing authority.
   DirectModelBinding? resolveRegisteredId(String stableId) =>

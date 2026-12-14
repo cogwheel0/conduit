@@ -12,6 +12,10 @@
       "pinned": false,
       "capabilities": [],
       "connection": "Home Ollama",
+      "ollama": {
+        "profileId": "home",
+        "remoteModelId": "llama3"
+      },
       "logo": "meta"
     },
     {
@@ -22,6 +26,7 @@
       "device": "Studio Mac · Garage lab"
     }
   ],
+  "showImageGenerationModel": false,
   "selectedId": "gpt-4o",
   "featuredIds": [],
   "moreSections": [],

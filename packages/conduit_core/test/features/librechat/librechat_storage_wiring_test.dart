@@ -10,9 +10,11 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -264,6 +266,55 @@ void main() {
     check(owuiRepository.hasLibreChatDatabase).isFalse();
     check(owuiRepository.hasOpenWebUiDatabase).isTrue();
   });
+
+  test(
+    'a successful pull retries failed models and permissions once',
+    () async {
+      var reachable = false;
+      fake.on(
+        'GET',
+        '/api/models',
+        (_, _) => FakeLibreChatResponse.json({
+          'Ollama': ['fern'],
+        }),
+      );
+      fake.on(
+        'GET',
+        '/api/roles/(.+)',
+        (_, _) => FakeLibreChatResponse.json({}),
+      );
+      fake.on('GET', '/api/endpoints', (request, match) {
+        if (!reachable) {
+          return FakeLibreChatResponse.json({
+            'message': 'offline',
+          }, statusCode: 503);
+        }
+        return FakeLibreChatResponse.json({
+          'Ollama': {'order': 0},
+        });
+      });
+      final catalog = libreChatModelCatalogProvider;
+      final capabilities = libreChatCapabilitiesProvider;
+      final offline = throwsA(
+        isA<LibreChatApiException>().having(
+          (error) => error.statusCode,
+          'status',
+          503,
+        ),
+      );
+      await expectLater(container.read(catalog.future), offline);
+      await expectLater(container.read(capabilities.future), offline);
+
+      reachable = true;
+      await pull();
+      final models = await container.read(catalog.future);
+      check(models).isNotEmpty();
+      final permissions = await container.read(capabilities.future);
+      await pull();
+      check(await container.read(catalog.future)).identicalTo(models);
+      check(await container.read(capabilities.future)).identicalTo(permissions);
+    },
+  );
 
   test('the Chats list shows LibreChat chats, not Open WebUI\'s', () async {
     await pull();

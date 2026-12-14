@@ -4,6 +4,22 @@
   "content": "Two coats are enough.",
   "timestampMs": 1758412800000,
   "model": "fake-model",
+  "answer": {
+    "displayName": "Example Model",
+    "matchedModelId": "fake-model",
+    "canRegenerate": false,
+    "footerActions": [
+      {
+        "id": "copy",
+        "enabled": true,
+        "showsStop": false
+      }
+    ],
+    "inlineActionIds": [
+      "copy"
+    ],
+    "moreActionIds": []
+  },
   "streaming": false,
   "versions": [
     {

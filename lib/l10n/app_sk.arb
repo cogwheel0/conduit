@@ -1,6 +1,7 @@
 {
   "@@locale": "sk",
   "appTitle": "Conduit",
+  "answerRatingDisclosure": "Uložením odošlete hodnotenie a kópiu tejto konverzácie do Open WebUI. Správcovia servera si môžu prečítať oboje.",
   "serverIncompatibleTitle": "Server nie je podporovaný",
   "serverIncompatibleMessage": "Tento server používa Open WebUI {serverVersion}, čo je novšia verzia, než akú táto aplikácia podporuje (maximálne {maxVersion}).",
   "serverIncompatibleResolution": "Ak chcete pokračovať, znížte verziu servera na {maxVersion} alebo staršiu, alebo počkajte na aktualizáciu aplikácie, ktorá pridá podporu.",
@@ -209,6 +210,11 @@
   "@files": {
     "description": "Generic plural label for files."
   },
+  "chatImageBudget": "Obrázky ({used}/{max}) · spolu {size}",
+  "chatDocumentBudget": "Dokumenty ({used}/{max}) · každý do {size}",
+  "chatPdfBudget": "PDF · spolu {size}",
+  "saveChatPhotoPurpose": "Conduit pridá obrázky, ktoré sa rozhodnete uložiť z chatu, do vašej knižnice fotiek.",
+  "cameraChatPurpose": "Conduit používa fotoaparát na zhotovenie fotiek, ktoré chcete priložiť k četu.",
   "takePhoto": "Nasnímať fotografiu",
   "@takePhoto": {
     "description": "Action to open camera and capture a new photo."
@@ -5330,6 +5336,8 @@
   "directConnectionsSubtitle": "API kompatibilné s OpenAI a Ollama",
   "directConnectionsDescription": "Pripojte sa k poskytovateľom modelov bez Open WebUI. Prihlasovacie údaje sú bezpečne uložené v tomto zariadení a odosielajú sa poskytovateľovi spolu s požiadavkami.",
   "directConnectionsCombinedDescription": "Pripojte sa priamo k poskytovateľom modelov pomocou pripojení synchronizovaných z Open WebUI alebo uložených iba v tomto zariadení.",
+  "directAccountDisclosure": "Uložením odošlete adresu URL poskytovateľa a prípadný kľúč API na svoj server Open WebUI. Pripojenie môžu používať aj ďalší klienti prihlásení do tohto účtu.",
+  "directAccountSaveUnconfirmed": "Open WebUI nepotvrdilo uloženie. Pred ďalším pokusom skontrolujte svoje pripojenia.",
   "openWebUiDirectConnectionsSectionTitle": "Server Open WebUI",
   "openWebUiDirectConnectionsSectionDescription": "Uložené vo vašom účte Open WebUI a dostupné aj v ostatných prihlásených klientoch.",
   "deviceDirectConnectionsSectionTitle": "V tomto zariadení",

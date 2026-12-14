@@ -40,6 +40,14 @@ abstract class ComposerTemporary with _$ComposerTemporary {
 @freezed
 abstract class ComposerOptions with _$ComposerOptions {
   const factory ComposerOptions({
+    /// The model display name or native Hermes bot title, already shortened
+    /// for the localized composer hint. A blank bot title falls back to the
+    /// model. Absent without a known model or when the addressed chat or
+    /// model could not be resolved. Independent of showModelNameInComposer.
+    /// Refresh on models.changed and chats.changed. settings.changed only
+    /// affects whether to use this name.
+    String? placeholderName,
+
     @Default(false) bool webSearch,
     @Default(false) bool imageGeneration,
     @Default(<ToolSummary>[]) List<ToolSummary> tools,
@@ -220,7 +228,12 @@ abstract class KnowledgeSummary with _$KnowledgeSummary {
 /// Params for `composer.knowledge`.
 @freezed
 abstract class KnowledgeQuery with _$KnowledgeQuery {
-  const factory KnowledgeQuery({@Default('') String query}) = _KnowledgeQuery;
+  const factory KnowledgeQuery({
+    @Default('') String query,
+
+    /// One-based for a picker with its own pages. Omit for the # menu.
+    int? page,
+  }) = _KnowledgeQuery;
 
   factory KnowledgeQuery.fromJson(Map<String, dynamic> json) =>
       _$KnowledgeQueryFromJson(json);
@@ -231,6 +244,9 @@ abstract class KnowledgeQuery with _$KnowledgeQuery {
 abstract class KnowledgeList with _$KnowledgeList {
   const factory KnowledgeList({
     @Default(<KnowledgeSummary>[]) List<KnowledgeSummary> items,
+
+    /// Matching collections across all pages, for a paged request.
+    int? total,
   }) = _KnowledgeList;
 
   factory KnowledgeList.fromJson(Map<String, dynamic> json) =>

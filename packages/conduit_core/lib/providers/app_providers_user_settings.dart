@@ -79,10 +79,12 @@ class PersonalizationSettings extends _$PersonalizationSettings {
   String? _notificationPrefsAppliedServerId;
 
   @override
-  Future<ServerUserSettings> build() async {
+  FutureOr<ServerUserSettings> build() {
     ref.watch(activeServerProvider.select((s) => s.asData?.value?.id));
     final apiAlive = ref.watch(apiServiceProvider.select((a) => a != null));
     if (!apiAlive) {
+      // A first toggle can run immediately. A deferred local snapshot would
+      // then overwrite its result before the next toggle.
       return _localPinnedModelSettings();
     }
     _followMemoryDefault();

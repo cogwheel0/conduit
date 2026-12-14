@@ -1,0 +1,232 @@
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show isUnconfirmedLibreChatMessage;
+import 'package:conduit_core/features/chat/utils/message_action_layout.dart';
+import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
+import 'package:conduit_core/features/chat/views/transcript_actions.dart';
+import 'package:conduit_core/features/chat/views/transcript_rows.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
+    show directContextLengthOverridesProvider;
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show directModelAdvertisedContextLength;
+import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
+import 'package:conduit_core/models/chat_comparison.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/message_voice.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/utils/usage_summary.dart';
+import 'package:conduit_markdown/conduit_markdown.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:riverpod/riverpod.dart' show ProviderContainer;
+
+/// One snapshot per transcript. Index the catalog and question boundary once,
+/// so resolving the whole history doesn't rescan either for every answer.
+final class AnswerPresentations {
+  AnswerPresentations({
+    required this.messages,
+    this.currentUserId,
+    this.inlineMessageActions,
+    this.terminalAgentChat = false,
+    this.questionsReadOnly = false,
+    this.queuedIds = const {},
+    required this.models,
+    required this.lookup,
+    required this.abilities,
+    required this.readOnly,
+    required this.temporary,
+    required this.botTitle,
+    required this.mergeTarget,
+    required String? chatModel,
+    required bool answering,
+    required bool includesLatest,
+  }) : _terminal = isTerminalAgentModelId(chatModel),
+       _busy =
+           answering ||
+           mergeTarget != null ||
+           messages.any(_messageHasRunningAnswer),
+       _firstQuestion = messages.indexWhere((m) => m.role == 'user'),
+       _last = includesLatest ? messages.length - 1 : -1;
+
+  final List<ChatMessage> messages;
+  final String? currentUserId;
+  final List<String>? inlineMessageActions;
+  final bool terminalAgentChat;
+  final bool questionsReadOnly;
+  final Set<String> queuedIds;
+  final List<Model> models;
+  final Map<String, Model>? lookup;
+  final ChatAbilities abilities;
+  final bool readOnly;
+  final bool temporary;
+  final String? botTitle;
+  final String? mergeTarget;
+  final bool _terminal;
+  final bool _busy;
+  final int _firstQuestion;
+  final int _last;
+
+  List<String>? questionActionsAt(int index) {
+    final question = messages[index];
+    if (question.role != 'user') return null;
+    final reply = messages.elementAtOrNull(index + 1);
+    final actions = questionActionsForTurn(
+      question,
+      reply,
+      terminalAgentChat: terminalAgentChat || _terminal,
+      temporary: temporary,
+      readOnly: readOnly || questionsReadOnly,
+      busy: _busy,
+      pending:
+          isUnconfirmedLibreChatMessage(question) ||
+          (reply != null &&
+              (queuedIds.contains(reply.id) ||
+                  isUnconfirmedLibreChatMessage(reply) ||
+                  transcriptRowIsSkipped(reply))),
+      deletable: abilities.deleteMessages,
+      currentUserId: currentUserId,
+    );
+    return actions?.map((action) => action.name).toList(growable: false);
+  }
+
+  AnswerPresentationDto? at(
+    int index,
+    ChatMessage message, {
+    required bool queued,
+    required bool retryWithoutEffort,
+    required bool mergeable,
+  }) {
+    if (message.role != 'assistant' || transcriptRowIsSkipped(message)) {
+      return null;
+    }
+    final model = transcriptRowModelPresentation(
+      message,
+      models: models,
+      modelLookup: lookup,
+      botTitle: botTitle,
+    );
+    final phase = chatTurnPhaseForMessage(message);
+    final voice = voiceReplayFor(message).spokenOnly;
+    final identified = message.id.trim().isNotEmpty;
+    final held = message.metadata?[kCompletionHeldMetadataKey] == true;
+    // An older page can start in the middle of a turn. Until its question
+    // is present, don't offer mutations on that incomplete turn.
+    final writable =
+        identified &&
+        _firstQuestion >= 0 &&
+        index > _firstQuestion &&
+        !readOnly &&
+        !queued &&
+        !held;
+    final idle = writable && !_busy;
+    final actions = assistantFooterActions((
+      responseCompleted: chatTurnPhaseShowsCompletedFooter(phase),
+      uiStreaming: chatTurnPhaseShowsRunningFooter(phase),
+      rowStreaming: message.isStreaming,
+      chatStreaming: _busy,
+      readOnly: readOnly,
+      voiceReply: voice,
+      allowsRegenerate: assistantAllowsRegenerate(
+        terminalAgentChat: terminalAgentChat || _terminal,
+        answerModel: message.model,
+      ),
+      regenerateAvailable: writable && !voice && !temporary,
+      copyAvailable: identified && !held,
+      deleteAvailable: idle && abilities.deleteMessages,
+      hasError: message.error != null,
+      hasText: message.content.trim().isNotEmpty,
+      textLooksLikeError: assistantContentLooksLikeError(message.content),
+      hasMessageId: identified,
+      // Neither protocol host supplies a playback engine or its state.
+      ttsInitialized: true,
+      ttsAvailable: false,
+      ttsActiveHere: false,
+      ttsPlaying: false,
+      preparingTts: false,
+      mergeRunningHere: writable && mergeTarget == message.id,
+      canMerge: idle && abilities.merge && mergeable,
+      hasUsageReport: usageHasReport(message.usage),
+      canFork:
+          idle && abilities.fork && !isUnconfirmedLibreChatMessage(message),
+      hermesBranch: idle && abilities.branchFromHere,
+      hermesUndo: idle && abilities.undoLastTurn && index == _last,
+      previewingVersion: false,
+      hasShareableText: ConduitMarkdownPreprocessor.hasClipboardText(
+        message.content,
+      ),
+    ), rejectsReasoningEffort: () => retryWithoutEffort);
+    final layout = messageActionLayout([
+      for (final a in actions) a.action.id,
+    ], inlineMessageActions);
+    return AnswerPresentationDto(
+      inlineActionIds: layout.inline,
+      moreActionIds: layout.more,
+      displayName: model.displayName,
+      matchedModelId: model.matchedModel?.id,
+      canRegenerate: actions.any(
+        (a) =>
+            a.enabled &&
+            (a.action == AssistantFooterAction.regenerate ||
+                a.action == AssistantFooterAction.retry),
+      ),
+      footerActions: [
+        for (final a in actions)
+          AnswerFooterActionDto(
+            id: a.action.id,
+            enabled: a.enabled,
+            showsStop: a.showsStop,
+          ),
+      ],
+    );
+  }
+}
+
+/// A saved merge's text, from Open WebUI's `{status, content}`.
+String? mergedAnswerText(Map<String, dynamic>? raw) {
+  final text = ChatMergedResponse.tryFrom(raw)?.content.trim();
+  return text == null || text.isEmpty ? null : text;
+}
+
+/// The context window of [modelId], as the phone's usage card reads it:
+/// the one the model advertises, else the one set for a Direct model.
+int? answerContextLength(
+  ProviderContainer container,
+  String? modelId,
+  Map<String, Model> models,
+) {
+  final model = models[modelId?.trim()];
+  if (model == null) return null;
+  try {
+    return directModelAdvertisedContextLength(model) ??
+        container.read(directContextLengthOverridesProvider)[model.id];
+  } on Object {
+    return null;
+  }
+}
+
+/// The core's reading of whatever shape the provider reported in; null
+/// when it reported nothing usable.
+ChatUsageDto? answerUsage(Map<String, dynamic>? usage, {int? contextLength}) {
+  if (usage == null) return null;
+  final summary = UsageSummary.fromUsage(usage);
+  if (summary.isEmpty) return null;
+  return ChatUsageDto(
+    contextLength: contextLength,
+    contextTokens: summary.contextTokens,
+    incomplete: summary.incomplete,
+    generationPerSecond: summary.generationPerSecond,
+    generationTokens: summary.generationTokens,
+    promptPerSecond: summary.promptPerSecond,
+    promptTokens: summary.promptTokens,
+    reasoningTokens: summary.reasoningTokens,
+    totalTokens: summary.totalTokens,
+    totalSeconds: summary.totalSeconds,
+    queueSeconds: summary.queueSeconds,
+    loadSeconds: summary.loadSeconds,
+  );
+}
+
+bool _messageHasRunningAnswer(ChatMessage message) {
+  if (message.isStreaming) return true;
+  final unfinished = message.metadata?[kMessageUnfinishedAnswersMetadataKey];
+  return unfinished is List &&
+      unfinished.any((id) => id is String && id.isNotEmpty);
+}

@@ -150,6 +150,7 @@ void main() {
   test(
     'the open chat\'s actions wait only on permissions that count',
     () async {
+      final capabilities = Completer<LibreChatCapabilities>();
       final container = ProviderContainer(
         overrides: [
           apiServiceProvider.overrideWithValue(_Api()),
@@ -160,9 +161,9 @@ void main() {
           appDatabaseProvider.overrideWith((ref) => null),
           libreChatSyncEngineProvider.overrideWithValue(null),
           chatMarkUnreadSupportedProvider.overrideWithValue(true),
-          // Neither ever answers.
+          // The server has not answered yet.
           libreChatCapabilitiesProvider.overrideWith(
-            (ref) => Completer<LibreChatCapabilities>().future,
+            (ref) => capabilities.future,
           ),
           openWebUiChatActionAllowedProvider.overrideWith(
             (ref, action) => Completer<bool>().future,
@@ -170,18 +171,34 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
-      // Each lookup it does not need never answers: awaiting it at all would
-      // keep the test from finishing.
+
       Future<void> settles(Conversation chat, {bool temporary = false}) =>
           chatActionAvailability(container, chat, temporary: temporary);
 
       final libreChat = _chat('c5', ChatStorageKind.libreChat);
       // Shared already, temporary, or another user's: no link to ask about.
-      await settles(libreChat.copyWith(shareId: 'share-1'));
+      final shared = await chatActionAvailability(
+        container,
+        libreChat.copyWith(shareId: 'share-1'),
+      );
+      check(shared.share).isTrue();
       await settles(libreChat, temporary: true);
       await settles(libreChat.copyWith(userId: 'someone-else'));
       // Not an Open WebUI chat: no Export to ask about.
       await settles(_chat('c6', ChatStorageKind.directLocal));
+
+      ChatActionAvailability? opened;
+      final opening = chatActionAvailability(
+        container,
+        libreChat,
+      ).then((actions) => opened = actions);
+      await pumpEventQueue();
+      check(opened).isNotNull().has((a) => a.share, 'share').isFalse();
+      capabilities.complete(const LibreChatCapabilities(sharedLinks: true));
+      await opening;
+      await container.read(libreChatCapabilitiesProvider.future);
+      check((await chatActionAvailability(container, libreChat)).share)
+          .isTrue();
     },
   );
 }

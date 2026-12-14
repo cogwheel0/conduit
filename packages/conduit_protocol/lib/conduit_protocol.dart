@@ -8,6 +8,7 @@
 /// that suddenly misreads a payload.
 library;
 
+export 'src/answer_presentation.dart';
 export 'src/access.dart';
 export 'src/admin.dart';
 export 'src/accounts.dart';

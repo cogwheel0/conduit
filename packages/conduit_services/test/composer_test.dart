@@ -9,6 +9,10 @@ import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart'
     show DirectModelId;
+import 'package:conduit_core/features/hermes/models/hermes_bot.dart'
+    show kHermesBotTitleMetadataKey;
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show markNativeHermesConversation;
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
@@ -20,6 +24,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
         hermesConnectionGenerationProvider,
         hermesConfigProvider;
 import 'package:conduit_core/models/model.dart' as core;
+import 'package:conduit_core/features/workspace/models/workspace_common.dart';
+import 'package:conduit_core/features/workspace/models/workspace_knowledge.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -80,6 +86,53 @@ void main() {
       expect(options.attachments.images, isFalse);
       expect(options.attachments.serverFiles, isFalse);
       expect(options.hermesFiles, isFalse);
+    },
+  );
+
+  test(
+    'placeholder follows the addressed model and a known Hermes bot only',
+    () async {
+      final container = ProviderContainer(
+        overrides: [apiServiceProvider.overrideWithValue(null)],
+      );
+      addTearDown(container.dispose);
+      final now = DateTime.utc(2026);
+      final service = ComposerService(
+        container,
+        readChat: (id) async {
+          if (id == 'unread') throw StateError('unavailable');
+          return markNativeHermesConversation(
+            Conversation(
+              id: id,
+              title: 'Chat',
+              createdAt: now,
+              updatedAt: now,
+              metadata: {
+                kHermesBotTitleMetadataKey: id == 'blank'
+                    ? '   '
+                    : '  Field   Guide ',
+              },
+            ),
+          );
+        },
+      );
+      Future<String?> hint({String? chat, String? model}) async =>
+          (await service.options(
+            ComposerOptionsQuery(chatId: chat, modelId: model),
+          )).placeholderName;
+      expect(await hint(), isNull);
+      container
+          .read(selectedModelProvider.notifier)
+          .set(const core.Model(id: 'tide', name: 'Tide  Table'));
+      expect(await hint(model: 'tide'), 'Tide Table');
+      expect(await hint(model: 'missing'), isNull);
+      expect(await hint(chat: 'unread'), isNull);
+      container
+          .read(selectedModelProvider.notifier)
+          .set(hermesSyntheticModel());
+      expect(await hint(chat: 'bot'), 'Field Guide');
+      expect(await hint(chat: 'blank'), await hint());
+      expect(await hint(), isNotNull);
     },
   );
 
@@ -236,6 +289,42 @@ void main() {
     expect(reads, isEmpty, reason: "Ada's chat was read for Bo");
   });
 
+  test(
+    'a picker requests its own page and the # menu stays independent',
+    () async {
+      final api = _HeldKnowledgeApi()..answered.complete();
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWithValue(api),
+          primaryAccountProvider.overrideWith(
+            (ref) => const PrimaryAccountRef(
+              PrimaryAccountKind.openWebUi,
+              'server-ada',
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final composer = ComposerService(container);
+      final page = await composer.knowledge(' tide ', page: 2);
+      expect(page.items.single.id, 'tide-2');
+      expect(page.total, 21);
+      final menu = await composer.knowledge('tide');
+      expect(menu.items.single.id, 'kb-ada');
+      expect(menu.total, isNull);
+      await expectLater(
+        composer.knowledge('tide', page: 0),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.invalidParams,
+          ),
+        ),
+      );
+    },
+  );
+
   test('a search never answers once another account took charge', () async {
     var primary = const PrimaryAccountRef(
       PrimaryAccountKind.openWebUi,
@@ -249,7 +338,20 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    final found = ComposerService(container).knowledge('tide');
+    final composer = ComposerService(container);
+    final found = Future.wait([
+      for (final page in [null, 2])
+        expectLater(
+          composer.knowledge('tide', page: page),
+          throwsA(
+            isA<RpcError>().having(
+              (e) => e.code,
+              'code',
+              ConduitErrorCodes.sessionExpired,
+            ),
+          ),
+        ),
+    ]);
     await api.asked.future;
     primary = const PrimaryAccountRef(
       PrimaryAccountKind.openWebUi,
@@ -258,16 +360,7 @@ void main() {
     container.invalidate(primaryAccountProvider);
     container.read(primaryAccountProvider);
     api.answered.complete();
-    await expectLater(
-      found,
-      throwsA(
-        isA<RpcError>().having(
-          (e) => e.code,
-          'code',
-          ConduitErrorCodes.sessionExpired,
-        ),
-      ),
-    );
+    await found;
   });
 
   test(
@@ -635,6 +728,28 @@ final class _HeldKnowledgeApi extends ApiService {
 
   final asked = Completer<void>();
   final answered = Completer<void>();
+
+  @override
+  Future<WorkspacePagedResponse<WorkspaceKnowledgeSummary>>
+  getWorkspaceKnowledge({
+    String? query,
+    String? viewOption,
+    String? source,
+    int page = 1,
+  }) async {
+    if (!asked.isCompleted) asked.complete();
+    await answered.future;
+    return WorkspacePagedResponse(
+      items: [
+        WorkspaceKnowledgeSummary(
+          id: '$query-$page',
+          name: 'Tide charts',
+          userId: 'ada',
+        ),
+      ],
+      total: 21,
+    );
+  }
 
   @override
   Future<List<Map<String, dynamic>>> searchKnowledgeBases({

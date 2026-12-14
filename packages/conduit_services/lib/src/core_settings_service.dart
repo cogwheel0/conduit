@@ -567,7 +567,7 @@ final class CoreSettingsService {
       _modelPrompt(_requireApi(), ref);
 
   Future<ModelPrompt> _modelPrompt(ApiService api, ModelPromptRef ref) async {
-    final detail = await api.getModelDetails(ref.modelId);
+    final detail = await api.getModelRecord(ref.modelId);
     if (detail == null) return ModelPrompt(modelId: ref.modelId);
     return ModelPrompt(
       modelId: ref.modelId,

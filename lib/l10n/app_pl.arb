@@ -40,6 +40,7 @@
   "@connectionIssueSubtitle": {
     "description": "Subtitle explaining available actions when the server cannot be reached"
   },
+  "answerRatingDisclosure": "Zapisanie spowoduje wysłanie oceny i kopii tej rozmowy do Open WebUI. Administratorzy serwera mogą odczytać obie te informacje.",
   "serverIncompatibleTitle": "Serwer nieobsługiwany",
   "@serverIncompatibleTitle": {
     "description": "Title shown when the connected Open WebUI server is newer than the app supports"
@@ -392,6 +393,47 @@
   "@files": {
     "description": "Generic plural label for files."
   },
+  "chatImageBudget": "Obrazy ({used}/{max}) · łącznie {size}",
+  "@chatImageBudget": {
+    "description": "Image count in this draft, maximum count and combined size limit for a Direct model.",
+    "placeholders": {
+      "used": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "chatDocumentBudget": "Dokumenty ({used}/{max}) · po {size} na plik",
+  "@chatDocumentBudget": {
+    "description": "Document count in this draft, maximum count and size limit per document for a Direct model.",
+    "placeholders": {
+      "used": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "chatPdfBudget": "Pliki PDF · łącznie {size}",
+  "@chatPdfBudget": {
+    "description": "Combined PDF size limit for a Direct model that accepts PDFs.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "saveChatPhotoPurpose": "Conduit dodaje do biblioteki zdjęć obrazy wybrane do zapisania z czatu.",
+  "cameraChatPurpose": "Conduit korzysta z aparatu do robienia zdjęć, które chcesz dołączyć do czatu.",
   "takePhoto": "Zrób zdjęcie",
   "@takePhoto": {
     "description": "Action to open camera and capture a new photo."
@@ -6165,6 +6207,8 @@
   "@directConnectionsCombinedDescription": {
     "description": "Introductory copy explaining that direct connections can come from Open WebUI or local device storage."
   },
+  "directAccountDisclosure": "Zapisanie spowoduje wysłanie adresu URL dostawcy i ewentualnego klucza API na Twój serwer Open WebUI. Inne aplikacje zalogowane na to konto będą mogły korzystać z tego połączenia.",
+  "directAccountSaveUnconfirmed": "Open WebUI nie potwierdził zapisu. Sprawdź połączenia przed ponowną próbą.",
   "openWebUiDirectConnectionsSectionTitle": "Serwer Open WebUI",
   "@openWebUiDirectConnectionsSectionTitle": {
     "description": "Section title above direct connections synced from the signed-in Open WebUI server."

@@ -55,6 +55,12 @@ enum OutboxKind {
       this == OutboxKind.noteUpdate ||
       this == OutboxKind.noteDelete ||
       this == OutboxKind.notePin;
+
+  String get _domain => isNoteKind
+      ? 'note'
+      : isFolderKind
+      ? 'folder'
+      : 'chat';
 }
 
 /// Typed payload for a `requestCompletion` outbox op (W1/W3/W4).
@@ -893,6 +899,16 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         .watch();
   }
 
+  /// IDs can coincide across notes, folders and chats. A confirmed removal
+  /// also clears parked work, but only within the entity's own domain.
+  Future<int> purgeFor(Iterable<String> ids, OutboxKind domainKind) =>
+      (delete(outboxOps)..where(
+            (t) =>
+                t.chatId.isIn(ids) &
+                t.kind.isIn(_domainKindNamesForName(domainKind.name)),
+          ))
+          .go();
+
   /// All pending ops for [chatId] (seq ASC) — coalescing + tests (A2).
   Future<List<OutboxOp>> pendingForChat(
     String chatId, {
@@ -1339,38 +1355,16 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     return createIfAbsent && isLocal;
   }
 
-  static String _domainNameForKindName(String kindName) {
-    final kind = OutboxKind.fromName(kindName);
-    if (kind == null) return kindName;
-    if (kind.isFolderKind) return 'folder';
-    if (kind.isNoteKind) return 'note';
-    return 'chat';
-  }
+  static String _domainNameForKindName(String kindName) =>
+      OutboxKind.fromName(kindName)?._domain ?? kindName;
 
   static List<String> _domainKindNamesForName(String kindName) {
     final kind = OutboxKind.fromName(kindName);
     if (kind == null) return [kindName];
-    if (kind.isFolderKind) {
-      return const [
-        OutboxKind.folderUpsert,
-        OutboxKind.folderDelete,
-      ].map((kind) => kind.name).toList();
-    }
-    if (kind.isNoteKind) {
-      return const [
-        OutboxKind.noteCreate,
-        OutboxKind.noteUpdate,
-        OutboxKind.noteDelete,
-        OutboxKind.notePin,
-      ].map((kind) => kind.name).toList();
-    }
-    return const [
-      OutboxKind.createChat,
-      OutboxKind.updateChat,
-      OutboxKind.deleteChat,
-      OutboxKind.requestCompletion,
-      OutboxKind.deleteMessages,
-    ].map((kind) => kind.name).toList();
+    return [
+      for (final candidate in OutboxKind.values)
+        if (candidate._domain == kind._domain) candidate.name,
+    ];
   }
 
   Future<String?> _currentCreateChatContentHash(String chatId) async {

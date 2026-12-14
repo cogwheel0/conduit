@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_provenance.dart';
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -173,8 +175,30 @@ final class LibreChatPrimarySync implements PrimarySync {
 
   LibreChatSyncEngine? get _engine => _ref.read(libreChatSyncEngineProvider);
 
-  void _notePulled() {
-    if (_ref.mounted) _ref.read(libreChatListPullsProvider.notifier)._ran();
+  void _notePulled(LibreChatSyncEngine engine, PullResult result) {
+    if (!_ref.mounted || !identical(engine, _engine)) return;
+    _ref.read(libreChatListPullsProvider.notifier)._ran();
+    if (!result.success) return;
+
+    // This server can come back without the device ever going offline.
+    // Retry only failed reads, never start discovery for an unused feature.
+    void retry<T>(FutureProvider<T> provider) {
+      if (!_ref.read(provider.exists)) return;
+      final state = _ref.read(provider);
+      final error = state.error;
+      if (state.isLoading ||
+          error is! LibreChatApiException ||
+          error is LibreChatSessionExpiredException ||
+          error is LibreChatIllegalRequestException) {
+        return;
+      }
+      if (error.statusCode == null || error.statusCode! >= 500) {
+        _ref.invalidate(provider);
+      }
+    }
+
+    retry(libreChatModelCatalogProvider);
+    retry(libreChatCapabilitiesProvider);
   }
 
   @override
@@ -191,7 +215,7 @@ final class LibreChatPrimarySync implements PrimarySync {
     );
     try {
       final result = await engine.pull();
-      _notePulled();
+      _notePulled(engine, result);
       // A sync cycle also retries changes still queued from an earlier
       // attempt, as Open WebUI's does.
       await engine.drain();
@@ -219,8 +243,8 @@ final class LibreChatPrimarySync implements PrimarySync {
     final engine = _engine;
     if (engine == null) return;
     try {
-      await engine.pull(forceReconcile: true);
-      _notePulled();
+      final result = await engine.pull(forceReconcile: true);
+      _notePulled(engine, result);
     } catch (error, stackTrace) {
       DebugLogger.error(
         'reconcile-failed',

@@ -1,5 +1,6 @@
 import 'package:conduit_protocol/conduit_protocol.dart';
 
+import 'protocol_fixtures_ollama.dart';
 import 'protocol_fixtures_queue.dart';
 import 'protocol_fixtures_settings_pages.dart';
 export 'protocol_decoders.dart';
@@ -473,6 +474,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         name: 'llama3',
         logo: 'meta',
         connection: 'Home Ollama',
+        ollama: OllamaModelRef(profileId: 'home', remoteModelId: 'llama3'),
       ),
       ModelSummary(
         id: 'qwen3:8b',
@@ -744,28 +746,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'directRef': const DirectRef(id: 'ollama'),
   'directEnable': const DirectEnable(id: 'ollama', enabled: false),
   'directHistory': const DirectHistory(localOnly: true),
-  'ollamaModelStatus': const OllamaModelStatus(
-    id: 'llama3.2:1b',
-    name: 'llama3.2:1b',
-    loaded: true,
-    keepAlive: '30m',
-    logo: 'meta',
-  ),
-  'ollamaModelList': const OllamaModelList(
-    models: <OllamaModelStatus>[
-      OllamaModelStatus(
-        id: 'gpt-oss:120b',
-        name: 'gpt-oss:120b',
-        thinking: 'high',
-      ),
-    ],
-    cloud: true,
-  ),
-  'ollamaModelAction': const OllamaModelAction(
-    id: 'ollama',
-    model: 'llama3.2:1b',
-    value: '-1',
-  ),
+  ...ollamaFixtures,
   // direct.options, webSearch.* (1.62.0)
   'directContextModel': const DirectContextModel(
     id: 'ollama/llama3.2:1b',
@@ -3035,9 +3016,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     name: 'Handbook',
     description: 'Team policies',
   ),
-  'knowledgeQuery': const KnowledgeQuery(query: 'hand'),
+  'knowledgeQuery': const KnowledgeQuery(query: 'hand', page: 2),
   'knowledgeList': const KnowledgeList(
     items: <KnowledgeSummary>[KnowledgeSummary(id: 'kb-1', name: 'Handbook')],
+    total: 21,
   ),
   'promptSummary': const PromptSummary(
     command: '/standup',
@@ -3069,6 +3051,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     inputs: <PromptInput>[PromptInput(name: 'team', label: 'Team')],
   ),
   'composerOptions': const ComposerOptions(
+    placeholderName: 'Tide',
     webSearch: true,
     tools: <ToolSummary>[ToolSummary(id: 'weather', name: 'Weather')],
     mcpTools: <ToolSummary>[ToolSummary(id: 'local_mcp:mcp-1', name: 'Docs')],
@@ -3640,6 +3623,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
         id: 'msg-1',
         role: 'user',
         content: 'How does the outbox order writes?',
+        questionActions: ['copy'],
         timestampMs: 1758412700000,
       ),
     ],
@@ -4711,13 +4695,13 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     icon: '',
     systemPrompt: 'Keep answers short.',
     modelIds: <String>[],
-    knowledge: <FolderKnowledgeItem>[
-      FolderKnowledgeItem(type: 'note', id: 'note-1', name: 'Plan'),
-    ],
+    knowledge: [FolderKnowledgeItem(type: 'note', id: 'note-1', name: 'Plan')],
   ),
   'folderDraftModel': const FolderDraftModel(
     folderId: 'folder-1',
-    modelIds: <String>['fake-model'],
+    modelIds: ['fake-model', 'other-model'],
+    compare: true,
+    comparisonFallback: true,
   ),
   'folderDraftModelMissing': const FolderDraftModel(
     folderId: 'folder-1',
@@ -4744,8 +4728,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     answerIds: <String>['msg-b1', 'msg-b2'],
     model: 'fake-model-b',
   ),
+  'answerFooterActionDto': _copyAction,
+  'answerPresentationDto': _answer,
   'chatMessageCompared': const ChatMessageDto(
     id: 'msg-a1',
+    answer: _answer,
     role: 'assistant',
     content: 'Two coats are enough.',
     timestampMs: 1758412800000,
@@ -6416,3 +6403,17 @@ final Map<String, Object> protocolFixtures = <String, Object>{
 /// Every fixture's `toJson`, so the checker can encode without `dynamic`.
 Map<String, dynamic> encodeFixture(Object fixture) =>
     (fixture as dynamic).toJson() as Map<String, dynamic>;
+
+const _copyAction = AnswerFooterActionDto(
+  id: 'copy',
+  enabled: true,
+  showsStop: false,
+);
+const _answer = AnswerPresentationDto(
+  displayName: 'Example Model',
+  matchedModelId: 'fake-model',
+  canRegenerate: false,
+  footerActions: [_copyAction],
+  inlineActionIds: ['copy'],
+  moreActionIds: [],
+);

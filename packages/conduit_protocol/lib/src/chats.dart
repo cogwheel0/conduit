@@ -1,5 +1,6 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'answer_presentation.dart';
 import 'blocks.dart';
 import 'hermes.dart';
 
@@ -193,11 +194,15 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     required int timestampMs,
     String? model,
 
-    /// The name [model] went by when it answered, as the stored answer keeps
-    /// it (the core's `modelName`): what the header shows when [model] is
-    /// not among the models on offer, as a Hermes answer's agent id after a
-    /// confirmed model switch. Null when the answer kept none.
+    /// The stored model name, independent of the current catalog.
     String? modelName,
+
+    /// Current assistant rows only. Absent means no footer actions.
+    AnswerPresentationDto? answer,
+
+    /// Enabled question actions in menu order (edit, copy, delete). Ignore
+    /// unknown ids. Absent or empty means no actions.
+    List<String>? questionActions,
 
     /// True while the daemon is still appending to [content].
     @Default(false) bool streaming,
@@ -205,11 +210,8 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// Set when the turn failed; localized in the UI like every other code.
     String? errorCode,
 
-    /// Other answers to the same prompt, oldest first.
-    ///
-    /// A regenerate creates a sibling on the server instead of replacing
-    /// the answer. Without these, the answer that was regenerated away
-    /// could not be reached from this app at all.
+    /// Earlier answers to the same prompt, oldest first. Regeneration
+    /// creates a sibling on the server and leaves the prior answer in place.
     @Default(<ChatMessageVersionDto>[]) List<ChatMessageVersionDto> versions,
 
     /// What the answer drew on -- web results, files, a knowledge base --
@@ -263,10 +265,8 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// picks them.
     @Default(<String>[]) List<String> mergeableIds,
 
-    /// This message and its [versions], by id, in the order the server keeps
-    /// them (its parent's `childrenIds`), so a window shows where the one on
-    /// screen stands (`2 / 3`) whichever is current. Empty when it has no
-    /// versions.
+    /// This message and its versions in server order, for the version
+    /// counter. Empty without versions.
     @Default(<String>[]) List<String> siblingIds,
 
     /// An assistant answer whose request is waiting to go out: sent while
@@ -906,8 +906,7 @@ abstract class FolderKnowledgeItem with _$FolderKnowledgeItem {
       _$FolderKnowledgeItemFromJson(json);
 }
 
-/// Reply to `folders.get` and `folders.update`: a folder's settings, as
-/// its page and settings sheet edit them.
+/// Settings returned by `folders.get` and `folders.update`.
 @freezed
 abstract class FolderSettings with _$FolderSettings {
   const factory FolderSettings({
@@ -931,22 +930,18 @@ abstract class FolderSettings with _$FolderSettings {
     /// The name and icon may be changed (the account owns the folder).
     @Default(false) bool canRename,
 
-    /// The system prompt, models and knowledge may be changed (the owner, or
-    /// a write grant).
+    /// The owner or a writer can change the models and knowledge.
     @Default(false) bool canWrite,
 
-    /// The system prompt may be changed too (a write grant, and the
-    /// account's chat permissions allow system prompts).
+    /// System prompts also require the account's chat permission.
     @Default(false) bool canEditSystemPrompt,
 
     /// Its access may be changed (Share Folder).
     @Default(false) bool canShare,
 
-    /// The icons to choose from.
     @Default(<FolderIconChoice>[]) List<FolderIconChoice> iconChoices,
 
-    /// The models a folder may start its chats on: the server's own, not
-    /// this computer's Direct or Hermes ones.
+    /// Only server models can be folder defaults.
     @Default(<FolderModelChoice>[]) List<FolderModelChoice> modelChoices,
   }) = _FolderSettings;
 
@@ -978,12 +973,14 @@ abstract class FolderDraftModel with _$FolderDraftModel {
   const factory FolderDraftModel({
     required String folderId,
 
-    /// The folder's default models this server offers, in slot order; the
-    /// first is the new chat's. Empty: the account's own default applies.
+    /// Available slots in order. Use the first or the account default if empty.
     @Default(<String>[]) List<String> modelIds,
-
     /// The folder saved models, but the server offers none of them.
     @Default(false) bool missing,
+    /// Start a stored draft with both slots, even with Advanced off.
+    @Default(false) bool compare,
+    /// Warn that some saved slots could not be used, even if two remain.
+    @Default(false) bool comparisonFallback,
   }) = _FolderDraftModel;
 
   factory FolderDraftModel.fromJson(Map<String, dynamic> json) =>

@@ -48,6 +48,8 @@ final class InProcessProtocolHost {
     PathsPort? paths,
     LocalTranscriber? localTranscriber,
     MediaService? media,
+    bool holdsDirectFiles = false,
+    bool offersAppleModels = false,
     this.maxUnacknowledged = 64,
   }) : _container = container,
        _sendBytes = sendBytes,
@@ -61,6 +63,7 @@ final class InProcessProtocolHost {
         paths: paths,
         localTranscriber: localTranscriber,
         sharesAppContainer: true,
+        offersAppleModels: offersAppleModels,
         // The app's container follows the app's language.
         offersSettingsPages: true,
         // As the app's own embeds do.
@@ -80,8 +83,8 @@ final class InProcessProtocolHost {
     _routes = ProtocolByteRoutes(
       services: () => services.isAttached ? services : null,
       media: _media,
-      // The app's tray holds a Direct model's files on the phone.
-      holdsDirectFiles: false,
+      // The Flutter app has its own tray. A headless host uses the core’s.
+      holdsDirectFiles: holdsDirectFiles,
     );
   }
 

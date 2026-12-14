@@ -179,6 +179,19 @@ ChatMenuAvailability _chatMenuRule(
   );
 }
 
+// A cached transcript can open before the server answers. Hosts already
+// refresh chat menus when capabilities arrive.
+bool _libreChatSharedLinks(dynamic ref) {
+  try {
+    final loaded =
+        ref.read(libreChatCapabilitiesProvider) as AsyncValue<Object?>;
+    final dynamic capabilities = loaded.asData?.value;
+    return capabilities?.sharedLinks == true;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// [ChatMenuAvailability] for [conversation] from what is loaded now: an
 /// account permission or LibreChat's capabilities still loading read as
 /// not allowed (a host lists again once they load). [temporary] marks a
@@ -202,13 +215,7 @@ ChatMenuAvailability chatMenuAvailability(
     readOnly: isReadOnlySharedConversation(conversation, userId),
     temporary: temporary || isTemporaryChat(conversation.id),
     apiPresent: ref.read(apiServiceProvider) != null,
-    libreChatSharedLinks: read(() {
-      // Typed, not dynamic: `asData` is an extension getter.
-      final loaded =
-          ref.read(libreChatCapabilitiesProvider) as AsyncValue<Object?>;
-      final dynamic capabilities = loaded.asData?.value;
-      return capabilities?.sharedLinks;
-    }),
+    libreChatSharedLinks: _libreChatSharedLinks(ref),
     markUnreadSupported: read(() => ref.read(chatMarkUnreadSupportedProvider)),
     exportAllowed: read(
       () => (ref.read(
@@ -216,9 +223,9 @@ ChatMenuAvailability chatMenuAvailability(
       ) as AsyncValue<bool>).asData?.value,
     ),
     importAllowed: read(
-      () => (ref.read(openWebUiChatImportAllowedProvider) as AsyncValue<bool>)
-          .asData
-          ?.value,
+      () => (ref.read(
+        openWebUiChatImportAllowedProvider,
+      ) as AsyncValue<bool>).asData?.value,
     ),
     online: read(() => ref.read(isOnlineProvider)),
     foldersAvailable: read(() => ref.read(foldersAvailableProvider)),
@@ -284,7 +291,7 @@ Future<ChatActionAvailability> chatActionAvailability(
       !isTemporary &&
       conversationUsesOpenWebUiStorage(conversation);
   // Share, Mark as Unread, Generate Title and Export: the menus' rule
-  // ([chatMenuAvailability]), with the permissions it reads awaited, each
+  // ([chatMenuAvailability]), with Open WebUI permissions awaited, each
   // only when the rule would use it.
   final shareId = conversation.shareId;
   final menu = _chatMenuRule(
@@ -298,12 +305,7 @@ Future<ChatActionAvailability> chatActionAvailability(
         !readOnly &&
         !isDirectLocalConversation(conversation) &&
         (shareId == null || shareId.isEmpty) &&
-        await allowed(() async {
-          final dynamic capabilities = await ref.read(
-            libreChatCapabilitiesProvider.future,
-          );
-          return capabilities.sharedLinks == true;
-        }),
+        _libreChatSharedLinks(ref),
     markUnreadSupported: ref.read(chatMarkUnreadSupportedProvider) == true,
     exportAllowed:
         api != null &&
@@ -327,13 +329,9 @@ Future<ChatActionAvailability> chatActionAvailability(
       ref.read(continueResponseSupportedProvider) == true &&
       !conversationUsesTerminalAgent(null, conversation) &&
       await allowed(
-        () =>
-            ref.read(
-                  openWebUiChatActionAllowedProvider(
-                    'continue_response',
-                  ).future,
-                )
-                as Future<bool>,
+        () => ref.read(
+          openWebUiChatActionAllowedProvider('continue_response').future,
+        ) as Future<bool>,
       );
   return ChatActionAvailability(
     continueResponse: continueResponse,

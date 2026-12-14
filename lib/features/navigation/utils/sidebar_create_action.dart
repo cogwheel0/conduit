@@ -27,6 +27,7 @@ import 'package:conduit_core/features/channels/providers/channel_providers.dart'
 
 import '../../channels/utils/channel_request_owner.dart';
 import '../../channels/widgets/channel_form_dialog.dart';
+
 import 'package:conduit_core/features/channels/utils/channel_actions.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -175,24 +176,28 @@ Future<NewChatStart> _startNewChat(
         ref.read(preferredBackendProvider) == PreferredBackend.direct) {
       model = usable.where(isLocallyMintedDirectModel).firstOrNull;
     }
-    // With no default chosen, the cached one is cleared and the server asked
-    // again, as it may have changed its default since.
-    if (model == null && hasDefault && candidates.isNotEmpty) {
+    if (model == null && candidates.isNotEmpty) {
       final cached = await ref
           .read(optimizedStorageServiceProvider)
           .getLocalDefaultModel()
           .catchError((Object _) => null);
       if (!context.mounted || !isCurrent()) return NewChatStart.overtaken;
-      model = candidates.where((model) => model.id == cached?.id).firstOrNull;
-    }
-    if (model == null && candidates.isNotEmpty) {
-      final serverDefault = await api?.getDefaultModel().catchError(
-        (Object _) => null,
-      );
-      if (!context.mounted || !isCurrent()) return NewChatStart.overtaken;
-      model =
-          candidates.where((model) => model.id == serverDefault).firstOrNull ??
-          candidates.where((model) => model.name == serverDefault).singleOrNull;
+      final fallback = candidates.where((m) => m.id == cached?.id).firstOrNull;
+      if (hasDefault) model = fallback;
+      if (model == null) {
+        final serverDefault = await api?.getDefaultModel().catchError(
+          (Object _) => null,
+        );
+        if (!context.mounted || !isCurrent()) return NewChatStart.overtaken;
+        model =
+            candidates
+                .where((model) => model.id == serverDefault)
+                .firstOrNull ??
+            candidates
+                .where((model) => model.name == serverDefault)
+                .singleOrNull ??
+            fallback;
+      }
     }
     final current = ref.read(selectedModelProvider);
     model ??=

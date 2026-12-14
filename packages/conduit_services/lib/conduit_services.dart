@@ -15,6 +15,7 @@ export 'src/capabilities_service.dart';
 export 'src/channels_service.dart';
 export 'src/chat_prompts_service.dart';
 export 'src/chat_settings_service.dart';
+export 'src/chat_versions.dart' show siblingIdsOf;
 export 'src/chats_service.dart';
 export 'src/composer_service.dart';
 export 'src/prompts_service.dart';

@@ -43,7 +43,14 @@ Future<Model?> modelSavedWithChat(
   T Function<T>(ProviderListenable<T> provider) read,
   String modelId, {
   bool Function()? isCurrent,
-}) => _offeredModel(read, modelId, isCurrent: isCurrent, byWireId: true);
+  bool waitForLibreChat = true,
+}) => _offeredModel(
+  read,
+  modelId,
+  isCurrent: isCurrent,
+  byWireId: true,
+  waitForLibreChat: waitForLibreChat,
+);
 
 /// The model [modelId] names: listed, else hidden from the picker but still
 /// offered. With [byWireId], a trusted direct model Open WebUI stores by
@@ -52,6 +59,7 @@ Future<Model?> _offeredModel(
   T Function<T>(ProviderListenable<T> provider) read,
   String modelId, {
   required bool byWireId,
+  required bool waitForLibreChat,
   bool Function()? isCurrent,
 }) async {
   bool current() => isCurrent?.call() ?? true;
@@ -71,6 +79,7 @@ Future<Model?> _offeredModel(
   // ([modelForUnpickedSend]). Only then can the wait change the answer.
   if (read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat &&
       !read(libreChatModelCatalogProvider).hasValue) {
+    if (!waitForLibreChat) return null;
     try {
       await read(libreChatModelCatalogProvider.future);
     } catch (_) {
@@ -119,7 +128,14 @@ Future<Model?> modelForId(
   T Function<T>(ProviderListenable<T> provider) read,
   String id, {
   bool Function()? isCurrent,
-}) => _offeredModel(read, id, isCurrent: isCurrent, byWireId: false);
+  bool waitForLibreChat = true,
+}) => _offeredModel(
+  read,
+  id,
+  isCurrent: isCurrent,
+  byWireId: false,
+  waitForLibreChat: waitForLibreChat,
+);
 
 /// The model the user last picked in an open chat, with the ids of the
 /// prompts the chat held then. Open WebUI 0.12.5 regenerates an answer with

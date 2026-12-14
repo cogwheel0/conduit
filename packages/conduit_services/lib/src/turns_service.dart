@@ -594,7 +594,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   /// Whether a merge (Merge Responses) is writing in [chatId].
   @override
-  bool mergeRunning(String chatId) => _sessionOf(chatId)?.merge != null;
+  bool mergeRunning(String chatId) => mergeTarget(chatId) != null;
+
+  @override
+  String? mergeTarget(String chatId) => _sessionOf(chatId)?.merge?.targetId;
 
   @override
   List<ChatMessage>? openMessages(String chatId) {
@@ -3791,7 +3794,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       return;
     }
-    final answer = _find(session, messages, turn.messageId);
+    final answer = _answerOf(session, turn);
     if (answer == null) {
       if (_requestHeld(turn.messageId)) _endHeld(session, turn);
       return;
@@ -3819,7 +3822,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     for (final entry in turn.companions.entries) {
       final companion = entry.value;
       if (companion.finished) continue;
-      final other = messages.where((m) => m.id == entry.key).lastOrNull;
+      final other = _answerOf(session, turn, entry.key);
       if (other == null) continue;
       if (other.isStreaming) {
         final live = session.scope.container
@@ -3855,9 +3858,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     bool finished = false,
   }) {
     final companion = turn.companions[id]!;
-    final answer = session.scope.isDisposed
-        ? null
-        : session.scope.messages.where((m) => m.id == id).lastOrNull;
+    final answer = _answerOf(session, turn, id);
     final inputs = answer == null ? null : messageBlockInputsHash(answer);
     if (companion.hasParsedBlocks &&
         companion.parsedText == companion.text &&
@@ -3882,9 +3883,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     bool finished = false,
   }) {
     final companion = turn.companions[id]!;
-    final answer = session.scope.isDisposed
-        ? null
-        : session.scope.messages.where((m) => m.id == id).lastOrNull;
+    final answer = _answerOf(session, turn, id);
     if (answer != null) {
       companion.blocksEpoch++;
       if (!finished && companion.blocksInFlight) {
@@ -4565,9 +4564,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       companion.blocksReschedule = true;
       return;
     }
-    final answer = session.scope.isDisposed
-        ? null
-        : session.scope.messages.where((m) => m.id == id).lastOrNull;
+    final answer = _answerOf(session, turn, id);
     final text = companion.text;
     if (answer == null) {
       companion.lastArtifacts = MessageBlocks.artifacts(text);
@@ -4736,9 +4733,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // A comparison's answers that had not ended end with the turn.
     for (final id in turn.companions.keys.toList()) {
       if (turn.companions[id]!.finished) continue;
-      final other = session.scope.isDisposed
-          ? null
-          : session.scope.messages.where((m) => m.id == id).lastOrNull;
+      final other = _answerOf(session, turn, id);
       _finishCompanion(
         session,
         turn,
@@ -6190,6 +6185,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   /// The container [chatId]'s live scope runs in, or null when the chat has
   /// none open: `chatSettings.*` saves there, so the open chat follows.
+  @override
   ProviderContainer? scopeOf(String chatId) {
     final session = _sessionOf(chatId);
     return session == null || session.scope.isDisposed
@@ -6674,9 +6670,50 @@ final class TurnsService implements ChatTurns, AddressReplies {
   static ConversationCitations _citations(_ChatSession session, _Turn turn) =>
       turn.citations ??= ConversationCitations(session.scope.messages);
 
-  static ChatMessage? _answerOf(_ChatSession session, _Turn turn) {
+  static ChatMessage? _answerOf(
+    _ChatSession session,
+    _Turn turn, [
+    String? companionId,
+  ]) {
     if (session.scope.isDisposed) return null;
-    return _find(session, session.scope.messages, turn.messageId);
+    final id = companionId ?? turn.messageId;
+    final messages = session.scope.messages;
+    final row = _find(session, messages, id);
+    if (turn.companions.isEmpty) return row;
+
+    // A pull can fold the live rows into one answer and its versions before
+    // the turn settles. Either column can be the row the server kept.
+    final current =
+        row ??
+        messages.lastWhereOrNull(
+          (m) =>
+              turn.answers.contains(m.id) && m.versions.any((v) => v.id == id),
+        );
+    if (current == null) return null;
+    final unfinished = current.metadata?[kMessageUnfinishedAnswersMetadataKey];
+    final writing = unfinished is List && unfinished.contains(id);
+    if (row != null) {
+      return writing && !row.isStreaming
+          ? row.copyWith(isStreaming: true)
+          : row;
+    }
+    final version = current.versions.firstWhere((v) => v.id == id);
+    return ChatMessage(
+      id: id,
+      role: 'assistant',
+      content: version.content,
+      timestamp: version.timestamp,
+      isStreaming: writing,
+      model: version.model,
+      files: version.files,
+      output: version.output,
+      embeds: version.embeds,
+      sources: version.sources,
+      followUps: version.followUps,
+      codeExecutions: version.codeExecutions,
+      usage: version.usage,
+      error: version.error,
+    );
   }
 
   /// The message the windows know as [id] in [messages]. A LibreChat turn's

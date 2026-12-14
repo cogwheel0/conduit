@@ -188,21 +188,23 @@ void _startFolderDraftComparison(
   required List<Model> usable,
 }) {
   if (saved.length < 2) return;
-  final comparing =
-      usable.length == kComparisonSlotCount &&
-      (ref.read(comparisonRuntimeAvailableProvider) as bool);
-  if (comparing) {
+  final draft = FolderDefaultModels._resolve(
+    saved,
+    usable,
+    available: () => ref.read(comparisonRuntimeAvailableProvider) as bool,
+  );
+  if (draft.compare) {
     ref
         .read(folderDraftComparisonProvider.notifier)
         .set(
           FolderDraftComparisonSelection(
             folderId: folderId,
             owner: owner,
-            models: List<Model>.unmodifiable(usable),
+            models: draft.usable,
           ),
         );
   }
-  if (!comparing || usable.length != saved.length) {
+  if (draft.comparisonFallback) {
     ref.read(folderDraftComparisonNoticeProvider.notifier).set(folderId);
   }
 }
@@ -380,47 +382,60 @@ Future<FolderDefaultModels> resolveFolderDefaultModels(
   }
   if (!sameAccount()) return none;
   final usable = folderUsableDefaultModels(saved, models);
-  return FolderDefaultModels(
-    usable: List<Model>.unmodifiable(usable),
-    missing: usable.isEmpty && models.isNotEmpty,
+  if (usable.isEmpty) {
+    return FolderDefaultModels(usable: usable, missing: models.isNotEmpty);
+  }
+  return FolderDefaultModels._resolve(
+    saved,
+    usable,
+    available: () => ref.read(_comparisonModelAvailable(usable.first)) as bool,
   );
 }
 
 /// See [resolveFolderDefaultModels].
 final class FolderDefaultModels {
-  const FolderDefaultModels({required this.usable, this.missing = false});
+  const FolderDefaultModels({
+    required this.usable,
+    this.missing = false,
+    this.compare = false,
+    this.comparisonFallback = false,
+  });
+
+  factory FolderDefaultModels._resolve(
+    List<String> saved,
+    List<Model> usable, {
+    required bool Function() available,
+  }) {
+    final compare = usable.length == kComparisonSlotCount && available();
+    return FolderDefaultModels(
+      usable: List<Model>.unmodifiable(usable),
+      compare: compare,
+      comparisonFallback:
+          saved.length > 1 && (!compare || usable.length != saved.length),
+    );
+  }
 
   final List<Model> usable;
   final bool missing;
+  final bool compare;
+  final bool comparisonFallback;
 }
 
 /// Restores the selected model to the user's configured default model.
 /// Call this when starting a new conversation or when settings change.
 ///
 /// [isCurrent], when given, says whether the draft this restore belongs to is
-/// still the one to receive the default. It is checked after the storage await
-/// and handed to the resolution through [defaultModelRestoreGuardProvider], so
-/// the late global default is dropped, not applied, once the draft has moved on.
+/// still the one to receive the default. [defaultModelRestoreGuardProvider]
+/// prevents a late answer from replacing a newer draft's selection.
 Future<void> restoreDefaultModel(
   dynamic ref, {
   bool Function()? isCurrent,
 }) async {
   bool mounted() => ref is! Ref || ref.mounted;
-  bool owned() => mounted() && (isCurrent?.call() ?? true);
-  if (!owned()) return;
+  if (!mounted() || !(isCurrent?.call() ?? true)) return;
 
   // Mark that this is not a manual selection
   ref.read(isManualModelSelectionProvider.notifier).set(false);
-
-  // If auto-select (no explicit default), clear the cached default model
-  // so defaultModelProvider will fetch from server
-  final settingsDefault = ref.read(appSettingsProvider).defaultModel;
-  if (settingsDefault == null || settingsDefault.isEmpty) {
-    final storage = ref.read(optimizedStorageServiceProvider);
-    await storage.saveLocalDefaultModel(null);
-    if (!owned()) return;
-    DebugLogger.log('cleared-cached-default', scope: 'chat/model');
-  }
 
   // Invalidate and re-read to force defaultModelProvider to use settings priority
   final guard = ref.read(defaultModelRestoreGuardProvider.notifier);

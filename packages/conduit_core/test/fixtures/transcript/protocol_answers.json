@@ -1,0 +1,112 @@
+{
+  "about": "Each case starts with a question and a current answer by model m (catalog name Cedar), with no playback engine. enabled and disabled together account for every offered action. order is the full footer order where specified.",
+  "cases": [
+    {
+      "name": "Ordinary answer with a catalog match",
+      "inline": ["copy", "tts", "regenerate"], "more": ["share", "delete"],
+      "displayName": "Cedar", "matchedModelId": "m",
+      "canRegenerate": true,
+      "enabled": ["copy", "regenerate", "share", "delete"], "disabled": ["tts"]
+    },
+    {
+      "name": "LibreChat has no message deletion",
+      "noDelete": true, "canRegenerate": true,
+      "enabled": ["copy", "regenerate", "share"], "disabled": ["tts"]
+    },
+    {
+      "name": "One coding agent answer in an ordinary chat",
+      "model": "agent:term1:codex:gpt-5-1", "canRegenerate": false,
+      "enabled": ["copy", "share", "delete"], "disabled": ["tts"]
+    },
+    {
+      "name": "An ordinary answer in a coding agent chat",
+      "chatModel": "agent:term1:codex:gpt-5-1", "canRegenerate": false,
+      "enabled": ["copy", "share", "delete"], "disabled": ["tts"]
+    },
+    {
+      "name": "A rejected effort offers both retries",
+      "preferred": ["regenerate", "unknown", "usage", "copy"], "inline": ["retry", "copy"], "more": ["tts", "retry-without-effort", "share", "delete"],
+      "rejected": true, "canRegenerate": true,
+      "enabled": ["copy", "retry", "retry-without-effort", "share", "delete"], "disabled": ["tts"],
+      "order": ["copy", "tts", "retry", "retry-without-effort", "share", "delete"]
+    },
+    {
+      "name": "Read-only errors cannot offer either retry",
+      "readOnly": true, "rejected": true, "canRegenerate": false,
+      "enabled": ["copy", "share"], "disabled": ["tts"]
+    },
+    {
+      "name": "Voice-only answer",
+      "voice": true, "canRegenerate": false,
+      "enabled": ["copy", "share", "delete"], "disabled": ["tts"]
+    },
+    {
+      "name": "No question loaded",
+      "inline": ["copy", "tts", "regenerate"], "more": ["share"],
+      "partial": true, "canRegenerate": false,
+      "enabled": ["copy", "share"], "disabled": ["tts", "regenerate"]
+    },
+    {
+      "name": "Open WebUI held the question and this answer is a placeholder",
+      "held": true, "canRegenerate": false,
+      "enabled": [], "disabled": ["copy", "regenerate"]
+    },
+    {
+      "name": "A finished comparison with a usage report and branching",
+      "comparison": true, "canRegenerate": true,
+      "enabled": ["copy", "regenerate", "merge", "usage", "fork", "share", "delete"], "disabled": ["tts"]
+    },
+    {
+      "name": "A queued answer cannot be sent again",
+      "queued": true, "canRegenerate": false,
+      "enabled": ["copy", "share"], "disabled": ["tts", "regenerate"]
+    },
+    {
+      "name": "No id to address a message",
+      "missingId": true, "canRegenerate": false,
+      "enabled": ["share"], "disabled": ["copy", "regenerate"]
+    },
+    {
+      "name": "A temporary chat cannot regenerate",
+      "temporary": true, "canRegenerate": false,
+      "enabled": ["copy", "share", "delete"], "disabled": ["tts", "regenerate"]
+    },
+    {
+      "name": "Another turn is running",
+      "busy": true, "canRegenerate": false,
+      "enabled": ["copy", "share"], "disabled": ["tts", "regenerate"]
+    },
+    {
+      "name": "Still streaming",
+      "preferred": [], "inline": [], "more": ["copy", "tts", "regenerate", "share"],
+      "streaming": true, "canRegenerate": false,
+      "enabled": [], "disabled": ["copy", "tts", "regenerate", "share"]
+    },
+    {
+      "name": "Merge in progress on this answer",
+      "preferred": ["merge"], "inline": ["stop-merge"], "more": ["copy", "tts", "regenerate", "share"],
+      "mergeTarget": "a", "canRegenerate": false,
+      "enabled": ["copy", "stop-merge", "share"], "disabled": ["tts", "regenerate"]
+    },
+    {
+      "name": "Latest Hermes bot answer",
+      "hermes": true, "displayName": "Juniper", "matchedModelId": null, "canRegenerate": true,
+      "enabled": ["copy", "regenerate", "hermes-branch", "hermes-undo", "share"], "disabled": ["tts"]
+    },
+    {
+      "name": "Older Hermes page cannot undo the latest turn",
+      "hermes": true, "older": true, "canRegenerate": true,
+      "enabled": ["copy", "regenerate", "hermes-branch", "share"], "disabled": ["tts"]
+    },
+    {
+      "name": "Unfinished comparison sibling keeps footer busy",
+      "comparison": true, "unfinished": ["a2"], "canRegenerate": false,
+      "enabled": ["copy", "usage", "share"], "disabled": ["tts", "regenerate"]
+    },
+    {
+      "name": "Ordinary model in a terminal-agent chat",
+      "chatModel": "m", "terminal": true, "canRegenerate": false,
+      "enabled": ["copy", "share", "delete"], "disabled": ["tts"]
+    }
+  ]
+}

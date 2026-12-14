@@ -6,11 +6,14 @@ import 'dart:io';
 
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
         activeChatIdsProvider,
         activeConversationProvider,
-        loadConversationProvider;
+        loadConversationProvider,
+        selectedModelProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -131,6 +134,147 @@ void main() {
   Object? serverCurrentId() =>
       ((owui.chats.stored[chatId]!['chat'] as Map)['history']
           as Map)['currentId'];
+
+  test('edited first questions keep stored order, full content, and their own replies', () async {
+    await signIn();
+    await answeredChat(pull: false);
+    const longMultiline =
+        'First line about drying stoneware bowls before bisque firing.\n\n'
+        '  Second paragraph with leading indentation and enough detail to '
+        'cross the one hundred sixty character preview cutoff without '
+        'losing line breaks or the closing words.';
+    expect(longMultiline.length, greaterThan(160));
+    final messages = serverMessages();
+    messages['alternate'] = <String, dynamic>{
+      'id': 'alternate',
+      'parentId': '',
+      'childrenIds': ['reply'],
+      'role': 'user',
+      'content': longMultiline,
+      // Stored after glaze-q, despite the earlier timestamp.
+      'timestamp': 1763000000,
+    };
+    messages['reply'] = <String, dynamic>{
+      'id': 'reply',
+      'parentId': 'alternate',
+      'childrenIds': <String>[],
+      'role': 'assistant',
+      'content': 'Two days.',
+      'model': 'kiln-model',
+      'done': true,
+      'timestamp': 1763000001,
+    };
+    messages['parts-root'] = <String, dynamic>{
+      'id': 'parts-root',
+      'parentId': '',
+      'childrenIds': <String>[],
+      'role': 'user',
+      'content': <Map<String, dynamic>>[
+        <String, dynamic>{'type': 'text', 'text': 'Line one\n'},
+        <String, dynamic>{
+          'type': 'image_url',
+          'image_url': <String, dynamic>{
+            'url': 'https://example.invalid/a.png',
+          },
+        },
+        <String, dynamic>{
+          'type': 'text',
+          'text':
+              'Line two with enough extra words to verify multipart '
+              'root questions are also returned verbatim past the '
+              'one hundred sixty character preview limit.',
+        },
+      ],
+      'timestamp': 1763000002,
+    };
+    messages['timer'] = <String, dynamic>{
+      'id': 'timer',
+      'role': 'user',
+      'content': 'Scheduled report',
+      'meta': {'internal': true, 'type': 'timer'},
+      'timestamp': 1763000002,
+    };
+    messages['system'] = <String, dynamic>{
+      'id': 'system',
+      'role': 'system',
+      'content': 'Short answers.',
+      'timestamp': 1763000002,
+    };
+    await runtime.container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(chatId);
+
+    final initial = (await chats.get(chatId))!;
+    expect(initial.abilities.branch, isTrue);
+    final question = initial.messages.first;
+    expect(question.siblingIds, ['glaze-q', 'alternate', 'parts-root']);
+    expect(question.versions.map((v) => v.id), ['alternate', 'parts-root']);
+    final byId = <String, String>{
+      for (final version in question.versions) version.id: version.content,
+    };
+    expect(byId['alternate'], longMultiline);
+    expect(
+      byId['parts-root'],
+      'Line one\n'
+      'Line two with enough extra words to verify multipart '
+      'root questions are also returned verbatim past the '
+      'one hundred sixty character preview limit.',
+    );
+    expect(initial.messages.last.versions, isEmpty);
+    final selected = (await chats.setCurrent(
+      const ChatCurrent(
+        chatId: chatId,
+        alternativeTo: 'glaze-q',
+        messageId: 'alternate',
+      ),
+    ))!;
+    expect(selected.messages.map((m) => m.id), ['alternate', 'reply']);
+    expect(selected.messages.first.versions.map((v) => v.id), [
+      'glaze-q',
+      'parts-root',
+    ]);
+    expect(serverCurrentId(), 'reply');
+  });
+
+  test('reading an ordinary chat does not inherit another active chat\'s terminal-agent selection', () async {
+    await signIn();
+    await answeredChat();
+    const agent = Model(
+      id: 'agent:north:codex:gpt-5-1',
+      name: 'Codex · gpt-5.1',
+    );
+    runtime.container.read(selectedModelProvider.notifier).set(agent);
+    runtime.container
+        .read(activeConversationProvider.notifier)
+        .set(
+          Conversation(
+            id: 'other-terminal-chat',
+            title: 'Terminal session',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            model: agent.id,
+          ),
+        );
+
+    final ordinary = (await chats.get(chatId))!;
+    expect(ordinary.messages.first.questionActions, contains('edit'));
+    expect(ordinary.messages.last.answer?.canRegenerate, isTrue);
+
+    runtime.container
+        .read(activeConversationProvider.notifier)
+        .set(
+          Conversation(
+            id: chatId,
+            title: 'Glaze test',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            model: 'kiln-model',
+          ),
+        );
+    final activeSame = (await chats.get(chatId))!;
+    expect(activeSame.messages.first.questionActions, isNot(contains('edit')));
+    expect(activeSame.messages.last.answer?.canRegenerate, isFalse);
+  });
 
   test('Save puts the edited text on the server, the old text kept', () async {
     await signIn();

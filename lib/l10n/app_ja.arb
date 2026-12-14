@@ -1,6 +1,7 @@
 {
   "@@locale": "ja",
   "appTitle": "Conduit",
+  "answerRatingDisclosure": "保存すると、評価とこの会話のコピーが Open WebUI に送信されます。サーバー管理者は両方を読むことができます。",
   "serverIncompatibleTitle": "サーバーは未対応です",
   "serverIncompatibleMessage": "このサーバーは Open WebUI {serverVersion} を実行しており、このアプリが対応するバージョン（{maxVersion} まで）よりも新しいバージョンです。",
   "serverIncompatibleResolution": "続行するには、サーバーを {maxVersion} 以前にダウングレードするか、対応を追加するアプリの更新をお待ちください。",
@@ -209,6 +210,11 @@
   "@files": {
     "description": "Generic plural label for files."
   },
+  "chatImageBudget": "画像（{used}/{max}）· 合計{size}まで",
+  "chatDocumentBudget": "書類（{used}/{max}）· 1件あたり{size}まで",
+  "chatPdfBudget": "PDF · 合計{size}まで",
+  "saveChatPhotoPurpose": "Conduitは、チャットで保存を選択した画像を写真ライブラリに追加します。",
+  "cameraChatPurpose": "Conduitはチャットに添付する写真を撮るためにカメラを使用します。",
   "takePhoto": "写真を撮影",
   "@takePhoto": {
     "description": "Action to open camera and capture a new photo."
@@ -5024,6 +5030,8 @@
   "directConnectionsSubtitle": "OpenAI 互換 API と Ollama",
   "directConnectionsDescription": "Open WebUI を使わずにモデルプロバイダーに接続します。認証情報はこのデバイスに安全に保存され、リクエストとともにプロバイダーに送信されます。",
   "directConnectionsCombinedDescription": "Open WebUIと同期した接続、またはこのデバイスにのみ保存した接続を使って、モデルプロバイダーに直接接続します。",
+  "directAccountDisclosure": "保存すると、プロバイダの URL と、設定されている場合は API キーが Open WebUI サーバーに送信されます。このアカウントでサインインした他のクライアントもこの接続を使用できます。",
+  "directAccountSaveUnconfirmed": "Open WebUI から保存の確認が届きませんでした。再試行する前に接続一覧を確認してください。",
   "openWebUiDirectConnectionsSectionTitle": "Open WebUIサーバー",
   "openWebUiDirectConnectionsSectionDescription": "Open WebUIアカウントに保存され、ログイン中のほかのクライアントでも利用できます。",
   "deviceDirectConnectionsSectionTitle": "このデバイス",

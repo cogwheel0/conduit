@@ -63,30 +63,30 @@ final class ComparisonAdmissionException implements Exception {
       'ComparisonAdmissionException(${reason.name}, models: $modelIds)';
 }
 
-/// Whether this account, chat and model can run a comparison at all: a
-/// comparison is always a durable Open WebUI turn, so it needs what one needs.
-/// A project draft that starts with saved models to compare asks this, since
-/// applying a saved default is not the Advanced command.
-final comparisonRuntimeAvailableProvider = Provider<bool>((ref) {
-  final model = ref.watch(selectedModelProvider);
-  final active = ref.watch(activeConversationProvider);
-  return ref.watch(apiServiceProvider) != null &&
+/// A folder draft can use a different model from the open chat.
+final _comparisonModelAvailable = Provider.autoDispose.family<bool, Model>(
+  (ref, model) =>
+      ref.watch(apiServiceProvider) != null &&
       ref.watch(appDatabaseProvider) != null &&
       ref.watch(isAuthenticatedProvider2) &&
       !ref.watch(reviewerModeProvider) &&
-      !ref.watch(temporaryChatEnabledProvider) &&
-      !isTemporaryChat(active?.id) &&
-      (active == null || conversationUsesOpenWebUiStorage(active)) &&
-      model != null &&
       !isHermesModel(model) &&
       !isLibreChatModel(model) &&
       !hasReservedDirectIdentity(model) &&
-      ref.watch(directModelRegistryProvider).resolve(model) == null;
+      ref.watch(directModelRegistryProvider).resolve(model) == null,
+);
+
+final comparisonRuntimeAvailableProvider = Provider<bool>((ref) {
+  final model = ref.watch(selectedModelProvider);
+  final active = ref.watch(activeConversationProvider);
+  return model != null &&
+      !ref.watch(temporaryChatEnabledProvider) &&
+      !isTemporaryChat(active?.id) &&
+      (active == null || conversationUsesOpenWebUiStorage(active)) &&
+      ref.watch(_comparisonModelAvailable(model));
 });
 
-/// Whether the composer offers "Compare models". Advanced gates only this new
-/// command: it never decides what a saved comparison shows, and a comparison
-/// that is already running keeps its stop controls whatever the setting is.
+/// Advanced gates only the manual command. Saved pairs still compare.
 final comparisonCommandAvailableProvider = Provider<bool>((ref) {
   if (!ref.watch(
     appSettingsProvider.select((settings) => settings.advancedFeaturesEnabled),
@@ -983,6 +983,7 @@ Future<void> runComparisonCompletion(
         admitted: admittedToolServers,
       );
     }
+    final activityMark = ref.read(activeChatIdsProvider.notifier).mark() as int;
     final ChatCompletionSession session;
     try {
       session = await api.sendMessageSession(
@@ -1061,11 +1062,8 @@ Future<void> runComparisonCompletion(
       assistantMessageId: primary.assistantMessageId,
     );
 
-    // The server's task list names each answer by position; nothing else in
-    // the response does. A server that answered synchronously, or listed fewer
-    // tasks than answers, leaves the unbound answers explained, not retried.
-    // An answer the server finished before this receipt arrived has nothing
-    // left to bind or explain, whatever its task.
+    // Only task position identifies an answer. A response may have finished
+    // before the receipt arrived. Explain only unfinished, unbound answers.
     final isTaskSession =
         session.transport == ChatCompletionTransport.taskSocket;
     final taskBySlot = isTaskSession
@@ -1159,6 +1157,7 @@ Future<void> runComparisonCompletion(
         ownsActiveConversation: () =>
             activeOpenWebUiChatIdForMutation(ref, owner) != null,
         slotMessageId: slot.assistantMessageId,
+        comparisonActivityMark: activityMark,
         slotSiblingIds: [
           for (final id in slotIds)
             if (id != slot.assistantMessageId) id,

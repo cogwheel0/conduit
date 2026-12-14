@@ -82,6 +82,7 @@ final class ProtocolHostPorts {
     this.localTranscriber,
     this.chatScopeOverrides,
     this.sharesAppContainer = false,
+    this.offersAppleModels = false,
     this.offersSettingsPages = false,
     this.embedNetwork = WebEmbedNetwork.blocked,
   });
@@ -108,12 +109,16 @@ final class ProtocolHostPorts {
   final List<Override> Function()? chatScopeOverrides;
 
   /// The services run over a container an app's own interface also uses
-  /// (the phone). The app keeps its read-aloud, calls, Apple models and
+  /// (the phone). By default the app keeps read-aloud, calls, Apple models and
   /// location, so none of their window bridges is built, nothing the app
   /// installed process-wide is replaced, and [sharedContainerNotOffered]
   /// answer `rpc.unsupported`. The host applies no [WindowPorts.overrides]
   /// to that container either.
   final bool sharesAppContainer;
+
+  /// An embedded client can serve Apple commands when it owns the window
+  /// whose Apple bridge is already installed in the runtime's container.
+  final bool offersAppleModels;
 
   /// The host serves `settingsPages.*`, whose text the core words in the
   /// app's language: the container must know that language
@@ -350,12 +355,12 @@ final class ProtocolServices {
         ports: ports.window.calls,
         speech: speech,
       );
-      // Apple's on-device model: the chat runs here, the model in the
-      // window.
-      ports.window.apple.bind(events);
       // `{{USER_LOCATION}}`: the window asks the device's location services.
       ports.window.location.bind(events);
       _timeZone = TimeZoneSync(container, system);
+    }
+    if (!shared || ports.offersAppleModels) {
+      ports.window.apple.bind(events);
       _apple = AppleModelsService(container, bridge: ports.window.apple);
     }
     voice.speechOfChat = (chatId) async =>
@@ -366,7 +371,9 @@ final class ProtocolServices {
       container,
       events: events,
       notOffered: <HostNamespace>[
-        if (shared) ...sharedContainerNotOffered,
+        if (shared)
+          for (final namespace in sharedContainerNotOffered)
+            if (namespace != HostNamespace.apple || _apple == null) namespace,
         if (!ports.offersSettingsPages) HostNamespace.settingsPages,
       ],
       // Not from inside the constructor: a host that refuses the first
@@ -651,10 +658,8 @@ final class ProtocolServices {
     _ports.window.handoff.detach();
     // The window ports the host keeps reach none of this aggregate's
     // windows once it is gone.
-    if (_apple != null) {
-      _ports.window.apple.unbind();
-      _ports.window.location.unbind();
-    }
+    if (_apple != null) _ports.window.apple.unbind();
+    if (_timeZone != null) _ports.window.location.unbind();
     if (_attached) _ports.window.openUrl.detach();
     _calendar?.dispose();
     _automations?.dispose();

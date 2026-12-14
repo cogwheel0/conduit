@@ -5646,6 +5646,7 @@ mod tests {
             pinned,
             capabilities: vec![],
             connection: None,
+            ollama: None,
             logo: None,
             agent: None,
             device: None,
@@ -5654,6 +5655,7 @@ mod tests {
 
     fn laid_out() -> ModelList {
         ModelList {
+            show_image_generation_model: false,
             models: vec![
                 summary("a", true),
                 summary("b", false),
@@ -5955,6 +5957,7 @@ mod tests {
             pinned: false,
             capabilities: vec![],
             connection: None,
+            ollama: None,
             logo: None,
             agent: None,
             device: None,
@@ -6123,6 +6126,7 @@ mod tests {
             pinned: false,
             capabilities: vec![],
             connection: None,
+            ollama: None,
             logo: None,
             agent: None,
             device: None,

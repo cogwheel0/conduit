@@ -282,6 +282,8 @@ final class FolderSettingsService {
       folderId: folderId,
       modelIds: <String>[for (final model in resolved.usable) model.id],
       missing: resolved.missing,
+      compare: resolved.compare,
+      comparisonFallback: resolved.comparisonFallback,
     );
   }
 
