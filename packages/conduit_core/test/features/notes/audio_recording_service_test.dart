@@ -171,6 +171,27 @@ void main() {
       );
     }
 
+    test('disposing mid-recording when the native stop fails still releases '
+        'the recorder, and reports nothing to the disposer', () async {
+      final directory = await _createTempDir();
+      addTearDown(() => _deleteTempDir(directory));
+      final events = <String>[];
+      final ownership = RecorderOwnership();
+      final service = AudioRecordingService(
+        recorder: _FakeNoteAudioRecorder(
+          events: events,
+          stopError: StateError('native stop failed'),
+        ),
+        ownership: ownership,
+        temporaryDirectoryProvider: () async => directory,
+      );
+      final handoff = NoteRecordingHandoff(service);
+      await service.startRecording();
+      await handoff.dispose();
+      check(events).deepEquals(['recorder-start', 'recorder-stop']);
+      check(ownership.use).isNull();
+    });
+
     test('a cancellation during a stop discards the stopped file', () async {
       final directory = await _createTempDir();
       final ownership = RecorderOwnership();
@@ -450,6 +471,7 @@ class _FakeNoteAudioRecorder implements NoteAudioRecorder {
     this.startError,
     this.bytesWrittenOnStop = 2048,
     this.stopGate,
+    this.stopError,
     String extension = 'm4a',
   }) : fileExtension = extension;
 
@@ -458,6 +480,7 @@ class _FakeNoteAudioRecorder implements NoteAudioRecorder {
   final Object? startError;
   final int bytesWrittenOnStop;
   final Future<void>? stopGate;
+  final Object? stopError;
 
   @override
   final String fileExtension;
@@ -481,6 +504,7 @@ class _FakeNoteAudioRecorder implements NoteAudioRecorder {
   Future<String?> stop() async {
     events.add('recorder-stop');
     await stopGate;
+    if (stopError case final error?) throw error;
     final path = startedPath;
     if (path == null) return null;
 

@@ -484,8 +484,15 @@ final class NoteRecordingHandoff {
     }
     try {
       await cancel();
-    } finally {
-      await recorder.dispose();
+    } catch (error) {
+      // Nothing is left to retry: the recorder's disposal below still
+      // releases the microphone. An explicit [cancel] keeps its failure.
+      DebugLogger.warning(
+        'recording-handoff-cancel-in-dispose-failed',
+        scope: 'notes/audio',
+        data: {'errorType': error.runtimeType.toString()},
+      );
     }
+    await recorder.dispose();
   }
 }
