@@ -109,6 +109,8 @@ class _DirectHost
   final _Case row;
   final events = <String>[];
   bool current = true;
+  DirectConnectionProfile? probed;
+  var builds = 0;
   @override
   final mode = const DirectConnectionEditorMode.edit(
     profileId: 'sample',
@@ -179,11 +181,22 @@ class _DirectHost
     required bool validateFields,
     required String openWebUiFallbackName,
   }) => DirectDraftBuildResult(
-    profile: row['invalid'] == true ? null : savedProfile,
+    // A later build is a different draft: a save must keep the probed one.
+    profile: row['invalid'] == true
+        ? null
+        : builds++ == 0
+        ? savedProfile
+        : DirectConnectionProfile(
+            id: 'sample',
+            name: 'Rebuilt',
+            adapterKey: kOpenAiCompatibleAdapterKey,
+            baseUrl: 'https://rebuilt.example',
+          ),
     errors: const DirectDraftErrors(),
   );
   @override
   Future<DirectConnectionProbe> probe(DirectConnectionProfile profile) async {
+    probed = profile;
     events.add('probe');
     current = row['probe'] != 'ownerChanged';
     return DirectConnectionProbe(reachable: row['probe'] != 'unreachable');
@@ -192,7 +205,7 @@ class _DirectHost
   @override
   Future<void> save(DirectEditorSaveIntent intent) async {
     events.add('save');
-    expect(intent.draft, same(savedProfile));
+    expect(intent.draft, same(probed ?? savedProfile));
     if (row['save'] == 'conflict') {
       throw const DirectEditorSaveConflict('revision');
     }

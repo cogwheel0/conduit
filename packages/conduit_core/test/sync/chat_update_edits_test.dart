@@ -14,6 +14,32 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
+/// Loses the first pin check after a folder move has landed.
+class _PinCheckLostAfterMove extends FakeSyncApiClient {
+  _PinCheckLostAfterMove(super.server);
+
+  var _moved = false;
+
+  @override
+  Future<Map<String, dynamic>?> moveChatToFolder(
+    String id,
+    String? folderId,
+  ) async {
+    final response = await super.moveChatToFolder(id, folderId);
+    _moved = true;
+    return response;
+  }
+
+  @override
+  Future<bool> getChatPinned(String id) async {
+    if (_moved) {
+      _moved = false;
+      throw StateError('pin check lost');
+    }
+    return super.getChatPinned(id);
+  }
+}
+
 void main() {
   late AppDatabase db;
   late FakeOpenWebUiServer server;
@@ -242,6 +268,52 @@ void main() {
     },
   );
 
+  test('a move whose pin check fails puts the pin back on retry', () async {
+    const id = 'tide';
+    await seedServerChat(id);
+    server.seedFolder('atlas');
+    server.seedChat(
+      id: id,
+      blob: {'title': 'Title $id'},
+      createdAt: 100,
+      updatedAt: 300,
+      pinned: true,
+    );
+    await db.chatsDao.updateEnvelopeWithOutbox(
+      id,
+      folderId: const Value('atlas'),
+      enqueue: true,
+    );
+    push = PushSync(
+      client: _PinCheckLostAfterMove(server),
+      db: db,
+      chatLocks: chatLocks,
+      folderLocks: FolderLocks(),
+      clock: const SystemSyncClock(),
+      remapper: remapper,
+    );
+    final op = (await db.outboxDao.claimNextRunnable(
+      nowEpochSeconds: serverNow,
+      busyChatIds: {},
+    ))!;
+    await expectLater(
+      ChatAdapter(
+        push: push,
+        pull: PullSync(client: client, db: db, locks: chatLocks),
+      ).pushOp(op),
+      throwsStateError,
+    );
+    await db.outboxDao.markFailedRetryable(
+      op.seq,
+      error: 'pin check lost',
+      nextAttemptAt: serverNow,
+    );
+    expect(server.getChatById(id)!['pinned'], isFalse);
+    await pushQueued(id);
+    final raw = server.getChatById(id)!;
+    expect([raw['folder_id'], raw['pinned']], ['atlas', true]);
+  });
+
   for (final legacy in [false, true]) {
     test('coalescing unions edits and keeps legacy=$legacy', () async {
       Future<int> queue(Map<String, dynamic> edits) => enqueue(
@@ -273,17 +345,46 @@ void main() {
     });
   }
 
-  test('updateChat rejects unknown versions and non-true edit flags', () async {
-    for (final payload in [
-      for (final version in [1, 2.0, '2', null, 3]) {'v': version},
-      for (final key in kUpdateChatEditFlagKeys) {key: false},
-    ]) {
-      await expectLater(
-        enqueue(kind: OutboxKind.updateChat, chatId: 'io', payload: payload),
-        throwsArgumentError,
+  for (final confirmed in [false, true]) {
+    test('a turn sent after a model pick, confirmed=$confirmed', () async {
+      const id = 'reef';
+      await seedServerChat(id, {
+        'models': ['blue'],
+      });
+      server.seedChat(
+        id: id,
+        blob: {
+          'title': 'Title $id',
+          'models': ['blue'],
+        },
+        createdAt: 1,
+        updatedAt: 1,
       );
-    }
-  });
+      await db.chatsDao.setChatModels(id, const [
+        'coral',
+      ], confirmed: confirmed);
+      if (confirmed) {
+        server.updateChat(id, {
+          'models': ['coral'],
+        });
+      }
+      await db.chatsDao.appendMessagesWithUpdateOp(
+        chatId: id,
+        messages: const [],
+        enqueueCompletion: false,
+      );
+      final op = (await db.outboxDao.pendingForChat(id)).single;
+      expect(jsonDecode(op.payload), {
+        'v': 2,
+        if (!confirmed) 'modelsEdit': true,
+      });
+      // The app quit before the pick's own save landed.
+      db.chatsDao.releaseUnconfirmedModelList(id);
+      await pushQueued(id);
+      final blob = server.getChatById(id)!['chat'] as Map;
+      expect(blob['models'], ['coral']);
+    });
+  }
 
   test('only actual changes mark the envelope fields', () async {
     await seedServerChat('c1');

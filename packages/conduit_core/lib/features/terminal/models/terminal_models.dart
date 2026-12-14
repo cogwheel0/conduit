@@ -1,6 +1,6 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 import 'package:conduit_core/features/tether/tether_offers.dart';
 import 'package:conduit_core/utils/utf16_sanitizer.dart';
 
@@ -73,8 +73,17 @@ class TerminalServerInfo {
   /// The model a [requiresModelContext] terminal is used for ([forModel]).
   final String? modelId;
 
-  /// Direct machines use a URL for selection. Keep it out of menu action ids.
-  String get actionToken => personalToolServerFingerprint({'url': selectionId});
+  /// Direct machines use a URL for selection. Keep it out of menu action ids,
+  /// but digest it exactly as it is: two entries whose URLs differ only by a
+  /// trailing slash are separate selections.
+  String get actionToken {
+    // 32-bit FNV-1a, a stable cheap digest with no secret in the id.
+    var hash = 0x811c9dc5;
+    for (final byte in utf8.encode(selectionId)) {
+      hash = ((hash ^ byte) * 0x01000193) & 0xffffffff;
+    }
+    return hash.toRadixString(16).padLeft(8, '0');
+  }
 
   bool get isDirect => kind == TerminalServerKind.direct;
 

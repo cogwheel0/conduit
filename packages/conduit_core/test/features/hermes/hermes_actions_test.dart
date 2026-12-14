@@ -107,7 +107,7 @@ void main() {
   cases(
     'create',
     (c) => hermesRoomFits(c['seats'] as int)
-        ? hermesRoomName(c['title'] as String)
+        ? hermesRoomName((c['title'] as String) * (c['repeat'] as int? ?? 1))
         : null,
   );
   cases('context', (c) {

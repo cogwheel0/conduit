@@ -19,6 +19,8 @@
     {"events":["pull","reconcile","read","load"],"result":"loaded"},
     {"offline":true,"events":["pull","read","load"],"result":"loaded"},
     {"sessionChange":true,"events":["pull"],"result":"stale"},
+    {"initialEdit":true,"remapOnSave":true,"events":["save","pull","reconcile","read","load"],"result":"loaded"},
+    {"rebindDuringPull":true,"events":["pull"],"result":"stale"},
     {"deleted":true,"events":["pull","reconcile","read","clear"],"result":"cleared"},
     {"deleted":true,"initialEdit":true,"events":["save","pull","reconcile","read","recover"],"result":"recovering"},
     {"deleted":true,"editDuringRead":true,"events":["pull","reconcile","read","recover"],"result":"recovering"},

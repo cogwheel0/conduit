@@ -265,7 +265,16 @@ void main() {
       ).throws<ArgumentError>();
     });
 
-    test('paramsEdit must be true on an updateChat', () async {
+    test('updateChat edit flags must be true, at version 2', () async {
+      for (final payload in [
+        for (final version in [1, 2.0, '2', null, 3]) {'v': version},
+        for (final key in kUpdateChatEditFlagKeys) {key: false},
+        {kUpdateChatParamsEditKey: true, 'x': 1},
+      ]) {
+        await check(
+          enqueue(kind: OutboxKind.updateChat, chatId: 'c0', payload: payload),
+        ).throws<ArgumentError>();
+      }
       await check(
         enqueue(
           kind: OutboxKind.updateChat,
@@ -273,20 +282,6 @@ void main() {
           payload: {kUpdateChatParamsEditKey: true},
         ),
       ).completes();
-      await check(
-        enqueue(
-          kind: OutboxKind.updateChat,
-          chatId: 'c2',
-          payload: {kUpdateChatParamsEditKey: false},
-        ),
-      ).throws<ArgumentError>();
-      await check(
-        enqueue(
-          kind: OutboxKind.updateChat,
-          chatId: 'c3',
-          payload: {kUpdateChatParamsEditKey: true, 'x': 1},
-        ),
-      ).throws<ArgumentError>();
       await check(
         enqueue(
           kind: OutboxKind.deleteChat,

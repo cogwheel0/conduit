@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -335,6 +337,82 @@ void main() {
       }
     }
   }
+
+  test(
+    'finishStreaming dates the chat and keeps its confirmed folder',
+    () async {
+      const id = 'kelp';
+      await serverDb.chatsDao.upsertServerChat(
+        rows: ChatBlobMapper.blobToRows(
+          chatId: id,
+          title: id,
+          folderId: 'confirmed',
+          createdAt: 1,
+          updatedAt: 1,
+          blob: {
+            'title': id,
+            'history': {'messages': {}},
+          },
+        ),
+      );
+      final container = containerFor(_CountingApi(), _CountingSocket());
+      final summary = (await container.read(conversationsProvider.future))
+          .singleWhere((c) => c.id == id);
+      expect(summary.folderId, 'confirmed');
+      final active = _conversation(
+        id,
+        ChatStorageKind.openWebUi,
+        'Fronds',
+        streaming: true,
+      ).copyWith(folderId: 'unconfirmed');
+      container.read(activeConversationProvider.notifier).set(active);
+      final notifier = container.read(chatMessagesProvider.notifier);
+      notifier.setMessages(active.messages);
+
+      final reloaded = Completer<void>();
+      ChatRow? persisted;
+      bool matchesPersisted(AsyncValue<List<Conversation>> value) {
+        final target = persisted;
+        if (target == null) return false;
+        final item = value.asData?.value.where((c) => c.id == id).firstOrNull;
+        return item != null &&
+            item.updatedAt.millisecondsSinceEpoch == target.updatedAt * 1000 &&
+            item.folderId == target.folderId;
+      }
+
+      final sub = container.listen(conversationsProvider, (_, next) {
+        if (matchesPersisted(next) && !reloaded.isCompleted) {
+          reloaded.complete();
+        }
+      });
+      addTearDown(sub.close);
+
+      notifier.finishStreaming();
+      await container.read(chatLocksProvider).runExclusive(id, () async {});
+      final row = (await serverDb.chatsDao.getChat(id))!;
+      persisted = row;
+      if (!matchesPersisted(container.read(conversationsProvider))) {
+        await reloaded.future;
+      }
+
+      // The list reloads from the row, which keeps whole seconds.
+      final dated =
+          container
+              .read(activeConversationProvider)!
+              .updatedAt
+              .millisecondsSinceEpoch ~/
+          1000;
+      final listed = container
+          .read(conversationsProvider)
+          .requireValue
+          .singleWhere((c) => c.id == id);
+      expect(listed.updatedAt.millisecondsSinceEpoch ~/ 1000, dated);
+      expect(listed.folderId, 'confirmed');
+      expect(listed.messages, isEmpty);
+      expect(row.updatedAt, dated);
+      expect(row.folderId, 'confirmed');
+    },
+  );
 
   test('a queued list stub never undoes committed on-device edits', () async {
     const id = 'globe';

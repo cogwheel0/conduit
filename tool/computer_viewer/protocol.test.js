@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {patchHeader, remotePoint, canSendInput} from './protocol.js';
+import {readFileSync} from 'node:fs';
+import {patchHeader, remotePoint, canSendInput, lostDelayMs} from './protocol.js';
 
 function packet(values) {
   const buffer = new ArrayBuffer(13);
@@ -29,5 +30,17 @@ test('watching, reconnecting and hidden sessions never send input', () => {
     for (const visible of [false, true]) {
       assert.equal(canSendInput(control, connected, visible), control && connected && visible);
     }
+  }
+});
+
+test('a host that only posts messages gets the core retry policy', () => {
+  const fixture = JSON.parse(readFileSync(new URL(
+    '../../packages/conduit_core/test/fixtures/computer_viewer.json', import.meta.url)));
+  for (const {code, attempt, delayMs} of fixture.retry) {
+    // The desktop bridge posts through IPC and answers nothing.
+    assert.equal(lostDelayMs(undefined, code, attempt), delayMs);
+    // A host that answers decides, including a refusal.
+    assert.equal(lostDelayMs({delayMs: 1234}, code, attempt), 1234);
+    assert.equal(lostDelayMs({delayMs: null}, code, attempt), null);
   }
 });
