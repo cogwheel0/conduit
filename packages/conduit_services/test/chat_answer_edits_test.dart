@@ -135,69 +135,7 @@ void main() {
       ((owui.chats.stored[chatId]!['chat'] as Map)['history']
           as Map)['currentId'];
 
-  test(
-    'edited first questions keep stored order and their own replies',
-    () async {
-      await signIn();
-      await answeredChat(pull: false);
-      final messages = serverMessages();
-      messages['alternate'] = <String, dynamic>{
-        'id': 'alternate',
-        'parentId': '',
-        'childrenIds': ['reply'],
-        'role': 'user',
-        'content': 'How long should the clay dry?',
-        // Stored after glaze-q, despite the earlier timestamp.
-        'timestamp': 1763000000,
-      };
-      messages['reply'] = <String, dynamic>{
-        'id': 'reply',
-        'parentId': 'alternate',
-        'childrenIds': <String>[],
-        'role': 'assistant',
-        'content': 'Two days.',
-        'model': 'kiln-model',
-        'done': true,
-        'timestamp': 1763000001,
-      };
-      messages['timer'] = <String, dynamic>{
-        'id': 'timer',
-        'role': 'user',
-        'content': 'Scheduled report',
-        'meta': {'internal': true, 'type': 'timer'},
-        'timestamp': 1763000002,
-      };
-      messages['system'] = <String, dynamic>{
-        'id': 'system',
-        'role': 'system',
-        'content': 'Short answers.',
-        'timestamp': 1763000002,
-      };
-      await runtime.container
-          .read(syncEngineProvider.notifier)
-          .pullChatNow(chatId);
-
-      final initial = (await chats.get(chatId))!;
-      expect(initial.abilities.branch, isTrue);
-      final question = initial.messages.first;
-      expect(question.siblingIds, ['glaze-q', 'alternate']);
-      expect(question.versions.single.id, 'alternate');
-      expect(question.versions.single.content, 'How long should the clay dry?');
-      expect(initial.messages.last.versions, isEmpty);
-      final selected = (await chats.setCurrent(
-        const ChatCurrent(
-          chatId: chatId,
-          alternativeTo: 'glaze-q',
-          messageId: 'alternate',
-        ),
-      ))!;
-      expect(selected.messages.map((m) => m.id), ['alternate', 'reply']);
-      expect(selected.messages.first.versions.single.id, 'glaze-q');
-      expect(serverCurrentId(), 'reply');
-    },
-  );
-
-  test('edited first questions keep full multi-line text instead of a graph preview', () async {
+  test('edited first questions keep stored order, full content, and their own replies', () async {
     await signIn();
     await answeredChat(pull: false);
     const longMultiline =
@@ -207,13 +145,24 @@ void main() {
         'losing line breaks or the closing words.';
     expect(longMultiline.length, greaterThan(160));
     final messages = serverMessages();
-    messages['long-root'] = <String, dynamic>{
-      'id': 'long-root',
+    messages['alternate'] = <String, dynamic>{
+      'id': 'alternate',
       'parentId': '',
-      'childrenIds': <String>[],
+      'childrenIds': ['reply'],
       'role': 'user',
       'content': longMultiline,
-      'timestamp': 1763000003,
+      // Stored after glaze-q, despite the earlier timestamp.
+      'timestamp': 1763000000,
+    };
+    messages['reply'] = <String, dynamic>{
+      'id': 'reply',
+      'parentId': 'alternate',
+      'childrenIds': <String>[],
+      'role': 'assistant',
+      'content': 'Two days.',
+      'model': 'kiln-model',
+      'done': true,
+      'timestamp': 1763000001,
     };
     messages['parts-root'] = <String, dynamic>{
       'id': 'parts-root',
@@ -236,19 +185,34 @@ void main() {
               'one hundred sixty character preview limit.',
         },
       ],
-      'timestamp': 1763000004,
+      'timestamp': 1763000002,
+    };
+    messages['timer'] = <String, dynamic>{
+      'id': 'timer',
+      'role': 'user',
+      'content': 'Scheduled report',
+      'meta': {'internal': true, 'type': 'timer'},
+      'timestamp': 1763000002,
+    };
+    messages['system'] = <String, dynamic>{
+      'id': 'system',
+      'role': 'system',
+      'content': 'Short answers.',
+      'timestamp': 1763000002,
     };
     await runtime.container
         .read(syncEngineProvider.notifier)
         .pullChatNow(chatId);
 
     final initial = (await chats.get(chatId))!;
+    expect(initial.abilities.branch, isTrue);
     final question = initial.messages.first;
-    expect(question.siblingIds, ['glaze-q', 'long-root', 'parts-root']);
+    expect(question.siblingIds, ['glaze-q', 'alternate', 'parts-root']);
+    expect(question.versions.map((v) => v.id), ['alternate', 'parts-root']);
     final byId = <String, String>{
       for (final version in question.versions) version.id: version.content,
     };
-    expect(byId['long-root'], longMultiline);
+    expect(byId['alternate'], longMultiline);
     expect(
       byId['parts-root'],
       'Line one\n'
@@ -256,6 +220,20 @@ void main() {
       'root questions are also returned verbatim past the '
       'one hundred sixty character preview limit.',
     );
+    expect(initial.messages.last.versions, isEmpty);
+    final selected = (await chats.setCurrent(
+      const ChatCurrent(
+        chatId: chatId,
+        alternativeTo: 'glaze-q',
+        messageId: 'alternate',
+      ),
+    ))!;
+    expect(selected.messages.map((m) => m.id), ['alternate', 'reply']);
+    expect(selected.messages.first.versions.map((v) => v.id), [
+      'glaze-q',
+      'parts-root',
+    ]);
+    expect(serverCurrentId(), 'reply');
   });
 
   test('reading an ordinary chat does not inherit another active chat\'s terminal-agent selection', () async {
