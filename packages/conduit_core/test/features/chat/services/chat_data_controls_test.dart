@@ -719,11 +719,40 @@ void main() {
       );
       check(api.calls).isEmpty();
 
+      // A second edit to the same dirty chat that keeps updated_at and
+      // coalesces into the same updateChat op still changes what would be
+      // discarded, so the earlier approval must refuse it.
+      Future<OutboxOp> updateOpFor(String chatId) async =>
+          (await db.select(db.outboxOps).get()).singleWhere(
+            (op) =>
+                op.chatId == chatId && op.kind == OutboxKind.updateChat.name,
+          );
+      final afterFirstEdit = await service().scope();
+      final beforeSeq = (await updateOpFor('s1')).seq;
+      final beforeUpdatedAt = (await db.chatsDao.getChat('s1'))!.updatedAt;
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        's1',
+        title: const Value('Second local edit at same second'),
+        updatedAt: Value(beforeUpdatedAt),
+        enqueue: true,
+      );
+      check((await updateOpFor('s1')).seq).equals(beforeSeq);
+      check((await db.chatsDao.getChat('s1'))!.updatedAt)
+          .equals(beforeUpdatedAt);
+      await expectFailure(
+        service().deleteAll(
+          discardUnsyncedWork: true,
+          confirmedUnsentWork: afterFirstEdit.unsentWork,
+        ),
+        ChatDataControlsFailure.pendingWork,
+      );
+      check(api.calls).isEmpty();
+
+      // Partial progress within one chat (one of two confirmed ops finishes
+      // while the other stays) still allows the confirmed delete to proceed.
+      await makeDirty('s4');
       final shown = await service().scope();
-      final queued = await (db.select(
-        db.outboxOps,
-      )..where((t) => t.chatId.equals('s4'))).getSingle();
-      await db.outboxDao.markDone(queued.seq);
+      await db.outboxDao.markDone((await updateOpFor('s4')).seq);
       await service().deleteAll(
         discardUnsyncedWork: true,
         confirmedUnsentWork: shown.unsentWork,
