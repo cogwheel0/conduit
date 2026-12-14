@@ -6185,6 +6185,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   /// The container [chatId]'s live scope runs in, or null when the chat has
   /// none open: `chatSettings.*` saves there, so the open chat follows.
+  @override
   ProviderContainer? scopeOf(String chatId) {
     final session = _sessionOf(chatId);
     return session == null || session.scope.isDisposed

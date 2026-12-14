@@ -6,11 +6,14 @@ import 'dart:io';
 
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
         activeChatIdsProvider,
         activeConversationProvider,
-        loadConversationProvider;
+        loadConversationProvider,
+        selectedModelProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -253,6 +256,46 @@ void main() {
       'root questions are also returned verbatim past the '
       'one hundred sixty character preview limit.',
     );
+  });
+
+  test('reading an ordinary chat does not inherit another active chat\'s terminal-agent selection', () async {
+    await signIn();
+    await answeredChat();
+    const agent = Model(
+      id: 'agent:north:codex:gpt-5-1',
+      name: 'Codex · gpt-5.1',
+    );
+    runtime.container.read(selectedModelProvider.notifier).set(agent);
+    runtime.container
+        .read(activeConversationProvider.notifier)
+        .set(
+          Conversation(
+            id: 'other-terminal-chat',
+            title: 'Terminal session',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            model: agent.id,
+          ),
+        );
+
+    final ordinary = (await chats.get(chatId))!;
+    expect(ordinary.messages.first.questionActions, contains('edit'));
+    expect(ordinary.messages.last.answer?.canRegenerate, isTrue);
+
+    runtime.container
+        .read(activeConversationProvider.notifier)
+        .set(
+          Conversation(
+            id: chatId,
+            title: 'Glaze test',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            model: 'kiln-model',
+          ),
+        );
+    final activeSame = (await chats.get(chatId))!;
+    expect(activeSame.messages.first.questionActions, isNot(contains('edit')));
+    expect(activeSame.messages.last.answer?.canRegenerate, isFalse);
   });
 
   test('Save puts the edited text on the server, the old text kept', () async {

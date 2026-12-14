@@ -235,6 +235,9 @@ abstract interface class ChatTurns {
   /// app's own when it is the chat the app has open; null when it has none.
   List<core.ChatMessage>? openMessages(String chatId);
 
+  /// The live container open for [chatId], if any.
+  ProviderContainer? scopeOf(String chatId);
+
   /// [chatId] as the app has it open, transcript and all; null for any
   /// chat the app does not have open.
   Conversation? appConversation(String chatId);
@@ -3353,13 +3356,18 @@ final class ChatsService {
 
     final prepared = await blocks.prepare(entries, _blockParser);
 
+    final selectedModel =
+        turns?.scopeOf(chatId)?.read(selectedModelProvider) ??
+        (_container.read(activeConversationProvider)?.id == chatId
+            ? _container.read(selectedModelProvider)
+            : null);
     final answers = AnswerPresentations(
       inlineMessageActions: _container
           .read(appSettingsProvider)
           .inlineMessageActions,
       currentUserId: _container.read(currentUserProvider2)?.id,
       terminalAgentChat: mutations.conversationUsesTerminalAgent(
-        _container.read(selectedModelProvider),
+        selectedModel,
         conversation,
       ),
       questionsReadOnly: questionsReadOnly,
