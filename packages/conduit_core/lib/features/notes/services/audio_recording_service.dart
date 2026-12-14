@@ -450,6 +450,15 @@ final class NoteRecordingHandoff {
       _cancelling ??= _cancel().whenComplete(() => _cancelling = null);
 
   Future<void> _cancel() async {
+    if (_staging case final staging?) {
+      // Only a file the stage leaves behind is still the handoff's to
+      // discard; a staged one belongs to the attachment store.
+      try {
+        if (await staging) return;
+      } catch (_) {
+        // The caller of confirm receives the failure.
+      }
+    }
     switch (_action(cancel: true)) {
       case NoteRecordingAction.discard:
         final file = _pending!;
@@ -475,8 +484,15 @@ final class NoteRecordingHandoff {
     }
     try {
       await cancel();
-    } finally {
-      await recorder.dispose();
+    } catch (error) {
+      // Nothing is left to retry: the recorder's disposal below still
+      // releases the microphone. An explicit [cancel] keeps its failure.
+      DebugLogger.warning(
+        'recording-handoff-cancel-in-dispose-failed',
+        scope: 'notes/audio',
+        data: {'errorType': error.runtimeType.toString()},
+      );
     }
+    await recorder.dispose();
   }
 }

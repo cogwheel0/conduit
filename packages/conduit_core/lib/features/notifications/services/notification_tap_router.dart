@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
@@ -350,7 +351,7 @@ class NotificationTapRouter {
   /// time. The auth status is the active account's, so it only counts while
   /// [accountId] still is.
   Future<bool?> _awaitSignedIn(String accountId) async {
-    final deadline = DateTime.now().add(_settleTimeout);
+    final deadline = clock.now().add(_settleTimeout);
     while (true) {
       if (!_ref.mounted) return null;
       switch (notificationAdmission(
@@ -366,7 +367,7 @@ class NotificationTapRouter {
         case NotificationAdmission.wait:
           break;
       }
-      if (DateTime.now().isAfter(deadline)) return null;
+      if (clock.now().isAfter(deadline)) return null;
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
   }
@@ -374,9 +375,9 @@ class NotificationTapRouter {
   /// Waits for the switch to [accountId] to settle, so the chat opens from
   /// that account's storage. False when it doesn't in time.
   Future<bool> _awaitSettledAccount(String accountId) async {
-    final deadline = DateTime.now().add(_settleTimeout);
+    final deadline = clock.now().add(_settleTimeout);
     while (!_accountInUse(accountId)) {
-      if (!_ref.mounted || DateTime.now().isAfter(deadline)) return false;
+      if (!_ref.mounted || clock.now().isAfter(deadline)) return false;
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
     return true;

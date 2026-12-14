@@ -114,9 +114,8 @@ void main() {
     final phone = connect(host, 'phone');
     check(host.services.isAttached).isTrue();
     final handshake = await phone.handshake();
-    check(
-      handshake.capabilities.notOffered,
-    ).deepEquals(sharedContainerNotOffered);
+    check(handshake.capabilities.notOffered)
+        .deepEquals(sharedContainerNotOffered);
     await check(phone.ask(ConduitMethods.callsGet))
         .throws<json_rpc.RpcException>(
           (it) => it
@@ -548,6 +547,54 @@ void main() {
       check(last.payload['chatId']).equals('tide');
       check(last.payload['n']).equals(10);
     });
+
+    for (final direct in [false, true]) {
+      test(
+        'an answer\'s finish ${direct ? "sent straight to the client" : "published"} '
+        'comes after what was held for its chat, though the client '
+        'filters out its failure',
+        () async {
+          await watch(
+            <String>['chat-a', 'chat-b'],
+            events: <String>[
+              ConduitEvents.turnDelta,
+              ConduitEvents.turnFinished,
+              ConduitEvents.syncStatus,
+            ],
+          );
+          phone.holdAcknowledgements();
+          for (var n = 1; n <= 10; n++) {
+            await publish(ConduitEvents.turnDelta, 'chat-a', 'main', n);
+          }
+          // An expired turn: its `turn.failed` is filtered out, and its
+          // `turn.finished` names the chat only in its payload.
+          await publish(ConduitEvents.turnFailed, 'chat-a', 'main', 'failed');
+          final finished = <String, dynamic>{
+            'chatId': 'chat-a',
+            'messageId': 'main',
+            'n': 'finished',
+          };
+          await phone.delivered(
+            events,
+            () => direct
+                ? events.sendTo(
+                    'phone',
+                    ConduitEvents.turnFinished,
+                    payload: finished,
+                  )
+                : events.publish(ConduitEvents.turnFinished, payload: finished),
+          );
+          await catchUp();
+          final answer = [
+            for (final e in phone.events)
+              if (e.payload['messageId'] == 'main') e.payload['n'],
+          ];
+          check(answer.last).equals('finished');
+          check(answer.where((n) => n == 10)).length.equals(1);
+          phone.expectNumberedWithoutGaps();
+        },
+      );
+    }
 
     group('several chats held', () {
       final chats = <String>[for (var c = 1; c <= 6; c++) 'chat-$c'];

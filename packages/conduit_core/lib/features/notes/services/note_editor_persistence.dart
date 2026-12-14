@@ -62,11 +62,34 @@ final class NoteEditorPersistence {
   bool pageMissing = false;
   String savedMarkdown = '';
   int _refresh = 0;
+
+  /// Moves on each save started and each change that ends every save under
+  /// way ([_ended]).
   int _write = 0;
+
+  /// Moves only on a change that ends every save under way: a refused
+  /// write, a missing page, a recovery or a discard. A save started before
+  /// one is never taken.
+  int _ended = 0;
+
+  /// The ticket of the newest save taken. An older save that commits after
+  /// it is stale; one that commits while a newer save is still running is
+  /// taken, as the newer one may yet fail.
+  int _committed = 0;
 
   /// Saves between their write ticket and their result. A refresh read that
   /// overlaps one may return the row from before it commits.
   int _saving = 0;
+  Completer<void>? _savesSettled;
+
+  /// Tail of the serialized persistence queue while any write is in flight.
+  /// Null when idle so the first save starts immediately without yielding.
+  Future<void>? _persistTail;
+
+  /// Completes once no save is between its ticket and its result.
+  Future<void> _settled() => _saving == 0
+      ? Future<void>.value()
+      : (_savesSettled ??= Completer<void>()).future;
 
   bool readOnly(NoteWriteAccess? access) =>
       writeRefused || pageMissing || access != NoteWriteAccess.allowed;
@@ -81,21 +104,26 @@ final class NoteEditorPersistence {
   void debounce({required void Function() save, void Function()? retry}) =>
       schedule(const Duration(milliseconds: 800), retry ?? save);
 
+  void _endSaves() {
+    _write++;
+    _ended++;
+  }
+
   void refuseWrite() {
     cancel();
-    _write++;
+    _endSaves();
     writeRefused = true;
   }
 
   void keepMissingPage() {
     cancel();
-    _write++;
+    _endSaves();
     pageMissing = true;
     dirty = true;
   }
 
   void recovered(String markdown, {required bool edited}) {
-    _write++;
+    _endSaves();
     _refresh++;
     savedMarkdown = markdown;
     pageMissing = false;
@@ -106,7 +134,7 @@ final class NoteEditorPersistence {
   void discard(void Function() forgetRetry) {
     cancel();
     forgetRetry();
-    _write++;
+    _endSaves();
     _refresh++;
     dirty = false;
     pageMissing = false;
@@ -165,10 +193,24 @@ final class NoteEditorPersistence {
       return NoteSaveResult.sessionChanged;
     }
     final ticket = ++_write;
+    final ended = _ended;
     _saving++;
+    final previous = _persistTail;
+    final gate = Completer<void>();
+    _persistTail = gate.future;
     try {
+      if (previous != null) {
+        await previous;
+        if (ended != _ended || ticket != _write || !currentPage()) {
+          return NoteSaveResult.stale;
+        }
+        if (!currentSession()) {
+          return NoteSaveResult.sessionChanged;
+        }
+      }
       return await _persist(
         ticket: ticket,
+        ended: ended,
         write: write,
         currentSession: currentSession,
         currentPage: currentPage,
@@ -179,12 +221,20 @@ final class NoteEditorPersistence {
         missing: missing,
       );
     } finally {
-      _saving--;
+      if (identical(_persistTail, gate.future)) {
+        _persistTail = null;
+      }
+      gate.complete();
+      if (--_saving == 0) {
+        _savesSettled?.complete();
+        _savesSettled = null;
+      }
     }
   }
 
   Future<NoteSaveResult> _persist({
     required int ticket,
+    required int ended,
     required NoteEditorWrite write,
     required bool Function() currentSession,
     required bool Function() currentPage,
@@ -233,9 +283,18 @@ final class NoteEditorPersistence {
       }
       return NoteSaveResult.missingPage;
     }
-    final rejected = obsolete();
-    if (rejected != null) return rejected;
+    // A newer save still running does not make this one's commit stale:
+    // the newer one may fail and leave this text stored.
+    if (ended != _ended || ticket < _committed || !currentPage()) {
+      return NoteSaveResult.stale;
+    }
+    if (!currentSession()) {
+      return ticket == _write
+          ? NoteSaveResult.sessionChanged
+          : NoteSaveResult.stale;
+    }
     if (stored == null) return NoteSaveResult.failed;
+    _committed = ticket;
     savedMarkdown = write.draft.markdown;
     dirty = write.editedSince(readDraft());
     accept(stored);
@@ -275,12 +334,19 @@ final class NoteEditorPersistence {
     } catch (_) {
       // Even offline the local row can be newer than the editor.
     }
-    if (!active()) return NoteRefreshResult.stale;
-    final beforeRead = _write;
-    final savingDuringRead = _saving > 0;
-    final note = await read();
-    if (!active() || beforeRead != _write || savingDuringRead) {
-      return NoteRefreshResult.stale;
+    // A read that overlaps a save may return the row from before it
+    // commits, or miss a row a pull removed under it. Such a read is taken
+    // again once the saves settle, a few times while typing goes on.
+    Note? note;
+    for (var reads = 0; ; reads++) {
+      if (!active()) return NoteRefreshResult.stale;
+      final beforeRead = _write;
+      final savingDuringRead = _saving > 0;
+      note = await read();
+      if (!active()) return NoteRefreshResult.stale;
+      if (beforeRead == _write && !savingDuringRead) break;
+      if (reads == 2) return NoteRefreshResult.stale;
+      await _settled();
     }
     if (note == null && (hadDraft || dirty)) {
       dirty = true;

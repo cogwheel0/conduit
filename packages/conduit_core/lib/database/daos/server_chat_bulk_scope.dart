@@ -37,7 +37,9 @@ class ServerChatBulkScope {
   /// Chats that exist only on this device. The action never reaches them.
   final List<String> localOnlyChatIds;
 
-  /// One opaque entry per reached chat with unsent work: its revision and ops.
+  /// Opaque entries representing unsent work on reached chats: each unsynced
+  /// chat's content digest and each pending outbox op's identity and payload
+  /// digest.
   final Set<String> unsentWork;
 
   /// Whether deleting the reached chats would discard work not on the server.
