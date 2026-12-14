@@ -28,6 +28,9 @@ import 'package:conduit_core/providers/app_providers.dart'
         isManualModelSelectionProvider,
         modelsProvider,
         selectedModelProvider;
+import 'package:conduit_core/ports/ports.dart'
+    show InMemorySecureKeyValueStore, LogLevel, LogSink, NullLogSink;
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -46,6 +49,7 @@ import 'support/window.dart';
 void main() {
   late Directory temporary;
   late CoreRuntime runtime;
+  late _SaveGate store;
   late EventBus events;
   late UiRequestsService ui;
   late TurnsService turns;
@@ -57,7 +61,7 @@ void main() {
     waiting = <(bool Function(EventEnvelope), Completer<EventEnvelope>)>[];
     temporary = Directory.systemTemp.createTempSync('open-chat-approvals');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    runtime = await startTestCore(temporary);
+    runtime = await startTestCore(temporary, secureStore: store = _SaveGate());
     addTearDown(runtime.dispose);
     events = EventBus();
     events.attach('window', (envelope) {
@@ -350,6 +354,41 @@ void main() {
       check(mcpServer.calls).length.equals(1);
     });
 
+    test('an "always" whose save fails after another account took charge '
+        'leaves one request, which goes with the approval', () async {
+      final (chatId: _, :request, :send) = await waitingInApp();
+      final failed = Completer<void>();
+      DebugLogger.sink = _OnRecord('mcp-approval-failed', failed.complete);
+      addTearDown(() => DebugLogger.sink = const NullLogSink());
+      final save = store.failNextServersWrite = Completer<void>();
+
+      ui.respond(
+        UiResponse(requestId: request.requestId, choice: 'allowAlways'),
+      );
+      await store.serversWriteAsked.future;
+      await signInToOpenWebUi();
+      // The device's chat stays open: its approval is asked again under the
+      // new account while the first answer's save still runs.
+      await asked(besides: request.requestId);
+      save.complete();
+      await failed.future;
+
+      // One request for the approval, whichever was put last.
+      check(ui.pending).length.equals(1);
+      final waiting = ui.pending.single;
+      check(mcpServer.calls).isEmpty();
+      // The app's card denies it: nothing is left waiting.
+      runtime.container
+          .read(directRunRegistryProvider)
+          .resolveMcpApprovalById(
+            appApproval()!,
+            DirectToolApprovalDecision.deny,
+          );
+      await settled(waiting.requestId);
+      await send;
+      check(ui.pending).isEmpty();
+    });
+
     test('leaving the chat takes its request away, unanswered', () async {
       final (chatId: _, :request, :send) = await waitingInApp();
       final id = appApproval()!;
@@ -532,4 +571,46 @@ void main() {
       send.ignore();
     });
   });
+}
+
+/// Secure storage that, while [failNextServersWrite] is set, holds the next
+/// write of the Direct MCP servers until it completes and then fails it, as
+/// storage that is locked; [serversWriteAsked] completes when it arrives.
+final class _SaveGate extends InMemorySecureKeyValueStore {
+  Completer<void>? failNextServersWrite;
+  final Completer<void> serversWriteAsked = Completer<void>();
+
+  @override
+  Future<void> write({required String key, required String? value}) async {
+    final gate = failNextServersWrite;
+    if (gate == null || key != 'direct_mcp_servers_v1') {
+      return super.write(key: key, value: value);
+    }
+    failNextServersWrite = null;
+    serversWriteAsked.complete();
+    await gate.future;
+    throw const FileSystemException('storage locked');
+  }
+}
+
+/// Runs [then] once a record naming [message] is written.
+final class _OnRecord implements LogSink {
+  _OnRecord(this.message, this.then);
+
+  final String message;
+  final void Function() then;
+
+  @override
+  bool get isVerbose => true;
+
+  @override
+  void write(
+    LogLevel level,
+    String message, {
+    String? scope,
+    Object? error,
+    StackTrace? stackTrace,
+  }) {
+    if (message.contains(this.message)) then();
+  }
 }

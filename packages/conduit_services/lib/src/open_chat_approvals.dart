@@ -151,15 +151,20 @@ extension OpenChatApprovals on TurnsService {
       await _decideMcpApproval(id, choice);
     } on Object catch (error, stackTrace) {
       // As the app's card: a remembered approval that could not be saved
-      // leaves the approval waiting, asked again.
+      // leaves the approval waiting, asked again. Only through this
+      // attempt's own request: one put meanwhile (another account in
+      // charge) already asks it.
       DebugLogger.error(
         'mcp-approval-failed',
         scope: 'daemon/turns',
         error: error,
         stackTrace: stackTrace,
       );
-      session.appApprovals.remove('$chatId mcp:$id');
-      _hostAppApprovals(session);
+      final key = '$chatId mcp:$id';
+      if (identical(session.appApprovals[key]?.future, until)) {
+        session.appApprovals.remove(key)!.complete();
+        _hostAppApprovals(session);
+      }
     }
   }
 

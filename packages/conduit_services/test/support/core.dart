@@ -34,6 +34,7 @@ import 'fake_owui_auth_server.dart';
 /// root's own. [outboxDrainGate], when given, is what every outbox drain
 /// waits for first ([outboxDrainGateProvider]): a test that must decide
 /// when this device's changes reach the server passes one it opens itself.
+/// [secureStore] replaces the in-memory secure storage.
 Future<CoreRuntime> startTestCore(
   Directory dataDir, {
   QueryInterceptor? Function(String fileName)? interceptDatabase,
@@ -43,6 +44,7 @@ Future<CoreRuntime> startTestCore(
   PostFrameScheduler? postFrameScheduler,
   AppLifecyclePort? lifecycle,
   Future<void> Function()? outboxDrainGate,
+  SecureKeyValueStore? secureStore,
   List<Override> overrides = const <Override>[],
 }) async {
   // `PreferencesStore` is process-wide and keeps the first store it loads,
@@ -75,7 +77,7 @@ Future<CoreRuntime> startTestCore(
   try {
     return await CoreRuntime.start(
       host: CoreHostBindings(
-        secureStore: InMemorySecureKeyValueStore(),
+        secureStore: secureStore ?? InMemorySecureKeyValueStore(),
         hiveBoxes: HiveBoxes(
           preferences: await open(HiveBoxNames.preferences),
           caches: await open(HiveBoxNames.caches),
