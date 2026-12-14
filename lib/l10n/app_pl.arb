@@ -401,8 +401,44 @@
     "description": "Generic plural label for files."
   },
   "chatImageBudget": "Obrazy ({used}/{max}) · łącznie {size}",
+  "@chatImageBudget": {
+    "description": "Image count in this draft, maximum count and combined size limit for a Direct model.",
+    "placeholders": {
+      "used": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
   "chatDocumentBudget": "Dokumenty ({used}/{max}) · po {size} na plik",
+  "@chatDocumentBudget": {
+    "description": "Document count in this draft, maximum count and size limit per document for a Direct model.",
+    "placeholders": {
+      "used": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
   "chatPdfBudget": "Pliki PDF · łącznie {size}",
+  "@chatPdfBudget": {
+    "description": "Combined PDF size limit for a Direct model that accepts PDFs.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
   "saveChatPhotoPurpose": "Conduit dodaje do biblioteki zdjęć obrazy wybrane do zapisania z czatu.",
   "cameraChatPurpose": "Conduit korzysta z aparatu do robienia zdjęć, które chcesz dołączyć do czatu.",
   "takePhoto": "Zrób zdjęcie",
