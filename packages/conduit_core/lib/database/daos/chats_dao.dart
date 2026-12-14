@@ -485,16 +485,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     };
   }
 
-  /// Takes the pin, the archive and, for a chat with no edits of its own
-  /// waiting, the folder Open WebUI reports for chat [chatId], and its owner
-  /// when the row has none. A chat this device does not hold is left alone.
-  /// Returns whether the row changed.
-  ///
-  /// Pins and archives are taken whatever the row's `dirty`: an Open WebUI
-  /// chat is pinned and archived on the server first and never queued, so a
-  /// pin or archive kept here would only be an older copy -- one a push of
-  /// the chat would otherwise put back on the server, as it sets the server's
-  /// pin and archive to the row's.
+  /// Adopt the reported fields unless the outbox still owes that edit.
   Future<bool> applyServerPinAndArchive(
     String chatId, {
     bool? pinned,
@@ -505,11 +496,15 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     return transaction(() async {
       final existing = await getChat(chatId);
       if (existing == null || existing.deleted) return false;
-      final pin = pinned != null && pinned != existing.pinned;
-      final archive = archived != null && archived != existing.archived;
+      final edits = existing.dirty
+          ? await _outboxDao.pendingChatEdits(chatId)
+          : ChatUpdateEdits.none;
+      final pin = !edits.pin && pinned != null && pinned != existing.pinned;
+      final archive =
+          !edits.archive && archived != null && archived != existing.archived;
       final folder =
           folderId.present &&
-          !existing.dirty &&
+          !edits.folder &&
           folderId.value != existing.folderId;
       final owner = ownerId != null && existing.userId == null;
       if (!pin && !archive && !folder && !owner) return false;
@@ -815,6 +810,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       );
       final serverChat = serverRows.chat;
       final existing = await getChat(serverChat.id);
+      final edits = existing?.dirty == true
+          ? await _outboxDao.pendingChatEdits(serverChat.id)
+          : ChatUpdateEdits.none;
       // The list may predate a read or unread made here since.
       final listedReadAt =
           readStateSince != null &&
@@ -864,12 +862,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
             base: serverChat.updatedAt - 1,
             chatEnvelopeDirty: true,
             dirtyMessageIds: dirtyMessageIds,
-            localParamsEdited: await _outboxDao.hasPendingParamsEdit(
-              serverChat.id,
-            ),
-            localBranchChosen: await _outboxDao.hasPendingBranchEdit(
-              serverChat.id,
-            ),
+            edits: edits,
           );
           await _writeChatRows(
             rows: result.merged,
@@ -967,12 +960,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         base: base,
         chatEnvelopeDirty: existing.dirty,
         dirtyMessageIds: dirtyMessageIds,
-        localParamsEdited:
-            existing.dirty &&
-            await _outboxDao.hasPendingParamsEdit(serverChat.id),
-        localBranchChosen:
-            existing.dirty &&
-            await _outboxDao.hasPendingBranchEdit(serverChat.id),
+        edits: edits,
       );
 
       // A copy as new as the one holding the text a hold waits for holds
@@ -1004,7 +992,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
 
       switch (result.outcome) {
         case MergeOutcome.noRemoteChange:
-          if (refreshWhenClean) {
+          if (refreshWhenClean && !edits.models) {
             // Asked for by name, of a chat with edits of its own: the server's
             // model list, which a model change made elsewhere leaves undated,
             // replaces the one here, and nothing else does. A list picked
@@ -1820,16 +1808,24 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         return;
       }
       if (activityOnlyIfPresent) return touchActivity(id, updatedAt);
+      final edits = existing.dirty
+          ? await _outboxDao.pendingChatEdits(id)
+          : ChatUpdateEdits.none;
       final keepsTitle =
-          existing.dirty || (titleSince != null && titleWrittenSince(id, titleSince));
+          edits.title ||
+          (titleSince != null && titleWrittenSince(id, titleSince));
       await (update(chats)..where((t) => t.id.equals(id))).write(
         ChatsCompanion(
           title: keepsTitle ? const Value.absent() : Value(title),
           createdAt: Value(createdAt),
           updatedAt: existing.dirty ? const Value.absent() : Value(updatedAt),
-          pinned: pinned == null ? const Value.absent() : Value(pinned),
-          archived: archived == null ? const Value.absent() : Value(archived),
-          folderId: folderId,
+          pinned: edits.pin || pinned == null
+              ? const Value.absent()
+              : Value(pinned),
+          archived: edits.archive || archived == null
+              ? const Value.absent()
+              : Value(archived),
+          folderId: edits.folder ? const Value.absent() : folderId,
           lastReadAt:
               readStateSince != null &&
                   _readStateChangedSince(id, readStateSince)
@@ -2045,17 +2041,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     });
   }
 
-  /// Local envelope edit: wraps [updateEnvelope]'s write, marks the chat
-  /// `dirty` so the conflict gate / merge sees it, and (when [enqueue])
-  /// enqueues an `updateChat` op — all in one transaction. Caller holds the
-  /// chat lock. `dirty=true` is always set for a local mutation; the
-  /// non-enqueuing server-confirmed path stays on bare [updateEnvelope].
-  ///
-  /// An edit that dates the chat ([updatedAt]) adds nothing to read: a chat
-  /// that was read before it stays read through that date
-  /// ([keepReadThroughOwnPush]). It never dates the chat back, as a device
-  /// clock behind the chat's date would, which could put an unread chat's
-  /// date before its read.
+  /// A local edit adds nothing to read. Keep a read chat read through
+  /// the new date, without moving the chat back if the device clock lags.
   Future<void> updateEnvelopeWithOutbox(
     String chatId, {
     Value<String> title = const Value.absent(),
@@ -2067,6 +2054,17 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   }) {
     noteEnvelopeChanged(chatId);
     return transaction(() async {
+      final row = await getChat(chatId);
+      if (row == null || row.deleted) return;
+      final edits = <String, dynamic>{
+        if (title.present && title.value != row.title) 'titleEdit': true,
+        if (folderId.present && folderId.value != row.folderId)
+          'folderEdit': true,
+        if (pinned.present && pinned.value != row.pinned) 'pinEdit': true,
+        if (archived.present && archived.value != row.archived)
+          'archiveEdit': true,
+      };
+      if (edits.isEmpty) return;
       if (updatedAt.present) {
         await keepReadThroughOwnPush(chatId, updatedAt.value);
       }
@@ -2091,7 +2089,11 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         );
       }
       if (enqueue) {
-        await _outboxDao.enqueue(kind: OutboxKind.updateChat, chatId: chatId);
+        await _outboxDao.enqueue(
+          kind: OutboxKind.updateChat,
+          chatId: chatId,
+          payload: edits,
+        );
       }
     });
   }
@@ -2897,6 +2899,13 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         chatId: chat.id,
         contentHash: contentHash,
       );
+      if (chat.folderId != null) {
+        await _outboxDao.enqueue(
+          kind: OutboxKind.updateChat,
+          chatId: chat.id,
+          payload: const {'folderEdit': true},
+        );
+      }
       if (completion != null) {
         await _outboxDao.enqueue(
           kind: OutboxKind.requestCompletion,
@@ -2946,11 +2955,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     if (stored && !confirmed) _unconfirmedModelLists.add(chatId);
   }
 
-  /// Send-on-existing-chat (W3.c): upserts the user message + assistant
-  /// placeholder rows, updates the chat envelope, enqueues an `updateChat` op
-  /// when [enqueueUpdate] is true, and — when [enqueueCompletion] — a
-  /// `requestCompletion` op (seq after the update when present) — all in one
-  /// transaction. Caller holds the chat lock.
+  /// A turn, its model choice and any update and completion ops commit
+  /// together under the caller's chat lock.
   ///
   /// New message rows take `orderIndex = max(order_index)+1` for the chat,
   /// counting up across the batch; existing rows keep their orderIndex.
@@ -3008,23 +3014,21 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         );
       }
 
-      // The envelope's `models` is the chat's selected model list, which the
-      // blob mapper keeps verbatim, so a turn that changes it writes it here,
-      // beside the rows that turn adds. Every other envelope key is kept as
-      // stored; an unreadable envelope throws and rolls the whole append back.
       Value<String> rawExtra = const Value.absent();
       if (chatModels != null) {
         // A copy read before this turn holds the list from before it.
         _noteModelListWrite(chatId);
         final row = await getChat(chatId);
         if (row != null && !row.deleted && row.bodySynced) {
-          wroteModels = true;
-          rawExtra = Value(
-            jsonEncode(<String, dynamic>{
-              ..._decodeRawExtraEnvelope(row.rawExtra),
-              'models': chatModels,
-            }),
+          final envelope = _decodeRawExtraEnvelope(row.rawExtra);
+          wroteModels = !const DeepCollectionEquality().equals(
+            envelope['models'],
+            chatModels,
           );
+          if (wroteModels) {
+            envelope['models'] = chatModels;
+            rawExtra = Value(jsonEncode(envelope));
+          }
         }
       }
 
@@ -3037,12 +3041,16 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
               ? const Value.absent()
               : Value(updatedAt),
           rawExtra: rawExtra,
-          dirty: Value(enqueueUpdate),
+          dirty: enqueueUpdate ? const Value(true) : const Value.absent(),
         ),
       );
 
       if (enqueueUpdate) {
-        await _outboxDao.enqueue(kind: OutboxKind.updateChat, chatId: chatId);
+        await _outboxDao.enqueue(
+          kind: OutboxKind.updateChat,
+          chatId: chatId,
+          payload: {if (wroteModels) 'modelsEdit': true},
+        );
       }
 
       if (enqueueCompletion && completion != null) {

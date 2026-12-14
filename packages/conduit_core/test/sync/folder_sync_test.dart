@@ -483,8 +483,12 @@ void main() {
         updatedAt: 100,
       );
 
-      await check(push.pushUpdateChat('chat1'))
-          .throws<OutboxDeferralException>();
+      await check(
+        push.pushUpdateChat(
+          'chat1',
+          edits: ChatUpdateEdits.decode('{"v":2,"folderEdit":true}'),
+        ),
+      ).throws<OutboxDeferralException>();
 
       // No server write/move happens while the folder id is still local.
       check(client.updateChatCalls).equals(0);
@@ -514,7 +518,7 @@ void main() {
               ChatsCompanion.insert(
                 id: 'chat2',
                 title: 'Chat2',
-                folderId: const Value('serverFolder'),
+                folderId: const Value('local:atlas'),
                 createdAt: 50,
                 updatedAt: 100,
                 serverUpdatedAt: const Value(100),
@@ -536,6 +540,13 @@ void main() {
               ),
             );
 
+        await remapper.remapFolder(
+          localId: 'local:atlas',
+          serverId: 'serverFolder',
+          serverUpdatedAt: 101,
+        );
+        final update = (await db.outboxDao.pendingForChat('chat2')).single;
+        expect(jsonDecode(update.payload), {'v': 2, 'folderEdit': true});
         await push.pushUpdateChat('chat2');
 
         // The real folder id reached the server.

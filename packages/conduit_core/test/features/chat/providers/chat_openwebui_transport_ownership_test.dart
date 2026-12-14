@@ -7592,14 +7592,14 @@ void main() {
               .equals('f-1');
           final ops = await pendingOps(created.id);
           check(ops.map((op) => op.kind).toList())
-              .deepEquals(['createChat', 'requestCompletion']);
+              .deepEquals(['createChat', 'updateChat', 'requestCompletion']);
+          check(jsonDecode(ops[1].payload) as Map)
+              .deepEquals({'v': 2, 'folderEdit': true});
           // The folder id is what the server resolves the project from; the
           // queued turn does not carry the project's own content.
           final queued = ops.map((op) => op.payload).join();
           check(queued).not((it) => it.contains(folderPrompt));
           check(queued).not((it) => it.contains('kb-project'));
-          // The chat now owns the folder id, so the draft's pending one is
-          // spent and cannot place a later chat in the folder.
           check(container.read(pendingFolderIdProvider)).isNull();
         });
 

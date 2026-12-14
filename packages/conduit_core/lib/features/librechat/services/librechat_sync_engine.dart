@@ -936,15 +936,15 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
           _engine._deletedOnServer.add(id);
         });
       case OutboxKind.updateChat:
-        await _pushEnvelope(id);
+        await _pushEnvelope(id, op);
       default:
         return;
     }
   }
 
-  Future<void> _pushEnvelope(String id) async {
+  Future<void> _pushEnvelope(String id, OutboxOp op) async {
     try {
-      await _pushEnvelopeChanges(id);
+      await _pushEnvelopeChanges(id, op);
     } finally {
       // Whatever reached the server, a copy of the chat read before now is
       // older than it.
@@ -952,7 +952,8 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
     }
   }
 
-  Future<void> _pushEnvelopeChanges(String id) async {
+  Future<void> _pushEnvelopeChanges(String id, OutboxOp op) async {
+    final edits = ChatUpdateEdits.decode(op.payload);
     // Read under the chat's lock: a pull storing the server's copy puts the
     // local edit back only after writing the server's fields, and the row
     // between the two would look like nothing to send.
@@ -965,16 +966,16 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
     final baseline = Map<String, dynamic>.from(
       meta[kLibreChatEnvelopeBaselineKey] as Map? ?? const {},
     );
-    if (baseline['title'] != row.title) {
+    if (edits.title && baseline['title'] != row.title) {
       final renamed = await _engine.api.renameConversation(id, row.title);
       await _recordBaseline(id, 'title', row.title);
       await _keepReadThroughRename(id, renamed);
     }
-    if (baseline['pinned'] != row.pinned) {
+    if (edits.pin && baseline['pinned'] != row.pinned) {
       await _engine.api.setPinned(id, row.pinned);
       await _recordBaseline(id, 'pinned', row.pinned);
     }
-    if (baseline['archived'] != row.archived) {
+    if (edits.archive && baseline['archived'] != row.archived) {
       await _engine.api.setArchived(id, row.archived);
       await _recordBaseline(id, 'archived', row.archived);
       // Moving between the lists can leave it behind the new list's
@@ -985,21 +986,15 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
     await _engine.locks.runExclusive(id, () async {
       final current = await _db.chatsDao.getChat(id);
       if (current == null) return;
-      final currentMeta = LibreChatSyncEngine._decode(current.meta);
-      currentMeta[kLibreChatEnvelopeBaselineKey] = <String, dynamic>{
-        'title': row.title,
-        'pinned': row.pinned,
-        'archived': row.archived,
-      };
       // Still dirty if the user changed it again while this push ran; the
       // next updateChat op pushes that.
       final unchanged =
           current.title == row.title &&
           current.pinned == row.pinned &&
-          current.archived == row.archived;
+          current.archived == row.archived &&
+          !await _db.outboxDao.hasUnconfirmedUpdate(id, exceptSeq: op.seq);
       await (_db.update(_db.chats)..where((t) => t.id.equals(id))).write(
         ChatsCompanion(
-          meta: Value(jsonEncode(currentMeta)),
           dirty: unchanged ? const Value(false) : const Value.absent(),
         ),
       );
