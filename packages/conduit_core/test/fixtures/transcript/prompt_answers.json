@@ -1,0 +1,238 @@
+{
+  "about": "Shared cases for an Open WebUI question card's answers (the core's OpenWebUiPromptAnswers; Open WebUI only, as no other backend asks these). A case gives its questions (each an id, how many options, and whether the person's own words are allowed) and the steps taken, in order: option (pick option index of question), focusOther (put the cursor in the question's own-words field with text typed so far), typeOther (type text there), next and previous. expected is what the card shows after the last step: the question on screen (questionIndex), the progress label (null with one question), whether Previous and Next are offered and whether Next may be pressed, whether Submit may be pressed (complete), and what Submit sends for each answered question: an option index, or the words trimmed. Every id and word is invented.",
+  "cases": [
+    {
+      "name": "one question, nothing chosen",
+      "questions": [{ "id": "bed", "options": 2, "allowOther": true }],
+      "steps": [],
+      "expected": {
+        "questionIndex": 0,
+        "progress": null,
+        "canGoPrevious": false,
+        "hasNext": false,
+        "canGoNext": false,
+        "complete": false,
+        "submission": {}
+      }
+    },
+    {
+      "name": "one question, an option picked",
+      "questions": [{ "id": "bed", "options": 2, "allowOther": true }],
+      "steps": [{ "do": "option", "question": "bed", "index": 1 }],
+      "expected": {
+        "questionIndex": 0,
+        "progress": null,
+        "canGoPrevious": false,
+        "hasNext": false,
+        "canGoNext": false,
+        "complete": true,
+        "submission": { "bed": { "optionIndex": 1 } }
+      }
+    },
+    {
+      "name": "two questions, the first answered: Next may be pressed, Submit may not",
+      "questions": [
+        { "id": "bed", "options": 2, "allowOther": true },
+        { "id": "rows", "options": 3, "allowOther": false }
+      ],
+      "steps": [{ "do": "option", "question": "bed", "index": 0 }],
+      "expected": {
+        "questionIndex": 0,
+        "progress": "1/2",
+        "canGoPrevious": false,
+        "hasNext": true,
+        "canGoNext": true,
+        "complete": false,
+        "submission": { "bed": { "optionIndex": 0 } }
+      }
+    },
+    {
+      "name": "two questions, nothing chosen: Next may not be pressed yet",
+      "questions": [
+        { "id": "bed", "options": 2, "allowOther": true },
+        { "id": "rows", "options": 3, "allowOther": false }
+      ],
+      "steps": [],
+      "expected": {
+        "questionIndex": 0,
+        "progress": "1/2",
+        "canGoPrevious": false,
+        "hasNext": true,
+        "canGoNext": false,
+        "complete": false,
+        "submission": {}
+      }
+    },
+    {
+      "name": "two questions, both answered, on the last",
+      "questions": [
+        { "id": "bed", "options": 2, "allowOther": true },
+        { "id": "rows", "options": 3, "allowOther": false }
+      ],
+      "steps": [
+        { "do": "option", "question": "bed", "index": 0 },
+        { "do": "next" },
+        { "do": "option", "question": "rows", "index": 2 }
+      ],
+      "expected": {
+        "questionIndex": 1,
+        "progress": "2/2",
+        "canGoPrevious": true,
+        "hasNext": false,
+        "canGoNext": false,
+        "complete": true,
+        "submission": { "bed": { "optionIndex": 0 }, "rows": { "optionIndex": 2 } }
+      }
+    },
+    {
+      "name": "the own-words field chosen with nothing typed lets Next go on, but not Submit",
+      "questions": [
+        { "id": "bed", "options": 2, "allowOther": true },
+        { "id": "rows", "options": 2, "allowOther": true }
+      ],
+      "steps": [{ "do": "focusOther", "question": "bed", "text": "" }],
+      "expected": {
+        "questionIndex": 0,
+        "progress": "1/2",
+        "canGoPrevious": false,
+        "hasNext": true,
+        "canGoNext": true,
+        "complete": false,
+        "submission": { "bed": { "text": "" } }
+      }
+    },
+    {
+      "name": "own words that are only spaces do not answer",
+      "questions": [{ "id": "bed", "options": 2, "allowOther": true }],
+      "steps": [
+        { "do": "focusOther", "question": "bed", "text": "" },
+        { "do": "typeOther", "question": "bed", "text": "   " }
+      ],
+      "expected": {
+        "questionIndex": 0,
+        "progress": null,
+        "canGoPrevious": false,
+        "hasNext": false,
+        "canGoNext": false,
+        "complete": false,
+        "submission": { "bed": { "text": "" } }
+      }
+    },
+    {
+      "name": "own words answer, and are sent trimmed",
+      "questions": [{ "id": "bed", "options": 2, "allowOther": true }],
+      "steps": [{ "do": "typeOther", "question": "bed", "text": "  By the gate  " }],
+      "expected": {
+        "questionIndex": 0,
+        "progress": null,
+        "canGoPrevious": false,
+        "hasNext": false,
+        "canGoNext": false,
+        "complete": true,
+        "submission": { "bed": { "text": "By the gate" } }
+      }
+    },
+    {
+      "name": "an option picked after own words replaces them",
+      "questions": [{ "id": "bed", "options": 2, "allowOther": true }],
+      "steps": [
+        { "do": "typeOther", "question": "bed", "text": "By the gate" },
+        { "do": "option", "question": "bed", "index": 0 }
+      ],
+      "expected": {
+        "questionIndex": 0,
+        "progress": null,
+        "canGoPrevious": false,
+        "hasNext": false,
+        "canGoNext": false,
+        "complete": true,
+        "submission": { "bed": { "optionIndex": 0 } }
+      }
+    },
+    {
+      "name": "own words chosen after an option replace it",
+      "questions": [{ "id": "bed", "options": 2, "allowOther": true }],
+      "steps": [
+        { "do": "option", "question": "bed", "index": 1 },
+        { "do": "focusOther", "question": "bed", "text": " Shed " }
+      ],
+      "expected": {
+        "questionIndex": 0,
+        "progress": null,
+        "canGoPrevious": false,
+        "hasNext": false,
+        "canGoNext": false,
+        "complete": true,
+        "submission": { "bed": { "text": "Shed" } }
+      }
+    },
+    {
+      "name": "another option picked replaces the first",
+      "questions": [{ "id": "bed", "options": 3, "allowOther": false }],
+      "steps": [
+        { "do": "option", "question": "bed", "index": 0 },
+        { "do": "option", "question": "bed", "index": 2 }
+      ],
+      "expected": {
+        "questionIndex": 0,
+        "progress": null,
+        "canGoPrevious": false,
+        "hasNext": false,
+        "canGoNext": false,
+        "complete": true,
+        "submission": { "bed": { "optionIndex": 2 } }
+      }
+    },
+    {
+      "name": "Previous on the first and Next on the last stay where they are",
+      "questions": [
+        { "id": "bed", "options": 2, "allowOther": true },
+        { "id": "rows", "options": 2, "allowOther": true }
+      ],
+      "steps": [
+        { "do": "previous" },
+        { "do": "option", "question": "bed", "index": 0 },
+        { "do": "next" },
+        { "do": "next" }
+      ],
+      "expected": {
+        "questionIndex": 1,
+        "progress": "2/2",
+        "canGoPrevious": true,
+        "hasNext": false,
+        "canGoNext": false,
+        "complete": false,
+        "submission": { "bed": { "optionIndex": 0 } }
+      }
+    },
+    {
+      "name": "three questions, back to the second",
+      "questions": [
+        { "id": "bed", "options": 2, "allowOther": true },
+        { "id": "rows", "options": 2, "allowOther": true },
+        { "id": "seed", "options": 3, "allowOther": false }
+      ],
+      "steps": [
+        { "do": "option", "question": "bed", "index": 1 },
+        { "do": "next" },
+        { "do": "option", "question": "rows", "index": 0 },
+        { "do": "next" },
+        { "do": "option", "question": "seed", "index": 2 },
+        { "do": "previous" }
+      ],
+      "expected": {
+        "questionIndex": 1,
+        "progress": "2/3",
+        "canGoPrevious": true,
+        "hasNext": true,
+        "canGoNext": true,
+        "complete": true,
+        "submission": {
+          "bed": { "optionIndex": 1 },
+          "rows": { "optionIndex": 0 },
+          "seed": { "optionIndex": 2 }
+        }
+      }
+    }
+  ]
+}

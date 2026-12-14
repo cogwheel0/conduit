@@ -3,14 +3,14 @@ import Foundation
 
 /// The question or approval Open WebUI waits on in the chat the page shows
 /// (`chatPrompts.*`): read once the page's subscription names the chat, then
-/// taken from `chatPrompts.changed`. The page draws a tool's approval and a
-/// confirmation; for questions it steps aside to Flutter's page, which draws
-/// them.
+/// taken from `chatPrompts.changed`. The page draws a tool's approval, a
+/// confirmation and questions; for an MCP server's form, which the phone does
+/// not take today, it steps aside to Flutter's page.
 ///
-/// A prompt belongs to its chat and account. A decision is sent for the
-/// prompt shown when it was pressed, once: a second press while it is out
-/// sends nothing, and a reply once the page shows another chat or account
-/// changes nothing. Nothing is ever answered without a press.
+/// A prompt belongs to its chat and account. A decision or an answer is sent
+/// for the prompt shown when it was pressed, once: a second press while one
+/// is out sends nothing, and a reply once the page shows another chat or
+/// account changes nothing. Nothing is ever answered without a press.
 @MainActor
 public final class ChatPromptModel {
   /// What the page does with the prompt waiting.
@@ -65,7 +65,8 @@ public final class ChatPromptModel {
     guard let prompt else { return .none }
     switch prompt.kind {
     case .toolApproval, .confirmation: return .card(prompt)
-    case .askUser, .elicitation, .unknown: return .standardPage
+    case .askUser: return prompt.questions.isEmpty ? .standardPage : .card(prompt)
+    case .elicitation, .unknown: return .standardPage
     }
   }
 
@@ -116,9 +117,28 @@ public final class ChatPromptModel {
   }
 
   /// Approves or refuses the prompt `id` shown when pressed (or confirms or
-  /// cancels it). True once the services took it.
+  /// cancels it, or declines its questions). True once the services took it.
   @discardableResult
   public func decide(_ id: String, approved: Bool) async -> Bool {
+    await send(id) { chatId in
+      try await self.client.call(
+        Methods.ChatPromptsDecide.self, ChatPromptDecision(chatId: chatId, promptId: id, approved: approved))
+    }
+  }
+
+  /// Answers the questions of the prompt `id` shown when pressed. True once
+  /// the services took it.
+  @discardableResult
+  public func answer(_ id: String, _ answers: [ChatPromptAnswerItem]) async -> Bool {
+    await send(id) { chatId in
+      try await self.client.call(
+        Methods.ChatPromptsAnswer.self, ChatPromptAnswer(chatId: chatId, promptId: id, answers: answers))
+    }
+  }
+
+  /// Sends `call` for the prompt `id`, once, for the prompt as it belongs
+  /// when pressed.
+  private func send(_ id: String, _ call: (String) async throws -> AcceptedResult) async -> Bool {
     guard let owned, owned.promptId == id, out.insert(owned).inserted else { return false }
     if failedFor == owned { failedFor = nil }
     onChange?()
@@ -127,9 +147,7 @@ public final class ChatPromptModel {
       onChange?()
     }
     do {
-      let result = try await client.call(
-        Methods.ChatPromptsDecide.self,
-        ChatPromptDecision(chatId: owned.chatId, promptId: id, approved: approved))
+      let result = try await call(owned.chatId)
       return result.accepted && self.owned == owned
     } catch {
       if self.owned == owned { failedFor = owned }

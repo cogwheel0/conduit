@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/composer/openwebui_prompt_answers.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_prompt_resolution.dart';
@@ -30,6 +33,85 @@ const _ask = OpenWebUiComposerPrompt(
 );
 
 void main() {
+  // The rule the native iPhone page copies for its question card
+  // (`ChatPromptQuestions.swift`), whose tests read the same cases.
+  test('the shared question cases hold', () {
+    final file =
+        jsonDecode(
+              File(
+                'test/fixtures/transcript/prompt_answers.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    final cases = (file['cases'] as List).cast<Map<String, dynamic>>();
+    check(cases).length.equals(13);
+    for (final testCase in cases) {
+      final name = testCase['name'] as String;
+      final questions = <OpenWebUiPromptQuestion>[
+        for (final q in (testCase['questions'] as List).cast<Map>())
+          OpenWebUiPromptQuestion(
+            id: q['id'] as String,
+            header: q['id'] as String,
+            question: q['id'] as String,
+            options: <OpenWebUiPromptOption>[
+              for (var i = 0; i < (q['options'] as int); i++)
+                OpenWebUiPromptOption(label: 'Option $i', description: ''),
+            ],
+            allowOther: q['allowOther'] as bool,
+          ),
+      ];
+      final answers = OpenWebUiPromptAnswers(
+        OpenWebUiComposerPrompt(
+          identity: name,
+          kind: OpenWebUiComposerPromptKind.askUser,
+          questions: questions,
+        ),
+      );
+      OpenWebUiPromptQuestion question(Map step) =>
+          questions.firstWhere((q) => q.id == step['question']);
+      for (final step in (testCase['steps'] as List).cast<Map>()) {
+        switch (step['do']) {
+          case 'option':
+            final q = question(step);
+            final index = step['index'] as int;
+            answers.selectOption(q, q.options[index], index);
+          case 'focusOther':
+            answers.selectOther(question(step), step['text'] as String);
+          case 'typeOther':
+            answers.updateOther(question(step), step['text'] as String);
+          case 'next':
+            answers.next();
+          case 'previous':
+            answers.previous();
+          default:
+            fail('$name: unknown step ${step['do']}');
+        }
+      }
+      final expected = testCase['expected'] as Map<String, dynamic>;
+      check(because: name, answers.questionIndex)
+          .equals(expected['questionIndex'] as int);
+      check(because: name, answers.progressLabel)
+          .equals(expected['progress'] as String?);
+      check(because: name, answers.canGoPrevious)
+          .equals(expected['canGoPrevious'] as bool);
+      check(because: name, answers.hasNext)
+          .equals(expected['hasNext'] as bool);
+      check(because: name, answers.canGoNext)
+          .equals(expected['canGoNext'] as bool);
+      check(because: name, answers.complete)
+          .equals(expected['complete'] as bool);
+      final sent = <String, Object?>{
+        for (final entry in answers.submission().entries)
+          entry.key: entry.value['type'] == 'option'
+              ? <String, Object?>{'optionIndex': entry.value['option_index']}
+              : <String, Object?>{'text': entry.value['text']},
+      };
+      check(because: name, sent).deepEquals(
+        (expected['submission'] as Map).cast<String, Object?>(),
+      );
+    }
+  });
+
   group('OpenWebUiPromptAnswers', () {
     test('walks the questions and completes with every answer', () {
       final answers = OpenWebUiPromptAnswers(_ask);
