@@ -57,27 +57,19 @@ class _DeferredModels extends Models {
   Future<List<Model>> build() => models;
 }
 
-class _RecordingConversations extends Conversations {
-  Conversation? lastUpsertedConversation;
-  bool? lastTrustFolderConversation;
+class _FolderConversations extends Conversations {
+  _FolderConversations(this.summary);
+
+  final Conversation summary;
 
   @override
-  Future<List<Conversation>> build() async => const <Conversation>[];
+  Future<List<Conversation>> build() async => [summary];
 
   @override
   Future<void> refresh({
     bool includeFolders = false,
     bool forceFresh = false,
   }) async {}
-
-  @override
-  void upsertConversation(
-    Conversation conversation, {
-    bool trustFolderConversation = false,
-  }) {
-    lastUpsertedConversation = conversation;
-    lastTrustFolderConversation = trustFolderConversation;
-  }
 }
 
 class _FakeSocketService extends SocketService {
@@ -2661,16 +2653,19 @@ void main() {
       check(disposed).isTrue();
     });
 
-    test('finishStreaming keeps folder conversation summaries untrusted until the server confirms them', () async {
-      final timestamp = DateTime.now();
+    test('finishStreaming preserves the confirmed folder', () async {
+      final timestamp = DateTime.utc(2025);
+      final summary = _conversation(
+        'chat-1',
+        const [],
+        timestamp,
+      ).copyWith(folderId: 'confirmed-folder');
       final user = _userMessage('user-1', 'Hello', timestamp);
-      final assistant = ChatMessage(
-        id: 'assistant-1',
-        role: 'assistant',
-        content: 'Streaming answer',
-        timestamp: timestamp,
-        isStreaming: true,
-      );
+      final assistant = _assistantMessage(
+        'assistant-1',
+        'Streaming answer',
+        timestamp,
+      ).copyWith(isStreaming: true);
 
       final container = ProviderContainer(
         overrides: [
@@ -2679,21 +2674,20 @@ void main() {
           activeConversationProvider.overrideWith(
             () => _TestActiveConversationNotifier(),
           ),
-          conversationsProvider.overrideWith(_RecordingConversations.new),
+          conversationsProvider.overrideWith(
+            () => _FolderConversations(summary),
+          ),
           socketServiceProvider.overrideWithValue(null),
         ],
       );
       addTearDown(container.dispose);
 
+      await container.read(conversationsProvider.future);
       container
           .read(activeConversationProvider.notifier)
           .set(
-            Conversation(
-              id: 'chat-1',
-              title: 'Folder Chat',
-              createdAt: timestamp,
-              updatedAt: timestamp,
-              folderId: 'folder-1',
+            summary.copyWith(
+              folderId: 'unconfirmed-folder',
               messages: [user, assistant],
             ),
           );
@@ -2701,13 +2695,12 @@ void main() {
       container.read(chatMessagesProvider.notifier).finishStreaming();
       await pumpMicrotasks();
 
-      final recorder = container.read(
-        conversationsProvider.notifier,
-      ) as _RecordingConversations;
-
-      check(recorder.lastTrustFolderConversation).equals(false);
-      check(recorder.lastUpsertedConversation).isNotNull();
-      check(recorder.lastUpsertedConversation!.folderId).equals('folder-1');
+      final active = container.read(activeConversationProvider)!;
+      final updated = container.read(conversationsProvider).requireValue.single;
+      check(updated.updatedAt.isAfter(timestamp)).isTrue();
+      check(updated.updatedAt).equals(active.updatedAt);
+      check(updated.folderId).equals('confirmed-folder');
+      check(updated.messages).isEmpty();
     });
   });
 }
