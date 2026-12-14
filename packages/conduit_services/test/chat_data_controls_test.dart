@@ -594,9 +594,8 @@ void main() {
       },
     );
 
-    for (final endDuringOpen in const [false, true]) {
-      test('delete unblocks once the running response ends '
-          '(${endDuringOpen ? 'during initial scope load' : 'after open'})', () async {
+    for (final mode in const ['afterOpen', 'duringOpen', 'claimedAfterOpen']) {
+      test('delete follows queued response running state ($mode)', () async {
         await db.chatsDao.upsertServerChat(
           rows: parseChatRowsWorker({
             'id': 'seed',
@@ -617,11 +616,15 @@ void main() {
             ).toJson(),
           ),
         );
-        await db.customStatement(
-          "UPDATE outbox_ops SET status = 'inFlight' WHERE seq = $seq",
-        );
+        Future<void> markInFlight() =>
+            (db.update(db.outboxOps)..where((t) => t.seq.equals(seq))).write(
+              const OutboxOpsCompanion(status: Value(OutboxStatus.inFlight)),
+            );
+        if (mode != 'claimedAfterOpen') {
+          await markInFlight();
+        }
         start(files);
-        if (endDuringOpen) {
+        if (mode == 'duringOpen') {
           // End the response right after the initial scope query is queued,
           // before a post-scope stream subscription can receive its first row.
           events.attach(
@@ -629,6 +632,13 @@ void main() {
             (event) => latest['one'] = SettingsPage.fromJson(event.payload),
           );
           latest['one'] = pages.open('one', _open);
+          await db.outboxDao.markDone(seq);
+        } else if (mode == 'claimedAfterOpen') {
+          expect(_row(await open('one'), 'delete').disabled, isFalse);
+          await markInFlight();
+          await db.chatsDao.serverWideScope('owner');
+          await pumpEventQueue();
+          expect(_row(latest['one']!, 'delete').disabled, isTrue);
           await db.outboxDao.markDone(seq);
         } else {
           expect(_row(await open('one'), 'delete').disabled, isTrue);
@@ -683,4 +693,5 @@ void main() {
       expect(jsonEncode(latest['one']!.toJson()), isNot(contains('Orchid')));
     });
   });
+
 }

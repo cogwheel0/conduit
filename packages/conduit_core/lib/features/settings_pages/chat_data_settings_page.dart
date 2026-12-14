@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart'
     show ServerChatBulkScope;
 import 'package:conduit_core/database/database_provider.dart';
@@ -12,6 +13,7 @@ import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:drift/drift.dart' show Variable;
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -108,6 +110,30 @@ final _scope = FutureProvider.autoDispose.family((
   return scope;
 });
 
+/// Watches whether any reached chat for this account currently has an
+/// in-flight `requestCompletion` op, so Delete disables as soon as a queued
+/// response is claimed after open and re-enables when it finishes, without
+/// invalidating the confirmation [_scope] snapshot.
+final _inFlightCompletion = StreamProvider.autoDispose
+    .family<bool, (AppDatabase, String)>((ref, target) {
+      final (db, accountId) = target;
+      return db
+          .customSelect(
+            "SELECT 1 FROM outbox_ops "
+            "WHERE kind = 'requestCompletion' AND status = 'inFlight' "
+            "AND chat_id IN ("
+            "SELECT id FROM chats "
+            "WHERE deleted = 0 AND id NOT LIKE 'local:%' "
+            "AND (user_id IS NULL OR user_id = ?)"
+            ") LIMIT 1",
+            variables: [Variable.withString(accountId)],
+            readsFrom: {db.outboxOps, db.chats},
+          )
+          .watch()
+          .map((rows) => rows.isNotEmpty)
+          .distinct();
+    });
+
 final _result = NotifierProvider.autoDispose
     .family<_Notice, _Result, ChatDataSession>(_Notice.new);
 
@@ -165,7 +191,11 @@ SettingsPage? chatDataSettingsPage(
   final unsent = scope.chatsWithUnsentWork;
   final discard = scope.hasWorkTheServerLacks;
   final active = ref.watch(activeChatIdsProvider).isNotEmpty;
-  final running = scope.runningResponses > 0 || active;
+  final inFlight = ref
+      .watch(_inFlightCompletion((owner.database, owner.accountId!)))
+      .asData
+      ?.value;
+  final running = (inFlight ?? (scope.runningResponses > 0)) || active;
 
   SettingsRow action(
     String key,
