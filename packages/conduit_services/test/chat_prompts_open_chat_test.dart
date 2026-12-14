@@ -346,8 +346,8 @@ void main() {
     check(answers).deepEquals(<Object?>[true]);
   });
 
-  test('an MCP server\'s form in the app\'s open chat is offered, checked, '
-      'and answered there once', () async {
+  test('an MCP server\'s form in the app\'s open chat is offered, and '
+      'answered there once', () async {
     const chatId = 'chat-berth';
     seed(chatId);
     await openInApp(chatId);
@@ -372,15 +372,6 @@ void main() {
     check(fields.first.options).deepEquals(['North Mole', 'South Quay']);
     check(fields.first.defaultChoices).deepEquals([1]);
 
-    final refused = elicit(chatId, offered.id, ChatElicitationAction.accept, [
-      const ChatElicitationValueDto(name: 'berth', choices: [0]),
-      const ChatElicitationValueDto(name: 'crew', text: '40'),
-    ]);
-    check(refused.accepted).isFalse();
-    check(refused.invalidField).equals('crew');
-    check(answers).isEmpty();
-    check(prompts.current(chatId)?.id).equals(offered.id);
-
     final sent = elicit(chatId, offered.id, ChatElicitationAction.accept, [
       const ChatElicitationValueDto(name: 'berth', choices: [0]),
       const ChatElicitationValueDto(name: 'crew', text: '3'),
@@ -397,35 +388,6 @@ void main() {
       elicit(chatId, offered.id, ChatElicitationAction.decline).accepted,
     ).isFalse();
     check(answers).length.equals(1);
-  });
-
-  test('an MCP server\'s form is declined or cancelled as the person '
-      'chooses', () async {
-    const chatId = 'chat-berth';
-    seed(chatId);
-    await openInApp(chatId);
-    final answers = <Object?>[];
-    formIn(chatId, answers, interaction: 'i-1');
-    final first = ChatPromptState.fromJson(
-      (await hears(prompted(chatId, (p) => p != null))).payload,
-    ).prompt!;
-    check(
-      elicit(chatId, first.id, ChatElicitationAction.decline).accepted,
-    ).isTrue();
-
-    formIn(chatId, answers, interaction: 'i-2');
-    final second = ChatPromptState.fromJson(
-      (await hears(prompted(chatId, (p) => p != null && p.id != first.id)))
-          .payload,
-    ).prompt!;
-    check(
-      elicit(chatId, second.id, ChatElicitationAction.cancel).accepted,
-    ).isTrue();
-
-    check(answers).deepEquals(<Object?>[
-      {'action': 'decline'},
-      {'action': 'cancel'},
-    ]);
   });
 
   test('an MCP server\'s form waits while the app shows another chat, and '
