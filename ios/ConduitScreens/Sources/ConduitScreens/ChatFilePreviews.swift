@@ -8,9 +8,11 @@
   /// A message's files opened over the transcript in Quick Look: an image
   /// the chat holds inline, or a file a server holds, fetched through the
   /// host (`ChatFiles`). The bytes are held in memory only until they are
-  /// written, protected, as one file in a folder of its own under the
-  /// temporary directory, which goes when the preview goes (or at once, if
-  /// it never shows). Quick Look offers Share itself.
+  /// written, protected, as one file in a folder of its own
+  /// (`PreviewFiles`), which goes when its preview ends: by Quick Look's
+  /// callback, by its view going (Quick Look may skip the callback), or by
+  /// the dismissal the page asks for when another chat shows or the page
+  /// stops, whichever comes first. Quick Look offers Share itself.
   @MainActor
   final class ChatFilePreviews {
     weak var host: UIViewController?
@@ -19,9 +21,10 @@
     var strings: ConduitStrings
     /// Nil without a host: a server's file then steps aside.
     let files: ChatFiles?
-    /// The one preview up, which owns its file until it goes.
+    /// The one preview up, its source and the file it shows.
     private var source: PreviewSource?
     private weak var preview: QLPreviewController?
+    private let previewFiles = PreviewFiles()
     /// The fetch out, and which one it is: a cancelled fetch that ends
     /// later does not clear a newer one.
     private var task: (ticket: Int, task: Task<Void, Never>)?
@@ -67,40 +70,58 @@
       }
     }
 
-    /// The page left, or shows another chat: a file still arriving is let
-    /// go (the host is told at once), and a preview of the last chat's goes.
-    func leave(closingPreview: Bool) {
+    /// The page stopped, or shows another chat: a file still arriving is
+    /// let go (the host is told at once), and a preview of the last chat's
+    /// goes with its file once its dismissal completes.
+    func leave() {
       task?.task.cancel()
       task = nil
-      guard closingPreview, let preview, !preview.isBeingDismissed else { return }
-      preview.presentingViewController?.dismiss(animated: false)
+      guard let source else { return }
+      guard let preview, let presenter = preview.presentingViewController, !preview.isBeingDismissed else {
+        end(source)
+        return
+      }
+      presenter.dismiss(animated: false) { [weak self] in self?.end(source) }
+    }
+
+    /// `source`'s preview ended, by whichever way came first: its file goes.
+    /// A later report of the same ending, or of an older preview's, leaves
+    /// a newer preview and its file alone.
+    private func end(_ source: PreviewSource) {
+      previewFiles.ended(source.file)
+      if self.source === source { self.source = nil }
     }
 
     private func show(_ data: Data, name: String, contentType: String?) {
-      // Something is up already, or the page is not on screen: nothing is
-      // written that could not show.
-      guard let host, host.presentedViewController == nil, host.viewIfLoaded?.window != nil else { return }
-      let folder = FileManager.default.temporaryDirectory
-        .appendingPathComponent("conduit-preview-\(UUID().uuidString)", isDirectory: true)
-      let url = folder.appendingPathComponent(Self.fileName(name, contentType: contentType, fallback: strings.file))
-      let source = PreviewSource(folder: folder, url: url)
+      // The page is not on screen: nothing is written that could not show.
+      guard let host, host.viewIfLoaded?.window != nil else { return }
+      // A sheet opened while the file arrived (an embed, a diff): the file
+      // shows over it, as asked, rather than being dropped unsaid. Over a
+      // preview already up it is not shown: one at a time.
+      var presenter: UIViewController = host
+      while let presented = presenter.presentedViewController, !presented.isBeingDismissed { presenter = presented }
+      guard !(presenter is QLPreviewController) else { return }
+      let file: PreviewFiles.File
       do {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-        try data.write(to: url, options: .completeFileProtection)
+        file = try previewFiles.write(data, name: Self.fileName(name, contentType: contentType, fallback: strings.file))
       } catch {
         say(strings.nativeChatPageFileNotOpened)
         return
       }
+      let source = PreviewSource(file: file)
       self.source = source
-      let preview = QLPreviewController()
+      let preview = FilePreviewController()
       preview.dataSource = source
       preview.delegate = source
-      preview.overrideUserInterfaceStyle = host.traitCollection.userInterfaceStyle
-      source.onDismiss = { [weak self, weak source] in
-        if self?.source === source { self?.source = nil }
+      preview.overrideUserInterfaceStyle = presenter.traitCollection.userInterfaceStyle
+      let ended = { [weak self, weak source] in
+        guard let self, let source else { return }
+        self.end(source)
       }
+      source.onDismiss = ended
+      preview.onGone = ended
       self.preview = preview
-      host.present(preview, animated: true)
+      presenter.present(preview, animated: true)
     }
 
     /// The name Quick Look shows, one path segment, with an extension that
@@ -121,20 +142,29 @@
     }
   }
 
-  /// A Quick Look preview's one item, a file it owns in a folder of its
-  /// own: removed when the preview goes, or with the source if it never
-  /// showed.
+  /// Reports its view going for good, as Quick Look may skip
+  /// `previewControllerDidDismiss` (as `NativeImageViewerController` in
+  /// `ios/Runner` found). A screen over it (the share sheet) is not going.
+  private final class FilePreviewController: QLPreviewController {
+    var onGone: (() -> Void)?
+
+    override func viewDidDisappear(_ animated: Bool) {
+      super.viewDidDisappear(animated)
+      guard isBeingDismissed || presentingViewController == nil else { return }
+      let onGone = self.onGone
+      self.onGone = nil
+      onGone?()
+    }
+  }
+
+  /// A Quick Look preview's one item, a file `PreviewFiles` holds.
   private final class PreviewSource: NSObject, QLPreviewControllerDataSource,
     QLPreviewControllerDelegate
   {
-    let folder: URL
-    let url: URL
+    let file: PreviewFiles.File
+    var url: URL { file.url }
     var onDismiss: (() -> Void)?
-    init(folder: URL, url: URL) {
-      self.folder = folder
-      self.url = url
-    }
-    deinit { try? FileManager.default.removeItem(at: folder) }
+    init(file: PreviewFiles.File) { self.file = file }
     func previewControllerDidDismiss(_ controller: QLPreviewController) { onDismiss?() }
     func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
     func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {

@@ -182,7 +182,7 @@
 
     func stop() {
       stopped = true
-      filePreviews?.leave(closingPreview: false)
+      filePreviews?.leave()
       displayLink?.invalidate()
       displayLink = nil
       landingFallback?.cancel()
@@ -273,7 +273,7 @@
         for sheet in [diffSheet, embedSheet] where sheet?.isBeingDismissed == false {
           sheet?.presentingViewController?.dismiss(animated: false)
         }
-        filePreviews?.leave(closingPreview: true)
+        filePreviews?.leave()
       }
       var next: [String: TranscriptRow] = [:]
       for row in model.rows {

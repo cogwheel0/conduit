@@ -34,19 +34,25 @@ enum ChatFileWay: Equatable {
     case image, audio, document, file
   }
 
-  /// From its type, else its name's extension.
+  /// From its type; from its name's extension only when the type says
+  /// nothing (none, or the generic `application/octet-stream`).
   static func kind(_ file: ChatFileDto) -> Kind {
     if file.image { return .image }
     let type = file.contentType?.lowercased() ?? ""
-    let ext = (file.name as NSString).pathExtension.lowercased()
-    if type.hasPrefix("image/") || ["png", "jpg", "jpeg", "gif", "webp", "heic"].contains(ext) { return .image }
-    if type.hasPrefix("audio/") || ["mp3", "m4a", "wav", "flac", "aac", "ogg"].contains(ext) { return .audio }
-    if type.hasPrefix("text/") || type == "application/pdf" || type.contains("officedocument") || type.contains("msword")
-      || ["pdf", "txt", "md", "csv", "doc", "docx", "rtf", "pages", "xls", "xlsx", "ppt", "pptx"].contains(ext)
-    {
-      return .document
+    if !type.isEmpty, type != "application/octet-stream" {
+      if type.hasPrefix("image/") { return .image }
+      if type.hasPrefix("audio/") { return .audio }
+      if type.hasPrefix("text/") || type == "application/pdf" || type.contains("officedocument") || type.contains("msword") {
+        return .document
+      }
+      return .file
     }
-    return .file
+    switch (file.name as NSString).pathExtension.lowercased() {
+    case "png", "jpg", "jpeg", "gif", "webp", "heic": return .image
+    case "mp3", "m4a", "wav", "flac", "aac", "ogg": return .audio
+    case "pdf", "txt", "md", "csv", "doc", "docx", "rtf", "pages", "xls", "xlsx", "ppt", "pptx": return .document
+    default: return .file
+    }
   }
 }
 
@@ -112,7 +118,12 @@ final class ChatFiles {
       guard still() else { return .ignored }
       return .file(bytes.body, contentType: bytes.contentType)
     } catch {
-      return still() ? .failed : .ignored
+      guard still() else { return .ignored }
+      // Refused, perhaps for an account no longer in use: the host does not
+      // repeat an account change the page missed while its session was
+      // down, so the next tap reads the account in use again.
+      account = nil
+      return .failed
     }
   }
 }

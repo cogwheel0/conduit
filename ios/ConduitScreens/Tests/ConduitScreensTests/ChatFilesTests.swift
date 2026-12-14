@@ -22,13 +22,6 @@ final class ChatFilesTests: XCTestCase {
   private let report = ChatFileDto(id: "file-tides", name: "tide-table.pdf", contentType: "application/pdf")
   private let path = Routes.file(serverId: "account-a", fileId: "file-tides")
 
-  /// Lets the caller's tasks run until `count` fetches came, at most
-  /// `limit` turns: a condition, not a count of turns to hope through.
-  private func untilFetched(_ count: Int, limit: Int = 1_000) async -> Bool {
-    for _ in 0..<limit where host.fetches.count < count { await Task.yield() }
-    return host.fetches.count >= count
-  }
-
   /// An Open WebUI file, image or not, is fetched; an inline picture is
   /// shown from the chat; a picture with nothing to load opens the standard
   /// page; anything else with nothing to load is its name.
@@ -44,6 +37,37 @@ final class ChatFilesTests: XCTestCase {
     XCTAssertEqual(
       ways,
       [.server(id: "file-tides"), .server(id: "file-heron"), .inline, .standardPage, .nameOnly, .nameOnly])
+  }
+
+  /// A chip says the kind the file's type gives; its name's extension only
+  /// when the type says nothing.
+  func testAChipsKindIsItsTypesThenItsNames() {
+    let kinds = [
+      ChatFileDto(name: "scan.png", contentType: "application/pdf"),
+      ChatFileDto(name: "notes.txt", contentType: "image/png"),
+      ChatFileDto(name: "harbour.png", contentType: "application/octet-stream"),
+      ChatFileDto(name: "harbour.png"),
+      ChatFileDto(name: "shanty.m4a", contentType: nil),
+      ChatFileDto(name: "archive.zip", contentType: "application/zip"),
+    ].map(ChatFileWay.kind)
+    XCTAssertEqual(kinds, [.document, .image, .image, .image, .audio, .file])
+  }
+
+  /// The account changed while the host could not tell the page (its
+  /// session was down): the fetch for the old account is refused, and the
+  /// next tap reads the account in use again.
+  func testAfterARefusedFetchTheNextTapReadsTheAccountAgain() async {
+    host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
+    host.fetchAnswers[path] = [.failure(RpcError(code: .notFound, debugMessage: "not the active server"))]
+    let files = files()
+    let refused = await files.open(report)
+    XCTAssertEqual(refused, .failed)
+    let other = Routes.file(serverId: "account-b", fileId: "file-tides")
+    host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-b"))
+    host.fetchAnswers[other] = [.success(FetchedBytes(body: Data("tides".utf8), contentType: "application/pdf"))]
+    let opened = await files.open(report)
+    XCTAssertEqual(opened, .file(Data("tides".utf8), contentType: "application/pdf"))
+    XCTAssertEqual(host.fetches.last?.path, other)
   }
 
   /// The bytes come from the account in use's route; that account is read
@@ -80,24 +104,22 @@ final class ChatFilesTests: XCTestCase {
     host.fetchAnswers[path] = [.success(FetchedBytes(body: Data("tides".utf8), contentType: "application/pdf"))]
     let files = files()
     host.hold(path: path)
+    defer { host.unhold(path: path) }
     let first = Task { await files.open(report) }
-    let fetched = await untilFetched(1)
-    XCTAssertTrue(fetched)
+    let held = await host.untilHeld(path: path)
+    XCTAssertTrue(held)
     XCTAssertEqual(files.opening, "file-tides")
-    // As tasks, so a second fetch that should never go fails the test
-    // rather than waiting on the held route.
-    let again = Task { await files.open(report) }
-    let other = Task { await files.open(ChatFileDto(id: "file-heron", name: "heron.png", image: true)) }
-    _ = await untilFetched(2, limit: 200)
-    XCTAssertEqual(host.fetches.count, 1)
-    for _ in 0..<3 { host.release(path: path) }
+    // Later fetches are not held: one that should never go fails the test
+    // rather than waiting. The first stays held until it is let go.
     host.unhold(path: path)
+    let again = await files.open(report)
+    let other = await files.open(ChatFileDto(id: "file-heron", name: "heron.png", image: true))
+    XCTAssertNil(again)
+    XCTAssertNil(other)
+    XCTAssertEqual(host.fetches.count, 1)
+    host.release(path: path)
     let opened = await first.value
-    let secondTap = await again.value
-    let otherTap = await other.value
     XCTAssertEqual(opened, .file(Data("tides".utf8), contentType: "application/pdf"))
-    XCTAssertNil(secondTap)
-    XCTAssertNil(otherTap)
     XCTAssertNil(files.opening)
   }
 
@@ -107,30 +129,27 @@ final class ChatFilesTests: XCTestCase {
     host.answer(Methods.AccountsList.self, AccountList(activeAccountId: "account-a"))
     host.fetchAnswers[path] = [.success(FetchedBytes(body: Data("tides".utf8), contentType: "application/pdf"))]
     let files = files()
+    defer { host.unhold(path: path) }
 
-    host.hold(path: path)
-    let otherChat = Task { await files.open(report) }
-    _ = await untilFetched(1)
-    shown = ("lighthouse", 2)
-    host.release(path: path)
-    let first = await otherChat.value
-    XCTAssertEqual(first, .ignored)
+    /// Opens the report with its fetch held, does `meanwhile`, lets it go.
+    func open(meanwhile: (Task<ChatFiles.Opened?, Never>) -> Void) async -> ChatFiles.Opened? {
+      host.hold(path: path)
+      let opening = Task { await files.open(report) }
+      let held = await host.untilHeld(path: path)
+      XCTAssertTrue(held)
+      meanwhile(opening)
+      host.release(path: path)
+      return await opening.value
+    }
 
-    host.hold(path: path)
-    let otherAccount = Task { await files.open(report) }
-    _ = await untilFetched(2)
-    host.send(.accountsChanged(AccountsChanged(activeAccountId: "account-a")), named: "accounts.changed")
-    host.release(path: path)
-    let second = await otherAccount.value
-    XCTAssertEqual(second, .ignored)
-
-    host.hold(path: path)
-    let left = Task { await files.open(report) }
-    _ = await untilFetched(3)
-    left.cancel()
-    host.release(path: path)
-    let third = await left.value
-    XCTAssertEqual(third, .ignored)
+    let otherChat = await open { _ in shown = ("lighthouse", 2) }
+    XCTAssertEqual(otherChat, .ignored)
+    let otherAccount = await open { _ in
+      host.send(.accountsChanged(AccountsChanged(activeAccountId: "account-a")), named: "accounts.changed")
+    }
+    XCTAssertEqual(otherAccount, .ignored)
+    let left = await open { $0.cancel() }
+    XCTAssertEqual(left, .ignored)
   }
 
   /// No account in use (LibreChat in charge, signed out): nothing is
