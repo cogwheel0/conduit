@@ -216,6 +216,64 @@ void main() {
     );
   }
 
+  // Each row: the order the two overlapping saves settle, how the second
+  // one ends, and what the editor must then hold as saved.
+  for (final (order, second, expected) in [
+    (['bud', 'leaf'], 'fails', ['saved', 'failed', 'bud']),
+    (['bud', 'leaf'], 'commits', ['saved', 'saved', 'leaf']),
+    (['leaf', 'bud'], 'commits', ['stale', 'saved', 'leaf']),
+    (['bud', 'leaf'], 'session', ['stale', 'sessionChanged', 'seed']),
+  ]) {
+    test('overlapping saves keep the last committed text '
+        '(${order.join(" then ")}, second $second)', () async {
+      final state = NoteEditorPersistence()
+        ..dirty = true
+        ..savedMarkdown = 'seed';
+      var session = true;
+      var draft = (title: title, markdown: 'bud');
+      final commits = {'bud': Completer<Note?>(), 'leaf': Completer<Note?>()};
+      final accepted = <String>[];
+      Future<NoteSaveResult> start(String text) => state.save(
+        write: NoteEditorWrite(
+          pageId: kNoteMainPageId,
+          draft: (title: title, markdown: text),
+          linkBase: 'seed',
+          untitled: 'Untitled',
+        ),
+        storedTitle: title,
+        auto: true,
+        access: NoteWriteAccess.allowed,
+        currentSession: () => session,
+        currentPage: () => true,
+        readDraft: () => draft,
+        persist: (_) => commits[text]!.future,
+        accept: (_) => accepted.add(text),
+        readStored: () async => null,
+        missing: (_) {},
+      );
+      final first = start('bud');
+      draft = (title: title, markdown: 'leaf');
+      final next = start('leaf');
+      if (second == 'session') session = false;
+      for (final text in order) {
+        commits[text]!.complete(
+          text == 'leaf' && second == 'fails' ? null : note,
+        );
+        await (text == 'bud' ? first : next);
+      }
+      expect([(await first).name, (await next).name], expected.take(2));
+      expect(state.savedMarkdown, expected.last);
+      expect(accepted, [
+        for (final text in order)
+          if (expected[text == 'bud' ? 0 : 1] == 'saved') text,
+      ]);
+      // The draft is back at the text before both saves. It differs from
+      // the committed text, so autosave must write it again.
+      draft = (title: title, markdown: 'seed');
+      expect(state.changed(draft, title), expected.last != 'seed');
+    });
+  }
+
   test('debounce, recovery retry and discard', () {
     for (final row in rows('debounce')) {
       fakeAsync((clock) {

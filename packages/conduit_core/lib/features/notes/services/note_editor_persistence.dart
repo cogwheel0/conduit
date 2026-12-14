@@ -62,7 +62,20 @@ final class NoteEditorPersistence {
   bool pageMissing = false;
   String savedMarkdown = '';
   int _refresh = 0;
+
+  /// Moves on each save started and each change that ends every save under
+  /// way ([_ended]).
   int _write = 0;
+
+  /// Moves only on a change that ends every save under way: a refused
+  /// write, a missing page, a recovery or a discard. A save started before
+  /// one is never taken.
+  int _ended = 0;
+
+  /// The ticket of the newest save taken. An older save that commits after
+  /// it is stale; one that commits while a newer save is still running is
+  /// taken, as the newer one may yet fail.
+  int _committed = 0;
 
   /// Saves between their write ticket and their result. A refresh read that
   /// overlaps one may return the row from before it commits.
@@ -81,21 +94,26 @@ final class NoteEditorPersistence {
   void debounce({required void Function() save, void Function()? retry}) =>
       schedule(const Duration(milliseconds: 800), retry ?? save);
 
+  void _endSaves() {
+    _write++;
+    _ended++;
+  }
+
   void refuseWrite() {
     cancel();
-    _write++;
+    _endSaves();
     writeRefused = true;
   }
 
   void keepMissingPage() {
     cancel();
-    _write++;
+    _endSaves();
     pageMissing = true;
     dirty = true;
   }
 
   void recovered(String markdown, {required bool edited}) {
-    _write++;
+    _endSaves();
     _refresh++;
     savedMarkdown = markdown;
     pageMissing = false;
@@ -106,7 +124,7 @@ final class NoteEditorPersistence {
   void discard(void Function() forgetRetry) {
     cancel();
     forgetRetry();
-    _write++;
+    _endSaves();
     _refresh++;
     dirty = false;
     pageMissing = false;
@@ -169,6 +187,7 @@ final class NoteEditorPersistence {
     try {
       return await _persist(
         ticket: ticket,
+        ended: _ended,
         write: write,
         currentSession: currentSession,
         currentPage: currentPage,
@@ -185,6 +204,7 @@ final class NoteEditorPersistence {
 
   Future<NoteSaveResult> _persist({
     required int ticket,
+    required int ended,
     required NoteEditorWrite write,
     required bool Function() currentSession,
     required bool Function() currentPage,
@@ -233,9 +253,18 @@ final class NoteEditorPersistence {
       }
       return NoteSaveResult.missingPage;
     }
-    final rejected = obsolete();
-    if (rejected != null) return rejected;
+    // A newer save still running does not make this one's commit stale:
+    // the newer one may fail and leave this text stored.
+    if (ended != _ended || ticket < _committed || !currentPage()) {
+      return NoteSaveResult.stale;
+    }
+    if (!currentSession()) {
+      return ticket == _write
+          ? NoteSaveResult.sessionChanged
+          : NoteSaveResult.stale;
+    }
     if (stored == null) return NoteSaveResult.failed;
+    _committed = ticket;
     savedMarkdown = write.draft.markdown;
     dirty = write.editedSince(readDraft());
     accept(stored);
