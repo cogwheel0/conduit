@@ -27,13 +27,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../support/fake_time.dart';
+
 const _model = Model(id: 'test-model', name: 'Test Model');
 const _fallbackModel = Model(id: 'fallback-model', name: 'Fallback Model');
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('launcher starts voice mode for signed-out Hermes', () async {
+  // On fake time: with no router attached, each launch waits out its
+  // navigation delay.
+  fakeTimeTest('launcher starts voice mode for signed-out Hermes', () async {
     final input = _FakeVoiceInput();
     final audioSession = _FakeAudioSession();
     final container = ProviderContainer(
