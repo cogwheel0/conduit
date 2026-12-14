@@ -171,3 +171,19 @@ public final class AnswerHistoryActions {
     }
   }
 }
+
+#if os(iOS)
+  extension NativeChatPageController {
+    /// The transcript's chat counter now: what a hand-off whose outcome
+    /// comes back later (`sayCannotOpen(asked:)`) belongs to.
+    public var conversation: Int? { page.model?.conversation }
+
+    /// The app could not open what the page handed it (a branch's Hermes
+    /// session): said while the page still shows the chat it was asked from.
+    /// Flutter says why under the page, where it is not seen.
+    public func sayCannotOpen(asked conversation: Int?) {
+      guard let conversation else { return }
+      page.say(page.strings.errorMessage, conversation: conversation)
+    }
+  }
+#endif

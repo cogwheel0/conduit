@@ -12,10 +12,6 @@ import XCTest
 final class AnswerHistoryTests: XCTestCase {
   private let host = FakeHost()
 
-  private func settle() async {
-    for _ in 0..<50 { await Task.yield() }
-  }
-
   private static let question = TranscriptModelTests.question("q1", "Which ferry leaves first?")
 
   /// An answer as the core sends it, with the bar it offered (`answer`).
@@ -27,16 +23,26 @@ final class AnswerHistoryTests: XCTestCase {
     return answer
   }
 
-  private func shown(_ messages: [ChatMessageDto]) async -> TranscriptModel {
+  /// The page once its first read of the chat is in (`fetched`).
+  private func shown(_ messages: [ChatMessageDto], readOnly: Bool = false) async -> TranscriptModel {
     host.answer(Methods.EventsSubscribe.self, EventSubscription())
     host.answer(Methods.ChatsOpen.self, OpenChat(chatId: "c1"))
     host.answer(
       Methods.ChatsGet.self,
       ChatResult(
-        chat: ChatDetail(summary: ChatSummary(id: "c1", title: "Ferries", updatedAtMs: 0), messages: messages)))
+        chat: ChatDetail(
+          summary: ChatSummary(id: "c1", title: "Ferries", updatedAtMs: 0), messages: messages, readOnly: readOnly)))
     let model = TranscriptModel(client: host) { _ in }
-    await model.start()
-    await settle()
+    await withCheckedContinuation { (read: CheckedContinuation<Void, Never>) in
+      var waiting: CheckedContinuation<Void, Never>? = read
+      model.onMilestone = { milestone in
+        guard case .fetched = milestone else { return }
+        waiting?.resume()
+        waiting = nil
+      }
+      Task { await model.start() }
+    }
+    model.onMilestone = nil
     return model
   }
 
@@ -80,6 +86,16 @@ final class AnswerHistoryTests: XCTestCase {
     failed.retryWithoutEffort = false
     let other = await shown([Self.question, failed])
     XCTAssertFalse(actions(other.rows[1]).contains(.retryWithoutEffort), "another error")
+  }
+
+  /// A read-only chat regenerates nothing: as the core's own bar for it
+  /// (`regenerateAvailable` false), no Retry Without Reasoning Effort.
+  func testAReadOnlyChatOffersNoRetryWithoutReasoningEffort() async {
+    var failed = Self.answer(offered: [], effortRefused: true)
+    failed.blocks = [MessageBlockDto(kind: .error, error: "reasoning_effort is not supported")]
+    let model = await shown([Self.question, failed], readOnly: true)
+    XCTAssertTrue(model.readOnly)
+    XCTAssertFalse(actions(model.rows[1]).contains(.retryWithoutEffort), "\(actions(model.rows[1]))")
   }
 
   /// The core reads the effort refusal for the message only, not for each

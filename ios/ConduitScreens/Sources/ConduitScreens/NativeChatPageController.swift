@@ -107,7 +107,7 @@
     let opened = OpenedPresentations()
 
     public private(set) var facts: ChatPageFacts
-    private let page: ChatPageContentController
+    let page: ChatPageContentController
     /// The app's open chat, from the page's first view until it has gone.
     private let model: TranscriptModel?
     private var dragging = false

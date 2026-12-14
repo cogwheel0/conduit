@@ -1295,7 +1295,7 @@ public final class TranscriptModel {
           // column's answer is not this page's to redo.
           allowsRegenerate: RegenerateOffer.allows(chatRegenerates: regenerates, answerModel: model)
             && row.columns.map { $0.columns.isEmpty || $0.columns[$0.shown].answerId == row.id } ?? true,
-          deleteAvailable: messageFacts.deletes,
+          regenerateAvailable: !readOnly, deleteAvailable: messageFacts.deletes,
           hasError: row.parts.contains { if case .block(let b) = $0 { b.kind == .error } else { false } },
           // The response reads as one, as Copy takes it: its text may be
           // on an earlier row than the one with the bar.
