@@ -165,10 +165,63 @@
         let key = key(index, width)
       else { return nil }
       if let made = layouts[key] { return made }
+      if shown.settled, let formulas = context?.formulas, Self.holdsInlineMath(text) {
+        let made = mathLayout(text, key, formulas, shown.renderer)
+        layouts[key] = made
+        return made
+      }
       let made = (shown.settled ? shown.renderer.layout(key) : nil) ?? ChunkTextLayout(text, width: width)
       if shown.settled { shown.renderer.store(made, key) }
       layouts[key] = made
       return made
+    }
+
+    // MARK: Maths inside a sentence
+
+    /// A segment with maths in a sentence, its formulas drawn as pictures
+    /// where they are made. Kept by the renderer under a key of its own once
+    /// every picture is in (a layout made ahead holds the TeX as written);
+    /// until then laid out again when a picture lands.
+    private func mathLayout(
+      _ text: NSAttributedString, _ key: SegmentKey, _ formulas: FormulaRenderer, _ renderer: ChunkRenderer
+    ) -> ChunkTextLayout {
+      let drawn = InlineMath.drawnKey(key, look: Self.look(traitCollection))
+      if let kept = renderer.layout(drawn) { return kept }
+      let resolved = InlineMathPictures.resolve(text, renderer: formulas, traits: traitCollection) { [weak self] in
+        self?.layouts = [:]
+        self?.setNeedsLayout()
+      }
+      let made = ChunkTextLayout(resolved.text, width: CGFloat(key.width))
+      if resolved.complete { renderer.store(made, drawn) }
+      return made
+    }
+
+    /// What a drawn formula's ink depends on besides the text size.
+    private static func look(_ traits: UITraitCollection) -> String {
+      "\(traits.userInterfaceStyle.rawValue) \(traits.accessibilityContrast.rawValue) \(traits.displayScale)"
+    }
+
+    /// A change of look or text size while it is on screen: its formulas
+    /// are drawn again in the new one (the layouts it holds keep the old ink).
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      guard let previous, shown != nil,
+        Self.look(previous) != Self.look(traitCollection) || Self.textSize(previous) != Self.textSize(traitCollection)
+      else { return }
+      layouts = [:]
+      setNeedsLayout()
+    }
+
+    private static func holdsInlineMath(_ text: NSAttributedString) -> Bool {
+      guard text.string.contains("$") else { return false }
+      var found = false
+      text.enumerateAttribute(InlineMath.key, in: NSRange(location: 0, length: text.length)) { value, _, stop in
+        if value != nil {
+          found = true
+          stop.pointee = true
+        }
+      }
+      return found
     }
 
     static func textSize(_ traits: UITraitCollection) -> String {
@@ -244,7 +297,16 @@
       textView.frame = piece.frame
       addSubview(textView)
       piece.isHidden = true
-      selecting = (textView, piece, layout.text)
+      // The segment as parsed, not as laid out: its formulas drawn as
+      // pictures are object characters there, and it is what the next
+      // `show` compares with.
+      let source = pieces.firstIndex { $0 === piece }.flatMap { index -> NSAttributedString? in
+        guard let shown, shown.segments.indices.contains(index), case .text(let text) = shown.segments[index] else {
+          return nil
+        }
+        return text
+      }
+      selecting = (textView, piece, source ?? layout.text)
       textView.layoutIfNeeded()
       guard textView.becomeFirstResponder(), let position = textView.closestPosition(to: point) else { return }
       textView.selectedTextRange =
@@ -346,7 +408,7 @@
     }
 
     static func textView() -> UITextView {
-      let view = UITextView(usingTextLayoutManager: true)
+      let view = InlineMathPictures.SelectingTextView(usingTextLayoutManager: true)
       view.isEditable = false
       view.isScrollEnabled = false
       view.scrollsToTop = false

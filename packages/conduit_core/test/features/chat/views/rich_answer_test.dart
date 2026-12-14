@@ -53,6 +53,16 @@ void main() {
     });
   }
 
+  // What the producer writes for maths inside a sentence: the native
+  // iPhone page lifts these same rows back out (`InlineMath`).
+  for (final c in _cases(_fixture('transcript/inline_math'), 'cases')) {
+    test('inline math ${c['name']}', () {
+      check(
+        normalizeTextForPlainMarkdown(c['input'] as String, hasSources: false),
+      ).equals(c['markdown'] as String);
+    });
+  }
+
   for (final c in _cases(_fixture('transcript/math_spans'), 'cases')) {
     test('math ${c['name']}', () {
       final math = LatexPreprocessor();

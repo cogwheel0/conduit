@@ -61,6 +61,10 @@
 
     private let model: TranscriptModel
     private var strings: ConduitStrings
+    /// The bar's Fork, Branch from Here and Undo Last Turn.
+    private lazy var historyActions = AnswerHistoryActions(client: model.client) { [weak model] in
+      (model?.chatId, model?.conversation ?? -1)
+    }
     private var collectionView: TranscriptCollectionView!
     private var dataSource: UICollectionViewDiffableDataSource<Int, String>!
     private var renderer = ChunkRenderer()
@@ -870,7 +874,8 @@
         },
         stopAnswer: { [weak self] answer in self?.onCompare?(.stop(answer)) },
         merge: { [weak self] in self?.onCompare?(.merge(rowId)) },
-        stopMerge: { [weak self] in self?.onCompare?(.stopMerge(rowId)) })
+        stopMerge: { [weak self] in self?.onCompare?(.stopMerge(rowId)) },
+        history: { [weak self] action in self?.history(action, rowId) })
     }
 
     /// The working directory changed: changed files are listed again.
@@ -995,9 +1000,40 @@
       present(popover, animated: true)
     }
 
+    /// The bar's Retry Without Reasoning Effort, Fork, Branch from Here and
+    /// Undo Last Turn: none asks first, as on Flutter's bar. A fork or a
+    /// branch opens the chat it made; an undo's chat is read again when the
+    /// host says it changed.
+    private func history(_ action: AnswerAction, _ rowId: String) {
+      guard let chatId = model.chatId else { return }
+      let actions = historyActions
+      let run: () async -> AnswerHistoryActions.Outcome
+      switch action {
+      case .retryWithoutEffort:
+        return regenerate(rowId, withoutReasoningEffort: true)
+      case .fork:
+        guard let target = model.forkTarget(of: rowId) else { return }
+        let openWebUi = model.chatFacts?.abilities.openWebUi == true
+        run = { await actions.fork(target, of: chatId, openWebUi: openWebUi) }
+      case .hermesBranch: run = { await actions.branch(rowId, of: chatId) }
+      case .hermesUndo: run = { await actions.undo(chatId) }
+      default: return
+      }
+      Task { [weak self] in
+        let outcome = await run()
+        guard let self else { return }
+        if let words = AnswerHistoryActions.words(outcome, strings: self.strings) { self.say?(words) }
+        switch outcome {
+        case .openChat(let id): self.handOff?(.openChat(id))
+        case .openSession(let id): self.handOff?(.openHermesSession(id))
+        default: break
+        }
+      }
+    }
+
     /// Regenerate on a response's bar: the whole response from its first
     /// row, as Flutter's does.
-    private func regenerate(_ rowId: String) {
+    private func regenerate(_ rowId: String, withoutReasoningEffort: Bool = false) {
       guard let row = rows[rowId] else { return }
       if temporaryChat() {
         handOff?(.stepAside)
@@ -1007,7 +1043,7 @@
       let conversation = model.conversation
       Task { [weak self] in
         do {
-          try await self?.model.regenerate(first)
+          try await self?.model.regenerate(first, withoutReasoningEffort: withoutReasoningEffort)
         } catch {
           // The answer stays as it was; the refusal says why, in the words
           // a refused send uses, while the same chat still shows.

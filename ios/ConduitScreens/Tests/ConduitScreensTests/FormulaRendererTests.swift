@@ -44,6 +44,35 @@ final class FormulaRendererTests: XCTestCase {
     XCTAssertEqual(renderer.known(key("\\frac{a}{b} + \\sqrt{x^2}")), .picture(picture))
   }
 
+  /// Maths inside a sentence is drawn smaller than the same formula on its
+  /// own, and says where its baseline is: part above, part below.
+  func testInlineMathKnowsItsBaseline() async throws {
+    let renderer = try renderer()
+    defer { renderer.drop() }
+    var inline = key("\\frac{a}{b}")
+    inline.display = false
+    guard case .picture(let line) = await renderer.render(inline),
+      case .picture(let alone) = await renderer.render(key("\\frac{a}{b}"))
+    else { return XCTFail("no pictures") }
+    XCTAssertLessThan(line.height, alone.height)
+    XCTAssertGreaterThan(line.ascent, 0)
+    XCTAssertLessThan(line.ascent, line.height)
+  }
+
+  /// Maths inside a sentence with a relation in it (`=`, where MathJax
+  /// would break a line) is one picture, as each formula of this answer is.
+  func testEveryInlineFormulaOfAnAnswerIsAPicture() async throws {
+    let renderer = try renderer()
+    defer { renderer.drop() }
+    for tex in ["v = \\sqrt{GM/r}", "r", "T", "2\\sqrt{2}", "a + b = c"] {
+      var inline = key(tex)
+      inline.display = false
+      let outcome = await renderer.render(inline)
+      guard case .picture(let picture) = outcome else { return XCTFail("\(tex): \(outcome)") }
+      XCTAssertGreaterThan(picture.width, 0, tex)
+    }
+  }
+
   /// A picture drawn in one look is not the one to show in another: dark
   /// ink on a dark page, or the text size before a change.
   func testAPictureIsForTheLookItWasDrawnIn() {
