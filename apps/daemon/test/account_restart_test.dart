@@ -15,6 +15,7 @@ void main() {
       'to that server', () async {
     final dir = Directory.systemTemp.createTempSync('account-restart');
     addTearDown(() => dir.delete(recursive: true));
+    addTearDown(PreferencesStore.debugReset);
     final first = await FakeOwuiAuthServer.start(users: const {});
     addTearDown(first.close);
     final second = await FakeOwuiAuthServer.start(users: const {});
