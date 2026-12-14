@@ -93,6 +93,47 @@ final class ChatPromptModelTests: XCTestCase {
     XCTAssertNil(model.deciding)
   }
 
+  func testADecisionOutInOneChatLeavesAnotherChatsPromptAnswerable() async {
+    changed(approval())
+    host.answer(Methods.ChatPromptsDecide.self, AcceptedResult(accepted: true))
+    host.hold(Methods.ChatPromptsDecide.self)
+    let slow = Task { await model.decide(approval().id, approved: true) }
+    let held = await host.untilHeld(Methods.ChatPromptsDecide.self)
+    XCTAssertTrue(held)
+
+    // The page opens another chat waiting on its own approval.
+    chatId = "chat-shed"
+    let shed = approval("saved:b-1:call-lamp", in: "chat-shed")
+    changed(shed, in: "chat-shed")
+    XCTAssertNil(model.deciding, "the other chat's card is not busy")
+    let pressed = Task { await model.decide(shed.id, approved: false) }
+    // Until the second call is out, at most a thousand turns: a condition,
+    // not a count of turns to hope through.
+    for _ in 0..<1_000 where host.count(Methods.ChatPromptsDecide.self) < 2 { await Task.yield() }
+    XCTAssertEqual(host.count(Methods.ChatPromptsDecide.self), 2, "the other chat's decision went")
+    XCTAssertEqual(model.deciding, shed.id)
+
+    // The first one's reply does not end the second's.
+    host.release(Methods.ChatPromptsDecide.self)
+    _ = await slow.value
+    XCTAssertEqual(model.deciding, shed.id)
+    host.release(Methods.ChatPromptsDecide.self)
+    let took = await pressed.value
+    XCTAssertTrue(took)
+    XCTAssertNil(model.deciding)
+  }
+
+  func testAPromptThatComesBackIsAnnouncedAgain() async {
+    changed(approval())
+    XCTAssertEqual(model.takeArrival(), .card(approval()))
+    // Another chat with nothing waiting, then this one again.
+    chatId = "chat-shed"
+    XCTAssertEqual(model.takeArrival(), .none)
+    chatId = "chat-greenhouse"
+    XCTAssertEqual(model.takeArrival(), .card(approval()), "a card that comes back is announced again")
+    XCTAssertEqual(model.takeArrival(), .none, "but once while it stays")
+  }
+
   func testAPressForAPromptThatIsNoLongerShownSendsNothing() async {
     changed(approval())
     changed(approval("saved:a-1:call-fan"))

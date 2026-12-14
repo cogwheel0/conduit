@@ -31,13 +31,21 @@ public final class ChatPromptModel {
   /// `chatPrompts.changed` events taken: a read from before the last one is
   /// older than what it carried.
   private var events = 0
-  /// The prompt a decision is out for.
-  public private(set) var deciding: String?
+  /// A prompt as it belongs: to its account and chat.
+  private struct Owned: Hashable {
+    var accounts: Int
+    var chatId: String
+    var promptId: String
+  }
+
+  /// The prompts a decision is out for, each its own: another chat's card
+  /// is not held up by it, and its reply ends only its own.
+  private var out: Set<Owned> = []
   /// The prompt whose decision failed: its card says so until it is pressed
   /// again or goes.
-  private var failedFor: String?
-  /// The prompt the page last said had arrived.
-  private var arrived: String?
+  private var failedFor: Owned?
+  /// The prompt the page last said had arrived, while it is shown.
+  private var arrived: Owned?
   /// Something shown changed.
   public var onChange: (() -> Void)?
 
@@ -61,14 +69,31 @@ public final class ChatPromptModel {
     }
   }
 
-  /// The last decision on the prompt shown failed.
-  public var failed: Bool { failedFor != nil && failedFor == prompt?.id }
+  /// The prompt shown, as it belongs.
+  private var owned: Owned? {
+    guard let prompt, let chatId = current() else { return nil }
+    return Owned(accounts: accounts, chatId: chatId, promptId: prompt.id)
+  }
 
-  /// The prompt shown, once each: what the page announces or steps aside
-  /// for when it arrives.
+  /// The prompt shown, while a decision on it is out.
+  public var deciding: String? {
+    guard let owned, out.contains(owned) else { return nil }
+    return owned.promptId
+  }
+
+  /// The last decision on the prompt shown failed.
+  public var failed: Bool { failedFor != nil && failedFor == owned }
+
+  /// The prompt shown, once each time it comes: what the page announces or
+  /// steps aside for when it arrives. One that leaves and comes back (the
+  /// page showed another chat meanwhile) arrives again.
   public func takeArrival() -> Shown {
-    guard let prompt, prompt.id != arrived else { return .none }
-    arrived = prompt.id
+    guard let owned else {
+      arrived = nil
+      return .none
+    }
+    guard owned != arrived else { return .none }
+    arrived = owned
     return shown
   }
 
@@ -94,28 +119,29 @@ public final class ChatPromptModel {
   /// cancels it). True once the services took it.
   @discardableResult
   public func decide(_ id: String, approved: Bool) async -> Bool {
-    guard deciding == nil, let chatId = current(), prompt?.id == id else { return false }
-    let accounts = accounts
-    deciding = id
-    failedFor = nil
+    guard let owned, owned.promptId == id, out.insert(owned).inserted else { return false }
+    if failedFor == owned { failedFor = nil }
     onChange?()
     defer {
-      deciding = nil
+      out.remove(owned)
       onChange?()
     }
     do {
       let result = try await client.call(
-        Methods.ChatPromptsDecide.self, ChatPromptDecision(chatId: chatId, promptId: id, approved: approved))
-      return result.accepted && self.accounts == accounts && current() == chatId
+        Methods.ChatPromptsDecide.self,
+        ChatPromptDecision(chatId: owned.chatId, promptId: id, approved: approved))
+      return result.accepted && self.owned == owned
     } catch {
-      if self.accounts == accounts, current() == chatId, prompt?.id == id { failedFor = id }
+      if self.owned == owned { failedFor = owned }
       return false
     }
   }
 
   private func take(_ state: ChatPromptState, _ accounts: Int) {
     held = (state.prompt, state.chatId, accounts)
-    if failedFor != state.prompt?.id { failedFor = nil }
+    if let failed = failedFor, failed.chatId == state.chatId, failed.promptId != state.prompt?.id {
+      failedFor = nil
+    }
     onChange?()
   }
 
