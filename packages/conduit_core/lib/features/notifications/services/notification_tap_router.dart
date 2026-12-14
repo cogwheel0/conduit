@@ -275,7 +275,7 @@ class NotificationTapRouter {
       case null || OpenWebUiAccountChangeResult.blockedByActiveReply:
         return false;
       case OpenWebUiAccountChangeResult.needsSignIn:
-        _navigator.openSignIn();
+        await _openSignInFor(accountId);
         return false;
       case OpenWebUiAccountChangeResult.done ||
           OpenWebUiAccountChangeResult.alreadyActive:
@@ -315,7 +315,7 @@ class NotificationTapRouter {
         return false;
       case PrimarySwitchResult.done:
         if (!hasSession) {
-          _navigator.openSignIn();
+          await _openSignInFor(accountId);
           return false;
         }
         if (!await _awaitSettledAccount(accountId)) return false;
@@ -330,6 +330,16 @@ class NotificationTapRouter {
           case null:
             return false;
         }
+    }
+  }
+
+  /// Opens sign-in for [accountId] only once it is the account in use and its
+  /// auth says it needs one. A switch that another auth attempt overtook
+  /// reports the same as a signed-out account, and opens nothing.
+  Future<void> _openSignInFor(String accountId) async {
+    if (await _awaitSettledAccount(accountId) &&
+        await _awaitSignedIn(accountId) == false) {
+      _navigator.openSignIn();
     }
   }
 

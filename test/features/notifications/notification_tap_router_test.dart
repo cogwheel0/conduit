@@ -331,11 +331,27 @@ void main() {
     });
 
     test('an account that needs a sign-in opens it, not the chat', () async {
-      final router = build(results: [OpenWebUiAccountChangeResult.needsSignIn]);
+      final router = build(
+        results: [OpenWebUiAccountChangeResult.needsSignIn],
+        authStatus: AuthStatus.unauthenticated,
+      );
       await router.openTap(
         tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
       );
       check(navigator.calls).deepEquals(['sign-in']);
+
+      // A switch another sign-in overtook says the same, but acct-2 never
+      // came into use: the signed-out account in use gets no sign-in.
+      final overtaken = build(
+        controller: _FakeAccounts([
+          OpenWebUiAccountChangeResult.needsSignIn,
+        ], onSwitched: (_) {}),
+        authStatus: AuthStatus.unauthenticated,
+      );
+      await overtaken.openTap(
+        tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
+      );
+      check(navigator.calls).isEmpty();
     });
 
     test('a removed account says so and switches nowhere', () async {
@@ -415,6 +431,7 @@ void main() {
           libreChat: true,
           primaryResults: [PrimarySwitchResult.done],
           signedOut: {'acct-2'},
+          authStatus: AuthStatus.unauthenticated,
         );
         await router.openTap(
           tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
