@@ -22,10 +22,11 @@
     private var asking: Task<Void, Never>?
     private var boxHeight: (width: CGFloat, height: CGFloat)?
     /// What it was last shown with, to show it again in the other theme.
-    private var shownWith: (scenes: DiagramScenes?, onAside: (() -> Void)?)?
+    private var shownWith: (scenes: DiagramScenes?, settled: Bool, onAside: (() -> Void)?)?
     /// The scene came, or was refused: the chunk lays out again.
     var onLanded: (() -> Void)?
-    /// Whether it says what the diagram holds, or only that it is one.
+    /// Whether its code box says its code (not inside an answer, whose words
+    /// the message says). A drawn diagram always says its words.
     var speaksBody = true {
       didSet {
         box.speaksBody = speaksBody
@@ -54,35 +55,36 @@
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func show(_ code: String, strings: ConduitStrings?, scenes: DiagramScenes?, onAside: (() -> Void)?) {
+    /// A diagram in a part of the answer still arriving (`settled` false)
+    /// is its code until that part settles: it was never asked for, so it
+    /// is not refused and offers no standard page.
+    func show(
+      _ code: String, strings: ConduitStrings?, scenes: DiagramScenes?, settled: Bool, onAside: (() -> Void)?
+    ) {
       self.code = code
       self.strings = strings
-      shownWith = (scenes, onAside)
+      shownWith = (scenes, settled, onAside)
       asking?.cancel()
       asking = nil
       let key = DiagramScenes.Key(code: code, dark: traitCollection.userInterfaceStyle == .dark)
-      guard let scenes else {
-        showCode(refused: true, onAside: onAside)
+      guard settled, let scenes else {
+        showCode(refused: false, onAside: onAside)
         return
       }
-      switch scenes.known(key) {
-      case .scene(let scene)?:
+      let known = scenes.known(key)
+      if case .scene(let scene)? = known {
         showScene(scene)
         return
-      case .refused?:
-        showCode(refused: true, onAside: onAside)
-        return
-      case .unanswered?, nil:
-        break
       }
-      showCode(refused: false, onAside: onAside)
+      showCode(refused: DiagramScenes.offersStandardPage(known, settled: settled), onAside: onAside)
+      guard known != .refused else { return }
       asking = Task { [weak self] in
         let outcome = await scenes.scene(key)
         guard let self, !Task.isCancelled, self.code == key.code else { return }
         switch outcome {
         case .scene(let scene): self.showScene(scene)
-        case .refused: self.showCode(refused: true, onAside: onAside)
-        case .unanswered: return
+        case .refused, .unanswered:
+          self.showCode(refused: DiagramScenes.offersStandardPage(outcome, settled: settled), onAside: onAside)
         }
         self.onLanded?()
       }
@@ -95,7 +97,7 @@
       guard previous?.userInterfaceStyle != traitCollection.userInterfaceStyle, !code.isEmpty,
         let shownWith
       else { return }
-      show(code, strings: strings, scenes: shownWith.scenes, onAside: shownWith.onAside)
+      show(code, strings: strings, scenes: shownWith.scenes, settled: shownWith.settled, onAside: shownWith.onAside)
       onLanded?()
     }
 
@@ -105,6 +107,8 @@
       asking = nil
       shown = nil
       picture.image = nil
+      // A view reused for another diagram starts at its leading edge.
+      scroll.contentOffset = .zero
       box.show(title: "", text: "")
     }
 
@@ -199,7 +203,9 @@
       let words = shown.map { scene in
         scene.scene.ops.compactMap { $0.kind == .text ? $0.text : nil }.joined(separator: ", ")
       }
-      scroll.accessibilityLabel = speaksBody && words?.isEmpty == false ? "\(name), \(words!)" : name
+      // Always its words: the message speaks the answer's text, where a
+      // diagram is its Mermaid code, never the labels it draws.
+      scroll.accessibilityLabel = words?.isEmpty == false ? "\(name), \(words!)" : name
       scroll.accessibilityCustomActions = strings.map { strings in
         [UIAccessibilityCustomAction(name: strings.copy) { [weak self] _ in
           self?.copyCode()

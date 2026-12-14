@@ -23,8 +23,13 @@ final class DiagramScenes {
   }
 
   private let client: ScreenHostClient?
-  private var known: [Key: Outcome] = [:]
+  private var scenes: [Key: Outcome] = [:]
   private var order: [Key] = []
+  /// Refused diagrams, kept apart from the scenes so the scenes' turnover
+  /// never asks for one again; bounded all the same.
+  private var refused: Set<Key> = []
+  private var refusedOrder: [Key] = []
+  static let keptRefusals = 512
   /// The call out for each key, owned here rather than by the view that
   /// asked first, and who waits on it. A view leaving drops only its own
   /// wait; the call is cancelled only once nobody waits.
@@ -36,13 +41,18 @@ final class DiagramScenes {
     self.client = client
   }
 
+  /// Whether a diagram shown as its code offers the standard page.
+  static func offersStandardPage(_ outcome: Outcome?, settled: Bool) -> Bool {
+    settled && outcome == .refused
+  }
+
   /// What is already known of `key`: its scene, or that it is refused.
-  func known(_ key: Key) -> Outcome? { known[key] }
+  func known(_ key: Key) -> Outcome? { refused.contains(key) ? .refused : scenes[key] }
 
   /// A cancelled caller gets `.unanswered` at once; the call goes on for
   /// the others.
   func scene(_ key: Key) async -> Outcome {
-    if let known = known[key] { return known }
+    if let known = known(key) { return known }
     guard let client else { return .unanswered }
     let id = UUID()
     return await withTaskCancellationHandler {
@@ -88,8 +98,14 @@ final class DiagramScenes {
   }
 
   private func keep(_ outcome: Outcome, for key: Key) {
-    known[key] = outcome
+    if outcome == .refused {
+      guard refused.insert(key).inserted else { return }
+      refusedOrder.append(key)
+      while refusedOrder.count > Self.keptRefusals { refused.remove(refusedOrder.removeFirst()) }
+      return
+    }
+    scenes[key] = outcome
     order.append(key)
-    while order.count > Self.kept { known[order.removeFirst()] = nil }
+    while order.count > Self.kept { scenes[order.removeFirst()] = nil }
   }
 }

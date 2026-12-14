@@ -62,7 +62,7 @@
             // Drawn once settled: a diagram still arriving shows as its code.
             diagram.onLanded = { [weak self] in self?.setNeedsLayout() }
             diagram.show(
-              code, strings: context?.strings, scenes: settled ? context?.diagrams : nil,
+              code, strings: context?.strings, scenes: context?.diagrams, settled: settled,
               onAside: context?.stepAside)
             continue
           }

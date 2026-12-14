@@ -65,6 +65,33 @@ final class DiagramScenesTests: XCTestCase {
     }
   }
 
+  /// A diagram offers the standard page only once the core refused it: not
+  /// while its part of the answer is still arriving (it was never asked),
+  /// not while it waits, and not when it could not be asked.
+  func testOnlyARefusedDiagramOffersTheStandardPage() {
+    XCTAssertFalse(DiagramScenes.offersStandardPage(nil, settled: false))
+    XCTAssertFalse(DiagramScenes.offersStandardPage(nil, settled: true))
+    XCTAssertFalse(DiagramScenes.offersStandardPage(.unanswered, settled: true))
+    XCTAssertFalse(DiagramScenes.offersStandardPage(.scene(scene), settled: true))
+    XCTAssertTrue(DiagramScenes.offersStandardPage(.refused, settled: true))
+  }
+
+  /// A refusal is kept for the page, however many scenes come after it.
+  func testARefusalOutlivesTheScenesKept() async {
+    host.fail(Methods.DiagramsRender.self, .invalidParams)
+    let scenes = DiagramScenes(client: host)
+    let refused = await scenes.scene(dock)
+    XCTAssertEqual(refused, .refused)
+    host.answer(Methods.DiagramsRender.self, scene)
+    for index in 0...DiagramScenes.kept {
+      _ = await scenes.scene(DiagramScenes.Key(code: "graph TD; Pier\(index)", dark: false))
+    }
+    let calls = host.count(Methods.DiagramsRender.self)
+    let again = await scenes.scene(dock)
+    XCTAssertEqual(again, .refused)
+    XCTAssertEqual(host.count(Methods.DiagramsRender.self), calls)
+  }
+
   /// Not answered (no host, the host not offering it, the connection down):
   /// it is asked again when it shows again.
   func testAnUnansweredDiagramIsAskedAgain() async {
