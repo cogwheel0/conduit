@@ -609,3 +609,10 @@ transcribeOnDeviceNeedsNewerIos
 transcribeOnDeviceLanguageNotSupported
 transcribeOnDeviceNotAvailable
 transcribeOnDeviceSpeechRecognitionOff
+
+# Chat page: an Open WebUI tool approval or confirmation above the message box
+# (lib/features/chat/widgets/openwebui_prompt_overlay.dart).
+hermesApprovalRequired
+confirm
+hermesApprovalDenyAction
+hermesApprovalApproveAction
