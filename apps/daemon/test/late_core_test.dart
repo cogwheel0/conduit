@@ -51,6 +51,7 @@ void main() {
         expect(await process.exitCode, 0);
         expect(await logs, contains('exited cleanly'));
       },
+      // Windows has no stop signal a child can catch: Process.kill ends it.
       skip: Platform.isWindows,
       timeout: const Timeout(Duration(minutes: 2)),
     );
