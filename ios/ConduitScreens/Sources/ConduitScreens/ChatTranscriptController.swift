@@ -1,7 +1,6 @@
 #if os(iOS)
   import ConduitProtocol
   import ConduitStrings
-  import QuickLook
   import SafariServices
   import UIKit
   import os
@@ -57,6 +56,8 @@
     /// sheet, which closes as the diff sheet does and holds the one web view.
     var embedDocuments: EmbedDocuments?
     private(set) weak var embedSheet: UINavigationController?
+    /// A message's files, opened over the list.
+    private var filePreviews: ChatFilePreviews?
 
     private let model: TranscriptModel
     private var strings: ConduitStrings
@@ -139,12 +140,36 @@
       model.onRows = { [weak self] in self?.rowsChanged() }
       model.onLive = { [weak self] in self?.liveChanged($0) }
       model.onOlderLoading = { [weak self] _ in self?.reconfigure([Self.olderItem]) }
+      setUpFiles()
       rowsChanged()
+    }
+
+    private func setUpFiles() {
+      let files = ChatFiles(client: model.client) { [weak model] in (model?.chatId, model?.conversation ?? -1) }
+      files.onChange = { [weak self] in self?.filesChanged() }
+      let previews = ChatFilePreviews(files: files, strings: strings)
+      previews.host = self
+      previews.stepAside = { [weak self] in self?.handOff?(.stepAside) }
+      previews.say = { [weak self] in self?.say?($0) }
+      filePreviews = previews
+    }
+
+    /// A file started or stopped arriving: its chip shows it.
+    private func filesChanged() {
+      reconfigure(
+        items.values.filter { item in
+          switch item.content {
+          case .questionFiles: true
+          case .block(let block, _): block.kind == .files
+          default: false
+          }
+        }.map(\.id))
     }
 
     func show(strings: ConduitStrings) {
       guard strings.localization != self.strings.localization else { return }
       self.strings = strings
+      filePreviews?.strings = strings
       guard isViewLoaded else { return }
       jump.accessibilityLabel = strings.scrollToBottom
       // A box's header holds words of the language: its height may change.
@@ -160,6 +185,7 @@
     func stop() {
       stopped = true
       formulas.drop()
+      filePreviews?.leave()
       displayLink?.invalidate()
       displayLink = nil
       landingFallback?.cancel()
@@ -250,6 +276,7 @@
         for sheet in [diffSheet, embedSheet] where sheet?.isBeingDismissed == false {
           sheet?.presentingViewController?.dismiss(animated: false)
         }
+        filePreviews?.leave()
       }
       var next: [String: TranscriptRow] = [:]
       for row in model.rows {
@@ -819,7 +846,8 @@
           self?.model.showVersion(of: rowId, step: step)
         },
         openSource: { [weak self] url in _ = self?.openAllowed(url) },
-        previewImage: { [weak self] file in self?.preview(file) },
+        openFile: { [weak self] file in self?.filePreviews?.open(file) },
+        fileOpening: { [weak self] file in self?.filePreviews?.isOpening(file) ?? false },
         regenerate: { [weak self] in self?.regenerate(rowId) },
         followUp: { [weak self] text in self?.onFollowUp?(text) },
         questionMenu: { [weak self] in self?.rows[rowId]?.menu ?? [] },
@@ -1146,31 +1174,6 @@
       }
     }
 
-    /// The one preview up, which owns its file until it goes.
-    private var previewSource: PreviewSource?
-
-    /// An image stored inline in the chat, in Quick Look.
-    private func preview(_ file: ChatFileDto) {
-      guard let data = InlineImage.data(file.dataUrl) else {
-        handOff?(.stepAside)
-        return
-      }
-      // Something is up already: nothing is written that could not show.
-      guard presentedViewController == nil else { return }
-      let name = file.name.isEmpty ? "image" : (file.name as NSString).lastPathComponent
-      let url = FileManager.default.temporaryDirectory.appendingPathComponent("conduit-preview-\(UUID().uuidString)-\(name)")
-      do { try data.write(to: url, options: .completeFileProtection) } catch { return }
-      let source = PreviewSource(url: url)
-      previewSource = source
-      let preview = QLPreviewController()
-      preview.dataSource = source
-      source.onDismiss = { [weak self, weak source] in
-        if self?.previewSource === source { self?.previewSource = nil }
-      }
-      preview.delegate = source
-      present(preview, animated: true)
-    }
-
     // MARK: VoiceOver
 
     /// Whether an item is an element with words of its own: a question, a
@@ -1269,48 +1272,6 @@
     let onFrame: (Double) -> Void
     init(_ onFrame: @escaping (Double) -> Void) { self.onFrame = onFrame }
     @objc func frame(_ link: CADisplayLink) { onFrame(link.timestamp) }
-  }
-
-  /// A Quick Look preview's one item, a file it owns: removed when the
-  /// preview goes, or with the source if it never showed.
-  private final class PreviewSource: NSObject, QLPreviewControllerDataSource,
-    QLPreviewControllerDelegate
-  {
-    let url: URL
-    var onDismiss: (() -> Void)?
-    init(url: URL) { self.url = url }
-    deinit { try? FileManager.default.removeItem(at: url) }
-    func previewControllerDidDismiss(_ controller: QLPreviewController) { onDismiss?() }
-    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
-    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
-      url as NSURL
-    }
-  }
-
-  /// An image stored in the chat itself, as a `data:` address.
-  enum InlineImage {
-    static func data(_ dataUrl: String?) -> Data? {
-      guard let dataUrl, dataUrl.hasPrefix("data:"), let comma = dataUrl.firstIndex(of: ",") else {
-        return nil
-      }
-      let header = dataUrl[..<comma]
-      guard header.hasSuffix(";base64") else { return nil }
-      return Data(base64Encoded: String(dataUrl[dataUrl.index(after: comma)...]), options: .ignoreUnknownCharacters)
-    }
-
-    /// A small picture of it, decoded at the size it is drawn.
-    static func thumbnail(_ data: Data, side: CGFloat) -> UIImage? {
-      guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-      let options: [CFString: Any] = [
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceThumbnailMaxPixelSize: side * UIScreen.main.scale,
-        kCGImageSourceCreateThumbnailWithTransform: true,
-      ]
-      guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
-        return nil
-      }
-      return UIImage(cgImage: image)
-    }
   }
 
   /// A whole answer in one text view, to select any part of it.
