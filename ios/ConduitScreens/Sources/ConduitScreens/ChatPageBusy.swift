@@ -251,11 +251,12 @@ extension ComposerRules {
       // Another gateway's queue: what the sheet shows of the last one goes.
       hermesQueue?.onConnectionChange = { [weak self] in self?.queueSheet?.close() }
       composer.onRedirect = { [weak self] in self?.redirectTapped() }
-      // The queue is read once the page's subscription names the chat, so
-      // no `queue.changed` after the read is missed.
+      // The queue and the prompt are read once the page's subscription names
+      // the chat, so no change told after the read is missed.
       model?.onSubscribed = { [weak self] in
         if let queue = self?.queue { Task { await queue.refresh() } }
         if let hermesQueue = self?.hermesQueue { Task { await hermesQueue.refresh() } }
+        if let prompt = self?.prompt { Task { await prompt.refresh() } }
       }
     }
 

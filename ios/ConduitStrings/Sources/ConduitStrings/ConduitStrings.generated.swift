@@ -502,6 +502,10 @@ extension ConduitStrings {
         "transcribeOnDeviceLanguageNotSupported": .text("Pro tento jazyk není k dispozici"),
         "transcribeOnDeviceNotAvailable": .text("Na tomto zařízení není k dispozici"),
         "transcribeOnDeviceSpeechRecognitionOff": .text("Rozpoznávání řeči je pro Conduit v Nastavení vypnuté"),
+        "hermesApprovalRequired": .text("Vyžaduje se schválení"),
+        "confirm": .text("Potvrdit"),
+        "hermesApprovalDenyAction": .text("Zamítnout"),
+        "hermesApprovalApproveAction": .text("Schválit"),
       ])
     case "de":
       return (.oneOther, [
@@ -994,6 +998,10 @@ extension ConduitStrings {
         "transcribeOnDeviceLanguageNotSupported": .text("Für diese Sprache nicht verfügbar"),
         "transcribeOnDeviceNotAvailable": .text("Auf diesem Gerät nicht verfügbar"),
         "transcribeOnDeviceSpeechRecognitionOff": .text("Spracherkennung ist für Conduit in den Einstellungen deaktiviert"),
+        "hermesApprovalRequired": .text("Freigabe erforderlich"),
+        "confirm": .text("Bestätigen"),
+        "hermesApprovalDenyAction": .text("Ablehnen"),
+        "hermesApprovalApproveAction": .text("Genehmigen"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -1486,6 +1494,10 @@ extension ConduitStrings {
         "transcribeOnDeviceLanguageNotSupported": .text("No disponible para este idioma"),
         "transcribeOnDeviceNotAvailable": .text("No disponible en este dispositivo"),
         "transcribeOnDeviceSpeechRecognitionOff": .text("El reconocimiento de voz está desactivado para Conduit en Ajustes"),
+        "hermesApprovalRequired": .text("Se requiere aprobación"),
+        "confirm": .text("Confirmar"),
+        "hermesApprovalDenyAction": .text("Denegar"),
+        "hermesApprovalApproveAction": .text("Aprobar"),
       ])
     case "fr":
       return (.french, [
@@ -1978,6 +1990,10 @@ extension ConduitStrings {
         "transcribeOnDeviceLanguageNotSupported": .text("Non disponible pour cette langue"),
         "transcribeOnDeviceNotAvailable": .text("Non disponible sur cet appareil"),
         "transcribeOnDeviceSpeechRecognitionOff": .text("La reconnaissance vocale est désactivée pour Conduit dans Réglages"),
+        "hermesApprovalRequired": .text("Approbation requise"),
+        "confirm": .text("Confirmer"),
+        "hermesApprovalDenyAction": .text("Refuser"),
+        "hermesApprovalApproveAction": .text("Approuver"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -2470,6 +2486,10 @@ extension ConduitStrings {
         "transcribeOnDeviceLanguageNotSupported": .text("Non disponibile per questa lingua"),
         "transcribeOnDeviceNotAvailable": .text("Non disponibile su questo dispositivo"),
         "transcribeOnDeviceSpeechRecognitionOff": .text("Il riconoscimento vocale è disattivato per Conduit in Impostazioni"),
+        "hermesApprovalRequired": .text("Approvazione richiesta"),
+        "confirm": .text("Conferma"),
+        "hermesApprovalDenyAction": .text("Rifiuta"),
+        "hermesApprovalApproveAction": .text("Approva"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -2962,6 +2982,10 @@ extension ConduitStrings {
         "transcribeOnDeviceLanguageNotSupported": .text("この言語では使用できません"),
         "transcribeOnDeviceNotAvailable": .text("このデバイスでは使用できません"),
         "transcribeOnDeviceSpeechRecognitionOff": .text("設定で Conduit の音声認識がオフになっています"),
+        "hermesApprovalRequired": .text("承認が必要です"),
+        "confirm": .text("確認"),
+        "hermesApprovalDenyAction": .text("拒否"),
+        "hermesApprovalApproveAction": .text("承認"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -3454,6 +3478,10 @@ extension ConduitStrings {
         "transcribeOnDeviceLanguageNotSupported": .text("이 언어에서는 사용할 수 없습니다"),
         "transcribeOnDeviceNotAvailable": .text("이 기기에서는 사용할 수 없습니다"),
         "transcribeOnDeviceSpeechRecognitionOff": .text("설정에서 Conduit의 음성 인식이 꺼져 있습니다"),
+        "hermesApprovalRequired": .text("승인 필요"),
+        "confirm": .text("확인"),
+        "hermesApprovalDenyAction": .text("거부"),
+        "hermesApprovalApproveAction": .text("승인"),
       ])
     case "nl":
       return (.oneOther, [
@@ -3946,6 +3974,10 @@ extension ConduitStrings {
         "transcribeOnDeviceLanguageNotSupported": .text("Niet beschikbaar voor deze taal"),
         "transcribeOnDeviceNotAvailable": .text("Niet beschikbaar op dit apparaat"),
         "transcribeOnDeviceSpeechRecognitionOff": .text("Spraakherkenning staat uit voor Conduit in Instellingen"),
+        "hermesApprovalRequired": .text("Toestemming vereist"),
+        "confirm": .text("Bevestigen"),
+        "hermesApprovalDenyAction": .text("Weigeren"),
+        "hermesApprovalApproveAction": .text("Goedkeuren"),
       ])
     case "pl":
       return (.polish, [
@@ -4438,6 +4470,10 @@ extension ConduitStrings {
         "transcribeOnDeviceLanguageNotSupported": .text("Niedostępne dla tego języka"),
         "transcribeOnDeviceNotAvailable": .text("Niedostępne na tym urządzeniu"),
         "transcribeOnDeviceSpeechRecognitionOff": .text("Rozpoznawanie mowy jest wyłączone dla Conduit w Ustawieniach"),
+        "hermesApprovalRequired": .text("Wymagana zgoda"),
+        "confirm": .text("Potwierdź"),
+        "hermesApprovalDenyAction": .text("Odrzuć"),
+        "hermesApprovalApproveAction": .text("Zatwierdź"),
       ])
     case "ru":
       return (.russian, [
@@ -4930,6 +4966,10 @@ extension ConduitStrings {
         "transcribeOnDeviceLanguageNotSupported": .text("Недоступно для этого языка"),
         "transcribeOnDeviceNotAvailable": .text("Недоступно на этом устройстве"),
         "transcribeOnDeviceSpeechRecognitionOff": .text("Распознавание речи для Conduit отключено в Настройках"),
+        "hermesApprovalRequired": .text("Требуется подтверждение"),
+        "confirm": .text("Подтвердить"),
+        "hermesApprovalDenyAction": .text("Отклонить"),
+        "hermesApprovalApproveAction": .text("Одобрить"),
       ])
     case "sk":
       return (.czech, [
@@ -5422,6 +5462,10 @@ extension ConduitStrings {
         "transcribeOnDeviceLanguageNotSupported": .text("Pre tento jazyk nie je k dispozícii"),
         "transcribeOnDeviceNotAvailable": .text("Na tomto zariadení nie je k dispozícii"),
         "transcribeOnDeviceSpeechRecognitionOff": .text("Rozpoznávanie reči je pre Conduit v Nastaveniach vypnuté"),
+        "hermesApprovalRequired": .text("Vyžaduje sa schválenie"),
+        "confirm": .text("Potvrdiť"),
+        "hermesApprovalDenyAction": .text("Zamietnuť"),
+        "hermesApprovalApproveAction": .text("Schváliť"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -5914,6 +5958,10 @@ extension ConduitStrings {
         "transcribeOnDeviceLanguageNotSupported": .text("此语言不可用"),
         "transcribeOnDeviceNotAvailable": .text("此设备不可用"),
         "transcribeOnDeviceSpeechRecognitionOff": .text("已在“设置”中为 Conduit 关闭语音识别"),
+        "hermesApprovalRequired": .text("需要批准"),
+        "confirm": .text("确认"),
+        "hermesApprovalDenyAction": .text("拒绝"),
+        "hermesApprovalApproveAction": .text("批准"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -6406,6 +6454,10 @@ extension ConduitStrings {
         "transcribeOnDeviceLanguageNotSupported": .text("此語言無法使用"),
         "transcribeOnDeviceNotAvailable": .text("此裝置無法使用"),
         "transcribeOnDeviceSpeechRecognitionOff": .text("已在「設定」中為 Conduit 關閉語音辨識"),
+        "hermesApprovalRequired": .text("需要核准"),
+        "confirm": .text("確認"),
+        "hermesApprovalDenyAction": .text("拒絕"),
+        "hermesApprovalApproveAction": .text("核准"),
       ])
     default:
       return (.oneOther, [
@@ -6898,6 +6950,10 @@ extension ConduitStrings {
         "transcribeOnDeviceLanguageNotSupported": .text("Not available for this language"),
         "transcribeOnDeviceNotAvailable": .text("Not available on this device"),
         "transcribeOnDeviceSpeechRecognitionOff": .text("Speech Recognition is off for Conduit in Settings"),
+        "hermesApprovalRequired": .text("Approval Required"),
+        "confirm": .text("Confirm"),
+        "hermesApprovalDenyAction": .text("Deny"),
+        "hermesApprovalApproveAction": .text("Approve"),
       ])
     }
   }
@@ -7346,6 +7402,10 @@ extension ConduitStrings {
     ("transcribeOnDeviceLanguageNotSupported", \.transcribeOnDeviceLanguageNotSupported),
     ("transcribeOnDeviceNotAvailable", \.transcribeOnDeviceNotAvailable),
     ("transcribeOnDeviceSpeechRecognitionOff", \.transcribeOnDeviceSpeechRecognitionOff),
+    ("hermesApprovalRequired", \.hermesApprovalRequired),
+    ("confirm", \.confirm),
+    ("hermesApprovalDenyAction", \.hermesApprovalDenyAction),
+    ("hermesApprovalApproveAction", \.hermesApprovalApproveAction),
   ]
 
   /// Archived
@@ -9886,4 +9946,24 @@ extension ConduitStrings {
   ///
   /// Under a dimmed Transcribe on Device for a saved recording: Speech Recognition is refused for the app in the system Settings.
   public var transcribeOnDeviceSpeechRecognitionOff: String { self.table.text("transcribeOnDeviceSpeechRecognitionOff") }
+
+  /// Approval Required
+  ///
+  /// Title of a Hermes human-approval request card.
+  public var hermesApprovalRequired: String { self.table.text("hermesApprovalRequired") }
+
+  /// Confirm
+  ///
+  /// Confirmation button label.
+  public var confirm: String { self.table.text("confirm") }
+
+  /// Deny
+  ///
+  /// Button that denies a Hermes request.
+  public var hermesApprovalDenyAction: String { self.table.text("hermesApprovalDenyAction") }
+
+  /// Approve
+  ///
+  /// Button that approves a Hermes request.
+  public var hermesApprovalApproveAction: String { self.table.text("hermesApprovalApproveAction") }
 }
