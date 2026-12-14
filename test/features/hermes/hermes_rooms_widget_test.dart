@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit/features/hermes/views/hermes_room_page.dart';
+import 'package:conduit/features/hermes/widgets/hermes_room_create_sheet.dart'
+    show HermesCodePointLengthFormatter;
 import 'package:conduit/features/hermes/widgets/hermes_room_timeline.dart';
 import 'package:conduit/features/hermes/widgets/hermes_rooms_section.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -356,6 +358,28 @@ void main() {
       check(entered).equals(heart * 100);
       check(entered.runes.length).equals(kMaxHermesRoomNameInput);
       check(submit().onPressed).isNotNull();
+
+      // An active IME composition past the limit is preserved until committed.
+      const formatter = HermesCodePointLengthFormatter(kMaxHermesRoomNameInput);
+      final base = 'a' * (kMaxHermesRoomNameInput - 1);
+      final composing = TextEditingValue(
+        text: '${base}ni',
+        selection: TextSelection.collapsed(offset: base.length + 2),
+        composing: TextRange(start: base.length, end: base.length + 2),
+      );
+      final kept = formatter.formatEditUpdate(
+        TextEditingValue(text: base),
+        composing,
+      );
+      check(kept).equals(composing);
+      final committed = formatter.formatEditUpdate(
+        kept,
+        TextEditingValue(
+          text: '${base}ni',
+          selection: TextSelection.collapsed(offset: base.length + 2),
+        ),
+      );
+      check(committed.text).equals('${base}n');
     });
 
     testWidgets('a picked bot the roster drops is not seated', (tester) async {

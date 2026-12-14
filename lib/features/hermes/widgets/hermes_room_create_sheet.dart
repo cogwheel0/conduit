@@ -31,6 +31,9 @@ final class HermesCodePointLengthFormatter extends TextInputFormatter {
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
+    if (newValue.composing.isValid && !newValue.composing.isCollapsed) {
+      return newValue;
+    }
     if (newValue.text.runes.length <= maxCodePoints) return newValue;
     if (oldValue.text.runes.length == maxCodePoints &&
         newValue.text.runes.length > oldValue.text.runes.length) {
