@@ -332,6 +332,26 @@ void main() {
   );
 
   test(
+    'a same-account refresh keeps the preview and the action in flight',
+    () async {
+      final data = DataService(container, files: files);
+      await data.summary();
+      api.hold = Completer<void>();
+      final archiving = data.archiveAll();
+      await api.reached.future;
+      final refreshed = data.summary();
+      expect((await data.unshareAll()).failure, 'failed');
+      api.hold!.complete();
+      expect((await archiving).failure, isNull);
+      await refreshed;
+      expect((await data.previewImport(_file)).count, 1);
+      await data.sync();
+      expect((await data.import(_file)).stored, 1);
+      expect(api.requests, ['archive', 'restore']);
+    },
+  );
+
+  test(
     'permissions returning across a switch cannot publish mixed summary counts',
     () async {
       requested = Completer<void>();

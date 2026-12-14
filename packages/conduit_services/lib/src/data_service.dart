@@ -95,15 +95,11 @@ final class DataService {
       accountSwitchCountProvider,
       (_, _) => _shown.clear(),
     );
-    final account = AccountScope.capture(_container);
-    late final _Shown shown;
-    final session = ChatDataSession(
-      _container,
-      files: files,
-      stillCurrent: () => identical(_shown[key], shown) && account.isCurrent,
-    );
-    shown = _Shown(session);
-    _shown[key] = shown;
+    // A refresh for the same account only updates the counts: an action in
+    // flight and a preview not yet restored stay this caller's.
+    final kept = _shown[key];
+    final shown = kept != null && kept.session.current ? kept : _start(key);
+    final session = shown.session;
     if (session.owner?.accountId == null) return const ChatDataSummary();
     try {
       if (sync) await session.sync();
@@ -127,6 +123,21 @@ final class DataService {
       if (error.failure == ChatDataControlsFailure.ownerChanged) throw _expired;
       rethrow;
     }
+  }
+
+  /// A new session for [key]; it ends when the caller closes, the account
+  /// switches, or a later summary finds it no longer current.
+  _Shown _start(Object key) {
+    final account = AccountScope.capture(_container);
+    late final _Shown shown;
+    shown = _Shown(
+      ChatDataSession(
+        _container,
+        files: files,
+        stillCurrent: () => identical(_shown[key], shown) && account.isCurrent,
+      ),
+    );
+    return _shown[key] = shown;
   }
 
   Future<DataActionResult> _act(
