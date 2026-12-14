@@ -194,6 +194,67 @@ void main() {
     },
   );
 
+  test('edited first questions keep full multi-line text instead of a graph preview', () async {
+    await signIn();
+    await answeredChat(pull: false);
+    const longMultiline =
+        'First line about drying stoneware bowls before bisque firing.\n\n'
+        '  Second paragraph with leading indentation and enough detail to '
+        'cross the one hundred sixty character preview cutoff without '
+        'losing line breaks or the closing words.';
+    expect(longMultiline.length, greaterThan(160));
+    final messages = serverMessages();
+    messages['long-root'] = <String, dynamic>{
+      'id': 'long-root',
+      'parentId': '',
+      'childrenIds': <String>[],
+      'role': 'user',
+      'content': longMultiline,
+      'timestamp': 1763000003,
+    };
+    messages['parts-root'] = <String, dynamic>{
+      'id': 'parts-root',
+      'parentId': '',
+      'childrenIds': <String>[],
+      'role': 'user',
+      'content': <Map<String, dynamic>>[
+        <String, dynamic>{'type': 'text', 'text': 'Line one\n'},
+        <String, dynamic>{
+          'type': 'image_url',
+          'image_url': <String, dynamic>{
+            'url': 'https://example.invalid/a.png',
+          },
+        },
+        <String, dynamic>{
+          'type': 'text',
+          'text':
+              'Line two with enough extra words to verify multipart '
+              'root questions are also returned verbatim past the '
+              'one hundred sixty character preview limit.',
+        },
+      ],
+      'timestamp': 1763000004,
+    };
+    await runtime.container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(chatId);
+
+    final initial = (await chats.get(chatId))!;
+    final question = initial.messages.first;
+    expect(question.siblingIds, ['glaze-q', 'long-root', 'parts-root']);
+    final byId = <String, String>{
+      for (final version in question.versions) version.id: version.content,
+    };
+    expect(byId['long-root'], longMultiline);
+    expect(
+      byId['parts-root'],
+      'Line one\n'
+      'Line two with enough extra words to verify multipart '
+      'root questions are also returned verbatim past the '
+      'one hundred sixty character preview limit.',
+    );
+  });
+
   test('Save puts the edited text on the server, the old text kept', () async {
     await signIn();
     await answeredChat();
