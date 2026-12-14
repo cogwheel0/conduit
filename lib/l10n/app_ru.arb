@@ -5488,6 +5488,8 @@
   "nativeChatPageLoadFailed": "Не удалось загрузить этот чат.",
   "nativeChatPageNotSent": "Не отправлено",
   "nativeChatPageOpensStandardPage": "Открывает обычную страницу чата.",
+  "nativeChatPageOpensFile": "Открывает файл.",
+  "nativeChatPageFileNotOpened": "Не удалось открыть файл.",
   "nativeChatPageEditing": "Редактирование",
   "nativeChatPageRemoveAttachment": "Удалить",
   "nativeChatPageAttachmentWaiting": "Ожидает загрузки",

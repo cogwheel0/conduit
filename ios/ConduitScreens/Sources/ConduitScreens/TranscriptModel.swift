@@ -153,7 +153,7 @@ public final class TranscriptModel {
   public var onLive: ((String) -> Void)?
   public var onMilestone: ((Milestone) -> Void)?
 
-  private let client: ScreenHostClient
+  let client: ScreenHostClient
   private let namesModels: Bool
   private let unnamedTool: String
   private let retryDelay: Duration

@@ -12458,6 +12458,14 @@
   "@nativeChatPageOpensStandardPage": {
     "description": "Spoken by VoiceOver after a control on the native iPhone chat page that leaves it for the app's usual chat page (for content the native page cannot show yet). A short sentence."
   },
+  "nativeChatPageOpensFile": "Opens the file.",
+  "@nativeChatPageOpensFile": {
+    "description": "Spoken by VoiceOver after a file's chip on the native iPhone chat page that opens the file in the system's viewer (Quick Look). A short sentence."
+  },
+  "nativeChatPageFileNotOpened": "The file couldn't be opened.",
+  "@nativeChatPageFileNotOpened": {
+    "description": "Notice on the native iPhone chat page when a file in a message could not be fetched from the server or shown (offline, removed, too large)."
+  },
   "nativeChatPageEditing": "Editing",
   "@nativeChatPageEditing": {
     "description": "Above the native iPhone chat page's message box while the person edits one of their own messages there: the box holds the message's text, and sending it sends the message again changed. Beside a Cancel button. One word."
