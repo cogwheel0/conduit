@@ -365,11 +365,12 @@ void main() {
       DirectRemoteModel(id: 'llama3.2', name: 'Llama 3.2'),
     ]);
     final reload = Completer<List<DirectConnectionProfile>>();
+    final profileLoadStarted = Completer<void>();
     final container = ProviderContainer(
       overrides: [
         directModelRegistryProvider.overrideWithValue(registry),
         directConnectionProfilesProvider.overrideWith(
-          () => _ReloadingDirectProfiles(reload.future),
+          () => _ReloadingDirectProfiles(reload.future, profileLoadStarted),
         ),
         modelsProvider.overrideWith(() => _FixedModels(minted)),
       ],
@@ -378,7 +379,7 @@ void main() {
     addTearDown(container.dispose);
 
     final listing = ModelsService(container).list();
-    await Future<void>.delayed(Duration.zero);
+    await profileLoadStarted.future;
     reload.complete(<DirectConnectionProfile>[profile]);
 
     final list = await listing;
@@ -394,12 +395,18 @@ void main() {
 
 final class _ReloadingDirectProfiles
     extends DirectConnectionProfilesController {
-  _ReloadingDirectProfiles(this._future);
+  _ReloadingDirectProfiles(this._future, this._started);
 
   final Future<List<DirectConnectionProfile>> _future;
+  final Completer<void> _started;
 
   @override
-  Future<List<DirectConnectionProfile>> build() => _future;
+  Future<List<DirectConnectionProfile>> build() {
+    if (!_started.isCompleted) {
+      _started.complete();
+    }
+    return _future;
+  }
 }
 
 final class _FixedModels extends Models {
