@@ -66,6 +66,23 @@ expect 'a form with a nested field reaches the client as it is' \
   "out['asked'][0]['requestedSchema']['properties']['mooring']['type'] == 'object'
    and out['result'] == ['The berth desk got: cancel']" < <(ask odd cancel)
 
+# Open WebUI offers an MCP server's tools to the model as `<server id>_<tool>`
+# (utils/middleware.py); the model must call the name it was offered.
+offered=$(python3 -I - "http://127.0.0.1:$port/v1/chat/completions" <<'PY'
+import json, sys, urllib.request
+tools = [{'type': 'function', 'function': {'name': n, 'parameters': {'type': 'object'}}}
+         for n in ('harbour_show_tides', 'harbour_book_berth')]
+body = json.dumps({'model': 'fake-model', 'stream': False, 'tools': tools,
+                   'messages': [{'role': 'user', 'content': 'berth'}]}).encode()
+request = urllib.request.Request(sys.argv[1], body, {'Content-Type': 'application/json'})
+answer = json.load(urllib.request.urlopen(request))
+calls = answer['choices'][0]['message'].get('tool_calls') or []
+print(' '.join(c['function']['name'] for c in calls) or 'none')
+PY
+)
+if [ "$offered" = harbour_book_berth ]; then echo 'ok    "berth" calls the tool by the name Open WebUI offers'; else
+  echo "FAIL  \"berth\" calls the tool by the name Open WebUI offers ($offered)"; failures=$((failures + 1)); fi
+
 page=$(python3 -I -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:$port/page/berth-agreement').status)")
 if [ "$page" = 200 ]; then echo 'ok    the page to open is served'; else
   echo "FAIL  the page to open is served ($page)"; failures=$((failures + 1)); fi

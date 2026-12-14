@@ -25,7 +25,8 @@ offers three models:
     asks for `/home/demo/tides.pdf` at page 2 instead;
   - "ask me": a call to Open WebUI's `ask_user` with two questions, then,
     answered, "You chose X and Y.";
-  - "berth", offered the MCP server's `book_berth`: a call to it, which asks
+  - "berth", offered the MCP server's `book_berth` (`harbour_book_berth`
+    through Open WebUI): a call to it, which asks
     for a form ("berth link": a page to open; "odd berth": a form no client
     can draw), then an answer quoting what the tool got back;
   - "plan the tasks": a call to `create_tasks` with three tasks, then a
@@ -1090,7 +1091,8 @@ class Handler(BaseHTTPRequestHandler):
         planned = called(after_user, 'create_tasks')
         ferry = fake_direct.ferry_tool(tool_names)
         ferried = tool_result(after_user, ferry) if ferry else None
-        booked = tool_result(after_user, fake_mcp_form.TOOL['name'])
+        berth = fake_mcp_form.offered_name(tool_names)
+        booked = tool_result(after_user, berth) if berth else None
         displayed = called(after_user, 'display_file')
         buoy = tool_result(after_user, 'read_buoy')
         # Open WebUI's builtin tools, offered with native function calling.
@@ -1232,9 +1234,9 @@ class Handler(BaseHTTPRequestHandler):
         elif 'ferry' in lower and ferry:
             call = tool_call(ferry, {'harbour': 'North'})
             text = ''
-        elif 'berth' in lower and fake_mcp_form.TOOL['name'] in tool_names:
+        elif 'berth' in lower and berth:
             kind = 'link' if 'berth link' in lower else 'odd' if 'odd berth' in lower else 'form'
-            call = tool_call(fake_mcp_form.TOOL['name'], {'kind': kind})
+            call = tool_call(berth, {'kind': kind})
             text = ''
         elif 'ask me' in lower and 'ask_user' in tool_names:
             call = tool_call('ask_user', ASK_USER)

@@ -82,6 +82,14 @@ _lock = threading.Lock()
 _waiting = {}
 
 
+def offered_name(tool_names):
+    """The name the model is offered `book_berth` under, if it is: Open WebUI
+    names an MCP server's tools `<server id>_<tool>` (`utils/middleware.py`,
+    `f'{server_id}_{tool_spec["name"]}'`); a direct fixture offers it bare."""
+    name = TOOL['name']
+    return next((n for n in tool_names if n == name or (n or '').endswith('_' + name)), None)
+
+
 def is_call(request):
     """Whether [request] (one JSON-RPC message) calls `book_berth`."""
     return (isinstance(request, dict) and request.get('method') == 'tools/call'
