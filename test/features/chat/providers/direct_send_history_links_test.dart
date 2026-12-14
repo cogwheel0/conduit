@@ -5,6 +5,10 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/mappers/conversation_assembler.dart'
+    show chatRowsFromDb;
+import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart' show OutboxKind;
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -43,6 +47,8 @@ import 'package:path/path.dart' as p;
 import 'package:conduit/platform/flutter_secure_key_value_store.dart';
 
 import 'package:conduit_core/testing.dart';
+
+part 'direct_retained_retry.dart';
 
 const _directDocumentTestKey = <int>[
   0,
@@ -746,53 +752,6 @@ final class _RotateAuthAfterTurnStartCommitRepository
   }
 }
 
-final class _FailFinalPersistOnce {
-  _FailFinalPersistOnce(this.finalContent);
-
-  final String finalContent;
-  var shouldFail = true;
-  var failures = 0;
-  var attempts = 0;
-}
-
-final class _FailFinalPersistOnceRepository extends ChatDatabaseRepository {
-  _FailFinalPersistOnceRepository({
-    required super.openWebUiDatabase,
-    required super.directLocalDatabase,
-    required this.control,
-  });
-
-  final _FailFinalPersistOnce control;
-
-  @override
-  Future<void> persistDirectMessages(
-    ChatDatabaseLocation location, {
-    required String chatId,
-    required List<MessageRowData> messages,
-    String? currentMessageId,
-    int? updatedAt,
-  }) async {
-    final isTarget = messages.any(
-      (message) =>
-          message.role == 'assistant' &&
-          message.content == control.finalContent,
-    );
-    if (isTarget) control.attempts++;
-    if (isTarget && control.shouldFail) {
-      control.shouldFail = false;
-      control.failures++;
-      throw StateError('injected failure before completion commit');
-    }
-    await super.persistDirectMessages(
-      location,
-      chatId: chatId,
-      messages: messages,
-      currentMessageId: currentMessageId,
-      updatedAt: updatedAt,
-    );
-  }
-}
-
 enum _OwnerLossMutation { tombstoneChat, deletePlaceholder }
 
 final class _OwnerInvalidatingRepository extends ChatDatabaseRepository {
@@ -1112,7 +1071,10 @@ Future<
     Conversation chat,
   })
 >
-_createRemappableDirectHarness(String suffix) async {
+_createRemappableDirectHarness(
+  String suffix, {
+  _FailFinalPersistOnce? failure,
+}) async {
   final db = AppDatabase(NativeDatabase.memory());
   addTearDown(db.close);
   final directLocal = AppDatabase(NativeDatabase.memory());
@@ -1153,6 +1115,14 @@ _createRemappableDirectHarness(String suffix) async {
       socketServiceProvider.overrideWithValue(null),
       appDatabaseProvider.overrideWithValue(db),
       directLocalDatabaseProvider.overrideWithValue(directLocal),
+      if (failure != null)
+        chatDatabaseRepositoryProvider.overrideWithValue(
+          _FailFinalPersistOnceRepository(
+            openWebUiDatabase: db,
+            directLocalDatabase: directLocal,
+            control: failure,
+          ),
+        ),
       directModelRegistryProvider.overrideWithValue(modelRegistry),
       directRunRegistryProvider.overrideWithValue(runRegistry),
       directConnectionProfilesProvider.overrideWith(() => _Profiles(profile)),
@@ -1179,6 +1149,7 @@ _createRemappableDirectHarness(String suffix) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  _retainedRetryTests();
 
   test(
     'OpenWebUI image resolution accepts case-insensitive MIME types',
