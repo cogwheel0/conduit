@@ -98,16 +98,20 @@ void main() {
       final state = NoteEditorPersistence()..dirty = row['initialEdit'] == true;
       final events = <String>[];
       var current = true;
+      var shown = 'local:tree';
       final result = await state.refresh(
         hadDraft: state.dirty,
-        current: () => current,
+        session: () => current,
+        target: () => shown,
         save: () async {
           events.add('save');
           state.dirty = false;
+          if (row['remapOnSave'] == true) shown = 'tree';
         },
         pull: () async {
           events.add('pull');
           current = row['sessionChange'] != true;
+          if (row['rebindDuringPull'] == true) shown = 'elm';
           if (row['offline'] == true) throw StateError('offline');
         },
         reconcile: () async {
@@ -136,7 +140,8 @@ void main() {
     Future<NoteRefreshResult> load(Future<Note?> Function() read) =>
         state.refresh(
           hadDraft: false,
-          current: () => true,
+          session: () => true,
+          target: () => null,
           save: () async {},
           pull: () async {},
           reconcile: () async {},
@@ -190,7 +195,8 @@ void main() {
         final published = <Note?>[];
         final refreshed = await state.refresh(
           hadDraft: false,
-          current: () => true,
+          session: () => true,
+          target: () => null,
           save: () async => fail('The editor was not dirty'),
           pull: () async {},
           reconcile: () async {},

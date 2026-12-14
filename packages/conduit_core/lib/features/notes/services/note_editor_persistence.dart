@@ -244,9 +244,15 @@ final class NoteEditorPersistence {
 
   /// A pull may remove the row even after the initial edit was flushed.
   /// In that case either the initial draft or later typing needs recovery.
+  ///
+  /// [target] names the note and page shown. It is taken after the flush, so
+  /// a flush that resolves an offline note to its server row, or settles a
+  /// removed page onto the main page, still refreshes; any later change, or
+  /// a change of [session], makes the refresh stale.
   Future<NoteRefreshResult> refresh({
     required bool hadDraft,
-    required bool Function() current,
+    required bool Function() session,
+    required Object? Function() target,
     required Future<void> Function() save,
     required Future<void> Function() pull,
     required Future<void> Function() reconcile,
@@ -255,12 +261,13 @@ final class NoteEditorPersistence {
     required void Function(Note?) publish,
   }) async {
     final ticket = ++_refresh;
-    bool active() => ticket == _refresh && current();
     if (dirty) {
       cancel();
       await save();
     }
-    if (!active()) return NoteRefreshResult.stale;
+    if (ticket != _refresh || !session()) return NoteRefreshResult.stale;
+    final shown = target();
+    bool active() => ticket == _refresh && session() && target() == shown;
     try {
       await pull();
       if (!active()) return NoteRefreshResult.stale;
