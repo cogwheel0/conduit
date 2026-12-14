@@ -241,16 +241,9 @@
 
     private func updateAccessibility() {
       let name = strings?.nativeChatPageDiagram ?? "diagram"
-      // A label drawn twice in a row (a sequence diagram's participant, at
-      // its top and bottom) is said once.
-      let words = shown.map { scene in
-        scene.scene.ops.compactMap { $0.kind == .text ? $0.text : nil }
-          .reduce(into: [String]()) { said, label in if said.last != label { said.append(label) } }
-          .joined(separator: ", ")
-      }
-      // Always its words: the message speaks the answer's text, where a
-      // diagram is its Mermaid code, never the labels it draws.
-      scroll.accessibilityLabel = words?.isEmpty == false ? "\(name), \(words!)" : name
+      let labels = shown.map { $0.scene.ops.compactMap { $0.kind == .text ? $0.text : nil } } ?? []
+      // Always its words: the message says only its name.
+      scroll.accessibilityLabel = TranscriptWords.elementLabel(name: name, diagram: labels)
       scroll.accessibilityCustomActions = strings.map { strings in
         [UIAccessibilityCustomAction(name: strings.copy) { [weak self] _ in
           self?.copyCode()

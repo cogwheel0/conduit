@@ -64,6 +64,20 @@ final class TranscriptWordsTests: XCTestCase {
     XCTAssertEqual(source, "Ferry route:\n\ngraph LR; Dock --> Isle\n\na^2 + b^2\n\nDone.")
   }
 
+  /// A message with a drawn display formula says "Formula" where it is;
+  /// the formula's own element, which follows, says its name and its
+  /// source. A diagram's element says its labels, a label drawn twice in a
+  /// row (a participant at its top and bottom) once.
+  func testADrawnFormulaIsSaidByItsElement() {
+    let chunk = item("a1/p1/c0", "a1", .chunk("Sides:\n\n$$a^2 + b^2 = c^2$$", settled: true))
+    let message = words.spoken(chunk, header: nil, leads: false, held: false, style: .standard, drawn: { $0 == 1 })
+    XCTAssertEqual(message, "Sides:\n\nFormula")
+    XCTAssertEqual(TranscriptWords.elementLabel(name: "Formula", formula: "a^2 + b^2 = c^2"), "Formula, a^2 + b^2 = c^2")
+    XCTAssertEqual(
+      TranscriptWords.elementLabel(name: "Diagram", diagram: ["Ferry", "Ferry", "Harbour", "Harbour", "Request berth"]),
+      "Diagram, Ferry, Harbour, Request berth")
+  }
+
   func testAQuestionOfFilesAloneIsHeardByItsFiles() {
     let words = TranscriptWords(ConduitStrings(languageTag: "en"))
     let files = [ChatFileDto(name: "shore.png", image: true), ChatFileDto(name: "tides.pdf")]

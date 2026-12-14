@@ -83,6 +83,22 @@ public struct TranscriptWords {
     }
   }
 
+  /// What a display formula drawn as a picture says as its own element:
+  /// its name, then its source, which the message does not say (`spoken`
+  /// says only its name). The element keeps the name though the message
+  /// said it: a finger that lands on the picture hears only the element.
+  public static func elementLabel(name: String, formula tex: String) -> String {
+    tex.isEmpty ? name : "\(name), \(tex)"
+  }
+
+  /// What a diagram drawn as a picture says as its own element: its name,
+  /// as a formula's, then its labels. A label drawn twice in a row (a
+  /// sequence diagram's participant, at its top and bottom) is said once.
+  public static func elementLabel(name: String, diagram labels: [String]) -> String {
+    let said = labels.reduce(into: [String]()) { said, label in if said.last != label { said.append(label) } }
+    return ([name] + said).joined(separator: ", ")
+  }
+
   /// Why a question sent from the page did not go, in the app's words.
   public func notSent(_ reason: NotSent) -> String {
     "\(strings.nativeChatPageNotSent) · \(refusal(reason))"
