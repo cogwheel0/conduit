@@ -35,6 +35,13 @@ final class FormulaRenderer: NSObject {
     var scale: Double
     /// CSS colour, made here from the text colour's components.
     var color: String
+
+    /// Whether a picture made for `other` looks right where this key is
+    /// asked for: the same ink, size and scale. One that does not (the look
+    /// changed while it was on screen) is asked for again.
+    func sameLook(as other: Key) -> Bool {
+      color == other.color && size == other.size && scale == other.scale
+    }
   }
 
   struct Picture: Equatable, Sendable {
