@@ -1,7 +1,13 @@
+import 'dart:async';
+
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -9,15 +15,18 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
-import 'package:conduit_core/features/chat/providers/chat_providers.dart';
-import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
-import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
+import 'package:conduit_core/sync/chat_adapter.dart';
+import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/clock.dart';
+import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/pull_sync.dart';
+import 'package:conduit_core/sync/push_sync.dart';
+import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
-
-import 'package:conduit_core/testing.dart';
 
 final class _ActiveConversation extends ActiveConversationNotifier {
   @override
@@ -167,6 +176,11 @@ void main() {
       overrides: [
         activeConversationProvider.overrideWith(_ActiveConversation.new),
         ...openWebUiStorageOpenOverrides(database: serverDb),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        reviewerModeProvider.overrideWithValue(false),
+        legacyConversationCachePurgerProvider.overrideWith(
+          (ref) => () async {},
+        ),
         directLocalDatabaseProvider.overrideWithValue(directDb),
         apiServiceProvider.overrideWithValue(api),
         socketServiceProvider.overrideWithValue(socket),
@@ -175,6 +189,257 @@ void main() {
     addTearDown(container.dispose);
     return container;
   }
+
+  for (final storage in [
+    ChatStorageKind.openWebUi,
+    ChatStorageKind.directLocal,
+  ]) {
+    for (final direct in [
+      true,
+      if (storage == ChatStorageKind.openWebUi) false,
+    ]) {
+      for (final timing in [
+        'during',
+        'before',
+        if (storage == ChatStorageKind.openWebUi) 'after',
+      ]) {
+        test(
+          'completion keeps envelope for $storage direct=$direct sync=$timing',
+          () async {
+            const id = 'sky-map';
+            final local = storage == ChatStorageKind.directLocal;
+            final db = local ? directDb : serverDb;
+            final active = _conversation(id, storage, 'Stars', streaming: true);
+            final rows = _rows(id, active.messages.single.id, 'Stars', 1);
+            if (local) {
+              await db.chatsDao.upsertLocalOnlyChat(rows: rows);
+            } else {
+              await db.chatsDao.upsertServerChat(rows: rows);
+            }
+            final container = containerFor(_CountingApi(), _CountingSocket());
+            final locks = container.read(chatLocksProvider);
+            final pinned = timing != 'before';
+            final server = FakeOpenWebUiServer(nowEpochSeconds: () => 10);
+            final client = FakeSyncApiClient(server);
+            final remapper = IdRemapper(db);
+            addTearDown(remapper.dispose);
+            final pull = PullSync(
+              client: client,
+              db: db,
+              locks: locks,
+              remapper: remapper,
+            );
+            final adapter = ChatAdapter(
+              pull: pull,
+              push: PushSync(
+                client: client,
+                db: db,
+                chatLocks: locks,
+                folderLocks: FolderLocks(),
+                clock: const SystemSyncClock(),
+                remapper: remapper,
+              ),
+            );
+            server.seedChat(
+              id: id,
+              blob: {...ChatBlobMapper.rowsToBlob(rows), 'title': 'Orbits'},
+              createdAt: 1,
+              updatedAt: 5,
+              pinned: pinned,
+              archived: true,
+              folderId: 'atlas',
+            );
+            Future<void> change() async {
+              if (local) {
+                await locks.runExclusive(
+                  id,
+                  () => db.chatsDao.updateLocalOnlyEnvelope(
+                    id,
+                    title: const Value('Orbits'),
+                    folderId: const Value('atlas'),
+                    pinned: Value(pinned),
+                    archived: const Value(true),
+                  ),
+                );
+              } else {
+                await adapter.mergeServer(server.getChatById(id)!);
+              }
+            }
+
+            if (timing == 'before') await change();
+            await container.read(conversationsProvider.future);
+            container.read(activeConversationProvider.notifier).set(active);
+            final notifier = container.read(chatMessagesProvider.notifier);
+            notifier.setMessages(active.messages);
+            Future<void>? syncing;
+            await locks.runExclusive(id, () async {
+              if (timing == 'during') syncing = change();
+              if (direct) {
+                notifier.completeDirectStreamingMessage(
+                  active.messages.single,
+                  ownerConversationId: directRunOwnerScopeForTest(
+                    container,
+                    active,
+                  ),
+                );
+              } else {
+                notifier.completeStreamingUi();
+              }
+              expect(
+                container.read(chatMessagesProvider).single.isStreaming,
+                isFalse,
+              );
+            });
+            await syncing;
+            if (!local) {
+              await locks.runExclusive(
+                id,
+                () => db.chatsDao.appendMessagesWithUpdateOp(
+                  chatId: id,
+                  messages: rows.messages,
+                  enqueueCompletion: false,
+                ),
+              );
+              final op = (await db.outboxDao.pendingForChat(id)).single;
+              await adapter.pushOp(op);
+              await db.outboxDao.markDone(op.seq);
+              final remote = server.getChatById(id)!;
+              expect(
+                [
+                  remote['pinned'],
+                  remote['archived'],
+                  remote['folder_id'],
+                  remote['title'],
+                ],
+                [pinned, true, 'atlas', 'Orbits'],
+              );
+              if (timing == 'after') await pull.pullChat(id);
+            }
+            final row = (await locks.runExclusive(
+              id,
+              () => db.chatsDao.getChat(id),
+            ))!;
+            expect(
+              [row.pinned, row.archived, row.folderId, row.title],
+              [pinned, true, 'atlas', 'Orbits'],
+            );
+            if (timing == 'before') {
+              expect(
+                container
+                    .read(conversationsProvider)
+                    .value!
+                    .where((c) => c.id == id),
+                isEmpty,
+              );
+            }
+          },
+        );
+      }
+    }
+  }
+
+  test(
+    'finishStreaming dates the chat and keeps its confirmed folder',
+    () async {
+      const id = 'kelp';
+      await serverDb.chatsDao.upsertServerChat(
+        rows: ChatBlobMapper.blobToRows(
+          chatId: id,
+          title: id,
+          folderId: 'confirmed',
+          createdAt: 1,
+          updatedAt: 1,
+          blob: {
+            'title': id,
+            'history': {'messages': {}},
+          },
+        ),
+      );
+      final container = containerFor(_CountingApi(), _CountingSocket());
+      final summary = (await container.read(conversationsProvider.future))
+          .singleWhere((c) => c.id == id);
+      expect(summary.folderId, 'confirmed');
+      final active = _conversation(
+        id,
+        ChatStorageKind.openWebUi,
+        'Fronds',
+        streaming: true,
+      ).copyWith(folderId: 'unconfirmed');
+      container.read(activeConversationProvider.notifier).set(active);
+      final notifier = container.read(chatMessagesProvider.notifier);
+      notifier.setMessages(active.messages);
+
+      final reloaded = Completer<void>();
+      ChatRow? persisted;
+      bool matchesPersisted(AsyncValue<List<Conversation>> value) {
+        final target = persisted;
+        if (target == null) return false;
+        final item = value.asData?.value.where((c) => c.id == id).firstOrNull;
+        return item != null &&
+            item.updatedAt.millisecondsSinceEpoch == target.updatedAt * 1000 &&
+            item.folderId == target.folderId;
+      }
+
+      final sub = container.listen(conversationsProvider, (_, next) {
+        if (matchesPersisted(next) && !reloaded.isCompleted) {
+          reloaded.complete();
+        }
+      });
+      addTearDown(sub.close);
+
+      notifier.finishStreaming();
+      await container.read(chatLocksProvider).runExclusive(id, () async {});
+      final row = (await serverDb.chatsDao.getChat(id))!;
+      persisted = row;
+      if (!matchesPersisted(container.read(conversationsProvider))) {
+        await reloaded.future;
+      }
+
+      // The list reloads from the row, which keeps whole seconds.
+      final dated =
+          container
+              .read(activeConversationProvider)!
+              .updatedAt
+              .millisecondsSinceEpoch ~/
+          1000;
+      final listed = container
+          .read(conversationsProvider)
+          .requireValue
+          .singleWhere((c) => c.id == id);
+      expect(listed.updatedAt.millisecondsSinceEpoch ~/ 1000, dated);
+      expect(listed.folderId, 'confirmed');
+      expect(listed.messages, isEmpty);
+      expect(row.updatedAt, dated);
+      expect(row.folderId, 'confirmed');
+    },
+  );
+
+  test('a queued list stub never undoes committed on-device edits', () async {
+    const id = 'globe';
+    final stale = _conversation(id, ChatStorageKind.directLocal, 'Maps');
+    final selection = conversationScopedId(stale);
+    await directDb.chatsDao.upsertLocalOnlyChat(
+      rows: _rows(id, 'map', 'Maps', 1),
+    );
+    final container = containerFor(_CountingApi(), _CountingSocket());
+    await container.read(conversationsProvider.future);
+    final locks = container.read(chatLocksProvider);
+    late Future<List<void>> mutations;
+    late Future<ChatRow?> observed;
+    await locks.runExclusive(id, () async {
+      mutations = Future.wait([
+        renameDirectLocalConversation(container, selection, 'Islands'),
+        pinConversation(container, selection, true),
+        archiveConversation(container, selection, true),
+      ]);
+      container.read(conversationsProvider.notifier).upsertConversation(stale);
+      // Already queued before any follow-up list write can hide a revert.
+      observed = locks.runExclusive(id, () => directDb.chatsDao.getChat(id));
+    });
+    await mutations;
+    final row = (await observed)!;
+    expect([row.title, row.pinned, row.archived], ['Islands', true, true]);
+  });
 
   test(
     'same raw id switches state and DB watch by storage provenance',

@@ -5,7 +5,8 @@ import 'package:drift/drift.dart';
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart'
-    show OutboxKind, kFolderExpandedKey;
+    show OutboxKind, kFolderExpandedKey, ChatUpdateEdits;
+import 'package:conduit_core/database/daos/outbox_update_edits.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/models/chat_comparison.dart'
@@ -41,11 +42,8 @@ const int _sqliteVariableBatchSize = 900;
 /// same id (REQ §10). Constructor injection only — no Riverpod here, mirroring
 /// [PullSync].
 ///
-/// §3.iii is the governing invariant: createChat and updateChat ALWAYS send
-/// the COMPLETE blob reconstructed live from rows via
-/// [ChatBlobMapper.rowsToBlob] at push time. Outbox payloads are empty; the
-/// blob is never snapshotted at enqueue, so the latest committed rows are what
-/// reach the server even after coalescing collapsed several ops into one.
+/// Rebuild messages from live rows. Updates carry only the intent to edit
+/// particular fields, never a snapshot of their values.
 class PushSync {
   PushSync({
     required SyncApiClient client,
@@ -195,6 +193,7 @@ class PushSync {
         await _clearDirty(
           chatId: pushed.serverId,
           messageIds: pushed.capturedMessageIds,
+          chatRow: !await _db.outboxDao.hasUnconfirmedUpdate(pushed.serverId),
           serverUpdatedAt: pushed.serverUpdatedAt,
         );
       });
@@ -205,18 +204,14 @@ class PushSync {
 
   // ---- updateChat (§3.iii + §7.2) ----
 
-  /// Pushes the FULL reconstructed blob for [chatId] and applies the
-  /// dirty/serverUpdatedAt rule. The entire reconstruct -> POST -> clear runs
-  /// under one lock span, so no stream-echo can interleave: "rows dirtied
-  /// mid-flight stay dirty" holds because only the captured snapshot's dirty
-  /// is cleared.
-  ///
-  /// CONFLICT GATE (§7.2, Phase 2 stub per §11): pushUpdateChat does NOT
-  /// re-pull, and it refuses to push envelope-only stubs. Once a full body pull
-  /// has set `bodySynced=true`, the current rows are the merged result; this
-  /// reconstructs from those rows (which already overlay local dirty edits) and
-  /// pushes the complete blob.
-  Future<void> pushUpdateChat(String chatId) async {
+  /// Rebuild the message history and edited fields under the chat lock.
+  /// The drainer passes the claimed op's edits. Another update may be
+  /// waiting by the time this push acquires the lock.
+  Future<void> pushUpdateChat(
+    String chatId, {
+    ChatUpdateEdits? edits,
+    int? opSeq,
+  }) async {
     final client = _ownedClient(chatId);
     await _chatLocks.runExclusive(chatId, () async {
       final chat = await _db.chatsDao.getChat(chatId);
@@ -229,7 +224,10 @@ class PushSync {
           'updateChat deferred until body sync completes: $chatId',
         );
       }
-      if (chat.folderId != null && chat.folderId!.startsWith('local:')) {
+      final edit = edits ?? await _db.outboxDao.pendingChatEdits(chatId);
+      if (edit.folder &&
+          chat.folderId != null &&
+          chat.folderId!.startsWith('local:')) {
         DebugLogger.log(
           'update-defer-local-folder',
           scope: 'sync/push',
@@ -271,10 +269,21 @@ class PushSync {
         stop,
       )).withHistoryFromMessagesList();
 
-      var resp = await client.updateChat(
-        chatId,
-        ChatBlobMapper.rowsToBlob(_forServer(rows)),
-      );
+      Map<String, dynamic> updateBlob() {
+        final blob = ChatBlobMapper.rowsToBlob(_forServer(rows));
+        if (!edit.legacy) {
+          if (edit.title) {
+            blob['title'] = chat.title;
+          } else {
+            blob.remove('title');
+          }
+          if (!edit.params) blob.remove('params');
+          if (!edit.models) blob.remove('models');
+        }
+        return blob;
+      }
+
+      var resp = await client.updateChat(chatId, updateBlob());
       if (resp == null) {
         // 404: chat gone server-side. Phase 2 treats this as terminal (log +
         // let the drainer markDone); Phase 3 reconciles.
@@ -311,10 +320,7 @@ class PushSync {
           before: before,
           ours: {...settled, ...kept},
         );
-        final again = await client.updateChat(
-          chatId,
-          ChatBlobMapper.rowsToBlob(_forServer(rows)),
-        );
+        final again = await client.updateChat(chatId, updateBlob());
         if (again == null) {
           DebugLogger.warning(
             'update-404',
@@ -361,9 +367,24 @@ class PushSync {
         final serverFolderId = resp['folder_id'] is String
             ? resp['folder_id'] as String
             : null;
-        final movedFolder = chat.folderId != serverFolderId;
+        var movedFolder = edit.folder && chat.folderId != serverFolderId;
+        if (movedFolder &&
+            !edit.pin &&
+            opSeq != null &&
+            resp['pinned'] == true) {
+          // The move clears the server's pin. Its op owns the pin from here,
+          // so a retry after the move landed still puts it back.
+          await _db.transaction(() async {
+            await _db.chatsDao.updateEnvelope(
+              chatId,
+              pinned: const Value(true),
+            );
+            await _db.outboxDao.addUpdateChatEdits(opSeq, const {'pinEdit'});
+          });
+        }
         if (movedFolder &&
             await client.moveChatToFolder(chatId, chat.folderId) == null) {
+          movedFolder = false;
           // Open WebUI answers 404 for a folder it no longer has (a missing
           // chat is a 401): the chat stays where the server keeps it, here
           // too, or every later push would ask again.
@@ -382,15 +403,18 @@ class PushSync {
         // copy is stale).
         final serverPinned = movedFolder ? false : resp['pinned'] == true;
         final serverArchived = resp['archived'] == true;
-        final needsPinCheck = chat.pinned != serverPinned;
-        final needsArchiveCheck = chat.archived != serverArchived;
+        final desiredPin = edit.pin ? chat.pinned : resp['pinned'] == true;
+        final needsPinCheck =
+            (edit.pin || movedFolder) && desiredPin != serverPinned;
+        final needsArchiveCheck =
+            edit.archive && chat.archived != serverArchived;
 
         if (needsPinCheck && !needsArchiveCheck) {
           // Pin lives in a join table; confirm against /pinned (authoritative)
           // rather than the ChatResponse copy. This path intentionally skips
           // getChatRaw; no archive liveness check is needed for a pin-only
           // delta.
-          await _setChatPinned(client, chatId, desired: chat.pinned);
+          await _setChatPinned(client, chatId, desired: desiredPin);
         } else if (needsArchiveCheck) {
           // A liveness fetch is needed only for archive reconciliation: the
           // archive flag rides the ChatResponse, while pin has a dedicated
@@ -398,7 +422,7 @@ class PushSync {
           final liveRaw = await client.getChatRaw(chatId);
           if (liveRaw != null) {
             if (needsPinCheck) {
-              await _setChatPinned(client, chatId, desired: chat.pinned);
+              await _setChatPinned(client, chatId, desired: desiredPin);
             }
             await _setChatArchived(
               client,
@@ -452,6 +476,13 @@ class PushSync {
         await _clearDirty(
           chatId: chatId,
           messageIds: sent,
+          // New work can queue after claim but before this lock was taken.
+          chatRow:
+              opSeq == null ||
+              !await _db.outboxDao.hasUnconfirmedUpdate(
+                chatId,
+                exceptSeq: opSeq,
+              ),
           serverUpdatedAt: serverUpdatedAt,
         );
         // Text it took from the server's copy (marked, so a failed attempt's

@@ -1215,6 +1215,7 @@ Future<void> _listLibreChatChat(
     await (ref.read(libreChatChatLocksProvider) as ChatLocks).runExclusive(
       conversationId,
       () => database.chatsDao.upsertEnvelopeStub(
+        activityOnlyIfPresent: true,
         id: conversationId,
         title: conversation.title,
         createdAt: seconds,

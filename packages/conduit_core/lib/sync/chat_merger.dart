@@ -11,6 +11,7 @@
 library;
 
 import '../database/mappers/chat_blob_mapper.dart';
+import 'chat_update_edits.dart';
 
 /// Which §7.4 branch produced a [ChatMergeResult].
 enum MergeOutcome {
@@ -108,6 +109,7 @@ ChatMergeResult mergeChat({
   required int base,
   required bool chatEnvelopeDirty,
   required Set<String> dirtyMessageIds,
+  ChatUpdateEdits? edits,
   bool localParamsEdited = false,
   bool localBranchChosen = false,
 }) {
@@ -166,8 +168,9 @@ ChatMergeResult mergeChat({
     base: base,
     chatEnvelopeDirty: chatEnvelopeDirty,
     dirtyMessageIds: dirtyMessageIds,
-    localParamsEdited: localParamsEdited,
-    localBranchChosen: localBranchChosen,
+    edits: edits,
+    localParamsEdited: edits?.params ?? localParamsEdited,
+    localBranchChosen: edits?.branch ?? localBranchChosen,
   );
 }
 
@@ -177,6 +180,7 @@ ChatMergeResult _threeWay({
   required int base,
   required bool chatEnvelopeDirty,
   required Set<String> dirtyMessageIds,
+  required ChatUpdateEdits? edits,
   required bool localParamsEdited,
   required bool localBranchChosen,
 }) {
@@ -291,17 +295,14 @@ ChatMergeResult _threeWay({
       ? local.historyHadCurrentId
       : server.historyHadCurrentId;
 
-  // (d) METADATA LWW (title/folderId/pinned/archived) — decided per whole
-  // envelope: chatEnvelopeDirty → local envelope wins, else server.
-  final envelopeFromLocal = chatEnvelopeDirty;
-  final envelopeSource = envelopeFromLocal ? local.chat : server.chat;
-
+  // Older queues have no field list and used the whole dirty envelope.
+  bool keep(bool? edited) => chatEnvelopeDirty && (edited ?? true);
   final mergedChat = ChatRowData(
     id: server.chat.id,
-    title: envelopeSource.title,
-    folderId: envelopeSource.folderId,
-    pinned: envelopeSource.pinned,
-    archived: envelopeSource.archived,
+    title: keep(edits?.title) ? local.chat.title : server.chat.title,
+    folderId: keep(edits?.folder) ? local.chat.folderId : server.chat.folderId,
+    pinned: keep(edits?.pin) ? local.chat.pinned : server.chat.pinned,
+    archived: keep(edits?.archive) ? local.chat.archived : server.chat.archived,
     currentMessageId: currentId,
     // (f) createdAt is immutable → keep server's. updatedAt stays at base's
     // worth of local-ness: the merged row is dirty and will be re-pushed; B is
@@ -317,7 +318,9 @@ ChatMergeResult _threeWay({
     // push this client's stale params over another client's newer ones.
     rawExtra: <String, dynamic>{
       ...server.chat.rawExtra,
-      if (envelopeFromLocal &&
+      if (edits?.models == true && local.chat.rawExtra.containsKey('models'))
+        'models': local.chat.rawExtra['models'],
+      if (chatEnvelopeDirty &&
           localParamsEdited &&
           local.chat.rawExtra.containsKey('params'))
         'params': local.chat.rawExtra['params'],

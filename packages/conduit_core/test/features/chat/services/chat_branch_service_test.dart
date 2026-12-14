@@ -438,7 +438,7 @@ void main() {
         check(ops).length.equals(1);
         check(ops.single.kind).equals('updateChat');
         check(jsonDecode(ops.single.payload) as Map)
-            .deepEquals({'branchEdit': true});
+            .deepEquals({'v': 2, 'branchEdit': true});
         check(await db.outboxDao.hasPendingBranchEdit('c1')).isTrue();
         check(await db.outboxDao.hasPendingParamsEdit('c1')).isFalse();
         // Every message, its children order and its unknown keys are untouched,

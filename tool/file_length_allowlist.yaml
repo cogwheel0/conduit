@@ -106,7 +106,6 @@ files:
   packages/conduit_core/lib/auth/auth_state_manager.dart: 6341
   packages/conduit_core/lib/auth/openwebui_server_address.dart: 1607
   packages/conduit_core/lib/database/daos/chats_dao.dart: 4147
-  packages/conduit_core/lib/database/daos/outbox_dao.dart: 1516
   packages/conduit_core/lib/features/chat/providers/chat_comparison_controller.dart: 1996
   packages/conduit_core/lib/features/chat/providers/chat_direct_turns.dart: 2021
   packages/conduit_core/lib/features/chat/providers/chat_hermes_turns.dart: 3183

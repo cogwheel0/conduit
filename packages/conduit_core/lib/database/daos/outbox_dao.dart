@@ -6,11 +6,14 @@ import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import '../../sync/chat_update_edits.dart';
 import '../../sync/id_remapper.dart' show createChatContentHash;
 import '../app_database.dart';
 import '../mappers/conversation_assembler.dart';
 import '../mappers/note_mapper.dart';
 import '../tables/outbox.dart';
+
+export '../../sync/chat_update_edits.dart';
 
 part 'outbox_dao.g.dart';
 
@@ -228,21 +231,6 @@ class RequestCompletionPayload {
   }
 }
 
-/// Outbox op statuses (A2).
-/// Payload key of an `updateChat` op that records a local edit of the chat's
-/// own generation `params` (see [OutboxDao.hasPendingParamsEdit]).
-const String kUpdateChatParamsEditKey = 'paramsEdit';
-
-/// Payload key of an `updateChat` op that records an explicit local choice of
-/// the chat's active branch (see [OutboxDao.hasPendingBranchEdit]).
-const String kUpdateChatBranchEditKey = 'branchEdit';
-
-/// Every flag an `updateChat` payload may carry.
-const Set<String> kUpdateChatEditFlagKeys = <String>{
-  kUpdateChatParamsEditKey,
-  kUpdateChatBranchEditKey,
-};
-
 /// Payload key of a `deleteMessages` op: the ids of the messages to delete.
 const String kDeleteMessagesIdsKey = 'messageIds';
 
@@ -290,6 +278,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     String? contentHash,
   }) async {
     _validatePayload(kind, payload, contentHash);
+    if (kind == OutboxKind.updateChat) payload = {'v': 2, ...payload};
 
     final decision = await _coalesce(
       kind: kind,
@@ -930,8 +919,8 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// local `params` over the server's: a dirty envelope alone only says
   /// something changed locally (a title, a folder), not that the generation
   /// settings did.
-  Future<bool> hasPendingParamsEdit(String chatId) =>
-      _hasPendingUpdateFlag(chatId, kUpdateChatParamsEditKey);
+  Future<bool> hasPendingParamsEdit(String chatId) async =>
+      (await pendingChatEdits(chatId)).params;
 
   /// Whether an `updateChat` op that has not yet been confirmed by the server
   /// (pending, in flight, or parked as failed) records an explicit local choice
@@ -939,14 +928,14 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// `currentId` over the server's: a dirty envelope alone only says something
   /// changed locally (a title, a folder), and an unchanged message row says
   /// nothing about which leaf the user picked.
-  Future<bool> hasPendingBranchEdit(String chatId) =>
-      _hasPendingUpdateFlag(chatId, kUpdateChatBranchEditKey);
+  Future<bool> hasPendingBranchEdit(String chatId) async =>
+      (await pendingChatEdits(chatId)).branch;
 
   /// Whether an `updateChat` op for [chatId] has not yet been confirmed by the
   /// server (pending, in flight, or parked as failed): a local change the
   /// server may not hold.
-  Future<bool> hasUnconfirmedUpdate(String chatId) async =>
-      (await _updateOpsFor(chatId)).isNotEmpty;
+  Future<bool> hasUnconfirmedUpdate(String chatId, {int? exceptSeq}) async =>
+      (await _updateOpsFor(chatId)).any((op) => op.seq != exceptSeq);
 
   /// The messages of chat [chatId] that a `deleteMessages` op has still to
   /// delete on the server (pending, in flight, or parked as failed). The
@@ -1020,10 +1009,10 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     });
   }
 
-  Future<bool> _hasPendingUpdateFlag(String chatId, String flag) async {
-    final ops = await _updateOpsFor(chatId);
-    return ops.any((op) => _decodePayload(op.payload)[flag] == true);
-  }
+  Future<ChatUpdateEdits> pendingChatEdits(String chatId) async =>
+      ChatUpdateEdits.union(
+        (await _updateOpsFor(chatId)).map((op) => op.payload),
+      );
 
   Future<List<OutboxOp>> _updateOpsFor(String chatId) =>
       (select(outboxOps)..where(
@@ -1125,7 +1114,13 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         final create = chatId.startsWith('local:')
             ? newestOfKind(OutboxKind.createChat)
             : null;
-        if (create != null) {
+        // A create carries the original blob title and cannot settle
+        // a queued rename, move or toggle.
+        if (create != null &&
+            !payload.containsKey('titleEdit') &&
+            !payload.containsKey('folderEdit') &&
+            !payload.containsKey('pinEdit') &&
+            !payload.containsKey('archiveEdit')) {
           return _CoalesceDecision(
             insert: false,
             survivorSeq: create.seq,
@@ -1134,14 +1129,18 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         }
         final update = newestOfKind(OutboxKind.updateChat);
         if (update != null) {
-          // The survivor keeps any params-edit evidence it already carries; a
-          // later title-only update must not erase it.
+          final prior = ChatUpdateEdits.decode(update.payload);
           return _CoalesceDecision(
             insert: false,
             survivorSeq: update.seq,
-            mergedPayload: payload.isEmpty
-                ? null
-                : <String, dynamic>{..._decodePayload(update.payload), ...payload},
+            mergedPayload: {
+              if (!prior.legacy) 'v': 2,
+              for (final flag in prior.flags) flag: true,
+              for (final flag in payload.keys.where(
+                kUpdateChatEditFlagKeys.contains,
+              ))
+                flag: true,
+            },
           );
         }
         return const _CoalesceDecision(insert: true);
@@ -1397,19 +1396,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         );
         break;
       case OutboxKind.updateChat:
-        // Rows are rebuilt at push time, so the payload carries no data. The
-        // optional flags only record that the chat's own `params` were edited
-        // or its active branch was chosen locally, which a pull needs to know
-        // to keep them.
-        _require(
-          payload.entries.every(
-            (entry) =>
-                kUpdateChatEditFlagKeys.contains(entry.key) &&
-                entry.value == true,
-          ),
-          'updateChat payload must be empty or only flag a params or '
-          'branch edit',
-        );
+        ChatUpdateEdits.validate(payload);
         break;
       case OutboxKind.deleteChat:
         _require(payload.isEmpty, '${kind.name} payload must be empty');

@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 
 import '../database/app_database.dart';
+import '../database/daos/outbox_dao.dart';
 import '../database/mappers/chat_blob_mapper.dart';
 import '../database/mappers/conversation_assembler.dart';
 
@@ -228,8 +229,7 @@ class IdRemapper {
       }
 
       // (a) INSERT a row at serverId copying every column from the local row,
-      // stamping the server timestamps + clearing dirty for the chat envelope
-      // (message dirty is decided per-row by the push handler, not here).
+      // stamping server timestamps and keeping any outstanding edits dirty.
       await _insertChatCopy(
         from: local,
         newId: serverId,
@@ -519,9 +519,7 @@ class IdRemapper {
             createdAt: serverCreatedAt,
             updatedAt: serverUpdatedAt,
             serverUpdatedAt: Value(serverUpdatedAt),
-            // The chat envelope is now server-acknowledged; the push handler
-            // clears message dirty per its captured snapshot.
-            dirty: const Value(false),
+            dirty: Value(await _db.outboxDao.hasUnconfirmedUpdate(from.id)),
             deleted: Value(from.deleted),
             bodySynced: Value(from.bodySynced),
             rawExtra: Value(from.rawExtra),
@@ -592,13 +590,25 @@ class IdRemapper {
         );
   }
 
-  Future<void> _rewriteChatsFolderId(String fromId, String toId) {
-    return _db.customUpdate(
-      'UPDATE chats SET folder_id = ? WHERE folder_id = ?',
-      variables: [Variable.withString(toId), Variable.withString(fromId)],
-      updates: {_db.chats},
-      updateKind: UpdateKind.update,
-    );
+  Future<void> _rewriteChatsFolderId(String fromId, String toId) async {
+    final affected =
+        await (_db.selectOnly(_db.chats)
+              ..addColumns([_db.chats.id])
+              ..where(
+                _db.chats.folderId.equals(fromId) &
+                    _db.chats.deleted.equals(false),
+              ))
+            .map((row) => row.read(_db.chats.id)!)
+            .get();
+    await (_db.update(_db.chats)..where((t) => t.folderId.equals(fromId)))
+        .write(ChatsCompanion(folderId: Value(toId), dirty: const Value(true)));
+    for (final id in affected) {
+      await _db.outboxDao.enqueue(
+        kind: OutboxKind.updateChat,
+        chatId: id,
+        payload: const {'folderEdit': true},
+      );
+    }
   }
 
   /// Repoints nested child folders whose `parent_id` points at the remapped

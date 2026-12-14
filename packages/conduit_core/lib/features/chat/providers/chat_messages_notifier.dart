@@ -2143,10 +2143,8 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     final lease = manager.tryAcquireLease(location.database);
     var persisted = false;
     try {
-      // A null lease is expected for provider-test databases that were not
-      // opened by DatabaseManager. For a managed database it means close or
-      // deletion has already claimed the executor, so a retained retry must
-      // wait for a later adoption against the reopened location.
+      // Only unmanaged test databases can persist without a lease. A managed
+      // database being closed must wait for adoption after reopening.
       if (managedDatabase && lease == null) return;
       if (!registry.retainedFinalizedOutputIsCurrent(output)) return;
       SyncEngine? capturedSyncEngine;
@@ -2166,6 +2164,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         ref,
         owner: owner,
         assistant: output.message,
+        retainedRetry: true,
         isCurrentGeneration: () =>
             registry.retainedFinalizedOutputIsCurrent(output),
       );
@@ -6299,27 +6298,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       // Skip conversations list update for temporary chats
       if (!isTemporaryChat(activeConversation.id)) {
         try {
-          final conversationsAsync = ref.read(conversationsProvider);
-          Conversation? summary;
-          conversationsAsync.maybeWhen(
-            data: (conversations) {
-              for (final conversation in conversations) {
-                if (isSameStoredConversation(conversation, updatedActive)) {
-                  summary = conversation;
-                  break;
-                }
-              }
-            },
-            orElse: () {},
-          );
-          final updatedSummary =
-              (summary ?? updatedActive.copyWith(messages: const [])).copyWith(
-                updatedAt: updatedActive.updatedAt,
-              );
-
           ref
               .read(conversationsProvider.notifier)
-              .upsertConversation(updatedSummary.copyWith(messages: const []));
+              .recordActivity(updatedActive);
         } catch (_) {}
       }
     }

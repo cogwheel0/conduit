@@ -95,7 +95,10 @@ void main() {
       check(chat.dirty).isTrue();
       check(chat.updatedAt).equals(9);
       check(await ops()).deepEquals([
-        {'kind': OutboxKind.updateChat.name, 'payload': <String, dynamic>{}},
+        {
+          'kind': OutboxKind.updateChat.name,
+          'payload': <String, dynamic>{'v': 2},
+        },
       ]);
     });
 
@@ -158,7 +161,7 @@ void main() {
       check(await ops()).deepEquals([
         {
           'kind': OutboxKind.updateChat.name,
-          'payload': {kUpdateChatBranchEditKey: true},
+          'payload': {'v': 2, kUpdateChatBranchEditKey: true},
         },
       ]);
     });
@@ -223,7 +226,7 @@ void main() {
       check(await ops()).deepEquals([
         {
           'kind': OutboxKind.updateChat.name,
-          'payload': {kUpdateChatBranchEditKey: true},
+          'payload': {'v': 2, kUpdateChatBranchEditKey: true},
         },
       ]);
     });

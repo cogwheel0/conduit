@@ -459,7 +459,7 @@ class Conversations extends _$Conversations {
       updated.add(preparedConversation);
     }
     _replaceState(updated);
-    _writeEnvelopeStub(preparedConversation);
+    _writeEnvelope(preparedConversation);
   }
 
   void upsertConversations(
@@ -471,10 +471,30 @@ class Conversations extends _$Conversations {
     }
   }
 
+  void recordActivity(Conversation active) {
+    final current = state.asData?.value;
+    final index = current?.indexWhere(
+      (c) => isSameStoredConversation(c, active),
+    );
+    if (current == null || index == null || index < 0) {
+      // Not listed yet: the stored row still moves up, and nothing else of
+      // this copy is written.
+      _writeEnvelope(active, activityOnly: true);
+      return;
+    }
+    final summary = current[index].copyWith(
+      updatedAt: active.updatedAt,
+      messages: const [],
+    );
+    _replaceState([...current]..[index] = summary);
+    _writeEnvelope(summary, before: current[index]);
+  }
+
   void updateConversation(
     String id,
     Conversation Function(Conversation conversation) transform, {
     bool trustFolderConversation = false,
+    bool alreadyStored = false,
   }) {
     final current = state.asData?.value;
     final index = current == null
@@ -497,7 +517,7 @@ class Conversations extends _$Conversations {
     }
     final updated = <Conversation>[...current]..[index] = transformed;
     _replaceState(updated);
-    _writeEnvelopeUpdate(transformed);
+    if (!alreadyStored) _writeEnvelope(transformed, before: existing);
   }
 
   void _requestConversationReconcilePull({required String action}) {
@@ -1008,7 +1028,11 @@ class Conversations extends _$Conversations {
     state = AsyncData<List<Conversation>>(_sortByUpdatedAt(conversations));
   }
 
-  void _writeEnvelopeStub(Conversation conversation) {
+  void _writeEnvelope(
+    Conversation conversation, {
+    Conversation? before,
+    bool activityOnly = false,
+  }) {
     // A LibreChat chat's rows are written by its own sync and mutations, in
     // its account's database; never here, and never to Open WebUI's.
     if (isLibreChatConversation(conversation)) return;
@@ -1031,79 +1055,66 @@ class Conversations extends _$Conversations {
     unawaited(
       locks
           .runExclusive(conversation.id, () async {
-            if (directLocal) {
-              return db.chatsDao.updateLocalOnlyEnvelope(
-                conversation.id,
-                title: Value(conversation.title),
+            if (before == null) {
+              if (activityOnly ||
+                  directLocal ||
+                  locks.generation != queuedGeneration) {
+                return db.chatsDao.touchActivity(
+                  conversation.id,
+                  _epochSecondsOf(conversation.updatedAt),
+                );
+              }
+              return db.chatsDao.upsertEnvelopeStub(
+                id: conversation.id,
+                title: conversation.title,
+                createdAt: _epochSecondsOf(conversation.createdAt),
+                updatedAt: _epochSecondsOf(conversation.updatedAt),
+                pinned: conversation.pinned,
+                archived: conversation.archived,
                 folderId: Value(conversation.folderId),
-                pinned: Value(conversation.pinned),
-                archived: Value(conversation.archived),
-                updatedAt: Value(_epochSecondsOf(conversation.updatedAt)),
+                lastReadAt: lastReadAt == null
+                    ? null
+                    : _epochSecondsOf(lastReadAt),
+                activityOnlyIfPresent: true,
               );
             }
-            if (locks.generation != queuedGeneration &&
-                await db.chatsDao.getChat(conversation.id) == null) {
+            final stored = await db.chatsDao.getChat(conversation.id);
+            if (stored == null || stored.deleted) return;
+            final date = _epochSecondsOf(conversation.updatedAt);
+            final title =
+                before.title != conversation.title &&
+                stored.title != conversation.title;
+            final folder =
+                before.folderId != conversation.folderId &&
+                stored.folderId != conversation.folderId;
+            final pin =
+                before.pinned != conversation.pinned &&
+                stored.pinned != conversation.pinned;
+            final archive =
+                before.archived != conversation.archived &&
+                stored.archived != conversation.archived;
+            final activity =
+                before.updatedAt != conversation.updatedAt &&
+                date > stored.updatedAt;
+            if (!title && !folder && !pin && !archive) {
+              if (activity) {
+                await db.chatsDao.touchActivity(conversation.id, date);
+              }
               return;
             }
-            return db.chatsDao.upsertEnvelopeStub(
-              id: conversation.id,
-              title: conversation.title,
-              createdAt: _epochSecondsOf(conversation.createdAt),
-              updatedAt: _epochSecondsOf(conversation.updatedAt),
-              pinned: conversation.pinned,
-              archived: conversation.archived,
-              folderId: Value(conversation.folderId),
-              lastReadAt: lastReadAt == null
-                  ? null
-                  : _epochSecondsOf(lastReadAt),
-              keepTitleWrittenHere: true,
+            await db.chatsDao.updateEnvelope(
+              conversation.id,
+              title: title ? Value(conversation.title) : const Value.absent(),
+              folderId: folder
+                  ? Value(conversation.folderId)
+                  : const Value.absent(),
+              pinned: pin ? Value(conversation.pinned) : const Value.absent(),
+              archived: archive
+                  ? Value(conversation.archived)
+                  : const Value.absent(),
+              updatedAt: activity ? Value(date) : const Value.absent(),
+              keepTitleWrittenHere: !directLocal,
             );
-          })
-          .then((_) => folderConversationRefresh.bumpIfMounted())
-          .catchError((Object error, StackTrace stackTrace) {
-            DebugLogger.error(
-              'envelope-stub-failed',
-              scope: 'conversations',
-              error: error,
-              stackTrace: stackTrace,
-              data: {'id': conversation.id},
-            );
-          }),
-    );
-  }
-
-  void _writeEnvelopeUpdate(Conversation conversation) {
-    if (isLibreChatConversation(conversation)) return;
-    final directLocal = isDirectLocalConversation(conversation);
-    final db = directLocal
-        ? ref.read(directLocalDatabaseProvider)
-        : ref.read(appDatabaseProvider);
-    if (db == null || isTemporaryChat(conversation.id)) return;
-    final locks = ref.read(chatLocksProvider);
-    final folderConversationRefresh = ref.read(
-      _folderConversationRefreshTickProvider.notifier,
-    );
-    unawaited(
-      locks
-          .runExclusive(conversation.id, () {
-            return directLocal
-                ? db.chatsDao.updateLocalOnlyEnvelope(
-                    conversation.id,
-                    title: Value(conversation.title),
-                    folderId: Value(conversation.folderId),
-                    pinned: Value(conversation.pinned),
-                    archived: Value(conversation.archived),
-                    updatedAt: Value(_epochSecondsOf(conversation.updatedAt)),
-                  )
-                : db.chatsDao.updateEnvelope(
-                    conversation.id,
-                    title: Value(conversation.title),
-                    folderId: Value(conversation.folderId),
-                    pinned: Value(conversation.pinned),
-                    archived: Value(conversation.archived),
-                    updatedAt: Value(_epochSecondsOf(conversation.updatedAt)),
-                    keepTitleWrittenHere: true,
-                  );
           })
           .then((_) => folderConversationRefresh.bumpIfMounted())
           .catchError((Object error, StackTrace stackTrace) {

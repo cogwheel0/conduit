@@ -148,9 +148,7 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
     ),
   );
   ref.read(activeConversationProvider.notifier).set(updatedConversation);
-  ref
-      .read(conversationsProvider.notifier)
-      .updateConversation(updatedConversation.id, (_) => updatedConversation);
+  ref.read(conversationsProvider.notifier).recordActivity(updatedConversation);
 
   final api = ref.read(apiServiceProvider);
   if (api == null || isTemporaryChat(updatedConversation.id)) {
@@ -201,10 +199,7 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
     ref.read(activeConversationProvider.notifier).set(restoredConversation);
     ref
         .read(conversationsProvider.notifier)
-        .updateConversation(
-          restoredConversation.id,
-          (_) => restoredConversation,
-        );
+        .recordActivity(restoredConversation);
     return ChatMessageDeleteOutcome.persistFailed;
   }
   // Deleted on the server. A view closed meanwhile (an account change closes

@@ -1912,6 +1912,7 @@ Future<void> _saveConversationLocally(dynamic ref) async {
       final ChatLocks locks = ref.read(chatLocksProvider);
       await locks.runExclusive(updatedConversation.id, () async {
         await db.chatsDao.upsertEnvelopeStub(
+          activityOnlyIfPresent: true,
           id: updatedConversation.id,
           title: updatedConversation.title,
           createdAt:

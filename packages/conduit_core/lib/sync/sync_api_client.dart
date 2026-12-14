@@ -170,11 +170,9 @@ abstract interface class SyncApiClient {
 
   /// POST `/api/v1/chats/{id}` body `{chat: fullBlob}`.
   ///
-  /// [fullBlob] is the COMPLETE `rowsToBlob` blob (§3.iii — NEVER partial: the
-  /// route does a shallow top-level merge, so an omitted top-level key
-  /// silently keeps the stale server value). Returns the `ChatResponse` map;
-  /// null on 404 (chat gone). 401/403 (not owner) throws
-  /// [SyncTerminalException].
+  /// Open WebUI merges history and retains omitted top-level keys, so
+  /// [fullBlob] can leave unedited fields on the server. Returns null on
+  /// 404. A refused session throws [SyncTerminalException].
   Future<Map<String, dynamic>?> updateChat(
     String id,
     Map<String, dynamic> fullBlob,

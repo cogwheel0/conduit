@@ -973,6 +973,15 @@ void main() {
   });
 
   group('pushUpdateChat', () {
+    final pinEdit = ChatUpdateEdits.decode('{"v":2,"pinEdit":true}');
+    final archiveEdit = ChatUpdateEdits.decode('{"v":2,"archiveEdit":true}');
+    final folderEdit = ChatUpdateEdits.decode('{"v":2,"folderEdit":true}');
+    final bothEdit = ChatUpdateEdits.decode(
+      '{"v":2,"pinEdit":true,"archiveEdit":true}',
+    );
+    final movePinnedEdit = ChatUpdateEdits.decode(
+      '{"v":2,"folderEdit":true,"pinEdit":true}',
+    );
     Map<String, dynamic> beanRows() => {
       'title': 'Bean rows',
       'history': {
@@ -1973,10 +1982,7 @@ void main() {
         },
         createdAt: 1,
         updatedAt: 2,
-        pinned: false,
-        archived: false,
       );
-      // Local wants pinned=true, archived=true.
       await seedLocalChat(
         db,
         id: 'srv-pin',
@@ -1985,7 +1991,7 @@ void main() {
         archived: true,
       );
 
-      await push.pushUpdateChat('srv-pin');
+      await push.pushUpdateChat('srv-pin', edits: bothEdit);
 
       final stored = server.getChatById('srv-pin')!;
       check(stored['pinned']).equals(true);
@@ -2001,18 +2007,15 @@ void main() {
         },
         createdAt: 1,
         updatedAt: 2,
-        pinned: false,
-        archived: false,
       );
       await seedLocalChat(
         db,
         id: 'srv-pin-only',
         messageCount: 0,
         pinned: true,
-        archived: false,
       );
 
-      await push.pushUpdateChat('srv-pin-only');
+      await push.pushUpdateChat('srv-pin-only', edits: pinEdit);
 
       final stored = server.getChatById('srv-pin-only')!;
       check(stored['pinned']).equals(true);
@@ -2040,18 +2043,15 @@ void main() {
           },
           createdAt: 1,
           updatedAt: 2,
-          pinned: false,
-          archived: false,
         );
         await seedLocalChat(
           db,
           id: 'srv-pin-mismatch',
           messageCount: 0,
           pinned: true,
-          archived: false,
         );
 
-        await push.pushUpdateChat('srv-pin-mismatch');
+        await push.pushUpdateChat('srv-pin-mismatch', edits: pinEdit);
 
         final chat = await db.chatsDao.getChat('srv-pin-mismatch');
         check(chat).isNotNull();
@@ -2080,7 +2080,6 @@ void main() {
         },
         createdAt: 1,
         updatedAt: 2,
-        archived: false,
       );
       await seedLocalChat(
         db,
@@ -2089,7 +2088,7 @@ void main() {
         archived: true,
       );
 
-      await push.pushUpdateChat('srv-archive-race');
+      await push.pushUpdateChat('srv-archive-race', edits: archiveEdit);
 
       final chat = await db.chatsDao.getChat('srv-archive-race');
       check(chat).isNotNull();
@@ -2117,7 +2116,6 @@ void main() {
           },
           createdAt: 1,
           updatedAt: 2,
-          archived: false,
         );
         await seedLocalChat(
           db,
@@ -2126,7 +2124,7 @@ void main() {
           archived: true,
         );
 
-        await push.pushUpdateChat('srv-archive-mismatch');
+        await push.pushUpdateChat('srv-archive-mismatch', edits: archiveEdit);
 
         final chat = await db.chatsDao.getChat('srv-archive-mismatch');
         check(chat).isNotNull();
@@ -2157,7 +2155,7 @@ void main() {
           folderId: 'srv-folder',
         );
 
-        await push.pushUpdateChat('srv-mv');
+        await push.pushUpdateChat('srv-mv', edits: folderEdit);
 
         check(server.getChatById('srv-mv')!['folder_id']).equals('srv-folder');
       },
@@ -2203,10 +2201,11 @@ void main() {
         await listRead.future;
       };
 
-      await check(push.pushUpdateChat('srv-unpin')).throws<StateError>();
+      await check(push.pushUpdateChat('srv-unpin', edits: pinEdit))
+          .throws<StateError>();
       await pulled;
       check((await db.chatsDao.getChat('srv-unpin'))!.pinned).isFalse();
-      await push.pushUpdateChat('srv-unpin');
+      await push.pushUpdateChat('srv-unpin', edits: pinEdit);
 
       check(server.getChatById('srv-unpin')!['pinned']).equals(false);
     });
@@ -2252,11 +2251,6 @@ void main() {
 
     test('pin survives a folder move (move resets server pin; reconcile re-asserts)', () async {
       server.seedFolder('srv-folder');
-      // Server chat is pinned and unfiled; the local row both pins it and
-      // moves it into the folder in one coalesced update. The /folder
-      // endpoint forces pinned=false server-side, so the pin reconcile must
-      // run AFTER the move (and treat the post-move pin as false) or the
-      // desired pinned=true is silently lost.
       server.seedChat(
         id: 'srv-mv-pin',
         blob: {
@@ -2275,7 +2269,7 @@ void main() {
         pinned: true,
       );
 
-      await push.pushUpdateChat('srv-mv-pin');
+      await push.pushUpdateChat('srv-mv-pin', edits: movePinnedEdit);
 
       final stored = server.getChatById('srv-mv-pin')!;
       check(stored['folder_id']).equals('srv-folder');
