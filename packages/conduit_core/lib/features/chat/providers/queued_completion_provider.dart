@@ -665,9 +665,7 @@ class QueuedCompletionActions {
         active.copyWith(messages: updatedMessages, updatedAt: DateTime.now()),
       );
       _ref.read(activeConversationProvider.notifier).set(updatedActive);
-      _ref
-          .read(conversationsProvider.notifier)
-          .updateConversation(info.scopedChatId, (_) => updatedActive);
+      _ref.read(conversationsProvider.notifier).recordActivity(updatedActive);
     }
 
     DebugLogger.log(

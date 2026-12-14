@@ -6299,27 +6299,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       // Skip conversations list update for temporary chats
       if (!isTemporaryChat(activeConversation.id)) {
         try {
-          final conversationsAsync = ref.read(conversationsProvider);
-          Conversation? summary;
-          conversationsAsync.maybeWhen(
-            data: (conversations) {
-              for (final conversation in conversations) {
-                if (isSameStoredConversation(conversation, updatedActive)) {
-                  summary = conversation;
-                  break;
-                }
-              }
-            },
-            orElse: () {},
-          );
-          final updatedSummary =
-              (summary ?? updatedActive.copyWith(messages: const [])).copyWith(
-                updatedAt: updatedActive.updatedAt,
-              );
-
           ref
               .read(conversationsProvider.notifier)
-              .upsertConversation(updatedSummary.copyWith(messages: const []));
+              .recordActivity(updatedActive);
         } catch (_) {}
       }
     }

@@ -1797,9 +1797,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     /// [localTitleClock] when the list carrying [title] was requested.
     int? titleSince,
 
-    /// [title] is from a copy shown here, read at a time not known: it does
-    /// not replace the title this device last wrote.
-    bool keepTitleWrittenHere = false,
+    /// An optimistic list entry has no authority over an existing envelope.
+    bool activityOnlyIfPresent = false,
   }) {
     return transaction(() async {
       final existing = await getChat(id);
@@ -1820,11 +1819,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         );
         return;
       }
+      if (activityOnlyIfPresent) return touchActivity(id, updatedAt);
       final keepsTitle =
-          existing.dirty ||
-          (titleSince != null && titleWrittenSince(id, titleSince)) ||
-          (keepTitleWrittenHere &&
-              _replacesTitleWrittenHere(id, existing.title, title));
+          existing.dirty || (titleSince != null && titleWrittenSince(id, titleSince));
       await (update(chats)..where((t) => t.id.equals(id))).write(
         ChatsCompanion(
           title: keepsTitle ? const Value.absent() : Value(title),
@@ -1841,6 +1838,17 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         ),
       );
     });
+  }
+
+  // Activity alone must not invalidate an in-flight pin or archive read.
+  Future<void> touchActivity(String chatId, int date) async {
+    await (update(chats)..where(
+          (t) =>
+              t.id.equals(chatId) &
+              t.updatedAt.isSmallerThanValue(date) &
+              t.deleted.equals(false),
+        ))
+        .write(ChatsCompanion(updatedAt: Value(date)));
   }
 
   /// Partial server-confirmed envelope update; affects 0 rows when id absent.
@@ -1955,18 +1963,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     });
   }
 
-  // ---- local-mutation variants (CDT-RFC-001 §7.2.1, Wiring W1) ------------
-  //
-  // Each writes its rows AND (when [enqueue]) its outbox op in ONE drift
-  // transaction so an op can never exist without its data (REQ §7.2.1). The
-  // CALLER holds ChatLocks.runExclusive(chatId); these methods NEVER lock
-  // internally (R9 reentrancy). The enqueue joins the SAME transaction by
-  // calling [OutboxDao.enqueue] (which opens no transaction of its own).
-  //
-  // The server-origin variants above (`upsertServerChat`, `upsertEnvelopeStub`,
-  // `updateEnvelope`, `hardDelete`) stay enqueue-free — pull-merge / echo are
-  // server-origin writes and must never produce outbox ops.
-
+  // Local mutations enqueue in the same transaction as their row writes.
+  // Callers hold the chat lock. A DAO must never acquire it recursively.
   OutboxDao get _outboxDao => attachedDatabase.outboxDao;
 
   /// Inserts or replaces a complete on-device chat without creating outbox
