@@ -84,9 +84,85 @@ struct PromptAnswers: Equatable {
   }
 }
 
+/// How a prompt card's buttons fill their width: in order, as many to a
+/// row as fit, a new row when the next does not. One row at the usual text
+/// sizes; at the largest, two short rows rather than one button a row, so
+/// the options above keep room.
+enum PromptButtonRows {
+  /// The rows, as indexes into `widths`. A button wider than the row has a
+  /// row of its own.
+  static func pack(_ widths: [Double], width: Double, spacing: Double) -> [[Int]] {
+    var rows: [[Int]] = []
+    var used = 0.0
+    for (index, needed) in widths.enumerated() {
+      if let last = rows.indices.last, used + spacing + needed <= width {
+        rows[last].append(index)
+        used += spacing + needed
+      } else {
+        rows.append([index])
+        used = needed
+      }
+    }
+    return rows
+  }
+}
+
 #if os(iOS)
   import ConduitStrings
   import UIKit
+
+  /// A prompt card's buttons, at the trailing edge, on as few rows as the
+  /// width takes (`PromptButtonRows`): nothing is shrunk at the largest
+  /// text sizes.
+  final class PromptButtons: UIView {
+    private let rows = UIStackView()
+    private let buttons: [UIButton]
+    private var packed: [[Int]] = []
+
+    init(_ buttons: [UIButton]) {
+      self.buttons = buttons
+      super.init(frame: .zero)
+      rows.axis = .vertical
+      rows.alignment = .trailing
+      rows.spacing = 0
+      rows.translatesAutoresizingMaskIntoConstraints = false
+      addSubview(rows)
+      NSLayoutConstraint.activate([
+        rows.leadingAnchor.constraint(equalTo: leadingAnchor),
+        rows.trailingAnchor.constraint(equalTo: trailingAnchor),
+        rows.topAnchor.constraint(equalTo: topAnchor),
+        rows.bottomAnchor.constraint(equalTo: bottomAnchor),
+      ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    /// A button was shown, hidden or retitled: the rows are worked out again.
+    func refresh() {
+      packed = []
+      setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      guard bounds.width > 0 else { return }
+      let shown = buttons.indices.filter { !buttons[$0].isHidden }
+      let packing = PromptButtonRows.pack(
+        shown.map { Double(buttons[$0].intrinsicContentSize.width) }, width: Double(bounds.width), spacing: 8
+      ).map { $0.map { shown[$0] } }
+      guard packing != packed else { return }
+      packed = packing
+      rows.arrangedSubviews.forEach { $0.removeFromSuperview() }
+      for row in packing {
+        let line = UIStackView(arrangedSubviews: row.map { buttons[$0] })
+        line.spacing = 8
+        rows.addArrangedSubview(line)
+      }
+      invalidateIntrinsicContentSize()
+      super.layoutSubviews()
+    }
+  }
 
   /// Open WebUI's questions above the queue's line, one at a time, as
   /// Flutter's card asks them: the question's header and its place ("1/2"),
@@ -106,12 +182,15 @@ struct PromptAnswers: Equatable {
     private let scroll = UIScrollView()
     private let body = UIStackView()
     private let problem = UILabel()
-    private let buttons = UIStackView()
     private let cancel = UIButton(configuration: .plain())
     private let back = UIButton(configuration: .plain())
     private let forward = UIButton(configuration: .plain())
     private let submit = UIButton(configuration: .plain())
+    private lazy var buttons = PromptButtons([cancel, back, forward, submit])
+    /// The options' window: as tall as they are, and shorter (down to one
+    /// option) when the page has no more room above the message box.
     private var scrollHeight: NSLayoutConstraint!
+    private var scrollAtLeast: NSLayoutConstraint!
     private var promptId: String?
     private var answers = PromptAnswers([])
     private var deciding = false
@@ -139,6 +218,9 @@ struct PromptAnswers: Equatable {
       question.font = .preferredFont(forTextStyle: .body)
       question.adjustsFontForContentSizeCategory = true
       question.numberOfLines = 0
+      // The options' window gives way first; the question only when even
+      // one option has no room (the largest text with the keyboard up).
+      question.setContentCompressionResistancePriority(UILayoutPriority(745), for: .vertical)
       options.axis = .vertical
       options.alignment = .fill
       other.font = .preferredFont(forTextStyle: .body)
@@ -167,17 +249,19 @@ struct PromptAnswers: Equatable {
       body.axis = .vertical
       body.spacing = 4
       body.translatesAutoresizingMaskIntoConstraints = false
-      for view in [question, options, other] as [UIView] { body.addArrangedSubview(view) }
+      for view in [options, other] as [UIView] { body.addArrangedSubview(view) }
       scroll.addSubview(body)
-      buttons.spacing = 8
-      for view in [UIView(), cancel, back, forward, submit] { buttons.addArrangedSubview(view) }
-      let column = UIStackView(arrangedSubviews: [top, scroll, problem, buttons])
+      let column = UIStackView(arrangedSubviews: [top, question, scroll, problem, buttons])
       column.axis = .vertical
       column.spacing = 4
       column.translatesAutoresizingMaskIntoConstraints = false
       addSubview(column)
       scrollHeight = scroll.heightAnchor.constraint(equalToConstant: 0)
+      scrollHeight.priority = UILayoutPriority(700)
+      scrollAtLeast = scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 0)
+      scrollAtLeast.priority = UILayoutPriority(740)
       NSLayoutConstraint.activate([
+        scrollAtLeast,
         column.leadingAnchor.constraint(equalTo: leadingAnchor),
         column.trailingAnchor.constraint(equalTo: trailingAnchor),
         column.topAnchor.constraint(equalTo: topAnchor),
@@ -237,16 +321,13 @@ struct PromptAnswers: Equatable {
       }
       other.isHidden = !current.allowOther
       other.isEnabled = !deciding
-      // The buttons go under each other at the largest text sizes.
-      buttons.axis = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? .vertical : .horizontal
-      buttons.alignment = buttons.axis == .vertical ? .leading : .fill
-      buttons.arrangedSubviews.first?.isHidden = buttons.axis == .vertical
       back.isHidden = !answers.canGoPrevious
       forward.isHidden = !answers.hasNext
       forward.isEnabled = answers.canGoNext && !deciding
       back.isEnabled = !deciding
       cancel.isEnabled = !deciding
       submit.isEnabled = answers.complete && !deciding
+      buttons.refresh()
       setNeedsLayout()
     }
 
@@ -286,17 +367,22 @@ struct PromptAnswers: Equatable {
 
     override func layoutSubviews() {
       super.layoutSubviews()
-      // As tall as the question and its choices, up to two fifths of the
-      // screen, then it scrolls: Cancel and Submit stay in reach at the
-      // largest text sizes.
-      let screen = window?.windowScene?.screen.bounds.height ?? 800
-      let fits = body.systemLayoutSizeFitting(
-        CGSize(width: scroll.bounds.width, height: UIView.layoutFittingCompressedSize.height),
-        withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel
-      ).height
-      let height = min(fits, screen * 0.4)
-      if scrollHeight.constant != height {
-        scrollHeight.constant = height
+      // The options' window is as tall as the options and the field, and at
+      // least one option tall; the page caps it by the room between the
+      // navigation bar and the message box (`wirePrompt`).
+      let width = scroll.bounds.width
+      guard width > 0 else { return }
+      func fitting(_ view: UIView) -> CGFloat {
+        view.systemLayoutSizeFitting(
+          CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
+          withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel
+        ).height
+      }
+      let fits = fitting(body)
+      let row = options.arrangedSubviews.first.map(fitting) ?? fits
+      if scrollHeight.constant != fits || scrollAtLeast.constant != min(fits, row) {
+        scrollHeight.constant = fits
+        scrollAtLeast.constant = min(fits, row)
         super.layoutSubviews()
       }
     }
@@ -321,6 +407,9 @@ struct PromptAnswers: Equatable {
       guard let current = answers.question else { return }
       answers.selectOther(current.id, textField.text ?? "")
       redraw()
+      // The options' window may be short: the field shows while it is typed in.
+      layoutIfNeeded()
+      scroll.scrollRectToVisible(other.frame, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {

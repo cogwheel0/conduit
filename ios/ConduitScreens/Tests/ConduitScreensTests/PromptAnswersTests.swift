@@ -17,6 +17,18 @@ final class PromptAnswersTests: XCTestCase {
     .deletingLastPathComponent()
     .appendingPathComponent("packages/conduit_core/test/fixtures/transcript/prompt_answers.json")
 
+  /// The card's buttons fill as few rows as the width takes: one row at the
+  /// usual sizes; at the largest, Cancel and Next share a row above Submit
+  /// (the widths are about the largest text's), rather than one a row.
+  func testTheButtonsFillAsFewRowsAsTheWidthTakes() {
+    XCTAssertEqual(PromptButtonRows.pack([70, 50, 70], width: 354, spacing: 8), [[0, 1, 2]])
+    XCTAssertEqual(PromptButtonRows.pack([180, 130, 185], width: 354, spacing: 8), [[0, 1], [2]])
+    XCTAssertEqual(PromptButtonRows.pack([180, 120, 130, 185], width: 354, spacing: 8), [[0, 1], [2, 3]])
+    // One wider than the row has a row of its own.
+    XCTAssertEqual(PromptButtonRows.pack([400, 100], width: 354, spacing: 8), [[0], [1]])
+    XCTAssertEqual(PromptButtonRows.pack([], width: 354, spacing: 8), [])
+  }
+
   func testTheCoresCasesHold() throws {
     let file = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.fixture)) as! [String: Any]
     let cases = file["cases"] as! [[String: Any]]

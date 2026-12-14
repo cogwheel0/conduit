@@ -19,10 +19,15 @@
     private let problem = UILabel()
     private let refuse = UIButton(configuration: .plain())
     private let approve = UIButton(configuration: .plain())
-    private let buttons = UIStackView()
+    private lazy var buttons = PromptButtons([refuse, approve])
     private let decision = UIStackView()
+    /// The page's own colour behind the card, out to the page's edges: the
+    /// transcript scrolls under the card, and its text must not show through
+    /// the card's (`wirePrompt` sets its edges and colour).
+    let backing = UIView()
     private let questions = ChatPromptQuestionsView()
     private var scrollHeight: NSLayoutConstraint!
+    private var scrollAtLeast: NSLayoutConstraint!
     private var shownId: String?
     /// What was shown last, drawn again when the text size changes (the
     /// monospace font and the buttons' arrangement do not follow it).
@@ -49,8 +54,6 @@
       }
       refuse.addAction(UIAction { [weak self] _ in self?.decide(false) }, for: .primaryActionTriggered)
       approve.addAction(UIAction { [weak self] _ in self?.decide(true) }, for: .primaryActionTriggered)
-      for view in [UIView(), refuse, approve] { buttons.addArrangedSubview(view) }
-      buttons.spacing = 8
       for view in [title, scroll, problem, buttons] { decision.addArrangedSubview(view) }
       decision.axis = .vertical
       decision.spacing = 4
@@ -59,9 +62,18 @@
       let column = UIStackView(arrangedSubviews: [decision, questions])
       column.axis = .vertical
       column.translatesAutoresizingMaskIntoConstraints = false
+      backing.translatesAutoresizingMaskIntoConstraints = false
+      backing.isUserInteractionEnabled = false
+      addSubview(backing)
       addSubview(column)
+      // The message's window gives way when the page has no more room above
+      // the message box, down to a line or so.
       scrollHeight = scroll.heightAnchor.constraint(equalToConstant: 0)
+      scrollHeight.priority = UILayoutPriority(700)
+      scrollAtLeast = scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 0)
+      scrollAtLeast.priority = UILayoutPriority(740)
       NSLayoutConstraint.activate([
+        scrollAtLeast,
         column.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
         column.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
         column.topAnchor.constraint(equalTo: topAnchor),
@@ -88,11 +100,6 @@
       }
       let approval = prompt.kind == .toolApproval
       shownId = prompt.id
-      // The buttons go under each other at the largest text sizes.
-      let large = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
-      buttons.axis = large ? .vertical : .horizontal
-      buttons.alignment = large ? .leading : .fill
-      buttons.arrangedSubviews.first?.isHidden = large
       title.text = prompt.title.isEmpty ? (approval ? strings.hermesApprovalRequired : strings.confirm) : prompt.title
       let footnote = UIFont.preferredFont(forTextStyle: .footnote)
       message.font =
@@ -106,6 +113,7 @@
       approve.configuration?.title = approval ? strings.hermesApprovalApproveAction : strings.confirm
       approve.configuration?.showsActivityIndicator = deciding
       for button in [refuse, approve] { button.isEnabled = !deciding }
+      buttons.refresh()
       setNeedsLayout()
     }
 
@@ -116,8 +124,10 @@
       let screen = window?.windowScene?.screen.bounds.height ?? 800
       let fits = message.sizeThatFits(CGSize(width: scroll.bounds.width, height: .greatestFiniteMagnitude)).height
       let height = scroll.isHidden ? 0 : min(fits, min(240, screen * 0.3))
-      if scrollHeight.constant != height {
+      let least = min(height, message.font.lineHeight * 2)
+      if scrollHeight.constant != height || scrollAtLeast.constant != least {
         scrollHeight.constant = height
+        scrollAtLeast.constant = least
         super.layoutSubviews()
       }
     }
@@ -142,8 +152,19 @@
       promptCard.isHidden = true
       if let index = stack.arrangedSubviews.firstIndex(of: queueRow) {
         stack.insertArrangedSubview(promptCard, at: index)
-        promptCard.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        NSLayoutConstraint.activate([
+          promptCard.widthAnchor.constraint(equalTo: stack.widthAnchor),
+          // Out to the page's edges, and over the gaps above and below.
+          promptCard.backing.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+          promptCard.backing.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+          promptCard.backing.topAnchor.constraint(equalTo: promptCard.topAnchor, constant: -stack.spacing),
+          promptCard.backing.bottomAnchor.constraint(equalTo: promptCard.bottomAnchor, constant: stack.spacing),
+        ])
       }
+      // The stack never reaches above the navigation bar, whatever the card
+      // holds and however large the text: the card's scrolling window takes
+      // the shortfall.
+      stack.topAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.topAnchor, constant: 8).isActive = true
       promptCard.onDecide = { [weak self] id, approved in
         guard let prompt = self?.prompt else { return }
         Task { await prompt.decide(id, approved: approved) }
@@ -177,6 +198,7 @@
       case .none:
         break
       }
+      promptCard.backing.backgroundColor = view.backgroundColor
       var shown = false
       if case .card(let waiting) = prompt.shown, !facts.readOnly {
         promptCard.show(waiting, deciding: prompt.deciding != nil, failed: prompt.failed, strings: strings)
