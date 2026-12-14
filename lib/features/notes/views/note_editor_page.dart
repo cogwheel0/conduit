@@ -200,7 +200,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   final _persistence = NoteEditorPersistence();
   bool _isLoading = true;
-  bool _isSaving = false;
+  bool get _isSaving => _persistence.isSaving || _removingFile;
   bool _isGeneratingTitle = false;
   bool _isEnhancing = false;
   bool _isRecording = false;
@@ -500,12 +500,20 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     return true;
   }
 
+  void _setNote(Note? next) {
+    final previousId = _note?.id;
+    if (previousId != null && next != null && previousId != next.id) {
+      _persistence.noteRemapped(from: previousId, to: next.id);
+    }
+    _note = next;
+  }
+
   /// Takes in [note], read back from storage after a save or an attachment:
   /// the page shown may have been removed by a sync meanwhile. Without unsaved
   /// text the editor moves to the main page; with it the text stays, marked
   /// as belonging to no page.
   void _takeStoredNote(Note note) {
-    _note = note;
+    _setNote(note);
     if (noteEditorHasPage(note, _pageId)) return;
     if (_contentMarkdown != _persistence.savedMarkdown) {
       _persistence.keepMissingPage();
@@ -629,7 +637,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       _titleController.text = note.title;
     }
     setState(() {
-      _note = note;
+      _setNote(note);
       _pageId = pageId;
       _settlePage(note);
       _installContentDocument(noteDocumentFromMarkdown(_pageMarkdown(note)));
@@ -880,14 +888,16 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         access: noteWriteAccess(note, accountId: _openUserId),
         currentSession: () => mounted && _isOpenSessionCurrent,
         currentPage: () =>
-            mounted && _pageId == write.pageId && _note?.id == note.id,
+            mounted &&
+            _pageId == write.pageId &&
+            _persistence.sameNote(note.id, _note?.id),
         readDraft: _draftSnapshot,
         persist: (edit) {
-          setState(() => _isSaving = true);
+          if (mounted) setState(() {});
           return persistNoteUpdate(
             ref,
             noteId: widget.noteId,
-            writeId: note.id,
+            writeId: _persistence.resolveNoteId(note.id),
             api: _openApi,
             db: _openDb,
             title: edit.title,
@@ -911,7 +921,6 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       );
       if (!mounted) return;
       setState(() {
-        _isSaving = false;
         if (result == NoteSaveResult.sessionChanged) _sessionChanged = true;
       });
       if (result == NoteSaveResult.sessionChanged) {
@@ -919,7 +928,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _isSaving = false);
+        setState(() {});
         _showError(e.toString());
       }
     }
@@ -1011,7 +1020,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       return;
     }
 
-    setState(() => _note = updated);
+    setState(() => _setNote(updated));
     ConduitHaptics.selectionClick();
   }
 
@@ -2428,7 +2437,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           if (resolvedId != id) ref.invalidate(noteByIdProvider(resolvedId));
           var pageRemoved = false;
           setState(() {
-            _note = stored;
+            _setNote(stored);
             _titleController.text = stored?.title ?? '';
             if (stored != null) pageRemoved = _settlePage(stored);
             _dropDictation();
@@ -2559,7 +2568,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     if (listed.any((entry) => entry['id']?.toString() == file.id)) {
       try {
         final updated = await _attachments.removeAttachedFile(file.id);
-        if (mounted && updated != null) setState(() => _note = updated);
+        if (mounted && updated != null) setState(() => _setNote(updated));
       } on NoteWriteDeniedException {
         // Access went away: the draft stays, and is not saved again.
         if (mounted) setState(_persistence.refuseWrite);
@@ -2715,11 +2724,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       return;
     }
 
-    setState(() => _isSaving = true);
     // The file comes out of the page shown now; the editor stays on it until
     // the removal is done ([_showPage] waits for this).
     final pageId = _pageId;
-    _removingFile = true;
+    setState(() => _removingFile = true);
 
     try {
       // The stored note decides what is removed: its list on a server
@@ -2731,8 +2739,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         if (updatedNote != null) {
           final onPage = shownInText && _pageId == pageId;
           setState(() {
-            _note = updatedNote;
-            _isSaving = false;
+            _setNote(updatedNote);
+            _removingFile = false;
             final controller = _contentController;
             if (onPage && controller != null) {
               // Dictation rewrites its text by place, which this moves.
@@ -2764,12 +2772,12 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             duration: const Duration(seconds: 2),
           );
         } else {
-          setState(() => _isSaving = false);
+          setState(() => _removingFile = false);
         }
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _isSaving = false);
+        setState(() => _removingFile = false);
         _showError(e.toString());
       }
     } finally {
