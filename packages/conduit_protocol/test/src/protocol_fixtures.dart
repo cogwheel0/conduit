@@ -1,5 +1,6 @@
 import 'package:conduit_protocol/conduit_protocol.dart';
 
+import 'protocol_fixtures_diagrams.dart';
 import 'protocol_fixtures_ollama.dart';
 import 'protocol_fixtures_queue.dart';
 import 'protocol_fixtures_settings_pages.dart';
@@ -747,6 +748,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'directEnable': const DirectEnable(id: 'ollama', enabled: false),
   'directHistory': const DirectHistory(localOnly: true),
   ...ollamaFixtures,
+  ...diagramsFixtures,
   // direct.options, webSearch.* (1.62.0)
   'directContextModel': const DirectContextModel(
     id: 'ollama/llama3.2:1b',

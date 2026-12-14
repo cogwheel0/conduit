@@ -48,6 +48,7 @@ import 'librechat_service.dart';
 import 'intents_service.dart';
 import 'speech_service.dart';
 import 'voice_service.dart';
+import 'diagrams_service.dart';
 import 'dictation_service.dart';
 import 'recordings_service.dart';
 import 'core_settings_service.dart';
@@ -311,6 +312,7 @@ class RpcSession {
   LibreChatService? get _libreChat => _services().libreChat;
   ChatPromptsService? get _chatPrompts => _services().chatPrompts;
   McpAppsService? get _mcpApps => _services().mcpApps;
+  static final DiagramsService _diagrams = DiagramsService();
   HermesCardsService? get _hermesCards => _services().hermesCards;
   SpeechService? get _speech => _services().speech;
   CallsService? get _calls => _services().calls;
@@ -1311,6 +1313,8 @@ class RpcSession {
       ConduitMethodSpecs.embedsDocument,
       (r) async => _need(_mcpApps).embedDocument(r),
     );
+    // diagrams.*: pure, one layout service for every session in the process.
+    _on(ConduitMethodSpecs.diagramsRender, _diagrams.render);
 
     // queue.*: messages queued behind a running answer.
     _on(ConduitMethodSpecs.queueGet, (r) => _requireTurns().queueGet(r.id));

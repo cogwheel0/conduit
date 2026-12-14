@@ -1579,6 +1579,107 @@ const Map<String, String> protocolGoldens = <String, String>{
   "value": "-1"
 }''',
 
+  'diagramQuery': r'''
+{
+  "code": "graph TD; Dock --> Ferry",
+  "dark": true
+}''',
+
+  'diagramScene': r'''
+{
+  "width": 120.0,
+  "height": 96.0,
+  "background": 4280163870,
+  "ops": [
+    {
+      "kind": "rect",
+      "x": 8.0,
+      "y": 8.0,
+      "width": 64.0,
+      "height": 24.0,
+      "rx": 4.0,
+      "ry": 4.0,
+      "fill": 4281545523,
+      "gradient": {
+        "x1": 8.0,
+        "y1": 8.0,
+        "x2": 72.0,
+        "y2": 32.0,
+        "colors": [
+          4281545523,
+          4282664004
+        ]
+      },
+      "stroke": 4286689755,
+      "strokeWidth": 1.0,
+      "dash": [
+        3.0,
+        3.0
+      ],
+      "italic": false,
+      "underline": false
+    },
+    {
+      "kind": "ellipse",
+      "x": 80.0,
+      "y": 60.0,
+      "width": 24.0,
+      "height": 24.0,
+      "fill": 4281545523,
+      "italic": false,
+      "underline": false
+    },
+    {
+      "kind": "path",
+      "path": "M 40 32 L 40 50 C 40 55 45 60 50 60 Q 60 60 70 70 Z",
+      "stroke": 4291611852,
+      "strokeWidth": 2.0,
+      "italic": false,
+      "underline": false
+    },
+    {
+      "kind": "text",
+      "x": 8.0,
+      "y": 12.0,
+      "width": 64.0,
+      "height": 16.0,
+      "fill": 4291611852,
+      "text": "Dock",
+      "fontSize": 14.0,
+      "fontWeight": 600,
+      "italic": true,
+      "underline": true,
+      "align": "center",
+      "rotation": 90.0
+    }
+  ]
+}''',
+
+  'diagramOp': r'''
+{
+  "kind": "ellipse",
+  "x": 4.0,
+  "y": 4.0,
+  "width": 16.0,
+  "height": 8.0,
+  "stroke": 4286689755,
+  "italic": false,
+  "underline": false
+}''',
+
+  'diagramGradient': r'''
+{
+  "x1": 0.0,
+  "y1": 0.0,
+  "x2": 0.0,
+  "y2": 40.0,
+  "colors": [
+    4293717247,
+    4292138239,
+    4290625023
+  ]
+}''',
+
   'directContextModel': r'''
 {
   "id": "ollama/llama3.2:1b",

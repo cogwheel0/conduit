@@ -801,6 +801,16 @@ abstract final class ConduitMethods {
   static const String embedsDocument = 'embeds.document';
 
   // ---------------------------------------------------------------------
+  // diagrams.* -- the Mermaid diagrams in an answer, laid out by the core.
+  // ---------------------------------------------------------------------
+
+  /// A diagram's scene ([DiagramSceneDto]), with the engine the phone's
+  /// Flutter page draws with. Refused `rpc.invalidParams` with
+  /// `args.reason` `syntax` (with `line` when known), `unsupported` or
+  /// `tooLarge`, and `rpc.timeout` when it takes too long to lay out.
+  static const String diagramsRender = 'diagrams.render';
+
+  // ---------------------------------------------------------------------
   // notifications.* -- what notifies, and how (the phone's Notifications
   // page). The master toggle and sounds mirror to the Open WebUI account.
   // ---------------------------------------------------------------------
@@ -1078,6 +1088,7 @@ abstract final class ConduitMethods {
   static const String chatPromptsPrefix = 'chatPrompts.';
   static const String mcpAppsPrefix = 'mcpApps.';
   static const String embedsPrefix = 'embeds.';
+  static const String diagramsPrefix = 'diagrams.';
   static const String speechPrefix = 'speech.';
 
   // speech.* -- read aloud. The daemon runs the reading (the core's
@@ -2039,6 +2050,7 @@ abstract final class ConduitMethods {
     chatPromptsPrefix,
     mcpAppsPrefix,
     embedsPrefix,
+    diagramsPrefix,
     speechPrefix,
     calendarPrefix,
     automationsPrefix,

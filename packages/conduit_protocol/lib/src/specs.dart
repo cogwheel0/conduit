@@ -13,6 +13,7 @@ import 'composer.dart';
 import 'files.dart';
 import 'computer.dart';
 import 'data.dart';
+import 'diagrams.dart';
 import 'dictation.dart';
 import 'direct.dart';
 import 'embeds.dart';
@@ -1455,6 +1456,15 @@ abstract final class ConduitMethodSpecs {
         ConduitMethods.embedsDocument,
         params: EmbedDocumentQuery.fromJson,
         result: EmbedDocument.fromJson,
+      );
+
+  // diagrams.*
+
+  static const diagramsRender =
+      ConduitMethodSpec<DiagramQuery, DiagramSceneDto>(
+        ConduitMethods.diagramsRender,
+        params: DiagramQuery.fromJson,
+        result: DiagramSceneDto.fromJson,
       );
 
   // speech.*
@@ -3254,6 +3264,7 @@ abstract final class ConduitMethodSpecs {
         mcpAppsContext,
         mcpAppsClose,
         embedsDocument,
+        diagramsRender,
         speechGet,
         speechToggle,
         speechPause,
