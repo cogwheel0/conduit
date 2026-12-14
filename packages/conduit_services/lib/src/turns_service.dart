@@ -58,6 +58,8 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
     show HermesSteerUncertain;
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show HermesDesktopApiService;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show HermesDesktopRpcException;
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
@@ -132,6 +134,7 @@ import 'settled.dart';
 import 'temporary_chats.dart';
 import 'ui_requests_service.dart';
 
+part 'open_chat_approvals.dart';
 part 'open_chat_prompts.dart';
 part 'open_chat_send.dart';
 part 'queue_service.dart';
@@ -1035,6 +1038,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       ),
     ]);
     _followAppChatPrompts(session);
+    _followAppChatApprovals(session);
     return session;
   }
 
@@ -5131,27 +5135,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             timeout: kDirectToolApprovalTimeout,
           );
     try {
-      switch (choice) {
-        case 'allow':
-          registry.resolveMcpApprovalById(
-            id,
-            DirectToolApprovalDecision.allowOnce,
-          );
-        case 'allowSession':
-          registry.resolveMcpApprovalById(
-            id,
-            DirectToolApprovalDecision.allowSession,
-          );
-        case 'allowAlways':
-          final servers = _container.read(directMcpServersProvider.notifier);
-          await registry.resolveMcpApprovalAlwaysById(
-            id,
-            servers.rememberApproval,
-            servers.revokeRememberedApproval,
-          );
-        default:
-          registry.resolveMcpApprovalById(id, DirectToolApprovalDecision.deny);
-      }
+      await _decideMcpApproval(id, choice);
     } on Object catch (error, stackTrace) {
       DebugLogger.error(
         'mcp-approval-failed',
@@ -5324,26 +5308,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
     HermesPendingApproval approval,
   ) async {
     final ask = _uiRequests;
-    final choices = approval.choices.isEmpty
-        ? const <String>['once', 'deny']
-        : approval.choices;
-    final cost = approval.cost;
     final choice = ask == null
         ? 'deny'
         : await ask.askHermesApproval(
             summary: approval.summary ?? '',
-            choices: choices,
-            cost: cost == null
-                ? null
-                : <String, dynamic>{
-                    'price': ?cost.cost,
-                    'approximate': cost.approximate,
-                    'note': ?cost.note,
-                    'spent': ?cost.spent,
-                    'limit': ?cost.limit,
-                    'server': ?cost.server,
-                    'overLimit': cost.overLimit,
-                  },
+            choices: OpenChatApprovals._hermesApprovalChoices(approval),
+            cost: OpenChatApprovals._hermesApprovalCost(approval),
           );
     if (session.scope.isDisposed) return;
     final answered = await resolveHermesApproval(
@@ -5841,6 +5811,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     session.linger?.cancel();
     if (identical(_appChat, session)) _appChat = null;
     _releasePrompts(session);
+    _releaseAppApprovals(session);
     final turn = session.turn;
     // The app's answer runs on, followed no more: nothing of it is sent or
     // settled from here.
@@ -6891,6 +6862,10 @@ final class _ChatSession {
 
   /// Approvals already put to the user, so each is asked once.
   final Set<String> asked = <String>{};
+
+  /// The app's open chat's approvals put to the windows, each with what
+  /// takes its request back ([OpenChatApprovals]).
+  final Map<String, Completer<void>> appApprovals = <String, Completer<void>>{};
 
   /// The LibreChat pause a card waits on: the answer it paused, and how to
   /// take its card back, at once, once that answer no longer waits on it.
