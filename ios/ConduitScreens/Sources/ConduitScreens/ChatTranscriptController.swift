@@ -64,6 +64,8 @@
     private var collectionView: TranscriptCollectionView!
     private var dataSource: UICollectionViewDiffableDataSource<Int, String>!
     private var renderer = ChunkRenderer()
+    /// The page's one formula renderer: its web view goes when the page stops.
+    private lazy var formulas = FormulaRenderer()
     private var rows: [String: TranscriptRow] = [:]
     private var items: [String: TranscriptItem] = [:]
     private var rowItems: [String: [String]] = [:]
@@ -182,6 +184,7 @@
 
     func stop() {
       stopped = true
+      formulas.drop()
       filePreviews?.leave()
       displayLink?.invalidate()
       displayLink = nil
@@ -407,7 +410,10 @@
         let k = change.from + offset
         let item = TranscriptItem(
           id: TranscriptItems.chunkId(row.id, part: change.part, chunk: k), row: row.id,
-          content: .chunk(text, settled: k < change.count - 1))
+          content: .chunk(
+            text,
+            settled: TranscriptItems.settled(
+              chunk: k, of: change.count, live: true, finished: row.finished, caughtUp: paces[row.id]?.caughtUp)))
         guard let previous = items[item.id] else {
           added.append(item.id)
           items[item.id] = item
@@ -773,7 +779,7 @@
       let context = ChunkContext(
         strings: strings,
         openLink: { [weak self] url in self?.openLink(url, row: item.row) ?? false },
-        stepAside: { [weak self] in self?.handOff?(.stepAside) })
+        stepAside: { [weak self] in self?.handOff?(.stepAside) }, formulas: formulas)
       cell.show(
         item, row: row, renderer: renderer, context: context, open: open.contains(id),
         actions: actions(for: item.row))

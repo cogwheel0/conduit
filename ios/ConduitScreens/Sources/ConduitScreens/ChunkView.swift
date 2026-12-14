@@ -73,11 +73,12 @@
           guard let box = view as? CodeBox else { continue }
           box.show(title: context == nil ? "table (grid not in M1)" : nil, text: Self.grid(rows))
         case .math(let formula):
-          guard let box = view as? CodeBox else { continue }
-          let strings = context?.strings
-          box.show(
-            title: strings?.nativeChatPageFormula ?? "formula", text: formula, copy: strings?.copy,
-            aside: strings?.nativeChatPageStepAside, onAside: context?.stepAside)
+          guard let piece = view as? FormulaView else { continue }
+          // Drawn once settled: a formula still arriving shows as its source.
+          piece.onLanded = { [weak self] in self?.setNeedsLayout() }
+          piece.show(
+            formula, strings: context?.strings, renderer: context?.formulas, settled: settled,
+            onAside: context?.stepAside)
         }
       }
       if bounds.width > 0 { place() }
@@ -131,6 +132,9 @@
 
     private func pieceHeight(_ index: Int, _ width: CGFloat) -> CGFloat {
       if pieces[index] is ChunkTextView { return textLayout(index, width)?.height ?? 0 }
+      // Its picture's height, or its source box's: changes when the picture
+      // lands, so never kept with the boxes'.
+      if let formula = pieces[index] as? FormulaView { return formula.height(for: width) }
       guard let shown, let key = key(index, width) else { return 0 }
       if let height = boxHeights[key] { return height }
       // A box measures itself once per content and width; its content is
@@ -185,18 +189,34 @@
       kinds = next
     }
 
-    private func make(_ kind: Int) -> UIView { kind == 0 ? ChunkTextView() : CodeBox() }
+    private func make(_ kind: Int) -> UIView {
+      switch kind {
+      case 0: ChunkTextView()
+      case 2: FormulaView()
+      default: CodeBox()
+      }
+    }
 
-    private static func kind(of view: UIView) -> Int { view is ChunkTextView ? 0 : 1 }
+    private static func kind(of view: UIView) -> Int {
+      switch view {
+      case is ChunkTextView: 0
+      case is FormulaView: 2
+      default: 1
+      }
+    }
 
     static func kind(_ segment: TranscriptMarkdown.Segment) -> Int {
-      if case .text = segment { return 0 }
-      return 1
+      switch segment {
+      case .text: 0
+      case .math: 2
+      case .code, .table: 1
+      }
     }
 
     private static func empty(_ view: UIView) {
       (view as? ChunkTextView)?.release()
       (view as? CodeBox)?.show(title: "", text: "")
+      (view as? FormulaView)?.release()
     }
 
     // MARK: Selecting
@@ -243,7 +263,7 @@
     // MARK: VoiceOver
 
     /// Whether a code, table or formula box is among its pieces.
-    var hasBoxes: Bool { pieces.contains { $0 is CodeBox } }
+    var hasBoxes: Bool { pieces.contains { $0 is CodeBox || $0 is FormulaView } }
 
     /// Its prose is said by the message it belongs to: hidden from
     /// VoiceOver. Its boxes say only their buttons.
@@ -251,6 +271,8 @@
       for view in pieces {
         if let box = view as? CodeBox {
           box.speaksBody = false
+        } else if let formula = view as? FormulaView {
+          formula.speaksBody = false
         } else {
           view.accessibilityElementsHidden = true
         }
@@ -271,7 +293,7 @@
       element.accessibilityTraits = message.header ? .header : .staticText
       element.frameView = first
       var elements: [Any] = [element]
-      for case let box as CodeBox in pieces { elements.append(box) }
+      for box in pieces where box is CodeBox || box is FormulaView { elements.append(box) }
       accessibilityElements = elements
     }
 

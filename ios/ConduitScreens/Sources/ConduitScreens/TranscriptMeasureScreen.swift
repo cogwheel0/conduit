@@ -782,6 +782,8 @@
     /// A link tapped in the text; true when it was handled.
     var openLink: (URL) -> Bool
     var stepAside: () -> Void
+    /// Draws display formulas; without it they show as their source.
+    var formulas: FormulaRenderer? = nil
   }
 
   /// Code or a table: a monospace block that scrolls sideways, under a
