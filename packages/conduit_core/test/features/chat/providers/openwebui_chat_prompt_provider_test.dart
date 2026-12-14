@@ -200,49 +200,63 @@ void main() {
       check(responses).isEmpty();
     });
 
-    test('kept after its chat is left, it ends when the socket says the '
-        'server stopped waiting, with no stream following that chat', () {
-      final socket = SocketService(
-        serverConfig: const ServerConfig(
-          id: 'server-1',
-          name: 'Harbour',
-          url: 'https://owui.example',
-        ),
-        authToken: 'token-1',
-        allowWebsocketUpgrade: false,
-      );
-      addTearDown(socket.dispose);
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      final responses = <dynamic>[];
-      final notifier = container.read(openWebUiLivePromptProvider.notifier);
-      notifier.takeFromStream(
-        owned: true,
-        conversationId: 'chat-1',
-        type: 'request:elicitation',
-        data: request('i-1'),
-        acknowledge: responses.add,
-        socket: socket,
-      );
-      // The person opens an idle chat: the stream that brought the form
-      // stops following chat-1, and nothing else listens there.
-      notifier.leftConversation('chat-1');
-      void ended(String interaction) => socket.debugHandleChatEvent({
-        'chat_id': 'chat-1',
-        'message_id': 'answer-1',
-        'data': {
-          'type': 'request:interaction:done',
-          'data': {'interaction_id': interaction},
-        },
+    for (final otherChatStreaming in [false, true]) {
+      test('kept after its chat is left, it ends when the socket says the '
+          'server stopped waiting, with no stream following that chat '
+          '(${otherChatStreaming ? 'another chat streaming' : 'an idle chat open'})',
+          () {
+        final socket = SocketService(
+          serverConfig: const ServerConfig(
+            id: 'server-1',
+            name: 'Harbour',
+            url: 'https://owui.example',
+          ),
+          authToken: 'token-1',
+          allowWebsocketUpgrade: false,
+        );
+        addTearDown(socket.dispose);
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final responses = <dynamic>[];
+        final notifier = container.read(openWebUiLivePromptProvider.notifier);
+        notifier.takeFromStream(
+          owned: true,
+          conversationId: 'chat-1',
+          type: 'request:elicitation',
+          data: request('i-1'),
+          acknowledge: responses.add,
+          socket: socket,
+        );
+        // The person opens another chat: the stream that brought the form
+        // stops following chat-1. One following chat-2 drops what names
+        // chat-1, as an answer's stream does.
+        notifier.leftConversation('chat-1');
+        final otherChat = <String?>[];
+        if (otherChatStreaming) {
+          socket.addChatEventHandler(
+            conversationId: 'chat-2',
+            requireFocus: false,
+            handler: (event, _) => otherChat.add(event['chat_id'] as String?),
+          );
+        }
+        void ended(String interaction) => socket.debugHandleChatEvent({
+          'chat_id': 'chat-1',
+          'message_id': 'answer-1',
+          'data': {
+            'type': 'request:interaction:done',
+            'data': {'interaction_id': interaction},
+          },
+        });
+        ended('i-2');
+        check(container.read(openWebUiLivePromptProvider)).isNotNull();
+
+        ended('i-1');
+
+        check(container.read(openWebUiLivePromptProvider)).isNull();
+        check(responses).isEmpty();
+        check(otherChat).isEmpty();
       });
-      ended('i-2');
-      check(container.read(openWebUiLivePromptProvider)).isNotNull();
-
-      ended('i-1');
-
-      check(container.read(openWebUiLivePromptProvider)).isNull();
-      check(responses).isEmpty();
-    });
+    }
 
     test('kept after its chat is left, it ends at the server\'s deadline '
         'though nothing says so', () {
