@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/openwebui_elicitation.dart';
 import 'package:conduit/features/chat/widgets/openwebui_elicitation_card.dart';
@@ -223,6 +225,38 @@ void main() {
           {'action': action},
         ]);
       }
+    });
+
+    testWidgets('a second tap while the browser is opening starts nothing', (
+      tester,
+    ) async {
+      const url = 'https://desk.example.test/berth-agreement';
+      final sent = <Map<String, dynamic>>[];
+      final launches = <Completer<bool>>[];
+      await _pump(
+        tester,
+        OpenWebUiElicitationCard(
+          prompt: _form(<String, dynamic>{'mode': 'url', 'url': url}),
+          onRespond: sent.add,
+          openLink: (_) {
+            final launch = Completer<bool>();
+            launches.add(launch);
+            return launch.future;
+          },
+        ),
+      );
+
+      await tester.tap(find.text('Open in Browser'));
+      await tester.pump();
+      await tester.tap(find.text('Open in Browser'), warnIfMissed: false);
+      await tester.pump();
+      expect(launches, hasLength(1));
+
+      launches.single.complete(true);
+      await tester.pump();
+      expect(sent, [
+        {'action': 'accept'},
+      ]);
     });
 
     testWidgets('opens a link only on the tap, and tells the server only once '

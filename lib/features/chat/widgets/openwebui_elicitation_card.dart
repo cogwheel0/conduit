@@ -87,6 +87,9 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
   bool _openFailed = false;
   bool _busy = false;
 
+  /// The browser is being opened: a second tap starts nothing.
+  bool _opening = false;
+
   /// The heading and the footer (error line and buttons), measured after
   /// each layout, and whether the heading scrolls with the fields because
   /// the room left for them is short ([_measureAfterLayout]).
@@ -164,11 +167,18 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
   Future<void> _open(String url) async {
     final uri = Uri.tryParse(url);
     if (_busy ||
+        _opening ||
         uri == null ||
         !(uri.isScheme('http') || uri.isScheme('https'))) {
       return;
     }
-    final opened = await widget.openLink(url);
+    _opening = true;
+    final bool opened;
+    try {
+      opened = await widget.openLink(url);
+    } finally {
+      _opening = false;
+    }
     if (!mounted) return;
     if (!opened) {
       setState(() => _openFailed = true);
