@@ -368,10 +368,20 @@ SettingsPage? tailscaleSettingsPage(
   SettingsWindowVisit? window,
 }) {
   if (!isTailscaleSettingsPage(pageId)) return null;
+  final draft = settingsDraftProvider((settingsTailscalePageId, window));
+  // A saved key cleared anywhere (Clear Auth Key, Sign Out & Reset, another
+  // window) drops a key typed here before it, so a later Save of the other
+  // fields cannot store it again. A key typed after the clear is kept.
+  ref.listen(
+    tailscaleControllerProvider.select((it) => it.config.hasAuthKey),
+    (had, has) {
+      if (had == true && !has) ref.read(draft.notifier).remove(_authKeyId);
+    },
+  );
   return buildTailscalePage(
     strings,
     snapshot: ref.watch(tailscaleControllerProvider),
-    draft: ref.watch(settingsDraftProvider((settingsTailscalePageId, window))),
+    draft: ref.watch(draft),
     notices: ref.watch(_noticesProvider(window)),
   );
 }
