@@ -59,6 +59,8 @@
     private let working = UIActivityIndicatorView(style: .medium)
     private var face = DictationFace(.idle)
     private var fieldHeight: NSLayoutConstraint!
+    /// The controls' centre on the field's last line, above its bottom inset.
+    private var lastLine: NSLayoutConstraint!
     private var targets: [NSLayoutConstraint] = []
     private var busy = ComposerFace(disc: .send(enabled: false))
     private var strings: ConduitStrings?
@@ -112,6 +114,8 @@
       placeholder.font = .preferredFont(forTextStyle: .body)
       placeholder.adjustsFontForContentSizeCategory = true
       placeholder.textColor = .placeholderText
+      // It wraps as typed text would, and the field grows for it.
+      placeholder.numberOfLines = 0
       placeholder.isAccessibilityElement = false
 
       plus.setImage(UIImage(systemName: "plus"), for: .normal)
@@ -157,6 +161,10 @@
       }
       let content = pill.contentView
       fieldHeight = field.heightAnchor.constraint(equalToConstant: 40)
+      lastLine = plus.centerYAnchor.constraint(equalTo: field.bottomAnchor)
+      // Short of the pill's edge it gives way: one default line keeps the
+      // controls 5 points off the bottom, as before.
+      lastLine.priority = .defaultHigh
       stripTop = strip.topAnchor.constraint(equalTo: content.topAnchor, constant: 0)
       fieldAfterPlus = field.leadingAnchor.constraint(equalTo: plus.trailingAnchor, constant: 2)
       fieldAtEdge = field.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16)
@@ -169,7 +177,8 @@
         pill.heightAnchor.constraint(greaterThanOrEqualToConstant: Self.radius * 2),
 
         plus.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 5),
-        plus.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -5),
+        plus.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -5),
+        lastLine,
 
         fieldAfterPlus,
         steer.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 5),
@@ -182,9 +191,10 @@
         field.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -7),
         fieldHeight,
 
+        // Where the field draws its first line, at every text size.
         placeholder.leadingAnchor.constraint(equalTo: field.leadingAnchor),
-        placeholder.trailingAnchor.constraint(lessThanOrEqualTo: field.trailingAnchor),
-        placeholder.centerYAnchor.constraint(equalTo: field.topAnchor, constant: 20),
+        placeholder.trailingAnchor.constraint(equalTo: field.trailingAnchor),
+        placeholder.topAnchor.constraint(equalTo: field.topAnchor, constant: field.textContainerInset.top),
 
         microphone.leadingAnchor.constraint(equalTo: field.trailingAnchor, constant: 2),
         microphone.bottomAnchor.constraint(equalTo: plus.bottomAnchor),
@@ -527,20 +537,26 @@
       disc.backgroundColor = fill
     }
 
-    /// The field's height: its text, up to `maxLines`, then it scrolls. Its
-    /// width comes from the composer's, which is known first.
+    /// The field's height: its text, or the placeholder while it is empty,
+    /// up to `maxLines`, then it scrolls. Its width comes from the
+    /// composer's, which is known first.
     private func fit() {
-      placeholder.isHidden = !(field.text ?? "").isEmpty
+      let empty = (field.text ?? "").isEmpty
+      placeholder.isHidden = !empty
       // Without plus the field starts nearer the pill's edge; Steer takes
       // more than plus.
       let steerWidth = steer.isHidden ? 0 : steer.intrinsicContentSize.width - Self.target
       let width = Self.fieldWidth(composer: bounds.width) + (plus.isHidden && steer.isHidden ? 35 : 0) - steerWidth
       guard width > 0 else { return }
-      let fits = ceil(field.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+      let open = CGSize(width: width, height: .greatestFiniteMagnitude)
+      let insets = field.textContainerInset.top + field.textContainerInset.bottom
+      var fits = ceil(field.sizeThatFits(open).height)
+      if empty { fits = max(fits, ceil(placeholder.sizeThatFits(open).height) + insets) }
+      let lineHeight = field.font?.lineHeight ?? 20
       let fitted = ComposerLayout.fieldHeight(
-        fits: Double(fits), lineHeight: Double(field.font?.lineHeight ?? 20),
-        insets: Double(field.textContainerInset.top + field.textContainerInset.bottom),
-        maxLines: Double(Self.maxLines))
+        fits: Double(fits), lineHeight: Double(lineHeight), insets: Double(insets), maxLines: Double(Self.maxLines))
+      let centre = -(field.textContainerInset.bottom + lineHeight / 2)
+      if lastLine.constant != centre { lastLine.constant = centre }
       let height = CGFloat(fitted.height)
       field.isScrollEnabled = fitted.scrolls
       if fieldHeight.constant != height {
