@@ -6,6 +6,7 @@ import 'package:drift/drift.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart'
     show OutboxKind, kFolderExpandedKey, ChatUpdateEdits;
+import 'package:conduit_core/database/daos/outbox_update_edits.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/models/chat_comparison.dart'
@@ -367,6 +368,20 @@ class PushSync {
             ? resp['folder_id'] as String
             : null;
         var movedFolder = edit.folder && chat.folderId != serverFolderId;
+        if (movedFolder &&
+            !edit.pin &&
+            opSeq != null &&
+            resp['pinned'] == true) {
+          // The move clears the server's pin. Its op owns the pin from here,
+          // so a retry after the move landed still puts it back.
+          await _db.transaction(() async {
+            await _db.chatsDao.updateEnvelope(
+              chatId,
+              pinned: const Value(true),
+            );
+            await _db.outboxDao.addUpdateChatEdits(opSeq, const {'pinEdit'});
+          });
+        }
         if (movedFolder &&
             await client.moveChatToFolder(chatId, chat.folderId) == null) {
           movedFolder = false;
