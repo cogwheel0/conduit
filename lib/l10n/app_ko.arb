@@ -5223,6 +5223,8 @@
   "nativeChatPageLoadFailed": "이 채팅을 불러오지 못했습니다.",
   "nativeChatPageNotSent": "전송되지 않음",
   "nativeChatPageOpensStandardPage": "일반 채팅 페이지를 엽니다.",
+  "nativeChatPageOpensFile": "파일을 엽니다.",
+  "nativeChatPageFileNotOpened": "파일을 열 수 없습니다.",
   "nativeChatPageEditing": "편집 중",
   "nativeChatPageRemoveAttachment": "제거",
   "nativeChatPageAttachmentWaiting": "업로드 대기 중",
