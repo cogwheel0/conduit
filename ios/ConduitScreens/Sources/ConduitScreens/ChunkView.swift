@@ -385,7 +385,7 @@
     }
 
     static func textView() -> UITextView {
-      let view = UITextView(usingTextLayoutManager: true)
+      let view = InlineMathPictures.SelectingTextView(usingTextLayoutManager: true)
       view.isEditable = false
       view.isScrollEnabled = false
       view.scrollsToTop = false

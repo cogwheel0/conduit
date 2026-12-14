@@ -129,4 +129,27 @@ final class TranscriptMarkdownTests: XCTestCase {
       XCTAssertEqual(link, "https://example.invalid/$x$/guide", markdown)
     }
   }
+
+  /// The core's cases: what the producer writes, lifted back out exactly.
+  func testInlineMathLiftsWhatTheProducerWrites() throws {
+    let cases = try TranscriptRulesTests.fixture("inline_math")
+    XCTAssertEqual(cases.count, 17)
+    for testCase in cases {
+      let name = testCase["name"] as! String
+      let (tex, outside) = InlineMath.spans(testCase["markdown"] as! String)
+      XCTAssertEqual(tex, testCase["spans"] as! [String], name)
+      XCTAssertEqual(outside, testCase["outside"] as! String, name)
+    }
+  }
+
+  /// A selection's copy holds each formula's source where its picture
+  /// stands, not the picture's object character.
+  func testACopiedSelectionHoldsTheFormulasSource() {
+    let text = NSMutableAttributedString(string: "Speed \u{FFFC} and \u{FFFC}.")
+    let first = (text.string as NSString).range(of: "\u{FFFC}")
+    let second = (text.string as NSString).range(of: "\u{FFFC}", options: .backwards)
+    text.addAttribute(InlineMath.key, value: InlineMath.Span(tex: "v = 1", index: 0), range: first)
+    text.addAttribute(InlineMath.key, value: InlineMath.Span(tex: "v = 1", index: 1), range: second)
+    XCTAssertEqual(InlineMath.sourceText(text), "Speed $v = 1$ and $v = 1$.")
+  }
 }

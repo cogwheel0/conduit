@@ -1,0 +1,161 @@
+{
+ "about": "Maths inside a sentence: the model's text (input), what the core's producer writes for a plain markdown renderer (normalizeTextForPlainMarkdown, markdown), the inline formulas a host lifts back out of that markdown in order (spans, their TeX), and the markdown with each formula, delimiters and all, taken out (outside). A host reads only the producer's markdown; it never recognises maths a model wrote.",
+ "cases": [
+  {
+   "name": "adjacent formulas",
+   "input": "Both \\(x\\)\\(x\\) here",
+   "markdown": "Both $x$$x$ here",
+   "spans": [
+    "x",
+    "x"
+   ],
+   "outside": "Both  here"
+  },
+  {
+   "name": "a formula holding a dollar",
+   "input": "Price \\(\\text{cost: \\$5}\\) today",
+   "markdown": "Price $$\\text{cost: \\$5}$$ today",
+   "spans": [
+    "\\text{cost: \\$5}"
+   ],
+   "outside": "Price  today"
+  },
+  {
+   "name": "two formulas with different runs",
+   "input": "Two \\(a\\$b\\) and \\(c\\)",
+   "markdown": "Two $$a\\$b$$ and $c$",
+   "spans": [
+    "a\\$b",
+    "c"
+   ],
+   "outside": "Two  and "
+  },
+  {
+   "name": "padding when the TeX starts with a dollar",
+   "input": "Leading \\( $a \\) end",
+   "markdown": "Leading $$ $a $$ end",
+   "spans": [
+    "$a"
+   ],
+   "outside": "Leading  end"
+  },
+  {
+   "name": "prices are escaped prose",
+   "input": "Costs $5 and $10, and $a^2$",
+   "markdown": "Costs \\$5 and \\$10, and $a^2$",
+   "spans": [
+    "a^2"
+   ],
+   "outside": "Costs \\$5 and \\$10, and "
+  },
+  {
+   "name": "a formula on a paragraph's second line",
+   "input": "First line\nsecond has $v = \\sqrt{GM/r}$ here",
+   "markdown": "First line\nsecond has $v = \\sqrt{GM/r}$ here",
+   "spans": [
+    "v = \\sqrt{GM/r}"
+   ],
+   "outside": "First line\nsecond has  here"
+  },
+  {
+   "name": "a code span across a line break",
+   "input": "A `two\nline $x$` span and $y$",
+   "markdown": "A `two\nline $x$` span and $y$",
+   "spans": [
+    "y"
+   ],
+   "outside": "A `two\nline $x$` span and "
+  },
+  {
+   "name": "escaped backticks open no code span",
+   "input": "\\`not code $x$\\` and $y$",
+   "markdown": "\\`not code \\$x\\$\\` and $y$",
+   "spans": [
+    "y"
+   ],
+   "outside": "\\`not code \\$x\\$\\` and "
+  },
+  {
+   "name": "backtick runs of differing length",
+   "input": "``a ` b`` then $x$ and ``c` $z$",
+   "markdown": "``a ` b`` then $x$ and ``c` $z$",
+   "spans": [
+    "x",
+    "z"
+   ],
+   "outside": "``a ` b`` then  and ``c` "
+  },
+  {
+   "name": "an indented fence opens and closes",
+   "input": "  ```\n$x$ in code\n  ```\nafter $y$",
+   "markdown": "  ```\n$x$ in code\n  ```\nafter $y$",
+   "spans": [
+    "y"
+   ],
+   "outside": "  ```\n$x$ in code\n  ```\nafter "
+  },
+  {
+   "name": "an autolink's address",
+   "input": "See <https://example.invalid/$x$/guide> and $y$",
+   "markdown": "See <https://example.invalid/$x$/guide> and $y$",
+   "spans": [
+    "y"
+   ],
+   "outside": "See <https://example.invalid/$x$/guide> and "
+  },
+  {
+   "name": "a link destination",
+   "input": "See [the guide](https://example.invalid/$x$) and $y$",
+   "markdown": "See [the guide](https://example.invalid/$x$) and $y$",
+   "spans": [
+    "y"
+   ],
+   "outside": "See [the guide](https://example.invalid/$x$) and "
+  },
+  {
+   "name": "private-use characters in the input",
+   "input": "Mark 0 then $y$",
+   "markdown": "Mark 0 then $y$",
+   "spans": [
+    "y"
+   ],
+   "outside": "Mark 0 then "
+  },
+  {
+   "name": "an unclosed link destination",
+   "input": "Odd ](https://example.invalid/ and $y$ and more",
+   "markdown": "Odd ](https://example.invalid/ and $y$ and more",
+   "spans": [
+    "y"
+   ],
+   "outside": "Odd ](https://example.invalid/ and  and more"
+  },
+  {
+   "name": "a fence marker indented four columns closes nothing",
+   "input": "~~~text\n    ~~~\n$x$\n~~~\nThen $y$.",
+   "markdown": "~~~text\n    ~~~\n$x$\n~~~\nThen $y$.",
+   "spans": [
+    "y"
+   ],
+   "outside": "~~~text\n    ~~~\n$x$\n~~~\nThen ."
+  },
+  {
+   "name": "an escaped backtick before a code span",
+   "input": "A \\` literal, $x$ then `code`.",
+   "markdown": "A \\` literal, $x$ then `code`.",
+   "spans": [
+    "x"
+   ],
+   "outside": "A \\` literal,  then `code`."
+  },
+  {
+   "name": "a code span closes on a whole run of its length",
+   "input": "Both ``a```b` $x$ `` after $y$.",
+   "markdown": "Both ``a```b` $x$ `` after $y$.",
+   "spans": [
+    "y"
+   ],
+   "outside": "Both ``a```b` $x$ `` after ."
+  }
+ ]
+}

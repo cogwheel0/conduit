@@ -212,7 +212,7 @@ public enum TranscriptMarkdown {
   static func parse(_ markdown: String, style: Style) -> [Segment] {
     // Maths inside a sentence is lifted out first: the parser would read its
     // `_` and `*` as emphasis.
-    let (lifted, tex) = InlineMath.lift(markdown)
+    let (lifted, pieces) = InlineMath.lift(markdown)
     guard
       let parsed = try? AttributedString(
         markdown: lifted,
@@ -227,11 +227,11 @@ public enum TranscriptMarkdown {
       builder.add(String(parsed[run.range].characters), run)
     }
     let segments = builder.finish()
-    guard !tex.isEmpty else { return segments }
+    guard !pieces.isEmpty else { return segments }
     return segments.map { segment in
       switch segment {
-      case .text(let text): .text(InlineMath.restore(text, tex))
-      case .table(let rows): .table(rows.map { $0.map { InlineMath.restore($0, tex) } })
+      case .text(let text): .text(InlineMath.restore(text, pieces))
+      case .table(let rows): .table(rows.map { $0.map { InlineMath.restore($0, pieces) } })
       case .code, .math: segment
       }
     }

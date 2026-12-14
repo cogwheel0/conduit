@@ -53,6 +53,16 @@
       return (result, complete)
     }
 
+    /// The text view a selection is made in: Copy gives each drawn
+    /// formula's source (`InlineMath.sourceText`), not its picture.
+    final class SelectingTextView: UITextView {
+      override func copy(_ sender: Any?) {
+        let range = selectedRange
+        guard range.length > 0, NSMaxRange(range) <= attributedText.length else { return super.copy(sender) }
+        UIPasteboard.general.string = InlineMath.sourceText(attributedText.attributedSubstring(from: range))
+      }
+    }
+
     private static func css(_ color: UIColor) -> String? {
       var red: CGFloat = 0
       var green: CGFloat = 0
