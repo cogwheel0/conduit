@@ -63,6 +63,8 @@
     private var collectionView: TranscriptCollectionView!
     private var dataSource: UICollectionViewDiffableDataSource<Int, String>!
     private var renderer = ChunkRenderer()
+    /// The page's diagrams, laid out by the core.
+    private lazy var diagrams = DiagramScenes(client: model.client)
     private var rows: [String: TranscriptRow] = [:]
     private var items: [String: TranscriptItem] = [:]
     private var rowItems: [String: [String]] = [:]
@@ -746,7 +748,7 @@
       let context = ChunkContext(
         strings: strings,
         openLink: { [weak self] url in self?.openLink(url, row: item.row) ?? false },
-        stepAside: { [weak self] in self?.handOff?(.stepAside) })
+        stepAside: { [weak self] in self?.handOff?(.stepAside) }, diagrams: diagrams)
       cell.show(
         item, row: row, renderer: renderer, context: context, open: open.contains(id),
         actions: actions(for: item.row))

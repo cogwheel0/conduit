@@ -782,6 +782,8 @@
     /// A link tapped in the text; true when it was handled.
     var openLink: (URL) -> Bool
     var stepAside: () -> Void
+    /// Lays out Mermaid diagrams; without it they show as their code.
+    var diagrams: DiagramScenes? = nil
   }
 
   /// Code or a table: a monospace block that scrolls sideways, under a
