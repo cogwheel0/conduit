@@ -72,7 +72,9 @@ final class ChatPromptsService {
   /// decision on the others (or that the questions were declined),
   /// [onElicit] an MCP server's request's answer in Open WebUI's shape.
   /// [by] is the session that offers it ([release]). While a saved prompt
-  /// is held for [chatId] it waits behind it.
+  /// is held for [chatId] it waits behind it. [expiresAt] is when the server
+  /// stops waiting, kept from the prompt's arrival when it is offered again;
+  /// by default its timeout from now.
   void offerLive(
     String chatId,
     OpenWebUiComposerPrompt prompt, {
@@ -80,10 +82,15 @@ final class ChatPromptsService {
     required void Function(bool approved) onDecide,
     void Function(Map<String, dynamic> response)? onElicit,
     Object? by,
+    DateTime? expiresAt,
   }) {
     final held = _Held(
       prompt: prompt,
-      dto: _dto(chatId, prompt, expiresAt: DateTime.now().add(prompt.timeout)),
+      dto: _dto(
+        chatId,
+        prompt,
+        expiresAt: expiresAt ?? DateTime.now().add(prompt.timeout),
+      ),
       onAnswer: onAnswer,
       onDecide: onDecide,
       onElicit: onElicit,

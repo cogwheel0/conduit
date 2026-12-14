@@ -53,8 +53,11 @@ server's realtime calls (a scripted exchange over its `/v1/realtime`
 WebSocket). The fake model also serves a personal tool server (OpenAPI,
 `/personal/openapi.json`, one operation `read_buoy`) for Personal
 Connections (see below), and takes webhook deliveries on any
-`/webhook/...` path (user webhooks are on), logging both. `seed.py` then
-makes:
+`/webhook/...` path (user webhooks are on), logging both. Its MCP server,
+`Harbour`, has a tool that asks for a form mid-call (`book_berth`,
+`fake_mcp_form.py`: say "berth", "berth link" or "odd berth" with the
+server's tools on); `tool/local_owui/mcp_form_test.sh` checks it against
+the MCP client Open WebUI uses. `seed.py` then makes:
 
 - an admin, Avery Tester (`avery@example.test`), and a second user, Riley
   Example (`riley@example.test`), each with a random password;

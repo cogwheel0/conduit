@@ -25,6 +25,10 @@ offers three models:
     asks for `/home/demo/tides.pdf` at page 2 instead;
   - "ask me": a call to Open WebUI's `ask_user` with two questions, then,
     answered, "You chose X and Y.";
+  - "berth", offered the MCP server's `book_berth` (`harbour_book_berth`
+    through Open WebUI): a call to it, which asks
+    for a form ("berth link": a page to open; "odd berth": a form no client
+    can draw), then an answer quoting what the tool got back;
   - "plan the tasks": a call to `create_tasks` with three tasks, then a
     short answer;
   - "buoy", offered the personal tool server's `read_buoy`: a call to it,
@@ -66,7 +70,8 @@ long as the text would take to say, for the server's speech features;
 "read aloud" in a prompt gets four long sentences to read. `/mcp` is a
 small MCP server (streamable HTTP, JSON answers)
 with one MCP App, `show_tides`, whose page shows the tool's result, for
-Open WebUI's MCP Apps. `/personal` is a personal tool server
+Open WebUI's MCP Apps, and `book_berth`, which asks the person for input
+mid-call (fake_mcp_form.py). `/personal` is a personal tool server
 (OpenAPI): `/personal/openapi.json` describes one operation, `read_buoy`
 (`POST /personal/buoy`), which answers with an invented reading; the log
 gets each call. `/webhook/...` takes a webhook delivery (any POST) and logs
@@ -98,6 +103,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 # Run with -I, which leaves this directory off the path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fake_direct  # noqa: E402
+import fake_mcp_form  # noqa: E402
 
 MODEL = 'fake-model'
 # Request keys the log keeps: what a chat's settings may send.
@@ -246,7 +252,7 @@ def mcp_answer(request):
             'serverInfo': {'name': 'harbour', 'version': '1.0'},
         }
     elif method == 'tools/list':
-        result = {'tools': [MCP_TOOL]}
+        result = {'tools': [MCP_TOOL, fake_mcp_form.TOOL]}
     elif method == 'tools/call':
         result = {'content': [{'type': 'text', 'text': 'High water 06:12, low water 12:40.'}]}
     elif method == 'resources/list':
@@ -826,6 +832,11 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def _log_entry(self, entry):
+        if self.log_path:
+            with open(self.log_path, 'a') as log:
+                log.write(json.dumps(entry) + '\n')
+
     def _json(self, status, body):
         data = json.dumps(body).encode()
         self.send_response(status)
@@ -856,6 +867,8 @@ class Handler(BaseHTTPRequestHandler):
             self._realtime()
             return
         if fake_direct.handle_get(self):
+            return
+        if fake_mcp_form.handle_get(self):
             return
         if self.path.split('?')[0].rstrip('/').endswith('/mcp'):
             # No server-to-client stream.
@@ -975,7 +988,12 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 self._error(400, 'The body is not JSON.')
                 return
-            if isinstance(request, list):
+            if fake_mcp_form.is_call(request):
+                fake_mcp_form.call(self, request, self._log_entry)
+                return
+            if fake_mcp_form.take_answer(request):
+                answer = None
+            elif isinstance(request, list):
                 answer = [a for a in (mcp_answer(r) for r in request) if a is not None] or None
             else:
                 answer = mcp_answer(request)
@@ -1073,6 +1091,8 @@ class Handler(BaseHTTPRequestHandler):
         planned = called(after_user, 'create_tasks')
         ferry = fake_direct.ferry_tool(tool_names)
         ferried = tool_result(after_user, ferry) if ferry else None
+        berth = fake_mcp_form.offered_name(tool_names)
+        booked = tool_result(after_user, berth) if berth else None
         displayed = called(after_user, 'display_file')
         buoy = tool_result(after_user, 'read_buoy')
         # Open WebUI's builtin tools, offered with native function calling.
@@ -1116,6 +1136,8 @@ class Handler(BaseHTTPRequestHandler):
             text = f"You chose {' and '.join(chosen)}." if chosen else 'You did not answer.'
         elif ferried is not None:
             text = f'The ferry tool says: {ferried}'
+        elif booked is not None:
+            text = f'The berth tool says: {booked}'
         elif buoy is not None:
             try:
                 reading = json.loads(buoy)
@@ -1211,6 +1233,10 @@ class Handler(BaseHTTPRequestHandler):
             text = ''
         elif 'ferry' in lower and ferry:
             call = tool_call(ferry, {'harbour': 'North'})
+            text = ''
+        elif 'berth' in lower and berth:
+            kind = 'link' if 'berth link' in lower else 'odd' if 'odd berth' in lower else 'form'
+            call = tool_call(berth, {'kind': kind})
             text = ''
         elif 'ask me' in lower and 'ask_user' in tool_names:
             call = tool_call('ask_user', ASK_USER)

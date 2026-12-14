@@ -3253,9 +3253,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       return;
     }
 
-    ref
-        .read(openWebUiLivePromptProvider.notifier)
-        .cancelForConversation(outgoingId);
+    ref.read(openWebUiLivePromptProvider.notifier).leftConversation(outgoingId);
 
     _conversationOwnerGeneration += 1;
     // Another chat: its own scroll decides whether the bar names it.
