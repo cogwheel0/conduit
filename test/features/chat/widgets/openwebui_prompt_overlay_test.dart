@@ -96,6 +96,75 @@ void main() {
       ]);
     });
 
+    testWidgets('its choices are radio and check rows a screen reader can '
+        'activate', (tester) async {
+      final handle = tester.ensureSemantics();
+      final sent = <Map<String, dynamic>>[];
+      await _pump(
+        tester,
+        OpenWebUiPromptOverlay(prompt: _berthForm, onElicit: sent.add),
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey('openwebui-elicitation-vessel-input')),
+        'Kite',
+      );
+      for (final label in ['Yes', 'North Mole', 'Fresh water', 'Shore power']) {
+        final row = find.semantics.byLabel(label);
+        await tester.ensureVisible(find.text(label));
+        tester.semantics.tap(row);
+        await tester.pump();
+      }
+      expect(
+        tester.getSemantics(find.text('North Mole')),
+        matchesSemantics(
+          label: 'North Mole',
+          hasCheckedState: true,
+          isChecked: true,
+          isInMutuallyExclusiveGroup: true,
+          hasTapAction: true,
+          hasEnabledState: true,
+          isEnabled: true,
+        ),
+      );
+      expect(
+        tester.getSemantics(find.text('Fuel')),
+        matchesSemantics(
+          label: 'Fuel',
+          hasCheckedState: true,
+          hasTapAction: true,
+          hasEnabledState: true,
+          isEnabled: true,
+        ),
+      );
+      // The fields and the buttons a screen reader reaches.
+      expect(
+        find.semantics.byLabel('Crew').evaluate(),
+        contains(isSemantics(label: 'Crew', isTextField: true)),
+      );
+      for (final button in ['Cancel', 'Decline', 'Submit']) {
+        expect(
+          find.semantics.byLabel(button).evaluate().single,
+          isSemantics(isButton: true, hasTapAction: true),
+        );
+      }
+      await tester.tap(find.text('Submit'));
+      await tester.pump();
+
+      expect(sent, [
+        {
+          'action': 'accept',
+          'content': {
+            'vessel': 'Kite',
+            'pilot': true,
+            'berth': 'n',
+            'services': ['water', 'power'],
+          },
+        },
+      ]);
+      handle.dispose();
+    });
+
     testWidgets('names the first field that fails, and sends nothing', (
       tester,
     ) async {

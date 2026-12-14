@@ -492,11 +492,14 @@ class _ChoiceRow extends StatelessWidget {
         : (selected
               ? Icons.radio_button_checked_rounded
               : Icons.radio_button_unchecked_rounded);
+    // A radio row (one of a group) or a check row, which a screen reader
+    // activates as it would a tap.
     return Semantics(
-      button: true,
-      selected: selected,
+      checked: selected,
+      inMutuallyExclusiveGroup: !multiSelect,
       enabled: onTap != null,
       label: label,
+      onTap: onTap,
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
