@@ -1,0 +1,262 @@
+part of 'turns_service.dart';
+
+// ---------------------------------------------------------------------------
+// Hermes and Direct MCP approvals in the app's open chat, as `ui.request`s
+// ---------------------------------------------------------------------------
+
+/// The Hermes and Direct MCP approvals in the chat the app has open
+/// (`followsAppChat`), put to the windows as `ui.request`s naming the chat,
+/// found where the app's card finds them: the root's transcript. The app's
+/// card asks them too, so nothing here answers one by default: a request
+/// goes, unanswered, once the app no longer holds its approval (answered on
+/// that card, the run stopped or timed out, the chat left, another account
+/// in charge). A window's answer runs what the app's card runs, on the root,
+/// only while the root still has that chat open for the account that was
+/// asked.
+extension OpenChatApprovals on TurnsService {
+  /// Asks [session]'s approvals now, and again whenever they may change,
+  /// until it closes.
+  void _followAppChatApprovals(_ChatSession session) {
+    session.subscriptions.addAll(<ProviderSubscription<Object?>>[
+      _container.listen<List<ChatMessage>>(
+        chatMessagesProvider,
+        (_, _) => _hostAppApprovals(session),
+      ),
+      // The chat stored under a new id while it stays open: its requests
+      // are put again, naming that id.
+      _container.listen<Conversation?>(
+        activeConversationProvider,
+        (_, _) => _hostAppApprovals(session),
+      ),
+      // Whether Hermes takes an approval's answer, as the app's card reads
+      // it: once it says no, the card goes.
+      _container.listen<Object?>(
+        hermesCapabilitiesProvider,
+        (_, _) => _hostAppApprovals(session),
+      ),
+      // Asked under one account, answered under none other.
+      _container.listen<int>(accountSwitchCountProvider, (_, _) {
+        _releaseAppApprovals(session);
+        _hostAppApprovals(session);
+      }),
+    ]);
+    _hostAppApprovals(session);
+  }
+
+  /// Takes back every request [session] put.
+  void _releaseAppApprovals(_ChatSession session) {
+    final asked = session.appApprovals.values.toList();
+    session.appApprovals.clear();
+    for (final until in asked) {
+      if (!until.isCompleted) until.complete();
+    }
+  }
+
+  bool _appHolds(_ChatSession session, AccountScope account) =>
+      account.isCurrent && identical(_appChat, session) && _stillOpen(session);
+
+  /// Puts the approvals the app's card would show in [session]'s chat now,
+  /// each once, and takes back the ones it no longer would. A request names
+  /// its chat, so one is put per chat id: the chat stored under a new id
+  /// takes its request back and puts it again.
+  void _hostAppApprovals(_ChatSession session) {
+    final ask = _uiRequests;
+    if (ask == null) return;
+    final chatId = session.chatId;
+    final found = <String, Future<void> Function(Future<void> until)>{};
+    if (chatId != null &&
+        identical(_appChat, session) &&
+        _stillOpen(session) &&
+        !session.scope.isDisposed) {
+      final registry = _container.read(directRunRegistryProvider);
+      for (final message in session.scope.messages) {
+        final metadata = message.metadata;
+        if (metadata == null || metadata['archivedVariant'] == true) continue;
+        final mcp = metadata[kDirectMcpApprovalMetadataKey];
+        if (mcp is Map && mcp['state'] == 'pending') {
+          final id = mcp['id']?.toString() ?? '';
+          final serverName = mcp['serverName']?.toString() ?? '';
+          final toolName = mcp['toolName']?.toString() ?? '';
+          if (id.isNotEmpty &&
+              serverName.isNotEmpty &&
+              toolName.isNotEmpty &&
+              registry.hasLiveMcpApproval(id)) {
+            found['$chatId mcp:$id'] = (until) => _askAppMcpApproval(
+              session,
+              ask,
+              until,
+              chatId: chatId,
+              id: id,
+              serverName: serverName,
+              toolName: toolName,
+              argumentsJson: mcp['arguments']?.toString() ?? '{}',
+            );
+          }
+        }
+        final hermes = pendingHermesApprovalOf(_container, message);
+        if (hermes != null && _appShowsHermesApproval(hermes)) {
+          found['$chatId hermes:${hermes.approvalId}'] = (until) =>
+              _askAppHermesApproval(session, ask, until, chatId, hermes);
+        }
+      }
+    }
+    final asked = session.appApprovals;
+    for (final key in asked.keys.toList()) {
+      if (found.containsKey(key)) continue;
+      final until = asked.remove(key)!;
+      if (!until.isCompleted) until.complete();
+    }
+    for (final MapEntry(:key, value: put) in found.entries) {
+      if (asked.containsKey(key)) continue;
+      // Completed synchronously: a request taken back is settled before
+      // the next is put, so a window never holds both.
+      final until = asked[key] = Completer<void>.sync();
+      unawaited(put(until.future));
+    }
+  }
+
+  /// Whether the app's card shows [approval]: a restored one only for the
+  /// gateway binding that asked it, a live one only where the server takes
+  /// an answer.
+  bool _appShowsHermesApproval(HermesPendingApproval approval) {
+    if (approval.restoredDesktopDecision) {
+      final service = _container.read(hermesApiServiceProvider);
+      final owner = _container.read(activeConversationProvider);
+      return service is HermesDesktopApiService &&
+          owner != null &&
+          service.sessionIdsReferToSameBinding(
+            owner.metadata['hermesSessionId']?.toString() ?? '',
+            approval.storedSessionId!,
+          );
+    }
+    final capabilities = _container
+        .read(hermesCapabilitiesProvider)
+        .asData
+        ?.value;
+    return capabilities == null || capabilities.runApproval;
+  }
+
+  Future<void> _askAppMcpApproval(
+    _ChatSession session,
+    UiRequestsService ask,
+    Future<void> until, {
+    required String chatId,
+    required String id,
+    required String serverName,
+    required String toolName,
+    required String argumentsJson,
+  }) async {
+    final account = AccountScope.capture(_container);
+    final choice = await ask.askAppMcpApproval(
+      chatId: chatId,
+      serverName: serverName,
+      toolName: toolName,
+      argumentsJson: argumentsJson,
+      until: until,
+    );
+    if (choice == null || !_appHolds(session, account)) return;
+    try {
+      await _decideMcpApproval(id, choice);
+    } on Object catch (error, stackTrace) {
+      // As the app's card: a remembered approval that could not be saved
+      // leaves the approval waiting.
+      DebugLogger.error(
+        'mcp-approval-failed',
+        scope: 'daemon/turns',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _askAgain(session, '$chatId mcp:$id', until);
+    }
+  }
+
+  /// A window's answer the core did not take, for the request [until] put
+  /// under [key]: the approval, if it still waits, is asked again, as the
+  /// app's card stays with its buttons live. Only through this attempt's
+  /// own request: one put meanwhile (another account in charge) already
+  /// asks it. A new request waits for a person's answer, so an answer
+  /// refused every time is tried only as often as someone answers.
+  void _askAgain(_ChatSession session, String key, Future<void> until) {
+    if (!identical(session.appApprovals[key]?.future, until)) return;
+    session.appApprovals.remove(key)!.complete();
+    _hostAppApprovals(session);
+  }
+
+  /// Answers Direct MCP approval [id] with [choice] as the app's card does:
+  /// `allow`, `allowSession`, `allowAlways` (remembered on the server's
+  /// settings), anything else denies.
+  Future<void> _decideMcpApproval(String id, String choice) async {
+    final registry = _container.read(directRunRegistryProvider);
+    switch (choice) {
+      case 'allow':
+        registry.resolveMcpApprovalById(
+          id,
+          DirectToolApprovalDecision.allowOnce,
+        );
+      case 'allowSession':
+        registry.resolveMcpApprovalById(
+          id,
+          DirectToolApprovalDecision.allowSession,
+        );
+      case 'allowAlways':
+        final servers = _container.read(directMcpServersProvider.notifier);
+        await registry.resolveMcpApprovalAlwaysById(
+          id,
+          servers.rememberApproval,
+          servers.revokeRememberedApproval,
+        );
+      default:
+        registry.resolveMcpApprovalById(id, DirectToolApprovalDecision.deny);
+    }
+  }
+
+  Future<void> _askAppHermesApproval(
+    _ChatSession session,
+    UiRequestsService ask,
+    Future<void> until,
+    String chatId,
+    HermesPendingApproval approval,
+  ) async {
+    final account = AccountScope.capture(_container);
+    final choice = await ask.askAppHermesApproval(
+      chatId: chatId,
+      summary: approval.summary ?? '',
+      choices: _hermesApprovalChoices(approval),
+      cost: _hermesApprovalCost(approval),
+      until: until,
+    );
+    if (choice == null || !_appHolds(session, account)) return;
+    final answered = await resolveHermesApproval(
+      _container,
+      approval,
+      choice: choice,
+      isCurrent: () => _appHolds(session, account),
+    );
+    if (!answered) {
+      DebugLogger.warning('hermes-approval-not-taken', scope: 'daemon/turns');
+      _askAgain(session, '$chatId hermes:${approval.approvalId}', until);
+    }
+  }
+
+  static List<String> _hermesApprovalChoices(HermesPendingApproval approval) =>
+      approval.choices.isEmpty
+      ? const <String>['once', 'deny']
+      : approval.choices;
+
+  /// A paid tool's cost, as the card's chips show it.
+  static Map<String, dynamic>? _hermesApprovalCost(
+    HermesPendingApproval approval,
+  ) {
+    final cost = approval.cost;
+    if (cost == null) return null;
+    return <String, dynamic>{
+      'price': ?cost.cost,
+      'approximate': cost.approximate,
+      'note': ?cost.note,
+      'spent': ?cost.spent,
+      'limit': ?cost.limit,
+      'server': ?cost.server,
+      'overLimit': cost.overLimit,
+    };
+  }
+}

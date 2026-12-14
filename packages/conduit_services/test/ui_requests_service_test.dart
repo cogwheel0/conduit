@@ -212,6 +212,99 @@ void main() {
     expect(broker.pending.single.messageArgs['title'], 'Run tool?');
   });
 
+  group('an approval in the app\'s own open chat', () {
+    test('names its chat, waits with no window there and after the last one '
+        'goes, and only a window answers it', () async {
+      final until = Completer<void>();
+      final mcp = broker.askAppMcpApproval(
+        chatId: 'chat-kiln',
+        serverName: 'Kiln',
+        toolName: 'fire',
+        argumentsJson: '{}',
+        until: until.future,
+      );
+      await pumpEventQueue();
+      // Asked before any window: held for the first one to connect.
+      final request = broker.pending.single;
+      expect(request.kind, UiRequestKind.mcpApproval);
+      expect(request.detail['chatId'], 'chat-kiln');
+      expect(request.timeoutMs, isNull);
+
+      openWindow();
+      events.detach('w1');
+      broker.onWindowsChanged();
+      expect(broker.pending.single.requestId, request.requestId);
+
+      expect(
+        broker.respond(
+          UiResponse(requestId: request.requestId, choice: 'allowSession'),
+        ),
+        isTrue,
+      );
+      expect(await mcp, 'allowSession');
+    });
+
+    test('goes, unanswered, once its chat no longer holds it', () async {
+      openWindow();
+      final until = Completer<void>();
+      final hermes = broker.askAppHermesApproval(
+        chatId: 'chat-kiln',
+        summary: 'rm -r build',
+        choices: const <String>['once', 'session', 'deny'],
+        until: until.future,
+      );
+      await pumpEventQueue();
+      final request = lastRequest();
+      expect(request.kind, UiRequestKind.hermesDecision);
+      expect(request.detail['chatId'], 'chat-kiln');
+      expect(request.detail['choices'], <String>['once', 'session', 'deny']);
+
+      until.complete();
+
+      expect(await hermes, isNull);
+      expect(broker.pending, isEmpty);
+      expect(
+        seen.where((e) => e.event == ConduitEvents.uiSettled).single.payload,
+        <String, dynamic>{'requestId': request.requestId},
+      );
+      expect(
+        broker.respond(
+          UiResponse(requestId: request.requestId, choice: 'once'),
+        ),
+        isFalse,
+      );
+    });
+
+    test('beside a scope\'s approvals, which still take their default when '
+        'the last window goes', () async {
+      openWindow();
+      final app = broker.askAppHermesApproval(
+        chatId: 'chat-kiln',
+        summary: 'rm -r build',
+        choices: const <String>['once', 'deny'],
+        until: Completer<void>().future,
+      );
+      final scopeHermes = broker.askHermesApproval(
+        summary: 'rm -r build',
+        choices: const <String>['once', 'deny'],
+      );
+      final scopeMcp = broker.askMcpApproval(
+        serverName: 'Kiln',
+        toolName: 'fire',
+        argumentsJson: '{}',
+      );
+      await pumpEventQueue();
+
+      events.detach('w1');
+      broker.onWindowsChanged();
+
+      expect(await scopeHermes, 'deny');
+      expect(await scopeMcp, 'deny');
+      expect(broker.pending.single.detail['chatId'], 'chat-kiln');
+      unawaited(app);
+    });
+  });
+
   group('a Hermes model switch', () {
     // On fake time: the prompt waits five minutes, as in the app.
     UiRequestsService patient() =>
