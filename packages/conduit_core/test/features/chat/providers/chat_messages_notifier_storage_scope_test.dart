@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -367,8 +369,18 @@ void main() {
       final notifier = container.read(chatMessagesProvider.notifier);
       notifier.setMessages(active.messages);
 
+      final reloaded = Completer<void>();
+      var updates = 0;
+      final sub = container.listen(conversationsProvider, (_, next) {
+        if (next.hasValue && ++updates >= 2 && !reloaded.isCompleted) {
+          reloaded.complete();
+        }
+      });
+      addTearDown(sub.close);
+
       notifier.finishStreaming();
-      await _settle();
+      await container.read(chatLocksProvider).runExclusive(id, () async {});
+      await reloaded.future;
 
       // The list reloads from the row, which keeps whole seconds.
       final dated =
