@@ -101,6 +101,14 @@
       var presenter: UIViewController = host
       while let presented = presenter.presentedViewController, !presented.isBeingDismissed { presenter = presented }
       guard !(presenter is QLPreviewController) else { return }
+      // A sheet still closing over it: UIKit would refuse the preview, so it
+      // waits for that dismissal to end, then tries again.
+      if let closing = presenter.presentedViewController, let coordinator = closing.transitionCoordinator {
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+          self?.show(data, name: name, contentType: contentType)
+        }
+        return
+      }
       let file: PreviewFiles.File
       do {
         file = try previewFiles.write(data, name: Self.fileName(name, contentType: contentType, fallback: strings.file))
@@ -122,6 +130,14 @@
       preview.onGone = ended
       self.preview = preview
       presenter.present(preview, animated: true)
+      // UIKit sets the presenter at once when it takes a preview. One it did
+      // not take never ends, so its file goes now.
+      let accepted = preview.presentingViewController != nil
+      previewFiles.presented(file, accepted: accepted)
+      if !accepted {
+        end(source)
+        say(strings.nativeChatPageFileNotOpened)
+      }
     }
 
     /// The name Quick Look shows, one path segment, with an extension that

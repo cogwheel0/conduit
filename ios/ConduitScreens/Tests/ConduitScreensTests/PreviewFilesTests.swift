@@ -60,4 +60,18 @@ final class PreviewFilesTests: XCTestCase {
     files = nil
     XCTAssertFalse(exists(ferry))
   }
+
+  /// A preview UIKit would not show (a sheet still closing under it): its
+  /// file goes at once. One it showed keeps its file until it ends.
+  func testAFileWhosePreviewNeverAppearedGoesAtOnce() throws {
+    let files = PreviewFiles(root: root)
+    let tides = try files.write(Data("tides".utf8), name: "tide-table.pdf")
+    files.presented(tides, accepted: false)
+    XCTAssertFalse(exists(tides))
+    XCTAssertNil(files.current)
+    let ferry = try files.write(Data("ferry".utf8), name: "ferry-times.pdf")
+    files.presented(ferry, accepted: true)
+    XCTAssertTrue(exists(ferry))
+    XCTAssertEqual(files.current, ferry)
+  }
 }

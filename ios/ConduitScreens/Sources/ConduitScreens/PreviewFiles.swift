@@ -42,6 +42,12 @@ final class PreviewFiles {
     return file
   }
 
+  /// UIKit showed `file`'s preview, or would not: a file whose preview
+  /// never appeared goes at once, since no ending will ever come for it.
+  func presented(_ file: File, accepted: Bool) {
+    if !accepted { ended(file) }
+  }
+
   /// `file`'s preview ended: its folder goes. Said more than once, or late,
   /// it changes nothing else.
   func ended(_ file: File) {
