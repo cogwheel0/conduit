@@ -36,7 +36,11 @@
   "addresses":[
     {"typed":" localhost:8100/a ","url":"https://localhost:8100/a"},
     {"typed":"about:blank","url":"about:blank"},
-    {"typed":"http://lab.test","url":"http://lab.test"}
+    {"typed":"http://lab.test","url":"http://lab.test"},
+    {"typed":" example.com/path ","url":"https://example.com/path"},
+    {"typed":"http://192.168.1.4:8080","url":"http://192.168.1.4:8080"},
+    {"typed":"localhost:3000","url":"https://localhost:3000"},
+    {"typed":"example.com:8080/board","url":"https://example.com:8080/board"}
   ],
   "base":"https://box.test/root",
   "preview":[
