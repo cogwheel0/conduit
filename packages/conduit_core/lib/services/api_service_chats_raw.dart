@@ -299,7 +299,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
     }
   }
 
-  /// POST `/api/v1/chats/{id}` with the COMPLETE blob. Returns the parsed
+  /// POST `/api/v1/chats/{id}` with a chat patch. Returns the parsed
   /// `ChatResponse` map; throws [SyncTerminalException] on 401/403.
   /// NOTE: the vendored `update_chat_by_id` route returns 401 (not 404) for a
   /// missing/unowned chat, so a server-side delete surfaces as

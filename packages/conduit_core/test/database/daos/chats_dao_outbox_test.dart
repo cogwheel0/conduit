@@ -176,8 +176,6 @@ void main() {
   });
 
   group('patchChatParamsWithOutbox', () {
-    // A server chat whose blob carries saved params plus keys nothing in this
-    // app edits, so a patch has plenty of siblings to damage.
     Map<String, dynamic> richBlob() => <String, dynamic>{
       'title': 'Rich',
       'models': <String>['model-a'],
@@ -698,7 +696,7 @@ void main() {
       final ops = await db.outboxDao.pendingForChat('c1');
       check(ops).length.equals(1);
       check(jsonDecode(ops.single.payload) as Map)
-          .deepEquals({kUpdateChatBranchEditKey: true});
+          .deepEquals({'v': 2, kUpdateChatBranchEditKey: true});
     });
 
     test('is a no-op when the leaf is already current, or cannot be written', () async {
@@ -870,6 +868,7 @@ void main() {
       final ops = await db.outboxDao.pendingForChat('c1');
       check(ops).length.equals(1);
       check(jsonDecode(ops.single.payload) as Map).deepEquals({
+        'v': 2,
         kUpdateChatParamsEditKey: true,
         kUpdateChatBranchEditKey: true,
       });

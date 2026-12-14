@@ -82,7 +82,11 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
         );
         break;
       case OutboxKind.updateChat:
-        await _push.pushUpdateChat(_requiredChatId(op, OutboxKind.updateChat));
+        await _push.pushUpdateChat(
+          _requiredChatId(op, OutboxKind.updateChat),
+          edits: ChatUpdateEdits.decode(op.payload),
+          opSeq: op.seq,
+        );
         break;
       case OutboxKind.deleteChat:
         await _push.pushDeleteChat(_requiredChatId(op, OutboxKind.deleteChat));

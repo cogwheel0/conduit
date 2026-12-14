@@ -1,8 +1,11 @@
-import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -10,17 +13,18 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
-import 'package:conduit_core/features/chat/providers/chat_providers.dart';
-import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
-import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
+import 'package:conduit_core/sync/chat_adapter.dart';
+import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/clock.dart';
+import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/pull_sync.dart';
+import 'package:conduit_core/sync/push_sync.dart';
+import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
-
-import 'package:conduit_core/testing.dart';
-import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
-import 'package:conduit_core/sync/chat_locks.dart';
 
 final class _ActiveConversation extends ActiveConversationNotifier {
   @override
@@ -192,9 +196,13 @@ void main() {
       true,
       if (storage == ChatStorageKind.openWebUi) false,
     ]) {
-      for (final held in [true, false]) {
+      for (final timing in [
+        'during',
+        'before',
+        if (storage == ChatStorageKind.openWebUi) 'after',
+      ]) {
         test(
-          'completion keeps envelope for $storage direct=$direct held=$held',
+          'completion keeps envelope for $storage direct=$direct sync=$timing',
           () async {
             const id = 'sky-map';
             final local = storage == ChatStorageKind.directLocal;
@@ -208,22 +216,62 @@ void main() {
             }
             final container = containerFor(_CountingApi(), _CountingSocket());
             final locks = container.read(chatLocksProvider);
+            final pinned = timing != 'before';
+            final server = FakeOpenWebUiServer(nowEpochSeconds: () => 10);
+            final client = FakeSyncApiClient(server);
+            final remapper = IdRemapper(db);
+            addTearDown(remapper.dispose);
+            final pull = PullSync(
+              client: client,
+              db: db,
+              locks: locks,
+              remapper: remapper,
+            );
+            final adapter = ChatAdapter(
+              pull: pull,
+              push: PushSync(
+                client: client,
+                db: db,
+                chatLocks: locks,
+                folderLocks: FolderLocks(),
+                clock: const SystemSyncClock(),
+                remapper: remapper,
+              ),
+            );
+            server.seedChat(
+              id: id,
+              blob: {...ChatBlobMapper.rowsToBlob(rows), 'title': 'Orbits'},
+              createdAt: 1,
+              updatedAt: 5,
+              pinned: pinned,
+              archived: true,
+              folderId: 'atlas',
+            );
             Future<void> change() async {
-              await db.chatsDao.updateEnvelope(
-                id,
-                title: const Value('Orbits'),
-                folderId: const Value('atlas'),
-                pinned: Value(held),
-                archived: const Value(true),
-              );
+              if (local) {
+                await locks.runExclusive(
+                  id,
+                  () => db.chatsDao.updateLocalOnlyEnvelope(
+                    id,
+                    title: const Value('Orbits'),
+                    folderId: const Value('atlas'),
+                    pinned: Value(pinned),
+                    archived: const Value(true),
+                  ),
+                );
+              } else {
+                await adapter.mergeServer(server.getChatById(id)!);
+              }
             }
 
-            if (!held) await change();
+            if (timing == 'before') await change();
             await container.read(conversationsProvider.future);
             container.read(activeConversationProvider.notifier).set(active);
             final notifier = container.read(chatMessagesProvider.notifier);
             notifier.setMessages(active.messages);
+            Future<void>? syncing;
             await locks.runExclusive(id, () async {
+              if (timing == 'during') syncing = change();
               if (direct) {
                 notifier.completeDirectStreamingMessage(
                   active.messages.single,
@@ -239,17 +287,41 @@ void main() {
                 container.read(chatMessagesProvider).single.isStreaming,
                 isFalse,
               );
-              if (held) await change();
             });
+            await syncing;
+            if (!local) {
+              await locks.runExclusive(
+                id,
+                () => db.chatsDao.appendMessagesWithUpdateOp(
+                  chatId: id,
+                  messages: rows.messages,
+                  enqueueCompletion: false,
+                ),
+              );
+              final op = (await db.outboxDao.pendingForChat(id)).single;
+              await adapter.pushOp(op);
+              await db.outboxDao.markDone(op.seq);
+              final remote = server.getChatById(id)!;
+              expect(
+                [
+                  remote['pinned'],
+                  remote['archived'],
+                  remote['folder_id'],
+                  remote['title'],
+                ],
+                [pinned, true, 'atlas', 'Orbits'],
+              );
+              if (timing == 'after') await pull.pullChat(id);
+            }
             final row = (await locks.runExclusive(
               id,
               () => db.chatsDao.getChat(id),
             ))!;
             expect(
               [row.pinned, row.archived, row.folderId, row.title],
-              [held, true, 'atlas', 'Orbits'],
+              [pinned, true, 'atlas', 'Orbits'],
             );
-            if (!held) {
+            if (timing == 'before') {
               expect(
                 container
                     .read(conversationsProvider)

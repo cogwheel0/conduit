@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -280,6 +281,12 @@ void main() {
       pinned: const Value(true),
       enqueue: true,
     );
+    final op = (await db.outboxDao.pendingForChat('c1')).single;
+    expect(jsonDecode(op.payload), {
+      'v': 2,
+      'titleEdit': true,
+      'pinEdit': true,
+    });
     // A pull while the edit waits does not undo it.
     await engine.pull();
     check((await db.chatsDao.getChat('c1'))!.title).equals('New title');

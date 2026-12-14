@@ -256,7 +256,7 @@ void main() {
           .throws<ArgumentError>();
     });
 
-    test('updateChat/deleteChat require empty payloads', () async {
+    test('updateChat/deleteChat reject unknown keys', () async {
       await check(
         enqueue(kind: OutboxKind.updateChat, chatId: 'c1', payload: {'x': 1}),
       ).throws<ArgumentError>();
@@ -265,7 +265,7 @@ void main() {
       ).throws<ArgumentError>();
     });
 
-    test('updateChat may only add the params-edit flag', () async {
+    test('paramsEdit must be true on an updateChat', () async {
       await check(
         enqueue(
           kind: OutboxKind.updateChat,
