@@ -23,6 +23,8 @@
     {"name": "Next row is another question", "nextRole": "user", "expected": ["copy"]},
     {"name": "Empty answer placeholder", "emptyReply": true, "expected": ["copy"]},
     {"name": "No answer id", "replyId": "", "expected": ["copy"]},
-    {"name": "Replaced answer", "hidden": true, "expected": ["copy"]}
+    {"name": "Replaced answer", "hidden": true, "expected": ["copy"]},
+    {"name": "Unfinished comparison sibling", "unfinished": ["a2"], "expected": ["copy"]},
+    {"name": "Cleared comparison sibling", "unfinished": [], "expected": ["edit", "copy", "delete"]}
   ]
 }

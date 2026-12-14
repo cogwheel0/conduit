@@ -232,12 +232,13 @@ abstract interface class ChatTurns {
   /// nothing it pulls lands over a change made after.
   Future<void> settled(String chatId);
 
-  /// The messages of [chatId]'s open scope, as its turns left them, or the
-  /// app's own when it is the chat the app has open; null when it has none.
+  /// Messages of [chatId]'s open scope or app chat, or null if not open.
   List<core.ChatMessage>? openMessages(String chatId);
 
-  /// [chatId] as the app has it open, transcript and all; null for any
-  /// chat the app does not have open.
+  /// The live container open for [chatId], if any.
+  ProviderContainer? scopeOf(String chatId);
+
+  /// [chatId] as the app has it open, or null if not open.
   Conversation? appConversation(String chatId);
 
   /// Whether [chatId] is the app's open chat and a temporary one, as the
@@ -2852,14 +2853,12 @@ final class ChatsService {
     return list();
   }
 
-  /// Deletes a folder the account owns, and its subfolders with it. Their
-  /// chats are kept, out of any folder (the core's `Folders.deleteFolder`).
+  /// Deletes a folder and its subfolders; their chats stay unfiled.
   Future<ChatList> deleteFolder(String folderId) async {
     final account = captureAccount();
     await _folderAction((folders) => folders.deleteFolder(folderId));
     account.require('listing the chats kept after folder deletion');
-    // The rows have left the subtree, but the live list may still be
-    // waiting for Drift to publish that transaction.
+    // Drift may not have published the transaction to the live list yet.
     _recentSearch.forget();
     _container.invalidate(conversationsProvider);
     _folderChanged();
@@ -2868,8 +2867,7 @@ final class ChatsService {
     return updated;
   }
 
-  /// Opens or closes a folder, as the phone's sidebar does: on the phone's
-  /// own host that sidebar follows, and the choice is kept on the server.
+  /// Opens or closes a folder and keeps the choice on the server.
   Future<ChatList> setFolderExpanded(SetFolderExpanded request) async {
     await _folderAction((folders) async {
       // Loaded first, so a folder that is not there is refused.
@@ -3362,13 +3360,18 @@ final class ChatsService {
 
     final prepared = await blocks.prepare(entries, _blockParser);
 
+    final selectedModel =
+        turns?.scopeOf(chatId)?.read(selectedModelProvider) ??
+        (_container.read(activeConversationProvider)?.id == chatId
+            ? _container.read(selectedModelProvider)
+            : null);
     final answers = AnswerPresentations(
       inlineMessageActions: _container
           .read(appSettingsProvider)
           .inlineMessageActions,
       currentUserId: _container.read(currentUserProvider2)?.id,
       terminalAgentChat: mutations.conversationUsesTerminalAgent(
-        _container.read(selectedModelProvider),
+        selectedModel,
         conversation,
       ),
       questionsReadOnly: questionsReadOnly,

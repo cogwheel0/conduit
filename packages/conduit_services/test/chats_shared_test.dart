@@ -503,5 +503,8 @@ final class _AppTemporary implements ChatTurns {
   bool appChatTemporary(String id) => id == chatId;
 
   @override
+  ProviderContainer? scopeOf(String id) => null;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
