@@ -161,12 +161,22 @@ void main() {
     expect(published, ['Ash']);
   });
 
-  for (final commitAfterRefresh in [false, true]) {
+  // A save in flight across the refresh read: the read may predate its
+  // commit, so it is read again once the save settles. [purged]: sync
+  // removed the row, so the save stores nothing and the draft is recovered.
+  for (final (commitAfterRead, purged) in [
+    (false, false),
+    (true, false),
+    (true, true),
+  ]) {
     test(
-      'a save in flight across the refresh read keeps its edit '
-      '(commits ${commitAfterRefresh ? "after the refresh" : "during the read"})',
+      'a save in flight across the refresh read is read again once it settles '
+      '(${commitAfterRead ? "settles after the read" : "commits during the read"}'
+      '${purged ? ", row purged" : ""})',
       () async {
-        final state = NoteEditorPersistence()..savedMarkdown = 'seed';
+        final state = NoteEditorPersistence()
+          ..dirty = true
+          ..savedMarkdown = 'seed';
         final persisting = Completer<void>();
         final committed = Completer<Note?>();
         final draft = (title: title, markdown: 'bud');
@@ -192,26 +202,42 @@ void main() {
           missing: (_) {},
         );
         await persisting.future;
-        final published = <Note?>[];
-        final refreshed = await state.refresh(
-          hadDraft: false,
+        final events = <String>[];
+        final read = Completer<void>();
+        final refreshing = state.refresh(
+          hadDraft: true,
           session: () => true,
           target: () => null,
-          save: () async => fail('The editor was not dirty'),
+          // The flush joins the save already running.
+          save: () async {},
           pull: () async {},
           reconcile: () async {},
           read: () async {
-            if (!commitAfterRefresh) committed.complete(note);
-            return note;
+            events.add('read');
+            if (!read.isCompleted) read.complete();
+            if (!commitAfterRead && !committed.isCompleted) {
+              committed.complete(note);
+            }
+            return purged ? null : note;
           },
-          recover: () async => fail('nothing to recover'),
-          publish: published.add,
+          recover: () async {
+            expect(state.dirty, isTrue);
+            events.add('recover');
+          },
+          publish: (stored) => events.add(stored == null ? 'clear' : 'load'),
         );
-        if (commitAfterRefresh) committed.complete(note);
-        expect(await saving, NoteSaveResult.saved);
-        expect(refreshed, NoteRefreshResult.stale);
-        expect(published, isEmpty);
-        expect(state.savedMarkdown, 'bud');
+        await read.future;
+        if (commitAfterRead) committed.complete(purged ? null : note);
+        expect(
+          await saving,
+          purged ? NoteSaveResult.failed : NoteSaveResult.saved,
+        );
+        expect(
+          await refreshing,
+          purged ? NoteRefreshResult.recovering : NoteRefreshResult.loaded,
+        );
+        expect(events, ['read', 'read', if (purged) 'recover' else 'load']);
+        expect(state.savedMarkdown, purged ? 'seed' : 'bud');
       },
     );
   }

@@ -80,6 +80,12 @@ final class NoteEditorPersistence {
   /// Saves between their write ticket and their result. A refresh read that
   /// overlaps one may return the row from before it commits.
   int _saving = 0;
+  Completer<void>? _savesSettled;
+
+  /// Completes once no save is between its ticket and its result.
+  Future<void> _settled() => _saving == 0
+      ? Future<void>.value()
+      : (_savesSettled ??= Completer<void>()).future;
 
   bool readOnly(NoteWriteAccess? access) =>
       writeRefused || pageMissing || access != NoteWriteAccess.allowed;
@@ -198,7 +204,10 @@ final class NoteEditorPersistence {
         missing: missing,
       );
     } finally {
-      _saving--;
+      if (--_saving == 0) {
+        _savesSettled?.complete();
+        _savesSettled = null;
+      }
     }
   }
 
@@ -304,12 +313,19 @@ final class NoteEditorPersistence {
     } catch (_) {
       // Even offline the local row can be newer than the editor.
     }
-    if (!active()) return NoteRefreshResult.stale;
-    final beforeRead = _write;
-    final savingDuringRead = _saving > 0;
-    final note = await read();
-    if (!active() || beforeRead != _write || savingDuringRead) {
-      return NoteRefreshResult.stale;
+    // A read that overlaps a save may return the row from before it
+    // commits, or miss a row a pull removed under it. Such a read is taken
+    // again once the saves settle, a few times while typing goes on.
+    Note? note;
+    for (var reads = 0; ; reads++) {
+      if (!active()) return NoteRefreshResult.stale;
+      final beforeRead = _write;
+      final savingDuringRead = _saving > 0;
+      note = await read();
+      if (!active()) return NoteRefreshResult.stale;
+      if (beforeRead == _write && !savingDuringRead) break;
+      if (reads == 2) return NoteRefreshResult.stale;
+      await _settled();
     }
     if (note == null && (hadDraft || dirty)) {
       dirty = true;
