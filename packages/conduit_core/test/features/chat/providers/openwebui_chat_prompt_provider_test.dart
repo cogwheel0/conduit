@@ -128,6 +128,75 @@ void main() {
       check(responses).isEmpty();
     });
 
+    test('waits when the person leaves its chat, until it is answered', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final responses = <dynamic>[];
+      final notifier = container.read(openWebUiLivePromptProvider.notifier);
+      notifier.handleSocketRequest(
+        conversationId: 'chat-1',
+        type: 'request:elicitation',
+        data: request('i-1'),
+        acknowledge: responses.add,
+      );
+      final identity = container
+          .read(openWebUiLivePromptProvider)!
+          .prompt
+          .identity;
+
+      notifier.leftConversation('chat-1');
+
+      check(responses).isEmpty();
+      check(
+        container.read(openWebUiLivePromptProvider)?.conversationId,
+      ).equals('chat-1');
+      notifier.respondElicitation(identity, const {'action': 'decline'});
+      check(responses).deepEquals([
+        {'action': 'decline'},
+      ]);
+    });
+
+    test('a stream hands it over only while its chat is open, and the '
+        'server\'s end of it whichever chat is open', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final refused = <dynamic>[];
+      final responses = <dynamic>[];
+      final notifier = container.read(openWebUiLivePromptProvider.notifier);
+      notifier.takeFromStream(
+        owned: false,
+        conversationId: 'chat-1',
+        type: 'request:elicitation',
+        data: request('i-1'),
+        acknowledge: refused.add,
+      );
+      check(refused).deepEquals([
+        {'action': 'cancel'},
+      ]);
+      check(container.read(openWebUiLivePromptProvider)).isNull();
+
+      notifier.takeFromStream(
+        owned: true,
+        conversationId: 'chat-1',
+        type: 'request:elicitation',
+        data: request('i-2'),
+        acknowledge: responses.add,
+      );
+      notifier.leftConversation('chat-1');
+      // The person is in another chat now: the stream no longer owns its
+      // chat, and the server stops waiting.
+      notifier.takeFromStream(
+        owned: false,
+        conversationId: 'chat-1',
+        type: 'request:interaction:done',
+        data: const {'interaction_id': 'i-2'},
+        acknowledge: responses.add,
+      );
+
+      check(container.read(openWebUiLivePromptProvider)).isNull();
+      check(responses).isEmpty();
+    });
+
     test('nobody answering it, or the chat closing, cancels it', () {
       final container = ProviderContainer();
       final responses = <dynamic>[];
@@ -146,7 +215,7 @@ void main() {
     });
   });
 
-  test('replacement and ownership changes cancel each request once', () {
+  test('replacement, and leaving the chat, cancel each question once', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final first = <dynamic>[];
@@ -164,8 +233,8 @@ void main() {
       data: _questionData(),
       acknowledge: second.add,
     );
-    notifier.cancelForConversation('chat-1');
-    notifier.cancelForConversation('chat-2');
+    notifier.leftConversation('chat-1');
+    notifier.leftConversation('chat-2');
 
     check(first).deepEquals([
       {'status': 'cancelled', 'answers': {}},

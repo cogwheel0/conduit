@@ -178,10 +178,55 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     _settle(response);
   }
 
-  void cancelForConversation(String? conversationId) {
-    if (conversationId != null && state?.conversationId == conversationId) {
-      cancel();
+  /// A request a chat's stream took from the socket, raised in
+  /// [conversationId]; [owned] is whether that chat is still the one open.
+  /// One raised in a chat no longer open is answered as nobody answering
+  /// it. The server's end of a request counts whichever chat is open: it
+  /// names the one form it ends, which may wait in a chat the person left.
+  void takeFromStream({
+    required bool owned,
+    required String? conversationId,
+    required String type,
+    required Map<String, dynamic> data,
+    required void Function(dynamic response) acknowledge,
+  }) {
+    if (type == 'request:interaction:done') {
+      handleSocketRequest(
+        conversationId: conversationId ?? '',
+        type: type,
+        data: data,
+        acknowledge: acknowledge,
+      );
+      return;
     }
+    if (!owned || conversationId == null || conversationId.isEmpty) {
+      _safeAcknowledge(acknowledge, switch (type) {
+        'confirmation' => false,
+        'request:elicitation' => OpenWebUiElicitation.cancelled,
+        _ => const <String, dynamic>{'status': 'cancelled', 'answers': {}},
+      });
+      return;
+    }
+    handleSocketRequest(
+      conversationId: conversationId,
+      type: type,
+      data: data,
+      acknowledge: acknowledge,
+    );
+  }
+
+  /// The person left [conversationId]. Its question or confirmation is
+  /// cancelled. An MCP server's form waits on, shown again when they come
+  /// back, until it is answered or the server stops waiting (its deadline,
+  /// or its connection gone).
+  void leftConversation(String? conversationId) {
+    final current = state;
+    if (conversationId == null ||
+        current?.conversationId != conversationId ||
+        current?.prompt.kind == OpenWebUiComposerPromptKind.elicitation) {
+      return;
+    }
+    cancel();
   }
 
   void cancel() {

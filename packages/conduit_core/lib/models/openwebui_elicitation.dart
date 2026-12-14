@@ -119,7 +119,8 @@ class OpenWebUiElicitationField {
   final int? minItems;
   final int? maxItems;
 
-  /// The schema's `default`, as it came.
+  /// The schema's `default` when it is a value of this field's kind, and
+  /// short enough to show; else null.
   final Object? defaultValue;
 
   /// [defaultValue] as option indices, for a choice field.
@@ -174,6 +175,16 @@ class OpenWebUiElicitationCheck {
 const int _maxFields = 50;
 const int _maxOptions = 200;
 
+/// Choices across the whole form: each is a row to draw.
+const int _maxFormOptions = 1000;
+
+/// A field's key goes back as it came, so it cannot be cut: a longer one
+/// makes the form unsupported.
+const int _maxNameLength = 200;
+
+/// The longest default words a field starts with, as long as the message.
+const int _maxDefaultText = 4000;
+
 /// The form [data] (a `request:elicitation` event's payload) asks for, or
 /// null when it is not one.
 OpenWebUiElicitation? parseOpenWebUiElicitation(Object? data) {
@@ -209,6 +220,7 @@ OpenWebUiElicitation? parseOpenWebUiElicitation(Object? data) {
       : const <String>{};
   final fields = <OpenWebUiElicitationField>[];
   var supported = properties is Map && properties.length <= _maxFields;
+  var options = 0;
   if (properties is Map && supported) {
     for (final entry in properties.entries) {
       final field = _field(
@@ -216,7 +228,8 @@ OpenWebUiElicitation? parseOpenWebUiElicitation(Object? data) {
         entry.value,
         requiredNames.contains(entry.key),
       );
-      if (field == null) {
+      options += field?.options.length ?? 0;
+      if (field == null || options > _maxFormOptions) {
         supported = false;
         break;
       }
@@ -277,8 +290,21 @@ int? _int(Object? value) => value is int
     ? value.toInt()
     : null;
 
+/// [value] (a schema's `default`) when a field of [kind] takes it.
+Object? _default(OpenWebUiElicitationFieldKind kind, Object? value) =>
+    switch (kind) {
+      OpenWebUiElicitationFieldKind.text =>
+        value is String && value.length <= _maxDefaultText ? value : null,
+      OpenWebUiElicitationFieldKind.number => value is num ? value : null,
+      OpenWebUiElicitationFieldKind.boolean => value is bool ? value : null,
+      OpenWebUiElicitationFieldKind.choice =>
+        value is List || value is Map ? null : value,
+      OpenWebUiElicitationFieldKind.choices =>
+        value is List && value.length <= _maxOptions ? value : null,
+    };
+
 OpenWebUiElicitationField? _field(String name, Object? raw, bool required) {
-  if (raw is! Map) return null;
+  if (raw is! Map || name.length > _maxNameLength) return null;
   final type = raw['type'];
   final title = boundedOpenWebUiString(raw['title'] ?? name, 200);
   final description = boundedOpenWebUiString(raw['description'], 1000);
@@ -294,7 +320,10 @@ OpenWebUiElicitationField? _field(String name, Object? raw, bool required) {
       options: List.unmodifiable(options),
       minItems: _int(raw['minItems']),
       maxItems: _int(raw['maxItems']),
-      defaultValue: raw['default'],
+      defaultValue: _default(
+        OpenWebUiElicitationFieldKind.choices,
+        raw['default'],
+      ),
     );
   }
   if (type is! String ||
@@ -336,12 +365,19 @@ OpenWebUiElicitationField? _field(String name, Object? raw, bool required) {
     maxLength: _int(raw['maxLength']),
     minimum: minimum is num ? minimum : null,
     maximum: maximum is num ? maximum : null,
-    defaultValue: raw['default'],
+    defaultValue: _default(kind, raw['default']),
   );
 }
 
 final RegExp _email = RegExp(r'^[^@\s]+@[^@\s]+$');
 final RegExp _date = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+/// RFC 3339, as the `rfc3339-validator` Open WebUI's checker uses reads it
+/// (after upper-casing): a `T`, seconds, and `Z` or an offset.
+final RegExp _dateTime = RegExp(
+  r'^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d+)?'
+  r'(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$',
+);
 
 bool _validDate(String text) {
   if (!_date.hasMatch(text)) return false;
@@ -353,10 +389,16 @@ bool _validDate(String text) {
   return parsed.month == month && parsed.day == day;
 }
 
-/// Checks [values] against [request]'s fields the way the web form does
-/// (required fields, lengths, bounds, whole numbers, email, link and date
-/// formats, how many choices) and builds the `accept` answer: every field
-/// with a value, the rest left out.
+bool _validDateTime(String text) {
+  final upper = text.toUpperCase();
+  return _dateTime.hasMatch(upper) && _validDate(upper.substring(0, 10));
+}
+
+/// Checks [values] against [request]'s fields as the web form and Open
+/// WebUI's own check of the answer do (required fields, lengths, bounds,
+/// whole numbers, email, link, date and date-time formats, how many
+/// choices) and builds the `accept` answer: every field with a value, the
+/// rest left out.
 OpenWebUiElicitationCheck checkOpenWebUiElicitation(
   OpenWebUiElicitation request,
   List<OpenWebUiElicitationValue> values,
@@ -395,7 +437,8 @@ OpenWebUiElicitationCheck checkOpenWebUiElicitation(
             return uri != null && uri.hasScheme && uri.scheme.isNotEmpty;
           }(),
           OpenWebUiElicitationFormat.date => _validDate(text),
-          _ => true,
+          OpenWebUiElicitationFormat.dateTime => _validDateTime(text),
+          OpenWebUiElicitationFormat.none => true,
         };
         if (!ok) return invalid(field);
         content[field.name] = text;

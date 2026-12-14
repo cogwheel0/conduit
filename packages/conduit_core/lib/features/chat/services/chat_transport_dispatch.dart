@@ -552,27 +552,15 @@ Future<bool> dispatchChatTransport({
       }
       ref.read(terminalDisplayFileProvider.notifier).handleEvent(type, data);
     },
-    onInteractivePrompt: (type, data, acknowledge) {
-      final conversationId = activeConversationId;
-      if (!ownsConversation() ||
-          conversationId == null ||
-          conversationId.isEmpty) {
-        acknowledge(switch (type) {
-          'confirmation' => false,
-          'request:elicitation' => const <String, dynamic>{'action': 'cancel'},
-          _ => const <String, dynamic>{'status': 'cancelled', 'answers': {}},
-        });
-        return;
-      }
-      ref
-          .read(openWebUiLivePromptProvider.notifier)
-          .handleSocketRequest(
-            conversationId: conversationId,
-            type: type,
-            data: data,
-            acknowledge: acknowledge,
-          );
-    },
+    onInteractivePrompt: (type, data, acknowledge) => ref
+        .read(openWebUiLivePromptProvider.notifier)
+        .takeFromStream(
+          owned: ownsConversation(),
+          conversationId: activeConversationId,
+          type: type,
+          data: data,
+          acknowledge: acknowledge,
+        ),
     onRemoteMessageBound: (remoteMessageId) {
       if (!ownsConversation() || slot != null) return;
       // Record the foreign server id bound to this assistant so the poll
