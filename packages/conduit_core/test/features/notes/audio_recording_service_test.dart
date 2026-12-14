@@ -67,6 +67,81 @@ void main() {
       },
     );
 
+    test(
+      'a cancellation owns the one native stop that Confirm and disposal join',
+      () async {
+        final directory = await _createTempDir();
+        final ownership = RecorderOwnership();
+        final events = <String>[];
+        final stopGate = Completer<void>();
+        final service = AudioRecordingService(
+          recorder: _FakeNoteAudioRecorder(
+            events: events,
+            stopGate: stopGate.future,
+          ),
+          ownership: ownership,
+          temporaryDirectoryProvider: () async => directory,
+        );
+        final handoff = NoteRecordingHandoff(service);
+        addTearDown(() async {
+          if (!stopGate.isCompleted) stopGate.complete();
+          await handoff.dispose();
+          await _deleteTempDir(directory);
+        });
+        final path = await service.startRecording();
+
+        final cancelled = handoff.cancel();
+        await pumpEventQueue();
+        expect(handoff.canConfirm, isFalse);
+        expect(
+          await handoff.confirm((_) => fail('Staged a cancelled recording')),
+          isFalse,
+        );
+        final stopped = service.stopRecording();
+        final disposed = handoff.dispose();
+        await pumpEventQueue();
+        expect(events, ['recorder-start', 'recorder-stop']);
+        expect(ownership.use, RecorderUse.note);
+
+        stopGate.complete();
+        await cancelled;
+        expect(await stopped, isNull);
+        await disposed;
+        expect(events, ['recorder-start', 'recorder-stop']);
+        expect(ownership.use, isNull);
+        expect(File(path).existsSync(), isFalse);
+      },
+    );
+
+    test('a cancellation during a stop discards the stopped file', () async {
+      final directory = await _createTempDir();
+      final ownership = RecorderOwnership();
+      final stopGate = Completer<void>();
+      final service = AudioRecordingService(
+        recorder: _FakeNoteAudioRecorder(
+          events: <String>[],
+          stopGate: stopGate.future,
+        ),
+        ownership: ownership,
+        temporaryDirectoryProvider: () async => directory,
+      );
+      addTearDown(() async {
+        if (!stopGate.isCompleted) stopGate.complete();
+        await service.dispose();
+        await _deleteTempDir(directory);
+      });
+      final path = await service.startRecording();
+
+      final stopped = service.stopRecording();
+      final cancelled = service.cancelRecording();
+      stopGate.complete();
+
+      expect(await stopped, isNull);
+      await cancelled;
+      expect(File(path).existsSync(), isFalse);
+      expect(ownership.use, isNull);
+    });
+
     test('starts microphone background lease before recorder', () async {
       final tempDir = await _createTempDir();
       final events = <String>[];
@@ -316,6 +391,7 @@ class _FakeNoteAudioRecorder implements NoteAudioRecorder {
     this.hasPermissionResult = true,
     this.startError,
     this.bytesWrittenOnStop = 2048,
+    this.stopGate,
     String extension = 'm4a',
   }) : fileExtension = extension;
 
@@ -323,6 +399,7 @@ class _FakeNoteAudioRecorder implements NoteAudioRecorder {
   final bool hasPermissionResult;
   final Object? startError;
   final int bytesWrittenOnStop;
+  final Future<void>? stopGate;
 
   @override
   final String fileExtension;
@@ -345,6 +422,7 @@ class _FakeNoteAudioRecorder implements NoteAudioRecorder {
   @override
   Future<String?> stop() async {
     events.add('recorder-stop');
+    await stopGate;
     final path = startedPath;
     if (path == null) return null;
 

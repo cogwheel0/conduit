@@ -98,6 +98,7 @@ class AudioRecordingService {
   final RecorderOwnership _ownership;
   Future<String>? _starting;
   Future<File?>? _stopping;
+  Future<void>? _cancelling;
   bool _cancelled = false;
   bool _disposed = false;
 
@@ -124,7 +125,11 @@ class AudioRecordingService {
   /// Returns the file path where audio will be saved.
   /// Throws an exception if microphone permission is denied.
   Future<String> startRecording() async {
-    if (_disposed || _starting != null || _stopping != null || _isRecording) {
+    if (_disposed ||
+        _starting != null ||
+        _stopping != null ||
+        _cancelling != null ||
+        _isRecording) {
       throw StateError('Recorder unavailable');
     }
     if (!_ownership.acquire(RecorderUse.note, this)) throw const RecorderBusy();
@@ -192,7 +197,8 @@ class AudioRecordingService {
   /// Stops recording and returns the recorded file.
   ///
   /// Returns null if recording was not active, the file doesn't exist,
-  /// or the recording failed (file too small).
+  /// the recording failed (file too small), or a cancellation arrived before
+  /// the stop finished (the file is then deleted).
   /// Throws an exception if the recording captured no audio data.
   Future<File?> stopRecording() => _stopping ??= _stop().whenComplete(() {
     _stopping = null;
@@ -252,12 +258,24 @@ class AudioRecordingService {
       );
     }
 
+    if (_cancelled) {
+      // A cancellation joined this stop: it owns the file, and discards it.
+      _currentFilePath = path;
+      await _deleteCurrentFile();
+      return null;
+    }
     _currentFilePath = null;
     return file;
   }
 
   /// Cancels recording and deletes any recorded data.
-  Future<void> cancelRecording() async {
+  ///
+  /// Repeated calls, a [stopRecording] and [dispose] all join the one native
+  /// stop, so only that stop releases the microphone.
+  Future<void> cancelRecording() =>
+      _cancelling ??= _cancel().whenComplete(() => _cancelling = null);
+
+  Future<void> _cancel() async {
     _cancelled = true;
     if (_starting != null) {
       try {
@@ -266,26 +284,16 @@ class AudioRecordingService {
         // The caller of startRecording receives the failure.
       }
     }
-    if (_stopping != null) {
-      await _stopping;
-      return;
+    try {
+      await stopRecording();
+    } on AudioRecordingException {
+      // A recording with no audio was already deleted.
     }
-    _durationTimer?.cancel();
-    _durationTimer = null;
+    await _releaseBackgroundLease();
+    await _deleteCurrentFile();
+  }
 
-    if (_isRecording) {
-      try {
-        await _recorder.stop();
-      } finally {
-        _isRecording = false;
-        _startTime = null;
-        await _releaseBackgroundLease();
-        _ownership.release(this);
-      }
-    } else {
-      await _releaseBackgroundLease();
-    }
-
+  Future<void> _deleteCurrentFile() async {
     if (_currentFilePath != null) {
       try {
         final file = File(_currentFilePath!);
@@ -331,7 +339,10 @@ class AudioRecordingService {
     _disposed = true;
     // Cancel any in-progress recording first to clean up temp files.
     // Wrapped in try-catch to ensure timer/controller cleanup always happens.
-    if (_isRecording || _starting != null || _stopping != null) {
+    if (_isRecording ||
+        _starting != null ||
+        _stopping != null ||
+        _cancelling != null) {
       try {
         await cancelRecording();
       } catch (error) {
@@ -402,6 +413,7 @@ final class NoteRecordingHandoff {
   final AudioRecordingService recorder;
   File? _pending;
   Future<bool>? _staging;
+  Future<void>? _cancelling;
   bool _disposed = false;
 
   NoteRecordingAction _action({bool cancel = false}) => noteRecordingAction(
@@ -412,6 +424,7 @@ final class NoteRecordingHandoff {
   );
   bool get canConfirm =>
       !_disposed &&
+      _cancelling == null &&
       switch (_action()) {
         NoteRecordingAction.retryStage ||
         NoteRecordingAction.stopAndStage => true,
@@ -432,7 +445,11 @@ final class NoteRecordingHandoff {
     return true;
   }
 
-  Future<void> cancel() async {
+  /// Repeated calls share one cancellation; a failed one can be retried.
+  Future<void> cancel() =>
+      _cancelling ??= _cancel().whenComplete(() => _cancelling = null);
+
+  Future<void> _cancel() async {
     switch (_action(cancel: true)) {
       case NoteRecordingAction.discard:
         final file = _pending!;
