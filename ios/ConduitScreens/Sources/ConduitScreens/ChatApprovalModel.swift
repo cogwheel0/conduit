@@ -34,9 +34,46 @@ public final class ChatApprovalModel {
     public var summary: String
     /// The choices offered, in Hermes's order, from `once`, `session`,
     /// `always` and `deny`: the core has dropped the ones a call over the
-    /// spend limit may not have.
+    /// spend limit may not have. None when Hermes offered none.
     public var choices: [String]
     public var cost: Cost?
+
+    /// The buttons, as Flutter's card has them: Approve and Deny when no
+    /// choice is offered, else one a choice, in order.
+    public var buttons: [Button] {
+      guard !choices.isEmpty else { return [.approve, .deny] }
+      return choices.compactMap(Button.init(choice:))
+    }
+
+    /// What each button answers.
+    public var answers: [String] { buttons.map(\.choice) }
+  }
+
+  /// One button of the card.
+  public enum Button: Equatable, Sendable {
+    /// "Approve": a request with no choices offered, answered `once`.
+    case approve
+    case allowOnce, allowSession, alwaysAllow, deny
+
+    init?(choice: String) {
+      switch choice {
+      case "once": self = .allowOnce
+      case "session": self = .allowSession
+      case "always": self = .alwaysAllow
+      case "deny": self = .deny
+      default: return nil
+      }
+    }
+
+    /// What it answers with.
+    public var choice: String {
+      switch self {
+      case .approve, .allowOnce: "once"
+      case .allowSession: "session"
+      case .alwaysAllow: "always"
+      case .deny: "deny"
+      }
+    }
   }
 
   /// A request as it belongs: to its account and chat.
@@ -103,7 +140,7 @@ public final class ChatApprovalModel {
   /// once the services took it.
   @discardableResult
   public func choose(_ requestId: String, _ choice: String) async -> Bool {
-    guard let owned, owned.requestId == requestId, approval?.choices.contains(choice) == true,
+    guard let owned, owned.requestId == requestId, approval?.answers.contains(choice) == true,
       out.insert(owned).inserted
     else { return false }
     if failedFor == owned { failedFor = nil }
@@ -179,6 +216,6 @@ public final class ChatApprovalModel {
     }
     return Approval(
       requestId: request.requestId, chatId: chatId, summary: request.messageArgs["summary"] ?? "",
-      choices: choices.isEmpty ? ["once", "deny"] : choices, cost: cost)
+      choices: choices, cost: cost)
   }
 }

@@ -166,8 +166,22 @@ final class ChatApprovalModelTests: XCTestCase {
     XCTAssertNil(model.approval, "the page is sent what still waits when it subscribes again")
   }
 
-  func testNoChoicesOffersOnceAndDeny() {
+  func testNoChoicesOfferedIsApproveAndDenyAndOnceAndDenyOfferedIsOneButtonEach() async {
     asked("r-1", choices: [])
-    XCTAssertEqual(model.approval?.choices, ["once", "deny"])
+    XCTAssertEqual(model.approval?.choices, [])
+    XCTAssertEqual(model.approval?.buttons, [.approve, .deny])
+    host.answer(Methods.UiRespond.self, AcceptedResult(accepted: true))
+    let approved = await model.choose("r-1", "once")
+    XCTAssertTrue(approved, "Approve answers once")
+    XCTAssertEqual(host.params(Methods.UiRespond.self).last, UiResponse(requestId: "r-1", choice: "once"))
+
+    // Offered as such by Hermes (or what the spend limit left of a longer
+    // list): labelled per choice, as on Flutter's card.
+    asked("r-2", choices: ["once", "deny"])
+    XCTAssertEqual(model.approval?.buttons, [.allowOnce, .deny])
+    asked("r-3", choices: ["session", "deny"])
+    XCTAssertEqual(model.approval?.buttons, [.allowSession, .deny])
+    let notOffered = await model.choose("r-3", "once")
+    XCTAssertFalse(notOffered)
   }
 }

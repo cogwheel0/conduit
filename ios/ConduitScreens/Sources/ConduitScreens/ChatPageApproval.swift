@@ -25,8 +25,8 @@
     private var buttons: PromptButtons?
     private var windowHeight: NSLayoutConstraint!
     private var windowAtLeast: NSLayoutConstraint!
-    /// The choices the buttons were made for, in the language they were.
-    private var made: (choices: [String], language: String?)?
+    /// The buttons made, in the language they were.
+    private var made: (buttons: [ChatApprovalModel.Button], language: String?)?
     /// One button a choice.
     private var choiceButtons: [(choice: String, button: UIButton)] = []
     /// The choice pressed for the request shown, whose button shows it
@@ -111,7 +111,7 @@
       overLimit.isHidden = cost?.overLimit != true
       problem.text = strings.errorMessage
       problem.isHidden = !failed
-      makeButtons(approval.choices, strings: strings)
+      makeButtons(approval.buttons, strings: strings)
       for (choice, button) in choiceButtons {
         button.isEnabled = !deciding
         button.configuration?.showsActivityIndicator =
@@ -121,23 +121,25 @@
       setNeedsLayout()
     }
 
-    /// One button a choice, in Hermes's order; Deny in the secondary colour.
-    private func makeButtons(_ choices: [String], strings: ConduitStrings) {
-      guard made.map({ $0.choices != choices || $0.language != strings.localization }) ?? true else { return }
-      made = (choices, strings.localization)
+    /// One button a choice, in Hermes's order (Approve and Deny when none
+    /// was offered); Deny in the secondary colour.
+    private func makeButtons(_ offered: [ChatApprovalModel.Button], strings: ConduitStrings) {
+      guard made.map({ $0.buttons != offered || $0.language != strings.localization }) ?? true else { return }
+      made = (offered, strings.localization)
       buttons?.removeFromSuperview()
-      choiceButtons = choices.map { choice in
+      choiceButtons = offered.map { kind in
         let button = UIButton(configuration: .plain())
         button.configuration?.title =
-          switch choice {
-          case "once": strings.hermesApprovalAllowOnce
-          case "session": strings.hermesApprovalAllowSession
-          case "always": strings.hermesApprovalAlwaysAllow
-          case "deny": strings.hermesApprovalDenyAction
-          default: choice
+          switch kind {
+          case .approve: strings.hermesApprovalApproveAction
+          case .allowOnce: strings.hermesApprovalAllowOnce
+          case .allowSession: strings.hermesApprovalAllowSession
+          case .alwaysAllow: strings.hermesApprovalAlwaysAllow
+          case .deny: strings.hermesApprovalDenyAction
           }
-        if choice == "deny" { button.configuration?.baseForegroundColor = .secondaryLabel }
+        if kind == .deny { button.configuration?.baseForegroundColor = .secondaryLabel }
         button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        let choice = kind.choice
         button.addAction(UIAction { [weak self] _ in self?.chose(choice) }, for: .primaryActionTriggered)
         return (choice, button)
       }
