@@ -360,6 +360,24 @@ final class _Notices extends Notifier<TailscalePageNotices> {
 bool isTailscaleSettingsPage(String pageId) =>
     pageId == settingsTailscalePageId;
 
+/// Drops any pending auth-key draft for [window] whenever a saved key is
+/// cleared or Tailscale completes a Sign Out & Reset. Kept separate from
+/// [tailscaleSettingsPage] so status transitions like `stopping` never tear
+/// down its listeners mid-reset.
+final _authKeyDraftGuardProvider = Provider.autoDispose
+    .family<void, SettingsWindowVisit?>((ref, window) {
+      final draft = settingsDraftProvider((settingsTailscalePageId, window));
+      ref.listen(
+        tailscaleControllerProvider.select((it) => it.config.hasAuthKey),
+        (had, has) {
+          if (had == true && !has) ref.read(draft.notifier).remove(_authKeyId);
+        },
+      );
+      ref.listen(tailscaleResetEpochProvider, (_, _) {
+        ref.read(draft.notifier).remove(_authKeyId);
+      });
+    });
+
 /// Settings › Tailscale, read from the providers; null for any other page.
 SettingsPage? tailscaleSettingsPage(
   Ref ref,
@@ -369,15 +387,7 @@ SettingsPage? tailscaleSettingsPage(
 }) {
   if (!isTailscaleSettingsPage(pageId)) return null;
   final draft = settingsDraftProvider((settingsTailscalePageId, window));
-  // A saved key cleared anywhere (Clear Auth Key, Sign Out & Reset, another
-  // window) drops a key typed here before it, so a later Save of the other
-  // fields cannot store it again. A key typed after the clear is kept.
-  ref.listen(
-    tailscaleControllerProvider.select((it) => it.config.hasAuthKey),
-    (had, has) {
-      if (had == true && !has) ref.read(draft.notifier).remove(_authKeyId);
-    },
-  );
+  ref.watch(_authKeyDraftGuardProvider(window));
   return buildTailscalePage(
     strings,
     snapshot: ref.watch(tailscaleControllerProvider),
