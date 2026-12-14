@@ -274,9 +274,12 @@ class HermesRoomContext {
 /// The UTF-8 size Hermes measures room notes by, after trimming.
 int hermesRoomNotesBytes(String notes) => utf8.encode(notes.trim()).length;
 
+/// Hermes counts a room name in Unicode characters, not UTF-16 units.
 String? hermesRoomName(String? input) {
   final name = input?.trim();
-  return name == null || name.isEmpty || name.length > kMaxHermesRoomNameInput
+  return name == null ||
+          name.isEmpty ||
+          name.runes.length > kMaxHermesRoomNameInput
       ? null
       : name;
 }
