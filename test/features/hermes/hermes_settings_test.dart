@@ -334,9 +334,10 @@ void main() {
     'editing the draft invalidates an in-flight connection result',
     () async {
       final probe = Completer<bool>();
-      final controller = _configuredController(
-        _FakeHermesConnectionGateway(onProbe: (_) => probe.future),
+      final gateway = _FakeHermesConnectionGateway(
+        onProbe: (_) => probe.future,
       );
+      final controller = _configuredController(gateway);
       addTearDown(controller.dispose);
 
       final result = controller.testConnection(
@@ -353,6 +354,8 @@ void main() {
       check(await result).isTrue();
       check(controller.operation).equals(HermesConnectionOperation.idle);
       check(controller.attempt.isVisible).isFalse();
+      // The endpoint left behind is not asked for a name either.
+      check(gateway.suggestedFor).isEmpty();
     },
   );
 
@@ -578,9 +581,8 @@ void main() {
       check(draft.config.name).equals('research-agent');
       check(draft.nameSource).equals(HermesConnectionNameSource.server);
 
-      check(
-        await controller.save(const HermesConfig(), messages: _messages),
-      ).isTrue();
+      check(await controller.save(const HermesConfig(), messages: _messages))
+          .isTrue();
       check(gateway.persistedDraft!.config.name).equals('research-agent');
       check(controller.connectionId).equals('new-connection');
     });
@@ -654,9 +656,8 @@ void main() {
       controller.markUrlChanged();
 
       check(controller.name.text).equals('gamma.example');
-      check(
-        controller.buildDraft(saved).nameSource,
-      ).equals(HermesConnectionNameSource.user);
+      check(controller.buildDraft(saved).nameSource)
+          .equals(HermesConnectionNameSource.user);
     });
 
     test('a name no URL gave does not follow it', () {

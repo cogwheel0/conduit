@@ -22,8 +22,22 @@ final tailscaleRouterProvider = Provider<TailscaleRouter>(
 /// Optional directory for ephemeral `tsnet` cache/sockets. Durable node keys
 /// always live in [TailscaleStorage] (platform secure storage).
 final tailscaleCacheDirProvider = Provider<Future<String?> Function()>(
-  (ref) => () async => null,
+  (ref) =>
+      () async => null,
 );
+
+/// Bumped after each successful Tailscale Sign Out & Reset so open settings
+/// windows discard pending auth-key drafts even when no key was saved.
+final tailscaleResetEpochProvider = NotifierProvider<_TailscaleResetEpoch, int>(
+  _TailscaleResetEpoch.new,
+);
+
+final class _TailscaleResetEpoch extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state++;
+}
 
 /// Manages Conduit's embedded Tailscale (`tsnet`) configuration, lifecycle,
 /// peer discovery, and synchronization with [TailscaleRouter].
@@ -316,6 +330,7 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
       return;
     }
     if (_disposed) return;
+    ref.read(tailscaleResetEpochProvider.notifier).bump();
     final nextConfig = state.config.copyWith(
       enabled: false,
       hasAuthKey: false,
@@ -407,9 +422,7 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
     if (_heldForWipe) return;
     final runtime = ref.read(tailscaleRuntimePortProvider);
     if (!runtime.isAvailable) {
-      _setSnapshot(
-        state.copyWith(status: const TailscaleStatus.unavailable()),
-      );
+      _setSnapshot(state.copyWith(status: const TailscaleStatus.unavailable()));
       return;
     }
 
@@ -419,7 +432,10 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
     // closes.
     _setSnapshot(
       state.copyWith(
-        status: state.status.copyWith(proxyPort: 0, clearProxyCredentials: true),
+        status: state.status.copyWith(
+          proxyPort: 0,
+          clearProxyCredentials: true,
+        ),
       ),
     );
     // The node being replaced may still be saving keys: stop it and let its

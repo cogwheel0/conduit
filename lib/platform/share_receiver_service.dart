@@ -148,19 +148,6 @@ Future<bool> ackPendingNativeSharePayloadForTest(
 }
 
 @visibleForTesting
-Future<bool> acknowledgeNativeSharePayloadAfterProcessingForTest({
-  required SharedPayloadProcessResult result,
-  required SharedPayload payload,
-  required Future<bool> Function(String id) acknowledge,
-}) async {
-  return NativeShareProcessingFence().acknowledge(
-    result: result,
-    payload: payload,
-    send: acknowledge,
-  );
-}
-
-@visibleForTesting
 Future<bool> fenceTerminalNativeSharePayloadUntilAcknowledgedForTest({
   required NativeShareProcessingFence fence,
   required SharedPayloadProcessResult result,

@@ -15,11 +15,14 @@ void main() {
       'to that server', () async {
     final dir = Directory.systemTemp.createTempSync('account-restart');
     addTearDown(() => dir.delete(recursive: true));
+    addTearDown(PreferencesStore.debugReset);
     final first = await FakeOwuiAuthServer.start(users: const {});
     addTearDown(first.close);
     final second = await FakeOwuiAuthServer.start(users: const {});
     addTearDown(second.close);
     final runtime = await startTestRuntime(dir);
+    // Disposed below before the restart too; a second dispose does nothing.
+    addTearDown(runtime.dispose);
     final storage = runtime.container.read(optimizedStorageServiceProvider);
     await runtime.container.read(authStateManagerProvider.future);
     await storage.saveServerConfigs([

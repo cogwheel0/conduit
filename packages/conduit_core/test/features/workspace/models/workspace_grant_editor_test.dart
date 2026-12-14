@@ -127,6 +127,30 @@ void main() {
         [g.principalType.name, g.principalId, g.permission.name],
     ]).deepEquals(data['edited']);
   });
+  test(
+    'a recipient removed and added back without Can edit keeps its write',
+    () {
+      final held = _grants([
+        ['user', 'keen', 'read'],
+        ['user', 'keen', 'write'],
+      ]);
+      final editor = WorkspaceGrantEditor(held);
+      final chat = WorkspaceGrantRules(
+        section: WorkspaceSectionCapabilities.all,
+        users: true,
+        groups: true,
+        write: false,
+      );
+      const user = WorkspacePrincipalType.user;
+      check(editor.change(chat, user, 'keen', WorkspaceGrantAction.remove))
+          .isTrue();
+      check(editor.add(chat, user, 'keen')).isTrue();
+      check(editor.add(chat, user, 'fresh')).isTrue();
+      check(editor.canSubmit(chat)).isTrue();
+      check(workspacePrincipalCanWrite(editor.grants, user, 'keen')).isTrue();
+      check(workspacePrincipalCanWrite(editor.grants, user, 'fresh')).isFalse();
+    },
+  );
   test('adopt the retained permissions even after a partial save', () {
     final submitted = _grants(data['edited']);
     for (final row in workspaceJsonList(data['saves'])) {

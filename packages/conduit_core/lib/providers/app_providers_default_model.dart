@@ -481,10 +481,31 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
     }
 
     try {
-      final lookup = api.getDefaultModel();
+      Future<Model?> resolveServerDefault() async {
+        final serverDefault = await api.getDefaultModel();
+        if (!ref.mounted) return null;
+        if (reviewerRedirectAfterAwait() != null) return null;
+        if (!authenticatedResolutionIsCurrent(selectionSnapshot)) return null;
+        if (serverDefault == null || serverDefault.isEmpty) return null;
+        final availableModels = await ref.read(modelsProvider.future);
+        if (!ref.mounted) return null;
+        if (reviewerRedirectAfterAwait() != null) return null;
+        if (!authenticatedResolutionIsCurrent(selectionSnapshot)) return null;
+        final directResolved = ref
+            .read(directModelRegistryProvider)
+            .resolveOpenWebUiWireModel(availableModels, serverDefault);
+        if (directResolved != null) return directResolved;
+        final models = await api.getModels();
+        if (!ref.mounted) return null;
+        if (reviewerRedirectAfterAwait() != null) return null;
+        if (!authenticatedResolutionIsCurrent(selectionSnapshot)) return null;
+        return resolveSafeRemoteDefaultModel(models, serverDefault);
+      }
+
       // Stay inside the host's five-second default resolution window when
-      // a cached choice is available and an offline request stalls.
-      final serverDefault = await (cached == null
+      // a cached choice is available and any server lookup stalls.
+      final lookup = resolveServerDefault();
+      final resolved = await (cached == null
           ? lookup
           : lookup.timeout(const Duration(seconds: 3)));
       if (!ref.mounted) return null;
@@ -493,54 +514,31 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       if (!authenticatedResolutionIsCurrent(selectionSnapshot)) {
         return await Future<Model?>.value(ref.read(selectedModelProvider));
       }
-      if (serverDefault != null && serverDefault.isNotEmpty) {
-        final availableModels = await ref.read(modelsProvider.future);
-        if (!ref.mounted) return null;
-        reviewerRedirect = reviewerRedirectAfterAwait();
-        if (reviewerRedirect != null) return await reviewerRedirect;
-        if (!authenticatedResolutionIsCurrent(selectionSnapshot)) {
-          return await Future<Model?>.value(ref.read(selectedModelProvider));
-        }
-        Model? resolved = ref
-            .read(directModelRegistryProvider)
-            .resolveOpenWebUiWireModel(availableModels, serverDefault);
-        if (resolved == null) {
-          final models = await api.getModels();
-          if (!ref.mounted) return null;
-          reviewerRedirect = reviewerRedirectAfterAwait();
-          if (reviewerRedirect != null) return await reviewerRedirect;
-          if (!authenticatedResolutionIsCurrent(selectionSnapshot)) {
-            return await Future<Model?>.value(ref.read(selectedModelProvider));
-          }
-          resolved = resolveSafeRemoteDefaultModel(models, serverDefault);
-        }
-
-        if (resolved != null && !ref.read(isManualModelSelectionProvider)) {
-          ref.read(selectedModelProvider.notifier).set(resolved);
-          if (!isLocallyMintedDirectModel(resolved) &&
-              !isHermesModel(resolved) &&
-              !isLibreChatModel(resolved)) {
-            unawaited(
-              storage.saveLocalDefaultModel(resolved).onError((error, stack) {
-                DebugLogger.error(
-                  'Failed to save default model to cache',
-                  scope: 'models/default',
-                  error: error,
-                  stackTrace: stack,
-                );
-              }),
-            );
-          }
-          DebugLogger.log(
-            'server-default',
-            scope: 'models/default',
-            data: {
-              'backend': _modelBackendForDiagnostics(resolved),
-              'source': 'server',
-            },
+      if (resolved != null && !ref.read(isManualModelSelectionProvider)) {
+        ref.read(selectedModelProvider.notifier).set(resolved);
+        if (!isLocallyMintedDirectModel(resolved) &&
+            !isHermesModel(resolved) &&
+            !isLibreChatModel(resolved)) {
+          unawaited(
+            storage.saveLocalDefaultModel(resolved).onError((error, stack) {
+              DebugLogger.error(
+                'Failed to save default model to cache',
+                scope: 'models/default',
+                error: error,
+                stackTrace: stack,
+              );
+            }),
           );
-          return resolved;
         }
+        DebugLogger.log(
+          'server-default',
+          scope: 'models/default',
+          data: {
+            'backend': _modelBackendForDiagnostics(resolved),
+            'source': 'server',
+          },
+        );
+        return resolved;
       }
     } catch (_) {
       if (!ref.mounted) return null;

@@ -37,11 +37,22 @@ uses the named scope, all others are unscoped unless directed to one session.
 Preserve publication order within each dependency below. Subscription filters
 can omit events. A dependency does not require both events to be delivered.
 
-- **Boundary** starts a new epoch. After `accounts.changed`, discard all
-  pending events from the old account epoch and clear cached
-  `settingsPages.changed` snapshots and turn state. This applies to every row.
+- **Boundary** starts a new epoch. After `accounts.changed`, read
+  `accounts.list` and compare `primary` and that backend's active ID
+  (`activeAccountId` for Open WebUI, `activeLibreChatAccountId` for
+  LibreChat) with the last ones the client saw. The payload names only the
+  Open WebUI ID, which stays null across a switch between LibreChat
+  accounts. A change to either starts a new account epoch: discard all
+  pending events from the old epoch and clear cached
+  `settingsPages.changed` snapshots and turn state. This applies to every
+  row. An `accounts.changed` that keeps both, such as one for removing an
+  inactive account, only updates the account list.
   For a remapped chat, deliver old-ID frames before `route.remap` and new-ID
-  frames after it. Rewrite the route before applying new-ID frames.
+  frames after it. Rewrite the route before applying new-ID frames. A
+  `turn.delta` or `turn.blocks` an in-process session held back while its
+  client was behind is the one exception: it arrives after `route.remap`,
+  rewritten to the new ID in both its scope and `chatId`, unless a newer
+  frame of the same kind for that answer was held under the new ID.
 - **Turn** is one strictly ordered sequence per chat and message across all
   seven rows, including merge progress. Preserve the interleaving of deltas
   and blocks. Deliver `turn.finished` after stream and terminal frames even
