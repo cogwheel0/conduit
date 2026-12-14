@@ -770,7 +770,7 @@ final class ChatComposerRulesTests: XCTestCase {
 
   func testTheBarIsLaidOutByTheCoresRule() throws {
     let cases = try sharedCases("message_action_layout.json")["cases"] as! [[String: Any]]
-    XCTAssertEqual(cases.count, 8)
+    XCTAssertEqual(cases.count, 9)
     for testCase in cases {
       let layout = ActionLayout.layout(
         testCase["available"] as! [String], preferred: testCase["preferred"] as? [String])
