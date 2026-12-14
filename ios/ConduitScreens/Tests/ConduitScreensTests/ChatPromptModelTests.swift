@@ -1,0 +1,187 @@
+import ConduitProtocol
+import XCTest
+
+@testable import ConduitScreens
+
+/// The prompt above the message box, over the host: what is read for which
+/// chat, which kinds the page draws and which it steps aside for, the one
+/// decision a press sends, and the owner rule.
+@MainActor
+final class ChatPromptModelTests: XCTestCase {
+  private var host: FakeHost!
+  private var model: ChatPromptModel!
+  private var chatId: String? = "chat-greenhouse"
+
+  override func setUp() async throws {
+    host = FakeHost()
+    chatId = "chat-greenhouse"
+    model = ChatPromptModel(client: host) { [unowned self] in self.chatId }
+  }
+
+  private func approval(_ id: String = "saved:a-1:call-vent", in chat: String = "chat-greenhouse") -> ChatPromptDto {
+    ChatPromptDto(id: id, chatId: chat, kind: .toolApproval, title: "open_vent", message: "{\n  \"side\": \"north\"\n}")
+  }
+
+  private func waiting(_ prompt: ChatPromptDto?, in chat: String = "chat-greenhouse") {
+    host.answer(Methods.ChatPromptsGet.self, ChatPromptState(chatId: chat, prompt: prompt))
+  }
+
+  private func changed(_ prompt: ChatPromptDto?, in chat: String = "chat-greenhouse") {
+    host.send(.chatPromptsChanged(ChatPromptState(chatId: chat, prompt: prompt)), named: "chatPrompts.changed")
+  }
+
+  func testItReadsTheChatsPromptAndDrawsApprovalsAndConfirmations() async {
+    waiting(approval())
+    await model.refresh()
+    XCTAssertEqual(host.params(Methods.ChatPromptsGet.self).last, ChatPromptRef(chatId: "chat-greenhouse"))
+    XCTAssertEqual(model.shown, .card(approval()))
+
+    changed(ChatPromptDto(id: "live:2", chatId: "chat-greenhouse", kind: .confirmation, title: "Water now?"))
+    XCTAssertEqual(model.prompt?.kind, .confirmation)
+    if case .card = model.shown {} else { XCTFail("a confirmation is drawn here") }
+
+    changed(nil)
+    XCTAssertEqual(model.shown, .none)
+  }
+
+  func testQuestionsAreLeftToTheStandardPageOnceEach() async {
+    let questions = ChatPromptDto(
+      id: "live:3", chatId: "chat-greenhouse", kind: .askUser,
+      questions: [ChatPromptQuestionDto(id: "when", header: "Watering", question: "When?")])
+    changed(questions)
+    XCTAssertEqual(model.shown, .standardPage)
+    XCTAssertEqual(model.takeArrival(), .standardPage)
+    XCTAssertEqual(model.takeArrival(), .none)
+
+    changed(approval())
+    XCTAssertEqual(model.takeArrival(), .card(approval()))
+    XCTAssertEqual(model.takeArrival(), .none)
+  }
+
+  func testAnotherChatsPromptIsNotShownHere() async {
+    changed(approval(in: "chat-shed"), in: "chat-shed")
+    XCTAssertNil(model.prompt)
+
+    changed(approval())
+    changed(nil, in: "chat-shed")
+    XCTAssertEqual(model.prompt?.id, approval().id, "another chat's change leaves this one's")
+    chatId = "chat-shed"
+    XCTAssertNil(model.prompt, "the prompt belongs to the chat it was read for")
+  }
+
+  func testADecisionGoesOnceForThePromptPressed() async {
+    changed(approval())
+    host.answer(Methods.ChatPromptsDecide.self, AcceptedResult(accepted: true))
+    host.hold(Methods.ChatPromptsDecide.self)
+
+    let first = Task { await model.decide(approval().id, approved: true) }
+    let held = await host.untilHeld(Methods.ChatPromptsDecide.self)
+    XCTAssertTrue(held)
+    XCTAssertEqual(model.deciding, approval().id)
+    // A second press while the first is out sends nothing (one sent would
+    // come straight back, not be held).
+    host.unhold(Methods.ChatPromptsDecide.self)
+    let second = await model.decide(approval().id, approved: false)
+    XCTAssertFalse(second)
+    host.release(Methods.ChatPromptsDecide.self)
+    let took = await first.value
+
+    XCTAssertTrue(took)
+    XCTAssertEqual(
+      host.params(Methods.ChatPromptsDecide.self),
+      [ChatPromptDecision(chatId: "chat-greenhouse", promptId: approval().id, approved: true)])
+    XCTAssertNil(model.deciding)
+  }
+
+  func testADecisionOutInOneChatLeavesAnotherChatsPromptAnswerable() async {
+    changed(approval())
+    host.answer(Methods.ChatPromptsDecide.self, AcceptedResult(accepted: true))
+    host.hold(Methods.ChatPromptsDecide.self)
+    let slow = Task { await model.decide(approval().id, approved: true) }
+    let held = await host.untilHeld(Methods.ChatPromptsDecide.self)
+    XCTAssertTrue(held)
+
+    // The page opens another chat waiting on its own approval.
+    chatId = "chat-shed"
+    let shed = approval("saved:b-1:call-lamp", in: "chat-shed")
+    changed(shed, in: "chat-shed")
+    XCTAssertNil(model.deciding, "the other chat's card is not busy")
+    let pressed = Task { await model.decide(shed.id, approved: false) }
+    // Until the second call is out, at most a thousand turns: a condition,
+    // not a count of turns to hope through.
+    for _ in 0..<1_000 where host.count(Methods.ChatPromptsDecide.self) < 2 { await Task.yield() }
+    XCTAssertEqual(host.count(Methods.ChatPromptsDecide.self), 2, "the other chat's decision went")
+    XCTAssertEqual(model.deciding, shed.id)
+
+    // The first one's reply does not end the second's.
+    host.release(Methods.ChatPromptsDecide.self)
+    _ = await slow.value
+    XCTAssertEqual(model.deciding, shed.id)
+    host.release(Methods.ChatPromptsDecide.self)
+    let took = await pressed.value
+    XCTAssertTrue(took)
+    XCTAssertNil(model.deciding)
+  }
+
+  func testAPromptThatComesBackIsAnnouncedAgain() async {
+    changed(approval())
+    XCTAssertEqual(model.takeArrival(), .card(approval()))
+    // Another chat with nothing waiting, then this one again.
+    chatId = "chat-shed"
+    XCTAssertEqual(model.takeArrival(), .none)
+    chatId = "chat-greenhouse"
+    XCTAssertEqual(model.takeArrival(), .card(approval()), "a card that comes back is announced again")
+    XCTAssertEqual(model.takeArrival(), .none, "but once while it stays")
+  }
+
+  func testAPressForAPromptThatIsNoLongerShownSendsNothing() async {
+    changed(approval())
+    changed(approval("saved:a-1:call-fan"))
+    let took = await model.decide(approval().id, approved: true)
+    XCTAssertFalse(took)
+    XCTAssertEqual(host.count(Methods.ChatPromptsDecide.self), 0)
+  }
+
+  func testAReplyOnceThePageShowsAnotherChatOrAccountChangesNothing() async {
+    changed(approval())
+    host.fail(Methods.ChatPromptsDecide.self, .serverError)
+    host.hold(Methods.ChatPromptsDecide.self)
+    let pressed = Task { await model.decide(approval().id, approved: true) }
+    let held = await host.untilHeld(Methods.ChatPromptsDecide.self)
+    XCTAssertTrue(held)
+    chatId = "chat-shed"
+    host.release(Methods.ChatPromptsDecide.self)
+    _ = await pressed.value
+    chatId = "chat-greenhouse"
+    XCTAssertFalse(model.failed, "a failure for the chat left is not said here")
+
+    waiting(nil)
+    host.send(.accountsChanged(AccountsChanged(activeAccountId: "b")), named: "accounts.changed")
+    XCTAssertNil(model.prompt, "another account's prompt goes at once")
+  }
+
+  func testAFailedDecisionSaysSoAndPressingAgainTriesAgain() async {
+    changed(approval())
+    host.fail(Methods.ChatPromptsDecide.self, .serverError)
+    let took = await model.decide(approval().id, approved: false)
+    XCTAssertFalse(took)
+    XCTAssertTrue(model.failed)
+
+    host.answer(Methods.ChatPromptsDecide.self, AcceptedResult(accepted: true))
+    let again = await model.decide(approval().id, approved: false)
+    XCTAssertTrue(again)
+    XCTAssertFalse(model.failed)
+  }
+
+  func testAReadFromBeforeAChangeIsDropped() async {
+    waiting(approval())
+    host.hold(Methods.ChatPromptsGet.self)
+    let reading = Task { await model.refresh() }
+    let held = await host.untilHeld(Methods.ChatPromptsGet.self)
+    XCTAssertTrue(held)
+    changed(nil)
+    host.release(Methods.ChatPromptsGet.self)
+    await reading.value
+    XCTAssertNil(model.prompt)
+  }
+}
