@@ -136,8 +136,9 @@ buildCalendarMonthPage(
       if (row.id.startsWith(calendarEventPagePrefix)) {
         leadsTo.add(_loading(l10n, row.id, l10n.calendarEventDetailTitle));
       } else if (item is ScheduledTaskCalendarEntry &&
-          item.automationId != null &&
-          row.id == scheduledTaskPageId(item.automationId!)) {
+          item.destination(tasksAvailable: state.scheduledTasksOpen)?.kind ==
+              AutomationDestinationKind.task) {
+        // The row opens the task its destination names, a trimmed id.
         leadsTo.add(_loading(l10n, row.id, item.title));
       }
     }
