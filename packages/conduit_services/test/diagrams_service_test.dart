@@ -46,6 +46,24 @@ void main() {
     expect(fills(dark), isNot(fills(light)));
   });
 
+  test(
+    'a scene with a number that is not finite is refused, not sent',
+    () async {
+      final diagrams = DiagramsService();
+      final digits = '9' * 400;
+      await expectLater(
+        diagrams.render(
+          DiagramQuery(
+            code:
+                'quadrantChart\n  x-axis Low --> High\n  y-axis Slow --> Fast\n'
+                '  Dock: [0.5, 0.5] stroke-width: ${digits}px',
+          ),
+        ),
+        throwsA(_refused(ConduitErrorCodes.invalidParams, 'syntax')),
+      );
+    },
+  );
+
   test('source the engine cannot read is refused as a syntax error, and a '
       'kind it does not draw as unsupported', () async {
     final diagrams = DiagramsService();
