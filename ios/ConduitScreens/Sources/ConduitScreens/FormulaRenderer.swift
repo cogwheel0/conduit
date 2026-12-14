@@ -225,18 +225,17 @@ final class FormulaRenderer: NSObject {
     // wait itself, and an answer after it is dropped with the view.
     let settled = Settled()
     let outcome: Result<Any?, Error>? = await withCheckedContinuation { continuation in
-      Task { @MainActor in
-        let result: Result<Any?, Error>
-        do {
-          result = .success(
-            try await webView.callAsyncJavaScript(
-              "return await Promise.race([conduitRender(tex, pxPerEm, maxPixels, color), window.conduitAborted]);",
-              arguments: ["tex": key.tex, "pxPerEm": pxPerEm, "maxPixels": Double(Self.maxPixels), "color": key.color],
-              in: nil, contentWorld: .page))
-        } catch {
-          result = .failure(error)
+      // The completion form: nothing waits on WebKit holding the view, so
+      // once it is dropped nothing keeps it, or its process, alive, even
+      // when the page's thread never comes back to answer.
+      webView.callAsyncJavaScript(
+        "return await Promise.race([conduitRender(tex, pxPerEm, maxPixels, color), window.conduitAborted]);",
+        arguments: ["tex": key.tex, "pxPerEm": pxPerEm, "maxPixels": Double(Self.maxPixels), "color": key.color],
+        in: nil, in: .page
+      ) { result in
+        MainActor.assumeIsolated {
+          if settled.settle() { continuation.resume(returning: result.map { $0 as Any? }) }
         }
-        if settled.settle() { continuation.resume(returning: result) }
       }
       Task { @MainActor [limit, sleep] in
         await sleep(limit)
@@ -244,12 +243,12 @@ final class FormulaRenderer: NSObject {
       }
     }
     guard let outcome else {
-      // Past the limit: the view goes with what it held, and the formula is
-      // not tried again. The call still out holds the view, and WebKit
-      // ends it only when the page's promise settles: the page is told to
-      // settle it, so the view and its process can go.
+      // Past the limit: the formula is refused at once, whether or not the
+      // page ever answers, and the view is dropped. The page is told to
+      // settle the call; one whose thread is blocked never hears it, and
+      // goes with the view.
       if self.webView === webView { drop() }
-      _ = try? await webView.evaluateJavaScript("window.conduitAbort(); 1")
+      webView.evaluateJavaScript("window.conduitAbort(); 1", completionHandler: nil)
       return .refused
     }
     let reply: Any?

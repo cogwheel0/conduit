@@ -89,6 +89,39 @@ final class FormulaRendererTests: XCTestCase {
     XCTAssertNil(timedOut, "the view past its deadline is still alive")
   }
 
+  /// A formula that blocks the page's thread (a loop that never ends, not
+  /// a promise that never settles) is given up at the deadline all the
+  /// same: the page cannot answer, so nothing waits on it. The next formula
+  /// draws in a new view, and the blocked view is freed.
+  func testAFormulaThatBlocksThePageIsGivenUp() async throws {
+    guard let script = Self.mathJax else { throw XCTSkip("flutter_tex's MathJax is not in the pub cache") }
+    let deadline = Deadline()
+    let renderer = FormulaRenderer(script: script, limit: .seconds(3)) { _ in await deadline.wait() }
+    defer { renderer.drop() }
+    _ = await renderer.render(key("a"))
+    weak var blocked: WKWebView?
+    do {
+      let view = try XCTUnwrap(renderer.webView)
+      blocked = view
+      _ = try await view.evaluateJavaScript("window.conduitRender = () => { while (true) {} }; 1")
+    }
+    var hung: FormulaRenderer.Outcome?
+    Task { hung = await renderer.render(key("b")) }
+    for _ in 0..<1_000 where deadline.waiting < 2 { await Task.yield() }
+    XCTAssertEqual(deadline.waiting, 2)
+    deadline.pass()
+    for _ in 0..<1_000 where hung == nil { await Task.yield() }
+    guard hung != nil else { return XCTFail("the formula blocking the page was never given up") }
+    XCTAssertEqual(hung, .failed)
+    XCTAssertNil(renderer.webView)
+    var next: FormulaRenderer.Outcome?
+    Task { next = await renderer.render(key("c")) }
+    for _ in 0..<20_000 where next == nil { await Task.yield() }
+    guard case .picture? = next else { return XCTFail("the next formula did not draw: \(String(describing: next))") }
+    for _ in 0..<1_000 where blocked != nil { await Task.yield() }
+    XCTAssertNil(blocked, "the blocked view is still alive")
+  }
+
   /// A picture is charged at its decoded size: a sparse formula compresses
   /// to little and decodes to a lot.
   func testAPictureIsChargedItsDecodedSize() throws {
