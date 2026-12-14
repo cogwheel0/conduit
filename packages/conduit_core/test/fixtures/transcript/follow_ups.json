@@ -1,0 +1,45 @@
+{
+  "about": "Shared cases for an answer's follow-up suggestions (the core's assistantFollowUpsView). rowShowsFollowUps is the row's followUps from row_layout.json (the last answer); footerShown says the answer's footer is up (settled, and not waiting in the offline queue); responseCompleted says the shown answer is finished; readOnly is a chat shared by another user or a Hermes session another app owns. followUps are the suggestions as stored. Expected shown says the footer makes room for suggestions; offered are those drawn, each a tap that sends it. Follow-ups come from Open WebUI; other backends store none, so they show none. Every text is invented.",
+  "cases": [
+    {
+      "name": "the last finished answer offers its suggestions",
+      "input": { "rowShowsFollowUps": true, "footerShown": true, "responseCompleted": true, "readOnly": false, "followUps": ["Tell me more", "Give an example"] },
+      "expected": { "shown": true, "offered": ["Tell me more", "Give an example"] }
+    },
+    {
+      "name": "at most three, trimmed, blanks left out",
+      "input": { "rowShowsFollowUps": true, "footerShown": true, "responseCompleted": true, "readOnly": false, "followUps": [" One ", "", "Two", "  ", "Three", "Four"] },
+      "expected": { "shown": true, "offered": ["One", "Two", "Three"] }
+    },
+    {
+      "name": "an earlier answer offers none",
+      "input": { "rowShowsFollowUps": false, "footerShown": true, "responseCompleted": true, "readOnly": false, "followUps": ["Tell me more"] },
+      "expected": { "shown": false, "offered": [] }
+    },
+    {
+      "name": "none before the footer is up",
+      "input": { "rowShowsFollowUps": true, "footerShown": false, "responseCompleted": true, "readOnly": false, "followUps": ["Tell me more"] },
+      "expected": { "shown": false, "offered": [] }
+    },
+    {
+      "name": "none while the answer is unfinished",
+      "input": { "rowShowsFollowUps": true, "footerShown": true, "responseCompleted": false, "readOnly": false, "followUps": ["Tell me more"] },
+      "expected": { "shown": false, "offered": [] }
+    },
+    {
+      "name": "none stored, none shown",
+      "input": { "rowShowsFollowUps": true, "footerShown": true, "responseCompleted": true, "readOnly": false, "followUps": [] },
+      "expected": { "shown": false, "offered": [] }
+    },
+    {
+      "name": "kept odd case: a read-only chat makes room for suggestions but offers none",
+      "input": { "rowShowsFollowUps": true, "footerShown": true, "responseCompleted": true, "readOnly": true, "followUps": ["Tell me more"] },
+      "expected": { "shown": true, "offered": [] }
+    },
+    {
+      "name": "kept odd case: only blank suggestions make room but offer none",
+      "input": { "rowShowsFollowUps": true, "footerShown": true, "responseCompleted": true, "readOnly": false, "followUps": ["  ", ""] },
+      "expected": { "shown": true, "offered": [] }
+    }
+  ]
+}

@@ -17,7 +17,9 @@ use gpui_kit::{
 
 use crate::assets::{IconName, icon};
 use crate::theme::{ActiveConduitTheme, ConduitTheme};
-use crate::views::focus::{ControlExt as _, Ring, on_selection, pressed_fill, selection_fill};
+use crate::views::focus::{
+    ControlExt as _, Ring, key_selection_ring, on_selection, pressed_fill, selection_fill,
+};
 use crate::views::kit::{Button, ClickHandler};
 use crate::views::sidebar::spoken_selection;
 
@@ -235,6 +237,10 @@ pub fn row(
         .rounded(t.row_radius())
         .cursor_pointer()
         .when(selected, |d| d.bg(fill))
+        .when(selected && key, |d| {
+            d.relative()
+                .child(key_selection_ring(f32::from(t.row_radius()), t))
+        })
         .when(!selected, |d| d.hover(|s| s.bg(r.hover)))
         .active(|s| s.bg(pressed_fill(if selected { fill } else { r.hover }, t)))
         .text_size(px(m.control))

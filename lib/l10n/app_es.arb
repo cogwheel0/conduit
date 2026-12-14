@@ -146,6 +146,10 @@
   "recordingDiscardConfirmation": "¿Seguro que quieres descartar esta grabación?",
   "recordingDiscardFailed": "No se pudo descartar esta grabación. Vuelve a intentarlo.",
   "recordingCaptureInterrupted": "Grabación interrumpida. El audio guardado puede estar incompleto.",
+  "transcribeOnDeviceNeedsNewerIos": "Requiere iOS 26 o posterior",
+  "transcribeOnDeviceLanguageNotSupported": "No disponible para este idioma",
+  "transcribeOnDeviceNotAvailable": "No disponible en este dispositivo",
+  "transcribeOnDeviceSpeechRecognitionOff": "El reconocimiento de voz está desactivado para Conduit en Ajustes",
   "recordingLoadFailed": "No se pudieron cargar las grabaciones. Reintentar",
   "recordingSaveFailed": "No se pudo guardar tu grabación en este dispositivo. Mantén la aplicación abierta y vuelve a intentarlo.",
   "transcribeOnServer": "Transcribir en el servidor",
@@ -220,6 +224,7 @@
   "enterChatName": "Ingresa nombre de conversación",
   "failedToRenameChat": "No se pudo renombrar la conversación",
   "failedToUpdateArchive": "No se pudo actualizar el archivo",
+  "markAsRead": "Marcar como leída",
   "markAsUnread": "Marcar como no leída",
   "failedToMarkChatUnread": "No se pudo marcar la conversación como no leída",
   "unarchive": "Desarchivar",
@@ -244,7 +249,7 @@
   "slovak": "Slovenčina",
   "polish": "Polaco",
   "deleteMessagesTitle": "Eliminar mensajes",
-  "deleteMessagesMessage": "{count, plural, =1{¿Eliminar 1 mensaje?} other{¿Eliminar {count} mensajes?}}",
+  "deleteMessagesMessage": "{count, plural, one{¿Eliminar 1 mensaje?} other{¿Eliminar {count} mensajes?}}",
   "@deleteMessagesMessage": {
     "placeholders": {
       "count": {
@@ -1148,6 +1153,7 @@
   "processingRecording": "Procesando...",
   "audioRecordingSaved": "Grabación de audio guardada",
   "microphonePermissionDenied": "Permiso de micrófono denegado",
+  "speechRecognitionPermissionDenied": "Permiso de reconocimiento de voz denegado",
   "recordingFailed": "Grabación fallida",
   "removeFileConfirm": "¿Eliminar este archivo de la nota?",
   "fileRemoved": "Archivo eliminado",
@@ -3177,7 +3183,7 @@
   "hermesSchedulesLoading": "Cargando programaciones…",
   "hermesSchedulesUnavailable": "Las programaciones no están disponibles",
   "hermesNoSchedulesYet": "Aún no hay programaciones",
-  "hermesSchedulesSummary": "{active} activas · {total, plural, =1{1 programación} other{{total} programaciones}}",
+  "hermesSchedulesSummary": "{active} activas · {total, plural, one{1 programación} other{{total} programaciones}}",
   "hermesReviewSchedules": "Revisar programaciones",
   "hermesScheduledAgentsTitle": "Agentes programados",
   "workspaceToolImportUrlHost": "Solo se pueden importar URL de herramientas de GitHub.",
@@ -3420,7 +3426,7 @@
   "hermesRoomMessageHint": "Escribe a la sala, @ para mencionar un bot",
   "hermesRoomScheduled": "Programado",
   "hermesRoomEveryone": "Todos",
-  "hermesRoomBotCount": "{count, plural, =1{1 bot} other{{count} bots}}",
+  "hermesRoomBotCount": "{count, plural, one{{count} bot} other{{count} bots}}",
   "@hermesRoomBotCount": {"placeholders": {"count": {"type": "int", "example": "2"}}},
   "hermesRoomWorking": "trabajando",
   "hermesRoomWaiting": "esperando",
@@ -3500,6 +3506,21 @@
   "hermesTurnSteer": "Guiar",
   "hermesTurnSendNext": "Enviar siguiente",
   "hermesSteerUncertain": "Hermes no confirmó tu indicación. Revisa la respuesta antes de enviar la indicación de nuevo.",
+  "hermesTurnRedirect": "Redirigir",
+  "hermesTurnRedirectDetail": "Cambiar ahora el rumbo del turno en curso, conservando su trabajo",
+  "hermesTurnSteerDetail": "Tras su siguiente paso",
+  "hermesTurnSteerMenuHint": "Abre un menú: Guiar o Redirigir",
+  "hermesQueueEditMovesLast": "Un mensaje editado pasa al final de la cola.",
+  "hermesQueueEditStarted": "Ese mensaje empezó antes de que se guardara tu edición. Tus palabras están en el cuadro de mensaje.",
+  "hermesQueueEditGone": "Ese mensaje ya no estaba en la cola, así que tu edición no se guardó. Tus palabras están en el cuadro de mensaje.",
+  "hermesQueueEditUnsupported": "Hermes no puede cambiar ese mensaje, así que tu edición no se guardó. Tus palabras están en el cuadro de mensaje.",
+  "hermesQueueEditStartedCopy": "Ese mensaje empezó antes de que se guardara tu edición. Copia tus palabras desde aquí.",
+  "hermesQueueEditGoneCopy": "Ese mensaje ya no estaba en la cola, así que tu edición no se guardó. Copia tus palabras desde aquí.",
+  "hermesQueueEditUnsupportedCopy": "Hermes no puede cambiar ese mensaje, así que tu edición no se guardó. Copia tus palabras desde aquí.",
+  "hermesQueueEditUnknown": "Hermes no respondió, así que puede que tu edición no se haya guardado. Vuelve a guardar para asegurarte; no se hará dos veces.",
+  "hermesQueueRemoveStarted": "Ese mensaje ya había empezado, así que Hermes lo detuvo.",
+  "hermesQueueRemoveGone": "Ese mensaje ya no estaba en la cola.",
+  "hermesQueueRemoveUnknown": "Hermes no respondió, así que puede que el mensaje no se haya quitado. La cola muestra lo que tiene la pasarela.",
   "hermesTurnControlsUnsupported": "Actualiza Hermes para habilitar controles de turno seguros.",
   "sidebarHermesTab": "Hermes",
   "markdownShowMoreLines": "{count, plural, =1{Mostrar 1 línea más} other{Mostrar {count} líneas más}}",
@@ -3585,6 +3606,7 @@
   ,"@directMcpContentResourceHeading": {"placeholders":{"serverName":{"type":"String"},"resourceUri":{"type":"String"}}}
   ,"directMcpContentRoleUser": "Usuario"
   ,"directMcpContentRoleAssistant": "Asistente"
+  ,"directMcpContentRoleSystem": "Sistema"
   ,"directMcpContentRequestFailed": "No se pudo cargar este contenido MCP. Inténtalo de nuevo."
   ,"directMcpContentUnsupported": "Este elemento es binario o no es compatible. Elige un prompt o un recurso de texto."
   ,"directMcpContentChanged": "Este elemento cambió en el servidor. Actualiza y vuelve a elegirlo."
@@ -3954,6 +3976,7 @@
   "queuedDraftUploading": "Esperando a que termine de subirse un archivo",
   "queuedDraftFileFailed": "No se subió un archivo. Reinténtalo o quítalo.",
   "queuedDraftsSendFailed": "No se pudieron enviar los mensajes en cola. Siguen en cola.",
+  "queuedDraftsHeldAfterFailure": "La respuesta falló, así que tus mensajes en cola están esperando. Envíalos cuando quieras.",
   "queuedDraftsSending": "Enviando los mensajes en cola…",
   "@queuedDraftsCount": {"placeholders": {"count": {"type": "int"}}},
   "calendarTitle": "Calendario",
@@ -4232,7 +4255,7 @@
   "chatCompareChooseModel": "Elegir un modelo",
   "chatCompareStart": "Comparar",
   "chatCompareErrorUnavailable": "Comparar modelos no está disponible en este chat.",
-  "chatCompareErrorModelUnavailable": "{count, plural, =1{{models} no está disponible en este servidor.} other{{models} no están disponibles en este servidor.}}",
+  "chatCompareErrorModelUnavailable": "{count, plural, one{{models} no está disponible en este servidor.} other{{models} no están disponibles en este servidor.}}",
   "@chatCompareErrorModelUnavailable": {
     "placeholders": {
       "models": {
@@ -4240,7 +4263,7 @@
       }
     }
   },
-  "chatCompareErrorVision": "{count, plural, =1{{models} no puede leer imágenes. Quita la imagen o elige otro modelo.} other{{models} no pueden leer imágenes. Quita la imagen o elige otros modelos.}}",
+  "chatCompareErrorVision": "{count, plural, one{{models} no puede leer imágenes. Quita la imagen o elige otro modelo.} other{{models} no pueden leer imágenes. Quita la imagen o elige otros modelos.}}",
   "@chatCompareErrorVision": {
     "placeholders": {
       "models": {
@@ -4248,7 +4271,7 @@
       }
     }
   },
-  "chatCompareErrorTerminal": "{count, plural, =1{{models} no puede usar el terminal seleccionado. Desactiva el terminal o elige otro modelo.} other{{models} no pueden usar el terminal seleccionado. Desactiva el terminal o elige otros modelos.}}",
+  "chatCompareErrorTerminal": "{count, plural, one{{models} no puede usar el terminal seleccionado. Desactiva el terminal o elige otro modelo.} other{{models} no pueden usar el terminal seleccionado. Desactiva el terminal o elige otros modelos.}}",
   "@chatCompareErrorTerminal": {
     "placeholders": {
       "models": {
@@ -4256,7 +4279,7 @@
       }
     }
   },
-  "chatCompareErrorInterpreter": "{count, plural, =1{{models} no puede ejecutar el intérprete de código. Desactívalo o elige otro modelo.} other{{models} no pueden ejecutar el intérprete de código. Desactívalo o elige otros modelos.}}",
+  "chatCompareErrorInterpreter": "{count, plural, one{{models} no puede ejecutar el intérprete de código. Desactívalo o elige otro modelo.} other{{models} no pueden ejecutar el intérprete de código. Desactívalo o elige otros modelos.}}",
   "@chatCompareErrorInterpreter": {
     "placeholders": {
       "models": {
@@ -4264,7 +4287,7 @@
       }
     }
   },
-  "chatCompareErrorEffortOverride": "{count, plural, =1{Este chat guarda un esfuerzo de razonamiento que {models} no puede usar. Quítalo en los ajustes del chat o elige otro modelo.} other{Este chat guarda un esfuerzo de razonamiento que {models} no pueden usar. Quítalo en los ajustes del chat o elige otros modelos.}}",
+  "chatCompareErrorEffortOverride": "{count, plural, one{Este chat guarda un esfuerzo de razonamiento que {models} no puede usar. Quítalo en los ajustes del chat o elige otro modelo.} other{Este chat guarda un esfuerzo de razonamiento que {models} no pueden usar. Quítalo en los ajustes del chat o elige otros modelos.}}",
   "@chatCompareErrorEffortOverride": {
     "placeholders": {
       "models": {
@@ -4630,9 +4653,9 @@
   "hermesClarifySkip": "Omitir",
   "hermesClarifySkipped": "Omitida",
   "hermesClarifyRecommended": "Recomendada",
-  "hermesChangedFiles": "{count, plural, =1{1 archivo modificado} other{{count} archivos modificados}}",
+  "hermesChangedFiles": "{count, plural, one{1 archivo modificado} other{{count} archivos modificados}}",
   "@hermesChangedFiles": {"placeholders": {"count": {"type": "int"}}},
-  "hermesChangedFilesMore": "{count, plural, =1{1 archivo más} other{{count} archivos más}}",
+  "hermesChangedFilesMore": "{count, plural, one{1 archivo más} other{{count} archivos más}}",
   "@hermesChangedFilesMore": {"placeholders": {"count": {"type": "int"}}},
   "hermesDiffUnnamedFile": "Archivo modificado",
   "hermesDiffLineCounts": "Líneas añadidas: {added}, eliminadas: {removed}",
@@ -5127,7 +5150,7 @@
   },
   "hermesShowScheduledRuns": "Mostrar ejecuciones programadas",
   "hermesShowScheduledRunsDescription": "Cada ejecución de un agente programado inicia su propio chat. Desactiva esto para dejar esos chats fuera de la lista de Hermes. Los anclados se mantienen.",
-  "hermesScheduledRunsHidden": "{count, plural, =1{1 ejecución programada oculta} other{{count} ejecuciones programadas ocultas}}",
+  "hermesScheduledRunsHidden": "{count, plural, one{1 ejecución programada oculta} other{{count} ejecuciones programadas ocultas}}",
   "@hermesScheduledRunsHidden": {
     "placeholders": {
       "count": {
@@ -5398,6 +5421,89 @@
   "labsTitle": "Laboratorio",
   "labsArchivedChats": "Chats archivados nativos",
   "labsFooter": "Prueba versiones nativas de algunas pantallas. Pueden cambiar o desaparecer. Las sesiones de Hermes mantienen su propia lista de Archivado.",
+  "labsChatList": "Lista de chats nativa",
+  "labsChatListFooter": "Esta lista de chats es nueva.",
+  "labsChatPage": "Página de chat nativa",
+  "labsChatPageFooter": "Un primer vistazo a la página de chat nativa: muestra los mensajes del chat abierto y abre la página de chat estándar para enviar y para lo que aún no muestra. Requiere la lista de chats nativa.",
+  "nativeChatPageStepAside": "Abrir en la página de chat estándar",
+  "nativeChatPageSelectText": "Seleccionar texto",
+  "nativeChatPageFormula": "Fórmula",
+  "nativeChatPageDiagram": "Diagrama",
+  "contextCompacted": "Contexto compactado",
+  "compactingContext": "Compactando el contexto…",
+  "contextCompactionFailed": "No se pudo compactar el contexto",
+  "nativeChatPageSources": "{count, plural, one{{count} fuente} other{{count} fuentes}}",
+  "nativeChatPageLoadFailed": "No se pudo cargar este chat.",
+  "nativeChatPageNotSent": "No enviado",
+  "nativeChatPageOpensStandardPage": "Abre la página de chat estándar.",
+  "nativeChatPageEditing": "Editando",
+  "nativeChatPageRemoveAttachment": "Quitar",
+  "nativeChatPageAttachmentWaiting": "Esperando para subir",
+  "nativeChatPageAttachmentUploading": "Subiendo",
+  "nativeChatPageTrayChanged": "Los adjuntos cambiaron. Revísalos y vuelve a enviar.",
+  "nativeChatPagePicksNotCopied": "{count, plural, one{No se pudo adjuntar un archivo que elegiste.} other{No se pudieron adjuntar {count} archivos que elegiste.}}",
+  "nativeChatPageContextNotOffered": "Este modelo no admite páginas web ni conocimiento. Quítalos y vuelve a enviar.",
+  "attachmentOwnerChanged": "El chat, la cuenta o el modelo cambió mientras elegías. No se adjuntó nada.",
+  "chatListSectionExpanded": "Expandido",
+  "chatListSectionCollapsed": "Contraído",
   "archivedChatsEmpty": "No hay chats archivados",
-  "memoryServerOff": "Las memorias están desactivadas en este servidor."
+  "chatShowEarlier": "Mostrar anteriores",
+  "chatShowEarlierFailed": "No se pudieron cargar los mensajes anteriores. Inténtalo de nuevo.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
+  "memoryServerOff": "Las memorias están desactivadas en este servidor.",
+  "ttsVoiceRequiresNetwork": "Requiere red",
+  "voiceCallPowerSaveBlocked": "El modo de ahorro de energía puede estar bloqueando el reconocimiento de voz en el dispositivo. Desactiva el ahorro de energía o cambia Voz a texto a Servidor.",
+  "tailscaleTitle": "Tailscale",
+  "tailscaleSubtitle": "Conéctate a servidores privados mediante tu tailnet",
+  "tailscaleEnableLabel": "Tailscale integrado",
+  "tailscaleEnableDescription": "Conéctate desde Conduit sin instalar la app VPN de Tailscale del sistema.",
+  "tailscaleStatusConnected": "Conectado",
+  "tailscaleStatusConnecting": "Conectando...",
+  "tailscaleStatusNeedsLogin": "Inicio de sesión requerido",
+  "tailscaleStatusDisabled": "Desactivado",
+  "tailscaleStatusError": "Error de conexión",
+  "tailscaleStatusUnavailable": "No disponible en esta compilación",
+  "tailscaleUnavailableDescription": "La biblioteca integrada de Tailscale no está incluida en esta compilación.",
+  "tailscaleSignInButton": "Iniciar sesión en Tailscale",
+  "tailscaleCopySignInUrl": "Copiar enlace de inicio de sesión",
+  "tailscaleSignInUrlCopied": "Enlace de inicio de sesión copiado",
+  "tailscaleSignOutButton": "Cerrar sesión y restablecer nodo",
+  "tailscaleSignOutConfirmMessage": "Esto desconectará este dispositivo de tu tailnet y eliminará sus claves guardadas de Tailscale.",
+  "tailscaleRoutingDescription": "Enruta automáticamente *.ts.net, 100.64.0.0/10 y dispositivos del tailnet por Tailscale.",
+  "tailscaleAuthSectionTitle": "Nodo y autenticación",
+  "tailscaleAuthKeyLabel": "Clave de autenticación (opcional)",
+  "tailscaleAuthKeyHint": "tskey-auth-...",
+  "tailscaleAuthKeySaved": "Clave de autenticación guardada en almacenamiento seguro",
+  "tailscaleClearAuthKey": "Borrar clave de autenticación",
+  "tailscaleControlUrlLabel": "URL del servidor de control (opcional)",
+  "tailscaleControlUrlHint": "https://controlplane.tailscale.com",
+  "tailscaleControlUrlHelper": "Déjalo vacío para Tailscale o introduce la URL de tu servidor Headscale.",
+  "tailscaleHostnameLabel": "Nombre del dispositivo",
+  "tailscaleHostnameHint": "conduit",
+  "tailscaleSaveSettings": "Guardar ajustes",
+  "tailscaleSettingsSaved": "Ajustes de Tailscale guardados",
+  "tailscaleDevicesSectionTitle": "Dispositivos del tailnet",
+  "tailscaleDevicesEmpty": "Todavía no se encontraron otros dispositivos en tu tailnet.",
+  "tailscaleDeviceOnline": "En línea",
+  "tailscaleDeviceOffline": "Desconectado",
+  "tailscalePickDevice": "Elegir de Tailscale",
+  "tailscalePickDeviceTitle": "Seleccionar dispositivo de Tailscale",
+  "tailscaleNotConnectedPrompt": "Conecta Tailscale integrado para explorar los dispositivos de tu tailnet.",
+  "tailscaleConfigureButton": "Configurar Tailscale",
+  "tailscaleServerRoutingLabel": "Enrutamiento Tailscale",
+  "tailscaleServerRoutingAuto": "Automático",
+  "tailscaleServerRoutingAlways": "Siempre",
+  "tailscaleServerRoutingNever": "Solo directo",
+  "tailscaleTailnetLabel": "Tailnet",
+  "tailscaleIpLabel": "IP de Tailscale",
+  "tailscaleAddressCopied": "Dirección copiada",
+  "tailscalePrivacyNote": "Al activarlo, Conduit se conecta al plano de control y a los repetidores DERP de Tailscale (o a tu servidor Headscale personalizado). El registro de telemetría de Tailscale está desactivado y las claves del nodo permanecen en el almacenamiento seguro de tu dispositivo.",
+  "settingsRowNotAvailable": "No disponible en esta versión",
+  "chatShareUnavailableOnDevice": "Este chat se guarda en este dispositivo, así que no tiene un enlace para compartir.",
+  "chatShareUnavailableTemporary": "Un chat temporal no se guarda, así que no tiene un enlace para compartir.",
+  "chatShareUnavailableHermes": "Los chats de Hermes no tienen enlaces para compartir.",
+  "chatShareUnavailableReadOnly": "Este chat pertenece a otra persona, así que no puedes compartirlo.",
+  "chatContextNotTaken": "Este modelo no puede usar notas, conocimiento ni páginas web. Quítalos para enviar."
 }

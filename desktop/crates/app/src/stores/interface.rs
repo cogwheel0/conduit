@@ -253,6 +253,7 @@ impl InterfaceStore {
                 | conduit_protocol::Event::AuthChanged => self.account_changed(cx),
                 _ => {}
             },
+            ConnectionEvent::Reachable => {}
         }
     }
 }

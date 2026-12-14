@@ -8,6 +8,10 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:stream_channel/stream_channel.dart';
 
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
+    show DirectTrayFile;
+
+import 'direct_files_service.dart';
 import 'files_service.dart';
 import 'hermes_files_service.dart';
 import 'in_process_host.dart' show InProcessProtocolHost;
@@ -99,8 +103,14 @@ final class ProtocolByteRoutes {
   ProtocolByteRoutes({
     required ProtocolServices? Function() services,
     required MediaService media,
+    this.holdsDirectFiles = true,
   }) : _services = services,
        _media = media;
+
+  /// Whether this host holds a Direct model's files itself
+  /// (`/direct-files`), and sends a LibreChat model's (`/librechat-files`):
+  /// not the phone's, whose tray does both.
+  final bool holdsDirectFiles;
 
   /// The services once built; none while the core starts.
   final ProtocolServices? Function() _services;
@@ -144,6 +154,10 @@ final class ProtocolByteRoutes {
     final path = '/${request.url.path}';
     if (path == ConduitHttpRoutes.upload) return _upload(request);
     if (path == ConduitHttpRoutes.hermesFiles) return _hermesFile(request);
+    if (path == ConduitHttpRoutes.directFiles) return _directFile(request);
+    if (path == ConduitHttpRoutes.libreChatFiles) {
+      return _libreChatFile(request);
+    }
     if (path == ConduitHttpRoutes.terminalUpload) {
       return _terminalUpload(request);
     }
@@ -315,6 +329,159 @@ final class ProtocolByteRoutes {
     }
   }
 
+  /// `POST /direct-files` -- a file for a message to a Direct (or Apple)
+  /// model, held on this computer until the message goes
+  /// ([DirectFilesService]); no server sees it before the model's own
+  /// request carries it. The headers read are those
+  /// `ConduitHttpRoutes.directFiles` names.
+  Future<ByteResponse> _directFile(ByteRequest request) async {
+    if (!holdsDirectFiles) {
+      return _problem(
+        501,
+        ConduitErrorCodes.unsupported,
+        'this host keeps its own files',
+        args: const <String, String>{'reason': 'heldOnDevice'},
+      );
+    }
+    final services = _services();
+    if (services == null || !services.isAttached) {
+      return _problem(
+        503,
+        ConduitErrorCodes.daemonUnavailable,
+        'core starting',
+      );
+    }
+    if (request.method != 'POST') {
+      return const ByteResponse(405, body: 'POST only');
+    }
+    final String name;
+    final String modelId;
+    final String? chatId;
+    final List<DirectTrayFile> others;
+    try {
+      name = Uri.decodeComponent(request.headers['x-conduit-filename'] ?? '');
+      modelId = Uri.decodeComponent(request.headers['x-conduit-model'] ?? '');
+      final chat = request.headers['x-conduit-chat'];
+      chatId = chat == null || chat.isEmpty ? null : Uri.decodeComponent(chat);
+      others = _trayOf(request.headers['x-conduit-tray']);
+    } on Object {
+      return _problem(
+        400,
+        ConduitErrorCodes.invalidParams,
+        'a header is malformed',
+      );
+    }
+    if (name.trim().isEmpty || modelId.trim().isEmpty) {
+      return _problem(
+        400,
+        ConduitErrorCodes.invalidParams,
+        'needs x-conduit-filename and x-conduit-model',
+      );
+    }
+    final key = request.headers['x-conduit-hold-key'];
+    final sequence =
+        int.tryParse(request.headers['x-conduit-hold-sequence'] ?? '') ?? 0;
+    ByteResponse tooLarge() => _problem(
+      400,
+      ConduitErrorCodes.invalidParams,
+      'larger than a message to this model takes',
+      args: <String, String>{
+        'reason': 'imagesTooLarge',
+        'limit': '${DirectFilesService.largestFile}',
+      },
+    );
+    final length = int.tryParse(request.headers['content-length'] ?? '');
+    if (length != null && length > DirectFilesService.largestFile) {
+      return tooLarge();
+    }
+    final store = services.directFiles;
+    final reading = length ?? DirectFilesService.largestFile;
+    if (!store.startRead(reading)) {
+      return _problem(
+        400,
+        ConduitErrorCodes.invalidParams,
+        'too many files are waiting on this computer',
+        args: const <String, String>{'reason': 'tooManyHeld'},
+      );
+    }
+    // Counted from before its chat is read, through the body's read: a
+    // chat deleted meanwhile keeps the mark that refuses this upload.
+    store.uploadStarted(chatId);
+    try {
+      // Judged as the request arrived: the account, the model and the chat.
+      final account = store.accountNow();
+      final model = await store.resolveModel(modelId);
+      final read = await store.chatOf(chatId);
+      // No further than counted: a stated length is the limit, whatever
+      // framing the body came in.
+      final bytes = await _collectUpTo(request.read(), limit: reading);
+      if (bytes == null) return tooLarge();
+      final held = await store.hold(
+        name: name,
+        bytes: bytes,
+        model: model,
+        chatId: chatId,
+        chat: read.chat,
+        others: others,
+        contentType: request.headers['content-type'],
+        key: key,
+        sequence: sequence,
+        account: account,
+      );
+      return ByteResponse(
+        200,
+        body: jsonEncode(held.toJson()),
+        headers: const <String, String>{
+          'content-type': 'application/json',
+          ...byteRouteCorsHeaders,
+        },
+      );
+    } on RpcError catch (error) {
+      return _problem(
+        error.code == ConduitErrorCodes.conflict ? 409 : _statusFor(error),
+        error.code,
+        error.debugMessage,
+        args: error.args.isEmpty ? null : error.args,
+      );
+    } on Object catch (error, stack) {
+      return _problem(
+        502,
+        ConduitErrorCodes.serverError,
+        'could not hold the file',
+        failure: ByteFailure('direct file failed', error, stack),
+      );
+    } finally {
+      store.endRead(reading);
+      store.uploadEnded(chatId);
+    }
+  }
+
+  /// `x-conduit-tray`: the message's other files, each `name:size:kind`
+  /// with the name percent-encoded, comma-separated.
+  static List<DirectTrayFile> _trayOf(String? header) {
+    if (header == null || header.trim().isEmpty) {
+      return const <DirectTrayFile>[];
+    }
+    return <DirectTrayFile>[
+      for (final entry in header.split(','))
+        if (entry.trim().isNotEmpty) _trayFile(entry.trim()),
+    ];
+  }
+
+  static DirectTrayFile _trayFile(String entry) {
+    final kindAt = entry.lastIndexOf(':');
+    final sizeAt = entry.lastIndexOf(':', kindAt - 1);
+    if (kindAt <= 0 || sizeAt <= 0) throw const FormatException('tray');
+    final bytes = int.parse(entry.substring(sizeAt + 1, kindAt));
+    // A size below nothing would leave more room than there is.
+    if (bytes < 0) throw const FormatException('tray');
+    return DirectTrayFile(
+      name: Uri.decodeComponent(entry.substring(0, sizeAt)),
+      bytes: bytes,
+      isImage: entry.substring(kindAt + 1) == 'image',
+    );
+  }
+
   /// `POST /hermes-files` -- a file for a message to the Hermes gateway,
   /// held on this computer until the message goes ([HermesFilesService]);
   /// it never reaches Open WebUI. The raw body is the file; the headers
@@ -378,10 +545,9 @@ final class ProtocolByteRoutes {
       // Nothing is read for a connection that takes no files, and the file
       // is held for the connection the request began on.
       final gateway = await services.hermesFiles.requireGateway();
-      final bytes = await _collectUpTo(
-        request.read(),
-        limit: HermesFilesService.largestFile,
-      );
+      // No further than counted: a stated length is the limit, whatever
+      // framing the body came in.
+      final bytes = await _collectUpTo(request.read(), limit: reading);
       if (bytes == null) return tooLarge();
       final held = await services.hermesFiles.hold(
         name: name,
@@ -415,6 +581,104 @@ final class ProtocolByteRoutes {
       );
     } finally {
       services.hermesFiles.endRead(reading);
+    }
+  }
+
+  /// `POST /librechat-files` -- a file for a message to a LibreChat model,
+  /// sent at once to the LibreChat server of the account in use as the
+  /// request began ([LibreChatFilesService]); it never reaches Open WebUI.
+  /// The headers read are those `ConduitHttpRoutes.libreChatFiles` names.
+  Future<ByteResponse> _libreChatFile(ByteRequest request) async {
+    if (!holdsDirectFiles) {
+      return _problem(
+        501,
+        ConduitErrorCodes.unsupported,
+        'this host sends its own files',
+        args: const <String, String>{'reason': 'sentByApp'},
+      );
+    }
+    final services = _services();
+    if (services == null || !services.isAttached) {
+      return _problem(
+        503,
+        ConduitErrorCodes.daemonUnavailable,
+        'core starting',
+      );
+    }
+    if (request.method != 'POST') {
+      return const ByteResponse(405, body: 'POST only');
+    }
+    final String name;
+    final String modelId;
+    try {
+      name = Uri.decodeComponent(request.headers['x-conduit-filename'] ?? '');
+      modelId = Uri.decodeComponent(request.headers['x-conduit-model'] ?? '');
+    } on Object {
+      return _problem(
+        400,
+        ConduitErrorCodes.invalidParams,
+        'a header is not percent-encoded',
+      );
+    }
+    if (name.trim().isEmpty || modelId.trim().isEmpty) {
+      return _problem(
+        400,
+        ConduitErrorCodes.invalidParams,
+        'needs x-conduit-filename and x-conduit-model',
+      );
+    }
+    final attempt =
+        int.tryParse(request.headers['x-conduit-attempt'] ?? '') ?? 1;
+    final files = services.libreChatFiles;
+    // The account the request began under: a body still arriving when
+    // another is in use never goes to that account's server.
+    final account = files.accountNow();
+    try {
+      final (:api, :target) = await files.targetFor(modelId, account: account);
+      // Past the server's own limit: refused before the body is read.
+      final limit = await files.limitOf(api);
+      ByteResponse tooLarge() => _problem(
+        400,
+        ConduitErrorCodes.invalidParams,
+        'larger than the LibreChat server takes',
+        args: <String, String>{'reason': 'tooLarge', 'limit': '$limit'},
+      );
+      final length = int.tryParse(request.headers['content-length'] ?? '');
+      if (length != null && length > limit) return tooLarge();
+      final bytes = await _collectUpTo(request.read(), limit: limit);
+      if (bytes == null) return tooLarge();
+      final uploaded = await files.upload(
+        api: api,
+        target: target,
+        account: account,
+        limit: limit,
+        name: name,
+        bytes: bytes,
+        contentType: request.headers['content-type'],
+      );
+      return ByteResponse(
+        200,
+        body: jsonEncode(uploaded.toJson()),
+        headers: const <String, String>{
+          'content-type': 'application/json',
+          ...byteRouteCorsHeaders,
+        },
+      );
+    } on RpcError catch (error) {
+      return _problem(
+        error.code == ConduitErrorCodes.conflict ? 409 : _statusFor(error),
+        error.code,
+        error.debugMessage,
+        args: error.args.isEmpty ? null : error.args,
+      );
+    } on Object catch (error, stack) {
+      return _problem(
+        502,
+        ConduitErrorCodes.serverError,
+        'could not send the file to LibreChat',
+        args: uploadRetryArgs(error, attempt),
+        failure: ByteFailure('librechat file failed', error, stack),
+      );
     }
   }
 
@@ -633,6 +897,7 @@ final class ProtocolByteRoutes {
           id: id,
           chatId: _nonEmpty(query['chatId']),
           folderId: _nonEmpty(query['folderId']),
+          openChat: query['openChat'] == '1',
         ),
       );
       return ByteResponse(
@@ -646,7 +911,12 @@ final class ProtocolByteRoutes {
         },
       );
     } on RpcError catch (error) {
-      return _problem(_statusFor(error), error.code, error.debugMessage);
+      return _problem(
+        _statusFor(error),
+        error.code,
+        error.debugMessage,
+        args: error.args,
+      );
     } on Object catch (error, stack) {
       return _problem(
         500,

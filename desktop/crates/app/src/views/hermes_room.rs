@@ -217,7 +217,7 @@ pub fn toolbar_actions(stores: &Stores, room_id: &str, cx: &App) -> Vec<AnyEleme
                 IconName::Square,
                 l.hermes_room_stop_work(),
             )
-            .size(30., 14.)
+            .size(28., 14.)
             .round()
             .on_click(Rc::new(move |_, _, cx| {
                 hermes_rooms::stop(&stores, &id, cx)
@@ -232,7 +232,7 @@ pub fn toolbar_actions(stores: &Stores, room_id: &str, cx: &App) -> Vec<AnyEleme
             IconName::Info,
             l.desktop_hermes_room_info_menu(),
         )
-        .size(30., 16.)
+        .size(28., 16.)
         .round()
         .on_click(Rc::new(move |_, window, cx| {
             hermes_rooms::run(&stores, &id, RoomCommand::Info, window, cx)

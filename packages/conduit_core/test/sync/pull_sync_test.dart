@@ -1733,8 +1733,12 @@ void main() {
 
     test('explicit empty metadata removes tags while omitted metadata preserves them', () async {
       final checklistClient = await setupChecklist();
-      checklistClient.fields = {'tasks': completed};
-      await pull.pullChat('chat-1');
+      // Open WebUI 0.14.0 stores the checklist as `todos`.
+      checklistClient.fields = {'todos': completed};
+      expect(
+        (await pull.pullChat('chat-1'))!.metadata['openwebui_tasks'],
+        completed,
+      );
       expect(jsonDecode((await db.chatsDao.getChat('chat-1'))!.meta)['tags'], [
         'old',
       ]);
@@ -2526,6 +2530,23 @@ void main() {
       await db.chatsDao.setLastReadAt('older', 300);
       client.chatFetchStarts.clear();
     }
+
+    /// Mark All as Read on the server, then a chat first stored here (one
+    /// a list had not reached): its list row says it is read, so it is
+    /// stored read, with no mark of this device's own.
+    test('a chat first stored after Mark All as Read arrives read', () async {
+      server.seedChat(
+        id: 'unseen',
+        blob: blobFor('unseen'),
+        createdAt: 100,
+        updatedAt: 400,
+      );
+      server.markChatsRead();
+
+      await pull.run();
+
+      check((await db.chatsDao.getChat('unseen'))!.lastReadAt).equals(400);
+    });
 
     test('a chat marked unread elsewhere shows unread after a pull', () async {
       await seedOlderAndNewer();

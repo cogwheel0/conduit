@@ -326,9 +326,11 @@ class ActiveChatsSync extends _$ActiveChatsSync {
 
   void _handleChatTasksEvent(Map<String, dynamic> map) {
     final data = map['data'];
-    if (data is! Map || data['type'] != 'chat:message:tasks') return;
-    final payload = data['data'];
-    final tasks = payload is Map ? payload['tasks'] : null;
+    // Open WebUI 0.14.0 calls the checklist to-dos.
+    final type = data is Map ? data['type'] : null;
+    if (type != 'chat:message:tasks' && type != 'chat:message:todos') return;
+    final payload = (data as Map)['data'];
+    final tasks = payload is Map ? payload['todos'] ?? payload['tasks'] : null;
     final chatId = _extractChatEventId(map);
     if (tasks is! List || chatId == null || chatId.isEmpty) return;
     ref.read(conversationsProvider.notifier).applyServerTasks(chatId, [

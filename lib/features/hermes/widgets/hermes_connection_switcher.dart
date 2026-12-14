@@ -4,7 +4,6 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/ports/ui_request_port.dart';
@@ -34,16 +33,12 @@ String hermesConnectionSummary(
   HermesConnectionProfile profile,
   AppLocalizations l10n,
 ) {
-  final mode = profile.mode == HermesBackendMode.desktopGateway
-      ? l10n.hermesDesktopGateway
-      : l10n.hermesModeResponsesApi;
-  final host = Uri.tryParse(profile.baseUrl)?.host ?? '';
+  final parts = hermesConnectionSummaryParts(profile);
   return [
-    mode,
-    if (host.isNotEmpty) host,
+    parts.desktopGateway ? l10n.hermesDesktopGateway : l10n.hermesModeResponsesApi,
+    if (parts.host.isNotEmpty) parts.host,
     // Its credentials travel in the clear, consented to or not.
-    if (HermesConfig.plainHttpOrigin(profile.baseUrl) != null)
-      l10n.hermesNotEncrypted,
+    if (parts.plainHttp) l10n.hermesNotEncrypted,
   ].join(' · ');
 }
 

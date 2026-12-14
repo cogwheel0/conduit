@@ -40,6 +40,7 @@ use conduit_components::views::focus::{
     ControlExt as _, RadioGroupExt as _, Ring, pressed_fill, radio_option_id,
 };
 use conduit_components::views::kit::{IconButton, icon_tile, overlay_shadow};
+use conduit_components::views::primitives::{DiscState, SendDisc};
 use conduit_components::views::shell::ModelPickerButton;
 use conduit_protocol::{
     ComposerMentionDto, ContextAttachmentDto, ContextAttachmentKind, ContextSuggestion,
@@ -240,10 +241,18 @@ pub enum PickerAction {
     Approval(String),
 }
 
+mod picker;
+
+/// The model picker's width.
+pub const PICKER_WIDTH: f32 = 340.;
+
 pub struct ChatComposer {
     pub composer: Entity<ComposerStore>,
     pub input: Entity<TextareaState>,
     menu: Option<Menu>,
+    /// Whether `#` was offered when the text or the store last changed: a
+    /// word typed before the answer is read again once it offers context.
+    context_offered: bool,
     form: Option<PromptForm>,
     /// Bumped by each `prompts.render` and by Cancel: only the latest
     /// request, while it is not cancelled, changes the draft or the form.
@@ -475,6 +484,23 @@ impl ChatComposer {
                 }
                 // Dictation follows the draft and its model.
                 this.sync_dictation_target(cx);
+                let offered = store.read(cx).context_offered();
+                if std::mem::replace(&mut this.context_offered, offered) != offered
+                    && offered
+                    && this.menu.is_none()
+                {
+                    this.text_changed(cx);
+                }
+                // A `#` menu open for a model that no longer takes context
+                // closes: nothing chosen from it would go.
+                if !offered
+                    && this
+                        .menu
+                        .as_ref()
+                        .is_some_and(|m| m.trigger.kind == TriggerKind::Knowledge)
+                {
+                    this.menu = None;
+                }
                 cx.notify()
             }),
             // The menu and picker keys, ahead of the text field's own; ⌘↩
@@ -578,6 +604,7 @@ impl ChatComposer {
             composer,
             input,
             menu: None,
+            context_offered: false,
             form: None,
             prompt_request: 0,
             picker: None,
@@ -623,6 +650,12 @@ impl ChatComposer {
 
     pub fn focus_input(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.input.update(cx, |s, cx| s.focus(window, cx));
+    }
+
+    /// The message box, or a control of its area, has the keyboard.
+    pub fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx)
+            || gpui_kit::Focusable::focus_handle(self.input.read(cx), cx).is_focused(window)
     }
 
     /// Enter sends, as the field was last told (Settings › Chat).
@@ -997,7 +1030,8 @@ impl ChatComposer {
         self.has_message(cx) && self.composer.read(cx).can_name_model()
     }
 
-    /// Something to send now, the connection up, no file still being read,
+    /// Something to send now, the connection up, no file still being read
+    /// and none shown failed (it would go without it),
     /// the chat's draft read (nothing goes while it is) and no fresh
     /// request's content on its way (it replaces what is shown). Queue, Steer
     /// and Send Next need no more: they go to the turn or chat already
@@ -1007,6 +1041,7 @@ impl ChatComposer {
         let has_text = !self.text(cx).trim().is_empty();
         !self.offline
             && !composer.uploading()
+            && !composer.send_blocked()
             && !composer.draft_reading()
             && !composer.awaiting_content()
             && (has_text || composer.has_attachments())
@@ -1030,7 +1065,22 @@ impl ChatComposer {
     /// answer that waits in the outbox, Queue would queue as Enter does,
     /// which needs no model list.
     fn send_offered(&self, cx: &App) -> bool {
-        self.can_send(cx) || (self.queue_offer && self.busy_action(cx).is_some())
+        self.can_send(cx) || (self.queues(cx) && self.busy_action(cx).is_some())
+    }
+
+    /// Queue is offered, and the message may be queued (not with a file held
+    /// on this computer for an `@` model).
+    fn queues(&self, cx: &App) -> bool {
+        self.queue_offer && self.composer.read(cx).queueable()
+    }
+
+    /// Why Send waits though there is something to send: a file shown
+    /// failed, which the message would go without.
+    fn send_blocked_reason(&self, cx: &App) -> Option<String> {
+        let store = self.composer.read(cx);
+        store
+            .send_blocked()
+            .then(|| send_blocked_why(cx.l10n(), store))
     }
 
     /// What Enter does while an answer is written: queue (Open WebUI), hand
@@ -1038,13 +1088,11 @@ impl ChatComposer {
     fn busy_action(&self, cx: &App) -> Option<bool> {
         // The queue is offered behind a running answer, and behind one that
         // waits in the outbox (nothing streams, Send shows).
-        if !(self.streaming || self.queue_offer)
-            || !self.has_message(cx)
-            || self.text(cx).trim().is_empty()
-        {
+        let queues = self.queues(cx);
+        if !(self.streaming || queues) || !self.has_message(cx) || self.text(cx).trim().is_empty() {
             return None;
         }
-        if self.queue_offer && self.follow_ups {
+        if queues && self.follow_ups {
             Some(true)
         } else if self.steers(cx) {
             Some(false)
@@ -1184,6 +1232,23 @@ impl ChatComposer {
         }
     }
 
+    /// A turn's send that failed with `error`: [`Self::give_back`], and a
+    /// refusal naming one of its files ([`ComposerStore::refused_at_send`])
+    /// marks that file's chip with its sentence. Every turn send's failure
+    /// comes here. True when a chip took the refusal: it says so itself.
+    pub fn send_failed(
+        &mut self,
+        text: &str,
+        used: crate::stores::composer::OneShot,
+        error: &conduit_daemon::RpcError,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.give_back(text, used.unresolved(error), window, cx);
+        self.composer
+            .update(cx, |c, cx| c.refused_at_send(error, cx))
+    }
+
     /// The recordings the last message took from the draft, held until its
     /// send says how it went (into its [`OneShot`], for [`Self::give_back`]).
     pub fn take_sent_recordings(&mut self) -> Option<u64> {
@@ -1267,6 +1332,9 @@ impl ChatComposer {
         self.composer
             .update(cx, |c, cx| c.draft_changed(&value, cx));
         let options = self.composer.read(cx).options.clone();
+        // `#` as the model the message goes to takes context (an `@` one's).
+        let context = self.composer.read(cx).context_offered();
+        self.context_offered = context;
         // A trigger the model cannot take is plain text: `$` without Open
         // WebUI skills, `#` with Hermes.
         let channel_mode = self.channel_mode;
@@ -1274,7 +1342,7 @@ impl ChatComposer {
             .filter(|t| match t.kind {
                 _ if channel_mode => t.kind == TriggerKind::Model,
                 TriggerKind::Skill => options.skills,
-                TriggerKind::Knowledge => options.context,
+                TriggerKind::Knowledge => context,
                 _ => true,
             })
             .or_else(|| {
@@ -2020,7 +2088,7 @@ impl ChatComposer {
     /// the text replaces a draft read still on its way:
     /// [`ComposerStore::draft_changed`].)
     pub fn start_fresh(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.composer.update(cx, |c, cx| c.clear_message(cx));
+        self.composer.update(cx, |c, cx| c.discard_message(cx));
         self.form = None;
         self.prompt_request += 1;
         self.panel = None;
@@ -2492,8 +2560,10 @@ impl ChatComposer {
             });
         };
         let a = &options.attachments;
-        // A Hermes chat takes no files for now.
-        let takes_files = store.files() != crate::stores::composer::Files::Hermes;
+        // Files go where the next message goes, or are not offered (a
+        // Hermes connection that takes none; Direct, Apple and LibreChat
+        // models for now).
+        let takes_files = store.takes_files();
         let ellipsis = |s: String| format!("{s}\u{2026}");
         item(
             &mut rows,
@@ -3264,15 +3334,22 @@ fn toggle_chip(
         } else {
             gpui_kit::Toggled::False
         })
-        .h(px(28.))
-        .px(px(9.))
+        // SPEC's tool chip: 26 tall, 8 and 10 in, radius 13, the wash with
+        // a hairline in the strong border tone; off, a hairline alone.
+        .h(px(CHIP_HEIGHT))
+        .pl(px(8.))
+        .pr(px(10.))
         .flex()
         .flex_none()
         .items_center()
         .gap(px(5.))
         .rounded_full()
-        .border_1()
-        .border_color(if on { r.border_strong } else { r.border })
+        .map(|d| {
+            conduit_components::views::primitives::hairline(
+                d,
+                if on { r.border_strong } else { r.border },
+            )
+        })
         .when(on, |d| d.bg(r.selected))
         .hover(|s| s.bg(r.hover))
         .active(|s| s.bg(pressed_fill(if on { r.selected } else { r.hover }, t)))
@@ -3280,33 +3357,45 @@ fn toggle_chip(
         .text_size(px(t.metrics.small))
         .font_weight(FontWeight::MEDIUM)
         .text_color(fg)
-        .child(icon(ic, 13., if on { r.selected_icon } else { fg }))
+        .child(icon(ic, 12., if on { r.selected_icon } else { fg }))
         .child(label)
 }
+
+/// A composer chip's height (SPEC: 26).
+const CHIP_HEIGHT: f32 = 26.;
 
 /// What a chip's remove button does.
 type RemoveFn = Rc<dyn Fn(&mut Window, &mut App)>;
 
+/// `left_out`: what the chip says it is when it stays out of the next
+/// message, drawn muted.
 fn chip(
     id: String,
     label: String,
     t: &ConduitTheme,
     on_remove: RemoveFn,
     remove_label: String,
+    left_out: Option<String>,
 ) -> AnyElement {
     let r = t.roles;
+    let muted = left_out.is_some();
     div()
         .id(ElementId::Name(id.clone().into()))
-        .h(px(26.))
-        .pl(px(9.))
+        .when_some(left_out, |d, why| {
+            d.role(Role::Group).aria_label(SharedString::from(why))
+        })
+        .h(px(CHIP_HEIGHT))
+        .pl(px(10.))
         .pr(px(3.))
         .flex()
         .items_center()
         .gap(px(4.))
         .rounded_full()
         .bg(r.selected)
+        .map(|d| conduit_components::views::primitives::hairline(d, r.border_strong))
         .text_size(px(t.metrics.small))
-        .text_color(r.text)
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(if muted { r.text_subtle } else { r.text })
         .child(SharedString::from(label))
         .child(
             IconButton::new(
@@ -3324,6 +3413,7 @@ fn chip(
 /// a web page or a transcript.
 fn context_chip(
     c: &ContextAttachmentDto,
+    left_out: bool,
     composer: &Entity<ComposerStore>,
     t: &ConduitTheme,
     cx: &App,
@@ -3349,8 +3439,12 @@ fn context_chip(
     div()
         .id(ElementId::Name(format!("context-{}", c.id).into()))
         .role(Role::Group)
-        .aria_label(SharedString::from(format!("{kind}: {}", c.name)))
-        .h(px(26.))
+        .aria_label(SharedString::from(if left_out {
+            l10n.desktop_context_chip_left_out(&c.name)
+        } else {
+            format!("{kind}: {}", c.name)
+        }))
+        .h(px(CHIP_HEIGHT))
         .max_w(px(260.))
         .pl(px(8.))
         .pr(px(3.))
@@ -3359,8 +3453,10 @@ fn context_chip(
         .gap(px(5.))
         .rounded_full()
         .bg(r.selected)
+        .map(|d| conduit_components::views::primitives::hairline(d, r.border_strong))
         .text_size(px(t.metrics.small))
-        .text_color(r.text)
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(if left_out { r.text_subtle } else { r.text })
         .child(icon(ic, 12., r.text_subtle))
         .child(
             div()
@@ -3382,6 +3478,38 @@ fn context_chip(
         .into_any_element()
 }
 
+pub(crate) use super::composer_notices::{
+    composer_notice, composer_notice_about, send_blocked_about, send_blocked_why,
+};
+
+/// Where a held file goes, as its chip's tooltip and accessible label say.
+pub(crate) fn held_destination_text(
+    l10n: &crate::l10n::L10n,
+    connection: Option<&str>,
+    apple: bool,
+) -> String {
+    match (connection, apple) {
+        (_, true) => l10n.desktop_attachment_held_for_apple(),
+        (Some(name), false) => crate::l10n::mac_or_pc(
+            l10n.desktop_attachment_held_for(name),
+            l10n.desktop_attachment_held_for_pc(name),
+        ),
+        (None, false) => crate::l10n::mac_or_pc(
+            l10n.desktop_attachment_held_for_model(),
+            l10n.desktop_attachment_held_for_model_pc(),
+        ),
+    }
+}
+
+/// An attachment chip's accessible label: its name, its status, and where a
+/// held file goes.
+pub(crate) fn attachment_label(name: &str, detail: &str, destination: Option<&str>) -> String {
+    match destination {
+        Some(goes) => format!("{name}, {detail}. {goes}"),
+        None => format!("{name}, {detail}"),
+    }
+}
+
 fn attachment_view(
     a: &Attachment,
     composer: &Entity<ComposerStore>,
@@ -3393,13 +3521,31 @@ fn attachment_view(
     let progress = a.progress();
     let failed = a.failed();
     let detail = match (&a.state, progress) {
-        (UploadState::Failed { .. }, _) => l10n.desktop_attachment_failed(&a.name),
+        (UploadState::Failed { .. }, _) => {
+            use crate::stores::composer::Refusal;
+            match a.refusal() {
+                Some(Refusal::NotYetForModel) => l10n.desktop_attachment_not_for_this_model(),
+                Some(Refusal::OpenWebUiOnly) => l10n.desktop_attachment_open_web_ui_only(),
+                None => l10n.desktop_attachment_failed(&a.name),
+            }
+        }
         (UploadState::Converting, _) => l10n.desktop_attachment_converting(),
         (UploadState::Waiting, _) => l10n.desktop_attachment_retrying(),
+        // Read, and kept until the core says where the message's files go.
+        _ if a.waiting() => l10n.desktop_attachment_waiting(),
+        _ if a.on_device() => l10n.desktop_attachment_held_until_sent(),
         (_, Some(p)) => l10n.desktop_uploading_percent((p * 100.) as i64),
         _ if a.server_file => l10n.composer_attach_server_files(),
         _ => human_size(a.size),
     };
+    // Where a held file goes, said where its status is: a Direct
+    // connection's provider may be remote; Apple's on-device model keeps it
+    // on this Mac.
+    let destination = composer
+        .read(cx)
+        .held_destination(a)
+        .map(|(name, apple)| held_destination_text(&l10n, name.as_deref(), apple));
+    let label = attachment_label(&a.name, &detail, destination.as_deref());
     let id = a.local_id;
     let retry = a.can_retry().then(|| {
         let composer = composer.clone();
@@ -3415,14 +3561,16 @@ fn attachment_view(
         }))
     });
     let composer = composer.clone();
+    // SPEC's file chip: a 28 plate (radius 6) holding the file's glyph, or
+    // the picture itself.
     let thumb: AnyElement = match &a.image {
         Some(image) => img(image.clone())
-            .size(px(32.))
+            .size(px(28.))
             .rounded(px(6.))
             .into_any_element(),
         None => icon_tile(
             IconName::FileText,
-            32.,
+            28.,
             with_alpha(r.text, if t.dark { 0.12 } else { 0.06 }),
             r.text_subtle,
             6.,
@@ -3432,19 +3580,24 @@ fn attachment_view(
     div()
         .id(ElementId::NamedInteger("composer-attachment".into(), id))
         .role(Role::Group)
-        .aria_label(SharedString::from(format!("{}, {detail}", a.name)))
+        .aria_label(SharedString::from(label))
+        .when_some(destination, |d, goes| {
+            d.tooltip(conduit_components::views::focus::tooltip_builder(
+                goes.into(),
+                None,
+            ))
+        })
         .relative()
-        .h(px(44.))
-        .w(px(210.))
-        .pl(px(5.))
+        .h(px(40.))
+        .max_w(px(ATTACHMENT_WIDTH))
+        .pl(px(6.))
         .pr(px(6.))
         .flex()
         .items_center()
         .gap(px(8.))
-        .rounded(t.card_radius())
-        .border_1()
-        .border_color(if failed { r.danger } else { r.border })
-        .bg(conduit_components::views::kit::on_raised_fill(t))
+        .rounded(px(10.))
+        .bg(t.colors.card)
+        .when(failed, |d| d.border_1().border_color(r.danger))
         .overflow_hidden()
         .child(thumb)
         .child(
@@ -3464,7 +3617,7 @@ fn attachment_view(
                 .child(
                     div()
                         .truncate()
-                        .text_size(px(t.metrics.caption))
+                        .text_size(px(10.))
                         .text_color(if failed { r.danger } else { r.text_subtle })
                         .child(SharedString::from(detail)),
                 ),
@@ -3488,12 +3641,27 @@ fn attachment_view(
                     .left_0()
                     .bottom_0()
                     .h(px(2.))
-                    .w(px(210. * p))
+                    .w(gpui_kit::relative(p))
                     .bg(r.checked),
             )
         })
         .into_any_element()
 }
+
+/// The send disc's 32 pt place in the row (SPEC: a 28 disc, 30 at
+/// Comfortable, centred where the other controls are 32).
+fn disc_slot(disc: impl IntoElement) -> gpui_kit::Div {
+    div()
+        .size(px(32.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(disc)
+}
+
+/// The widest a file chip grows to hold its name (it hugs shorter ones).
+const ATTACHMENT_WIDTH: f32 = 240.;
 
 fn human_size(bytes: u64) -> String {
     match bytes {
@@ -3958,9 +4126,9 @@ impl ChatComposer {
                     .px(px(8.))
                     .pt(px(8.))
                     .pb(px(2.))
-                    .text_size(px(m.caption))
+                    .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(r.text_subtle)
+                    .text_color(conduit_components::views::overlays::overlay_caption(t))
                     .child(SharedString::from(label))
                     .into_any_element(),
                 PickerRow::Model(model) => {
@@ -4112,17 +4280,21 @@ impl ChatComposer {
         Some(
             div()
                 .id("model-menu")
+                .debug_selector(|| "model-menu".into())
                 .role(Role::Dialog)
+                .aria_modal()
                 .aria_label(SharedString::from(l10n.desktop_model_menu()))
-                .w(px(320.))
+                .w(px(PICKER_WIDTH))
                 .max_h(px(460.))
                 .p(px(6.))
                 .flex()
                 .flex_col()
-                .rounded(t.overlay_radius())
-                .border_1()
-                .border_color(r.border_strong)
-                .bg(r.overlay)
+                .gap(px(2.))
+                // SPEC "Model Picker": the page, a hairline, radius 12.
+                .rounded(px(12.))
+                .border(px(conduit_components::theme::HAIRLINE))
+                .border_color(r.border)
+                .bg(r.content)
                 .shadow(overlay_shadow(t))
                 .occlude()
                 .on_action(cx.listener(|this, a: &PickerAction, window, cx| {
@@ -4135,7 +4307,8 @@ impl ChatComposer {
                     div()
                         .h(px(m.control_height + 4.))
                         .mx(px(2.))
-                        .mb(px(4.))
+                        .mt(px(2.))
+                        .mb(px(6.))
                         .px(px(8.))
                         .flex()
                         .flex_none()
@@ -4360,55 +4533,6 @@ impl ChatComposer {
             .on_click(cx.listener(move |this, _, window, cx| this.choose_model(&id, window, cx)))
             .into_any_element()
     }
-
-    /// A row under the picker's list: a label, its value, a trailing glyph.
-    fn picker_footer_row(
-        &self,
-        id: impl Into<ElementId>,
-        label: String,
-        value: Option<String>,
-        glyph: IconName,
-        t: &ConduitTheme,
-        on_click: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> AnyElement {
-        let r = t.roles;
-        let m = t.metrics;
-        let name = match &value {
-            Some(v) => format!("{label}: {v}"),
-            None => label.clone(),
-        };
-        div()
-            .id(id)
-            .role(Role::Button)
-            .aria_label(SharedString::from(name))
-            .min_h(px(m.row_height + 6.))
-            .px(px(8.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(8.))
-            .rounded(px(7.))
-            .cursor_pointer()
-            .hover(|s| s.bg(r.overlay_hover))
-            .child(
-                div()
-                    .flex_1()
-                    .text_size(px(m.control))
-                    .text_color(r.text)
-                    .child(SharedString::from(label)),
-            )
-            .when_some(value, |d, v| {
-                d.child(
-                    div()
-                        .text_size(px(m.control))
-                        .text_color(r.text_subtle)
-                        .child(SharedString::from(v)),
-                )
-            })
-            .child(icon(glyph, 13., r.text_subtle))
-            .on_click(on_click)
-            .into_any_element()
-    }
 }
 
 /// A model control's name, in the app's language for the two Open WebUI's
@@ -4504,10 +4628,11 @@ impl Render for ChatComposer {
             .collect();
         let mention = store.mention.clone();
         let knowledge: Vec<KnowledgeSummary> = store.knowledge.clone();
+        let context_left_out = store.context_left_out();
         let context: Vec<AnyElement> = store
             .context
             .iter()
-            .map(|c| context_chip(c, &composer, &t, cx))
+            .map(|c| context_chip(c, context_left_out, &composer, &t, cx))
             .collect();
         let options = store.answered_options().cloned().unwrap_or_default();
         let (web_search, image_generation) = (store.web_search, store.image_generation);
@@ -4532,11 +4657,21 @@ impl Render for ChatComposer {
             frame.fill
         };
         let shadows = frame.shadow;
+        // Grown past one line (or holding a tray): the capsule's corners
+        // ease to 20 (SPEC), as the phone's card. Read from the last frame
+        // laid out, so the radius follows the height it already has.
+        let grown = self
+            .frame_bounds
+            .get()
+            .is_some_and(|b| f32::from(b.size.height) > m.composer_height + 0.5);
+        let radius = if grown {
+            conduit_components::views::composer::COMPOSER_GROWN_RADIUS
+        } else {
+            frame.radius
+        };
 
         let send: AnyElement = if self.streaming {
-            let stop = IconButton::new("stop", IconName::Square, l10n.desktop_stop_generating())
-                .size(32., 13.)
-                .filled(r.primary, r.primary_foreground)
+            let stop = SendDisc::new("stop", DiscState::Streaming, l10n.desktop_stop_generating())
                 .shortcut(conduit_components::views::focus::hints(cx).stop)
                 .on_click(Rc::new({
                     let weak = cx.entity().downgrade();
@@ -4556,7 +4691,7 @@ impl Render for ChatComposer {
                         label.into(),
                         keys.map(SharedString::from),
                     ))
-                    .tooltip_show_delay(std::time::Duration::from_millis(800))
+                    .tooltip_show_delay(conduit_components::views::focus::TOOLTIP_DELAY)
                     .child(button)
                     .into_any_element()
             };
@@ -4630,63 +4765,61 @@ impl Render for ChatComposer {
                 .items_center()
                 .gap(px(6.))
                 .children(busy_buttons)
-                .child(div().debug_selector(|| "composer-stop".into()).child(stop))
+                .child(disc_slot(stop).debug_selector(|| "composer-stop".into()))
                 .into_any_element()
         } else if self.offers_call(cx) {
             // Nothing to send: a voice call, as on the phone.
             let weak = cx.entity().downgrade();
-            super::call::call_button(
+            disc_slot(super::call::call_button(
                 self.call_ready && !self.offline,
                 Rc::new(move |_, cx| {
                     let _ = weak.update(cx, |_, cx| cx.emit(ChatComposerEvent::StartCall));
                 }),
                 cx,
-            )
+            ))
+            .into_any_element()
         } else {
             // Waiting on the connection: dimmed, its tooltip saying why
             // (the state itself shows once, in the window's pill).
-            let waits = self.offline_reason.clone().filter(|_| self.offline);
+            let waits = (self.offline_reason.clone().filter(|_| self.offline))
+                .or_else(|| self.send_blocked_reason(cx));
             // Behind an answer that waits in the outbox, Send queues, which
             // needs no model list (as Enter does).
-            let label = if self.queue_offer {
+            let label = if self.queues(cx) {
                 l10n.desktop_queue_message()
             } else {
                 l10n.send()
             };
             let can_send = self.send_offered(cx);
-            let send = IconButton::new("send", IconName::ArrowUp, label)
-                .size(32., 17.)
-                .when_some(waits.clone(), |b, why| b.tooltip(why))
-                .shortcut(if waits.is_some() {
-                    None
+            // R1's send disc: grey with the arrow while there is nothing to
+            // send (out of the key loop: Tab passes it), the strong fill
+            // once there is.
+            let send = SendDisc::new(
+                "send",
+                if can_send {
+                    DiscState::Ready
                 } else {
-                    conduit_components::views::focus::hints(cx).send
-                })
-                // Nothing to send: out of the key loop (Tab passes it).
-                .disabled(!can_send)
-                .filled(
-                    if can_send {
-                        r.primary
-                    } else {
-                        with_alpha(r.text, if t.dark { 0.16 } else { 0.10 })
-                    },
-                    if can_send {
-                        r.primary_foreground
-                    } else {
-                        r.text_faint
-                    },
-                )
-                .on_click(Rc::new({
-                    let weak = cx.entity().downgrade();
-                    move |_, window, cx| {
-                        let _ = weak.update(cx, |c, cx| c.submit(window, cx));
-                    }
-                }))
-                .into_any_element();
+                    DiscState::Empty
+                },
+                label,
+            )
+            .when_some(waits.clone(), |b, why| b.tooltip(why))
+            .shortcut(if waits.is_some() {
+                None
+            } else {
+                conduit_components::views::focus::hints(cx).send
+            })
+            .on_click(Rc::new({
+                let weak = cx.entity().downgrade();
+                move |_, window, cx| {
+                    let _ = weak.update(cx, |c, cx| c.submit(window, cx));
+                }
+            }))
+            .into_any_element();
             // Dimmed with no list for the chat, Send takes no click; a press
             // on it asks for the list again, as Send by keyboard does, and
             // still sends nothing.
-            div()
+            disc_slot(send)
                 .debug_selector(|| "composer-send".into())
                 .on_mouse_down(
                     gpui_kit::MouseButton::Left,
@@ -4696,7 +4829,6 @@ impl Render for ChatComposer {
                         }
                     }),
                 )
-                .child(send)
                 .into_any_element()
         };
 
@@ -4719,6 +4851,7 @@ impl Render for ChatComposer {
                         composer.update(cx, |c, cx| c.remove_compare_with(&id, cx))
                     }),
                     remove,
+                    None,
                 ));
             }
         }
@@ -4730,6 +4863,7 @@ impl Render for ChatComposer {
                 &t,
                 Rc::new(move |_, cx| composer.update(cx, |c, cx| c.set_mention(None, cx))),
                 l10n.desktop_clear_mention(),
+                None,
             ));
         }
         for k in &knowledge {
@@ -4741,6 +4875,7 @@ impl Render for ChatComposer {
                 &t,
                 Rc::new(move |_, cx| composer.update(cx, |c, cx| c.remove_knowledge(&id, cx))),
                 l10n.desktop_remove_attachment(&k.name),
+                context_left_out.then(|| l10n.desktop_context_chip_left_out(&k.name)),
             ));
         }
 
@@ -4779,54 +4914,59 @@ impl Render for ChatComposer {
         // what was typed then would be neither the draft nor kept apart
         // from it.
         let reading = self.composer.read(cx).draft_reading();
-        let textarea = Textarea::new(&self.input)
-            .appearance(false)
-            .bordered(false)
-            .readonly(dictating || reading)
-            .text_size(px(m.body))
-            .aria_label(l10n.desktop_message_field())
-            .accessibility_id("composer-input")
-            .on_paste(move |item, _, cx| {
-                let interface = crate::stores::interface::InterfaceStore::applied(cx);
-                let file_name = cx.l10n().desktop_pasted_text_file_name();
-                let mut used = false;
-                for entry in item.entries() {
-                    match entry {
-                        ClipboardEntry::Image(image) => {
-                            let image = image.clone();
-                            paste_store.update(cx, |c, cx| c.add_image(&image, cx));
+        // Kit's small text field: 2 above and below a 20 pt line, so with
+        // the 4 round it the row is SPEC's 32 on one line.
+        let textarea = gpui_kit::component::Sizable::with_size(
+            Textarea::new(&self.input),
+            gpui_kit::component::Size::Small,
+        )
+        .appearance(false)
+        .bordered(false)
+        .readonly(dictating || reading)
+        .text_size(px(m.body))
+        .aria_label(l10n.desktop_message_field())
+        .accessibility_id("composer-input")
+        .on_paste(move |item, _, cx| {
+            let interface = crate::stores::interface::InterfaceStore::applied(cx);
+            let file_name = cx.l10n().desktop_pasted_text_file_name();
+            let mut used = false;
+            for entry in item.entries() {
+                match entry {
+                    ClipboardEntry::Image(image) => {
+                        let image = image.clone();
+                        paste_store.update(cx, |c, cx| c.add_image(&image, cx));
+                        used = true;
+                    }
+                    ClipboardEntry::ExternalPaths(paths) => {
+                        let paths = paths.paths().to_vec();
+                        paste_store.update(cx, |c, cx| c.add_paths(&paths, cx));
+                        used = true;
+                    }
+                    // A long paste goes as a text file: in a Hermes chat
+                    // to its gateway, as Hermes Desktop sends it; in an
+                    // Open WebUI chat by the account's Paste Large Text
+                    // as File.
+                    ClipboardEntry::String(text) => {
+                        let (text, name) = (text.text().to_string(), file_name.clone());
+                        let input = paste_input.read(cx);
+                        let field = input.value().to_string();
+                        let after = text_after_paste(input, &text);
+                        if paste_store.update(cx, |c, cx| {
+                            c.paste_to_hermes(
+                                &text,
+                                (&field, &after),
+                                paste_streaming,
+                                name.clone(),
+                                cx,
+                            ) || c.paste_text(&text, &interface, name, cx)
+                        }) {
                             used = true;
-                        }
-                        ClipboardEntry::ExternalPaths(paths) => {
-                            let paths = paths.paths().to_vec();
-                            paste_store.update(cx, |c, cx| c.add_paths(&paths, cx));
-                            used = true;
-                        }
-                        // A long paste goes as a text file: in a Hermes chat
-                        // to its gateway, as Hermes Desktop sends it; in an
-                        // Open WebUI chat by the account's Paste Large Text
-                        // as File.
-                        ClipboardEntry::String(text) => {
-                            let (text, name) = (text.text().to_string(), file_name.clone());
-                            let input = paste_input.read(cx);
-                            let field = input.value().to_string();
-                            let after = text_after_paste(input, &text);
-                            if paste_store.update(cx, |c, cx| {
-                                c.paste_to_hermes(
-                                    &text,
-                                    (&field, &after),
-                                    paste_streaming,
-                                    name.clone(),
-                                    cx,
-                                ) || c.paste_text(&text, &interface, name, cx)
-                            }) {
-                                used = true;
-                            }
                         }
                     }
                 }
-                used
-            });
+            }
+            used
+        });
 
         let menu = self.menu_view(&t, cx);
         let picker = if self.inline_model {
@@ -5038,9 +5178,12 @@ impl Render for ChatComposer {
                 }
             }))
         });
+        // SPEC: "+" as a 32 round icon button, its glyph 18 in the text
+        // colour.
         let plus = IconButton::new("attach", IconName::Plus, l10n.desktop_attach_files())
-            .size(30., 17.)
-            .color(r.text_subtle)
+            .size(32., 18.)
+            .round()
+            .color(r.text)
             .on_click(Rc::new({
                 let weak = cx.entity().downgrade();
                 move |e: &gpui_kit::ClickEvent, window, cx| {
@@ -5075,23 +5218,29 @@ impl Render for ChatComposer {
             .child(
                 div()
                     .id("composer")
+                    .debug_selector(|| "composer-capsule".into())
                     .relative()
                     .w_full()
                     .flex()
                     .flex_col()
-                    .gap(px(4.))
-                    // The phone's composer: a capsule that grows into a
-                    // rounded card as lines and attachments are added.
-                    .rounded(px(frame.radius))
-                    .border_1()
-                    .border_color(if focused {
-                        r.border_strong
-                    } else {
-                        frame.border
+                    .gap(px(6.))
+                    // SPEC's Composer: one floating glass capsule that grows
+                    // into a rounded card as lines and attachments are added.
+                    .rounded(px(radius))
+                    .map(|d| {
+                        conduit_components::views::primitives::hairline(
+                            d,
+                            if focused {
+                                r.border_strong
+                            } else {
+                                frame.border
+                            },
+                        )
                     })
                     .bg(bg)
                     .shadow(shadows)
-                    .p(px(5.))
+                    // The hairline counts in the height: 44 (54) in all.
+                    .p(px(m.composer_padding - conduit_components::theme::HAIRLINE))
                     .child({
                         let at = self.frame_bounds.clone();
                         gpui_kit::canvas(move |b, _, _| at.set(Some(b)), |_, _, _, _| {})
@@ -5110,9 +5259,8 @@ impl Render for ChatComposer {
                                 .flex()
                                 .flex_wrap()
                                 .gap(px(6.))
-                                .px(px(4.))
-                                .pt(px(3.))
-                                .pb(px(2.))
+                                .px(px(2.))
+                                .pt(px(2.))
                                 .children(attachments),
                         )
                     })
@@ -5125,7 +5273,7 @@ impl Render for ChatComposer {
                                 .flex()
                                 .flex_wrap()
                                 .gap(px(6.))
-                                .px(px(4.))
+                                .px(px(2.))
                                 .pt(px(2.))
                                 .children(chips),
                         )
@@ -5133,10 +5281,10 @@ impl Render for ChatComposer {
                     .child(
                         div()
                             .flex()
-                            .items_center()
-                            // The larger editor keeps + and Send at its
-                            // bottom edge, under the text.
-                            .when(self.expanded, |d| d.items_end())
+                            // Several lines (and the larger editor) keep +,
+                            // the mic and the disc at the bottom edge, under
+                            // the text; on one line all are 32 tall.
+                            .items_end()
                             .gap(px(4.))
                             .when_some(listening_mark, |d, mark| d.child(mark))
                             .when(!dictating, |d| {
@@ -5157,11 +5305,12 @@ impl Render for ChatComposer {
                             })
                             .child(
                                 div()
+                                    .debug_selector(|| "composer-field".into())
                                     .flex_1()
                                     .min_w_0()
                                     .min_h(px(32.))
                                     .px(px(4.))
-                                    .py(px(6.))
+                                    .py(px(4.))
                                     .flex()
                                     .flex_col()
                                     .justify_center()
@@ -5220,6 +5369,9 @@ impl Render for ChatComposer {
                                     // the field's text is.
                                     d.child(
                                         div()
+                                            .h(px(32.))
+                                            .flex()
+                                            .items_center()
                                             .px(px(4.))
                                             .text_size(px(m.small))
                                             .text_color(r.text_subtle)
@@ -5391,6 +5543,8 @@ fn hermes_identity(cx: &App) -> Option<(Option<String>, u64)> {
 
 #[cfg(test)]
 mod tests {
+    mod menu_keys;
+
     use std::cell::RefCell;
 
     use conduit_components::theme::{ConduitTheme, DesignPrefs, install};
@@ -6403,7 +6557,14 @@ mod tests {
         cx.simulate_keystrokes("enter");
         assert!(seen.borrow().is_empty());
         cx.run_until_parked();
-        // No uploader here: the file failed, so text alone may go…
+        // No uploader here: the file failed, and a message never goes
+        // without a file still shown (it would be dropped without a word)…
+        assert!(!view.read_with(cx, |c, cx| c.can_send(cx)));
+        cx.simulate_keystrokes("enter");
+        assert!(seen.borrow().is_empty(), "sent without the failed file");
+        // …so it goes once the file is removed…
+        let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+        cx.update(|_, cx| store.update(cx, |s, cx| s.remove_attachment(id, cx)));
         assert!(view.read_with(cx, |c, cx| c.can_send(cx)));
         // …unless the network is down.
         view.update(cx, |c, _| c.offline = true);
@@ -6419,15 +6580,46 @@ mod tests {
         assert_eq!(seen.borrow().len(), 1);
     }
 
-    #[test]
-    fn the_arrows_wrap_a_menu_from_its_last_row_to_its_first() {
-        assert_eq!(menu_step("down", 0, 3), 1);
-        assert_eq!(menu_step("down", 2, 3), 0, "↓ on the last wraps");
-        assert_eq!(menu_step("up", 0, 3), 2, "↑ on the first wraps");
-        assert_eq!(menu_step("up", 2, 3), 1);
-        assert_eq!(menu_step("down", 0, 1), 0);
-        assert_eq!(menu_step("down", 0, 0), 0, "nothing to move through");
-        assert_eq!(menu_step("down", 7, 3), 0, "a list that shrank");
+    /// A file shown failed (refused for the model, left out, or not
+    /// uploaded) holds Send and Queue until it is removed or tried again,
+    /// and Send's tooltip says why: a message never goes without it.
+    #[gpui_kit::test]
+    fn a_failed_file_holds_send_and_queue_and_says_why(cx: &mut TestAppContext) {
+        use crate::stores::composer::{Attachment, UploadState};
+        let (view, cx, seen) = composer(cx);
+        let store = view.read_with(cx, |c, _| c.composer.clone());
+        let mut failed = Attachment::uploaded_for_test(0, "tide-table.txt", "file-tide");
+        failed.state = UploadState::Failed {
+            error: "refused".into(),
+            retry: false,
+        };
+        cx.update(|_, cx| store.update(cx, |s, cx| s.adopt_attachments(vec![failed], cx)));
+        cx.simulate_input("Read this");
+        assert!(!view.read_with(cx, |c, cx| c.can_send(cx)));
+        assert_eq!(
+            view.read_with(cx, |c, cx| c.send_blocked_reason(cx)),
+            Some("Remove the files that couldn't be attached, or try them again.".to_string())
+        );
+        cx.simulate_keystrokes("enter");
+        assert!(seen.borrow().is_empty(), "sent without the failed file");
+        // Behind a running answer, Queue waits too.
+        view.update(cx, |c, _| {
+            c.streaming = true;
+            c.queue_offer = true;
+        });
+        assert!(!view.read_with(cx, |c, cx| c.send_offered(cx)));
+        cx.simulate_keystrokes("enter");
+        assert!(seen.borrow().is_empty(), "queued without the failed file");
+        // Removed: the message goes.
+        view.update(cx, |c, _| {
+            c.streaming = false;
+            c.queue_offer = false;
+        });
+        let id = store.read_with(cx, |s, _| s.attachments[0].local_id);
+        cx.update(|_, cx| store.update(cx, |s, cx| s.remove_attachment(id, cx)));
+        assert_eq!(view.read_with(cx, |c, cx| c.send_blocked_reason(cx)), None);
+        cx.simulate_keystrokes("enter");
+        assert_eq!(seen.borrow().len(), 1);
     }
 
     #[gpui_kit::test]
@@ -6446,6 +6638,57 @@ mod tests {
             view.read_with(cx, |c, _| c.menu.as_ref().map(|m| m.trigger.kind)),
             Some(TriggerKind::Model)
         );
+    }
+
+    /// Review (4887237278): `#` typed while the model's answer is out opens
+    /// its menu once the answer says the model takes context.
+    #[gpui_kit::test]
+    fn hash_opens_once_the_models_answer_offers_context(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<conduit_protocol::methods::ComposerOptions>(|_| {
+            Ok(serde_json::json!({ "context": true }))
+        });
+        let (view, cx, _) = composer_on(daemon.clone(), cx);
+        let store = view.read_with(cx, |c, _| c.composer.clone());
+        let answer = daemon.hold::<conduit_protocol::methods::ComposerOptions>();
+        store.update(cx, |s, cx| s.refresh_options(cx));
+        cx.run_until_parked();
+        cx.simulate_input("Use #");
+        assert!(
+            view.read_with(cx, |c, _| c.menu.is_none()),
+            "offered unanswered"
+        );
+        drop(answer);
+        cx.run_until_parked();
+        assert_eq!(
+            view.read_with(cx, |c, _| c.menu.as_ref().map(|m| m.trigger.kind)),
+            Some(TriggerKind::Knowledge)
+        );
+    }
+
+    /// Review (4887711322 follow-up 4887711330): an open `#` menu closes
+    /// once the model the message goes to no longer takes context, so no
+    /// item is attached for a model that would leave it out.
+    #[gpui_kit::test]
+    fn the_hash_menu_closes_once_context_is_no_longer_offered(cx: &mut TestAppContext) {
+        let takes = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let daemon = FakeDaemon::new();
+        let answer = takes.clone();
+        daemon.on::<conduit_protocol::methods::ComposerOptions>(move |_| {
+            let context = answer.load(std::sync::atomic::Ordering::SeqCst);
+            Ok(serde_json::json!({ "context": context }))
+        });
+        let (view, cx, _) = composer_on(daemon, cx);
+        cx.simulate_input("Use #");
+        assert_eq!(
+            view.read_with(cx, |c, _| c.menu.as_ref().map(|m| m.trigger.kind)),
+            Some(TriggerKind::Knowledge)
+        );
+        takes.store(false, std::sync::atomic::Ordering::SeqCst);
+        let store = view.read_with(cx, |c, _| c.composer.clone());
+        store.update(cx, |s, cx| s.refresh_options(cx));
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |c, _| c.menu.is_none()), "still open");
     }
 
     #[gpui_kit::test]

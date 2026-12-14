@@ -129,6 +129,13 @@ fn text_pairs_meet_wcag_aa() {
                     check(&format!("subtle on {layer}"), r.text_subtle, bg, 4.5);
                     check(&format!("faint on {layer}"), r.text_faint, bg, 3.0);
                 }
+                // The overlays' 11 pt labels and meta on their page fill.
+                check(
+                    "overlay caption on the page",
+                    crate::views::overlays::overlay_caption(&t),
+                    r.content,
+                    4.5,
+                );
                 // Secondary text (dates, section headers, captions, tool
                 // arguments) on everything it is drawn on.
                 let raised = composite(r.raised, s.panel);
@@ -143,6 +150,34 @@ fn text_pairs_meet_wcag_aa() {
                     ("hovered raised row", composite(r.hover, raised)),
                 ] {
                     check(&format!("subtle on {layer}"), r.text_subtle, bg, 4.5);
+                }
+                // The focus ring (SPEC #8E8E93, 2 pt) at 3:1 on what it is
+                // drawn over and inside: the page and the window, the
+                // sidebar's surface or material, and a selected row's wash
+                // on each (a key list rings its selected row inside it).
+                let ring = crate::views::focus::ring_color(&t);
+                let mut ring_layers = vec![
+                    ("page", r.content),
+                    ("window", r.window),
+                    ("sidebar", c.sidebar_background),
+                ];
+                if sidebar == SidebarStyle::Material {
+                    ring_layers.push(("sidebar material", material_backdrop(dark)));
+                }
+                for (layer, bg) in ring_layers {
+                    check(&format!("focus ring on {layer}"), ring, bg, 3.0);
+                    check(
+                        &format!("focus ring in a selected row on {layer}"),
+                        ring,
+                        composite(r.selected, bg),
+                        3.0,
+                    );
+                    check(
+                        &format!("focus ring in a selected sidebar row on {layer}"),
+                        ring,
+                        composite(r.selected_material, bg),
+                        3.0,
+                    );
                 }
                 check("text on sidebar", r.sidebar_text, c.sidebar_background, 4.5);
                 let mut sidebar_layers = vec![("sidebar", c.sidebar_background)];
@@ -290,8 +325,9 @@ fn selection_is_well_apart_from_hover() {
         for dark in [false, true] {
             let t = ConduitTheme::new(&p.id, dark, DesignPrefs::default(), accent());
             let r = t.roles;
+            // The component sheet: hover 4% / 5%, selection 8% / 13%.
             assert!(
-                r.selected.a >= 2.5 * r.hover.a,
+                r.selected.a >= 2. * r.hover.a,
                 "{} {dark}: selected {} vs hover {}",
                 p.id,
                 r.selected.a,
@@ -343,10 +379,40 @@ fn sidebar_style_controls_the_sidebar_fill() {
 
 #[test]
 fn density_sets_row_and_body_sizes() {
-    let compact = Metrics::for_density(Density::Compact);
-    assert_eq!((compact.row_height, compact.body), (28., 14.));
+    // The redesign's default: body 15 / 1.5, rows 32, row titles 14,
+    // controls 13, captions 12, micro 11, code 13.
+    let standard = Metrics::for_density(Density::default());
+    assert_eq!(
+        (
+            standard.row_height,
+            standard.body,
+            standard.leading,
+            standard.row_title,
+            standard.control,
+            standard.small,
+            standard.caption,
+            standard.code,
+            standard.section,
+        ),
+        (32., 15., 1.5, 14., 13., 12., 11., 13., 12.)
+    );
+    assert_eq!(standard.sidebar_width, 280.);
+    // Comfortable: the phone's sizes (body and row titles 17, rows 44,
+    // section headings 15).
     let comfortable = Metrics::for_density(Density::Comfortable);
-    assert_eq!((comfortable.row_height, comfortable.body), (32., 15.));
+    assert_eq!(
+        (
+            comfortable.row_height,
+            comfortable.body,
+            comfortable.row_title,
+            comfortable.section,
+        ),
+        (44., 17., 17., 15.)
+    );
+    assert_eq!(
+        (comfortable.leading, comfortable.sidebar_width),
+        (1.29, 300.)
+    );
 }
 
 #[test]
@@ -602,4 +668,96 @@ fn fonts_come_from_what_is_installed() {
     // Until resolved (the Mac), the system aliases.
     assert_eq!(mono_font(), MONO_FONT);
     assert_eq!(ui_font(), UI_FONT);
+}
+
+/// Switches, checkboxes and radios take the system accent on every OS
+/// (the maintainer's answer 1; SPEC "Native controls": Windows' and
+/// GNOME's switches are on in the accent too); everything else stays
+/// monochrome.
+#[test]
+fn native_controls_take_the_system_accent_on_every_os() {
+    let blue = accent();
+    let white: Hsla = rgb(0xffffff).into();
+    for dark in [false, true] {
+        let mac = ConduitTheme::new_on("conduit", dark, DesignPrefs::default(), blue, true);
+        let on = crate::views::kit::switch_track(true, &mac);
+        assert_eq!(on, legible_fill(blue, white, 3.0), "dark {dark}");
+        assert_eq!(mac.roles.control_accent_foreground, white);
+        // The rest of the Mac app is untouched by the accent.
+        let elsewhere = ConduitTheme::new_on("conduit", dark, DesignPrefs::default(), blue, false);
+        assert_eq!(mac.roles.selected, elsewhere.roles.selected);
+        assert_eq!(mac.roles.focus, elsewhere.roles.focus);
+        assert_eq!(mac.roles.primary, elsewhere.roles.primary);
+        assert_eq!(mac.roles.link, elsewhere.roles.link);
+        assert_eq!(mac.roles.checked, elsewhere.roles.checked);
+        // Off the Mac too, in the system accent.
+        assert_eq!(
+            crate::views::kit::switch_track(true, &elsewhere),
+            legible_fill(blue, white, 3.0),
+            "off the Mac, dark {dark}"
+        );
+        assert_eq!(elsewhere.roles.control_accent_foreground, white);
+    }
+}
+
+/// A selected row's secondary text (a date, "Pinned", a count) reads at AA
+/// on the selection wherever a list draws one: the sidebar's surface or
+/// material, the page, the window and an overlay (the palette, a picker),
+/// under any system accent, a pale or warm one too.
+#[test]
+fn a_selected_rows_secondary_text_reads_under_any_accent() {
+    let mut failures = vec![];
+    for p in &palettes().palettes {
+        for dark in [false, true] {
+            for sidebar in [SidebarStyle::Material, SidebarStyle::Surface] {
+                for hex in [
+                    DEFAULT_SYSTEM_ACCENT,
+                    0xD8D8D8,
+                    0xE0E0E0,
+                    0x8C8C8C,
+                    0xFFC600,
+                    0xF7821B,
+                ] {
+                    for policy in [AccentPolicy::System, AccentPolicy::Mono] {
+                        let prefs = DesignPrefs {
+                            accent: policy,
+                            sidebar,
+                            ..Default::default()
+                        };
+                        let t = ConduitTheme::new_on(&p.id, dark, prefs, rgb(hex).into(), true);
+                        let (c, r) = (&t.colors, &t.roles);
+                        let mut sidebar_layers = vec![c.sidebar_background];
+                        if sidebar == SidebarStyle::Material {
+                            sidebar_layers.push(material_backdrop(dark));
+                        }
+                        let on = |fill: Hsla, layers: &[Hsla]| -> Vec<Hsla> {
+                            layers.iter().map(|bg| composite(fill, *bg)).collect()
+                        };
+                        let selections = on(r.selected, &[r.content, r.window, r.overlay])
+                            .into_iter()
+                            .chain(on(r.selected, &sidebar_layers))
+                            .chain(on(r.selected_material, &sidebar_layers));
+                        for bg in selections {
+                            let ratio = contrast_ratio(r.selected_text_subtle, bg);
+                            if ratio + 1e-3 < 4.5 {
+                                failures.push(format!(
+                                    "{} {} {policy:?} {sidebar:?} {}: {ratio:.2} on {}",
+                                    p.id,
+                                    if dark { "dark" } else { "light" },
+                                    palette::to_hex(rgb(hex).into()),
+                                    palette::to_hex(bg),
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} below 4.5:1:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
 }

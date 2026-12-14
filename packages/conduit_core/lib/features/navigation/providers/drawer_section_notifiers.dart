@@ -181,6 +181,18 @@ class HermesShowBotsNotifier extends Notifier<bool> {
     state = !state;
     PreferencesStore.put(PreferenceKeys.hermesShowBots, state);
   }
+
+  /// Shows [value] at once and stores it, as [toggle] does. A store that
+  /// refuses the write throws, and the section goes back to what is stored.
+  Future<void> set(bool value) async {
+    state = value;
+    try {
+      await PreferencesStore.put(PreferenceKeys.hermesShowBots, value);
+    } catch (_) {
+      if (ref.mounted) state = build();
+      rethrow;
+    }
+  }
 }
 
 /// Tracks which folder IDs are expanded in the drawer.

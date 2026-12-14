@@ -1,0 +1,263 @@
+//! Embedded userspace Tailscale (`tailscale.*`, kept current by
+//! `tailscale.changed`) for Settings › Tailscale and the Tailscale device
+//! picker in server/connection forms.
+
+use conduit_daemon::RpcError;
+use conduit_protocol::{
+    NoParams, TailscaleConfigDto, TailscaleConfigPatchDto, TailscaleSnapshotDto,
+    TailscaleStatusDto, methods,
+};
+use gpui_kit::{App, AsyncApp, Context, Task, WeakEntity};
+
+use super::Stores;
+use super::rpc::Rpc;
+
+/// The events this store follows.
+pub const EVENTS: &[&str] = &[conduit_protocol::events::TAILSCALE_CHANGED];
+
+pub struct TailscaleStore {
+    rpc: Rpc,
+    pub snapshot: TailscaleSnapshotDto,
+    pub loaded: bool,
+    pub busy: bool,
+    pub error: Option<RpcError>,
+    /// Bumped on each `tailscale.changed`, so a reply to a call sent before
+    /// one never replaces it.
+    changes: u64,
+    _task: Option<Task<()>>,
+}
+
+impl TailscaleStore {
+    pub fn new(rpc: Rpc) -> Self {
+        Self {
+            rpc,
+            snapshot: TailscaleSnapshotDto {
+                config: TailscaleConfigDto::default(),
+                status: TailscaleStatusDto::default(),
+            },
+            loaded: false,
+            busy: false,
+            error: None,
+            changes: 0,
+            _task: None,
+        }
+    }
+
+    /// Whether the node may be connected: before the first read the store
+    /// does not know, and the daemon has to be asked.
+    pub fn may_be_connected(&self) -> bool {
+        !self.loaded || self.snapshot.status.state == "connected"
+    }
+
+    /// Takes a reply to a call sent when [`Self::changes`] was `seen`. The
+    /// daemon sends `tailscale.changed` for every change, so one that came
+    /// since is at least as new as the reply.
+    fn take_reply(&mut self, seen: u64, snapshot: TailscaleSnapshotDto) {
+        if self.changes == seen {
+            self.snapshot = snapshot;
+        }
+        self.loaded = true;
+        self.error = None;
+    }
+
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        let call = self.rpc.call::<methods::TailscaleGet>(&NoParams);
+        let seen = self.changes;
+        self._task = Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                let _ = this.update(cx, |s, cx| {
+                    match result {
+                        Ok(snapshot) => s.take_reply(seen, snapshot),
+                        Err(e) => {
+                            log::debug!("tailscale.get: {e}");
+                            s.error = Some(e);
+                        }
+                    }
+                    cx.notify();
+                });
+            }),
+        );
+    }
+
+    pub fn refresh_live(&mut self, cx: &mut Context<Self>) {
+        self.busy = true;
+        cx.notify();
+        let call = self.rpc.call::<methods::TailscaleRefresh>(&NoParams);
+        let seen = self.changes;
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                s.busy = false;
+                match result {
+                    Ok(snapshot) => s.take_reply(seen, snapshot),
+                    Err(e) => {
+                        log::warn!("tailscale.refresh: {e}");
+                        s.error = Some(e);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn configure(
+        &mut self,
+        patch: TailscaleConfigPatchDto,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<(), RpcError>> {
+        self.busy = true;
+        self.error = None;
+        cx.notify();
+        let call = self.rpc.call::<methods::TailscaleConfigure>(&patch);
+        let seen = self.changes;
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                s.busy = false;
+                match &result {
+                    Ok(snapshot) => s.take_reply(seen, snapshot.clone()),
+                    Err(e) => {
+                        log::warn!("tailscale.configure: {e}");
+                        s.error = Some(e.clone());
+                    }
+                }
+                cx.notify();
+            });
+            result.map(|_| ())
+        })
+    }
+
+    pub fn logout(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<TailscaleSnapshotDto, RpcError>> {
+        self.busy = true;
+        self.error = None;
+        cx.notify();
+        let call = self.rpc.call::<methods::TailscaleLogout>(&NoParams);
+        let seen = self.changes;
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                s.busy = false;
+                match &result {
+                    Ok(snapshot) => s.take_reply(seen, snapshot.clone()),
+                    Err(e) => {
+                        log::warn!("tailscale.logout: {e}");
+                        s.error = Some(e.clone());
+                    }
+                }
+                cx.notify();
+            });
+            result
+        })
+    }
+
+    pub fn apply_event(&mut self, snapshot: TailscaleSnapshotDto, cx: &mut Context<Self>) {
+        self.changes += 1;
+        self.snapshot = snapshot;
+        self.loaded = true;
+        cx.notify();
+    }
+}
+
+/// Wires [`TailscaleStore`] to the daemon connection and `tailscale.changed`.
+pub fn wire(stores: &Stores, cx: &mut App) {
+    stores
+        .connection
+        .update(cx, |c, _| c.subscribe("tailscale", EVENTS, vec![]));
+    let store = stores.tailscale.clone();
+    cx.subscribe(&stores.connection, move |_, event, cx| {
+        use super::connection::ConnectionEvent;
+        match event {
+            ConnectionEvent::Connected { .. } | ConnectionEvent::Gap => {
+                store.update(cx, |s, cx| s.refresh(cx));
+            }
+            ConnectionEvent::Daemon(event) => {
+                if let conduit_protocol::Event::TailscaleChanged(snapshot) = event.as_ref() {
+                    let snapshot = snapshot.clone();
+                    store.update(cx, |s, cx| s.apply_event(snapshot, cx));
+                }
+            }
+            ConnectionEvent::LocalDataReset { .. } => {
+                store.update(cx, |s, cx| s.refresh(cx));
+            }
+            // The node reports its own status; nothing here to read again.
+            ConnectionEvent::Reachable => {}
+        }
+    })
+    .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use conduit_protocol::{TailscaleConfigDto, TailscaleSnapshotDto, TailscaleStatusDto, methods};
+    use gpui_kit::{AppContext as _, TestAppContext};
+
+    use super::TailscaleStore;
+    use crate::stores::rpc::fake::FakeDaemon;
+
+    /// A load that starts while Retry waits (the pane opening, a reconnect)
+    /// leaves Retry to finish and the buttons it disabled usable again.
+    #[gpui_kit::test]
+    fn a_load_during_retry_does_not_leave_the_store_busy(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let snapshot = TailscaleSnapshotDto {
+            config: TailscaleConfigDto::default(),
+            status: TailscaleStatusDto::default(),
+        };
+        daemon.returns::<methods::TailscaleGet>(snapshot.clone());
+        daemon.returns::<methods::TailscaleRefresh>(snapshot);
+        let held = daemon.hold::<methods::TailscaleRefresh>();
+        let store = cx.new(|_| TailscaleStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.refresh_live(cx));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| s.busy && s.loaded));
+
+        held.release();
+        cx.run_until_parked();
+        assert!(!store.read_with(cx, |s, _| s.busy));
+    }
+
+    /// A read or a Retry answered after a `tailscale.changed` does not undo
+    /// it, and before its first read the store does not rule out a
+    /// connected node.
+    #[gpui_kit::test]
+    fn a_reply_does_not_undo_a_newer_change(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let off = TailscaleSnapshotDto {
+            config: TailscaleConfigDto::default(),
+            status: TailscaleStatusDto::default(),
+        };
+        let connected = TailscaleSnapshotDto {
+            status: TailscaleStatusDto {
+                state: "connected".into(),
+                ..off.status.clone()
+            },
+            ..off.clone()
+        };
+        daemon.returns::<methods::TailscaleGet>(off.clone());
+        daemon.returns::<methods::TailscaleRefresh>(off);
+        let store = cx.new(|_| TailscaleStore::new(daemon.rpc()));
+        assert!(store.read_with(cx, |s, _| s.may_be_connected()));
+
+        let read = daemon.hold::<methods::TailscaleGet>();
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.apply_event(connected.clone(), cx));
+        read.release();
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| s.loaded && s.may_be_connected()));
+
+        let retry = daemon.hold::<methods::TailscaleRefresh>();
+        store.update(cx, |s, cx| s.refresh_live(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.apply_event(connected, cx));
+        retry.release();
+        cx.run_until_parked();
+        assert!(store.read_with(cx, |s, _| !s.busy && s.may_be_connected()));
+    }
+}

@@ -1,4 +1,9 @@
-import 'dart:ui' show SemanticsAction;
+import 'dart:ui'
+    show
+        DisplayFeature,
+        DisplayFeatureState,
+        DisplayFeatureType,
+        SemanticsAction;
 
 import 'package:checks/checks.dart';
 import 'package:material_ui/material_ui.dart';
@@ -537,5 +542,105 @@ void main() {
     );
     await tester.pumpAndSettle();
     check(find.text('drawer-chrome-inactive').evaluate()).length.equals(1);
+  });
+
+  group('on the inner display of iPhone Duo', () {
+    // Measured on the iPhone Duo simulator: the status bar strip runs down
+    // the right edge, and the fold is 40 points wide.
+    const window = Size(951, 669);
+    const strip = EdgeInsets.only(right: 84, bottom: 34);
+    const bookFold = DisplayFeature(
+      bounds: Rect.fromLTWH(455.5, 0, 40, 669),
+      type: DisplayFeatureType.fold,
+      state: DisplayFeatureState.postureHalfOpened,
+    );
+    MediaQueryData duo({bool halfOpen = false}) => MediaQueryData(
+      size: window,
+      padding: strip,
+      viewPadding: strip,
+      displayFeatures: [if (halfOpen) bookFold],
+    );
+    final drawer = find.byKey(const ValueKey('drawer'));
+    final content = find.byKey(const ValueKey('content'));
+    final panel = find.byKey(const ValueKey<String>('tablet-drawer-panel'));
+
+    Future<void> pumpDuo(
+      WidgetTester tester, {
+      bool halfOpen = true,
+      bool docked = true,
+      TextDirection textDirection = TextDirection.ltr,
+    }) async {
+      tester.view.physicalSize = window;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        drawerTestBuildHarness(
+          size: window,
+          mediaQuery: duo(halfOpen: halfOpen),
+          tabletResizable: true,
+          tabletInitiallyDocked: docked,
+          textDirection: textDirection,
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('half open like a book, the sidebar and chat meet on the '
+        'crease', (tester) async {
+      await pumpDuo(tester);
+
+      check(tester.getSize(drawer).width).equals(455.5);
+      check(tester.getTopRight(panel).dx).equals(475.5);
+      check(tester.getTopLeft(content).dx).equals(495.5);
+      check(
+        find
+            .byKey(const ValueKey<String>('tablet-sidebar-resize-handle'))
+            .evaluate(),
+      ).isEmpty();
+      // Neither pane is split again: a navigator in it opens its routes in
+      // the pane.
+      final drawerMedia = MediaQuery.of(tester.element(drawer));
+      final contentMedia = MediaQuery.of(tester.element(content));
+      check(drawerMedia.displayFeatures).isEmpty();
+      check(contentMedia.displayFeatures).isEmpty();
+      check(drawerMedia.padding).equals(const EdgeInsets.only(bottom: 34));
+      check(contentMedia.padding).equals(strip);
+    });
+
+    testWidgets('in right-to-left text the sidebar takes the right half', (
+      tester,
+    ) async {
+      await pumpDuo(tester, textDirection: TextDirection.rtl);
+
+      check(tester.getTopLeft(drawer).dx).equals(495.5);
+      check(tester.getTopLeft(panel).dx).equals(475.5);
+      check(tester.getTopRight(content).dx).equals(455.5);
+      check(MediaQuery.paddingOf(tester.element(drawer))).equals(strip);
+      check(MediaQuery.paddingOf(tester.element(content)))
+          .equals(const EdgeInsets.only(bottom: 34));
+    });
+
+    testWidgets('a hidden sidebar leaves the chat across the fold', (
+      tester,
+    ) async {
+      await pumpDuo(tester, docked: false);
+
+      check(tester.getTopLeft(content).dx).equals(0);
+      check(tester.getSize(content).width).equals(951);
+      check(MediaQuery.displayFeaturesOf(tester.element(content)))
+          .deepEquals([bookFold]);
+    });
+
+    testWidgets('lying flat, the sidebar leaves the strip to the chat', (
+      tester,
+    ) async {
+      await pumpDuo(tester, halfOpen: false);
+
+      check(tester.getSize(drawer).width).equals(320);
+      check(tester.getTopLeft(content).dx).equals(320);
+      check(MediaQuery.paddingOf(tester.element(drawer)))
+          .equals(const EdgeInsets.only(bottom: 34));
+      check(MediaQuery.paddingOf(tester.element(content))).equals(strip);
+    });
   });
 }

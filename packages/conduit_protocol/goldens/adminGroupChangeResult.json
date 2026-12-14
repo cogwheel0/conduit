@@ -12,7 +12,8 @@
       "groupDescription": "",
       "memberCount": 0,
       "updatedAt": 0,
-      "customPermissions": false
+      "customPermissions": false,
+      "defaultModels": []
     }
   },
   "droppedUserIds": [

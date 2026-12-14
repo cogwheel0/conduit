@@ -8,5 +8,6 @@
       "text": ""
     }
   ],
-  "accountDefaults": false
+  "accountDefaults": false,
+  "openChat": false
 }

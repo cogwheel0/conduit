@@ -1,5 +1,5 @@
 //! How the app reaches the daemon, ported from `subprotocol.dart`,
-//! `protocol_version.dart` and `ConduitHttpRoutes` in `methods.dart`.
+//! `protocol_version.dart` and `ConduitHttpRoutes` in `http_routes.dart`.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -61,6 +61,26 @@ pub mod routes {
     /// composer's file, and `x-conduit-hold-sequence`, this try of it
     /// (optional: one copy is held per key, the newest try's).
     pub const HERMES_FILES: &str = "/hermes-files";
+
+    /// `POST`, the file's bytes as the raw body: a file for the next message
+    /// to a Direct (or Apple) model, held on this computer and carried by the
+    /// model's own request to its provider (which may be remote); never
+    /// uploaded to an account's server. Taken only when the
+    /// core's verdict for the chat is `device` (`ComposerOptions::
+    /// attachment_route`). Headers as [`HERMES_FILES`], and
+    /// `x-conduit-model` (required), `x-conduit-chat` and `x-conduit-tray`
+    /// (the message's other files, `name:size:kind` each, the name
+    /// percent-encoded, comma-separated). A refusal names the core's reason
+    /// in `args.reason`, with `args.limit`.
+    pub const DIRECT_FILES: &str = "/direct-files";
+
+    /// `POST`, the file's bytes as the raw body: a file for the next message
+    /// to a LibreChat model, sent at once to the LibreChat server of the
+    /// account in use, which keeps it for the turn that names its id. Taken
+    /// only when the core's verdict is `libreChat`. Headers as `/upload`'s,
+    /// and `x-conduit-model` (required). A refusal past the server's limit
+    /// carries `args.limit`; a failure the `/upload` retry args.
+    pub const LIBRECHAT_FILES: &str = "/librechat-files";
 
     /// `GET`: a file from the server, fetched with its credentials.
     pub fn file(server_id: &str, file_id: &str) -> String {

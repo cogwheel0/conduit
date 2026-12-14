@@ -11,18 +11,48 @@ part of 'chat_providers.dart';
 /// auth-session epoch is part of the owner too: it changes on every sign-in,
 /// sign-out and account switch, and the draft is dropped with it.
 class PendingOpenWebUiChatSettings extends Notifier<Map<String, dynamic>> {
+  /// The sends making the new chat that took these settings as they began.
+  final Set<Object> _takenBy = <Object>{};
+
   @override
   Map<String, dynamic> build() {
+    _takenBy.clear();
     ref.watch(apiServiceProvider);
     ref.watch(openWebUiAuthSessionEpochProvider);
     ref.listen<Conversation?>(activeConversationProvider, (_, next) {
-      if (next != null && state.isNotEmpty) state = const <String, dynamic>{};
+      if (next == null) return;
+      _takenBy.clear();
+      if (state.isNotEmpty) state = const <String, dynamic>{};
     });
     return const <String, dynamic>{};
   }
 
+  /// A send making the new chat took these settings as it began, and the
+  /// chat is not open yet: a change now would not reach it.
+  bool get taken => _takenBy.isNotEmpty;
+
   void replace(Map<String, dynamic> params) {
     state = Map<String, dynamic>.unmodifiable(openWebUiChatParamsFrom(params));
+  }
+}
+
+/// Runs [send], which takes the settings for the new chat as it begins when
+/// no chat is open: until it ends, or a chat opens,
+/// [PendingOpenWebUiChatSettings.taken] says so to whoever would change them.
+Future<T> _whileNewChatSettingsTaken<T>(
+  dynamic ref,
+  Future<T> Function() send,
+) async {
+  if (ref.read(activeConversationProvider) != null) return send();
+  final pending = ref.read(
+    pendingOpenWebUiChatSettingsProvider.notifier,
+  ) as PendingOpenWebUiChatSettings;
+  final token = Object();
+  pending._takenBy.add(token);
+  try {
+    return await send();
+  } finally {
+    pending._takenBy.remove(token);
   }
 }
 
@@ -439,7 +469,8 @@ enum OpenWebUiChatSettingsFailure {
   /// The account may not change what was asked for.
   permissionDenied,
 
-  /// The server, account or sign-in session changed while saving.
+  /// The server, account, sign-in session or chat changed while saving, or
+  /// a new chat's first message has already taken its settings.
   ownerChanged,
 
   /// The chat has no stored copy to edit.
@@ -529,7 +560,12 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
   }
 
   if (conversation == null) {
-    if (!chatMutationTokenStillActive(ref, token)) {
+    final pending = ref.read(
+      pendingOpenWebUiChatSettingsProvider.notifier,
+    ) as PendingOpenWebUiChatSettings;
+    // A send making the new chat took the draft as it began: an edit now
+    // would be dropped when its chat opens.
+    if (!chatMutationTokenStillActive(ref, token) || pending.taken) {
       throw const OpenWebUiChatSettingsException(
         OpenWebUiChatSettingsFailure.ownerChanged,
       );
@@ -537,9 +573,7 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
     final draft = apply(
       ref.read(pendingOpenWebUiChatSettingsProvider) as Map<String, dynamic>,
     );
-    (ref.read(
-      pendingOpenWebUiChatSettingsProvider.notifier,
-    ) as PendingOpenWebUiChatSettings).replace(draft);
+    pending.replace(draft);
     return draft;
   }
 
@@ -750,56 +784,80 @@ final RegExp _reasoningEffortRejectionPattern = RegExp(
 bool errorMentionsReasoningEffort(String errorText) =>
     _reasoningEffortRejectionPattern.hasMatch(errorText);
 
-/// Whether the active chat saved an explicit `reasoning_effort` (not
-/// Automatic) in its params.
-bool _activeChatHasReasoningEffortOverride(dynamic ref) {
-  final params =
-      (ref.read(activeConversationProvider) as Conversation?)?.chatParams;
+/// Whether [params] save an explicit `reasoning_effort` (not Automatic).
+bool _savesReasoningEffortOverride(Map<String, dynamic>? params) {
   final value = params == null ? null : params[kChatParamReasoningEffort];
   return value is String &&
       value.trim().isNotEmpty &&
       value.trim().toLowerCase() != kAutomaticReasoningEffort;
 }
 
-/// Whether the active chat saved a default (Automatic) for
-/// `reasoning_effort`, which outranks every model's own pick.
-bool _activeChatSavedReasoningEffortDefault(dynamic ref) {
-  final params =
-      (ref.read(activeConversationProvider) as Conversation?)?.chatParams;
-  return params != null &&
-      params.containsKey(kChatParamReasoningEffort) &&
-      !_activeChatHasReasoningEffortOverride(ref);
-}
+/// Whether [params] save a default (Automatic) for `reasoning_effort`, which
+/// outranks every model's own pick.
+bool _savesReasoningEffortDefault(Map<String, dynamic>? params) =>
+    params != null &&
+    params.containsKey(kChatParamReasoningEffort) &&
+    !_savesReasoningEffortOverride(params);
 
 /// Whether a failed answer of the active chat, failing with [errorText], was
 /// refused over a reasoning effort that a retry through [retryModel] would no
 /// longer send once it is cleared ([clearReasoningEffortForRetry]): the text
 /// names the parameter and the chat or the picker opted in to one for that
-/// model.
-///
-/// An explicitly refusing model never takes the parameter: the request
-/// boundary strips it whatever the opt-ins say, so the error cannot be about
-/// it (issue #779). A model that left the list ([retryModel] null) is unknown,
-/// not refusing. A model that does not advertise support is sent only its own
-/// pick (issue #611); one that does is sent the chat's saved value over the
-/// picker's.
+/// model ([reasoningEffortOptedIn]).
 bool isReasoningEffortRejection(
   dynamic ref, {
   required String errorText,
   required Model? retryModel,
+}) =>
+    errorMentionsReasoningEffort(errorText) &&
+    reasoningEffortOptedIn(
+      ref,
+      chatParams:
+          (ref.read(activeConversationProvider) as Conversation?)?.chatParams,
+      model: retryModel,
+    );
+
+/// Whether a request through [model] in a chat saving [chatParams] is sent a
+/// reasoning effort now: the chat or the picker opted in to one for it.
+///
+/// An explicitly refusing model never takes the parameter: the request
+/// boundary strips it whatever the opt-ins say (issue #779). A model that left
+/// the list ([model] null) is unknown, not refusing. A model that does not
+/// advertise support is sent only its own pick (issue #611); one that does is
+/// sent the chat's saved value over the picker's.
+bool reasoningEffortOptedIn(
+  dynamic ref, {
+  required Map<String, dynamic>? chatParams,
+  required Model? model,
 }) {
-  if (!errorMentionsReasoningEffort(errorText)) return false;
-  if (retryModel?.explicitlyRejectsReasoningEffort ?? false) return false;
+  if (model?.explicitlyRejectsReasoningEffort ?? false) return false;
   final pickerOptIn =
-      retryModel != null &&
-      !retryModel.advertisesReasoningEffort &&
-      !_activeChatSavedReasoningEffortDefault(ref) &&
-      reasoningEffortForModel(ref.read, retryModel) !=
-          kAutomaticReasoningEffort;
+      model != null &&
+      !model.advertisesReasoningEffort &&
+      !_savesReasoningEffortDefault(chatParams) &&
+      reasoningEffortForModel(ref.read, model) != kAutomaticReasoningEffort;
   final chatOptIn =
-      (retryModel == null || retryModel.advertisesReasoningEffort) &&
-      _activeChatHasReasoningEffortOverride(ref);
+      (model == null || model.advertisesReasoningEffort) &&
+      _savesReasoningEffortOverride(chatParams);
   return pickerOptIn || chatOptIn;
+}
+
+/// The model an answer written by [modelId] is retried through: that model
+/// as the list has it, or the one selected now when the answer names none or
+/// names the selected one. Null when [modelId] names a model that left the
+/// list: then only the chat's override can still be cleared.
+Model? modelByIdOrSelected(dynamic ref, String? modelId) {
+  final selected = ref.read(selectedModelProvider) as Model?;
+  if (modelId == null || modelId.isEmpty || selected?.id == modelId) {
+    return selected;
+  }
+  final listed =
+      (ref.read(modelsProvider) as AsyncValue<List<Model>>).value ??
+      const <Model>[];
+  for (final model in listed) {
+    if (model.id == modelId) return model;
+  }
+  return null;
 }
 
 /// "Retry without reasoning effort" (issue #779 recovery): clears the picker's

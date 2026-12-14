@@ -25,7 +25,7 @@ use gpui_kit::{
     WindowBounds, WindowKind, WindowOptions, div, point, px, size,
 };
 
-use crate::actions::CloseWindow;
+use crate::actions::{CloseWindow, SettingsChoice};
 
 /// The body's inset from the sheet's edges.
 pub const PADDING: f32 = 20.;
@@ -60,6 +60,15 @@ pub trait SheetBody: Render + Sized + 'static {
         false
     }
 
+    /// A pick from one of the body's menus ([`SettingsChoice`]). The sheet
+    /// listens for it on its own root, which holds both the body and the
+    /// footer, so a pick reaches the body whatever has focus in the sheet
+    /// (a footer button, say: a native menu sends its pick from the
+    /// window's focus, and a click on a pop-up takes none).
+    fn choose(&mut self, choice: &SettingsChoice, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = (choice, window, cx);
+    }
+
     /// The buttons along the sheet's bottom edge, which stay put while the
     /// body scrolls (as a Mac sheet's).
     fn footer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -83,11 +92,18 @@ pub struct SheetHost<V: SheetBody> {
     /// The height last asked of the window, so a request never repeats
     /// while AppKit resizes it.
     requested: Rc<Cell<Option<f32>>>,
+    /// Whether the dialog's title bar was last asked to be dark (off the
+    /// Mac: [`conduit_components::window::title_bar_dark`]).
+    title_dark: conduit_components::window::TitleBarShown,
     /// The footer's height as last laid out.
     footer_height: Rc<Cell<f32>>,
     /// The body is taller than the sheet: a hairline marks where it
     /// scrolls under the footer.
     overflowing: Rc<Cell<bool>>,
+    /// Takes focus back when the control holding it goes (a footer button
+    /// turned off while a change is out), or the sheet's keys and menu
+    /// picks would reach nothing until a click.
+    _refocus: Subscription,
 }
 
 /// What runs once a sheet has been dismissed (see [`after_dismiss`]).
@@ -264,9 +280,13 @@ pub(crate) fn open_on<V: SheetBody>(
                 room,
                 hang,
                 title,
+                title_dark: Cell::new(None),
                 requested: Rc::new(Cell::new(None)),
                 footer_height: Rc::new(Cell::new(0.)),
                 overflowing: Rc::new(Cell::new(false)),
+                _refocus: cx.on_focus_lost(window, |host: &mut SheetHost<V>, window, cx| {
+                    window.focus(&host.focus, cx);
+                }),
             });
             // A body that focuses no field of its own leaves the sheet
             // focused, so its keys (Esc) reach it.
@@ -901,6 +921,9 @@ pub(crate) fn size_content(window: &Window, width: f32, height: f32, cx: &App) {
 impl<V: SheetBody> Render for SheetHost<V> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.conduit().clone();
+        if self.hang == Hang::Dialog {
+            conduit_components::window::title_bar_dark(window, t.dark, &self.title_dark);
+        }
         let (page, _) = grouped_tones(&t);
         let requested = self.requested.clone();
         let footer_height = self.footer_height.clone();
@@ -960,9 +983,12 @@ impl<V: SheetBody> Render for SheetHost<V> {
         let body = self.body.clone();
         let cancel_body = self.body.clone();
         let (esc_body, stop_body) = (self.body.clone(), self.body.clone());
+        let choice_body = self.body.clone();
         div()
             .id("sheet")
             .role(Role::Dialog)
+            // The body and its footer (Cancel) both inside.
+            .aria_modal()
             .aria_label(label)
             .key_context("ConduitSheet")
             .track_focus(&self.focus)
@@ -994,6 +1020,9 @@ impl<V: SheetBody> Render for SheetHost<V> {
                     body.update(cx, |b, cx| b.cancel(window, cx));
                     cx.stop_propagation();
                 }
+            })
+            .on_action(move |a: &SettingsChoice, window, cx| {
+                choice_body.update(cx, |b, cx| b.choose(a, window, cx));
             })
             // ⌘W in a sheet cancels it (the window under it stays).
             .on_action(move |_: &CloseWindow, window, cx| {
@@ -1041,6 +1070,8 @@ impl<V: SheetBody> Render for SheetHost<V> {
 
 #[cfg(test)]
 mod tests {
+    mod modal;
+
     use super::*;
 
     /// The main window a sheet is about, on screen.
@@ -1297,6 +1328,39 @@ mod tests {
         );
     }
 
+    /// A control that goes while it has focus (a footer button turned off
+    /// while a change is out) leaves the sheet focused, so its keys and
+    /// menu picks still reach it.
+    #[gpui_kit::test]
+    fn a_sheet_keeps_focus_when_its_focused_control_goes(cx: &mut gpui_kit::TestAppContext) {
+        let (_daemon, _stores, vcx) = bench::bench(cx);
+        let cancels = Rc::new(Cell::new(0));
+        let counted = cancels.clone();
+        let body = vcx
+            .update(|window, cx| {
+                open(window, 400., cx, move |window, cx| {
+                    let field = cx.focus_handle();
+                    window.focus(&field, cx);
+                    Closer(counted, Some(field))
+                })
+            })
+            .expect("the sheet opens");
+        vcx.run_until_parked();
+        let sheet = vcx
+            .update(|_, cx| current_window(cx))
+            .expect("a sheet is down");
+        vcx.update(|_, cx| {
+            body.update(cx, |b, cx| {
+                b.1 = None;
+                cx.notify();
+            })
+        });
+        vcx.run_until_parked();
+        vcx.cx.simulate_keystrokes(sheet, "escape");
+        vcx.run_until_parked();
+        assert_eq!(cancels.get(), 1, "Esc went with the control that had focus");
+    }
+
     /// The window manager's close (its × button, Alt+F4) is Cancel: the
     /// body asks first when it holds edits, and the window stays until the
     /// sheet ends its own way.
@@ -1430,33 +1494,6 @@ mod tests {
         }
     }
 
-    /// Off the Mac the dialog's title (its name to screen readers) follows
-    /// the sheet's label as it changes.
-    #[gpui_kit::test]
-    fn a_dialogs_title_follows_its_label(cx: &mut gpui_kit::TestAppContext) {
-        let (_daemon, _stores, vcx) = bench::bench(cx);
-        let label = Rc::new(std::cell::RefCell::new("Synthetic Settings…".to_string()));
-        let named = label.clone();
-        let body = vcx
-            .update(|window, cx| {
-                open_on(Hang::Dialog, window, 400., cx, move |_, _| Renamer(named))
-            })
-            .expect("the sheet opens");
-        vcx.run_until_parked();
-        let sheet = vcx.update(|_, cx| current_window(cx)).unwrap();
-        let mut sheet_cx = gpui_kit::VisualTestContext::from_window(sheet, &vcx.cx);
-        sheet_cx.update(|window, cx| window.draw(cx).clear(cx));
-        assert_eq!(
-            sheet_cx.window_title().as_deref(),
-            Some("Synthetic Settings…")
-        );
-        *label.borrow_mut() = "Synthetic Server".into();
-        body.update(&mut sheet_cx, |_, cx| cx.notify());
-        sheet_cx.update(|window, cx| window.draw(cx).clear(cx));
-        sheet_cx.run_until_parked();
-        assert_eq!(sheet_cx.window_title().as_deref(), Some("Synthetic Server"));
-    }
-
     #[test]
     fn a_sheet_refits_only_when_its_body_changes_height() {
         assert!(needs_fit(None, 310.));
@@ -1467,54 +1504,4 @@ mod tests {
 
 /// A main window with stores for sheet tests, an account signed in.
 #[cfg(test)]
-pub mod bench {
-    use gpui_kit::{TestAppContext, VisualTestContext};
-
-    use crate::stores::Stores;
-    use crate::stores::accounts::tests::{account, list};
-    use crate::stores::rpc::fake::FakeDaemon;
-
-    struct Parent;
-
-    impl gpui_kit::Render for Parent {
-        fn render(
-            &mut self,
-            _: &mut gpui_kit::Window,
-            _: &mut gpui_kit::Context<Self>,
-        ) -> impl gpui_kit::IntoElement {
-            gpui_kit::div()
-        }
-    }
-
-    pub fn bench(cx: &mut TestAppContext) -> (FakeDaemon, Stores, &mut VisualTestContext) {
-        let daemon = FakeDaemon::new();
-        let scratch = crate::temp_dir_kept_for_test();
-        let stores = cx.update(|cx| {
-            crate::views::test_globals(cx);
-            // Questions answer "no" (keep editing) unless a test says, and
-            // beeps are counted.
-            cx.set_global(crate::shell::sheet::AutoAnswer(Some(false)));
-            cx.set_global(crate::shell::sheet::Beeps::default());
-            Stores::for_test(daemon.rpc(), &scratch, cx)
-        });
-        stores.accounts.update(cx, |a, cx| {
-            a.adopt(list(vec![account("a", "Avery", true, true)]), cx)
-        });
-        let (_, vcx) = cx.add_window_view(|_, _| Parent);
-        (daemon, stores, vcx)
-    }
-
-    /// Settings makes Blake's account the active one.
-    pub fn switch_account(stores: &Stores, vcx: &mut VisualTestContext) {
-        stores.accounts.update(vcx, |a, cx| {
-            a.adopt(
-                list(vec![
-                    account("a", "Avery", false, true),
-                    account("b", "Blake", true, true),
-                ]),
-                cx,
-            )
-        });
-        vcx.run_until_parked();
-    }
-}
+pub mod bench;

@@ -2,7 +2,9 @@
 //! menu-bar scene.
 
 use conduit_components::ActiveConduitTheme;
+use conduit_components::ActiveStrings as _;
 use conduit_components::assets::{IconName, brand_mark, icon};
+use conduit_components::chrome::ChromeStyle;
 use conduit_components::theme::{self, Density, SidebarStyle};
 use conduit_components::views::kit::Button;
 use conduit_components::views::kit::{Segment, Segmented, Switch, setting_row};
@@ -99,37 +101,32 @@ impl SettingsScreen {
 impl Render for SettingsScreen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.conduit().clone();
+        let chrome_style = match self.screen {
+            Screen::SettingsChrome(style) => Some(style),
+            _ => None,
+        };
         let tab = if self.screen == Screen::Accounts {
             "accounts"
+        } else if chrome_style.is_some() {
+            "desktop"
         } else {
             "appearance"
         };
-        let mut window = SettingsWindow::new(default_tabs(), tab, SETTINGS_SIDEBAR).header(
-            div()
-                .p(px(8.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .child(conduit_components::views::sidebar::monogram("SR", 36., &t))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .text_size(px(t.metrics.control))
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                .text_color(t.roles.sidebar_text)
-                                .child("Sam Rivera"),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(t.metrics.small))
-                                .text_color(t.roles.sidebar_text_subtle)
-                                .child("sam@example.org"),
-                        ),
-                ),
-        );
+        let mut window = SettingsWindow::new(default_tabs(), tab, SETTINGS_SIDEBAR)
+            .search(conduit_components::views::sidebar::search_pill(
+                None,
+                false,
+                &t,
+                &cx.strings().clone(),
+                None,
+            ))
+            .account(conduit_components::views::settings::settings_account_item(
+                "SR",
+                "Sam Rivera".into(),
+                "sam@example.org".into(),
+                false,
+                &t,
+            ));
         if self.screen == Screen::Accounts {
             window = window
                 .section(
@@ -175,6 +172,45 @@ impl Render for SettingsScreen {
                     ],
                     cx,
                 ));
+        } else if let Some(style) = chrome_style {
+            // The OS's own switches (SPEC "Native controls"); the segmented
+            // control stays the Mac's stand-in (the exports draw none).
+            let switch = |id: &'static str, label: &'static str, on: bool| {
+                Switch::new(id, label, on).style(Some(style))
+            };
+            window = window.section(settings_section(
+                "General",
+                None,
+                vec![
+                    setting_row(
+                        "Open at Login",
+                        None,
+                        switch("g-login", "Open at Login", false),
+                        cx,
+                    )
+                    .into_any_element(),
+                    setting_row(
+                        "Show in Menu Bar",
+                        None,
+                        switch("g-menu-bar", "Show in Menu Bar", true),
+                        cx,
+                    )
+                    .into_any_element(),
+                    setting_row(
+                        "Density",
+                        None,
+                        Segmented::new(
+                            "g-density",
+                            "Density",
+                            vec![Segment::new("Standard"), Segment::new("Comfortable")],
+                            0,
+                        ),
+                        cx,
+                    )
+                    .into_any_element(),
+                ],
+                cx,
+            ));
         } else {
             let choices: Vec<PaletteChoice> = theme::palettes()
                 .palettes
@@ -238,8 +274,8 @@ impl Render for SettingsScreen {
                             Segmented::new(
                                 "density",
                                 "Density",
-                                vec![Segment::new("Compact"), Segment::new("Comfortable")],
-                                if t.prefs.density == Density::Compact {
+                                vec![Segment::new("Standard"), Segment::new("Comfortable")],
+                                if t.prefs.density == Density::Standard {
                                     0
                                 } else {
                                     1
@@ -278,7 +314,48 @@ impl Render for SettingsScreen {
                     cx,
                 ));
         }
-        window
+        let Some(style) = chrome_style else {
+            return window.into_any_element();
+        };
+        // The window's own controls, as `views::settings::window_chrome`
+        // draws them off the Mac (Ubuntu's layout for GNOME).
+        use conduit_components::chrome::{
+            ButtonLayout, ClientFrame, ControlLabels, Rooms, WindowControls,
+        };
+        let buttons = match style {
+            ChromeStyle::Windows => ButtonLayout::windows(),
+            ChromeStyle::Gnome => ButtonLayout::parse("appmenu:minimize,maximize,close"),
+        };
+        let labels = ControlLabels {
+            minimize: "Minimize".into(),
+            maximize: "Maximize".into(),
+            restore: "Restore".into(),
+            close: "Close".into(),
+        };
+        let controls = |b: &[conduit_components::chrome::WindowButton]| {
+            (!b.is_empty()).then(|| {
+                WindowControls::new(style, b.to_vec(), false, labels.clone()).into_any_element()
+            })
+        };
+        let chrome = conduit_components::views::settings::WindowChrome {
+            style,
+            start: controls(&buttons.start),
+            end: controls(&buttons.end),
+            rooms: Rooms::window(style, &buttons, true),
+        };
+        let window = window
+            .window_title(Some("Settings".into()))
+            .window_chrome(Some(chrome));
+        ClientFrame::new(
+            style,
+            gpui_kit::Decorations::Client {
+                tiling: gpui_kit::Tiling::default(),
+            },
+            false,
+            true,
+            window,
+        )
+        .into_any_element()
     }
 }
 

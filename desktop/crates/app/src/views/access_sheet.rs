@@ -722,6 +722,11 @@ fn failure_text(e: &conduit_protocol::RpcError, l10n: &L10n) -> String {
 }
 
 impl SheetBody for AccessSheet {
+    fn choose(&mut self, choice: &SettingsChoice, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = window;
+        self.on_choice(choice, cx);
+    }
+
     fn busy(&self, _: &App) -> bool {
         self.saving
     }
@@ -890,7 +895,6 @@ impl Render for AccessSheet {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .on_action(cx.listener(|this, a: &SettingsChoice, _, cx| this.on_choice(a, cx)))
             .children(body)
     }
 }

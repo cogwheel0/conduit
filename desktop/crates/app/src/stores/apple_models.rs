@@ -179,7 +179,7 @@ impl AppleModelsStore {
                     self.on_command(command, cx);
                 }
             }
-            ConnectionEvent::LocalDataReset { .. } => {}
+            ConnectionEvent::LocalDataReset { .. } | ConnectionEvent::Reachable => {}
         }
     }
 

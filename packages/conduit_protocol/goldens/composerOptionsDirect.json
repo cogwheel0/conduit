@@ -1,0 +1,45 @@
+{
+  "webSearch": false,
+  "imageGeneration": false,
+  "tools": [],
+  "mcpTools": [],
+  "filters": [],
+  "filterDefaults": [],
+  "codeInterpreter": false,
+  "attachments": {
+    "files": true,
+    "serverFiles": false,
+    "images": true,
+    "webPage": false,
+    "mcpContent": false
+  },
+  "skills": false,
+  "context": false,
+  "notes": false,
+  "mentions": false,
+  "steer": false,
+  "redirect": false,
+  "hermesPaths": false,
+  "attachmentRoute": {
+    "destination": "device"
+  },
+  "directLimits": {
+    "images": true,
+    "pdf": false,
+    "maxImages": 5,
+    "maxDocuments": 4,
+    "maxDocumentBytes": 8388608,
+    "maxPdfBytesTotal": 16777216,
+    "maxImageBytesTotal": 20971520,
+    "documentExtensions": [
+      "md",
+      "txt"
+    ]
+  },
+  "imageConversions": [],
+  "compareModels": false,
+  "quickPills": [],
+  "voiceCall": false,
+  "agentChat": false,
+  "ownEffortControl": false
+}

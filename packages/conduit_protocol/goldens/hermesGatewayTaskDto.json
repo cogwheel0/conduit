@@ -1,0 +1,9 @@
+{
+  "task": "demo_digest",
+  "label": "Daily Digest",
+  "plugin": true,
+  "route": {
+    "effort": "low"
+  },
+  "onMainRoute": true
+}

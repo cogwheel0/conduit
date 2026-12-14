@@ -143,3 +143,14 @@ default (the browser's Pyodide, which offers no Run in the desktop app).
 `fake_hermes.dart` serves the daemon tests' fake Hermes Agent API server
 (`packages/conduit_services/test/support/fake_hermes_server.dart`) for the desktop app's
 Hermes pass. `owui.sh start` runs it when `dart` is on `PATH`.
+
+It keeps read state as the API server does (a `last_read_at` watermark
+per session; rows say `unread`; `PATCH` with `unread` moves it), and a
+seed through `POST /api/sessions` may say a session is `unread`, or that
+`PATCH` requests to it are refused (`refuse_changes`).
+
+It is the API server's shape, not a Desktop Gateway's: it serves no Group
+Chat rooms (a Desktop Gateway's, over its own RPC channel) and no
+`GET /api/sessions/{id}/mutation-snapshot`, which only a Desktop Gateway
+answers. Those need a real local gateway, as `--e2e hermes-sessions`
+uses.

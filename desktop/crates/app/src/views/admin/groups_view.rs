@@ -18,6 +18,7 @@ use gpui_kit::{AnyElement, Context, FontWeight, Role, SharedString, Window, div,
 use super::defaults::Leave;
 use super::group_permissions_view::SwitchesPane;
 use super::groups::{GroupAction, GroupListing, GroupNotice, GroupRead, ReadFailed, SubgroupsGo};
+use super::model_list_view;
 use super::{AdminWindow, GroupTab, Section, clear, edit_field, message_pane, note, set};
 use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -55,6 +56,7 @@ impl AdminWindow {
                         conduit_protocol::AdminGroupList {
                             account_id: this.groups.account_id.clone(),
                             groups: vec![],
+                            unassigns_tasks: false,
                             failure: Some(AdminReadFailure::Unreachable),
                         }
                     }
@@ -296,6 +298,20 @@ impl AdminWindow {
             .set_offset(gpui_kit::point(px(0.), px(0.)));
     }
 
+    /// A group's tab chosen. Permissions and Access read on each entry,
+    /// keeping what they show: a change made meanwhile (a new parent) may
+    /// have changed it.
+    pub(super) fn enter_tab(&mut self, tab: GroupTab, cx: &mut Context<Self>) {
+        self.group_tab = tab;
+        match tab {
+            GroupTab::Permissions => self.read_permissions(cx),
+            GroupTab::Access => self.read_access(cx),
+            GroupTab::General => self.ask_catalog(cx),
+            _ => {}
+        }
+        cx.notify();
+    }
+
     fn pick_group(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let request = self.groups.select(id);
         if request.is_some() {
@@ -304,6 +320,7 @@ impl AdminWindow {
             self.group_tab = GroupTab::General;
             self.detail_to_top();
             self.read_members(cx);
+            self.ask_catalog(cx);
         }
         self.read_group(request, cx);
         cx.notify();
@@ -322,10 +339,11 @@ impl AdminWindow {
         // One change at a time in the window, from this moment, not from
         // the next draw.
         self.users.busy_elsewhere = true;
+        self.settings.busy_elsewhere = true;
         self._change = Some(cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if this.fresh.change_ended(Section::Groups, this.section) {
+                if this.ended_in(Section::Groups) {
                     let shown = this.section;
                     this.refresh_section(shown, cx);
                 }
@@ -418,6 +436,15 @@ impl AdminWindow {
             SubgroupsGo::Up => l.desktop_admin_delete_group_message_parent(),
             SubgroupsGo::Top => l.desktop_admin_delete_group_message_top(),
         };
+        // Deleting a group can take edit access to folders away.
+        let message = if self.groups.unassigns_tasks() {
+            format!(
+                "{message}\n\n{}",
+                l.desktop_admin_group_change_unassigns_tasks()
+            )
+        } else {
+            message
+        };
         let spec = SheetSpec::new(
             l.desktop_admin_delete_group_title(&asked.name),
             message,
@@ -503,6 +530,9 @@ impl AdminWindow {
                     d.share_now = Some(s);
                 }
             }
+            ADD_GROUP_MODEL_MENU => {
+                self.groups.add_model(&choice.value);
+            }
             "admin-new-group-parent" => {
                 if let Some(d) = self.groups.creating.as_mut() {
                     d.parent = parent();
@@ -520,13 +550,16 @@ impl AdminWindow {
     }
 
     /// Before each draw: drafts live only while their form is drawn; the
-    /// Permissions tab reads a group shown unread; a group just made is
+    /// Permissions and Access tabs read a group shown unread; a group just made is
     /// brought into view once its row is drawn; the General form starts
     /// from the group shown; ended forms are emptied.
     pub(super) fn tidy_group_forms(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.groups.settle_drafts();
         if self.group_tab == GroupTab::Permissions && self.groups.permissions_wanted() {
             self.read_permissions(cx);
+        }
+        if self.groups.access_wanted() {
+            self.read_access(cx);
         }
         if self.groups.defaults_wanted() {
             self.read_defaults(cx);
@@ -891,26 +924,26 @@ impl AdminWindow {
                 Segment::new(l.desktop_admin_group_general()),
                 Segment::new(l.desktop_admin_group_permissions_tab()),
                 Segment::new(l.desktop_admin_group_members_tab()),
+                Segment::new(l.desktop_admin_group_access_tab()),
             ],
             match self.group_tab {
                 GroupTab::General => 0,
                 GroupTab::Permissions => 1,
                 GroupTab::Members => 2,
+                GroupTab::Access => 3,
             },
         )
         .on_select(Rc::new({
             let view = view.clone();
             move |i, _, cx| {
                 let _ = view.update(cx, |v, cx| {
-                    v.group_tab = match i {
+                    let tab = match i {
                         1 => GroupTab::Permissions,
                         2 => GroupTab::Members,
+                        3 => GroupTab::Access,
                         _ => GroupTab::General,
                     };
-                    if v.group_tab == GroupTab::Permissions {
-                        v.read_permissions(cx);
-                    }
-                    cx.notify();
+                    v.enter_tab(tab, cx);
                 });
             }
         }));
@@ -920,6 +953,7 @@ impl AdminWindow {
                 self.permissions_form(SwitchesPane::Group, server, busy, notice.clone(), cx)
             }
             GroupTab::Members => self.members_list(server, busy, window, cx),
+            GroupTab::Access => self.access_tab(server, cx),
         };
         div()
             .id("admin-group-body")
@@ -1041,6 +1075,14 @@ impl AdminWindow {
                 ),
                 &t,
             ))
+            // A move can take edit access to folders away (Open WebUI 0.14.0).
+            .when(self.groups.unassigns_tasks(), |d| {
+                d.child(note(
+                    "admin-group-parent-unassigns",
+                    l.desktop_admin_group_change_unassigns_tasks(),
+                    &t,
+                ))
+            })
             .child(labelled(
                 l.desktop_admin_group_share(),
                 popup(
@@ -1054,6 +1096,7 @@ impl AdminWindow {
                 ),
                 &t,
             ))
+            .child(self.group_models(busy, cx))
             .child(note(
                 "admin-group-permissions",
                 if group.custom_permissions {
@@ -1136,6 +1179,9 @@ impl AdminWindow {
             let rows: Vec<AnyElement> = shown
                 .into_iter()
                 .map(|u| {
+                    if picker.already_in(&u.id) {
+                        return member_row(&u.id, &u.name, &u.email, &l, &t);
+                    }
                     let on = picker.chosen.contains(&u.id);
                     let toggle: Rc<dyn Fn(&mut gpui_kit::App)> = Rc::new({
                         let id = u.id.clone();
@@ -1426,7 +1472,36 @@ impl AdminWindow {
                             let _ = add.update(cx, |v, cx| v.open_picker(window, cx));
                         }))
                         .into_any_element(),
+                    {
+                        let import = cx.entity().downgrade();
+                        let group = self.groups.group().map(|g| g.id.clone());
+                        Button::new(
+                            "admin-import-members",
+                            l.desktop_admin_import_members_ellipsis(),
+                        )
+                        .disabled(busy || !self.groups.can(GroupAction::AddMembers))
+                        .on_click(Rc::new(move |_, window, cx| {
+                            let group = group.clone();
+                            let _ = import.update(cx, |v, cx| {
+                                v.open_import(
+                                    conduit_protocol::AdminImportKind::Members,
+                                    group,
+                                    window,
+                                    cx,
+                                )
+                            });
+                        }))
+                        .into_any_element()
+                    },
                 ]))
+                // Removing a member can take edit access to folders away.
+                .when(self.groups.unassigns_tasks(), |d| {
+                    d.child(note(
+                        "admin-member-remove-unassigns",
+                        l.desktop_admin_group_change_unassigns_tasks(),
+                        &t,
+                    ))
+                })
             })
             .into_any_element()
     }
@@ -1482,6 +1557,44 @@ fn pick_row(
         .keyboard_list_item(Ring::Inset(f32::from(t.row_radius())), window, cx)
 }
 
+/// A person Add Members lists who is in the group already: said so, with
+/// no box to choose them by.
+fn member_row(
+    id: &str,
+    name: &str,
+    email: &str,
+    l: &L10n,
+    t: &conduit_components::theme::ConduitTheme,
+) -> AnyElement {
+    let mark = l.desktop_admin_already_in_group();
+    div()
+        .id(SharedString::from(format!("admin-pick-member-{id}")))
+        .role(Role::Group)
+        .aria_label(SharedString::from(format!("{name}, {email}, {mark}")))
+        .px(px(6.))
+        .py(px(4.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .text_size(px(t.metrics.control))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_color(t.roles.text_subtle)
+                .child(format!("{name}  {email}")),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(t.metrics.small))
+                .text_color(t.roles.text_subtle)
+                .child(mark),
+        )
+        .into_any_element()
+}
+
 /// A row of the group or member list, as the Users table's: its selection
 /// darker while the list has the keyboard, and VoiceOver told which row the
 /// arrows are on.
@@ -1505,6 +1618,13 @@ fn list_row(
         .py(px(5.))
         .rounded(t.row_radius())
         .when(selected, |d| d.bg(fill))
+        .when(selected && key, |d| {
+            d.relative()
+                .child(conduit_components::views::focus::key_selection_ring(
+                    f32::from(t.row_radius()),
+                    t,
+                ))
+        })
         .when(!selected, |d| d.hover(|s| s.bg(t.roles.hover)))
         .cursor_pointer()
         .flex()
@@ -1571,6 +1691,99 @@ fn page_bar(
             .disabled(!p.has_next)
             .on_click(next),
         )
+}
+
+/// A group's Default Models' Add Model… menu.
+const ADD_GROUP_MODEL_MENU: &str = "admin-group-add-model";
+
+impl AdminWindow {
+    /// The General form's Default Models: the list editor ("None" while it
+    /// is empty), Add Model… and the help.
+    fn group_models(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
+        let l = cx.l10n().clone();
+        let t = cx.conduit().clone();
+        let ids = self
+            .groups
+            .general
+            .as_ref()
+            .map(|d| d.models_now.clone())
+            .unwrap_or_default();
+        let locked = busy || !self.groups.models_editable();
+        let (moves, removes) = (cx.entity().downgrade(), cx.entity().downgrade());
+        let actions = model_list_view::RowActions {
+            on_move: Rc::new(move |id, by, cx| {
+                let _ = moves.update(cx, |v, cx| {
+                    if v.groups.move_model(id, by) {
+                        cx.notify();
+                    }
+                });
+            }),
+            on_remove: Rc::new(move |id, cx| {
+                let _ = removes.update(cx, |v, cx| {
+                    if v.groups.remove_model(id) {
+                        cx.notify();
+                    }
+                });
+            }),
+        };
+        let models = self.settings.catalog();
+        // One group named for the list, as on the Models page.
+        let mut list = div()
+            .id("admin-group-models-list")
+            .role(Role::Group)
+            .aria_label(SharedString::from(l.server_default_models_label()))
+            .flex()
+            .flex_col();
+        if ids.is_empty() {
+            list = list.child(
+                div()
+                    .py(px(4.))
+                    .text_size(px(t.metrics.control))
+                    .text_color(t.roles.text_subtle)
+                    .child(l.desktop_admin_models_none()),
+            );
+        }
+        list = list.children(model_list_view::rows(
+            "admin-group-models",
+            &ids,
+            models,
+            locked,
+            &actions,
+            &l,
+            cx,
+        ));
+        labelled(
+            l.server_default_models_label(),
+            list.child(div().pt(px(4.)).flex().child(model_list_view::add_button(
+                ADD_GROUP_MODEL_MENU,
+                &ids,
+                models,
+                locked,
+                &l,
+            )))
+            .children({
+                let again = cx.entity().downgrade();
+                model_list_view::unread_line(
+                    "admin-group-models",
+                    models,
+                    self.settings.saving,
+                    Rc::new(move |cx| {
+                        let _ = again.update(cx, |v, cx| {
+                            v.read_settings(conduit_protocol::AdminSettingsObject::Models, cx)
+                        });
+                    }),
+                    cx,
+                )
+            })
+            .child(note(
+                "admin-group-models-help",
+                l.desktop_admin_group_default_models_help(),
+                &t,
+            )),
+            &t,
+        )
+        .into_any_element()
+    }
 }
 
 fn labelled(

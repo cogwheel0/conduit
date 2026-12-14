@@ -78,9 +78,10 @@ fn messages_are_labelled_articles_and_the_composer_is_operable() {
         "Model: Fixture model",
         "Send",
         "Attach Files",
-        "Copy",
+        // The answer's buttons say whose they are.
+        "Copy Answer",
         "Regenerate",
-        "More",
+        "More Actions for Answer",
     ] {
         assert!(
             buttons.iter().any(|b| b == expected),

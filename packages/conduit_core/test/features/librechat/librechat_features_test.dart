@@ -6,6 +6,7 @@ import 'package:conduit_core/features/librechat/models/librechat_prompts.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/features/librechat/services/librechat_server_speech.dart';
@@ -374,6 +375,56 @@ void main() {
       );
       final form = fake.requests.last.data as FormData;
       check(form.files.single.value.filename).equals('budget%2050%25.pdf');
+    });
+
+    test('deletes the files it uploaded, as LibreChat\'s own client does, and '
+        'says when some were not', () async {
+      // LibreChat answers 200 either way: what it could not delete is in
+      // the body.
+      var partial = false;
+      fake.on(
+        'DELETE',
+        '/api/files',
+        (request, match) => FakeLibreChatResponse.json(
+          partial
+              ? {
+                  'message': 'Some files could not be deleted',
+                  'deletedFileIds': <String>[],
+                  'failedFileIds': <String>['f1'],
+                }
+              : {'message': 'Files deleted successfully'},
+        ),
+      );
+      await api.deleteFiles(<Map<String, dynamic>>[
+        <String, dynamic>{
+          'file_id': 'f1',
+          'filepath': '/images/user1/f1.png',
+          'type': 'image/png',
+          'source': 'local',
+          'embedded': false,
+        },
+      ]);
+      final asked = fake.requests.last;
+      check(asked.method).equals('DELETE');
+      check(asked.path).equals('/api/files');
+      check(asked.data)
+          .isA<Map<String, dynamic>>()
+          .deepEquals(<String, Object?>{
+            'files': <Object?>[
+              <String, Object?>{
+                'file_id': 'f1',
+                'filepath': '/images/user1/f1.png',
+                'source': 'local',
+                'embedded': false,
+              },
+            ],
+          });
+      partial = true;
+      await check(
+        api.deleteFiles(<Map<String, dynamic>>[
+          <String, dynamic>{'file_id': 'f1', 'filepath': '/f1.png'},
+        ]),
+      ).throws<LibreChatApiException>();
     });
 
     test('shares, forks and duplicates', () async {

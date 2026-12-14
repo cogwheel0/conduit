@@ -10,7 +10,12 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatSessionRegistryProvider;
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_ports.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
-    show chatDraftQueueAdmissionWaitProvider, chatDraftQueueSendProvider;
+    show
+        ChatDraftQueue,
+        ChatDraftQueuePhase,
+        chatDraftQueueAdmissionWaitProvider,
+        chatDraftQueueProvider,
+        chatDraftQueueSendProvider;
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
@@ -465,6 +470,68 @@ void main() {
       );
     },
   );
+
+  test('words whose answer fails while a queued batch waits to go hold the '
+      'batch for Send', () async {
+    final hold = await turns.holdForCall(model: model);
+    addTearDown(hold.release);
+    addTearDown(() => provider.release('kelp'));
+    final scope = hold.scope.container;
+    final send = scope.read(chatVoiceSendProvider);
+    final kelp = provider.asked('hold:kelp');
+    await send(null, 'hold:kelp how deep is the bed', isVoiceMode: true);
+    await kelp;
+    final chatId = hold.scope.conversation!.id;
+    turns.queueAdd(QueueAdd(chatId: chatId, text: 'and the urchins'));
+
+    // The core freezes the batch while the chat settles, then hands it to
+    // the daemon, which waits for the chat to be quiet before it sends.
+    final handedOver = Completer<void>();
+    final settled = Completer<void>();
+    final watch = scope.listen<List<ChatDraftQueue>>(chatDraftQueueProvider, (
+      previous,
+      next,
+    ) {
+      final before = previous?.firstOrNull?.phase;
+      final now = next.firstOrNull?.phase;
+      if (!handedOver.isCompleted) {
+        if (before == ChatDraftQueuePhase.admitting &&
+            now == ChatDraftQueuePhase.admitting) {
+          handedOver.complete();
+        }
+      } else if (!settled.isCompleted && now != ChatDraftQueuePhase.admitting) {
+        settled.complete();
+      }
+    });
+    addTearDown(watch.close);
+    provider.release('kelp');
+    await handedOver.future;
+    // Words said in that wait go first, and their answer fails.
+    final failing = send(
+      null,
+      'fail',
+      isVoiceMode: true,
+    ).then((_) {}, onError: (Object _) {});
+    await settled.future;
+    await failing;
+
+    bool asked(String text) =>
+        provider.requests.any((r) => r.isNotEmpty && r.last['content'] == text);
+    final queue = turns.queueGet(chatId);
+    expect(
+      [for (final d in queue.drafts) d.text],
+      ['and the urchins'],
+      reason: 'the batch left the queue after an answer failed',
+    );
+    expect(queue.held, isTrue);
+    expect(queue.admissionFailed, isFalse);
+    expect(asked('and the urchins'), isFalse);
+
+    // The user's Send sends it.
+    final urchins = provider.asked('and the urchins');
+    turns.queueRetry(chatId);
+    await urchins;
+  });
 
   test('with barge-in the user talks over the answer', () async {
     await runtime.container

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:conduit_core/features/direct_connections/models/ollama_keep_alive.dart';
 import 'package:conduit_core/features/direct_connections/models/ollama_thinking.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 
 /// Built-in adapter key for OpenAI-compatible APIs.
 const String kOpenAiCompatibleAdapterKey = 'openai-compatible';
@@ -110,6 +111,7 @@ final class DirectConnectionProfile {
     this.mtlsPrivateKeyPem,
     this.mtlsPrivateKeyLabel,
     this.mtlsPrivateKeyPassword,
+    this.tailscaleRouting = ServerTailscaleRouting.auto,
   }) : apiVersion = _trimmedOrNull(apiVersion),
        modelIdPrefix = _trimmedOrNull(modelIdPrefix),
        customHeaders = UnmodifiableMapView(Map.of(customHeaders)),
@@ -223,6 +225,7 @@ final class DirectConnectionProfile {
   final String? mtlsPrivateKeyPem;
   final String? mtlsPrivateKeyLabel;
   final String? mtlsPrivateKeyPassword;
+  final ServerTailscaleRouting tailscaleRouting;
 
   bool get isUsable => enabled && validateOrNull() == null;
 
@@ -333,6 +336,7 @@ final class DirectConnectionProfile {
         manualModelIds: manualModelIds,
         ollamaKeepAliveByModel: ollamaKeepAliveByModel,
         ollamaThinkingByModel: ollamaThinkingByModel,
+        tailscaleRouting: tailscaleRouting,
       );
 
   /// Retains bearer/custom-header edits but clears TLS trust and client-key
@@ -355,6 +359,7 @@ final class DirectConnectionProfile {
     manualModelIds: manualModelIds,
     ollamaKeepAliveByModel: ollamaKeepAliveByModel,
     ollamaThinkingByModel: ollamaThinkingByModel,
+    tailscaleRouting: tailscaleRouting,
   );
 
   /// Applies an edit while preventing credentials from silently moving to a
@@ -393,6 +398,7 @@ final class DirectConnectionProfile {
     Object? mtlsPrivateKeyPem = _keep,
     Object? mtlsPrivateKeyLabel = _keep,
     Object? mtlsPrivateKeyPassword = _keep,
+    ServerTailscaleRouting? tailscaleRouting,
   }) => DirectConnectionProfile(
     schemaVersion: schemaVersion,
     id: id,
@@ -432,6 +438,7 @@ final class DirectConnectionProfile {
     mtlsPrivateKeyPassword: identical(mtlsPrivateKeyPassword, _keep)
         ? this.mtlsPrivateKeyPassword
         : mtlsPrivateKeyPassword as String?,
+    tailscaleRouting: tailscaleRouting ?? this.tailscaleRouting,
   );
 
   Map<String, dynamic> toJson() => {
@@ -457,6 +464,8 @@ final class DirectConnectionProfile {
     'mtlsPrivateKeyPem': mtlsPrivateKeyPem,
     'mtlsPrivateKeyLabel': mtlsPrivateKeyLabel,
     'mtlsPrivateKeyPassword': mtlsPrivateKeyPassword,
+    if (tailscaleRouting != ServerTailscaleRouting.auto)
+      'tailscaleRouting': tailscaleRouting.storageValue,
   };
 
   factory DirectConnectionProfile.fromJson(Map<String, dynamic> json) {
@@ -495,6 +504,9 @@ final class DirectConnectionProfile {
       mtlsPrivateKeyPem: _optionalString(json['mtlsPrivateKeyPem']),
       mtlsPrivateKeyLabel: _optionalString(json['mtlsPrivateKeyLabel']),
       mtlsPrivateKeyPassword: _optionalString(json['mtlsPrivateKeyPassword']),
+      tailscaleRouting: ServerTailscaleRouting.fromStorage(
+        json['tailscaleRouting'],
+      ),
     );
     profile.validate();
     return profile;

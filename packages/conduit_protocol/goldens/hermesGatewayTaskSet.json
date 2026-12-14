@@ -1,0 +1,14 @@
+{
+  "task": "title_generation",
+  "target": {
+    "choice": {
+      "provider": "harbor-labs",
+      "model": "kestrel-mini"
+    }
+  },
+  "seen": {
+    "effort": "low"
+  },
+  "confirmed": true,
+  "connection": "0a1b2c3d:2"
+}

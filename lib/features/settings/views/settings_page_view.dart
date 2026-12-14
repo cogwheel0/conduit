@@ -258,7 +258,17 @@ class _SettingsDetailPageState extends ConsumerState<SettingsDetailPage> {
         children: const [Center(child: AdaptiveProgressIndicator())],
       );
     }
-    return SettingsPageView(detail: detail, onReturned: _returned);
+    // Drawn afresh once every page was forgotten (another account took
+    // over), so text typed for the last one is not kept, whatever order the
+    // reset and the page described again arrive in before the next frame.
+    final generation = ref.watch(
+      settingsPagesProvider.select((pages) => pages.generation),
+    );
+    return SettingsPageView(
+      key: ValueKey(generation),
+      detail: detail,
+      onReturned: _returned,
+    );
   }
 }
 

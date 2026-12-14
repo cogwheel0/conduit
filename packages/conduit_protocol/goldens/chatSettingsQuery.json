@@ -2,5 +2,6 @@
   "chatId": "chat-1",
   "modelId": "fake-model",
   "draft": {},
-  "accountDefaults": false
+  "accountDefaults": false,
+  "openChat": false
 }

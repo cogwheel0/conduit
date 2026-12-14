@@ -377,18 +377,23 @@ typedef ChatShareLink = ({String shareId, String url});
 /// Open WebUI chats share at `/s/{id}` on their server; LibreChat chats at
 /// `/share/{id}` under the base their web app is served from.
 ///
-/// [unconfirmedShareId] is, for an Open WebUI chat whose link the caller
-/// could not confirm with its server, the share id the caller showed (empty
-/// for none). The server is asked first, and a link other than that one is
-/// handed out as it is: Open WebUI snapshots any link the chat has again,
-/// which would show its recipients newer messages unasked.
+/// [unconfirmedShareId] is, for a chat whose link the caller could not
+/// confirm with its server, the share id the caller showed (empty for
+/// none). The server is asked first, and a link other than that one is
+/// handed out as it is: snapshotting it again would show its recipients
+/// newer messages unasked. For a LibreChat chat it stands in for the link
+/// the chat's row holds, which another reader may have recorded since.
 Future<ChatShareLink> shareConversationLink(
   dynamic ref,
   String conversationId, {
   String? unconfirmedShareId,
 }) async {
   if (_libreChatSelection(ref, conversationId)) {
-    return _shareLibreChatConversation(ref, conversationId);
+    return _shareLibreChatConversation(
+      ref,
+      conversationId,
+      unconfirmedShareId: unconfirmedShareId,
+    );
   }
   final api = _readProvider(ref, apiServiceProvider);
   if (api == null) throw StateError('API service not available');
@@ -416,8 +421,9 @@ Future<ChatShareLink> shareConversationLink(
 
 Future<ChatShareLink> _shareLibreChatConversation(
   dynamic ref,
-  String conversationId,
-) async {
+  String conversationId, {
+  String? unconfirmedShareId,
+}) async {
   final api =
       _readProvider(ref, libreChatApiServiceProvider) ??
       (throw StateError('The LibreChat account is not signed in.'));
@@ -433,10 +439,12 @@ Future<ChatShareLink> _shareLibreChatConversation(
     // elsewhere (LibreChat's web app, another device) is handed out as it
     // is, since updating it would show its recipients newer messages
     // unasked. Updated, it keeps sharing the chat's files or not, as it was
-    // made.
+    // made. What the chat shows is what the caller says it showed, where
+    // it says; the row's link otherwise.
+    final shown = unconfirmedShareId ?? stored?.shareId;
     final shareId = existing == null
         ? await api.createSharedLink(rawId)
-        : existing.shareId == stored?.shareId
+        : existing.shareId == shown
         ? await api.refreshSharedLink(
             existing.shareId,
             snapshotFiles: existing.snapshotFiles,
@@ -554,6 +562,195 @@ Future<OpenWebUiShareLinkLookup> lookUpOpenWebUiShareLink(
     );
   }
   return (shareId: shareId ?? '', confirmed: confirmed);
+}
+
+/// How long a share sheet waits to learn whether a chat has a link before
+/// it shows what the chat itself knows.
+const Duration kChatShareLinkLookupTimeout = Duration(seconds: 5);
+
+/// Why a chat has no link to share here.
+enum ShareLinkUnavailable {
+  /// A Direct or Apple chat kept on this device: no server holds it.
+  onDevice,
+
+  /// A temporary chat: never stored, so no server holds it either.
+  temporary,
+
+  /// A Hermes session's chat: Hermes makes no links.
+  hermes,
+
+  /// Another user's chat, reached through a shared folder: its server
+  /// refuses every change to it.
+  readOnly,
+}
+
+/// What a share sheet knows of a chat's link before it offers anything.
+///
+/// [unavailable] says why the chat cannot be shared here; the rest is then
+/// empty. Otherwise [shareId] is the link's (empty for none), [confirmed]
+/// whether the chat's server said so just now (false: it could not answer
+/// in time, and [shareId] is what this device holds), [canPublish] whether
+/// this account may make or update a link (Open WebUI's `chat.share`, a
+/// LibreChat role's shared-link permission; a link there is can still be
+/// copied as it is and deleted), and [audienceOffered] whether who may open the link
+/// can be chosen (an Open WebUI link; a LibreChat link opens for whoever
+/// has it).
+typedef ChatShareLinkState = ({
+  ShareLinkUnavailable? unavailable,
+  String shareId,
+  bool confirmed,
+  bool canPublish,
+  bool audienceOffered,
+});
+
+/// [ChatShareLinkState] for [conversation], as a share sheet learns it
+/// before it shows: whether the chat can have a link here at all, the link
+/// its server holds now ([askServer]; otherwise what this device holds,
+/// unconfirmed), and whether this account may make one. [temporary] marks a
+/// chat the server never stores (besides a `local:` id).
+///
+/// Throws [OpenWebUiConversationOwnershipException] when another Open WebUI
+/// account is in use by the time the server answers.
+Future<ChatShareLinkState> lookUpChatShareLink(
+  dynamic ref,
+  Conversation conversation, {
+  bool temporary = false,
+  bool askServer = true,
+  Duration timeout = kChatShareLinkLookupTimeout,
+}) async {
+  ChatShareLinkState none(ShareLinkUnavailable why) => (
+    unavailable: why,
+    shareId: '',
+    confirmed: false,
+    canPublish: false,
+    audienceOffered: false,
+  );
+  // The menus' rule for who may share (`chatMenuAvailability`), with the
+  // reason kept.
+  if (isHermesSessionConversation(conversation)) {
+    return none(ShareLinkUnavailable.hermes);
+  }
+  if (isDirectLocalConversation(conversation)) {
+    return none(ShareLinkUnavailable.onDevice);
+  }
+  if (temporary || isTemporaryChat(conversation.id)) {
+    return none(ShareLinkUnavailable.temporary);
+  }
+  final userId = _readProvider(ref, currentUserProvider2)?.id;
+  if (isReadOnlySharedConversation(conversation, userId)) {
+    return none(ShareLinkUnavailable.readOnly);
+  }
+  final conversationId = conversationScopedId(conversation);
+  final stored = conversation.shareId ?? '';
+  if (isLibreChatConversation(conversation)) {
+    // LibreChat asks its role's permission to make or update a link, not to
+    // delete one. Asked beside the link, so both are given the one wait; it
+    // never throws.
+    final mayPublish = () async {
+      try {
+        final capabilities = await _readProvider(
+          ref,
+          libreChatCapabilitiesProvider.future,
+        ).timeout(timeout);
+        return capabilities.sharedLinks;
+      } catch (_) {
+        return false;
+      }
+    }();
+    var shareId = stored;
+    var confirmed = false;
+    if (askServer) {
+      try {
+        shareId =
+            await lookUpLibreChatShareLink(
+              ref,
+              conversationId,
+              timeout: timeout,
+            ) ??
+            '';
+        confirmed = true;
+      } catch (error) {
+        DebugLogger.log(
+          'share-lookup-unanswered',
+          scope: 'chat/share',
+          data: {'error': error.runtimeType.toString()},
+        );
+      }
+    }
+    return (
+      unavailable: null,
+      shareId: shareId,
+      confirmed: confirmed,
+      canPublish: await mayPublish,
+      // A LibreChat link opens for whoever has it.
+      audienceOffered: false,
+    );
+  }
+  // Open WebUI makes or updates a link only for an admin or an account with
+  // `chat.share`, as for its other chat actions: one that cannot be read in
+  // time, or at all, reads as not allowed. A link there is still shows.
+  Future<bool> mayShare() async {
+    try {
+      return await _readProvider(
+        ref,
+        openWebUiChatActionAllowedProvider('share').future,
+      ).timeout(timeout);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  if (!askServer) {
+    return (
+      unavailable: null,
+      shareId: stored,
+      confirmed: false,
+      canPublish: await mayShare(),
+      audienceOffered: true,
+    );
+  }
+  // Asked beside the link; it never throws, so the link's own failure (an
+  // account change) is the one that comes out.
+  final allowed = mayShare();
+  final found = await lookUpOpenWebUiShareLink(
+    ref,
+    conversationId,
+    timeout: timeout,
+  );
+  final canPublish = await allowed;
+  return (
+    unavailable: null,
+    // Unanswered, and nothing stored for the account: what the chat holds.
+    shareId: found.confirmed || found.shareId.isNotEmpty
+        ? found.shareId
+        : stored,
+    confirmed: found.confirmed,
+    canPublish: canPublish,
+    audienceOffered: true,
+  );
+}
+
+/// The public link of [conversation]'s share [shareId], on the chat's own
+/// server: LibreChat's under its web app, Open WebUI's at `/s/{id}`. For a
+/// link copied as it is, where this account may not update it.
+String chatShareLinkUrl(
+  dynamic ref,
+  Conversation conversation,
+  String shareId,
+) {
+  if (isLibreChatConversation(conversation)) {
+    final account =
+        _readProvider(ref, activeLibreChatAccountProvider) ??
+        (throw StateError('The LibreChat account is not signed in.'));
+    return buildLibreChatShareUrl(
+      baseUrl: account.server.baseUrl,
+      shareId: shareId,
+    );
+  }
+  final api =
+      _readProvider(ref, apiServiceProvider) ??
+      (throw StateError('API service not available'));
+  return buildChatShareUrl(serverUrl: api.baseUrl, shareId: shareId);
 }
 
 /// Deletes [conversationId]'s share link, from Open WebUI or LibreChat.
@@ -915,7 +1112,12 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
     try {
       shown = conversations.showConversationUnread(conversationId);
       conversations.refreshFolderConversations();
-      await api.markConversationUnread(rawId);
+      await _inReadStateOrder(
+        ref,
+        db,
+        api,
+        (client) => client.markConversationUnread(rawId),
+      );
       refused = false;
     } catch (e) {
       DebugLogger.log(
@@ -950,6 +1152,145 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
   }
 }
 
+/// Each account's read-state writes to its server (Mark All as Read, Mark
+/// as Unread): each runs once the one before it has settled, whatever its
+/// outcome, so the server takes them in the order they were pressed (an
+/// unread mark sent after a bulk read can't land first and be read over).
+/// Kept by the account's database, which stays the same while the account
+/// is signed in; its client does not (a renewed token or a changed header
+/// builds another).
+final _readStateWrites = Expando<Future<void>>('readStateWrites');
+
+Future<T> _inReadStateOrder<T>(
+  dynamic ref,
+  AppDatabase account,
+  ApiService pressed,
+  Future<T> Function(ApiService client) write,
+) {
+  final before = _readStateWrites[account] ?? Future<void>.value();
+  final run = before.then(
+    (_) => write(_readStateClient(ref, account, pressed)),
+  );
+  _readStateWrites[account] = run.then<void>((_) {}, onError: (_) {});
+  return run;
+}
+
+/// The client a read-state write goes out on when its turn comes: the one
+/// it was pressed on, or, once the provider has retired that one (it closes
+/// a replaced client to new requests), the account's current one. With the
+/// account gone by then, the write fails as a refused one does.
+ApiService _readStateClient(
+  dynamic ref,
+  AppDatabase account,
+  ApiService pressed,
+) {
+  if (!pressed.isDisposed) return pressed;
+  final current = _readProvider(ref, apiServiceProvider);
+  if (current == null ||
+      !identical(_readProvider(ref, appDatabaseProvider), account)) {
+    throw StateError('The account left before its read state was sent.');
+  }
+  return current;
+}
+
+/// Whether Mark All as Read can be done for the account in charge: a
+/// LibreChat account's or on-device chats keep their read state here; an
+/// Open WebUI server keeps it from 0.11.0, as for Mark as Unread
+/// ([chatMarkUnreadSupportedProvider]).
+bool markAllConversationsReadOffered(dynamic ref) {
+  if (_libreChatInCharge(ref)) return true;
+  if (_readProvider(ref, apiServiceProvider) == null) return true;
+  return _readProvider(ref, chatMarkUnreadSupportedProvider);
+}
+
+bool _libreChatInCharge(dynamic ref) =>
+    _readProvider(ref, primaryAccountKindProvider) ==
+    PrimaryAccountKind.libreChat;
+
+/// Mark All as Read for the account in charge, as Open WebUI's chat list
+/// menu does: its active chats read, each through its own date. The
+/// boundary is taken before the server is asked, so the device's own write
+/// does not read news stored meanwhile (whether that news ends read follows
+/// the server), and a mark of unread made meanwhile stays
+/// ([ChatsDao.markAllRead]).
+/// Open WebUI's server reads its own first (`POST /api/v1/chats/read`); a
+/// refused one marks nothing here. A LibreChat account's chats and
+/// on-device chats keep their read state here alone.
+Future<void> markAllConversationsRead(dynamic ref) async {
+  if (_libreChatInCharge(ref)) {
+    final db = _readProvider(ref, libreChatDatabaseProvider);
+    if (db == null) throw StateError('No chat database for this account.');
+    await db.chatsDao.markAllRead(await db.chatsDao.allReadBoundary());
+    return;
+  }
+  final api = _readProvider(ref, apiServiceProvider);
+  if (api == null) {
+    final db = _readProvider(ref, directLocalDatabaseProvider);
+    await db.chatsDao.markAllRead(await db.chatsDao.allReadBoundary());
+    return;
+  }
+  // Held for the whole request, as for a mark of unread: a late answer
+  // settles the account it was asked for.
+  final db = _readProvider(ref, appDatabaseProvider);
+  if (db == null) throw StateError('No chat database for this account.');
+  // The account's own chats only, as the server reads them: with no
+  // signed-in user known yet (a session still loading), nothing is asked.
+  final ownerId = _readProvider(ref, currentUserProvider2)?.id;
+  if (ownerId == null) {
+    throw StateError('No signed-in user for this account yet.');
+  }
+  final lease = _readProvider(
+    ref,
+    databaseManagerProvider,
+  ).tryAcquireLease(db);
+  try {
+    final boundary = await db.chatsDao.allReadBoundary(ownerId: ownerId);
+    await _inReadStateOrder(
+      ref,
+      db,
+      api,
+      (client) => client.markAllConversationsRead(),
+    );
+    await db.chatsDao.markAllRead(boundary);
+  } finally {
+    await lease?.release();
+  }
+}
+
+/// Whether Mark All as Read's [error] may pass if asked again: the server
+/// could not be reached, did not answer in time, or failed (5xx).
+bool markAllConversationsReadRetryable(Object error) {
+  if (error is! DioException) return false;
+  final status = error.response?.statusCode;
+  return status == null || status >= 500;
+}
+
+/// Archives (or unarchives) the Open WebUI chat [conversationId] by [send],
+/// the server's write, and leaves the chat on screen once the server has
+/// taken an archive: the open chat stays until then, so a refused one is left
+/// as it was, picks and all, with nothing to put back and no blank composer
+/// standing in for it meanwhile. Another chat opened or started meanwhile,
+/// with picks of its own, is left alone, and so is the same chat opened under
+/// another account or server. The sidebar's archive and a native screen's
+/// (`chats.setArchived`) both go through it.
+Future<void> archiveOpenWebUiConversation(
+  dynamic ref,
+  String conversationId,
+  bool archived,
+  Future<void> Function() send,
+) async {
+  final shown = _readProvider(ref, activeConversationProvider);
+  final ChatMutationOwnerToken? owner =
+      archived && _activeConversationMatchesSelection(shown, conversationId)
+      ? captureChatMutationOwner(ref, shown)
+      : null;
+  await send();
+  if (owner == null || !chatMutationTokenStillActive(ref, owner)) return;
+  clearSelectedFiltersForConversationBoundary(ref);
+  _readProvider(ref, activeConversationProvider.notifier).clear();
+  _readProvider(ref, chatMessagesProvider.notifier).clearMessages();
+}
+
 // Archive/Unarchive conversation
 Future<void> archiveConversation(
   dynamic ref,
@@ -964,10 +1305,6 @@ Future<void> archiveConversation(
     ref,
     conversationId,
   );
-  final leavingActiveConversation =
-      archived &&
-      _activeConversationMatchesSelection(activeConversation, conversationId);
-
   if (_isLibreChatSelection(conversationId, listedConversation)) {
     await _writeLibreChatEnvelope(ref, conversationId, archived: archived);
     return;
@@ -1007,29 +1344,15 @@ Future<void> archiveConversation(
     return;
   }
 
-  // The open chat stays on screen until the server takes the archive: a
-  // refused one leaves it as it was, picks and all, with nothing to put back,
-  // and no blank composer stands in for it meanwhile. Another chat opened or
-  // started meanwhile, with picks of its own, is left alone, and so is the
-  // same chat opened under another account or server.
-  final ChatMutationOwnerToken? archivedOwner = leavingActiveConversation
-      ? captureChatMutationOwner(ref, activeConversation)
-      : null;
-  bool archivedChatStillShown() =>
-      archivedOwner != null && chatMutationTokenStillActive(ref, archivedOwner);
-
   try {
     if (api == null) throw Exception('No API service available');
 
-    await api.archiveConversation(rawId, archived);
-
-    // The chat is gone for good: it leaves the screen and its picks start
-    // again, unless the user has moved on meanwhile.
-    if (leavingActiveConversation && archivedChatStillShown()) {
-      clearSelectedFiltersForConversationBoundary(ref);
-      _readProvider(ref, activeConversationProvider.notifier).clear();
-      _readProvider(ref, chatMessagesProvider.notifier).clearMessages();
-    }
+    await archiveOpenWebUiConversation(
+      ref,
+      conversationId,
+      archived,
+      () => api.archiveConversation(rawId, archived),
+    );
 
     _readProvider(
       ref,

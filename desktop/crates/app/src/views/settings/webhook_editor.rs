@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::views::kit::{Button, Segment, Segmented, Switch, setting_row};
-use conduit_components::views::settings::settings_section;
+use conduit_components::views::settings::form_section;
 use conduit_daemon::RpcError;
 use conduit_protocol::{
     WebhookCreate, WebhookDto, WebhookEventDto, WebhookList, WebhookRef, WebhookUpdate, methods,
@@ -505,7 +505,7 @@ impl WebhookEditorSheet {
             "always" => Some(l10n.notification_target_delivery_always_description()),
             _ => None,
         };
-        settings_section(
+        form_section(
             SharedString::default(),
             None,
             vec![
@@ -567,8 +567,7 @@ impl WebhookEditorSheet {
                 })
                 .collect()
         };
-        settings_section(l10n.notification_target_events_label(), None, items, cx)
-            .into_any_element()
+        form_section(l10n.notification_target_events_label(), None, items, cx).into_any_element()
     }
 
     fn actions(&self, l10n: &L10n, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -616,7 +615,7 @@ impl WebhookEditorSheet {
             )
             .into_any_element(),
         );
-        Some(settings_section(SharedString::default(), None, rows, cx).into_any_element())
+        Some(form_section(SharedString::default(), None, rows, cx).into_any_element())
     }
 }
 

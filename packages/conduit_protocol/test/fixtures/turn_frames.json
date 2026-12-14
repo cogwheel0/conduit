@@ -1,0 +1,119 @@
+{
+  "about": "Frames for a session that asked for turn.delta.append. Each step gives the whole state the host published (`whole`, or `wholeUnits` as UTF-16 code units when it is not valid text on its own), what that session is sent (`wire`: TurnDelta.append or TurnBlocks.change; `held` in a wire append is how much the client must hold, of which it keeps `offset`), and, where it differs from `whole`, what the client then holds (`held`). conduit_services' turn_frames_test checks the host sends `wire`; ios/ConduitProtocol's TurnFramesTests checks the client, given `wire`, holds `held` or `whole`. Steps without `whole` are events both sides act on: turn.started forgets its answers (and companions), turn.completed and events.subscribe make the host forget, which the client needs no step for.",
+  "cases": [
+    {
+      "name": "text grows, is sent again unchanged, is replaced by something shorter, and grows again",
+      "steps": [
+        {"event": "turn.delta", "messageId": "answer-1", "whole": "The kettle", "wire": {"offset": 0, "text": "The kettle"}},
+        {"event": "turn.delta", "messageId": "answer-1", "whole": "The kettle is on", "wire": {"offset": 10, "text": " is on"}},
+        {"event": "turn.delta", "messageId": "answer-1", "whole": "The kettle is on", "wire": {"offset": 16, "text": ""}},
+        {"event": "turn.delta", "messageId": "answer-1", "whole": "A kettle", "wire": {"offset": 0, "text": "A kettle"}},
+        {"event": "turn.delta", "messageId": "answer-1", "whole": "A kettle whistles", "wire": {"offset": 8, "text": " whistles"}},
+        {"event": "turn.delta", "messageId": "answer-1", "whole": "A kettle whispers", "wire": {"offset": 13, "text": "pers", "held": 17}},
+        {"event": "turn.delta", "messageId": "answer-1", "whole": "A kettle whispers softly", "wire": {"offset": 17, "text": " softly"}}
+      ]
+    },
+    {
+      "name": "emoji, a combining mark and a joined emoji arrive split, and offsets count UTF-16 code units",
+      "steps": [
+        {"event": "turn.delta", "messageId": "answer-2", "whole": "Tea 🫖", "wire": {"offset": 0, "text": "Tea 🫖"}},
+        {"event": "turn.delta", "messageId": "answer-2", "whole": "Tea 🫖 cafe", "wire": {"offset": 6, "text": " cafe"}},
+        {"event": "turn.delta", "messageId": "answer-2", "whole": "Tea 🫖 café", "wire": {"offset": 11, "text": "́"}},
+        {"event": "turn.delta", "messageId": "answer-2", "whole": "Tea 🫖 café 👩", "wire": {"offset": 12, "text": " 👩"}},
+        {"event": "turn.delta", "messageId": "answer-2", "whole": "Tea 🫖 café 👩‍👩‍👧", "wire": {"offset": 15, "text": "‍👩‍👧"}}
+      ]
+    },
+    {
+      "name": "a text that ends inside a surrogate pair is held back one code unit until the pair is whole",
+      "steps": [
+        {"event": "turn.delta", "messageId": "answer-3", "wholeUnits": [80, 111, 116, 32, 55356], "held": "Pot ", "wire": {"offset": 0, "text": "Pot "}},
+        {"event": "turn.delta", "messageId": "answer-3", "whole": "Pot 🍵", "wire": {"offset": 4, "text": "🍵"}},
+        {"event": "turn.delta", "messageId": "answer-3", "wholeUnits": [80, 111, 116, 32, 55356, 57205, 55356], "held": "Pot 🍵", "wire": {"offset": 6, "text": ""}},
+        {"event": "turn.delta", "messageId": "answer-3", "whole": "Pot 🍵🍵", "wire": {"offset": 6, "text": "🍵"}},
+        {"event": "turn.delta", "messageId": "answer-3", "whole": "Pot 🍵🍶", "wire": {"offset": 6, "text": "🍶", "held": 8}}
+      ]
+    },
+    {
+      "name": "blocks: the last text block grows, an earlier block changes, blocks are added and removed",
+      "steps": [
+        {"event": "turn.blocks", "messageId": "answer-4",
+         "whole": [{"kind": "status", "summary": "Searching"}, {"kind": "text", "markdown": "The"}],
+         "wire": {"from": 0, "blocks": [{"kind": "status", "summary": "Searching"}, {"kind": "text", "markdown": "The"}]}},
+        {"event": "turn.blocks", "messageId": "answer-4",
+         "whole": [{"kind": "status", "summary": "Searching"}, {"kind": "text", "markdown": "The kettle"}],
+         "wire": {"from": 1, "grow": {"offset": 3, "text": " kettle"}, "blocks": []}},
+        {"event": "turn.blocks", "messageId": "answer-4",
+         "whole": [{"kind": "status", "summary": "Searched"}, {"kind": "text", "markdown": "The kettle"}],
+         "wire": {"from": 0, "blocks": [{"kind": "status", "summary": "Searched"}, {"kind": "text", "markdown": "The kettle"}]}},
+        {"event": "turn.blocks", "messageId": "answer-4",
+         "whole": [{"kind": "status", "summary": "Searched"}, {"kind": "text", "markdown": "The kettle"}, {"kind": "text", "markdown": "Steep"}],
+         "wire": {"from": 2, "blocks": [{"kind": "text", "markdown": "Steep"}]}},
+        {"event": "turn.blocks", "messageId": "answer-4",
+         "whole": [{"kind": "status", "summary": "Searched"}, {"kind": "text", "markdown": "The kettle"}, {"kind": "text", "markdown": "Steep it"}],
+         "wire": {"from": 2, "grow": {"offset": 5, "text": " it"}, "blocks": []}},
+        {"event": "turn.blocks", "messageId": "answer-4",
+         "whole": [{"kind": "status", "summary": "Searched"}, {"kind": "text", "markdown": "The kettle"}, {"kind": "text", "markdown": "Steep, then"}],
+         "wire": {"from": 2, "grow": {"offset": 5, "text": ", then", "held": 8}, "blocks": []}},
+        {"event": "turn.blocks", "messageId": "answer-4",
+         "whole": [{"kind": "status", "summary": "Searched"}, {"kind": "text", "markdown": "The kettle"}, {"kind": "text", "markdown": "Pour now"}],
+         "wire": {"from": 2, "blocks": [{"kind": "text", "markdown": "Pour now"}]}},
+        {"event": "turn.blocks", "messageId": "answer-4",
+         "whole": [{"kind": "status", "summary": "Searched"}, {"kind": "text", "markdown": "The kettle"}],
+         "wire": {"from": 2, "blocks": []}},
+        {"event": "turn.blocks", "messageId": "answer-4",
+         "whole": [{"kind": "status", "summary": "Searched"}, {"kind": "text", "markdown": "The kettle hums"}, {"kind": "text", "markdown": "Pour"}],
+         "wire": {"from": 1, "grow": {"offset": 10, "text": " hums"}, "blocks": [{"kind": "text", "markdown": "Pour"}]}},
+        {"event": "turn.blocks", "messageId": "answer-4",
+         "whole": [{"kind": "status", "summary": "Searched"}, {"kind": "text", "markdown": "The kettle hums"}, {"kind": "text", "markdown": "Pour"}],
+         "wire": {"from": 3, "blocks": []}}
+      ]
+    },
+    {
+      "name": "a code fence the parser closes on every frame keeps all but its closing line: the tail from the cut is sent",
+      "steps": [
+        {"event": "turn.blocks", "messageId": "answer-6",
+         "whole": [{"kind": "text", "markdown": "Boil it:\n\n```sh\nkettle on\n```"}],
+         "wire": {"from": 0, "blocks": [{"kind": "text", "markdown": "Boil it:\n\n```sh\nkettle on\n```"}]}},
+        {"event": "turn.blocks", "messageId": "answer-6",
+         "whole": [{"kind": "text", "markdown": "Boil it:\n\n```sh\nkettle on\npour\n```"}],
+         "wire": {"from": 0, "grow": {"offset": 26, "text": "pour\n```", "held": 29}, "blocks": []}},
+        {"event": "turn.blocks", "messageId": "answer-6",
+         "whole": [{"kind": "text", "markdown": "Boil it:\n\n```sh\nkettle on\npour\n```"}, {"kind": "text", "markdown": "Done."}],
+         "wire": {"from": 1, "blocks": [{"kind": "text", "markdown": "Done."}]}},
+        {"event": "turn.blocks", "messageId": "answer-6",
+         "whole": [{"kind": "text", "markdown": "Boil it:"}, {"kind": "text", "markdown": "Done."}],
+         "wire": {"from": 0, "grow": {"offset": 8, "text": "", "held": 34}, "blocks": [{"kind": "text", "markdown": "Done."}]}},
+        {"event": "turn.blocks", "messageId": "answer-6",
+         "whole": [{"kind": "text", "markdown": "Steep it:"}],
+         "wire": {"from": 0, "blocks": [{"kind": "text", "markdown": "Steep it:"}]}}
+      ]
+    },
+    {
+      "name": "a new turn under the same id, the end of an answer, and a subscribe each start the next frame from a reset",
+      "steps": [
+        {"event": "turn.delta", "messageId": "answer-5", "whole": "Brewing", "wire": {"offset": 0, "text": "Brewing"}},
+        {"event": "turn.delta", "messageId": "answer-5", "whole": "Brewing tea", "wire": {"offset": 7, "text": " tea"}},
+        {"event": "turn.started", "messageId": "answer-5"},
+        {"event": "turn.delta", "messageId": "answer-5", "whole": "Brewing tea again", "wire": {"offset": 0, "text": "Brewing tea again"}},
+        {"event": "turn.completed", "messageId": "answer-5"},
+        {"event": "turn.delta", "messageId": "answer-5", "whole": "Brewing tea again.", "wire": {"offset": 0, "text": "Brewing tea again."}},
+        {"event": "turn.blocks", "messageId": "answer-5", "whole": [{"kind": "text", "markdown": "Brewing"}], "wire": {"from": 0, "blocks": [{"kind": "text", "markdown": "Brewing"}]}},
+        {"event": "events.subscribe"},
+        {"event": "turn.delta", "messageId": "answer-5", "whole": "Brewing tea again. Done", "wire": {"offset": 0, "text": "Brewing tea again. Done"}},
+        {"event": "turn.blocks", "messageId": "answer-5", "whole": [{"kind": "text", "markdown": "Brewing tea"}], "wire": {"from": 0, "blocks": [{"kind": "text", "markdown": "Brewing tea"}]}}
+      ]
+    },
+    {
+      "name": "a comparison's answers each keep their own place, and its turn.started forgets them all",
+      "steps": [
+        {"event": "turn.delta", "messageId": "left", "whole": "Left", "wire": {"offset": 0, "text": "Left"}},
+        {"event": "turn.delta", "messageId": "right", "whole": "Right", "wire": {"offset": 0, "text": "Right"}},
+        {"event": "turn.delta", "messageId": "left", "whole": "Left side", "wire": {"offset": 4, "text": " side"}},
+        {"event": "turn.delta", "messageId": "right", "whole": "Right side", "wire": {"offset": 5, "text": " side"}},
+        {"event": "turn.started", "messageId": "left", "companionIds": ["right"]},
+        {"event": "turn.delta", "messageId": "right", "whole": "Right side up", "wire": {"offset": 0, "text": "Right side up"}},
+        {"event": "turn.delta", "messageId": "left", "whole": "Left side up", "wire": {"offset": 0, "text": "Left side up"}}
+      ]
+    }
+  ]
+}

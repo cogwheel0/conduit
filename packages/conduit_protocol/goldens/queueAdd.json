@@ -5,5 +5,6 @@
   "fileIds": [
     "file-2"
   ],
-  "context": []
+  "context": [],
+  "openChat": false
 }

@@ -1712,7 +1712,7 @@ impl Render for ApprovalsView {
             // (from the composer, Tab goes on to its buttons), as a sheet's
             // buttons would. The container itself is not a stop.
             .tab_group()
-            .tab_index(-1)
+            .tab_index(conduit_components::views::shell::CARD_TAB_GROUP)
             .tab_stop(false)
             // …and a click on the card's text leaves focus in the composer.
             .on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| {

@@ -227,6 +227,50 @@ class RunnerTests: XCTestCase {
   }
 
   @MainActor
+  func testSettingsPageDropsAReorderedGroupShownOnScreen() throws {
+    // Message Actions: with Automatic Actions off, a reordered group and
+    // More show between the switch and Reset; on again, only those two.
+    func actions(automatic: Bool) -> [String: Any] {
+      func rows(_ ids: [String]) -> [[String: Any]] {
+        ids.map { ["id": $0, "title": $0, "kind": "toggle", "value": true] }
+      }
+      var sections: [[String: Any]] = [["items": rows(["automatic"])]]
+      if !automatic {
+        sections.append([
+          "title": "Below Responses", "reorderActionId": "test-reorder",
+          "items": rows(["copy", "share", "read-aloud", "edit"]),
+        ])
+        sections.append(["title": "More", "items": rows(["delete", "regenerate"])])
+      }
+      sections.append(["items": [["id": "reset", "title": "Reset"]]])
+      return ["id": "test-actions", "title": "Actions", "items": [], "sections": sections]
+    }
+    // In a window, as on screen: the table shows cells, and the update
+    // cross-fades.
+    let scene = try XCTUnwrap(
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+    let window = UIWindow(windowScene: scene)
+    window.frame = scene.coordinateSpace.bounds
+    let page = try XCTUnwrap(makeNativeDetailPageForTesting(actions(automatic: false)))
+    window.rootViewController = page
+    window.makeKeyAndVisible()
+    window.layoutIfNeeded()
+    defer {
+      window.isHidden = true
+      previousKeyWindow?.makeKey()
+    }
+    XCTAssertTrue(page.tableView.isEditing)
+    XCTAssertGreaterThan(page.tableView.indexPathsForVisibleRows?.count ?? 0, 3)
+
+    applyNativeDetailPageForTesting(page, actions(automatic: true))
+    window.layoutIfNeeded()
+
+    XCTAssertFalse(page.tableView.isEditing)
+    XCTAssertEqual(page.tableView.indexPathsForVisibleRows?.count, 2)
+  }
+
+  @MainActor
   func testSettingsColumnsKeepARootPickerAsTheyNarrowAndWiden() throws {
     let root = UIViewController()
     let columns = NativeSettingsColumnsController(root: root)

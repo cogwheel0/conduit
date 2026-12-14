@@ -63,6 +63,21 @@ void main() {
     check(adapter.body).isNotNull().not((it) => it.containsKey('chat_id'));
   });
 
+  // Open WebUI 0.14.0 serves them under `/api/v1/system_model`;
+  // `/api/v1/tasks` there is a folder's task board.
+  test('Open WebUI 0.14.0 is asked at its system model routes', () async {
+    final adapter = _TaskAdapter(
+      completion('{"title": "Weekend in Oslo", "tags": ["Travel"]}'),
+      version: '0.14.0',
+    );
+    final api = _buildApiService(adapter);
+
+    await api.generateChatTitle(model: 'model-1', messages: messages);
+    check(adapter.path).equals('/api/v1/system_model/title/completions');
+    await api.generateChatTags(model: 'model-1', messages: messages);
+    check(adapter.path).equals('/api/v1/system_model/tags/completions');
+  });
+
   test('apostrophes in valid JSON answers are kept', () async {
     final titled = _buildApiService(
       _TaskAdapter(completion('{"title": "What\'s next?"}')),
@@ -96,9 +111,12 @@ void main() {
 }
 
 class _TaskAdapter implements HttpClientAdapter {
-  _TaskAdapter(this.response);
+  _TaskAdapter(this.response, {this.version});
 
   final Object? response;
+
+  /// What `/api/config` reports; without one it answers as any other route.
+  final String? version;
   String? path;
   Map<String, dynamic>? body;
   Object? snapshot;
@@ -109,6 +127,15 @@ class _TaskAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    if (options.path == '/api/config') {
+      return ResponseBody(
+        Stream.value(utf8.encode(jsonEncode({'version': ?version}))),
+        200,
+        headers: {
+          'content-type': ['application/json'],
+        },
+      );
+    }
     check(options.method).equals('POST');
     path = options.path;
     snapshot = options.extra[ApiAuthInterceptor.authSnapshotExtraKey];

@@ -27,10 +27,11 @@ public struct SidebarChatSections: Equatable, Sendable {
 /// Sorts `chats`, in their listed order, into the sidebar's sections, as
 /// the core's `sidebarChatSections` does: a pinned chat goes to Pinned
 /// whatever else it is; otherwise an archived one to Archived, one filed in
-/// a listed folder to that folder, and the rest (a folder not listed
-/// included) to Recent. Folders nest by `parentId` and sort A to Z ignoring
-/// case, keeping the list's order on a tie; folders whose parents loop are
-/// left out with their chats.
+/// a listed folder to that folder while folders are on, and the rest (a
+/// folder not listed, or folders off, included) to Recent. Folders nest by
+/// `parentId` and sort A to Z ignoring case, keeping the list's order on a
+/// tie; a folder whose parents lead into a loop is top level, so no chat is
+/// out of reach, and a folder id listed twice is its first copy.
 public func sidebarChatSections(
   chats: [ChatSummary],
   folders: [FolderSummary],
@@ -48,7 +49,9 @@ public func sidebarChatSections(
       pinned.append(chat)
     } else if chat.archived {
       archived.append(chat)
-    } else if let folderId = chat.folderId, !folderId.isEmpty, known.contains(folderId) {
+    } else if foldersEnabled, let folderId = chat.folderId, !folderId.isEmpty,
+      known.contains(folderId)
+    {
       filed[folderId, default: []].append(chat)
     } else {
       recent.append(chat)
@@ -67,9 +70,27 @@ private func folderTree(
   known: Set<String>,
   filed: [String: [ChatSummary]]
 ) -> [SidebarFolderNode] {
+  var byID: [String: FolderSummary] = [:]
+  var firsts: [FolderSummary] = []
+  for folder in folders where byID[folder.id] == nil {
+    byID[folder.id] = folder
+    firsts.append(folder)
+  }
+  // Whether following `parent`'s parents from `id` comes back around.
+  func loops(_ id: String, _ parent: String) -> Bool {
+    var seen: Set<String> = [id]
+    var cursor: String? = parent
+    while let current = cursor {
+      if !seen.insert(current).inserted { return true }
+      cursor = byID[current]?.parentId.flatMap { byID[$0] == nil ? nil : $0 }
+    }
+    return false
+  }
   var children: [String?: [(offset: Int, folder: FolderSummary)]] = [:]
-  for (offset, folder) in folders.enumerated() {
-    let parent = folder.parentId.flatMap { !$0.isEmpty && known.contains($0) ? $0 : nil }
+  for (offset, folder) in firsts.enumerated() {
+    let parent = folder.parentId.flatMap {
+      !$0.isEmpty && known.contains($0) && !loops(folder.id, $0) ? $0 : nil
+    }
     children[parent, default: []].append((offset, folder))
   }
   // As Dart's `toLowerCase().compareTo`: by UTF-16 code unit, then the
@@ -82,17 +103,14 @@ private func folderTree(
       return left.lexicographicallyPrecedes(right)
     }
   }
-  // Only a folder id listed twice can lead back into its own branch.
-  func branch(_ parent: String?, _ visited: Set<String>) -> [SidebarFolderNode] {
-    (children[parent] ?? []).compactMap { entry in
-      let folder = entry.folder
-      guard !visited.contains(folder.id) else { return nil }
-      return SidebarFolderNode(
-        folder: folder,
-        children: branch(folder.id, visited.union([folder.id])),
-        chats: filed[folder.id] ?? []
+  func branch(_ parent: String?) -> [SidebarFolderNode] {
+    (children[parent] ?? []).map { entry in
+      SidebarFolderNode(
+        folder: entry.folder,
+        children: branch(entry.folder.id),
+        chats: filed[entry.folder.id] ?? []
       )
     }
   }
-  return branch(nil, [])
+  return branch(nil)
 }

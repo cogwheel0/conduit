@@ -14,7 +14,6 @@ library;
 
 export 'background_execution_port.dart';
 export 'app_lifecycle.dart';
-export 'coverable_app_lifecycle.dart';
 export 'browser_auth_port.dart';
 export 'clipboard_port.dart';
 export 'connectivity_port.dart';
@@ -34,6 +33,7 @@ export 'log_sink.dart';
 export 'paths_port.dart';
 export 'secure_key_value_store.dart';
 export 'share_staging_port.dart';
+export 'tailscale_runtime_port.dart';
 export 'ui_request_port.dart';
 export 'wakelock_port.dart';
 export 'worker_port.dart';

@@ -23,6 +23,16 @@ Map<String, dynamic> _bareRow({String content = 'hello'}) => {
 };
 
 void main() {
+  test('created_at is read as nanoseconds since the epoch', () {
+    // Open WebUI stamps channel messages with time.time_ns().
+    final instant = DateTime.utc(2026, 11, 7, 23, 59, 59, 999, 999);
+    final message = ChannelMessage.fromJson({
+      ..._bareRow(),
+      'created_at': instant.microsecondsSinceEpoch * 1000 + 999,
+    });
+    check(message.createdDateTime!.toUtc()).equals(instant);
+  });
+
   test('a posted message names its sender instead of "Unknown"', () {
     final posted = ChannelMessage.fromJson(_bareRow());
     check(posted.userName).equals('Unknown');

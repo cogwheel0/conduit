@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show max;
 
 /// A Hermes Agent API server (Responses mode) on loopback, in the shapes
 /// the core's parsers read from a real one.
@@ -15,6 +16,13 @@ import 'dart:io';
 /// (`run_unknown_resolution`) and refuses a run into a session another
 /// Hermes app started (`source` other than `api_server`) with
 /// `409 permission_denied`. [seedForeign] adds such a session.
+///
+/// Read state is kept as the API server keeps it: a `last_read_at`
+/// watermark per session (none: never tracked, so read), each row saying
+/// `unread` when activity came after it, and `PATCH` with `unread` moving
+/// it. A seed (the E2E's, through `POST /api/sessions`) may say a session
+/// is `unread`, or that `PATCH` requests to it are refused (`refuse_changes`,
+/// as a real server refuses them while its session store is unavailable).
 final class FakeHermesServer {
   FakeHermesServer._(this._server, this.key);
 
@@ -72,6 +80,18 @@ final class FakeHermesServer {
   final Map<String, Map<String, dynamic>> _runs = {};
   var _next = 0;
 
+  /// Responses' chains: the session each stored response was answered in.
+  /// A seeded row's `response_id` belongs here too.
+  final Map<String, String> responseSessions = {};
+
+  /// Sessions Hermes has moved their chain out of (deleted, or compressed
+  /// under a new lineage root): a response chained onto one of them is
+  /// answered in a fresh session, which `X-Hermes-Session-Id` names.
+  final Set<String> movedChains = {};
+
+  /// Every `/v1/responses` body, oldest first.
+  final List<Map<String, dynamic>> responseRequests = [];
+
   String get baseUrl => 'http://127.0.0.1:${_server.port}/v1';
 
   /// Listens on [port], or on a free one when it is 0.
@@ -126,6 +146,20 @@ final class FakeHermesServer {
 
   String _id(String prefix) =>
       '${prefix}_${(++_next).toString().padLeft(6, '0')}';
+
+  static double _now() => DateTime.now().microsecondsSinceEpoch / 1e6;
+
+  /// [session] as a list or a read answers it: unread when activity came
+  /// after its watermark (none: read), without what only this fake keeps.
+  static Map<String, dynamic> _row(Map<String, dynamic> session) {
+    final lastRead = session['last_read_at'] as num?;
+    final active = (session['last_active'] as num?) ?? 0;
+    return <String, dynamic>{
+      for (final MapEntry(:key, :value) in session.entries)
+        if (key != 'refuse_changes') key: value,
+      'unread': lastRead != null && active > lastRead,
+    };
+  }
 
   Future<void> _handle(HttpRequest request) async {
     final response = request.response;
@@ -214,6 +248,9 @@ final class FakeHermesServer {
           'title': title,
           'source': created['source'] as String? ?? 'api_server',
           'updated_at': DateTime.now().toUtc().toIso8601String(),
+          'last_active': _now(),
+          if (created['unread'] == true) 'last_read_at': 0.0,
+          if (created['refuse_changes'] == true) 'refuse_changes': true,
         };
         messages[id] = <Map<String, dynamic>>[
           for (final m in (created['messages'] as List? ?? const <Object>[]))
@@ -226,9 +263,10 @@ final class FakeHermesServer {
       case ('GET', '/api/sessions'):
         // The API server lists no archived sessions.
         return json(<String, dynamic>{
-          'sessions': sessions.values
-              .where((s) => s['archived'] != true)
-              .toList(),
+          'sessions': [
+            for (final s in sessions.values)
+              if (s['archived'] != true) _row(s),
+          ],
         });
       case ('POST', '/v1/runs'):
         final run = await body();
@@ -243,9 +281,12 @@ final class FakeHermesServer {
           }, 409);
         }
         runRequests.add(run);
+        into?['last_active'] = _now();
         final id = _id('run');
         _runs[id] = run;
         return json(<String, dynamic>{'run_id': id, 'status': 'queued'});
+      case ('POST', '/v1/responses'):
+        return _respond(await body(), response);
       case ('GET', '/api/jobs'):
         if (refuseJobList) {
           return json(<String, dynamic>{'error': 'busy'}, 409);
@@ -284,12 +325,29 @@ final class FakeHermesServer {
         return json(<String, dynamic>{'id': copy});
       }
       if (request.method == 'PATCH') {
-        // A title, or the sidebar flags (pinned, archived, hidden).
+        // A title, the sidebar flags (pinned, archived, hidden), or read
+        // state (unread: the watermark moved).
         final changes = await body();
-        for (final key in <String>['title', 'pinned', 'archived', 'hidden']) {
-          if (changes.containsKey(key)) sessions[id]![key] = changes[key];
+        final session = sessions[id]!;
+        if (session['refuse_changes'] == true) {
+          return json(<String, dynamic>{
+            'error': <String, dynamic>{
+              'message': 'Session store unavailable',
+              'code': 'session_db_unavailable',
+            },
+          }, 503);
         }
-        return json(sessions[id]);
+        for (final key in <String>['title', 'pinned', 'archived', 'hidden']) {
+          if (changes.containsKey(key)) session[key] = changes[key];
+        }
+        if (changes['unread'] case final bool unread) {
+          final active = (session['last_active'] as num?) ?? 0;
+          session['last_read_at'] = unread ? 0.0 : max(_now(), active.toDouble());
+        }
+        return json(<String, dynamic>{
+          'object': 'hermes.session',
+          'session': _row(session),
+        });
       }
       if (request.method == 'DELETE') {
         sessions.remove(id);
@@ -297,7 +355,7 @@ final class FakeHermesServer {
         return json(<String, dynamic>{'ok': true});
       }
       if (request.method == 'GET' && segments.length == 3) {
-        return json(<String, dynamic>{'session': sessions[id]});
+        return json(<String, dynamic>{'session': _row(sessions[id]!)});
       }
     }
     if (segments.length >= 3 && segments[0] == 'v1' && segments[1] == 'runs') {
@@ -342,6 +400,112 @@ final class FakeHermesServer {
       }
     }
     return json(<String, dynamic>{'error': 'not found'}, 404);
+  }
+
+  /// A `/v1/responses` turn: answered in the session its chain lives in
+  /// (a new chain's, or the one Hermes moved it to), streamed as Responses
+  /// events. `hold:<key>` holds it after its first word as a run is held.
+  Future<void> _respond(
+    Map<String, dynamic> body,
+    HttpResponse response,
+  ) async {
+    responseRequests.add(body);
+    final previous = body['previous_response_id'] as String?;
+    var sessionId = previous == null ? null : responseSessions[previous];
+    if (sessionId == null || movedChains.contains(sessionId)) {
+      sessionId = _id('sess');
+      sessions[sessionId] = <String, dynamic>{
+        'id': sessionId,
+        'title': null,
+        'source': 'api_server',
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      };
+      messages[sessionId] = <Map<String, dynamic>>[];
+    }
+    sessions[sessionId]?['last_active'] = _now();
+    final responseId = _id('resp');
+    responseSessions[responseId] = sessionId;
+    final rawInput = body['input'];
+    final input = rawInput is String ? rawInput : jsonEncode(rawInput);
+    var answer = 'Echo: $input';
+    String? hold;
+    if (input.startsWith('hold:')) {
+      final space = input.indexOf(' ');
+      hold = space < 0 ? input.substring(5) : input.substring(5, space);
+      answer = space < 0 ? hold : input.substring(space + 1);
+    }
+    response
+      ..statusCode = 200
+      ..headers.contentType = ContentType('text', 'event-stream')
+      ..headers.set('x-hermes-session-id', sessionId);
+    response.bufferOutput = false;
+    void send(Map<String, dynamic> event) =>
+        response.write('data: ${jsonEncode(event)}\n\n');
+    send(<String, dynamic>{
+      'type': 'response.created',
+      'response': <String, dynamic>{'id': responseId, 'status': 'in_progress'},
+    });
+    final words = answer.split(' ');
+    try {
+      for (final (index, word) in words.indexed) {
+        send(<String, dynamic>{
+          'type': 'response.output_text.delta',
+          'delta': index == words.length - 1 ? word : '$word ',
+        });
+        await response.flush();
+        if (index == 0 && hold != null) {
+          final reached = _heldReached.putIfAbsent(hold, Completer<void>.new);
+          if (!reached.isCompleted) reached.complete();
+          // The client going away ends the hold too, as a cut-off reply.
+          final gone = response.done.then<bool>(
+            (_) => true,
+            onError: (Object _) => true,
+          );
+          final released = _holds
+              .putIfAbsent(hold, Completer<void>.new)
+              .future
+              .then((_) => false);
+          if (await Future.any(<Future<bool>>[released, gone])) {
+            _settleHeld(hold, false);
+            return;
+          }
+        }
+      }
+      send(<String, dynamic>{
+        'type': 'response.completed',
+        'response': <String, dynamic>{
+          'id': responseId,
+          'status': 'completed',
+          'output': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'type': 'message',
+              'role': 'assistant',
+              'content': <Map<String, dynamic>>[
+                <String, dynamic>{'type': 'output_text', 'text': answer},
+              ],
+            },
+          ],
+        },
+      });
+      await response.close();
+    } on Object {
+      // The client went away mid-answer: nothing is recorded.
+      if (hold != null) _settleHeld(hold, false);
+      return;
+    }
+    messages[sessionId]!
+      ..add(<String, dynamic>{
+        'id': _id('msg'),
+        'role': 'user',
+        'content': input,
+      })
+      ..add(<String, dynamic>{
+        'id': _id('msg'),
+        'role': 'assistant',
+        'content': answer,
+        'response_id': responseId,
+      });
+    if (hold != null) _settleHeld(hold, true);
   }
 
   Future<void> _stream(

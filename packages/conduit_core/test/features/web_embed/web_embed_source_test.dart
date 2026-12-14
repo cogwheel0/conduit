@@ -51,4 +51,61 @@ void main() {
       check(resolveRemoteWebEmbedUri('http:///page')).isNull();
     });
   });
+
+  group('webEmbedPage', () {
+    const policy = 'http-equiv="Content-Security-Policy"';
+
+    test('allowing the network, a page carries no policy', () {
+      for (final source in ['<p>Tide board</p>', 'https://example.com/cam']) {
+        final page = webEmbedPage(source, network: WebEmbedNetwork.allowed)!;
+        check(because: source, page).not((it) => it.contains(policy));
+        check(
+          because: source,
+          page,
+        ).contains('sandbox="allow-scripts allow-forms allow-popups"');
+      }
+    });
+
+    test('blocking it, inline HTML may fetch nothing', () {
+      final page = webEmbedPage(
+        '<p>Tide board</p>',
+        network: WebEmbedNetwork.blocked,
+      )!;
+      check(page)
+        ..contains(policy)
+        ..contains("default-src 'none'")
+        ..contains("connect-src 'none'")
+        ..contains('srcdoc="&lt;p&gt;Tide board&lt;/p&gt;"');
+    });
+
+    test('blocking it, a web page frames only its own origin', () {
+      final page = webEmbedPage(
+        '//example.com:8443/cam?view=pier',
+        network: WebEmbedNetwork.blocked,
+      )!;
+      check(page)
+        ..contains('frame-src https://example.com:8443;')
+        ..contains('src="https://example.com:8443/cam?view=pier"');
+    });
+
+    test('inline HTML is given its arguments, unable to close the script', () {
+      final page = webEmbedPage(
+        '<html><head></head><body></body></html>',
+        argsText: '{"note":"</script><b>"}',
+        network: WebEmbedNetwork.allowed,
+      )!;
+      check(page)
+        ..contains('window.args = ')
+        ..not((it) => it.contains('</script><b>'));
+    });
+
+    test('an address that names no page has none', () {
+      for (final source in ['https://', '//', 'http:///page']) {
+        check(
+          because: source,
+          webEmbedPage(source, network: WebEmbedNetwork.allowed),
+        ).isNull();
+      }
+    });
+  });
 }

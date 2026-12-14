@@ -54,6 +54,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
 import 'event_bus.dart';
+import 'hermes_service.dart' show hermesSessionOf;
 import 'settled.dart';
 
 /// How long [currentModel] waits for the account's default to resolve.
@@ -856,6 +857,8 @@ final class ModelsService {
     AccountScope account,
   ) async {
     account.require('the chat is read');
+    // A Hermes session's chat is its gateway's: never asked of a server.
+    if (hermesSessionOf(chatId) != null) return null;
     try {
       return await readSettled(
         _container,
@@ -929,6 +932,17 @@ final class ModelsService {
         code: ConduitErrorCodes.notFound,
         args: <String, String>{'id': id},
         debugMessage: 'this server does not offer $id',
+      );
+    }
+    // A Hermes session's chat sends only through its gateway
+    // ([hermesSessionChatModel]).
+    if (chatId != null &&
+        hermesSessionOf(_now(chatId)!) != null &&
+        !isHermesModel(model)) {
+      throw RpcError(
+        code: ConduitErrorCodes.unsupported,
+        args: <String, String>{'id': id},
+        debugMessage: 'a Hermes chat sends only with a Hermes model',
       );
     }
     stillTheNewest('the model is selected');
@@ -1035,9 +1049,10 @@ final class ModelsService {
     AccountScope account, {
     bool temporary = false,
   }) async {
+    final hermesChat = chatId != null && hermesSessionOf(chatId) != null;
     // Kept alive while it is read, so the chat's saved model is read again
     // after the waits without fetching the chat again.
-    final chat = chatId == null
+    final chat = chatId == null || hermesChat
         ? null
         : _container.listen<AsyncValue<Conversation>>(
             loadConversationProvider(chatId),
@@ -1080,6 +1095,26 @@ final class ModelsService {
             pick != null && await _stillOffered(pick, models, account);
         final holds =
             pickOffered && !(isTerminalAgentModel(pick) && temporary);
+        // A Hermes session's chat: its gateway's model, by the core's rule,
+        // whatever the account selected elsewhere or the list answers late.
+        if (hermesChat) {
+          final hermes = hermesSessionChatModel(
+            models,
+            pick: holds ? pick : null,
+          );
+          account.require('the model in use is read');
+          if (_sameInputs(read, inputs())) {
+            return (
+              shown: hermes,
+              runs: hermes?.id,
+              record: read.pick,
+              listed: models,
+              conversation: null,
+            );
+          }
+          if (attempt == _resolveAttempts) throw _keptChanging;
+          continue;
+        }
         final savedId = read.chat?.model?.trim();
         final savedAgent = savedId != null && isTerminalAgentModelId(savedId)
             ? savedId

@@ -1,0 +1,6 @@
+{
+  "added": {
+    "provider": "lumen-ai",
+    "model": "lumen-reasoner"
+  }
+}

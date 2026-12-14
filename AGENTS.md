@@ -41,6 +41,21 @@ Long chats scroll and stream without dropped frames. People notice a hitch, a
 spinner that lies, and a stale label. Weigh frame time and memory for anything
 that touches the transcript, streaming, markdown, or lists.
 
+## Where the UIs are going
+
+Conduit keeps one core and is moving to three native UIs over it: Swift on
+the iPhone and then the iPad, Jetpack Compose on Android, and the Rust app on
+the desktop. Each reaches the core only through `conduit_protocol`. Flutter's
+UI ships on a platform until its replacement there is whole, and until then
+it gets every feature the other UIs get. Then it is deleted there, and the
+Flutter engine stays only to run the core.
+
+So new work on a phone goes toward that: behavior in the core, answers on the
+protocol, and a UI that only draws. Do not add a second way into the core, and
+do not grow the plumbing that shows a native screen over Flutter's when the
+screen could own its place instead. `docs/parity/` says what each UI still
+owes.
+
 ## How to work
 
 Understand the real constraint, then make the smallest change that makes the
@@ -54,6 +69,13 @@ maintainer tells you overrides anything here, except the privacy review.
 Most changes here are made by agents, often several at once on one machine.
 Other worktrees, simulators, emulators, and builds probably belong to someone
 else's task.
+
+When a tool, a build step, a simulator, or a doc costs you time, record it in
+one sentence led by a topic: `dart run tool/friction.dart note "ios build: …"`.
+Say what went wrong with the tool, with a short error line at most; never chat
+content, prompts, server addresses, tokens, file contents, or screenshots. The
+tool writes one local file and makes no network call, and
+`dart run tool/friction.dart` shows which notes recur.
 
 ## A small glossary
 
@@ -77,7 +99,7 @@ else's task.
 - **reference sources** means the `openwebui-src`, `librechat-src`, and
   `hermes-src` submodules: upstream code kept to read, never built or shipped.
 
-## The three ways to hurt yourself
+## The four ways to hurt yourself
 
 1. **Acting on what you did not start.** Never `pkill -f`, `killall`, or kill a
    process you found by matching a name or a path. Never shut down, erase, or
@@ -97,11 +119,17 @@ else's task.
    protocol's goldens, the Mac app's Rust types and the Swift types in
    `ios/ConduitProtocol`: when a DTO in `packages/conduit_protocol` changes,
    run its `tool/dump_goldens.dart`, `tool/generate_rust.dart` and
-   `tool/generate_swift.dart` and commit what they write. When a palette in
+   `tool/generate_swift.dart` and commit what they write. They write
+   `kConduitProtocolVersion` too, from the wire schema: never edit it by
+   hand, and after a merge conflict on it take either side and run them
+   again. When a palette in
    `packages/conduit_theme` changes, run its `bin/export_theme_json.dart` and
    `bin/export_theme_swift.dart` and commit the Mac app's `palettes.json` and
    `ios/ConduitTheme`'s `Generated.swift` with it. The phone's computed
    colours (`lib/src/color_tokens.dart` there) are in `Generated.swift` too.
+4. **Using `git stash`.** Every worktree of the repository shares one stash
+   stack, so a pop can take another agent's work. Never stash; set work aside
+   with a temporary commit.
 
 ## Hit every surface
 
@@ -110,7 +138,9 @@ missing everywhere else. Before calling user-visible work done, walk this list
 and say which entries applied:
 
 - **Platforms.** iOS and Android, phone and tablet, and the Mac app, which
-  runs the same core through `conduitd`. Android has two builds: `play` and
+  runs the same core through `conduitd`. An iPhone screen may exist twice:
+  Flutter's, and a native one in `ios/ConduitScreens` for builds that carry
+  native screens. Android has two builds: `play` and
   `foss`. The `foss` build must compile without Firebase, Google Play
   services, or ML Kit; CI fails if it pulls them in.
 - **Backends.** Open WebUI, LibreChat, Direct connections (OpenAI-compatible,
@@ -123,9 +153,18 @@ and say which entries applied:
 - **Core first.** Logic goes in `packages/conduit_core`; the app's widgets stay
   thin. `tool/check_package_boundaries.dart` lists the directories that are
   already free of Flutter, and that list only grows.
+- **One answer for every UI.** When the UIs must agree on a rule, such as
+  which section a chat is in or which actions a message offers, the core
+  decides and `conduit_protocol` carries the answer. Copy a rule into a UI
+  only when it cannot wait for a round trip, as while typing or dragging.
+  Then keep its cases in a JSON file under the core's `test/fixtures`, and
+  run them in every UI that has the rule.
 - **The seam.** No new `material_ui` or `cupertino_ui` import, and no raw
   platform control, outside `lib/shared/widgets/platform_ui`.
   `tool/platform_ui_allowlist.yaml` only shrinks.
+- **Native styling.** The native iPhone screens take colours from the
+  palette or UIKit's semantic colours, and type from text styles, never from
+  raw values. `tool/native_styling_allowlist.yaml` only shrinks.
 - **Languages.** A new string goes in `lib/l10n/app_en.arb` with an `@key`
   description, and is translated in every other locale in the same change.
   The Mac app reads those files too, and keeps its own strings in
@@ -169,9 +208,13 @@ and say which entries applied:
   `packages/conduit_protocol/` or `desktop/crates/protocol/src/generated.rs`
   changed (a protocol change needs that check to `pass`: a `skip` means the
   pinned Rust toolchain's `rustfmt` is missing; install it and run again).
-  It ends by naming the CI jobs it left out.
+  That check and the package's tests fail when `kConduitProtocolVersion` is
+  not what the wire schema gives. It ends by naming the CI jobs it left out.
 - While you iterate, run `flutter test <file>` for the app, or `dart test
   <file>` from a package's own directory.
+- When a test fails and you did not expect it, run `dart run
+  tool/known_failures.dart <results.json | test>` before debugging: it says
+  whether main fails it too, and how often.
 - **Do not run the whole suite** (`dart run tool/run_test_shards.dart`, or a
   bare `flutter test`) unless the maintainer asks, or the change is broad: a
   dependency bump, shared test setup, or `test/flutter_test_config.dart`. CI
@@ -196,6 +239,22 @@ and say which entries applied:
 - A user-visible change gets one pass in the real app, on a simulator, an
   emulator, or the Mac, after everything is integrated. The primary agent does
   it once. Subagents do not boot devices or start builds of their own.
+- After a build, run `dart run tool/evidence.dart built <target>` (`ios-sim`,
+  `android-play`, `android-foss` or `mac`), and before driving it run
+  `dart run tool/evidence.dart check <target>`. When it fails, the build is
+  older than its sources: rebuild with the command it prints instead of
+  driving what is there.
+- `check_changed.dart` records its steps in a local ledger. Record a
+  real-app pass or another check yourself with
+  `dart run tool/evidence.dart record <target> "<short label>" pass`, where
+  the target is a build or `source`; the label never holds output, an
+  address or a path.
+- On that pass, dump each screen you changed from the debug build and run
+  `dart run tool/screen_check.dart <dump.json>`, in light and in dark: it
+  names clipped text, small tap targets, controls under a bar or the
+  keyboard, low contrast, and controls VoiceOver cannot name. Its usage text
+  says how each UI takes a dump. A dump holds the screen's own text, so it is
+  scratch: never commit, paste, or attach one.
 
 ## Pull requests
 
@@ -205,12 +264,23 @@ and say which entries applied:
   the top bars clear of a side safe area". No prefixes and no internal names.
 - Body: the problem in a sentence or two, then how you fixed it, then how you
   checked it and what you could not check.
+  `dart run tool/evidence.dart --draft` drafts that last part: what ran on
+  these exact sources, what ran only on older ones, and what the change
+  reaches that nothing covered. Rerun what is stale before you trust it.
 - UI changes need before and after images. Motion or timing needs a short
   recording. Upload them to the pull request. Never commit them.
-- One request is one pull request. Split it only when the maintainer asks.
-  Outside contributions follow [CONTRIBUTING.md](CONTRIBUTING.md).
+- One request is one pull request, with one exception: a feature that needs
+  the core and more than one UI. Its core and protocol part lands first, under
+  test and with no UI. That pull request adds a row to the file in
+  `docs/parity/` of every UI that owes the feature. Then each UI gets its own
+  pull request, which removes its row. The feature is done when no row is
+  left. Split anything else only when the maintainer asks. Outside
+  contributions follow [CONTRIBUTING.md](CONTRIBUTING.md).
 - Check every bot finding against the source. Fix the real ones and answer the
   false ones with the reason.
+- A review or CI fix loop gets three rounds. If it is not resolved after the
+  third, stop and tell the maintainer what is left, rather than iterating
+  until it is green.
 
 ### Privacy review before pull requests
 
@@ -246,7 +316,9 @@ Most code changes need no documentation change. Agents can read the code.
 - Do not commit implementation plans, research notes, review reports, or
   scratch files. Keep them outside the worktree.
 - A merged pull request is the record of the work. Do not keep a second
-  checklist in the repository.
+  checklist in the repository. `docs/parity/` is the one exception: a row
+  there is something a UI still owes, and it is removed by the pull request
+  that lands it. It holds no plans and no history.
 
 ## Where code lives
 
@@ -275,6 +347,12 @@ Most code changes need no documentation change. Agents can read the code.
 - `ios/` and `android/` hold the native code: bridges, widgets, the share and
   notification extensions, and CarPlay. Swift in `ios/Runner` reaches its host
   only through `ConduitBridgeHost`, unless it is marked Flutter-host-only.
+- `ios/ConduitScreens` holds the native iPhone screens and their models, over
+  the Swift client and generated types in `ios/ConduitProtocol`.
+  `ios/ConduitTheme` and `ios/ConduitStrings` are generated from the palettes
+  and the ARB files.
+  [docs/internals/phone-protocol-host.md](docs/internals/phone-protocol-host.md)
+  says how they reach the core and how they are shown.
 - `relay/` is the push relay (Rust). `server-plugins/` holds the Open WebUI
   function and the Hermes plugin that send pushes (Python). The relay, the
   plugins, and the Swift tests all check against `push/test-vectors`.
@@ -301,7 +379,12 @@ Most code changes need no documentation change. Agents can read the code.
   an invariant the code cannot show. Do not restate names, narrate steps,
   record history, or explain the fix you just made; the pull request carries
   that.
-- Never add or widen an `// ignore:`, an `analysis_options.yaml` exclusion, or
-  an allow-list entry to make a check pass without the maintainer's sign-off.
+- Hand-written Dart, Swift, Rust, and Kotlin files, tests included, stay under
+  1,500 lines. `tool/file_length_allowlist.yaml` lists the files already over
+  it, and that list only shrinks: split a file rather than raise its ceiling.
+- Remove apparatus freely: a lint, a check script, a config file, an
+  allow-list, or a doc page. Add one, or add or widen an `// ignore:`, an
+  `analysis_options.yaml` exclusion, or an allow-list entry, only with the
+  maintainer's sign-off.
 - If a rule here fights the task in front of you, say so plainly and get the
   maintainer's sign-off before breaking it.

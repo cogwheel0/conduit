@@ -61,5 +61,6 @@
     "msg-b1"
   ],
   "held": false,
-  "serverRows": []
+  "serverRows": [],
+  "hidden": false
 }

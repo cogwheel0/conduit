@@ -1,0 +1,82 @@
+{
+  "about": "Shared cases for what may be done to a chat's messages (the core's chatMessagesDeletable, chatMessagesEditable, assistantAllowsRegenerate and userMessageActions). gates: libreChatChat (a LibreChat chat), terminalAgentChat (an Open WebUI chat with a coding agent) and answerModel (the id of the model that wrote an answer; a coding agent's id starts with agent:) decide deletable, editable and regenerate. userMenu: a question's long-press menu, from editing (its inline editor is open), readOnly (a chat shared by another user, or a Hermes session another app owns), allowsEdit (editable above) and deletable (deletable above); expected lists its actions in order. Every id is invented.",
+  "gates": [
+    {
+      "name": "Open WebUI, Direct, Apple and Hermes: everything allowed",
+      "libreChatChat": false,
+      "terminalAgentChat": false,
+      "answerModel": "gpt-4o",
+      "expected": { "deletable": true, "editable": true, "regenerate": true }
+    },
+    {
+      "name": "LibreChat: no delete, which its server would undo",
+      "libreChatChat": true,
+      "terminalAgentChat": false,
+      "answerModel": "gpt-4o",
+      "expected": { "deletable": false, "editable": true, "regenerate": true }
+    },
+    {
+      "name": "Open WebUI: a coding agent's chat is neither edited nor regenerated",
+      "libreChatChat": false,
+      "terminalAgentChat": true,
+      "answerModel": "agent:term1:codex:gpt-5-1",
+      "expected": { "deletable": true, "editable": false, "regenerate": false }
+    },
+    {
+      "name": "Open WebUI: a coding agent's answer in another chat is not regenerated",
+      "libreChatChat": false,
+      "terminalAgentChat": false,
+      "answerModel": "agent:term1:codex:gpt-5-1",
+      "expected": { "deletable": true, "editable": true, "regenerate": false }
+    },
+    {
+      "name": "an answer with no model can be regenerated",
+      "libreChatChat": false,
+      "terminalAgentChat": false,
+      "answerModel": null,
+      "expected": { "deletable": true, "editable": true, "regenerate": true }
+    }
+  ],
+  "userMenu": [
+    {
+      "name": "Open WebUI, Direct, Apple and Hermes: Edit, Copy and Delete",
+      "editing": false,
+      "readOnly": false,
+      "allowsEdit": true,
+      "deletable": true,
+      "expected": ["edit", "copy", "delete"]
+    },
+    {
+      "name": "LibreChat: Edit and Copy",
+      "editing": false,
+      "readOnly": false,
+      "allowsEdit": true,
+      "deletable": false,
+      "expected": ["edit", "copy"]
+    },
+    {
+      "name": "Open WebUI with a coding agent: Copy and Delete",
+      "editing": false,
+      "readOnly": false,
+      "allowsEdit": false,
+      "deletable": true,
+      "expected": ["copy", "delete"]
+    },
+    {
+      "name": "read-only: Copy only",
+      "editing": false,
+      "readOnly": true,
+      "allowsEdit": true,
+      "deletable": true,
+      "expected": ["copy"]
+    },
+    {
+      "name": "no menu while the question is being edited",
+      "editing": true,
+      "readOnly": false,
+      "allowsEdit": true,
+      "deletable": true,
+      "expected": []
+    }
+  ]
+}

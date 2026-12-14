@@ -788,7 +788,9 @@ final class _SteppedSseStream {
         })}\n\n',
       );
       _response.write('data: [DONE]\n\n');
-      await _response.close();
+      // Not awaited: a client that went away mid-stream (a turn stopped by
+      // a dispose) can leave the close pending for good.
+      unawaited(_response.close().then<void>((_) {}, onError: (Object _) {}));
     } on Object {
       // Client disconnected.
     } finally {

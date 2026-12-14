@@ -95,7 +95,7 @@ pub fn confirm_change(
 pub fn sign_out_sheet(name: &str, l10n: &L10n) -> SheetSpec {
     SheetSpec::new(
         l10n.accounts_sign_out_confirm_title(name),
-        l10n.accounts_sign_out_confirm_message(),
+        l10n.accounts_sign_out_confirm_message_here(),
         l10n.desktop_sign_out(),
         l10n.cancel(),
     )
@@ -190,21 +190,13 @@ pub fn libre_chat_account_row(a: &LibreChatAccountSummary, cx: &App) -> Account 
     }
 }
 
-/// The Accounts tab's sections. `on_add` opens Add Account's sheet;
-/// `on_more` opens the row's menu.
-pub fn accounts_sections(
-    stores: &Stores,
-    on_add: ClickHandler,
-    on_more: conduit_components::views::settings::AccountHandler,
-    cx: &App,
-) -> Vec<AnyElement> {
-    let l10n = cx.l10n().clone();
-    let t = cx.conduit().clone();
+/// The accounts on this device: Open WebUI's, then LibreChat's, as the
+/// phone lists them; the one marked active is the account in charge of the
+/// chats (Settings › Accounts and the sidebar's account menu).
+pub fn device_accounts(stores: &Stores, cx: &App) -> Vec<Account> {
     let store = stores.accounts.read(cx);
-    // Open WebUI's accounts, then LibreChat's, as the phone lists them; the
-    // one marked is the account in charge of the chats.
     let libre_chat = store.libre_chat_in_charge();
-    let rows: Vec<Account> = store
+    store
         .accounts()
         .iter()
         .map(|a| {
@@ -217,37 +209,64 @@ pub fn accounts_sections(
             row.active &= libre_chat;
             row
         }))
-        .collect();
+        .collect()
+}
+
+/// Switch to account `id` (an account row's Switch).
+pub fn switch_to(stores: &Stores, id: &str, window: &mut Window, cx: &mut App) {
+    change_account(
+        stores,
+        AccountChange::Switch {
+            account_id: id.to_string(),
+        },
+        window,
+        cx,
+    );
+}
+
+/// Switch to account `id`, whose session is gone; its sign-in follows in
+/// the setup window (an account row's Sign In).
+pub fn sign_in_to(stores: &Stores, id: &str, window: &mut Window, cx: &mut App) {
+    switch_to(stores, id, window, cx);
+    crate::open_main_window(cx);
+}
+
+/// The Accounts tab's sections. `on_add` opens Add Account's sheet;
+/// `on_more` opens the row's menu.
+pub fn accounts_sections(
+    stores: &Stores,
+    on_add: ClickHandler,
+    on_more: conduit_components::views::settings::AccountHandler,
+    cx: &App,
+) -> Vec<AnyElement> {
+    let l10n = cx.l10n().clone();
+    let t = cx.conduit().clone();
+    let store = stores.accounts.read(cx);
+    let rows = device_accounts(stores, cx);
+    let changing = signing_in_id(store.busy.as_ref());
+    let adding = store.adding();
+    let signing = store
+        .accounts()
+        .iter()
+        .find(|a| signing_in(&a.id, a.is_active, a.has_session, changing, adding))
+        .map(|a| SharedString::from(a.id.clone()));
+    // Any change running on an account holds its buttons (a removal too).
     let busy = store
         .busy
         .as_ref()
-        .and_then(|c| c.account_id().map(|id| SharedString::from(id.to_string())));
+        .and_then(|c| c.account_id())
+        .map(|id| SharedString::from(id.to_string()))
+        .or_else(|| signing.clone());
     let switch = {
         let stores = stores.clone();
         Rc::new(move |id: &str, window: &mut Window, cx: &mut App| {
-            change_account(
-                &stores,
-                AccountChange::Switch {
-                    account_id: id.to_string(),
-                },
-                window,
-                cx,
-            );
+            switch_to(&stores, id, window, cx)
         })
     };
     let sign_in = {
         let stores = stores.clone();
         Rc::new(move |id: &str, window: &mut Window, cx: &mut App| {
-            // Switch to it; its sign-in follows in the setup window.
-            change_account(
-                &stores,
-                AccountChange::Switch {
-                    account_id: id.to_string(),
-                },
-                window,
-                cx,
-            );
-            crate::open_main_window(cx);
+            sign_in_to(&stores, id, window, cx)
         })
     };
     let actions = AccountActions {
@@ -255,6 +274,7 @@ pub fn accounts_sections(
         on_sign_in: Some(sign_in),
         on_more: Some(on_more),
         busy,
+        signing_in: signing,
     };
     let list: AnyElement = if rows.is_empty() {
         grouped(
@@ -274,6 +294,9 @@ pub fn accounts_sections(
         .gap(px(8.))
         .child(
             div()
+                // Wraps before it pushes the button out of a narrow window.
+                .flex_1()
+                .min_w_0()
                 .text_size(px(t.metrics.small))
                 .text_color(t.roles.text_subtle)
                 .child(l10n.accounts_add_account_message()),
@@ -285,4 +308,68 @@ pub fn accounts_sections(
                 .on_click(on_add),
         );
     vec![list, footer.into_any_element()]
+}
+
+/// The account a running change signs in to: a switch's (a removal or a
+/// sign-out signs out, so it never reads "Signing in…").
+pub fn signing_in_id(change: Option<&crate::stores::accounts::AccountChange>) -> Option<&str> {
+    match change {
+        Some(crate::stores::accounts::AccountChange::Switch { account_id }) => Some(account_id),
+        _ => None,
+    }
+}
+
+/// Whether account `id` is signing in: a change runs on it, or an account
+/// being added is the active one and its first session isn't there yet
+/// (its sign-in runs in the setup window). Such a row says "Signing in…",
+/// never "Sign In Again…".
+pub fn signing_in(
+    id: &str,
+    is_active: bool,
+    has_session: bool,
+    changing: Option<&str>,
+    adding: bool,
+) -> bool {
+    changing == Some(id) || (adding && is_active && !has_session)
+}
+
+#[cfg(test)]
+mod signing_in_tests {
+    use super::signing_in;
+
+    #[test]
+    fn removing_an_account_is_not_signing_in_to_it() {
+        use super::signing_in_id;
+        use crate::stores::accounts::AccountChange;
+        let remove = AccountChange::Remove {
+            account_id: "a".into(),
+        };
+        let switch = AccountChange::Switch {
+            account_id: "a".into(),
+        };
+        assert_eq!(signing_in_id(Some(&remove)), None);
+        assert_eq!(signing_in_id(Some(&switch)), Some("a"));
+        assert_eq!(signing_in_id(None), None);
+    }
+
+    #[test]
+    fn an_account_being_added_signs_in_rather_than_asking_again() {
+        assert!(
+            signing_in("a", true, false, None, true),
+            "first sign-in under way"
+        );
+        assert!(!signing_in("a", true, false, None, false), "a session gone");
+        assert!(
+            !signing_in("b", false, false, None, true),
+            "not the one being added"
+        );
+        assert!(
+            signing_in("b", false, true, Some("b"), false),
+            "a switch running"
+        );
+        assert!(
+            !signing_in("a", true, true, None, true),
+            "already signed in"
+        );
+    }
 }

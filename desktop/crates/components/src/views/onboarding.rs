@@ -8,7 +8,7 @@ use gpui_kit::{
     px, relative,
 };
 
-use crate::assets::{IconName, brand_mark, icon};
+use crate::assets::{IconName, brand_tile, icon};
 use crate::strings::{ActiveStrings as _, fill};
 use crate::theme::{ActiveConduitTheme, ui_font, with_alpha};
 use crate::views::focus::{ControlExt as _, Ring, pressed_fill};
@@ -66,19 +66,7 @@ pub fn title_block(title: &str, subtitle: &str, mark: bool, cx: &App) -> Div {
         .flex_col()
         .items_center()
         .gap(px(8.))
-        .when(mark, |d| {
-            d.child(
-                div()
-                    .size(px(56.))
-                    .mb(px(6.))
-                    .rounded(px(14.))
-                    .bg(r.primary)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(brand_mark(34., r.primary_foreground)),
-            )
-        })
+        .when(mark, |d| d.child(brand_tile(56., 14., &r).mb(px(6.))))
         .child(heading(
             "first-run-title",
             title.to_string(),
@@ -634,6 +622,11 @@ impl RenderOnce for TextLink {
             .role(Role::Link)
             .aria_label(self.label.clone())
             .cursor_pointer()
+            // The words alone are 19 pt tall; a pointer target is 24 at least
+            // (WCAG 2.5.8).
+            .flex()
+            .items_center()
+            .min_h(px(24.))
             .rounded(px(4.))
             .text_size(px(t.metrics.small))
             .font_weight(FontWeight::MEDIUM)

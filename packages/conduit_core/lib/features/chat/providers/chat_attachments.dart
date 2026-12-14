@@ -275,10 +275,7 @@ void ensureHermesSendSupportsAttachments({
 }) {
   if (!isHermesModel(selectedModel)) return;
   if (contextAttachments.isNotEmpty) {
-    throw const HermesAttachmentsUnsupportedException(
-      'Hermes cannot use OpenWebUI context attachments. Remove them or attach '
-      'a local document instead.',
-    );
+    throw const ChatContextNotTakenException();
   }
   for (final attachment in attachments ?? const <String>[]) {
     if (attachment.startsWith('data:image/') ||

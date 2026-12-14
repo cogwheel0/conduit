@@ -4,7 +4,8 @@ import os
 // The client of the phone's in-app protocol host
 // (`lib/platform/protocol_channel_host.dart`, contract in
 // `docs/internals/phone-protocol-host.md`): its control and RPC channels, a
-// session over them, and a reconnect when the session ends.
+// session over them, a reconnect when the session ends, and the byte routes
+// (`ByteRouteClient`).
 
 /// One of the host's message channels, as a Flutter `FlutterBasicMessageChannel`
 /// is: used on the main thread only.
@@ -112,11 +113,17 @@ public final class HostConnection {
     public var clientName: String
     public var clientVersion: String
     public var locale: String
+    /// What the session asks the host for (`HandshakeRequest.features`);
+    /// nil asks for nothing.
+    public var features: [String]?
 
-    public init(clientName: String, clientVersion: String, locale: String) {
+    public init(
+      clientName: String, clientVersion: String, locale: String, features: [String]? = nil
+    ) {
       self.clientName = clientName
       self.clientVersion = clientVersion
       self.locale = locale
+      self.features = features
     }
   }
 
@@ -130,6 +137,7 @@ public final class HostConnection {
 
   private let control: any HostMessageChannel<JSONValue>
   private let rpc: any HostMessageChannel<String>
+  private let byteRoutes: ByteRouteClient?
   private let identity: Identity
   private var started = false
   /// Counts the calls of `start()`, so an answer to an earlier one's `hello`
@@ -143,19 +151,25 @@ public final class HostConnection {
   private var inbound: [(message: String, reply: @MainActor (String?) -> Void)] = []
   private var draining = false
   private let signposter: OSSignposter
+  private let meter: WireMeter?
 
-  /// `signposter` takes each session's reply intervals (`RpcClient`), for
-  /// measuring.
+  /// `signposter` takes each session's reply intervals (`RpcClient`), and
+  /// `meter` counts what each session receives, for measuring. Without
+  /// `bytes`, every `fetch` fails.
   public init(
     control: any HostMessageChannel<JSONValue>,
     rpc: any HostMessageChannel<String>,
+    bytes: (any HostMessageChannel<Data>)? = nil,
     identity: Identity,
-    signposter: OSSignposter = .disabled
+    signposter: OSSignposter = .disabled,
+    meter: WireMeter? = nil
   ) {
     self.control = control
     self.rpc = rpc
+    byteRoutes = bytes.map(ByteRouteClient.init(channel:))
     self.identity = identity
     self.signposter = signposter
+    self.meter = meter
   }
 
   /// Whether calls go through now.
@@ -178,6 +192,7 @@ public final class HostConnection {
       guard let self else { return reply("") }
       self.enqueue(message, reply)
     }
+    byteRoutes?.listen()
     listening += 1
     let listening = listening
     control.send(.object(["op": .string("hello")])) { [weak self] reply in
@@ -196,6 +211,7 @@ public final class HostConnection {
     started = false
     control.setMessageHandler(nil)
     rpc.setMessageHandler(nil)
+    byteRoutes?.stop(failing: RpcError(code: .daemonUnavailable, debugMessage: "stopped"))
     hostStart = nil
     hostVersion = nil
     state = .idle
@@ -239,6 +255,22 @@ public final class HostConnection {
     try await call(method, EmptyParams())
   }
 
+  /// `GET path?query` on the host's byte routes, sessions or not: the whole
+  /// answer, refused past `limit` bytes. Fails at once while the host has
+  /// not said it is up, as `call` does; cancelling the calling task
+  /// abandons it. `path` is escaped already, as the route names it.
+  public func fetch(_ path: String, query: [String: String], limit: Int) async throws
+    -> FetchedBytes
+  {
+    if let hostVersion, hostVersion != protocolVersion {
+      throw RpcError(code: .protocolVersionMismatch, debugMessage: "host \(hostVersion)")
+    }
+    guard started, hostStart != nil, let byteRoutes else {
+      throw RpcError(code: .daemonUnavailable, debugMessage: "no host")
+    }
+    return try await byteRoutes.fetch(path, query: query, limit: limit)
+  }
+
   // MARK: Control
 
   private func receiveControl(_ message: JSONValue?) {
@@ -267,6 +299,10 @@ public final class HostConnection {
     if let live {
       end(live, telling: restarted ? .restarted : nil, reopen: false, closeOnHost: false)
     }
+    // The Dart side's byte streams went with its last start.
+    if restarted {
+      byteRoutes?.failAll(RpcError(code: .daemonUnavailable, debugMessage: "the host started again"))
+    }
     guard version == protocolVersion else {
       emit(.incompatible(hostVersion: version))
       return
@@ -277,7 +313,7 @@ public final class HostConnection {
   private func open() {
     guard started, live == nil, hostStart != nil, hostVersion == protocolVersion else { return }
     let session = Session(
-      id: "phone-\(UUID().uuidString)", connection: self, signposter: signposter)
+      id: "phone-\(UUID().uuidString)", connection: self, signposter: signposter, meter: meter)
     live = session
     emit(.opening)
     // The owner may have stopped in that event. Its close reached a host
@@ -311,7 +347,8 @@ public final class HostConnection {
       clientName: identity.clientName,
       clientVersion: identity.clientVersion,
       windowKind: .main,
-      locale: identity.locale
+      locale: identity.locale,
+      features: identity.features
     )
     do {
       let response = try await session.client.call(Methods.SystemHandshake.self, request)
@@ -436,14 +473,15 @@ private final class Session {
   let client: RpcClient
   var ready = false
 
-  init(id: String, connection: HostConnection, signposter: OSSignposter) {
+  init(id: String, connection: HostConnection, signposter: OSSignposter, meter: WireMeter?) {
     self.id = id
     let inbox = EventInbox()
     self.inbox = inbox
     client = RpcClient(
       transport: SessionTransport(session: id, connection: connection),
       onEvent: { inbox.append($0, $1) },
-      signposter: signposter
+      signposter: signposter,
+      meter: meter
     )
   }
 }

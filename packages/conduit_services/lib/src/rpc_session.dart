@@ -11,6 +11,7 @@ import 'chat_prompts_service.dart';
 import 'chats_service.dart';
 import 'composer_service.dart';
 import 'drafts_service.dart';
+import 'librechat_files_service.dart';
 import 'direct_service.dart';
 import 'web_search_service.dart';
 import 'webhooks_service.dart';
@@ -24,6 +25,9 @@ import 'models_service.dart';
 import 'servers_service.dart';
 import 'settings_service.dart';
 import 'system_service.dart';
+import 'settings_pages_service.dart';
+import 'tailscale_service.dart';
+import 'turn_frames.dart';
 import 'turns_service.dart';
 import 'valves_service.dart';
 import 'ui_requests_service.dart';
@@ -58,6 +62,8 @@ import 'admin_service.dart';
 import 'profile_service.dart';
 import 'release_notes_rpc_service.dart';
 
+part 'rpc_session_hermes_sessions.dart';
+
 /// The services that need the core. The daemon swaps in a full set when the
 /// core attaches; until then every one is null.
 final class CoreServices {
@@ -68,6 +74,7 @@ final class CoreServices {
     this.settings,
     this.chats,
     this.turns,
+    this.libreChatFiles,
     this.models,
     this.uiRequests,
     this.chatPrompts,
@@ -78,6 +85,8 @@ final class CoreServices {
     this.direct,
     this.mcp,
     this.webSearch,
+    this.tailscale,
+    this.settingsPages,
     this.notes,
     this.channels,
     this.workspace,
@@ -121,6 +130,10 @@ final class CoreServices {
   final SettingsService? settings;
   final ChatsService? chats;
   final TurnsService? turns;
+
+  /// The LibreChat copies of files a message did not send, let go with
+  /// the files held on this computer (`files.releaseHeld`).
+  final LibreChatFilesService? libreChatFiles;
   final ModelsService? models;
   final UiRequestsService? uiRequests;
   final ChatPromptsService? chatPrompts;
@@ -131,6 +144,11 @@ final class CoreServices {
   final DirectService? direct;
   final McpService? mcp;
   final WebSearchService? webSearch;
+  final TailscaleService? tailscale;
+
+  /// `settingsPages.*`: Settings as the core describes it. Null on a host
+  /// that does not offer it.
+  final SettingsPagesService? settingsPages;
   final NotesService? notes;
   final ChannelsService? channels;
   final WorkspaceService? workspace;
@@ -257,6 +275,11 @@ class RpcSession {
 
   bool get isHandshakeComplete => _handshake != null;
 
+  /// What this session holds of each answer, when its handshake asked for
+  /// [ConduitFeatures.turnDeltaAppend]; null for every other session, which
+  /// is sent each event as published.
+  TurnFrameCursor? _frames;
+
   /// Questions from the core, shared by every window. Null until the core
   /// is attached, when there is nothing to ask yet.
   UiRequestsService? get _uiRequests => _services().uiRequests;
@@ -266,6 +289,8 @@ class RpcSession {
   DirectService? get _direct => _services().direct;
   McpService? get _mcp => _services().mcp;
   WebSearchService? get _webSearch => _services().webSearch;
+  TailscaleService? get _tailscale => _services().tailscale;
+  SettingsPagesService? get _settingsPages => _services().settingsPages;
   NotesService? get _notes => _services().notes;
   ChannelsService? get _channels => _services().channels;
   WorkspaceService? get _workspace => _services().workspace;
@@ -340,6 +365,10 @@ class RpcSession {
     _hermesRooms?.forgetWindow(sessionId);
     // Its Apple engine runs nothing more; its commands are not answered.
     _apple?.forgetWindow(sessionId);
+    // The Settings pages it had open are on no screen.
+    _settingsPages?.forgetWindow(sessionId);
+    // The import it read, passwords and all, goes with it.
+    _admin?.forgetWindow(sessionId);
     // What this window was recording is kept for its next launch.
     await _recordings?.closeOwnedBy(sessionId);
     await _peer.close();
@@ -402,7 +431,7 @@ class RpcSession {
       // A closed peer still sitting in the bus is a bug, but dropping the
       // event is better than tearing down every other window's fan-out.
       if (_peer.isClosed) return;
-      sendEvent(_peer, envelope);
+      sendEvent(_peer, _frames?.rewrite(envelope) ?? envelope);
     });
 
     _on(ConduitMethodSpecs.systemHandshake, beforeHandshake: true, (request) {
@@ -419,12 +448,25 @@ class RpcSession {
         );
       }
       _handshake = request;
+      final features = request.features
+          ?.where(ConduitFeatures.all.contains)
+          .toSet()
+          .toList();
+      _frames = (features?.contains(ConduitFeatures.turnDeltaAppend) ?? false)
+          ? TurnFrameCursor()
+          : null;
       DebugLogger.info(
         'session $sessionId: ${request.clientName} ${request.clientVersion} '
         '(${request.windowKind.name}, ${request.locale})',
         scope: 'daemon/rpc',
       );
-      return _system.handshake(sessionId: sessionId, request: request);
+      final response = _system.handshake(
+        sessionId: sessionId,
+        request: request,
+      );
+      return features == null
+          ? response
+          : response.then((r) => r.copyWith(features: features));
     });
 
     _on(ConduitMethodSpecs.systemPing, (_) => _system.ping());
@@ -450,6 +492,9 @@ class RpcSession {
           );
         }
       }
+      // Every answer starts again from a reset: what catch-up sends next,
+      // and what a client that lost its place asks for by subscribing again.
+      _frames?.clear();
       final previous = _events.subscribe(sessionId, subscription);
       // A window that opens while a question is waiting sees it too.
       // Otherwise a tool approval asked before the window existed could
@@ -462,7 +507,14 @@ class RpcSession {
       }
       // And a chat already answering, or one whose answer finished before
       // the window could listen: see [TurnsService.catchUp].
-      _turns?.catchUp(sessionId, subscription, alreadySubscribed: previous);
+      // A session that holds each answer from its frames subscribes again to
+      // start them afresh, an answer that ended meanwhile too: for it no
+      // chat counts as watched already.
+      _turns?.catchUp(
+        sessionId,
+        subscription,
+        alreadySubscribed: _frames == null ? previous : const <String>{},
+      );
       // Echo the accepted filter back so the client can assert on what the
       // daemon actually stored rather than on what it hoped it sent.
       return subscription;
@@ -731,12 +783,41 @@ class RpcSession {
       (p) => _need(_admin).groupPermissions(p),
     );
     _on(
+      ConduitMethodSpecs.adminImportPreview,
+      (p) => _need(_admin).importPreview(p, window: sessionId),
+    );
+    _on(
+      ConduitMethodSpecs.adminImportRow,
+      (p) => _need(_admin).importRow(p, window: sessionId),
+    );
+    _on(
+      ConduitMethodSpecs.adminImportCheck,
+      (p) => _need(_admin).importCheck(p, window: sessionId),
+    );
+    _on(
+      ConduitMethodSpecs.adminImportCancel,
+      (p) => _need(_admin).importCancel(p, window: sessionId),
+    );
+    _on(
+      ConduitMethodSpecs.adminGroupsAccess,
+      (p) => _need(_admin).groupAccess(p),
+    );
+    _on(
       ConduitMethodSpecs.adminPermissionsDefaults,
       (p) => _need(_admin).defaultPermissions(p),
     );
     _on(
       ConduitMethodSpecs.adminPermissionsSaveDefaults,
       (p) => _need(_admin).saveDefaultPermissions(p),
+    );
+    _on(ConduitMethodSpecs.adminSettingsGet, (p) => _need(_admin).settings(p));
+    _on(
+      ConduitMethodSpecs.adminSettingsSave,
+      (p) => _need(_admin).saveSettings(p),
+    );
+    _on(
+      ConduitMethodSpecs.adminSettingsCheck,
+      (p) => _need(_admin).checkSettings(p),
     );
     _on(
       ConduitMethodSpecs.adminGroupsCreate,
@@ -899,6 +980,10 @@ class RpcSession {
       ConduitMethodSpecs.chatsLoadMoreArchived,
       (_) => _requireChats().loadMoreArchived(),
     );
+    _on(
+      ConduitMethodSpecs.chatsMarkAllRead,
+      (_) => _requireChats().markAllRead(),
+    );
     _on(ConduitMethodSpecs.chatsRefresh, (_) => _requireChats().refresh());
 
     // A null chat travels as data rather than as an error: opening a chat
@@ -906,6 +991,10 @@ class RpcSession {
     _on(
       ConduitMethodSpecs.chatsGet,
       (ref) async => ChatResult(chat: await _requireChats().get(ref.id)),
+    );
+    _on(
+      ConduitMethodSpecs.chatsLoadOlder,
+      (ref) => _requireChats().loadOlder(ref.id),
     );
     _on(
       ConduitMethodSpecs.chatsRename,
@@ -954,6 +1043,7 @@ class RpcSession {
       _shownViews.add(r.view);
       return const OkResult(ok: true);
     });
+    _on(ConduitMethodSpecs.chatsOpen, (_) => _requireTurns().openChat());
     _on(
       ConduitMethodSpecs.chatsSaveTemporary,
       (r) => _requireTurns().saveTemporary(r.id),
@@ -986,6 +1076,10 @@ class RpcSession {
     _on(
       ConduitMethodSpecs.messagesAnswerText,
       (r) => _requireChats().answerText(r),
+    );
+    _on(
+      ConduitMethodSpecs.messagesCopyText,
+      (r) => _requireChats().copyText(r),
     );
     _on(
       ConduitMethodSpecs.messagesEditAnswer,
@@ -1056,9 +1150,13 @@ class RpcSession {
       final sending = await models?.sending(r.chatId, temporary: r.temporary);
       // A turn that names no model runs with its own chat's (its pick, its
       // saved agent, else the account's default), never the account's
-      // selection of the moment, which may be another chat's agent.
-      final model =
-          r.model ?? await models?.modelFor(r.chatId, temporary: r.temporary);
+      // selection of the moment, which may be another chat's agent. The
+      // app's open chat is the exception: its model is the app composer's
+      // selection, which the turns service reads, and a model filled in
+      // here would read as a pick made by hand.
+      final model = r.openChat
+          ? r.model
+          : r.model ?? await models?.modelFor(r.chatId, temporary: r.temporary);
       final accepted = await _requireTurns().send(r.copyWith(model: model));
       if (sending != null) {
         models!.sent(sending, toChat: accepted.chatId, model: model);
@@ -1205,6 +1303,10 @@ class RpcSession {
       (r) async => _need(_mcpApps).context(r),
     );
     _on(ConduitMethodSpecs.mcpAppsClose, (r) async => _need(_mcpApps).close(r));
+    _on(
+      ConduitMethodSpecs.embedsDocument,
+      (r) async => _need(_mcpApps).embedDocument(r),
+    );
 
     // queue.*: messages queued behind a running answer.
     _on(ConduitMethodSpecs.queueGet, (r) => _requireTurns().queueGet(r.id));
@@ -1216,6 +1318,14 @@ class RpcSession {
       (r) => _requireTurns().queueSendNow(r),
     );
     _on(ConduitMethodSpecs.queueRetry, (r) => _requireTurns().queueRetry(r.id));
+    _on(
+      ConduitMethodSpecs.queueRestore,
+      (r) => _requireTurns().queueRestore(r),
+    );
+    _on(
+      ConduitMethodSpecs.queueRemoveFile,
+      (r) => _requireTurns().queueRemoveFile(r),
+    );
   }
 
   /// `intents.*`: Shortcuts' Ask Conduit and Open Chat (the Mac's App
@@ -1236,16 +1346,14 @@ class RpcSession {
   }
 
   void _registerModels() {
-    _on(ConduitMethodSpecs.composerOptions, (query) {
-      final composer = _composer;
-      if (composer == null) {
-        throw const RpcError(
-          code: ConduitErrorCodes.daemonUnavailable,
-          debugMessage: 'the core is not up yet',
-        );
-      }
-      return composer.options(query);
-    });
+    _on(
+      ConduitMethodSpecs.composerOptions,
+      (query) => _requireComposer().options(query),
+    );
+    _on(
+      ConduitMethodSpecs.composerSetTemporary,
+      (r) => _requireTurns().setTemporary(r),
+    );
     // drafts.*, mentions.*, skills.*, context.*, files.*: what the composer
     // holds and draws on.
     _on(ConduitMethodSpecs.draftsGet, (r) => _requireDrafts().get(r));
@@ -1270,16 +1378,23 @@ class RpcSession {
       ConduitMethodSpecs.filesList,
       (r) => _requireComposer().serverFiles(r.query),
     );
-    _on(ConduitMethodSpecs.composerKnowledge, (request) {
-      final composer = _composer;
-      if (composer == null) {
+    _on(ConduitMethodSpecs.filesReleaseHeld, (r) {
+      final turns = _turns;
+      if (turns == null) {
         throw const RpcError(
           code: ConduitErrorCodes.daemonUnavailable,
           debugMessage: 'the core is not up yet',
         );
       }
-      return composer.knowledge(request.query);
+      return Future.wait(<Future<Object?>>[
+        ?_services().libreChatFiles?.release(r.ids),
+        turns.releaseHeld(r),
+      ]).then((results) => results.last! as OkResult);
     });
+    _on(
+      ConduitMethodSpecs.composerKnowledge,
+      (request) => _requireComposer().knowledge(request.query),
+    );
 
     // direct.*.
     _on(ConduitMethodSpecs.directList, (_) => _requireDirect().list());
@@ -1338,6 +1453,46 @@ class RpcSession {
       (_) async => _requireWebSearch().get(),
     );
     _on(ConduitMethodSpecs.webSearchSet, (p) => _requireWebSearch().set(p));
+
+    // tailscale.*.
+    _on(ConduitMethodSpecs.tailscaleGet, (_) => _requireTailscale().get());
+    _on(
+      ConduitMethodSpecs.tailscaleConfigure,
+      (p) => _requireTailscale().configure(p),
+    );
+    _on(
+      ConduitMethodSpecs.tailscaleConnect,
+      (_) => _requireTailscale().connect(),
+    );
+    _on(
+      ConduitMethodSpecs.tailscaleDisconnect,
+      (_) => _requireTailscale().disconnect(),
+    );
+    _on(
+      ConduitMethodSpecs.tailscaleLogout,
+      (_) => _requireTailscale().logout(),
+    );
+    _on(
+      ConduitMethodSpecs.tailscaleRefresh,
+      (_) => _requireTailscale().refresh(),
+    );
+    _on(
+      ConduitMethodSpecs.tailscaleWebviewProxy,
+      (p) => _requireTailscale().webviewProxy(p),
+    );
+
+    // settingsPages.*.
+    _on(
+      ConduitMethodSpecs.settingsPagesOpen,
+      (p) => _need(_settingsPages).open(sessionId, p),
+    );
+    _on(
+      ConduitMethodSpecs.settingsPagesAct,
+      (p) => _need(_settingsPages).act(sessionId, p),
+    );
+    _on(ConduitMethodSpecs.settingsPagesLeave, (p) {
+      _need(_settingsPages).leave(sessionId, p);
+    });
 
     // channels.*.
     const ok = OkResult(ok: true);
@@ -1427,32 +1582,7 @@ class RpcSession {
     _on(ConduitMethodSpecs.hermesStatus, (_) => _requireHermes().status());
     _on(ConduitMethodSpecs.hermesSignIn, (p) => _requireHermes().signIn(p));
     _on(ConduitMethodSpecs.hermesSignOut, (_) => _requireHermes().signOut());
-    _on(ConduitMethodSpecs.hermesSessions, (_) => _requireHermes().sessions());
-    _on(
-      ConduitMethodSpecs.hermesRenameSession,
-      (p) => _requireHermes().rename(p),
-    );
-    _on(
-      ConduitMethodSpecs.hermesDeleteSession,
-      (p) => _requireHermes().delete(p.id),
-    );
-    _on(
-      ConduitMethodSpecs.hermesForkSession,
-      (p) => _requireHermes().fork(p.id),
-    );
-    _on(
-      ConduitMethodSpecs.hermesSessionsUpdate,
-      (p) => _requireHermes().update(p),
-    );
-    _on(
-      ConduitMethodSpecs.hermesSessionsContinue,
-      (p) => _requireHermes().continueChat(p),
-    );
-    _on(ConduitMethodSpecs.hermesHiddenList, (_) => _requireHermes().hidden());
-    _on(
-      ConduitMethodSpecs.hermesSessionsSearch,
-      (p) => _requireHermes().search(p),
-    );
+    _registerHermesSessions();
     _on(
       ConduitMethodSpecs.hermesRollbackList,
       (p) => _requireHermes().checkpoints(p),
@@ -1523,6 +1653,26 @@ class RpcSession {
     _on(
       ConduitMethodSpecs.hermesGatewayModelSet,
       (r) => _need(_hermesAdmin).setGatewayModel(r),
+    );
+    _on(
+      ConduitMethodSpecs.hermesGatewayFallbacksGet,
+      (_) => _need(_hermesAdmin).gatewayFallbacks(),
+    );
+    _on(
+      ConduitMethodSpecs.hermesGatewayFallbacksSet,
+      (r) => _need(_hermesAdmin).setGatewayFallbacks(r),
+    );
+    _on(
+      ConduitMethodSpecs.hermesGatewayTasksGet,
+      (_) => _need(_hermesAdmin).gatewayTasks(),
+    );
+    _on(
+      ConduitMethodSpecs.hermesGatewayTasksSet,
+      (r) => _need(_hermesAdmin).setGatewayTask(r),
+    );
+    _on(
+      ConduitMethodSpecs.hermesGatewayTasksUseMainForAll,
+      (r) => _need(_hermesAdmin).useMainModelForAllTasks(r),
     );
     _on(
       ConduitMethodSpecs.hermesJobsRuns,
@@ -1690,6 +1840,10 @@ class RpcSession {
       ConduitMethodSpecs.hermesRoomsUnwatch,
       (r) => _need(_hermesRooms).unwatch(sessionId, r.roomId),
     );
+    _on(ConduitMethodSpecs.hermesRoomsUnlist, (_) {
+      _need(_hermesRooms).unlist(sessionId);
+      return const OkResult(ok: true);
+    });
     _on(ConduitMethodSpecs.hermesRoomsSend, (r) => _need(_hermesRooms).send(r));
     _on(
       ConduitMethodSpecs.hermesRoomsStop,
@@ -2152,6 +2306,13 @@ class RpcSession {
 
   WebSearchService _requireWebSearch() =>
       _webSearch ??
+      (throw const RpcError(
+        code: ConduitErrorCodes.daemonUnavailable,
+        debugMessage: 'the core is not up yet',
+      ));
+
+  TailscaleService _requireTailscale() =>
+      _tailscale ??
       (throw const RpcError(
         code: ConduitErrorCodes.daemonUnavailable,
         debugMessage: 'the core is not up yet',

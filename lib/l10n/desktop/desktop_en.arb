@@ -988,6 +988,38 @@
   "@desktopShareFailed": {
     "description": "Toast when a chat’s share link could not be made."
   },
+  "desktopShareChatCopyOnly": "This link shows the chat as it was when it was shared. You can copy it, but your account can't update it.",
+  "@desktopShareChatCopyOnly": {
+    "description": "Share Chat, when the account may not make or update the chat's link: the link there can still be copied as it is."
+  },
+  "desktopShareChatOnDevice": "This chat is kept on this Mac, so there's no server to make a link on.",
+  "@desktopShareChatOnDevice": {
+    "description": "Share Chat, in place of its controls, for a chat kept only on this Mac (a Direct connection or an Apple model): no server holds it."
+  },
+  "desktopShareChatOnDevicePc": "This chat is kept on this computer, so there's no server to make a link on.",
+  "@desktopShareChatOnDevicePc": {
+    "description": "The Mac's desktopShareChatOnDevice on Windows and Linux (\"this computer\" for \"this Mac\")."
+  },
+  "desktopShareChatTemporary": "Temporary chats aren't saved, so they can't have a link.",
+  "@desktopShareChatTemporary": {
+    "description": "Share Chat, in place of its controls, for a temporary chat."
+  },
+  "desktopShareChatHermes": "Hermes chats can't be shared with a link.",
+  "@desktopShareChatHermes": {
+    "description": "Share Chat, in place of its controls, for a Hermes agent's chat: Hermes makes no share links."
+  },
+  "desktopShareChatReadOnly": "This chat was shared with you. Only its owner can make a link to it.",
+  "@desktopShareChatReadOnly": {
+    "description": "Share Chat, in place of its controls, for another person's chat reached through a folder they shared."
+  },
+  "desktopShareChatUnsupported": "This chat can't be shared here.",
+  "@desktopShareChatUnsupported": {
+    "description": "Share Chat, when the server refuses to share the chat for a reason the app has no sentence for."
+  },
+  "desktopShareChatAccountChanged": "The account changed while sharing. Open Share Chat again.",
+  "@desktopShareChatAccountChanged": {
+    "description": "Share Chat, when another account took over while the link was being read or made."
+  },
   "desktopLoadMore": "Load More",
   "@desktopLoadMore": {
     "description": "Button at the end of the sidebar that loads older chats."
@@ -1293,6 +1325,123 @@
   "@desktopHermesFilesOnlyInHermesChats": {
     "description": "Notice when files are added on the desktop (with +, a drop, a paste or Open With) for a Hermes agent in a chat that is not a Hermes chat of its own, such as an Open WebUI chat: that chat is stored on its server with its files, so the files are refused. 'Hermes' is a product name; keep it."
   },
+  "desktopAttachmentWaiting": "Waiting for model",
+  "@desktopAttachmentWaiting": {
+    "description": "Short line under an attachment in the desktop composer, in place of its size, while the file is read and kept until the core says where the next message's files go (its model is still being chosen or confirmed): Send waits. Keep it short: the chip shows about 18 characters."
+  },
+  "desktopFilesRefusedForMessage": "This model can't take this message now, so no files go with it. Choose another model.",
+  "@desktopFilesRefusedForMessage": {
+    "description": "Notice when files are added on the desktop for a message the chosen model cannot take now (for example a Direct connection that is no longer available): no file is taken or sent. Says what to do."
+  },
+  "desktopHeldFilesNotCompared": "A file kept on this computer goes only with one model's own request, so this message can't go to a comparison. Remove the comparison or the file.",
+  "@desktopHeldFilesNotCompared": {
+    "description": "Notice when Send is pressed on the desktop with Compare Models chosen and a file held on this computer for a Direct or Apple model: such a file goes only with that one model's own request, so nothing is sent. Says what to do."
+  },
+  "desktopDirectFileUnsupported": "This model can't read {name}. Attach a text file or a Word (.docx) document instead.",
+  "@desktopDirectFileUnsupported": {
+    "description": "Notice when a file added on the desktop for a Direct or Apple model is a kind the model cannot read. {name} is the file name. Says what to do.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopDirectFileTooManyDocuments": "{count, plural, =1{This model takes 1 document per message. Remove it to add another.} other{This model takes up to {count} documents per message. Remove one to add another.}}",
+  "@desktopDirectFileTooManyDocuments": {
+    "description": "Notice when a document added on the desktop would pass a Direct or Apple model's limit of documents per message. {count} is the limit. Says what to do.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopDirectFileDocumentTooLarge": "{name} is too large for this model. Attach a smaller document.",
+  "@desktopDirectFileDocumentTooLarge": {
+    "description": "Notice when a document added on the desktop is larger than a Direct or Apple model takes. {name} is the file name. Says what to do.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopDirectFilePdfsTooLarge": "These PDFs are too large together for this model. Remove one to add another.",
+  "@desktopDirectFilePdfsTooLarge": {
+    "description": "Notice when the PDFs attached on the desktop for a Direct model that reads PDFs would pass its total size limit. Says what to do."
+  },
+  "desktopDirectFileNoImages": "This model doesn't read pictures. Remove the picture, or choose a model that reads them.",
+  "@desktopDirectFileNoImages": {
+    "description": "Notice when a picture is added on the desktop for a Direct or Apple model that does not read pictures. Says what to do."
+  },
+  "desktopDirectFileTooManyImages": "{count, plural, =1{This model takes 1 picture per message. Remove it to add another.} other{This model takes up to {count} pictures per message. Remove one to add another.}}",
+  "@desktopDirectFileTooManyImages": {
+    "description": "Notice when a picture added on the desktop would pass a Direct or Apple model's limit of pictures per message. {count} is the limit. Says what to do.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopDirectFileImagesTooLarge": "This message's pictures are over 20 MB together. Remove one, or attach smaller pictures.",
+  "@desktopDirectFileImagesTooLarge": {
+    "description": "Notice when the pictures attached on the desktop for a Direct or Apple model would pass 20 MB in total. The desktop sends pictures as they are (it does not scale them down), so it says what to do instead."
+  },
+  "desktopAttachmentLeftOut": "{name} was attached for another model, so it stays out of this message. Remove it, or choose Try Again to attach it for this one.",
+  "@desktopAttachmentLeftOut": {
+    "description": "Notice when a file attached on the desktop stays out of the next message because that message now goes to another model or backend than the one the file was attached (or held) for. {name} is the file name. Says what to do: Try Again is the button on the file's chip.",
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "desktopFilesVerdictUnavailable": "Conduit couldn't check what this model takes, so this message waits. It will try again.",
+  "@desktopFilesVerdictUnavailable": {
+    "description": "Notice when the desktop could not read what the next message's model takes: where its attached files go (a Direct model's, an Open WebUI model's or a Hermes agent's) or whether it takes its notes and knowledge. The message waits in the draft (files already on the server stay there), nothing is sent, and the check is tried again on its own."
+  },
+  "desktopAttachmentHeldUntilSent": "Held until sent",
+  "@desktopAttachmentHeldUntilSent": {
+    "description": "Short line under an attachment in the desktop composer, in place of its size, for a file held on this computer until the message is sent (a Direct or Apple model's file); the chip's tooltip says where it then goes. Keep it short: the chip shows about 18 characters."
+  },
+  "desktopAttachmentHeldFor": "Held on this Mac. Goes to {connection} with your message.",
+  "@desktopAttachmentHeldFor": {
+    "description": "Tooltip and accessible description of a held attachment chip in the desktop composer: the file stays on this computer until Send, then goes with the message to the Direct connection named {connection}, which may be a remote provider.",
+    "placeholders": {
+      "connection": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopAttachmentHeldForPc": "Held on this computer. Goes to {connection} with your message.",
+  "@desktopAttachmentHeldForPc": {
+    "description": "The Mac's desktopAttachmentHeldFor on Windows and Linux (\"this computer\" for \"this Mac\").",
+    "placeholders": {
+      "connection": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopAttachmentHeldForModel": "Held on this Mac. Goes to the model's provider with your message.",
+  "@desktopAttachmentHeldForModel": {
+    "description": "As desktopAttachmentHeldFor, when the Direct connection's name is not known."
+  },
+  "desktopAttachmentHeldForModelPc": "Held on this computer. Goes to the model's provider with your message.",
+  "@desktopAttachmentHeldForModelPc": {
+    "description": "The Mac's desktopAttachmentHeldForModel on Windows and Linux (\"this computer\" for \"this Mac\")."
+  },
+  "desktopAttachmentHeldForApple": "Held on this Mac. Goes to Apple's on-device model with your message.",
+  "@desktopAttachmentHeldForApple": {
+    "description": "Tooltip and accessible description of a held attachment chip for Apple's on-device model: the file is kept on this computer and goes to that model with the message. It must not say the file never leaves the Mac: a chat kept on an Open WebUI server keeps the message, the file's text included."
+  },
+  "desktopAttachmentNotForThisModel": "Not for this model",
+  "@desktopAttachmentNotForThisModel": {
+    "description": "Short line under an attachment in the desktop composer, in place of its size, when it is left out because the next message's model does not take it: a message the model cannot take now, a file sent to a LibreChat server for a message that goes elsewhere now, or a file kept on this computer for another Direct or Apple model (Try Again sends it where the message goes now). Keep it short: the chip shows about 18 characters."
+  },
+  "desktopAttachmentOpenWebUiOnly": "Open WebUI only",
+  "@desktopAttachmentOpenWebUiOnly": {
+    "description": "Short line under an attachment in the desktop composer, in place of its size, when the file was uploaded to Open WebUI but the next message now goes to another kind of model: it is left out and goes only with a message to an Open WebUI model. 'Open WebUI' is a product name; keep it. Keep it short: the chip shows about 18 characters."
+  },
+  "desktopSendBlockedByFailedAttachment": "Remove the files that couldn't be attached, or try them again.",
+  "@desktopSendBlockedByFailedAttachment": {
+    "description": "Tooltip on the desktop composer's Send button when it is disabled because an attachment shown in the composer failed or was refused: the message is not sent without it."
+  },
   "desktopAttachmentsUploading": "Waiting for attachments to finish",
   "@desktopAttachmentsUploading": {
     "description": "Shown when the desktop send button is pressed while an attachment is still uploading."
@@ -1323,16 +1472,16 @@
   },
   "desktopSyncing": "Syncing…",
   "@desktopSyncing": {
-    "description": "Shown in the desktop sidebar footer while conversations are syncing and the progress is unknown."
+    "description": "The desktop sidebar's sync caption, at the bottom of the sidebar, while conversations are syncing and the progress is unknown."
   },
   "desktopSyncingPercent": "Syncing… {percent}%",
   "@desktopSyncingPercent": {
-    "description": "Shown in the desktop sidebar footer while conversations are syncing. {percent} is 0 to 100.",
+    "description": "The desktop sidebar's sync caption, at the bottom of the sidebar, while conversations are syncing. {percent} is 0 to 100.",
     "placeholders": { "percent": { "type": "int" } }
   },
   "desktopSyncFailed": "Sync Failed",
   "@desktopSyncFailed": {
-    "description": "Shown in the desktop sidebar footer when the last sync failed. The error is in its tooltip."
+    "description": "The desktop sidebar's sync caption, at the bottom of the sidebar, when the last sync failed."
   },
   "desktopTemporaryHint": "Not saved. It disappears when you close the app.",
   "@desktopTemporaryHint": {
@@ -1819,6 +1968,15 @@
   "desktopRemoveFromQueue": "Remove from Queue",
   "@desktopRemoveFromQueue": {
     "description": "Button and tooltip on a queued message that takes it out of the queue, in Title Case."
+  },
+  "desktopEditQueuedMessage": "Edit {message}",
+  "@desktopEditQueuedMessage": {
+    "description": "Accessible name of a queued message's Edit button, naming the message it edits (its tooltip stays Edit).",
+    "placeholders": {
+      "message": {
+        "type": "String"
+      }
+    }
   },
   "desktopSavedAsNote": "Saved as a note.",
   "@desktopSavedAsNote": {
@@ -3254,7 +3412,14 @@
   },
   "desktopAllNotes": "All Notes",
   "@desktopAllNotes": {
-    "description": "The Notes section's first sidebar row and the title of its pane: every note, searchable, in time groups. Title Case."
+    "description": "The title of the notes list pane, which the sidebar's Notes row opens: every note, searchable, in time groups. Title Case."
+  },
+  "desktopNoNoteSelected": "No note selected",
+  "@desktopNoNoteSelected": {"description": "What the note area beside All Notes says while no note is open (the desktop's two-column Notes)."},
+  "desktopNotesCount": "{count, plural, =1{1 note} other{{count} notes}}",
+  "@desktopNotesCount": {
+    "description": "How many notes the account has, under the Notes title over the desktop's notes list.",
+    "placeholders": { "count": { "type": "int", "example": "5" } }
   },
   "desktopMenuSettings": "Settings…",
   "@desktopMenuSettings": {
@@ -3351,6 +3516,10 @@
   "desktopStoreUnreadableBody": "The data on this Mac was saved with a key Conduit no longer has, usually by an earlier version. Click “Reset Local Data” to start fresh. The old folder is kept under a new name; nothing is deleted.",
   "@desktopStoreUnreadableBody": {
     "description": "Explains the unreadable-data screen and what Reset local data does."
+  },
+  "desktopStoreUnreadableBodyPc": "The data on this computer was saved with a key Conduit no longer has, usually by an earlier version. Click “Reset Local Data” to start fresh. The old folder is kept under a new name; nothing is deleted.",
+  "@desktopStoreUnreadableBodyPc": {
+    "description": "The Mac's desktopStoreUnreadableBody on Windows and Linux (\"this computer\" for \"this Mac\")."
   },
   "desktopNoSecretServiceTitle": "Conduit Can't Find a Keyring",
   "@desktopNoSecretServiceTitle": {
@@ -3454,6 +3623,10 @@
   "@desktopSettingsDirectTab": {
     "description": "Settings tab for direct (OpenAI-compatible) connections."
   },
+  "desktopSettingsConnectionsTab": "Connections",
+  "@desktopSettingsConnectionsTab": {
+    "description": "Settings: the category listing every connection (Open WebUI servers, Direct connections, Hermes), each opening its own page."
+  },
   "desktopSettingsDataTab": "Data",
   "@desktopSettingsDataTab": {
     "description": "Settings tab about local data and storage."
@@ -3486,13 +3659,13 @@
   "@desktopDensity": {
     "description": "Row title: how tightly rows and text are packed."
   },
-  "desktopDensityCompact": "Compact",
-  "@desktopDensityCompact": {
-    "description": "Density option: smaller rows and text."
+  "desktopDensityStandard": "Standard",
+  "@desktopDensityStandard": {
+    "description": "Density option: the default rows and text, sized for a pointer (15 pt text, 32 pt rows)."
   },
   "desktopDensityComfortable": "Comfortable",
   "@desktopDensityComfortable": {
-    "description": "Density option: larger rows and text."
+    "description": "Density option: the phone's larger rows and text (17 pt text, 44 pt rows)."
   },
   "desktopLanguageSystem": "System ({language})",
   "@desktopLanguageSystem": {
@@ -3766,6 +3939,10 @@
   "@desktopDirectOllamaUrlHelp": {
     "description": "Help under the server address of an Ollama Direct connection."
   },
+  "desktopDirectOllamaUrlHelpPc": "Ollama on this computer listens at http://localhost:11434. For Ollama Cloud, use https://ollama.com with an API key.",
+  "@desktopDirectOllamaUrlHelpPc": {
+    "description": "Settings › Direct Connections, Ollama’s server address help on Windows and Linux: the Mac's desktopDirectOllamaUrlHelp with \"this computer\" for \"this Mac\"."
+  },
   "desktopDirectSecretsStayBehind": "This is a different server: the saved key and headers stay with the old one. Enter them again to use them here.",
   "@desktopDirectSecretsStayBehind": {
     "description": "Help under a Direct connection's address once it was changed to another server while a key or headers are saved."
@@ -3995,13 +4172,17 @@
   "@desktopMcpDeleteMessage": {
     "description": "Message of the alert confirming an MCP server's deletion."
   },
+  "desktopMcpDeleteMessagePc": "The server, its token and its approvals are removed from this computer.",
+  "@desktopMcpDeleteMessagePc": {
+    "description": "The Mac's desktopMcpDeleteMessage on Windows and Linux (\"this computer\" for \"this Mac\")."
+  },
   "desktopOllamaModels": "Models",
   "@desktopOllamaModels": {
     "description": "Section title over an Ollama connection's models in its editor sheet."
   },
   "desktopOllamaModelsFailed": "This server's models couldn't be listed.",
   "@desktopOllamaModelsFailed": {
-    "description": "Shown when an Ollama server's model list can't be read."
+    "description": "Shown when an Ollama server's model list can't be read; also in the Admin Panel's model lists (Settings › Models, a group's General tab), with Try Again, when the Open WebUI server's models couldn't be read."
   },
   "desktopOllamaInMemory": "In Memory",
   "@desktopOllamaInMemory": {
@@ -4106,6 +4287,16 @@
       }
     }
   },
+  "desktopCopyAnswer": "Copy Answer",
+  "@desktopCopyAnswer": {"description": "Accessible name of the Copy button under an answer (its tooltip stays \"Copy\")."},
+  "desktopCopyMessage": "Copy Message",
+  "@desktopCopyMessage": {"description": "Accessible name of the Copy button beside a message you sent (its tooltip stays \"Copy\")."},
+  "desktopEditMessage": "Edit Message",
+  "@desktopEditMessage": {"description": "Accessible name of the Edit button beside a message you sent (its tooltip stays \"Edit\")."},
+  "desktopMoreActionsForAnswer": "More Actions for Answer",
+  "@desktopMoreActionsForAnswer": {"description": "Accessible name of the … button under an answer (its tooltip stays \"More\")."},
+  "desktopMoreActionsForMessage": "More Actions for Message",
+  "@desktopMoreActionsForMessage": {"description": "Accessible name of the … button beside a message you sent (its tooltip stays \"More\")."},
   "desktopNewFolder": "New Folder",
   "@desktopNewFolder": {
     "description": "Sidebar button that creates a folder."
@@ -4360,6 +4551,33 @@
   "@desktopSynced": {
     "description": "The desktop sidebar's sync status when every conversation is synced."
   },
+  "desktopHermesCaptionConnected": "{connection} · connected",
+  "@desktopHermesCaptionConnected": {
+    "description": "The desktop sidebar's caption at the bottom of the sidebar when Hermes is the only backend and its connection answers. {connection} is the Hermes connection's name.",
+    "placeholders": { "connection": { "type": "String" } }
+  },
+  "desktopHermesCaptionUnreachable": "{connection} · can't connect",
+  "@desktopHermesCaptionUnreachable": {
+    "description": "The desktop sidebar's caption at the bottom of the sidebar when Hermes is the only backend and its connection does not answer. {connection} is the Hermes connection's name.",
+    "placeholders": { "connection": { "type": "String" } }
+  },
+  "desktopHermesMcpToolsOnTitle": "Tools On",
+  "@desktopHermesMcpToolsOnTitle": {
+    "description": "On the desktop's Hermes Capabilities page, the switch on an MCP server's detail that offers its tools to the agent in new sessions."
+  },
+  "desktopHermesCapabilitiesLink": "Skills, Toolsets and MCP Servers",
+  "@desktopHermesCapabilitiesLink": {
+    "description": "A row in the desktop's Settings › Hermes that opens the Capabilities page in the main window, where the agent's skills, toolsets and MCP servers are."
+  },
+  "desktopHermesCapabilitiesSearch": "Search capabilities",
+  "@desktopHermesCapabilitiesSearch": {
+    "description": "The placeholder of the search field on the desktop's Hermes Capabilities page, which finds skills, toolsets and MCP servers by name or description."
+  },
+  "desktopBackTo": "Back to {page}",
+  "@desktopBackTo": {
+    "description": "The accessible name and tooltip of a back control on a desktop page whose detail is shown over its list, such as the Hermes Capabilities page in a narrow window. {page} is the list's name, such as MCP Servers.",
+    "placeholders": { "page": { "type": "String" } }
+  },
   "desktopChatChangeFailed": "That change didn't go through.",
   "@desktopChatChangeFailed": {
     "description": "A toast when renaming, pinning, archiving, moving or deleting a conversation failed (the reason goes to the log). One sentence: when the failure is retryable the toast carries its own Try Again button, so the text never asks again."
@@ -4367,6 +4585,15 @@
   "desktopBulkPartlyFailed": "{count, plural, =1{1 chat couldn't be changed.} other{{count} chats couldn't be changed.}}",
   "@desktopBulkPartlyFailed": {
     "description": "A toast when a change to several chosen conversations failed for some of them.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "desktopHermesMarkAllReadPartly": "{count, plural, =1{1 chat couldn't be marked as read.} other{{count} chats couldn't be marked as read.}}",
+  "@desktopHermesMarkAllReadPartly": {
+    "description": "A toast after Mark All as Read on Hermes's side of the sidebar when the Hermes server would not mark some chats as read; they keep their unread dot.",
     "placeholders": {
       "count": {
         "type": "int"
@@ -4606,7 +4833,7 @@
   },
   "desktopChannelSendFailed": "Your message wasn't sent.",
   "@desktopChannelSendFailed": {
-    "description": "Toast when a channel message was not sent."
+    "description": "Said when a message was not sent: as a toast for a channel message, and under a chat message whose send was refused while it was being prepared (the message stays in the chat with Try Again)."
   },
   "desktopChannelEditFailed": "Your edit wasn't saved.",
   "@desktopChannelEditFailed": {
@@ -5199,7 +5426,7 @@
   },
   "desktopSyncNow": "Sync Now",
   "@desktopSyncNow": {
-    "description": "The sidebar's sync button: its name and tooltip (the sync status follows in the tooltip)."
+    "description": "An item of the desktop account menu (the account monogram at the top of the sidebar) that reads every list from the server again. Title Case, as a menu item."
   },
   "desktopPaletteClay": "Clay",
   "@desktopPaletteClay": {
@@ -5561,6 +5788,34 @@
   "@desktopHermesNewRoomMenu": {
     "description": "Menu item (the Rooms heading's and a room's context menu) that opens the sheet making a new Hermes Group Chat."
   },
+  "desktopHermesListFilter": "Filter",
+  "@desktopHermesListFilter": {
+    "description": "Accessible name of the filter button on the Conversations heading of the Hermes sidebar list; it opens the menu with Show Archived and Show Scheduled Runs."
+  },
+  "desktopHermesShowArchived": "Show Archived",
+  "@desktopHermesShowArchived": {
+    "description": "Checkmark item in the Hermes sidebar list's filter menu: lists the archived Hermes sessions in their own section after the conversations."
+  },
+  "desktopChatsShowActive": "Active Chats",
+  "@desktopChatsShowActive": {
+    "description": "Checkmark item in the menu of the sidebar's Chats heading (its \"…\" button, or a right-click on the heading): the Chats section lists the active chats, not the archived ones. One of three choices with Archived Chats and All Chats, as Open WebUI's chat list menu has them."
+  },
+  "desktopChatsShowArchived": "Archived Chats",
+  "@desktopChatsShowArchived": {
+    "description": "Checkmark item in the menu of the sidebar's Chats heading: the Chats section lists only the archived chats."
+  },
+  "desktopChatsShowAll": "All Chats",
+  "@desktopChatsShowAll": {
+    "description": "Checkmark item in the menu of the sidebar's Chats heading: the Chats section lists the active chats, then the archived ones under their own Archived heading."
+  },
+  "desktopMarkAllRead": "Mark All as Read",
+  "@desktopMarkAllRead": {
+    "description": "Item in the menu of the sidebar's Chats heading (its \"…\" button, or a right-click on the heading), after the choice of which chats show: marks the account's active chats read, as Open WebUI's Mark all as read does, so no unread dot is left on them. Offered only while something is unread."
+  },
+  "desktopMenuHermesShowArchived": "Show Archived Hermes Chats",
+  "@desktopMenuHermesShowArchived": {
+    "description": "Checkmark item in the View menu (and its counterpart off the Mac), shown while Hermes is set up: lists the archived Hermes sessions in their own section of the sidebar. The menu bar's way to the Hermes list's Show Archived filter."
+  },
   "desktopHermesRoomInfoMenu": "Room Info…",
   "@desktopHermesRoomInfoMenu": {
     "description": "Menu item and toolbar button that opens a Hermes Group Chat's Room Info sheet (purpose, notes, who answers, its bots)."
@@ -5804,9 +6059,17 @@
   "@desktopOnThisMac": {
     "description": "Settings › Audio: the speech engine that runs on this Mac (the phone's \"On Device\"); Settings › Direct Connections: the section of connections kept on this Mac. Title Case."
   },
+  "desktopOnThisMacPc": "On This Computer",
+  "@desktopOnThisMacPc": {
+    "description": "The Mac's desktopOnThisMac on Windows and Linux (\"this computer\" for \"this Mac\"): the speech engine that runs on this computer, and the section of Direct connections kept on it. Title Case."
+  },
   "desktopSttEngineWhisper": "Whisper on This Mac",
   "@desktopSttEngineWhisper": {
     "description": "Settings › Audio › Speech Recognition: the choice that transcribes with a downloaded Whisper model on this Mac. Whisper is a product name."
+  },
+  "desktopSttEngineWhisperPc": "Whisper on This Computer",
+  "@desktopSttEngineWhisperPc": {
+    "description": "The Mac's desktopSttEngineWhisper on Windows and Linux (\"this computer\" for \"this Mac\")."
   },
   "desktopSpeechRecognition": "Speech Recognition",
   "@desktopSpeechRecognition": {
@@ -5837,6 +6100,14 @@
   "desktopServerSpeechUnavailable": "This server doesn’t speak text. Choose On This Mac to hear answers.",
   "@desktopServerSpeechUnavailable": {
     "description": "Settings › Audio, under Text to Speech when Server is chosen but the server does not speak."
+  },
+  "desktopServerSpeechUnavailablePc": "This server doesn’t speak text, and Conduit can’t speak on this computer yet.",
+  "@desktopServerSpeechUnavailablePc": {
+    "description": "Settings › Audio, under Text to Speech on Windows and Linux when the server does not speak. It names no engine to choose: off the Mac, Conduit's on-device speech can't speak yet, so the Mac's \"Choose On This Mac\" would send people to an engine that stays silent."
+  },
+  "desktopServerDoesNotSpeak": "This server doesn’t speak text.",
+  "@desktopServerDoesNotSpeak": {
+    "description": "Settings › Voice › Text to Speech: the reason the Server speech engine is unavailable (it is drawn disabled), as its tooltip and what VoiceOver reads with it, when the server cannot speak text. Same words on every OS."
   },
   "desktopRealtimeVoice": "Realtime Voice",
   "@desktopRealtimeVoice": {
@@ -5973,6 +6244,18 @@
   "@desktopHermesHiddenChatsFooter": {
     "description": "Footer under the list of hidden Hermes chats in the Hidden Chats pane."
   },
+  "desktopHermesHiddenChatsFooterPc": "Chats hidden from the Hermes list on this computer. Click one to open it, or unhide it to list it again.",
+  "@desktopHermesHiddenChatsFooterPc": {
+    "description": "The Mac's desktopHermesHiddenChatsFooter on Windows and Linux (\"this computer\" for \"this Mac\")."
+  },
+  "desktopHermesHiddenChatsEmpty": "No chats hidden on this Mac.",
+  "@desktopHermesHiddenChatsEmpty": {
+    "description": "Hidden Chats pane (Hermes) when no chats are hidden: on the Mac, \"this Mac\", as the pane's footer says (the phone's hermesHiddenChatsEmpty says \"this device\")."
+  },
+  "desktopHermesHiddenChatsEmptyPc": "No chats hidden on this computer.",
+  "@desktopHermesHiddenChatsEmptyPc": {
+    "description": "The Mac's desktopHermesHiddenChatsEmpty on Windows and Linux (\"this computer\" for \"this Mac\")."
+  },
   "desktopHermesSessionsFailed": "Couldn't load Hermes chats.",
   "@desktopHermesSessionsFailed": {
     "description": "Sidebar hint in the Hermes section when the session list could not be read; a Try Again button follows."
@@ -6030,6 +6313,10 @@
   "desktopWidgetAsk": "Ask Conduit",
   "@desktopWidgetAsk": {
     "description": "The desktop widget's field-like bar that opens Quick Ask (the phone widget's Ask Conduit pill). No ellipsis."
+  },
+  "desktopScheduledTasksDescriptionPc": "Your Open WebUI server runs these tasks on its own schedule, even while this computer is offline.",
+  "@desktopScheduledTasksDescriptionPc": {
+    "description": "The Mac's desktopScheduledTasksDescription on Windows and Linux (\"this computer\" for \"this Mac\")."
   },
   "desktopWidgetNewChat": "New Chat",
   "@desktopWidgetNewChat": {
@@ -6353,6 +6640,10 @@
   "@desktopHermesMcpKeyHelp": {
     "description": "Help under an MCP server's API key field."
   },
+  "desktopHermesMcpKeyHelpPc": "Sent to the server as a bearer token. Hermes keeps it, not this computer.",
+  "@desktopHermesMcpKeyHelpPc": {
+    "description": "The Mac's desktopHermesMcpKeyHelp on Windows and Linux (\"this computer\" for \"this Mac\")."
+  },
   "desktopHermesMcpApiKeyTitle": "API Key for {name}",
   "@desktopHermesMcpApiKeyTitle": {
     "description": "Title of the sheet that sets an MCP server's API key.",
@@ -6474,6 +6765,10 @@
   "desktopHermesDashboardHeadersUnsupported": "Dashboard sign-in can't send custom headers on this Mac. Use a session token, or remove the headers.",
   "@desktopHermesDashboardHeadersUnsupported": {
     "description": "Shown in the Hermes connection editor when Dashboard sign-in is chosen for a connection with custom headers, which the sign-in window cannot send."
+  },
+  "desktopHermesDashboardHeadersUnsupportedPc": "Dashboard sign-in can't send custom headers on this computer. Use a session token, or remove the headers.",
+  "@desktopHermesDashboardHeadersUnsupportedPc": {
+    "description": "The Mac's desktopHermesDashboardHeadersUnsupported on Windows and Linux (\"this computer\" for \"this Mac\")."
   },
   "desktopHermesNativeHeadersUnsupported": "Hermes Sign-In can't send custom headers. Use a session token, or remove the headers.",
   "@desktopHermesNativeHeadersUnsupported": {"description": "Note under Hermes Sign-In in a Hermes connection editor when access headers are set: the Mac's Hermes Sign-In (in the browser) cannot send them. Hermes Sign-In and Session Token are the names of two sign-in choices beside it."},
@@ -6906,6 +7201,10 @@
   "desktopClearStatus": "Clear Status",
   "@desktopClearStatus": {
     "description": "Button in the desktop app's Settings › Profile › Status that removes the account's status."
+  },
+  "desktopSetStatusEllipsis": "Set Status…",
+  "@desktopSetStatusEllipsis": {
+    "description": "Item in the desktop app's account menu (the account at the bottom of the sidebar) for an account with no status: opens Settings › Profile, where the status is set. Title Case, with an ellipsis as it opens a window."
   },
   "desktopStatusUpdated": "Status updated.",
   "@desktopStatusUpdated": {
@@ -7509,6 +7808,14 @@
   "@desktopAccountApiKeyCreated": {"description": "Toast after a new API key was made."},
   "desktopAccountApiKeyDeleted": "API key deleted.",
   "@desktopAccountApiKeyDeleted": {"description": "Toast after the API key was deleted."},
+  "desktopAccountApiKeyShownOnce": "Copy this key now. It won’t be shown again.",
+  "@desktopAccountApiKeyShownOnce": {"description": "Settings › Profile, under an API key that was just created on a server that shows a key only once (Open WebUI 0.14.0 and newer): the full key is on screen now, with Copy API Key beside it, and can never be read again; afterwards only a hint of it can be shown."},
+  "desktopAccountApiKeyHintNote": "This server shows an API key only when it’s created. To get a key you can copy, create a new one.",
+  "@desktopAccountApiKeyHintNote": {"description": "Settings › Profile, under the API Key row for a key that already exists on a server that shows a key only once (Open WebUI 0.14.0 and newer): the key itself can no longer be shown or copied, only a hint of it (its first and last characters). Beside Create New Key."},
+  "desktopAccountApiKeyShowHint": "Show Key Hint",
+  "@desktopAccountApiKeyShowHint": {"description": "Settings › Profile: button that shows the hint of the API key (its first and last characters, such as sk-…abcd) on a server that no longer shows the key itself. In place of Show Key."},
+  "desktopAccountApiKeyHideHint": "Hide Key Hint",
+  "@desktopAccountApiKeyHideHint": {"description": "Settings › Profile: button that hides the shown hint of the API key again. In place of Hide Key."},
   "desktopAccountChangeOutcomeUnknown": "The server didn't confirm the change, so it isn't known whether it was made. This shows what the server has now.",
   "@desktopAccountChangeOutcomeUnknown": {"description": "Settings › Profile, after creating or deleting an API key, or saving the user variables: the server did not confirm the change (no answer came back, or an error such as a proxy's 502, 503 or 504), so it may or may not have been made. The section has been read again from the server."},
   "desktopAccountChangeUnverified": "The server didn't confirm the change, so it isn't known whether it was made, and the server couldn't be asked again.",
@@ -8089,8 +8396,456 @@
   "@desktopAdminDefaultsChangedElsewhereKept": {"description": "Admin Panel › Groups › Default Permissions: said when a save wasn't sent because the default permissions changed elsewhere since editing began; the switches changed are kept for another Save."},
   "desktopAdminDefaultsChangedElsewhereUnread": "The default permissions changed elsewhere since you began, so your changes weren’t saved. They couldn’t be read again, so this still shows them as they were, with your changes.",
   "@desktopAdminDefaultsChangedElsewhereUnread": {"description": "Admin Panel › Groups › Default Permissions: said when a save wasn't sent because the default permissions changed elsewhere since editing began, and they couldn't be read again: the switches still show what was last read, with the switches changed kept for another Save."},
+  "desktopAdminAlreadyInGroup": "Already in this group",
+  "@desktopAdminAlreadyInGroup": {"description": "Admin Panel › Groups › Members › Add Members: beside a person listed who is already a direct member of the group, in place of the box to choose them by."},
+  "desktopAdminGroupAccessTab": "Access",
+  "@desktopAdminGroupAccessTab": {"description": "Admin Panel › Groups: the tab of a group’s details listing the models, knowledge bases and tools its members can reach. Read-only."},
+  "desktopAdminAccessCount": "{count} of {total} accessible",
+  "@desktopAdminAccessCount": {"description": "Admin Panel › Groups › Access: under Models, Knowledge or Tools, how many of the server’s items of that kind the group’s members can reach. {count} is how many are listed, {total} how many the server has.", "placeholders": {"count": {"type": "int"}, "total": {"type": "int"}}},
+  "desktopAdminAccessNoModels": "No models accessible",
+  "@desktopAdminAccessNoModels": {"description": "Admin Panel › Groups › Access: under Models, when the group’s members can reach none."},
+  "desktopAdminAccessNoKnowledge": "No knowledge bases accessible",
+  "@desktopAdminAccessNoKnowledge": {"description": "Admin Panel › Groups › Access: under Knowledge, when the group’s members can reach no knowledge base."},
+  "desktopAdminAccessNoTools": "No tools accessible",
+  "@desktopAdminAccessNoTools": {"description": "Admin Panel › Groups › Access: under Tools, when the group’s members can reach none."},
+  "desktopAdminAccessUnanswered": "Couldn't read what this group can reach.",
+  "@desktopAdminAccessUnanswered": {"description": "Admin Panel › Groups › Access: said in place of (or above) the lists when the last read of what the group's members can reach got no answer because the session ended under it; shown with Try Again."},
+  "desktopAdminImportUsersEllipsis": "Import Users…",
+  "@desktopAdminImportUsersEllipsis": {"description": "Admin Panel › Users: the toolbar button that opens the CSV import of people, beside Add User…."},
+  "desktopAdminImportMembersEllipsis": "Import Members…",
+  "@desktopAdminImportMembersEllipsis": {"description": "Admin Panel › Groups › a group › Members: the button that opens the CSV import of existing people into the group."},
+  "desktopAdminImportUsersTitle": "Import Users",
+  "@desktopAdminImportUsersTitle": {"description": "Admin Panel › Users: heading of the CSV import pane."},
+  "desktopAdminImportMembersTitle": "Import Members",
+  "@desktopAdminImportMembersTitle": {"description": "Admin Panel › Groups › Members: heading of the CSV import pane for a group's members."},
+  "desktopAdminImportChooseEllipsis": "Choose a CSV File…",
+  "@desktopAdminImportChooseEllipsis": {"description": "Admin Panel › import pane: the button that opens the file panel to choose the CSV file."},
+  "desktopAdminImportUsersHelp": "One person per row, after a header row: Name, Email, Password, Role (admin, user or pending).",
+  "@desktopAdminImportUsersHelp": {"description": "Admin Panel › import pane (people): what the file must hold. The column names Name, Email, Password, Role and the roles admin, user, pending are the file's own words: keep them in English."},
+  "desktopAdminImportMembersHelp": "One person per row, after a header row: Name, Email. Each person must already have an account.",
+  "@desktopAdminImportMembersHelp": {"description": "Admin Panel › import pane (group members): what the file must hold. The column names Name, Email are the file's own words: keep them in English."},
+  "desktopAdminImportPasswordSet": "Set",
+  "@desktopAdminImportPasswordSet": {"description": "Admin Panel › import preview: in the Password column, the row has a password (it is never shown)."},
+  "desktopAdminImportPasswordNone": "None",
+  "@desktopAdminImportPasswordNone": {"description": "Admin Panel › import preview: in the Password column, the row has no password."},
+  "desktopAdminImportReady": "Ready",
+  "@desktopAdminImportReady": {"description": "Admin Panel › import preview: a row with nothing wrong, ready to send."},
+  "desktopAdminImportProblemFormat": "Its columns can't be read",
+  "@desktopAdminImportProblemFormat": {"description": "Admin Panel › import preview: a row whose columns can't be told apart: not the file's number of columns, a quote left open, or text after a closing quote. Not sent."},
+  "desktopAdminImportProblemRole": "Role isn't admin, user or pending",
+  "@desktopAdminImportProblemRole": {"description": "Admin Panel › import preview: a row whose role isn't one of the three. admin, user, pending are the file's own words: keep them in English."},
+  "desktopAdminImportProblemEmail": "Email isn't valid",
+  "@desktopAdminImportProblemEmail": {"description": "Admin Panel › import preview: a row whose email the server wouldn't read as an address."},
+  "desktopAdminImportProblemNoPassword": "No password",
+  "@desktopAdminImportProblemNoPassword": {"description": "Admin Panel › import preview: a row with a blank password."},
+  "desktopAdminImportProblemNoName": "No name",
+  "@desktopAdminImportProblemNoName": {"description": "Admin Panel › import preview: a row with a blank name."},
+  "desktopAdminImportProblemDuplicate": "Already earlier in this file",
+  "@desktopAdminImportProblemDuplicate": {"description": "Admin Panel › import preview: a row whose email is already on an earlier row of the same file."},
+  "desktopAdminImportUnreadable": "This file couldn't be read.",
+  "@desktopAdminImportUnreadable": {"description": "Admin Panel › import pane: the chosen file couldn't be read (missing, or not text)."},
+  "desktopAdminImportNoPreview": "Conduit didn't return a preview. Use Choose a CSV File… to try again.",
+  "@desktopAdminImportNoPreview": {"description": "Admin Panel › import pane: the request for the chosen file's preview ended with no preview from Conduit's background process. Nothing of that file is held there: the app cancels whatever it was still reading. Choose a CSV File… is the pane's button as it reads."},
+  "desktopAdminImportGone": "This import has ended in Conduit, so nothing more of it can be sent or checked here. To go on, look in Users, or in the group's Members, for the people whose row isn't known, then read the file again with Choose a CSV File…",
+  "@desktopAdminImportGone": {"description": "Admin Panel › import pane: Conduit's background process answered that it no longer holds this import (its session ended or it restarted), so nothing more of it can be sent or checked. Users and Members are the section and the group tab as they read; Choose a CSV File… is the pane's button as it reads. Rows keep what they showed."},
+  "desktopAdminImportHeader": "This file's first row must be the header {header}, in that order.",
+  "@desktopAdminImportHeader": {"description": "Admin Panel › import pane: the whole file is refused because its first row isn't the header the import needs. {header} is the column names exactly as the file must have them (Name, Email, Password, Role; or Name, Email): never translated.", "placeholders": {"header": {"type": "String", "example": "Name, Email, Password, Role"}}},
+  "desktopAdminImportNotFoundWhenChecked": "Not found when checked",
+  "@desktopAdminImportNotFoundWhenChecked": {"description": "Admin Panel › import pane, a row's state: Check Again looked the row up and found no person with its email (or, in a group import, the person not in the group). It may be sent again with Retry. The server gave no refusal."},
+  "desktopAdminImportEmpty": "This file has no rows to import.",
+  "@desktopAdminImportEmpty": {"description": "Admin Panel › import pane: the chosen file has no rows after its header."},
+  "desktopAdminImportTooLarge": "This file is over 1 MB.",
+  "@desktopAdminImportTooLarge": {"description": "Admin Panel › import pane: the chosen file is over the 1 MB limit; nothing is read from it."},
+  "desktopAdminImportTooManyRows": "This file has more than {max} rows.",
+  "@desktopAdminImportTooManyRows": {"description": "Admin Panel › import pane: the chosen file is over the row limit. {max} is that limit (1,000).", "placeholders": {"max": {"type": "int"}}},
+  "desktopAdminImportReadyCount": "Ready: {ready} of {total}",
+  "@desktopAdminImportReadyCount": {"description": "Admin Panel › import preview: how many rows can be sent. {ready} rows ready, {total} rows in the file.", "placeholders": {"ready": {"type": "int"}, "total": {"type": "int"}}},
+  "desktopAdminImportAskUsersTitle": "Import These Users?",
+  "@desktopAdminImportAskUsersTitle": {"description": "Admin Panel › import: title of the question before people are added to the server. Title case."},
+  "desktopAdminImportAskMembersTitle": "Add These People to the Group?",
+  "@desktopAdminImportAskMembersTitle": {"description": "Admin Panel › import: title of the question before existing people are added to the group. Title case."},
+  "desktopAdminImportAskMessage": "Ready rows: {count}. They're sent to {server} one at a time, as the file lists them.",
+  "@desktopAdminImportAskMessage": {"description": "Admin Panel › import: message of that question. {count} is the number of rows to send; {server} is the server's address.", "placeholders": {"count": {"type": "int"}, "server": {"type": "String", "example": "harbour.example"}}},
+  "desktopAdminImportProgress": "Adding {done} of {count}…",
+  "@desktopAdminImportProgress": {"description": "Admin Panel › import: progress while rows are sent. {done} rows sent so far, of {count}.", "placeholders": {"done": {"type": "int"}, "count": {"type": "int"}}},
+  "desktopAdminImportChecking": "Checking {done} of {count}…",
+  "@desktopAdminImportChecking": {"description": "Admin Panel › import: progress while Check Again looks up the rows not known. {done} of {count}.", "placeholders": {"done": {"type": "int"}, "count": {"type": "int"}}},
+  "desktopAdminImportStop": "Stop",
+  "@desktopAdminImportStop": {"description": "Admin Panel › import: the button that stops the import after the row being sent."},
+  "desktopAdminImportAdded": "Added",
+  "@desktopAdminImportAdded": {"description": "Admin Panel › import results: the server added this row's person."},
+  "desktopAdminImportNotAdded": "Not added: {reason}",
+  "@desktopAdminImportNotAdded": {"description": "Admin Panel › import results: the server refused this row. {reason} is the reason, one of the Add User refusal sentences.", "placeholders": {"reason": {"type": "String"}}},
+  "desktopAdminImportNotKnown": "Not known whether this person was added",
+  "@desktopAdminImportNotKnown": {"description": "Admin Panel › import results: this row's answer never came, so it may or may not have been added. Never 'failed'."},
+  "desktopAdminImportNotSent": "Not sent",
+  "@desktopAdminImportNotSent": {"description": "Admin Panel › import results: this ready row wasn't sent (the import was stopped)."},
+  "desktopAdminImportSummary": "Added: {added} · Not added: {notAdded} · Not known: {notKnown}",
+  "@desktopAdminImportSummary": {"description": "Admin Panel › import results: the counts. {added}, {notAdded}, {notKnown} are numbers of rows.", "placeholders": {"added": {"type": "int"}, "notAdded": {"type": "int"}, "notKnown": {"type": "int"}}},
+  "desktopAdminImportNoAccount": "No one has this email",
+  "@desktopAdminImportNoAccount": {"description": "Admin Panel › import of group members: the reason a row wasn't added: no account on the server has its email."},
+  "desktopAdminImportNothingSent": "Nothing was sent",
+  "@desktopAdminImportNothingSent": {"description": "Admin Panel › import of group members: the reason a row wasn't added: its person couldn't be looked up, so nothing was sent (Retry sends it)."},
   "desktopAdminDefaultsNotSent": "The default permissions couldn’t be read before saving, so nothing was sent. Your changes are still here.",
   "@desktopAdminDefaultsNotSent": {"description": "Admin Panel › Groups › Default Permissions: said when the default permissions couldn't be read just before a save, so nothing was sent."},
   "desktopAdminDefaultsMadeUnread": "The change was made, but the default permissions couldn’t be read again. This shows what was saved.",
-  "@desktopAdminDefaultsMadeUnread": {"description": "Admin Panel › Groups › Default Permissions: said when a save was made but the default permissions couldn't be read again after it; the switches show what was saved."}
+  "@desktopAdminDefaultsMadeUnread": {"description": "Admin Panel › Groups › Default Permissions: said when a save was made but the default permissions couldn't be read again after it; the switches show what was saved."},
+  "desktopHermesFallbackModels": "Fallback Models",
+  "@desktopHermesFallbackModels": {"description": "Settings › Hermes Agent › Model › Fallback Models: title of the list of models Hermes tries, in order, when its default model fails."},
+  "desktopHermesFallbackHelp": "Hermes tries these in order when the default model fails. Applies to new chats.",
+  "@desktopHermesFallbackHelp": {"description": "Settings › Hermes Agent › Model › Fallback Models: the note under the list."},
+  "desktopHermesFallbackEmpty": "This list is empty.",
+  "@desktopHermesFallbackEmpty": {"description": "Settings › Hermes Agent › Model › Fallback Models: shown in place of the list when it holds no model and no other line is said. It speaks of this list only: a list an administrator manages isn't read here, so it must not say Hermes has no fallback models."},
+  "desktopHermesAddFallback": "Add Fallback Model…",
+  "@desktopHermesAddFallback": {"description": "Settings › Hermes Agent › Model › Fallback Models: button that opens the model picker to add a model at the end of the list. Title case, with an ellipsis (a picker follows)."},
+  "desktopHermesFallbackLimit": "Hermes takes up to {count} fallback models.",
+  "@desktopHermesFallbackLimit": {"description": "Settings › Hermes Agent › Model › Fallback Models: said when the list is full and no model can be added. {count} is always 10.", "placeholders": {"count": {"type": "int"}}},
+  "desktopHermesFallbackLegacy": "Hermes also tries {model}, from an older setting.",
+  "@desktopHermesFallbackLegacy": {"description": "Settings › Hermes Agent › Model › Fallback Models: a line under the list for a model Hermes still tries from its older single fallback setting, which this list doesn't edit. {model} is the model and its provider, like “kestrel-pro · harbor-labs”.", "placeholders": {"model": {"type": "String"}}},
+  "desktopAdminAuthentication": "Authentication",
+  "@desktopAdminAuthentication": {"description": "Admin Panel sidebar, under Settings: the page of the server's admin config about who may sign up and what new or waiting accounts get; also the page's title."},
+  "desktopAdminSignUps": "Sign-Ups",
+  "@desktopAdminSignUps": {"description": "Admin Panel › Settings › Authentication: title of the section about who may create an account and what a new account gets."},
+  "desktopAdminAllowSignUps": "Allow New Sign-Ups",
+  "@desktopAdminAllowSignUps": {"description": "Admin Panel › Settings › Authentication: the switch that lets anyone who can reach the server create an account."},
+  "desktopAdminDefaultRole": "Default Role",
+  "@desktopAdminDefaultRole": {"description": "Admin Panel › Settings › Authentication: the row whose pop-up picks the role (Pending, User, Admin) new accounts get."},
+  "desktopAdminDefaultRoleHelp": "The role new accounts get.",
+  "@desktopAdminDefaultRoleHelp": {"description": "Admin Panel › Settings › Authentication: under Default Role."},
+  "desktopAdminDefaultGroup": "Default Group",
+  "@desktopAdminDefaultGroup": {"description": "Admin Panel › Settings › Authentication: the row whose pop-up picks a group every new account joins, or None."},
+  "desktopAdminDefaultGroupHelp": "New accounts join this group.",
+  "@desktopAdminDefaultGroupHelp": {"description": "Admin Panel › Settings › Authentication: under Default Group."},
+  "desktopAdminDefaultGroupNone": "None",
+  "@desktopAdminDefaultGroupNone": {"description": "Admin Panel › Settings › Authentication: the Default Group pop-up's choice for no group."},
+  "desktopAdminGroupUnknown": "Unknown Group",
+  "@desktopAdminGroupUnknown": {"description": "Admin Panel › Settings › Authentication: the Default Group pop-up's name for a group the server has stored but no longer has."},
+  "desktopAdminWaitingForApproval": "Waiting for Approval",
+  "@desktopAdminWaitingForApproval": {"description": "Admin Panel › Settings › Authentication: title of the section about what accounts waiting for an admin's approval see."},
+  "desktopAdminPendingTitle": "Pending Screen Title",
+  "@desktopAdminPendingTitle": {"description": "Admin Panel › Settings › Authentication: the field for the title of the screen an account waiting for approval sees."},
+  "desktopAdminPendingMessage": "Pending Screen Message",
+  "@desktopAdminPendingMessage": {"description": "Admin Panel › Settings › Authentication: the field for the message of the screen an account waiting for approval sees."},
+  "desktopAdminShowContact": "Show Admin Contact",
+  "@desktopAdminShowContact": {"description": "Admin Panel › Settings › Authentication: the switch that shows the admin contact's name and email to signed-in accounts, waiting ones too."},
+  "desktopAdminContactEmail": "Contact Email",
+  "@desktopAdminContactEmail": {"description": "Admin Panel › Settings › Authentication: the field for the email shown as the admin contact."},
+  "desktopAdminWaitingHelp": "What accounts waiting for approval see. An empty title or message uses the server’s own text; an empty email, the first admin’s.",
+  "@desktopAdminWaitingHelp": {"description": "Admin Panel › Settings › Authentication: under the Waiting for Approval section."},
+  "desktopAdminSettingsAskSignUpsTitle": "Let Anyone Sign Up on {server}?",
+  "@desktopAdminSettingsAskSignUpsTitle": {"description": "Admin Panel › Settings › Authentication: title of the question before a save that turns sign-ups on (listed first). {server} is the server's address.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
+  "desktopAdminSettingsAskAdminTitle": "Make New Accounts Admins?",
+  "@desktopAdminSettingsAskAdminTitle": {"description": "Admin Panel › Settings › Authentication: title of the question before a save that makes the default role Admin (when sign-ups aren't turned on in the same save)."},
+  "desktopAdminSettingsAskContactTitle": "Show the Admin Contact to Everyone?",
+  "@desktopAdminSettingsAskContactTitle": {"description": "Admin Panel › Settings › Authentication: title of the question before a save that shows the admin contact (when nothing above asks too)."},
+  "desktopAdminSettingsAskSignUps": "Anyone who can reach {server} can create an account.",
+  "@desktopAdminSettingsAskSignUps": {"description": "Admin Panel › Settings › Authentication: a line of the question before a save that turns sign-ups on. {server} is the server's address.", "placeholders": {"server": {"type": "String", "example": "chat.example.com"}}},
+  "desktopAdminSettingsAskAdmin": "Every new account gets the Admin role.",
+  "@desktopAdminSettingsAskAdmin": {"description": "Admin Panel › Settings › Authentication: a line of the question before a save that makes the default role Admin."},
+  "desktopAdminSettingsAskContact": "Everyone who signs in, accounts waiting for approval too, sees the admin contact’s name and email.",
+  "@desktopAdminSettingsAskContact": {"description": "Admin Panel › Settings › Authentication: a line of the question before a save that shows the admin contact."},
+  "desktopAdminSettingsChangedElsewhere": "{settings} changed on the server since you began, so nothing was saved. The server’s value is shown under each; your changes are kept, and Save applies them.",
+  "@desktopAdminSettingsChangedElsewhere": {"description": "Admin Panel › Settings › Authentication: said when a save wasn't sent because settings changed on the server since they were changed here; each such setting shows the server's value under it, the changes are kept, and another Save applies them. {settings} lists the settings' names, separated by commas; where the language's verb can't agree with any list, put the list after a colon.", "placeholders": {"settings": {"type": "String", "example": "Default Role, Allow New Sign-Ups"}}},
+  "desktopAdminSettingsChangedElsewhereUnread": "{settings} changed on the server since you began, so nothing was saved. The settings couldn’t be read again, so this still shows them as they were, with your changes.",
+  "@desktopAdminSettingsChangedElsewhereUnread": {"description": "Admin Panel › Settings › Authentication: said when a save wasn't sent because settings changed on the server, and the settings couldn't be read again; the page still shows what was last read, with the changes. {settings} lists the settings' names, separated by commas; where the language's verb can't agree with any list, put the list after a colon.", "placeholders": {"settings": {"type": "String", "example": "Default Role, Allow New Sign-Ups"}}},
+  "desktopAdminSettingsNotSent": "The settings couldn’t be read before saving, so nothing was sent. Your changes are still here.",
+  "@desktopAdminSettingsNotSent": {"description": "Admin Panel › Settings › Authentication: said when the settings couldn't be read just before a save, so nothing was sent."},
+  "desktopAdminSettingsNotStored": "The server answered but didn’t keep {settings}. Your changes are still here.",
+  "@desktopAdminSettingsNotStored": {"description": "Admin Panel › Settings › Authentication: said when the server answered a save but the settings read after it don't hold these as sent (the server skipped them). {settings} lists the settings' names, separated by commas.", "placeholders": {"settings": {"type": "String", "example": "Default Role, Allow New Sign-Ups"}}},
+  "desktopAdminSettingsNotKnown": "The save couldn’t be verified, so it isn’t known whether {settings} changed. Check Again reads them from the server.",
+  "@desktopAdminSettingsNotKnown": {"description": "Admin Panel › Settings › Authentication: said when a save's answer never came, or the settings couldn't be read after it, so it isn't known whether these settings changed; never said as a failure. Beside the Check Again button (desktopAppleCheckAgain, named in the sentence as that button reads in the language), which reads them from the server. {settings} lists the settings' names, separated by commas; where the language's verb can't agree with any list, put the list after a colon.", "placeholders": {"settings": {"type": "String", "example": "Default Role, Allow New Sign-Ups"}}},
+  "desktopAdminSettingsReadAgainFailed": "The settings couldn’t be read again. This shows them as last read.",
+  "@desktopAdminSettingsReadAgainFailed": {"description": "Admin Panel › Settings › Authentication: over the settings, with Try Again, when a read after the first failed; the values shown are the last read (any changes not saved stay in their fields)."},
+  "desktopAdminSettingsGroupsUnread": "The groups couldn’t be read, so the default group can’t be changed now.",
+  "@desktopAdminSettingsGroupsUnread": {"description": "Admin Panel › Settings › Authentication: over the settings, with Try Again, when the settings were read but the groups weren't; the Default Group pop-up is off until they are."},
+  "desktopAdminSettingsNowOnServer": "Now set to {value} on the server.",
+  "@desktopAdminSettingsNowOnServer": {"description": "Admin Panel › Settings › Authentication: under a setting whose change is kept while the server holds another value (it changed elsewhere, or a save read it back otherwise); {value} is the server's value as the row draws it: On or Off, a role's name, a group's name or Unknown Group, the text, or None.", "placeholders": {"value": {"type": "String", "example": "Admin"}}},
+  "desktopHermesBackgroundTasks": "Background Tasks",
+  "@desktopHermesBackgroundTasks": {"description": "Settings › Hermes Agent › Model › Background Tasks: title of the row and of the sheet listing the models Hermes uses for work beside the chat (titles, summaries, pictures)."},
+  "desktopHermesBackgroundTasksHelp": "Models Hermes uses for work beside the chat, like titles and summaries.",
+  "@desktopHermesBackgroundTasksHelp": {"description": "Settings › Hermes Agent › Model › Background Tasks: the note under the row and at the top of the sheet."},
+  "desktopHermesTaskVision": "Pictures",
+  "@desktopHermesTaskVision": {"description": "Settings › Hermes Agent › Model › Background Tasks: the name of one of Hermes's built-in background tasks: reading pictures sent in a chat."},
+  "desktopHermesTaskCompression": "Summarizing Long Chats",
+  "@desktopHermesTaskCompression": {"description": "Settings › Hermes Agent › Model › Background Tasks: the name of one of Hermes's built-in background tasks: summarizing a long chat so it fits the model."},
+  "desktopHermesTaskApproval": "Smart Approvals",
+  "@desktopHermesTaskApproval": {"description": "Settings › Hermes Agent › Model › Background Tasks: the name of one of Hermes's built-in background tasks: deciding whether a command needs the user's approval."},
+  "desktopHermesTaskMcp": "MCP Tools",
+  "@desktopHermesTaskMcp": {"description": "Settings › Hermes Agent › Model › Background Tasks: the name of one of Hermes's built-in background tasks: work for the MCP tools Hermes uses."},
+  "desktopHermesTaskTitles": "Chat Titles",
+  "@desktopHermesTaskTitles": {"description": "Settings › Hermes Agent › Model › Background Tasks: the name of one of Hermes's built-in background tasks: naming chats."},
+  "desktopHermesTaskReview": "Reviews",
+  "@desktopHermesTaskReview": {"description": "Settings › Hermes Agent › Model › Background Tasks: the name of one of Hermes's built-in background tasks: reviewing work Hermes did."},
+  "desktopHermesTaskVoiceChat": "Voice Chats",
+  "@desktopHermesTaskVoiceChat": {"description": "Settings › Hermes Agent › Model › Background Tasks: the name of one of Hermes's built-in background tasks: answering in voice chats."},
+  "desktopHermesTaskTriage": "Kanban Specs",
+  "@desktopHermesTaskTriage": {"description": "Settings › Hermes Agent › Model › Background Tasks: the name of one of Hermes's built-in background tasks: writing a Kanban card's specification."},
+  "desktopHermesTaskKanbanPlanning": "Kanban Plans",
+  "@desktopHermesTaskKanbanPlanning": {"description": "Settings › Hermes Agent › Model › Background Tasks: the name of one of Hermes's built-in background tasks: breaking a Kanban card into steps."},
+  "desktopHermesTaskProfileDescriptions": "Profile Descriptions",
+  "@desktopHermesTaskProfileDescriptions": {"description": "Settings › Hermes Agent › Model › Background Tasks: the name of one of Hermes's built-in background tasks: describing Hermes profiles."},
+  "desktopHermesTaskCurator": "Skill Review",
+  "@desktopHermesTaskCurator": {"description": "Settings › Hermes Agent › Model › Background Tasks: the name of one of Hermes's built-in background tasks: reviewing and tidying Hermes's skills."},
+  "desktopHermesTaskMainModel": "Main Model",
+  "@desktopHermesTaskMainModel": {"description": "Settings › Hermes Agent › Model › Background Tasks: a task's model when it uses Hermes's default model; also the first item of a task's model menu."},
+  "desktopHermesTaskSameAs": "Same as {task}",
+  "@desktopHermesTaskSameAs": {"description": "Settings › Hermes Agent › Model › Background Tasks: the model of a plugin's task that follows another task while it has no model of its own. {task} is that other task's name, like “Summarizing Long Chats”.", "placeholders": {"task": {"type": "String"}}},
+  "desktopHermesTaskEffortInherit": "Same as Main Model",
+  "@desktopHermesTaskEffortInherit": {"description": "Settings › Hermes Agent › Model › Background Tasks: a task's reasoning effort when it uses the effort of Hermes's default model."},
+  "desktopHermesUseTaskModelTitle": "Use {model} for {task}?",
+  "@desktopHermesUseTaskModelTitle": {"description": "Settings › Hermes Agent › Model › Background Tasks: title of the question Hermes asks before a task uses a model it warns about (its price, or a tier that trains on prompts). {model} is the model; {task} the task's name.", "placeholders": {"model": {"type": "String"}, "task": {"type": "String"}}},
+  "desktopHermesUseMainForAll": "Use Main Model for All",
+  "@desktopHermesUseMainForAll": {"description": "Settings › Hermes Agent › Model › Background Tasks: button that makes every background task use Hermes's default model (asks first)."},
+  "desktopHermesUseMainForAllTitle": "Use the Main Model for Every Background Task?",
+  "@desktopHermesUseMainForAllTitle": {"description": "Settings › Hermes Agent › Model › Background Tasks: title of the question asked before every task is set back to Hermes's default model."},
+  "desktopHermesUseMainForAllMessage": "Each task’s own model, effort and endpoint are removed from Hermes’s settings, with the key written for that endpoint or the name of the variable holding it, and its connection type. Those an administrator set stay as they are.",
+  "@desktopHermesUseMainForAllMessage": {"description": "Settings › Hermes Agent › Model › Background Tasks: the body of that question. Hermes's reset removes from its settings, for each task, the model, the effort and the endpoint, with the key written for that endpoint (or the name of the environment variable it reads the key from; the variable itself and its value are not deleted) and the connection type. A model or effort an administrator manages stays, so the second sentence says so."},
+  "desktopHermesTaskModelFor": "Model for {task}",
+  "@desktopHermesTaskModelFor": {"description": "Settings › Hermes Agent › Model › Background Tasks: VoiceOver label of a task's model menu. {task} is the task's name.", "placeholders": {"task": {"type": "String"}}},
+  "desktopHermesTaskEffortFor": "Reasoning Effort for {task}",
+  "@desktopHermesTaskEffortFor": {"description": "Settings › Hermes Agent › Model › Background Tasks: VoiceOver label of a task's reasoning effort menu. {task} is the task's name.", "placeholders": {"task": {"type": "String"}}},
+  "desktopAdminGeneral": "General",
+  "@desktopAdminGeneral": {"description": "Admin Panel sidebar, under Settings: the page of the server's feature switches, limits and address; also the page's title."},
+  "desktopAdminFeatures": "Features",
+  "@desktopAdminFeatures": {"description": "Admin Panel › Settings › General: heading over the feature switches."},
+  "desktopAdminFeaturesHelp": "Turning a feature off hides it for everyone. Nothing stored is deleted.",
+  "@desktopAdminFeaturesHelp": {"description": "Admin Panel › Settings › General: under the feature switches: turning one off hides the feature for everyone on the server and deletes nothing stored (some rows say what else stops while it is off)."},
+  "desktopAdminLimits": "Limits",
+  "@desktopAdminLimits": {"description": "Admin Panel › Settings › General: heading over the character limits."},
+  "desktopAdminServerSection": "Server",
+  "@desktopAdminServerSection": {"description": "Admin Panel › Settings › General: heading over the server's public address and the response watermark."},
+  "desktopAdminCommunitySharing": "Community Sharing",
+  "@desktopAdminCommunitySharing": {"description": "Admin Panel › Settings › General: the switch that lets people share chats with the Open WebUI community."},
+  "desktopAdminCommunitySharingHelp": "People can share chats with the Open WebUI community.",
+  "@desktopAdminCommunitySharingHelp": {"description": "Admin Panel › Settings › General: under Community Sharing."},
+  "desktopAdminMessageRating": "Message Rating",
+  "@desktopAdminMessageRating": {"description": "Admin Panel › Settings › General: the switch that lets people rate answers."},
+  "desktopAdminMessageRatingHelp": "People can rate answers.",
+  "@desktopAdminMessageRatingHelp": {"description": "Admin Panel › Settings › General: under Message Rating."},
+  "desktopAdminFolders": "Folders",
+  "@desktopAdminFolders": {"description": "Admin Panel › Settings › General: the switch that lets people sort chats into folders."},
+  "desktopAdminFoldersHelp": "People can sort chats into folders.",
+  "@desktopAdminFoldersHelp": {"description": "Admin Panel › Settings › General: under Folders."},
+  "desktopAdminFolderFileLimit": "Files per Folder",
+  "@desktopAdminFolderFileLimit": {"description": "Admin Panel › Settings › General: the number of files one folder can hold, shown while Folders is on; empty for no limit."},
+  "desktopAdminFolderFileLimitHelp": "The most files one folder can hold. Leave empty for no limit.",
+  "@desktopAdminFolderFileLimitHelp": {"description": "Admin Panel › Settings › General: under Files per Folder."},
+  "desktopAdminMemories": "Memories",
+  "@desktopAdminMemories": {"description": "Admin Panel › Settings › General: the switch that lets people save memories."},
+  "desktopAdminMemoriesHelp": "People can save memories for more personal answers.",
+  "@desktopAdminMemoriesHelp": {"description": "Admin Panel › Settings › General: under Memories."},
+  "desktopAdminMemoryContext": "Memories in System Context",
+  "@desktopAdminMemoryContext": {"description": "Admin Panel › Settings › General: the switch, shown while Memories is on, that adds saved memories to the system context."},
+  "desktopAdminMemoryContextHelp": "Saved memories are added to the system context.",
+  "@desktopAdminMemoryContextHelp": {"description": "Admin Panel › Settings › General: under Memories in System Context."},
+  "desktopAdminSkillsOnDemand": "Load Selected Skills on Demand",
+  "@desktopAdminSkillsOnDemand": {"description": "Admin Panel › Settings › General: the switch that loads selected skills when needed instead of up front."},
+  "desktopAdminSkillsOnDemandHelp": "Selected skills, and those attached to a model, load when needed instead of up front. A skill mentioned by name still loads at once. Needs the built-in skill tools; without them, skills load up front.",
+  "@desktopAdminSkillsOnDemandHelp": {"description": "Admin Panel › Settings › General: under Load Selected Skills on Demand."},
+  "desktopAdminSkillReadLimit": "Skill Read Limit",
+  "@desktopAdminSkillReadLimit": {"description": "Admin Panel › Settings › General: the most characters of a skill read at once; empty for the server's default."},
+  "desktopAdminSkillReadLimitHelp": "The most characters of a skill read at once; longer instructions open as a preview. Leave empty for the server’s default.",
+  "@desktopAdminSkillReadLimitHelp": {"description": "Admin Panel › Settings › General: under Skill Read Limit."},
+  "desktopAdminSkillPreviewLength": "Skill Preview Length",
+  "@desktopAdminSkillPreviewLength": {"description": "Admin Panel › Settings › General: the characters shown when a skill's instructions exceed the read limit; empty for the server's default."},
+  "desktopAdminSkillPreviewLengthHelp": "Characters shown when instructions are longer than the read limit, and no more than it. Leave empty for the server’s default.",
+  "@desktopAdminSkillPreviewLengthHelp": {"description": "Admin Panel › Settings › General: under Skill Preview Length."},
+  "desktopAdminChatReadLimit": "Chat Read Limit",
+  "@desktopAdminChatReadLimit": {"description": "Admin Panel › Settings › General: the most characters a model gets when it reads an earlier chat; empty for no limit."},
+  "desktopAdminChatReadLimitHelp": "The most characters a model gets when it reads an earlier chat; the newest messages are kept. Leave empty for no limit.",
+  "@desktopAdminChatReadLimitHelp": {"description": "Admin Panel › Settings › General: under Chat Read Limit."},
+  "desktopAdminToolOutputLimit": "Tool Output Limit",
+  "@desktopAdminToolOutputLimit": {"description": "Admin Panel › Settings › General: the most characters of a tool's result sent to the model; empty for no limit."},
+  "desktopAdminToolOutputLimitHelp": "The most characters of a tool’s result sent to the model; longer results are cut off. Leave empty for no limit.",
+  "@desktopAdminToolOutputLimitHelp": {"description": "Admin Panel › Settings › General: under Tool Output Limit."},
+  "desktopAdminNotes": "Notes",
+  "@desktopAdminNotes": {"description": "Admin Panel › Settings › General: the switch that lets people create and manage notes."},
+  "desktopAdminNotesHelp": "People can create and manage notes.",
+  "@desktopAdminNotesHelp": {"description": "Admin Panel › Settings › General: under Notes."},
+  "desktopAdminComments": "Comments",
+  "@desktopAdminComments": {"description": "Admin Panel › Settings › General: the switch that lets people comment on what they can open."},
+  "desktopAdminCommentsHelp": "People can comment on workspace items, notes and chats they can open.",
+  "@desktopAdminCommentsHelp": {"description": "Admin Panel › Settings › General: under Comments."},
+  "desktopAdminNotifications": "Notifications",
+  "@desktopAdminNotifications": {"description": "Admin Panel › Settings › General: the switch for in-app notifications for everyone."},
+  "desktopAdminNotificationsHelp": "In-app notifications for everyone. Delivery to webhooks is set separately.",
+  "@desktopAdminNotificationsHelp": {"description": "Admin Panel › Settings › General: under Notifications."},
+  "desktopAdminChannels": "Channels",
+  "@desktopAdminChannels": {"description": "Admin Panel › Settings › General: the switch that lets people use channels."},
+  "desktopAdminChannelsHelp": "People can use channels for shared conversations.",
+  "@desktopAdminChannelsHelp": {"description": "Admin Panel › Settings › General: under Channels."},
+  "desktopAdminChannelsOff": "Turning Channels off also ends every encrypted conversation in progress. An automation that posts to a channel fails each time it falls due while Channels is off, and those runs aren’t made up later.",
+  "@desktopAdminChannelsOff": {"description": "Admin Panel › Settings › General: under Channels, what stops while it is off: every encrypted conversation in progress ends, and an automation that posts to a channel fails each time it falls due, those runs not made up when Channels is back on."},
+  "desktopAdminEncryptedChannels": "Encrypted Channels",
+  "@desktopAdminEncryptedChannels": {"description": "Admin Panel › Settings › General: the switch, shown while Channels is on, for temporary end-to-end encrypted chats in direct messages and private groups."},
+  "desktopAdminEncryptedChannelsHelp": "Temporary end-to-end encrypted chats in direct messages and private groups. The server keeps no copy of their messages.",
+  "@desktopAdminEncryptedChannelsHelp": {"description": "Admin Panel › Settings › General: under Encrypted Channels."},
+  "desktopAdminEncryptedChannelsOff": "Turning this off ends everyone’s encrypted conversations in progress.",
+  "@desktopAdminEncryptedChannelsOff": {"description": "Admin Panel › Settings › General: under Encrypted Channels, what happens when it is turned off: every encrypted conversation in progress ends, for everyone."},
+  "desktopAdminResponseMode": "Model Response Mode",
+  "@desktopAdminResponseMode": {"description": "Admin Panel › Settings › General: the pop-up, shown while Channels is on, choosing where a model's answer to a mention at a channel's top level is posted."},
+  "desktopAdminResponseModeHelp": "Where a model’s answer to a mention at a channel’s top level is posted.",
+  "@desktopAdminResponseModeHelp": {"description": "Admin Panel › Settings › General: under Model Response Mode."},
+  "desktopAdminResponseThread": "In a Thread",
+  "@desktopAdminResponseThread": {"description": "Admin Panel › Settings › General: Model Response Mode's choice: the answer is posted in a thread under the mention."},
+  "desktopAdminResponseChannel": "In the Channel",
+  "@desktopAdminResponseChannel": {"description": "Admin Panel › Settings › General: Model Response Mode's choice: the answer is posted in the channel itself."},
+  "desktopAdminApps": "Apps",
+  "@desktopAdminApps": {"description": "Admin Panel › Settings › General: the switch that lets admins connect outside apps."},
+  "desktopAdminAppsHelp": "Admins can connect outside apps to Open WebUI.",
+  "@desktopAdminAppsHelp": {"description": "Admin Panel › Settings › General: under Apps."},
+  "desktopAdminCalendar": "Calendar",
+  "@desktopAdminCalendar": {"description": "Admin Panel › Settings › General: the switch that lets people use the calendar."},
+  "desktopAdminCalendarHelp": "People can use the calendar.",
+  "@desktopAdminCalendarHelp": {"description": "Admin Panel › Settings › General: under Calendar."},
+  "desktopAdminCalendarOff": "While Calendar is off, the server sends no event alerts. One whose time passes meanwhile may come late or not at all.",
+  "@desktopAdminCalendarOff": {"description": "Admin Panel › Settings › General: under Calendar, what stops while it is off. The claim is kept to what the server does: it sends no event alerts while Calendar is off, and one whose time passed meanwhile is sent late if the server still sees the event coming up when Calendar is back on, and not at all otherwise, so the sentence says 'may'. It says nothing of reminders an app already scheduled on a device."},
+  "desktopAdminAutomations": "Automations",
+  "@desktopAdminAutomations": {"description": "Admin Panel › Settings › General: the switch that lets people create and run automations."},
+  "desktopAdminAutomationsHelp": "People can create and run automations.",
+  "@desktopAdminAutomationsHelp": {"description": "Admin Panel › Settings › General: under Automations."},
+  "desktopAdminAutomationsOff": "While Automations is off, nothing runs, and webhook calls are refused and not kept for later. When it’s back on, each automation that fell due runs once.",
+  "@desktopAdminAutomationsOff": {"description": "Admin Panel › Settings › General: under Automations, what happens while it is off: nothing runs and webhook calls are refused, not kept for later; when it is back on, each automation that fell due runs once."},
+  "desktopAdminAutomationWebhooks": "Automation Webhooks",
+  "@desktopAdminAutomationWebhooks": {"description": "Admin Panel › Settings › General: the switch, shown while Automations is on, that lets a webhook URL start an automation."},
+  "desktopAdminAutomationWebhooksHelp": "Automations can be started from a webhook URL. Anyone with the URL can start the automation and send it text.",
+  "@desktopAdminAutomationWebhooksHelp": {"description": "Admin Panel › Settings › General: under Automation Webhooks."},
+  "desktopAdminAutomationWebhooksOff": "While this is off, calls to automation webhooks are refused and not kept for later.",
+  "@desktopAdminAutomationWebhooksOff": {"description": "Admin Panel › Settings › General: under Automation Webhooks, what happens while it is off: calls to automation webhook URLs are refused and not kept for later."},
+  "desktopAdminUserWebhooks": "User Webhooks",
+  "@desktopAdminUserWebhooks": {"description": "Admin Panel › Settings › General: the switch that lets people set up webhooks from their account."},
+  "desktopAdminUserWebhooksHelp": "People can set up webhooks from their account.",
+  "@desktopAdminUserWebhooksHelp": {"description": "Admin Panel › Settings › General: under User Webhooks."},
+  "desktopAdminUserWebhooksOff": "While this is off, notifications aren’t sent to people’s webhooks, then or later.",
+  "@desktopAdminUserWebhooksOff": {"description": "Admin Panel › Settings › General: under User Webhooks, what is lost while it is off: notifications aren't sent to people's webhooks, then or later."},
+  "desktopAdminUserStatus": "User Status",
+  "@desktopAdminUserStatus": {"description": "Admin Panel › Settings › General: the switch that shows people's status in the app."},
+  "desktopAdminUserStatusHelp": "People’s status is shown in the app.",
+  "@desktopAdminUserStatusHelp": {"description": "Admin Panel › Settings › General: under User Status."},
+  "desktopAdminResponseWatermark": "Response Watermark",
+  "@desktopAdminResponseWatermark": {"description": "Admin Panel › Settings › General: a text added to answers; empty for none."},
+  "desktopAdminResponseWatermarkHelp": "Open WebUI’s web app adds this when an answer is copied with its Copy button. Leave empty for none.",
+  "@desktopAdminResponseWatermarkHelp": {"description": "Admin Panel › Settings › General: under Response Watermark. Only Open WebUI's own web app applies it: it appends this text when an answer is copied with the answer's Copy button there (selecting the text and copying it does not add it). It is not shown in the answer itself, and Conduit's Copy does not add it, so the sentence names the web app and its Copy button."},
+  "desktopAdminWebUiUrl": "WebUI URL",
+  "@desktopAdminWebUiUrl": {"description": "Admin Panel › Settings › General: the server's public address, used for links in notifications."},
+  "desktopAdminWebUiUrlHelp": "The server’s public address, used for links in notifications.",
+  "@desktopAdminWebUiUrlHelp": {"description": "Admin Panel › Settings › General: under WebUI URL."},
+  "desktopAdminNoLimit": "No Limit",
+  "@desktopAdminNoLimit": {"description": "Admin Panel › Settings › General: shown in an empty limit's field: no limit is set."},
+  "desktopAdminServerDefault": "Server Default",
+  "@desktopAdminServerDefault": {"description": "Admin Panel › Settings › General: shown in an empty skill limit's field: the server's default applies."},
+  "desktopAdminLimitInvalid": "Enter a whole number above 0, or leave it empty.",
+  "@desktopAdminLimitInvalid": {"description": "Admin Panel › Settings › General: under a limit's field when what is typed is not a whole number above 0; Save waits until it is, or the field is empty."},
+  "desktopAdminSettingsAskEncryptedTitle": "End Everyone’s Encrypted Conversations?",
+  "@desktopAdminSettingsAskEncryptedTitle": {"description": "Admin Panel › Settings › General: title of the question before a Save that turns Channels or Encrypted Channels off while the server holds that switch on; Cancel is the default."},
+  "desktopAdminSettingsAskEncrypted": "Any encrypted conversation in progress ends for everyone. The server keeps none of their content.",
+  "@desktopAdminSettingsAskEncrypted": {"description": "Admin Panel › Settings › General: the question's line before a Save that turns Channels or Encrypted Channels off while the server holds that switch on: any encrypted conversation in progress ends, for everyone (there may be none), and the server keeps none of their content (say nothing about what people's apps keep)."},
+  "desktopAdminAddModelEllipsis": "Add Model…",
+  "@desktopAdminAddModelEllipsis": {"description": "Admin Panel › Settings › Models: and a group's General tab: the button that opens a menu of the Open WebUI server's models to add one to the list (it opens a menu, hence the ellipsis)."},
+  "desktopAdminModelNotAvailable": "{id} (not available)",
+  "@desktopAdminModelNotAvailable": {"description": "Admin Panel › Settings › Models: and a group's General tab: a row for a stored model id the Open WebUI server doesn't list; it is kept until removed. {id} is the model's id as stored.", "placeholders": {"id": {"type": "String", "example": "model-lark"}}},
+  "desktopAdminDefaultModelsHelp": "New chats start with these models. A group’s default models replace them for its members, and a person’s own default model replaces both.",
+  "@desktopAdminDefaultModelsHelp": {"description": "Admin Panel › Settings › Models: under Default Models: new chats start with these models; a group's default models replace them for its members, and a person's own default model (their own settings) replaces both."},
+  "desktopAdminPinnedModelsHelp": "Open WebUI’s web app pins these in the sidebar of everyone who hasn’t pinned models of their own.",
+  "@desktopAdminPinnedModelsHelp": {"description": "Admin Panel › Settings › Models: under Pinned Models: Open WebUI's web app (not Conduit) pins these in the sidebar of everyone who hasn't pinned models of their own."},
+  "desktopAdminModelsNone": "None",
+  "@desktopAdminModelsNone": {"description": "Admin Panel › Settings › Models: and a group's General tab: the only row of an empty model list (no model in it)."},
+  "desktopAdminGroupDefaultModelsHelp": "Members with no default model of their own start new chats with these. For a member of several groups with default models, parents included, the deepest group’s are used; with none, the server’s. Saving a change disconnects every member’s open apps.",
+  "@desktopAdminGroupDefaultModelsHelp": {"description": "Admin Panel › Groups › a group › General: under the group's Default Models: members with no default model of their own start new chats with these; for a member of several groups with default models (parent groups count), the deepest group's are used, and with none, the server's; saving a change disconnects every member's open apps (the server ends their live connections; say nothing about when they connect again)."},
+  "desktopAdminGroupChangeUnassignsTasks": "People who can no longer edit a folder because of this change are unassigned from its tasks, and they aren’t told.",
+  "@desktopAdminGroupChangeUnassignsTasks": {"description": "Admin Panel › Groups, shown only on Open WebUI 0.14.0 and later: under the Parent Group pop-up on a group's General tab, beside Remove Member on its Members tab, and as a second paragraph of Delete Group's question. Moving a group, removing a member or deleting a group can take away someone's edit access to a folder (through the group's access grants); the server then clears them as the assignee of that folder's tasks, without telling them. \"This change\" is whichever of the three the admin is making."},
+  "desktopSidebarHistory": "History",
+  "@desktopSidebarHistory": {
+    "description": "Accessible name of the two-segment control at the bottom left of the desktop sidebar that picks which history the list shows: the account's chats (Open WebUI, LibreChat or Direct) or Hermes's sessions."
+  },
+  "desktopKeyboardSwitchHistory": "Switch History",
+  "@desktopKeyboardSwitchHistory": {
+    "description": "Settings › Keyboard row (⇧⌘] in the sidebar's list): shows the other history in the desktop sidebar, the account's chats or Hermes's sessions. Title Case."
+  },
+  "desktopContextLeftOut": "This model can't use {names}. This message waits until you remove what it can't use or choose another model.",
+  "@desktopContextLeftOut": {
+    "description": "Notice when # context on the desktop (knowledge bases, notes, knowledge files, web pages) stays out of the next message because the model it now goes to cannot use it (a Direct, Apple, LibreChat or Hermes model). {names} is the list of their names, joined with commas. Send waits until they are removed or the model changes back.",
+    "placeholders": {
+      "names": { "type": "String" }
+    }
+  },
+  "desktopSendBlockedByContext": "Remove the notes, knowledge or web pages this model can't use, or choose another model.",
+  "@desktopSendBlockedByContext": {
+    "description": "Tooltip and notice on the desktop composer's Send when it is disabled because # context (notes, knowledge, web pages) is attached that the message's model cannot use. Says to remove it or choose a model that can use it."
+  },
+  "desktopContextChipLeftOut": "{name}, left out: this model can't use it",
+  "@desktopContextChipLeftOut": {
+    "description": "Accessible label of a # context chip (a note, knowledge base or file, or web page) in the desktop composer that stays out of the next message because its model cannot use it. {name} is the item's name.",
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "desktopVoiceProviderModelsHint": "Use the model names your provider lists. A direction left empty uses this Mac instead.",
+  "@desktopVoiceProviderModelsHint": {"description": "On the Mac, the phone's voiceProviderModelsHint with \"this Mac\" for \"this device\" (the desktop never says \"device\" of itself)."},
+  "desktopVoiceProviderModelsHintPc": "Use the model names your provider lists. A direction left empty uses this computer instead.",
+  "@desktopVoiceProviderModelsHintPc": {"description": "The Mac's desktopVoiceProviderModelsHint on Windows and Linux (\"this computer\" for \"this Mac\")."},
+  "desktopBackendChooserDirectSubtitle": "Chat through OpenAI, OpenRouter, or Ollama. Your key stays on this Mac.",
+  "@desktopBackendChooserDirectSubtitle": {"description": "On the Mac, the phone's backendChooserDirectSubtitle with \"this Mac\" for \"this device\" (the desktop never says \"device\" of itself)."},
+  "desktopBackendChooserDirectSubtitlePc": "Chat through OpenAI, OpenRouter, or Ollama. Your key stays on this computer.",
+  "@desktopBackendChooserDirectSubtitlePc": {"description": "The Mac's desktopBackendChooserDirectSubtitle on Windows and Linux (\"this computer\" for \"this Mac\")."},
+  "desktopAppleOnDeviceUnavailable": "Apple On-Device is not available on this Mac.",
+  "@desktopAppleOnDeviceUnavailable": {"description": "On the Mac, the phone's appleOnDeviceUnavailable with \"this Mac\" for \"this device\" (the desktop never says \"device\" of itself)."},
+  "desktopAppleOnDeviceUnavailablePc": "Apple On-Device is not available on this computer.",
+  "@desktopAppleOnDeviceUnavailablePc": {"description": "The Mac's desktopAppleOnDeviceUnavailable on Windows and Linux (\"this computer\" for \"this Mac\")."},
+  "desktopHermesMemoryKeyDescription": "Keeps long-term memory separate for this Mac. Conduit creates a key if you leave this blank.",
+  "@desktopHermesMemoryKeyDescription": {"description": "On the Mac, the phone's hermesMemoryKeyDescription with \"this Mac\" for \"this device\" (the desktop never says \"device\" of itself)."},
+  "desktopHermesMemoryKeyDescriptionPc": "Keeps long-term memory separate for this computer. Conduit creates a key if you leave this blank.",
+  "@desktopHermesMemoryKeyDescriptionPc": {"description": "The Mac's desktopHermesMemoryKeyDescription on Windows and Linux (\"this computer\" for \"this Mac\")."},
+  "desktopScheduledTaskTimezoneNote": "Times use your Open WebUI account's time zone, which may differ from this Mac.",
+  "@desktopScheduledTaskTimezoneNote": {"description": "On the Mac, the phone's scheduledTaskTimezoneNote with \"this Mac\" for \"this device\" (the desktop never says \"device\" of itself)."},
+  "desktopScheduledTaskTimezoneNotePc": "Times use your Open WebUI account's time zone, which may differ from this computer.",
+  "@desktopScheduledTaskTimezoneNotePc": {"description": "The Mac's desktopScheduledTaskTimezoneNote on Windows and Linux (\"this computer\" for \"this Mac\")."},
+  "desktopCalendarTimezoneNote": "Times are shown in this Mac's time zone.",
+  "@desktopCalendarTimezoneNote": {"description": "On the Mac, the phone's calendarTimezoneNote with \"this Mac\" for \"this device\" (the desktop never says \"device\" of itself)."},
+  "desktopCalendarTimezoneNotePc": "Times are shown in this computer's time zone.",
+  "@desktopCalendarTimezoneNotePc": {"description": "The Mac's desktopCalendarTimezoneNote on Windows and Linux (\"this computer\" for \"this Mac\")."},
+  "desktopCalendarRecurrenceTimezoneNote": "Repeats follow your account's time zone, which can differ from this Mac's.",
+  "@desktopCalendarRecurrenceTimezoneNote": {"description": "On the Mac, the phone's calendarRecurrenceTimezoneNote with \"this Mac\" for \"this device\" (the desktop never says \"device\" of itself)."},
+  "desktopCalendarRecurrenceTimezoneNotePc": "Repeats follow your account's time zone, which can differ from this computer's.",
+  "@desktopCalendarRecurrenceTimezoneNotePc": {"description": "The Mac's desktopCalendarRecurrenceTimezoneNote on Windows and Linux (\"this computer\" for \"this Mac\")."},
+  "desktopChatDataControlsLocalOnly": "{count, plural, =1{1 chat is only on this Mac} other{{count} chats are only on this Mac}}",
+  "@desktopChatDataControlsLocalOnly": {"description": "On the Mac, the phone's chatDataControlsLocalOnly with \"this Mac\" for \"this device\" (the desktop never says \"device\" of itself).", "placeholders": {"count": {"type": "int"}}},
+  "desktopChatDataControlsLocalOnlyPc": "{count, plural, =1{1 chat is only on this computer} other{{count} chats are only on this computer}}",
+  "@desktopChatDataControlsLocalOnlyPc": {"description": "The Mac's desktopChatDataControlsLocalOnly on Windows and Linux (\"this computer\" for \"this Mac\").", "placeholders": {"count": {"type": "int"}}},
+  "desktopChatDataControlsExportConfirmMessage": "This saves the chats of {account} stored on {server}. Chats that exist only on this Mac, and changes the server has not received, are not included.",
+  "@desktopChatDataControlsExportConfirmMessage": {"description": "On the Mac, the phone's chatDataControlsExportConfirmMessage with \"this Mac\" for \"this device\" (the desktop never says \"device\" of itself).", "placeholders": {"account": {"type": "String"}, "server": {"type": "String"}}},
+  "desktopChatDataControlsExportConfirmMessagePc": "This saves the chats of {account} stored on {server}. Chats that exist only on this computer, and changes the server has not received, are not included.",
+  "@desktopChatDataControlsExportConfirmMessagePc": {"description": "The Mac's desktopChatDataControlsExportConfirmMessage on Windows and Linux (\"this computer\" for \"this Mac\").", "placeholders": {"account": {"type": "String"}, "server": {"type": "String"}}},
+  "desktopChatDataControlsDeleteAllMessage": "Delete all chats of {account} on {server}? This cannot be undone. Chats that exist only on this Mac are kept.",
+  "@desktopChatDataControlsDeleteAllMessage": {"description": "On the Mac, the phone's chatDataControlsDeleteAllMessage with \"this Mac\" for \"this device\" (the desktop never says \"device\" of itself).", "placeholders": {"account": {"type": "String"}, "server": {"type": "String"}}},
+  "desktopChatDataControlsDeleteAllMessagePc": "Delete all chats of {account} on {server}? This cannot be undone. Chats that exist only on this computer are kept.",
+  "@desktopChatDataControlsDeleteAllMessagePc": {"description": "The Mac's desktopChatDataControlsDeleteAllMessage on Windows and Linux (\"this computer\" for \"this Mac\").", "placeholders": {"account": {"type": "String"}, "server": {"type": "String"}}},
+  "desktopChatDataControlsLocalChanged": "A chat that was only on this Mac reached the server while this waited. Nothing was changed. Review and try again.",
+  "@desktopChatDataControlsLocalChanged": {"description": "On the Mac, the phone's chatDataControlsLocalChanged with \"this Mac\" for \"this device\" (the desktop never says \"device\" of itself)."},
+  "desktopChatDataControlsLocalChangedPc": "A chat that was only on this computer reached the server while this waited. Nothing was changed. Review and try again.",
+  "@desktopChatDataControlsLocalChangedPc": {"description": "The Mac's desktopChatDataControlsLocalChanged on Windows and Linux (\"this computer\" for \"this Mac\")."},
+  "desktopChatDataControlsWorkChanged": "Unsent changes appeared on this Mac while this waited. Nothing was deleted. Review and try again.",
+  "@desktopChatDataControlsWorkChanged": {"description": "On the Mac, the phone's chatDataControlsWorkChanged with \"this Mac\" for \"this device\" (the desktop never says \"device\" of itself)."},
+  "desktopChatDataControlsWorkChangedPc": "Unsent changes appeared on this computer while this waited. Nothing was deleted. Review and try again.",
+  "@desktopChatDataControlsWorkChangedPc": {"description": "The Mac's desktopChatDataControlsWorkChanged on Windows and Linux (\"this computer\" for \"this Mac\")."},
+  "desktopChatDataControlsDeleteFooter": "Removes every chat of {account} from {server}. Chats only on this Mac are kept.",
+  "@desktopChatDataControlsDeleteFooter": {"description": "On the Mac, the phone's chatDataControlsDeleteFooter with \"this Mac\" for \"this device\" (the desktop never says \"device\" of itself).", "placeholders": {"account": {"type": "String"}, "server": {"type": "String"}}},
+  "desktopChatDataControlsDeleteFooterPc": "Removes every chat of {account} from {server}. Chats only on this computer are kept.",
+  "@desktopChatDataControlsDeleteFooterPc": {"description": "The Mac's desktopChatDataControlsDeleteFooter on Windows and Linux (\"this computer\" for \"this Mac\").", "placeholders": {"account": {"type": "String"}, "server": {"type": "String"}}},
+  "desktopHermesDeleteConnectionMessage": "This removes {name} and its credentials from this Mac.",
+  "@desktopHermesDeleteConnectionMessage": {"description": "On the Mac, the phone's hermesDeleteConnectionMessage with \"this Mac\" for \"this device\" (the desktop never says \"device\" of itself).", "placeholders": {"name": {"type": "String", "example": "Home agent"}}},
+  "desktopHermesDeleteConnectionMessagePc": "This removes {name} and its credentials from this computer.",
+  "@desktopHermesDeleteConnectionMessagePc": {"description": "The Mac's desktopHermesDeleteConnectionMessage on Windows and Linux (\"this computer\" for \"this Mac\").", "placeholders": {"name": {"type": "String", "example": "Home agent"}}},
+  "desktopAccountsSignOutConfirmMessage": "This removes the account and the chats it saved on this Mac. Your other accounts stay signed in.",
+  "@desktopAccountsSignOutConfirmMessage": {"description": "On the Mac, the phone's accountsSignOutConfirmMessage with \"this Mac\" for \"this device\" (the desktop never says \"device\" of itself)."},
+  "desktopAccountsSignOutConfirmMessagePc": "This removes the account and the chats it saved on this computer. Your other accounts stay signed in.",
+  "@desktopAccountsSignOutConfirmMessagePc": {"description": "The Mac's desktopAccountsSignOutConfirmMessage on Windows and Linux (\"this computer\" for \"this Mac\")."},
+  "desktopHermesContinueChoiceExplanation": "Continuing here ends this chat in the other app, which starts a new one on its next message. A copy leaves that chat untouched but keeps the earlier messages on this Mac only. Up to the newest 1,000 messages (1 MB) are kept, for the 32 copies opened most recently.",
+  "@desktopHermesContinueChoiceExplanation": {"description": "On the Mac, the phone's hermesContinueChoiceExplanation with \"this Mac\" for \"this device\" (the desktop never says \"device\" of itself)."},
+  "desktopHermesContinueChoiceExplanationPc": "Continuing here ends this chat in the other app, which starts a new one on its next message. A copy leaves that chat untouched but keeps the earlier messages on this computer only. Up to the newest 1,000 messages (1 MB) are kept, for the 32 copies opened most recently.",
+  "@desktopHermesContinueChoiceExplanationPc": {"description": "The Mac's desktopHermesContinueChoiceExplanation on Windows and Linux (\"this computer\" for \"this Mac\")."},
+  "desktopTailscalePrivacyNote": "When enabled, Conduit connects to Tailscale's control plane and DERP relays (or your custom Headscale server). Tailscale telemetry logging is disabled, and node keys stay in your Mac's secure storage.",
+  "@desktopTailscalePrivacyNote": {"description": "On the Mac, the phone's tailscalePrivacyNote with \"this Mac\" for \"this device\" (the desktop never says \"device\" of itself)."},
+  "desktopTailscalePrivacyNotePc": "When enabled, Conduit connects to Tailscale's control plane and DERP relays (or your custom Headscale server). Tailscale telemetry logging is disabled, and node keys stay in your computer's secure storage.",
+  "@desktopTailscalePrivacyNotePc": {"description": "The Mac's desktopTailscalePrivacyNote on Windows and Linux (\"this computer\" for \"this Mac\")."}
 }

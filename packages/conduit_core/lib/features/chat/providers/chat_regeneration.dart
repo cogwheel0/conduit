@@ -95,29 +95,57 @@ hermesDesktopRewindTarget({
     for (var index = 0; index < transcript.length; index++)
       if (hermesTranscriptUserContent(transcript[index]) != null) index,
   ];
-  if (userRows.length > ordinal) {
+  var previous = replayedUserIndex - 1;
+  while (previous >= 0 &&
+      (messages[previous].role != 'user' ||
+          hermesUserTurnNeverSent(messages, previous))) {
+    previous--;
+  }
+  final previousRow = previous >= 0
+      ? hermesTranscriptUserRowIndex(
+          transcript: transcript,
+          messages: messages,
+          index: previous,
+          // Every earlier turn in its place: a text found out
+          // of place says nothing of the turns before it.
+          inPlaceOnly: true,
+        )
+      : null;
+  final previousUserPos = previousRow == null
+      ? -1
+      : userRows.indexOf(previousRow);
+  final nextUserPos = previousUserPos >= 0 ? previousUserPos + 1 : ordinal;
+  if (userRows.length > nextUserPos) {
     // A prompt kept off a model switch has no row of its own: what the
     // session stores after the turns kept before it goes, as it left the
     // chat, once those turns are certainly the session's own.
-    var previous = replayedUserIndex - 1;
-    while (previous >= 0 &&
-        (messages[previous].role != 'user' ||
-            hermesUserTurnNeverSent(messages, previous))) {
-      previous--;
-    }
+    // The cut can only begin at the session's first turn when the chat is
+    // certainly showing it: a chat opened on its newest page shows turns the
+    // session holds earlier, and counting turns cannot tell the two apart
+    // while a prompt of this chat never reached the session.
+    final firstShownUser = messages.indexWhere(
+      (message) => message.role == 'user',
+    );
+    final startsAtSessionStart =
+        firstShownUser >= 0 &&
+        userRows.isNotEmpty &&
+        hermesTranscriptUserRowIndex(
+              transcript: transcript,
+              messages: messages,
+              index: firstShownUser,
+            ) ==
+            userRows.first;
+    // The session holds more turns than the chat shows only when the chat
+    // opened on its newest page. As many turns as rows, with this chat's own
+    // unsent prompt among them, is a session that began here.
+    final shownTurns = messages.where((message) => message.role == 'user').length;
+    final openedOnTail =
+        shownTurns < userRows.length ||
+        (shownTurns == userRows.length && !startsAtSessionStart);
     final cut =
         neverSent &&
-            (ordinal == 0 ||
-                hermesTranscriptUserRowIndex(
-                      transcript: transcript,
-                      messages: messages,
-                      index: previous,
-                      // Every earlier turn in its place: a text found out
-                      // of place says nothing of the turns before it.
-                      inPlaceOnly: true,
-                    ) ==
-                    userRows[ordinal - 1])
-        ? hermesTranscriptRowId(transcript[userRows[ordinal]])
+            ((ordinal == 0 && !openedOnTail) || previousUserPos >= 0)
+        ? hermesTranscriptRowId(transcript[userRows[nextUserPos]])
         : null;
     // Otherwise the session holds this turn or a later one, and neither can
     // be told apart for certain: sending again uncut would leave them in

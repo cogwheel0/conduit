@@ -58,6 +58,10 @@ final class VoiceService {
   /// The model local transcription would use now, if it can.
   LocalSpeechModel? get _readyModel {
     final local = _local;
+    // An engine with nothing to download has one model, always there.
+    if (local != null && local.available && !local.needsDownload) {
+      return local.models.firstOrNull;
+    }
     final model = _chosenModel;
     if (local == null ||
         !local.available ||
@@ -112,8 +116,24 @@ final class VoiceService {
     }
   }
 
-  Future<VoiceSettings> settings() async {
-    final config = await _config();
+  /// What Settings › Voice shows. Whether the server speaks and transcribes
+  /// is asked of the server again, as its admin may have changed it since.
+  /// The asking is [BackendConfigNotifier.refresh]'s, which holds the answer
+  /// for the rest and drops one that arrives after the session changed; with
+  /// no answer, the config held already says.
+  Future<BackendConfig?> _freshConfig() async {
+    try {
+      await _container.read(backendConfigProvider.notifier).refresh();
+    } on Object {
+      // Offline, or the server will not say.
+    }
+    return _config();
+  }
+
+  Future<VoiceSettings> settings() async => _settings(await _freshConfig());
+
+  /// [settings] over the server config [config].
+  VoiceSettings _settings(BackendConfig? config) {
     final stored = _container.read(appSettingsProvider);
     return VoiceSettings(
       serverStt: config != null && transcribes(config),
@@ -212,7 +232,9 @@ final class VoiceService {
     if (edit.volume case final volume?) {
       await notifier.setTtsVolume(volume.clamp(0.0, 1.0).toDouble());
     }
-    return settings();
+    // What was saved, over the config held: a save does not wait on the
+    // server.
+    return _settings(await _config());
   }
 
   Future<VoiceVoices> voices() async {
@@ -461,7 +483,7 @@ final class VoiceService {
     } on Object catch (error) {
       throw RpcError(
         code: ConduitErrorCodes.serverError,
-        debugMessage: 'whisper: $error',
+        debugMessage: 'local transcription: $error',
       );
     }
   }
@@ -478,6 +500,22 @@ final class VoiceService {
 
   /// Whether whisper can transcribe now: the library and the chosen model.
   bool get localReady => _readyModel != null;
+
+  /// Why the local engine cannot transcribe [language] here now; null when
+  /// it can.
+  Future<LocalTranscriptionUnavailable?> localUnavailable(
+    String? language,
+  ) async {
+    final local = _local;
+    if (local == null || !local.available) {
+      return LocalTranscriptionUnavailable.notInThisBuild;
+    }
+    final reason = await local.whyUnavailable(language);
+    if (reason != null) return reason;
+    return _readyModel == null
+        ? LocalTranscriptionUnavailable.needsModel
+        : null;
+  }
 
   /// The whisper model chosen, by id.
   String? get localModelId => _chosenModel?.id;

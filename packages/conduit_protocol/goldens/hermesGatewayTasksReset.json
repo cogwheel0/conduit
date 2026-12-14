@@ -1,0 +1,24 @@
+{
+  "seen": [
+    {
+      "task": "vision",
+      "plugin": false,
+      "route": {
+        "choice": {
+          "provider": "harbor-labs",
+          "model": "kestrel-pro"
+        }
+      },
+      "onMainRoute": true
+    },
+    {
+      "task": "voice_chat",
+      "plugin": false,
+      "route": {
+        "effort": "none"
+      },
+      "onMainRoute": true
+    }
+  ],
+  "connection": "0a1b2c3d:2"
+}

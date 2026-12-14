@@ -2,6 +2,8 @@ import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'foldable_scope.dart';
+import 'system_bar_strip.dart';
 import 'adaptive_controls.dart';
 import 'platform_ui_capabilities.dart';
 
@@ -54,6 +56,7 @@ class AdaptiveAppBar {
     this.titleWidget,
     this.cupertinoNavigationBar,
     this.appBar,
+    this.stripActions,
   });
 
   final String? title;
@@ -66,6 +69,11 @@ class AdaptiveAppBar {
   final ObstructingPreferredSizeWidget? cupertinoNavigationBar;
   final PreferredSizeWidget? appBar;
 
+  /// The bar's buttons that iPhone Duo's system bar strip holds instead,
+  /// stacked down it by [AdaptiveScaffold]. Empty where the page does not
+  /// reach the strip; null for a bar that never moves its buttons there.
+  final List<Widget>? stripActions;
+
   AdaptiveAppBar copyWith({
     String? title,
     String? subtitle,
@@ -76,6 +84,7 @@ class AdaptiveAppBar {
     Widget? titleWidget,
     ObstructingPreferredSizeWidget? cupertinoNavigationBar,
     PreferredSizeWidget? appBar,
+    List<Widget>? stripActions,
   }) {
     return AdaptiveAppBar(
       title: title ?? this.title,
@@ -88,6 +97,7 @@ class AdaptiveAppBar {
       cupertinoNavigationBar:
           cupertinoNavigationBar ?? this.cupertinoNavigationBar,
       appBar: appBar ?? this.appBar,
+      stripActions: stripActions ?? this.stripActions,
     );
   }
 }
@@ -276,6 +286,19 @@ class AdaptiveScaffold extends StatelessWidget {
         ],
       );
     }
+    // A page whose buttons go down iPhone Duo's strip keeps its content
+    // beside the strip, as content keeps to the safe area beside iOS's own
+    // vertical bar.
+    if (appBar?.stripActions != null) {
+      final strip = systemBarStripEdgeOf(context);
+      content = SafeArea(
+        top: false,
+        bottom: false,
+        left: strip == SystemBarEdge.left,
+        right: strip == SystemBarEdge.right,
+        child: content,
+      );
+    }
     content = DefaultTextStyle(
       style: CupertinoTheme.of(context).textTheme.textStyle,
       child: content,
@@ -304,6 +327,18 @@ class AdaptiveScaffold extends StatelessWidget {
         onEndDrawerChanged: onEndDrawerChanged,
         drawerEnableOpenDragGesture: drawerEnableOpenDragGesture,
         endDrawerEnableOpenDragGesture: endDrawerEnableOpenDragGesture,
+      );
+    }
+    // Over the whole page, so the keyboard shortening the body leaves the
+    // strip's buttons where they are. The same tree with or without them,
+    // so the page keeps its state as the strip comes and goes.
+    if (appBar?.stripActions case final stripActions?) {
+      page = Stack(
+        fit: StackFit.expand,
+        children: [
+          page,
+          Positioned.fill(child: SystemBarStripRail(children: stripActions)),
+        ],
       );
     }
     return page;
@@ -496,6 +531,35 @@ CNTabBar buildAdaptiveNativeTabBar(
     onTap: navigation.onTap,
     tint: tint ?? navigation.selectedItemColor,
   );
+}
+
+/// A vertical tab bar, as iOS draws down iPhone Duo's system bar strip.
+class AdaptiveTabRail extends StatelessWidget {
+  const AdaptiveTabRail({
+    super.key,
+    required this.items,
+    required this.selectedIndex,
+    required this.onTap,
+    this.tint,
+  });
+
+  final List<AdaptiveNavigationDestination> items;
+  final int selectedIndex;
+  final ValueChanged<int> onTap;
+  final Color? tint;
+
+  /// The height of a rail of [count] items.
+  static double heightFor(int count) => CNTabRail.railHeight(count);
+
+  @override
+  Widget build(BuildContext context) {
+    return CNTabRail(
+      items: [for (final item in items) adaptiveNativeTabItem(item)],
+      currentIndex: selectedIndex,
+      onTap: onTap,
+      tint: tint,
+    );
+  }
 }
 
 CNTabBarItem adaptiveNativeTabItem(AdaptiveNavigationDestination item) {

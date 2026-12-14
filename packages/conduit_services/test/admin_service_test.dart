@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
@@ -23,10 +24,17 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:dio/dio.dart';
+import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:riverpod/riverpod.dart';
+import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
+import 'support/core.dart';
+
 const _account = 'account-avery';
+
+/// The window (RPC session) an import is read in.
+const _w1 = 'window-1';
 
 const _server = ServerConfig(
   id: _account,
@@ -66,6 +74,9 @@ void main() {
   setUp(() async {
     groupsOffered = true;
     _Config.served = const BackendConfig(serverId: _account);
+    _Config.held = null;
+    _Config.entered = null;
+    _Config.refreshFails = false;
     records = _Records();
     DebugLogger.sink = records;
     addTearDown(() => DebugLogger.sink = const NullLogSink());
@@ -115,7 +126,12 @@ void main() {
   test('a page is read for the account it names, with the shown fields only, '
       'its page and total from the answer', () async {
     owui.answer('GET', '/api/v1/users/', 200, {
-      'users': [_person('u-nell', 'Nell Brightwater', 'pending')],
+      'users': [
+        {
+          ..._person('u-nell', 'Nell Brightwater', 'pending'),
+          'group_ids': ['g-night'],
+        },
+      ],
       'total': 36,
     });
     final page = await admin.list(
@@ -137,6 +153,7 @@ void main() {
         role: 'pending',
         lastActiveAt: 1796452800000,
         createdAt: 1796452700000,
+        groupIds: ['g-night'],
       ),
     );
     check(owui.queries.single).deepEquals({
@@ -612,6 +629,9 @@ void main() {
     );
     check(made.outcome).equals(AdminChangeOutcome.made);
     check(made.detail?.group?.share).equals(AdminGroupShare.noOne);
+    check(made.detail?.group?.defaultModels).isNotNull().deepEquals([
+      'model-lark',
+    ]);
     final sent = jsonDecode(owui.bodies.single) as Map<String, Object?>;
     // The group's other data goes back as read (Open WebUI 0.11 writes the
     // column whole).
@@ -669,6 +689,29 @@ void main() {
     final moved = jsonDecode(owui.bodies.single) as Map<String, Object?>;
     check(moved.containsKey('parent_group_id')).isTrue();
     check(moved['parent_group_id']).isNull();
+    // Default models changed: the list goes into the group's config as read
+    // (the server merges it), nothing else of it changed, no permissions.
+    owui.bodies.clear();
+    await admin.updateGroup(
+      const AdminGroupEdit(
+        accountId: _account,
+        groupId: 'g-night',
+        seenUpdatedAt: 100,
+        defaultModels: ['model-heron', 'model-lark'],
+      ),
+    );
+    final models = jsonDecode(owui.bodies.single) as Map<String, Object?>;
+    check(models).deepEquals({
+      'name': 'Night Shift',
+      'description': 'Overnight crew',
+      'data': {
+        'config': {
+          'share': 'members',
+          'default_models': ['model-heron', 'model-lark'],
+        },
+        'badge': 'harbour',
+      },
+    });
     // Changed elsewhere since editing began: refused, nothing sent.
     owui.answer(
       'GET',
@@ -708,14 +751,34 @@ void main() {
 
   test('a group\'s permissions are read as the editor draws them: its own '
       'switches, what the defaults and its parents grant, at the updatedAt '
-      'read', () async {
+      'read; what it can reach is read from the same preview', () async {
     owui.answer('GET', '/api/v1/groups/id/g-night', 200, group('g-night'));
     owui.answer('GET', '/api/v1/groups/id/g-night/preview', 200, {
       'inherited_permissions': {
         'workspace': {'tools': true, 'models': false},
         'features': {'notes': true},
       },
+      'models': {
+        'items': [
+          {'id': 'm-lantern', 'name': 'Lantern 8B'},
+        ],
+        'total': 5,
+      },
+      'tools': {'items': <Object?>[], 'total': 2},
     });
+    const night = AdminGroupKey(accountId: _account, groupId: 'g-night');
+    final access = await admin.groupAccess(night);
+    check(access).equals(
+      const AdminGroupAccess(
+        accountId: _account,
+        groupId: 'g-night',
+        models: AdminAccessList(
+          items: [AdminAccessItem(id: 'm-lantern', name: 'Lantern 8B')],
+          total: 5,
+        ),
+        tools: AdminAccessList(total: 2),
+      ),
+    );
     owui.answer('GET', '/api/v1/users/default/permissions', 200, {
       'workspace': {'tools': false, 'models': false},
       'features': {'notes': true, 'api_keys': false},
@@ -745,6 +808,13 @@ void main() {
     );
     check(gone.failure).equals(AdminReadFailure.notFound);
     check(gone.entries).isEmpty();
+    check(
+      (await admin.groupAccess(night)).failure,
+    ).equals(AdminReadFailure.notFound);
+    owui.lose('GET', '/api/v1/groups/id/g-night/preview');
+    check(
+      (await admin.groupAccess(night)).failure,
+    ).equals(AdminReadFailure.unreachable);
     owui.lose('GET', '/api/v1/users/default/permissions');
     owui.answer('GET', '/api/v1/groups/id/g-night/preview', 200, {
       'inherited_permissions': <String, Object?>{},
@@ -760,12 +830,16 @@ void main() {
     owui.answer('GET', '/api/v1/users/default/permissions', 200, {
       'features': {'notes': true, 'web_search': true},
     });
+    owui.answer('GET', '/api/v1/groups/id/g-night/preview', 200, {
+      'inherited_permissions': <String, Object?>{},
+    });
     owui.hold('GET', '/api/v1/audio/config', 200, <String, Object?>{});
     owui.hold('GET', '/api/v1/audio/voices', 200, <String, Object?>{});
     Future<Iterable<String>> drawn() async => (await admin.groupPermissions(
       const AdminGroupKey(accountId: _account, groupId: 'g-night'),
     )).entries.map((e) => '${e.section}.${e.key}');
     Map<String, Object?> config({required bool webSearch}) => {
+      'version': '0.13.5',
       'features': {'enable_web_search': webSearch},
     };
     // Before any `/api/config` read answers, the app's config decides.
@@ -780,13 +854,53 @@ void main() {
     check(await drawn()).not((it) => it.contains('features.web_search'));
     owui.answer('GET', '/api/config', 200, config(webSearch: true));
     check(await drawn()).contains('features.web_search');
+    // Each flag the web hides a switch by, as the config reports it.
+    owui.answer('GET', '/api/config', 200, {
+      'version': '0.13.5',
+      'features': {'enable_web_search': true, 'enable_notes': false},
+    });
+    check(await drawn()).not((it) => it.contains('features.notes'));
+    owui.answer('GET', '/api/config', 200, config(webSearch: true));
+    check(await drawn()).contains('features.notes');
     // `/api/config` not read again: the flags last read stand, not the
     // app's older config (which still says off).
     owui.lose('GET', '/api/config');
     check(await drawn()).contains('features.web_search');
-    // Another account: nothing read for it yet, so the app's config decides.
+    // The same account signed in again: its flags last read stand.
     switchAccount();
-    check(await drawn()).not((it) => it.contains('features.web_search'));
+    check(await drawn()).contains('features.web_search');
+    // Another account on the same server reads its own; back with a read
+    // that fails, the first still has the flags last read for it, not the
+    // app's config.
+    final avery = api;
+    void signInAs(ApiService next) {
+      api = next;
+      epoch = Object();
+      container
+        ..invalidate(apiServiceProvider)
+        ..invalidate(openWebUiAuthSessionEpochProvider);
+    }
+
+    final blake = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'account-blake',
+        name: 'Harbour',
+        url: 'https://owui.example.test',
+      ),
+      workerManager: WorkerManager(),
+    );
+    blake.dio.httpClientAdapter = owui;
+    blake.updateAuthToken('blake-token');
+    signInAs(blake);
+    owui.answer('GET', '/api/config', 200, config(webSearch: false));
+    check(
+      (await admin.groupPermissions(
+        const AdminGroupKey(accountId: 'account-blake', groupId: 'g-night'),
+      )).entries.map((e) => '${e.section}.${e.key}'),
+    ).not((it) => it.contains('features.web_search'));
+    signInAs(avery);
+    owui.lose('GET', '/api/config');
+    check(await drawn()).contains('features.web_search');
     // A config read asked for one account that answers after another has
     // signed in and read its own leaves the newer account's flags alone.
     final slow = owui.hold('GET', '/api/config', 200, config(webSearch: true));
@@ -822,6 +936,7 @@ void main() {
     owui.answer('GET', path, 200, defaults());
     owui.answer('GET', '$path/defaults', 200, defaults());
     owui.answer('GET', '/api/config', 200, {
+      'version': '0.13.5',
       'features': {'enable_web_search': false},
     });
     const query = AdminDefaultPermissionsQuery(accountId: _account);
@@ -893,6 +1008,592 @@ void main() {
     final demoted = await admin.defaultPermissions(query);
     check(demoted.failure).equals(AdminReadFailure.notAdmin);
     check(demoted.entries).isEmpty();
+  });
+
+  const settingsPath = '/api/v1/auths/admin/config';
+  // The admin config as 0.13.5 answers it (`routers/auths.py`
+  // `ADMIN_CONFIG_KEYS`), invented values.
+  Map<String, Object?> adminConfig({
+    bool signup = false,
+    String role = 'pending',
+    Object? email,
+    String jwt = '4w',
+  }) => {
+    'ENABLE_MFA': true,
+    'MFA_ALLOW_OAUTH_BYPASS': false,
+    'MFA_ALLOW_TRUSTED_HEADER_BYPASS': false,
+    'SHOW_ADMIN_DETAILS': false,
+    'ADMIN_EMAIL': email,
+    'WEBUI_URL': 'https://owui.example.test',
+    'ENABLE_LOGIN_FORM': true,
+    'ENABLE_SIGNUP': signup,
+    'DEFAULT_USER_ROLE': role,
+    'DEFAULT_GROUP_ID': '',
+    'DEFAULT_INTERFACE_SETTINGS': {'theme': 'dark'},
+    'I18N': <String, Object?>{},
+    'JWT_EXPIRES_IN': jwt,
+    'PENDING_USER_OVERLAY_TITLE': null,
+    'PENDING_USER_OVERLAY_CONTENT': null,
+  };
+  void answerSettingsGroups() {
+    owui.answer('GET', '/api/v1/groups/', 200, [
+      group('g-night'),
+      {...group('g-anchor'), 'name': 'anchor watch'},
+    ]);
+  }
+
+  AdminSettingsEdit settingsEdit(Map<String, (Object, Object)> changes) =>
+      AdminSettingsEdit(
+        accountId: _account,
+        changes: [
+          for (final MapEntry(:key, value: (value, seen)) in changes.entries)
+            AdminSettingChange(
+              key: key,
+              value: value is bool
+                  ? AdminSettingValue(flag: value)
+                  : AdminSettingValue(text: value as String),
+              seen: seen is bool
+                  ? AdminSettingValue(flag: seen)
+                  : AdminSettingValue(text: seen as String),
+            ),
+        ],
+      );
+  List<String> postedSettings() => [
+    for (final b in owui.bodies)
+      if (b.contains('ENABLE_SIGNUP')) b,
+  ];
+
+  test('the settings are read as the page draws them, with the value that '
+      'asks first and the groups by name; refused from a server older '
+      'than 0.12, as groups are', () async {
+    answerSettingsGroups();
+    owui.answer(
+      'GET',
+      settingsPath,
+      200,
+      adminConfig(email: 'office@example.test'),
+    );
+    final read = await admin.settings(
+      const AdminSettingsQuery(accountId: _account),
+    );
+    check(read.failure).isNull();
+    check(read.settings.map((s) => s.key)).deepEquals([
+      'ENABLE_SIGNUP',
+      'DEFAULT_USER_ROLE',
+      'DEFAULT_GROUP_ID',
+      'PENDING_USER_OVERLAY_TITLE',
+      'PENDING_USER_OVERLAY_CONTENT',
+      'SHOW_ADMIN_DETAILS',
+      'ADMIN_EMAIL',
+      'WEBUI_URL',
+    ]);
+    check(read.settings.first).equals(
+      const AdminSetting(
+        key: 'ENABLE_SIGNUP',
+        value: AdminSettingValue(flag: false),
+        asksWhen: AdminSettingValue(flag: true),
+      ),
+    );
+    check(read.settings[1].asksWhen)
+        .equals(const AdminSettingValue(text: 'admin'));
+    check(read.settings[3].value).equals(const AdminSettingValue(text: ''));
+    check(read.groups.map((g) => g.name))
+        .deepEquals(['anchor watch', 'Night Shift']);
+    // Turning Channels or Encrypted Channels off asks first whatever the
+    // other holds: the other can change elsewhere before Save.
+    for (final (channels, encrypted) in [
+      (true, true),
+      (true, false),
+      (false, true),
+      (false, false),
+    ]) {
+      owui.answer('GET', settingsPath, 200, {
+        ...adminConfig(),
+        'ENABLE_CHANNELS': channels,
+        'ENABLE_ENCRYPTED_CHANNELS': encrypted,
+      });
+      final read = await admin.settings(
+        const AdminSettingsQuery(accountId: _account),
+      );
+      check(
+        because: 'channels $channels, encrypted $encrypted',
+        {
+          for (final s in read.settings)
+            if (s.key.contains('CHANNELS')) s.key: s.asksWhen,
+        },
+      ).deepEquals({
+        'ENABLE_CHANNELS': const AdminSettingValue(flag: false),
+        'ENABLE_ENCRYPTED_CHANNELS': const AdminSettingValue(flag: false),
+      });
+    }
+    groupsOffered = false;
+    container.invalidate(openWebUiAdminGroupsOfferedProvider);
+    owui.asked.clear();
+    await check(
+      admin.settings(const AdminSettingsQuery(accountId: _account)),
+    ).throws<RpcError>(
+      (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported),
+    );
+    check(owui.asked).isEmpty();
+  });
+
+  test('a save carries every field of a read made just before it, as read, '
+      'with only the changes, and never the two-step policy or the '
+      'translations; the read after tells it was made; the log names the '
+      'settings, never a value', () async {
+    answerSettingsGroups();
+    // Changed elsewhere since the page was read: the token lifetime, which
+    // this save didn't touch. It goes back as the server now holds it.
+    final fresh = adminConfig(jwt: '1d');
+    owui.answer('GET', settingsPath, 200, fresh);
+    owui.answer('POST', settingsPath, 200, {
+      ...fresh,
+      'sessions_revoked': false,
+    });
+    final after = adminConfig(
+      signup: true,
+      role: 'user',
+      email: 'office@example.test',
+      jwt: '1d',
+    );
+    owui.answerAfter('POST $settingsPath', 'GET', settingsPath, 200, after);
+    owui.bodies.clear();
+    final result = await admin.saveSettings(
+      settingsEdit({
+        'ENABLE_SIGNUP': (true, false),
+        'DEFAULT_USER_ROLE': ('user', 'pending'),
+        'ADMIN_EMAIL': ('office@example.test', ''),
+      }),
+    );
+    check(result.outcome).equals(AdminSettingsOutcome.made);
+    check(result.notStored).isEmpty();
+    check(result.notKnown).isEmpty();
+    final sent = jsonDecode(postedSettings().single) as Map<String, Object?>;
+    check(sent).deepEquals({
+      for (final MapEntry(:key, :value) in fresh.entries)
+        if (!{
+          'ENABLE_MFA',
+          'MFA_ALLOW_OAUTH_BYPASS',
+          'MFA_ALLOW_TRUSTED_HEADER_BYPASS',
+          'I18N',
+        }.contains(key))
+          key: value,
+      'ENABLE_SIGNUP': true,
+      'DEFAULT_USER_ROLE': 'user',
+      'ADMIN_EMAIL': 'office@example.test',
+    });
+    check(
+      result.read?.settings.singleWhere((s) => s.key == 'ENABLE_SIGNUP').value,
+    ).equals(const AdminSettingValue(flag: true));
+    final logged = records.lines.join('\n');
+    check(logged).contains('ADMIN_EMAIL');
+    check(logged).not((it) => it.contains('office@example.test'));
+  });
+
+  test('the models config is read and saved on its own route, never '
+      '/api/config: its two lists as ids, a save carrying the rest as read, '
+      'changed elsewhere and Check Again told against it, and an edit '
+      'that mixes in an admin config setting refused with nothing sent', () async {
+    const modelsPath = '/api/v1/configs/models';
+    Map<String, Object?> models({String defaults = 'model-lark,model-wren'}) =>
+        {
+          'DEFAULT_MODELS': defaults,
+          'DEFAULT_PINNED_MODELS': null,
+          'MODEL_ORDER_LIST': ['model-wren'],
+          'DEFAULT_MODEL_METADATA': null,
+          'DEFAULT_MODEL_PARAMS': {'temperature': 0.4},
+        };
+    AdminSettingsEdit edit(String key, List<String> value, List<String> seen) =>
+        AdminSettingsEdit(
+          accountId: _account,
+          object: AdminSettingsObject.models,
+          changes: [
+            AdminSettingChange(
+              key: key,
+              value: AdminSettingValue(ids: value),
+              seen: AdminSettingValue(ids: seen),
+            ),
+          ],
+        );
+    owui.answer('GET', modelsPath, 200, models());
+    // The server's own models, a hidden one included; a model a device
+    // offers through Tether is not the server's.
+    owui.answer('GET', '/api/models', 200, {
+      'data': [
+        {'id': 'model-lark', 'name': 'Lark'},
+        {
+          'id': 'model-wren',
+          'name': 'Wren',
+          'info': {
+            'meta': {'hidden': true},
+          },
+        },
+        {
+          'id': 'model-heron',
+          'name': 'Heron',
+          'base_url': 'tether://device-1',
+        },
+      ],
+    });
+    owui.asked.clear();
+    final read = await admin.settings(
+      const AdminSettingsQuery(
+        accountId: _account,
+        object: AdminSettingsObject.models,
+      ),
+    );
+    check(read.object).equals(AdminSettingsObject.models);
+    check(read.settings).deepEquals(const [
+      AdminSetting(
+        key: 'DEFAULT_MODELS',
+        value: AdminSettingValue(ids: ['model-lark', 'model-wren']),
+      ),
+      AdminSetting(
+        key: 'DEFAULT_PINNED_MODELS',
+        value: AdminSettingValue(ids: []),
+      ),
+    ]);
+    check(read.serverModels).deepEquals(const [
+      AdminModelRef(id: 'model-lark', name: 'Lark'),
+      AdminModelRef(id: 'model-wren', name: 'Wren'),
+    ]);
+    check(read.serverModelsUnread).isFalse();
+    // Only the models config and the server's models are asked: no
+    // groups, never /api/config.
+    check(owui.asked).deepEquals(['GET $modelsPath', 'GET /api/models']);
+    // The server's models unread: the config read stands, the models said
+    // unread.
+    owui.answer('GET', '/api/models', 500, {'detail': 'busy'});
+    final unread = await admin.settings(
+      const AdminSettingsQuery(
+        accountId: _account,
+        object: AdminSettingsObject.models,
+      ),
+    );
+    check(unread.failure).isNull();
+    check(unread.settings).length.equals(2);
+    check(unread.serverModels).isEmpty();
+    check(unread.serverModelsUnread).isTrue();
+    // An answer that holds no model list is unread too, never a server
+    // with no models.
+    owui.answer('GET', '/api/models', 200, {'detail': 'busy'});
+    final malformed = await admin.settings(
+      const AdminSettingsQuery(
+        accountId: _account,
+        object: AdminSettingsObject.models,
+      ),
+    );
+    check(malformed.settings).length.equals(2);
+    check(malformed.serverModelsUnread).isTrue();
+    // A save: every key of the read just before, the changed list joined.
+    owui.answer('POST', modelsPath, 200, models(defaults: 'model-heron'));
+    owui.answerAfter(
+      'POST $modelsPath',
+      'GET',
+      modelsPath,
+      200,
+      models(defaults: 'model-heron'),
+    );
+    owui.bodies.clear();
+    final made = await admin.saveSettings(
+      edit('DEFAULT_MODELS', ['model-heron'], ['model-lark', 'model-wren']),
+    );
+    check(made.outcome).equals(AdminSettingsOutcome.made);
+    check(made.read?.object).equals(AdminSettingsObject.models);
+    check(jsonDecode(owui.bodies.single) as Map<String, Object?>).deepEquals({
+      'DEFAULT_MODELS': 'model-heron',
+      'DEFAULT_PINNED_MODELS': null,
+      'MODEL_ORDER_LIST': ['model-wren'],
+      'DEFAULT_MODEL_METADATA': null,
+      'DEFAULT_MODEL_PARAMS': {'temperature': 0.4},
+    });
+    // Changed elsewhere since it was seen: refused, nothing sent.
+    owui.answer('GET', modelsPath, 200, models(defaults: 'model-wren'));
+    owui.asked.clear();
+    final stale = await admin.saveSettings(
+      edit('DEFAULT_MODELS', ['model-heron'], ['model-lark', 'model-wren']),
+    );
+    check(stale.refusal).equals(AdminRefusal.changedElsewhere);
+    check(stale.changedElsewhere).deepEquals(['DEFAULT_MODELS']);
+    check(owui.asked.where((r) => r.startsWith('POST'))).isEmpty();
+    // Check Again reads the models config, writing nothing.
+    owui.asked.clear();
+    final checked = await admin.checkSettings(
+      edit('DEFAULT_MODELS', ['model-wren'], ['model-lark']),
+    );
+    check(checked.outcome).equals(AdminSettingsOutcome.made);
+    check(owui.asked).deepEquals(['GET $modelsPath', 'GET /api/models']);
+    // An admin config setting in a models edit: refused, nothing read or
+    // sent.
+    owui.asked.clear();
+    final mixed = await admin.saveSettings(
+      AdminSettingsEdit(
+        accountId: _account,
+        object: AdminSettingsObject.models,
+        changes: const [
+          AdminSettingChange(
+            key: 'ENABLE_SIGNUP',
+            value: AdminSettingValue(flag: true),
+            seen: AdminSettingValue(flag: false),
+          ),
+        ],
+      ),
+    );
+    check(mixed.refusal).equals(AdminRefusal.other);
+    check(owui.asked).isEmpty();
+  });
+
+  test('a changed setting the server holds another value for refuses the '
+      'save with nothing sent, naming it, with the settings as read', () async {
+    answerSettingsGroups();
+    owui.answer('GET', settingsPath, 200, adminConfig(signup: true));
+    owui.asked.clear();
+    final result = await admin.saveSettings(
+      settingsEdit({
+        'ENABLE_SIGNUP': (false, false),
+        'DEFAULT_USER_ROLE': ('user', 'pending'),
+      }),
+    );
+    check(result.outcome).equals(AdminSettingsOutcome.refused);
+    check(result.refusal).equals(AdminRefusal.changedElsewhere);
+    check(result.changedElsewhere).deepEquals(['ENABLE_SIGNUP']);
+    check(owui.asked).not((it) => it.contains('POST $settingsPath'));
+    check(result.read?.settings.first.value)
+        .equals(const AdminSettingValue(flag: true));
+  });
+
+  test(
+    'a value the server answered for but did not keep is not stored; '
+    'one whose answer never came is made if the read after shows it, '
+    'else not known; with no read after, every change is not known',
+    () async {
+      answerSettingsGroups();
+      // The server skips a default role it doesn't take, answering 200.
+      owui.answer('GET', settingsPath, 200, adminConfig());
+      owui.answer('POST', settingsPath, 200, adminConfig());
+      final skipped = await admin.saveSettings(
+        settingsEdit({
+          'DEFAULT_USER_ROLE': ('user', 'pending'),
+          'SHOW_ADMIN_DETAILS': (true, false),
+        }),
+      );
+      check(skipped.outcome).equals(AdminSettingsOutcome.notStored);
+      check(skipped.notStored)
+          .deepEquals(['DEFAULT_USER_ROLE', 'SHOW_ADMIN_DETAILS']);
+      // Cut off, and the read after shows it: made.
+      owui.lose('POST', settingsPath);
+      owui.answerAfter(
+        'GET $settingsPath',
+        'GET',
+        settingsPath,
+        200,
+        adminConfig(role: 'user'),
+      );
+      final landed = await admin.saveSettings(
+        settingsEdit({'DEFAULT_USER_ROLE': ('user', 'pending')}),
+      );
+      check(landed.outcome).equals(AdminSettingsOutcome.made);
+      // Cut off, and the read after doesn't show it: not known, never
+      // refused.
+      owui.answer('GET', settingsPath, 200, adminConfig());
+      owui.lose('POST', settingsPath);
+      final cut = await admin.saveSettings(
+        settingsEdit({'DEFAULT_USER_ROLE': ('user', 'pending')}),
+      );
+      check(cut.outcome).equals(AdminSettingsOutcome.unknown);
+      check(cut.notKnown).deepEquals(['DEFAULT_USER_ROLE']);
+      check(cut.refusal).isNull();
+      // Answered, but the read after fails: not known either.
+      owui.answer('GET', settingsPath, 200, adminConfig());
+      owui.answer('POST', settingsPath, 200, adminConfig(role: 'user'));
+      owui.answerAfter('POST $settingsPath', 'GET', settingsPath, 500, {
+        'detail': 'busy',
+      });
+      final unread = await admin.saveSettings(
+        settingsEdit({'DEFAULT_USER_ROLE': ('user', 'pending')}),
+      );
+      check(unread.outcome).equals(AdminSettingsOutcome.unknown);
+      check(unread.notKnown).deepEquals(['DEFAULT_USER_ROLE']);
+      check(unread.read).isNull();
+    },
+  );
+
+  test(
+    'a groups read that fails never throws away a config that was read: '
+    'the page and a made save carry the config, the groups said unread',
+    () async {
+      owui.answer('GET', '/api/v1/groups/', 500, {'detail': 'busy'});
+      owui.answer('GET', settingsPath, 200, adminConfig());
+      final read = await admin.settings(
+        const AdminSettingsQuery(accountId: _account),
+      );
+      check(read.failure).isNull();
+      check(
+        read.settings.first.value,
+      ).equals(const AdminSettingValue(flag: false));
+      check(read.groups).isEmpty();
+      check(read.groupsUnread).isTrue();
+      // The write and the config read after it succeed; the groups read
+      // after that fails: made, with the values the server now holds.
+      owui.answer('POST', settingsPath, 200, adminConfig(signup: true));
+      owui.answerAfter(
+        'POST $settingsPath',
+        'GET',
+        settingsPath,
+        200,
+        adminConfig(signup: true),
+      );
+      final saved = await admin.saveSettings(
+        settingsEdit({'ENABLE_SIGNUP': (true, false)}),
+      );
+      check(saved.outcome).equals(AdminSettingsOutcome.made);
+      check(saved.read?.failure).isNull();
+      check(
+        saved.read?.settings.first.value,
+      ).equals(const AdminSettingValue(flag: true));
+      check(saved.read?.groupsUnread).equals(true);
+      // The admin role gone under the groups read: the whole answer says so.
+      owui.answer('GET', '/api/v1/groups/', 401, {'detail': 'not permitted'});
+      owui.answer('GET', '/api/v1/auths/', 200, {
+        'id': 'u-avery',
+        'role': 'user',
+      });
+      final demoted = await admin.settings(
+        const AdminSettingsQuery(accountId: _account),
+      );
+      check(demoted.failure).equals(AdminReadFailure.notAdmin);
+      check(demoted.settings).isEmpty();
+      // Now that it is known, a read of the models config is refused as
+      // that object's: the window files an answer under the object it
+      // names.
+      final models = await admin.settings(
+        const AdminSettingsQuery(
+          accountId: _account,
+          object: AdminSettingsObject.models,
+        ),
+      );
+      check(models.failure).equals(AdminReadFailure.notAdmin);
+      check(models.object).equals(AdminSettingsObject.models);
+    },
+  );
+
+  test(
+    'no groups request goes to a server that became known to be older than '
+    '0.12 during the config read; a save made there stays made',
+    () async {
+      answerSettingsGroups();
+      var held = owui.hold('GET', settingsPath, 200, adminConfig());
+      final reading = admin.settings(
+        const AdminSettingsQuery(accountId: _account),
+      );
+      await held.arrived;
+      groupsOffered = false;
+      container.invalidate(openWebUiAdminGroupsOfferedProvider);
+      owui.asked.clear();
+      held.release();
+      final read = await reading;
+      check(owui.asked).not((it) => it.contains('GET /api/v1/groups/'));
+      check(read.groupsUnread).isTrue();
+      check(read.settings).isNotEmpty();
+      // A save: the version becomes known while the write is out; the
+      // groups aren't asked after it, and the outcome stays made.
+      groupsOffered = true;
+      container.invalidate(openWebUiAdminGroupsOfferedProvider);
+      owui.answer('GET', settingsPath, 200, adminConfig());
+      held = owui.hold('POST', settingsPath, 200, adminConfig(signup: true));
+      owui.answerAfter(
+        'POST $settingsPath',
+        'GET',
+        settingsPath,
+        200,
+        adminConfig(signup: true),
+      );
+      final saving = admin.saveSettings(
+        settingsEdit({'ENABLE_SIGNUP': (true, false)}),
+      );
+      await held.arrived;
+      groupsOffered = false;
+      container.invalidate(openWebUiAdminGroupsOfferedProvider);
+      owui.asked.clear();
+      held.release();
+      final saved = await saving;
+      check(saved.outcome).equals(AdminSettingsOutcome.made);
+      check(owui.asked).not((it) => it.contains('GET /api/v1/groups/'));
+      check(
+        saved.read?.settings.first.value,
+      ).equals(const AdminSettingValue(flag: true));
+    },
+  );
+
+  test(
+    'Check Again reads the config and answers by core\'s rule, setting by '
+    'setting, writing nothing: an email stored trimmed is as sent, a title '
+    'held without its outer spaces is not',
+    () async {
+      answerSettingsGroups();
+      owui.answer('GET', settingsPath, 200, {
+        ...adminConfig(email: 'office@example.test'),
+        'PENDING_USER_OVERLAY_TITLE': 'Welcome',
+      });
+      owui.asked.clear();
+      final checked = await admin.checkSettings(
+        settingsEdit({
+          'ADMIN_EMAIL': (' office@example.test ', ''),
+          'PENDING_USER_OVERLAY_TITLE': (' Welcome ', ''),
+        }),
+      );
+      check(checked.outcome).equals(AdminSettingsOutcome.notStored);
+      check(checked.notStored).deepEquals(['PENDING_USER_OVERLAY_TITLE']);
+      check(checked.read?.failure).isNull();
+      check(owui.asked).not((it) => it.contains('POST $settingsPath'));
+      // All as sent: made.
+      final all = await admin.checkSettings(
+        settingsEdit({'ADMIN_EMAIL': (' office@example.test ', '')}),
+      );
+      check(all.outcome).equals(AdminSettingsOutcome.made);
+      // Not read: nothing is known.
+      owui.answer('GET', settingsPath, 500, {'detail': 'busy'});
+      final unread = await admin.checkSettings(
+        settingsEdit({'ADMIN_EMAIL': (' office@example.test ', '')}),
+      );
+      check(unread.outcome).equals(AdminSettingsOutcome.refused);
+      check(unread.refusal).equals(AdminRefusal.notSent);
+    },
+  );
+
+  test('nothing is sent when the read before fails, when a value is not '
+      'one the server takes, or when another account comes in during the '
+      'read before', () async {
+    answerSettingsGroups();
+    owui.answer('GET', settingsPath, 500, {'detail': 'busy'});
+    owui.asked.clear();
+    final unread = await admin.saveSettings(
+      settingsEdit({'ENABLE_SIGNUP': (true, false)}),
+    );
+    check(unread.refusal).equals(AdminRefusal.notSent);
+    owui.answer('GET', settingsPath, 200, adminConfig());
+    final bad = await admin.saveSettings(
+      settingsEdit({'DEFAULT_USER_ROLE': ('owner', 'pending')}),
+    );
+    check(bad.refusal).equals(AdminRefusal.other);
+    final email = await admin.saveSettings(
+      settingsEdit({'ADMIN_EMAIL': ('harbour office', '')}),
+    );
+    check(email.refusal).equals(AdminRefusal.invalidEmail);
+    final mfa = await admin.saveSettings(
+      settingsEdit({'ENABLE_MFA': (false, true)}),
+    );
+    check(mfa.refusal).equals(AdminRefusal.other);
+    check(owui.asked).not((it) => it.contains('POST $settingsPath'));
+    final held = owui.hold('GET', settingsPath, 200, adminConfig());
+    final saving = admin.saveSettings(
+      settingsEdit({'ENABLE_SIGNUP': (true, false)}),
+    );
+    await held.arrived;
+    switchAccount();
+    held.release();
+    await expired(saving);
+    check(owui.asked).not((it) => it.contains('POST $settingsPath'));
   });
 
   test('a members page past the last, after members left, comes back as '
@@ -1040,6 +1741,788 @@ void main() {
     check(container.read(openWebUiAdminPanelOfferedProvider)).isFalse();
   });
 
+  /// An import file of invented people, in its own folder.
+  String importFile(String text) {
+    final dir = Directory.systemTemp.createTempSync('conduit-import-test-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/people.csv')..writeAsStringSync(text);
+    return file.path;
+  }
+
+  /// No password of any import file here, on a ready row or a refused
+  /// one: every one of them is `tide-lamp-` and four digits, and none may
+  /// appear but in the body of its own add.
+  void noPassword(String where, String text) {
+    check(because: where, RegExp(r'tide-lamp-\d{4}').hasMatch(text)).isFalse();
+  }
+
+  test('an import is read by its path and its rows held for the session; '
+      'the window gets each row without its password; rows go one at a '
+      'time, made, refused or not known; a row not known is looked up before '
+      'it is sent again; no password reaches a log, an answer or the window, '
+      'and the rows go once every one is answered', () async {
+    final path = importFile(
+      'Name,Email,Password,Role\n'
+      'Nell Brightwater,nell@example.test,tide-lamp-0101,user\n'
+      'Quill Ashdown,quill@example.test,tide-lamp-0102,admin\n'
+      'Wren Abernathy,wren@example.test,tide-lamp-0103,pending\n'
+      'Odile Marsh,odile@example.test,tide-lamp-0104,owner\n'
+      'Nell Again,NELL@example.test,tide-lamp-0105,user\n'
+      // The email and password swapped: none of its columns reach the
+      // window (core's table has every shift).
+      'Pax Holloway,tide-lamp-0106,pax@example.test,user\n',
+    );
+    final preview = await admin.importPreview(
+      window: _w1,
+      AdminImportFile(accountId: _account, path: path),
+    );
+    check(preview.failure).isNull();
+    check(preview.importId).isNotEmpty();
+    check(
+      preview.rows.map((r) => '${r.line} ${r.hasPassword} ${r.problem?.name}'),
+    ).deepEquals([
+      '2 true null',
+      '3 true null',
+      '4 true null',
+      '5 true role',
+      '6 true duplicateInFile',
+      '7 true email',
+    ]);
+    final told = <String>[jsonEncode(preview.toJson())];
+    AdminImportRowKey row(int line) => AdminImportRowKey(
+      accountId: _account,
+      importId: preview.importId,
+      line: line,
+    );
+    Future<AdminImportRowResult> send(int line) async {
+      final r = await admin.importRow(window: _w1, row(line));
+      told.add(jsonEncode(r.toJson()));
+      return r;
+    }
+
+    // Each final row's password goes at once: how many are left, as said.
+    List<String> left() => [
+      for (final l in records.lines)
+        if (l.contains('admin-import-password-dropped'))
+          RegExp(r'left=(\d+)').firstMatch(l)!.group(1)!,
+    ];
+    // Made: the password goes in the add's own body, nowhere else.
+    owui.answer('POST', '/api/v1/auths/add', 200, {'id': 'u-nell'});
+    check((await send(2)).outcome).equals(AdminChangeOutcome.made);
+    check(owui.bodies.last).contains('tide-lamp-0101');
+    check(left()).deepEquals(['2']);
+    // Refused by the server, with its reason: not offered again.
+    owui.answer('POST', '/api/v1/auths/add', 400, {
+      'detail': 'Uh-oh! This email is already registered.',
+    });
+    final taken = await send(3);
+    check(taken.outcome).equals(AdminChangeOutcome.refused);
+    check(taken.refusal).equals(AdminRefusal.emailTaken);
+    check(taken.retry).isFalse();
+    check(left()).deepEquals(['2', '1']);
+    // Cut off: not known, and not sent again until looked up.
+    owui.lose('POST', '/api/v1/auths/add');
+    check((await send(4)).outcome).equals(AdminChangeOutcome.unknown);
+    final asked = owui.asked.length;
+    check((await send(4)).outcome).equals(AdminChangeOutcome.unknown);
+    check(owui.asked.length).equals(asked);
+    // Looked up: nobody with that email, so it may be sent again...
+    owui.answer('GET', '/api/v1/users/', 200, {
+      'users': [_person('u-other', 'Wren Elsewhere', 'user')],
+      'total': 1,
+    });
+    final checked = await admin.importCheck(window: _w1, row(4));
+    told.add(jsonEncode(checked.toJson()));
+    check(checked.outcome).equals(AdminChangeOutcome.refused);
+    check(checked.retry).isTrue();
+    // ...and sent again, made.
+    owui.answer('POST', '/api/v1/auths/add', 200, {'id': 'u-wren'});
+    check((await send(4)).outcome).equals(AdminChangeOutcome.made);
+    // Every row answered: no password is left...
+    check(left()).deepEquals(['2', '1', '0']);
+    // ...but each line's outcome stays, so a last answer the window never
+    // got can still be had by Check Again, with nothing sent.
+    final adds = owui.asked.where((a) => a.startsWith('POST')).length;
+    final again = await admin.importCheck(window: _w1, row(4));
+    told.add(jsonEncode(again.toJson()));
+    check(again.outcome).equals(AdminChangeOutcome.made);
+    check((await send(3)).refusal).equals(AdminRefusal.emailTaken);
+    check(owui.asked.where((a) => a.startsWith('POST'))).length.equals(adds);
+    // Cancelled: nothing of it is held.
+    await admin.importCancel(
+      window: _w1,
+      AdminImportKey(accountId: _account, importId: preview.importId),
+    );
+    await check(admin.importRow(window: _w1, row(2))).throws<RpcError>(
+      (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+    );
+    for (final text in told) {
+      noPassword('what the window was told', text);
+    }
+    noPassword('the log', records.lines.join('\n'));
+  });
+
+  test('a row not known whose person is there is made when looked up; a '
+      'file over a limit, or one not read, holds nothing, and ends the '
+      'import before it', () async {
+    String people(int n) =>
+        'Name,Email,Password,Role\n${[for (var i = 0; i < n; i++) 'Person $i,person$i@example.test,tide-lamp-0101,user'].join('\n')}\n';
+    Future<AdminImportPreview> preview(String text) => admin.importPreview(
+      window: _w1,
+      AdminImportFile(accountId: _account, path: importFile(text)),
+    );
+    AdminImportRowKey row(AdminImportPreview p, int line) =>
+        AdminImportRowKey(accountId: _account, importId: p.importId, line: line);
+    Future<void> gone(AdminImportPreview p) async {
+      await check(admin.importRow(window: _w1, row(p, 2))).throws<RpcError>();
+    }
+
+    // Not known, then found: made, with nothing sent again.
+    final first = await preview(people(2));
+    owui.lose('POST', '/api/v1/auths/add');
+    await admin.importRow(window: _w1, row(first, 2));
+    owui.answer('GET', '/api/v1/users/', 200, {
+      'users': [_person('u-p0', 'Person 0', 'user')..['email'] = 'PERSON0@example.test'],
+      'total': 1,
+    });
+    final adds = owui.asked.where((a) => a.startsWith('POST')).length;
+    check((await admin.importCheck(window: _w1, row(first, 2))).outcome)
+        .equals(AdminChangeOutcome.made);
+    check(owui.asked.where((a) => a.startsWith('POST'))).length.equals(adds);
+    // Over a limit, or not a file: refused, holding nothing, and what was
+    // held before it is gone too. (Cancel, a new preview and another
+    // account are rows of the lifetime table.)
+    final big = await preview(people(1001));
+    check(big.failure).equals(AdminImportFailure.tooManyRows);
+    check(big.importId).isEmpty();
+    await gone(first);
+    final missing = await admin.importPreview(
+      window: _w1,
+      const AdminImportFile(
+        accountId: _account,
+        path: '/nonexistent/people.csv',
+      ),
+    );
+    check(missing.failure).equals(AdminImportFailure.unreadable);
+    noPassword('the log', records.lines.join('\n'));
+  });
+
+  test('a preview overtaken by a later one holds nothing: only the latest '
+      'file\'s rows are held', () async {
+    String file(String who) => importFile(
+      'Name,Email,Password,Role\n$who,$who@example.test,tide-lamp-0101,user\n',
+    );
+    final first = admin.importPreview(
+      window: _w1,
+      AdminImportFile(accountId: _account, path: file('nell')),
+    );
+    final second = admin.importPreview(
+      window: _w1,
+      AdminImportFile(accountId: _account, path: file('quill')),
+    );
+    await check(first).throws<RpcError>(
+      (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+    );
+    final latest = await second;
+    check(latest.importId).isNotEmpty();
+    owui.answer('POST', '/api/v1/auths/add', 200, {'id': 'u-quill'});
+    check(
+      (await admin.importRow(
+        window: _w1,
+        AdminImportRowKey(
+          accountId: _account,
+          importId: latest.importId,
+          line: 2,
+        ),
+      )).outcome,
+    ).equals(AdminChangeOutcome.made);
+  });
+
+  test('a members import looks an email up across the search\'s pages; past '
+      'the pages it follows it says it couldn\'t tell, never that nobody has '
+      'it, and sends nothing', () async {
+    final preview = await admin.importPreview(
+      window: _w1,
+      AdminImportFile(
+        accountId: _account,
+        path: importFile('Name,Email\nLinden Marsh,linden@example.test\n'),
+        kind: AdminImportKind.members,
+        groupId: 'g-night',
+      ),
+    );
+    final row = AdminImportRowKey(
+      accountId: _account,
+      importId: preview.importId,
+      line: 2,
+    );
+    Map<String, Object?> others(int page, int total) => {
+      'users': [
+        for (var i = 0; i < 30; i++)
+          _person('u-$page-$i', 'Linden Other $i', 'user')
+            ..['email'] = 'linden.$page.$i@example.test',
+      ],
+      'total': total,
+    };
+    // Found on the second page: added.
+    owui.answerPage(1, 200, others(1, 31));
+    owui.answerPage(2, 200, {
+      'users': [
+        _person('u-linden', 'Linden Marsh', 'user')
+          ..['email'] = 'Linden@example.test',
+      ],
+      'total': 31,
+    });
+    owui.answer(
+      'POST',
+      '/api/v1/groups/id/g-night/users/add',
+      200,
+      group('g-night'),
+    );
+    owui.answer('GET', '/api/v1/groups/id/g-night/export', 200, {
+      'id': 'g-night',
+      'user_ids': ['u-linden'],
+    });
+    check((await admin.importRow(window: _w1, row)).outcome)
+        .equals(AdminChangeOutcome.made);
+    check(owui.bodies.last).contains('u-linden');
+    // More matches than it follows: not told, nothing sent, sent again
+    // later.
+    final second = await admin.importPreview(
+      window: _w1,
+      AdminImportFile(
+        accountId: _account,
+        path: importFile('Name,Email\nLinden Marsh,linden@example.test\n'),
+        kind: AdminImportKind.members,
+        groupId: 'g-night',
+      ),
+    );
+    for (var page = 1; page <= 11; page++) {
+      owui.answerPage(page, 200, others(page, 1000));
+    }
+    final adds = owui.asked.where((a) => a.startsWith('POST')).length;
+    final untold = await admin.importRow(
+      window: _w1,
+      AdminImportRowKey(
+        accountId: _account,
+        importId: second.importId,
+        line: 2,
+      ),
+    );
+    check(untold.outcome).equals(AdminChangeOutcome.refused);
+    check(untold.refusal).equals(AdminRefusal.notSent);
+    check(untold.retry).isTrue();
+    check(owui.asked.where((a) => a.startsWith('POST'))).length.equals(adds);
+    // Retry, and this time found and added: made, with no refusal left
+    // from the try before.
+    owui.answerPage(1, 200, {
+      'users': [
+        _person('u-linden', 'Linden Marsh', 'user')
+          ..['email'] = 'linden@example.test',
+      ],
+      'total': 1,
+    });
+    final made = await admin.importRow(
+      window: _w1,
+      AdminImportRowKey(
+        accountId: _account,
+        importId: second.importId,
+        line: 2,
+      ),
+    );
+    check(made.outcome).equals(AdminChangeOutcome.made);
+    check(made.refusal).isNull();
+  });
+
+  test('a members row whose email no one has is refused as not found, with '
+      'nothing sent', () async {
+    final preview = await admin.importPreview(
+      window: _w1,
+      AdminImportFile(
+        accountId: _account,
+        path: importFile('Name,Email\nNobody,nobody@example.test\n'),
+        kind: AdminImportKind.members,
+        groupId: 'g-night',
+      ),
+    );
+    owui.answer('GET', '/api/v1/users/', 200, {
+      'users': <Object>[],
+      'total': 0,
+    });
+    final nobody = await admin.importRow(
+      window: _w1,
+      AdminImportRowKey(
+        accountId: _account,
+        importId: preview.importId,
+        line: 2,
+      ),
+    );
+    check(nobody.outcome).equals(AdminChangeOutcome.refused);
+    check(nobody.refusal).equals(AdminRefusal.notFound);
+    check(owui.asked.where((a) => a.startsWith('POST'))).isEmpty();
+  });
+
+  /// A one-person users file read in [window].
+  Future<AdminImportPreview> onePerson({String window = _w1}) =>
+      admin.importPreview(
+        window: window,
+        AdminImportFile(
+          accountId: _account,
+          path: importFile(
+            'Name,Email,Password,Role\n'
+            'Nell Brightwater,nell@example.test,tide-lamp-0301,user\n',
+          ),
+        ),
+      );
+
+  /// A one-member file for g-night, read in [_w1].
+  Future<AdminImportPreview> oneMember() => admin.importPreview(
+    window: _w1,
+    AdminImportFile(
+      accountId: _account,
+      path: importFile('Name,Email\nLinden Marsh,linden@example.test\n'),
+      kind: AdminImportKind.members,
+      groupId: 'g-night',
+    ),
+  );
+
+  AdminImportRowKey lineOf(AdminImportPreview p, [int line = 2]) =>
+      AdminImportRowKey(accountId: _account, importId: p.importId, line: line);
+
+  int posts() => owui.asked.where((a) => a.startsWith('POST')).length;
+
+  final linden = {
+    'users': [
+      _person('u-linden', 'Linden Marsh', 'user')
+        ..['email'] = 'linden@example.test',
+    ],
+    'total': 1,
+  };
+
+  test('the held import lives as its table says: its window\'s cancel, a new '
+      'preview, another session or its window closing end it, and nothing '
+      'another window does', () async {
+    owui.answer('POST', '/api/v1/auths/add', 200, {'id': 'u-nell'});
+    final cases = <(String, Future<void> Function(AdminImportPreview), bool)>[
+      (
+        'its window cancels it',
+        (p) => admin.importCancel(
+          window: _w1,
+          AdminImportKey(accountId: _account, importId: p.importId),
+        ),
+        false,
+      ),
+      (
+        'another window cancels it',
+        (p) => admin.importCancel(
+          window: 'window-2',
+          AdminImportKey(accountId: _account, importId: p.importId),
+        ),
+        true,
+      ),
+      (
+        'another window sends its row',
+        (p) =>
+            check(admin.importRow(window: 'window-2', lineOf(p)))
+                .throws<RpcError>(),
+        true,
+      ),
+      (
+        'another window checks its row',
+        (p) =>
+            check(admin.importCheck(window: 'window-2', lineOf(p)))
+                .throws<RpcError>(),
+        true,
+      ),
+      (
+        'a new preview, of a file with no rows',
+        (p) => admin.importPreview(
+          window: _w1,
+          AdminImportFile(
+            accountId: _account,
+            path: importFile('Name,Email,Password,Role\n'),
+          ),
+        ),
+        false,
+      ),
+      ('another account', (p) async => switchAccount(), false),
+      (
+        'its window cancels whatever it holds (no import id)',
+        (p) => admin.importCancel(
+          window: _w1,
+          const AdminImportKey(accountId: _account, importId: ''),
+        ),
+        false,
+      ),
+      (
+        'another window cancels whatever it holds',
+        (p) => admin.importCancel(
+          window: 'window-2',
+          const AdminImportKey(accountId: _account, importId: ''),
+        ),
+        true,
+      ),
+      ('its window closes', (p) async => admin.forgetWindow(_w1), false),
+      (
+        'another window closes',
+        (p) async => admin.forgetWindow('window-2'),
+        true,
+      ),
+    ];
+    for (final (event, happen, kept) in cases) {
+      final p = await onePerson();
+      final before = posts();
+      await happen(p);
+      check(because: '$event: nothing sent', posts()).equals(before);
+      final sent = admin.importRow(window: _w1, lineOf(p));
+      if (kept) {
+        check(
+          because: event,
+          (await sent).outcome,
+        ).equals(AdminChangeOutcome.made);
+      } else {
+        await check(because: event, sent).throws<RpcError>(
+          (e) =>
+              e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+        );
+      }
+    }
+  });
+
+  test('a window\'s RPC session closing ends the import it read', () async {
+    final pipe = StreamChannelController<String>(sync: true);
+    final session = RpcSession(
+      sessionId: 'window-9',
+      channel: pipe.local,
+      system: SystemService(
+        paths: testDaemonPaths,
+        platform: 'macos',
+        daemonVersion: '0.0.0-test',
+        requestStop: (_) => fail('nothing here stops the daemon'),
+      ),
+      events: EventBus(),
+      services: () => CoreServices(admin: admin),
+    );
+    // The session ends as a closed window's does: its peer goes.
+    final listening = session.listen();
+    final client = json_rpc.Peer(pipe.foreign);
+    unawaited(client.listen());
+    await client.sendRequest(
+      ConduitMethods.systemHandshake,
+      const HandshakeRequest(
+        protocolVersion: kConduitProtocolVersion,
+        clientName: 'test',
+        clientVersion: '0.0.0',
+        windowKind: WindowKind.headless,
+        locale: 'en',
+      ).toJson(),
+    );
+    final p = AdminImportPreview.fromJson(
+      (await client.sendRequest(
+        ConduitMethods.adminImportPreview,
+        AdminImportFile(
+          accountId: _account,
+          path: importFile(
+            'Name,Email,Password,Role\n'
+            'Nell Brightwater,nell@example.test,tide-lamp-0302,user\n',
+          ),
+        ).toJson(),
+      ) as Map).cast<String, Object?>(),
+    );
+    check(p.importId).isNotEmpty();
+    await client.close();
+    await listening;
+    await check(admin.importRow(window: 'window-9', lineOf(p)))
+        .throws<RpcError>(
+          (e) =>
+              e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+        );
+    check(records.lines.join('\n')).contains('why=window');
+  });
+
+  test('a preview still queued when its window closes, or cancels whatever it '
+      'holds (its preview call gave up), installs nothing', () async {
+    final ends = <String, Future<void> Function()>{
+      'the window closes': () async => admin.forgetWindow('window-2'),
+      'the window cancels with no import id': () => admin.importCancel(
+        window: 'window-2',
+        const AdminImportKey(accountId: _account, importId: ''),
+      ),
+    };
+    for (final MapEntry(key: how, value: end) in ends.entries) {
+      final first = await onePerson();
+      final add = owui.hold('POST', '/api/v1/auths/add', 200, {'id': 'u-nell'});
+      final sending = admin.importRow(window: _w1, lineOf(first));
+      await add.arrived;
+      final reading = onePerson(window: 'window-2');
+      await pumpEventQueue();
+      await end();
+      add.release();
+      await sending;
+      await check(because: how, reading).throws<RpcError>(
+        (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+      );
+    }
+  });
+
+  test('a preview whose file is being read when its window closes, or cancels '
+      'whatever it holds, installs nothing', () async {
+    final dir = await Directory.systemTemp.createTemp('conduit-import-pipe-');
+    addTearDown(() => dir.delete(recursive: true));
+    final ends = <String, Future<void> Function()>{
+      'the window closes': () async => admin.forgetWindow('window-2'),
+      'the window cancels with no import id': () => admin.importCancel(
+        window: 'window-2',
+        const AdminImportKey(accountId: _account, importId: ''),
+      ),
+    };
+    var n = 0;
+    for (final MapEntry(key: how, value: end) in ends.entries) {
+      // A named pipe: the daemon's read waits on it, really, until the
+      // test writes; the test's own open returns once that read began.
+      final path = '${dir.path}/people-${n++}.csv';
+      check((await Process.run('mkfifo', [path])).exitCode).equals(0);
+      final reading = admin.importPreview(
+        window: 'window-2',
+        AdminImportFile(accountId: _account, path: path),
+      );
+      final writer = await File(path).open(mode: FileMode.writeOnly);
+      await end();
+      await writer.writeString(
+        'Name,Email,Password,Role\n'
+        'Nell Brightwater,nell@example.test,tide-lamp-0303,user\n',
+      );
+      await writer.close();
+      await check(because: how, reading).throws<RpcError>(
+        (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+      );
+    }
+  }, skip: Platform.isWindows ? 'no named pipes there' : false);
+
+  test('a member write is not sent once its import was cancelled, or groups '
+      'became unsupported, while its email was looked up', () async {
+    owui.answer(
+      'POST',
+      '/api/v1/groups/id/g-night/users/add',
+      200,
+      group('g-night'),
+    );
+    final cancelled = await oneMember();
+    var lookup = owui.hold('GET', '/api/v1/users/', 200, linden);
+    var sending = admin.importRow(window: _w1, lineOf(cancelled));
+    await lookup.arrived;
+    await admin.importCancel(
+      window: _w1,
+      AdminImportKey(accountId: _account, importId: cancelled.importId),
+    );
+    lookup.release();
+    await check(sending).throws<RpcError>(
+      (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+    );
+    check(posts()).equals(0);
+
+    Future<void> groupsGo(_Held held) async {
+      await held.arrived;
+      groupsOffered = false;
+      container.invalidate(openWebUiAdminGroupsOfferedProvider);
+      held.release();
+    }
+
+    final unsupported = await oneMember();
+    lookup = owui.hold('GET', '/api/v1/users/', 200, linden);
+    sending = admin.importRow(window: _w1, lineOf(unsupported));
+    await groupsGo(lookup);
+    await check(sending).throws<RpcError>(
+      (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported),
+    );
+    check(posts()).equals(0);
+    // Check Again's membership read too.
+    groupsOffered = true;
+    container.invalidate(openWebUiAdminGroupsOfferedProvider);
+    final checked = await oneMember();
+    lookup = owui.hold('GET', '/api/v1/users/', 200, linden);
+    final checking = admin.importCheck(window: _w1, lineOf(checked));
+    await groupsGo(lookup);
+    await check(checking).throws<RpcError>(
+      (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.unsupported),
+    );
+    check(owui.asked)
+        .not((it) => it.contains('GET /api/v1/groups/id/g-night/export'));
+  });
+
+  test('a row with no outcome in the daemon (its send never reached it) is '
+      'looked up by Check Again like any other', () async {
+    final p = await admin.importPreview(
+      window: _w1,
+      AdminImportFile(
+        accountId: _account,
+        path: importFile(
+          'Name,Email,Password,Role\n'
+          'Nell Brightwater,nell@example.test,tide-lamp-0303,user\n'
+          'Quill Ashdown,quill@example.test,tide-lamp-0304,user\n'
+          'Wren Abernathy,wren@example.test,tide-lamp-0305,user\n',
+        ),
+      ),
+    );
+    // There: made, by someone, with nothing sent.
+    owui.answer('GET', '/api/v1/users/', 200, {
+      'users': [
+        _person('u-nell', 'Nell', 'user')..['email'] = 'nell@example.test',
+      ],
+      'total': 1,
+    });
+    check((await admin.importCheck(window: _w1, lineOf(p))).outcome)
+        .equals(AdminChangeOutcome.made);
+    // Nobody: Retry, then sent.
+    owui.answer('GET', '/api/v1/users/', 200, {
+      'users': <Object>[],
+      'total': 0,
+    });
+    final nobody = await admin.importCheck(window: _w1, lineOf(p, 3));
+    check(nobody.retry).isTrue();
+    check(posts()).equals(0);
+    owui.answer('POST', '/api/v1/auths/add', 200, {'id': 'u-quill'});
+    check((await admin.importRow(window: _w1, lineOf(p, 3))).outcome)
+        .equals(AdminChangeOutcome.made);
+    // Not read: not known, and not sent until a lookup finds nobody.
+    owui.answer('GET', '/api/v1/users/', 500, {'detail': 'x'});
+    check((await admin.importCheck(window: _w1, lineOf(p, 4))).outcome)
+        .equals(AdminChangeOutcome.unknown);
+    final before = posts();
+    check((await admin.importRow(window: _w1, lineOf(p, 4))).outcome)
+        .equals(AdminChangeOutcome.unknown);
+    check(posts()).equals(before);
+  });
+
+  test('losing the admin role while a member\'s email is looked up, for a '
+      'send or a check, is learnt and ends the import as not an admin; a '
+      'session ended there is the session path', () async {
+    for (final checking in [false, true]) {
+      final p = await oneMember();
+      owui.answer('GET', '/api/v1/users/', 401, {'detail': 'x'});
+      owui.answer('GET', '/api/v1/auths/', 200, {
+        'id': 'u-avery',
+        'role': 'user',
+      });
+      final r = checking
+          ? await admin.importCheck(window: _w1, lineOf(p))
+          : await admin.importRow(window: _w1, lineOf(p));
+      check(because: 'check: $checking', r.notAdmin).isTrue();
+      check(container.read(openWebUiAdminPanelOfferedProvider)).isFalse();
+      check(posts()).equals(0);
+      // The import ended there: nothing of it is held any more.
+      await check(
+        because: 'check: $checking',
+        admin.importRow(window: _w1, lineOf(p)),
+      ).throws<RpcError>(
+        (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+      );
+      switchAccount();
+    }
+    for (final checking in [false, true]) {
+      final p = await oneMember();
+      owui.answer('GET', '/api/v1/users/', 401, {'detail': 'x'});
+      owui.answer('GET', '/api/v1/auths/', 401, {'detail': 'Invalid token'});
+      await expired(
+        checking
+            ? admin.importCheck(window: _w1, lineOf(p))
+            : admin.importRow(window: _w1, lineOf(p)),
+      );
+      check(posts()).equals(0);
+      switchAccount();
+    }
+  });
+
+  test('a member is said added only when the group, read after the add, '
+      'holds them; a group gone ends the import there', () async {
+    Map<String, Object?> holding(List<String> ids) => {
+      'id': 'g-night',
+      'user_ids': ids,
+    };
+    // (what the add answers, what the read after it answers) → the row.
+    final cases =
+        <
+          (String, (int, Object), (int, Object), AdminChangeOutcome, bool, bool)
+        >[
+          // (case, add, read, outcome, retry, group gone)
+          (
+            'the group holds them',
+            (200, group('g-night')),
+            (200, holding(['u-linden'])),
+            AdminChangeOutcome.made,
+            false,
+            false,
+          ),
+          (
+            'the server skipped them',
+            (200, group('g-night')),
+            (200, holding(['u-other'])),
+            AdminChangeOutcome.refused,
+            true,
+            false,
+          ),
+          (
+            'the read after can\'t be made',
+            (200, group('g-night')),
+            (500, {'detail': 'x'}),
+            AdminChangeOutcome.unknown,
+            false,
+            false,
+          ),
+          (
+            'the add finds no group',
+            (404, {'detail': 'Group not found.'}),
+            (200, holding([])),
+            AdminChangeOutcome.refused,
+            false,
+            true,
+          ),
+          (
+            'the read after finds no group',
+            (200, group('g-night')),
+            (404, {'detail': 'Not Found'}),
+            AdminChangeOutcome.refused,
+            false,
+            true,
+          ),
+        ];
+    for (final (label, add, read, outcome, retry, gone) in cases) {
+      final p = await oneMember();
+      owui.answer('GET', '/api/v1/users/', 200, linden);
+      owui.answer(
+        'POST',
+        '/api/v1/groups/id/g-night/users/add',
+        add.$1,
+        add.$2,
+      );
+      owui.answer('GET', '/api/v1/groups/id/g-night/export', read.$1, read.$2);
+      final r = await admin.importRow(window: _w1, lineOf(p));
+      check(because: label, r.outcome).equals(outcome);
+      check(because: label, r.retry).equals(retry);
+      check(because: label, r.refusal).isNull();
+      check(because: label, r.groupGone).equals(gone);
+      if (gone) {
+        // Nothing more of it can be sent: the import has ended.
+        await check(
+          because: label,
+          admin.importRow(window: _w1, lineOf(p)),
+        ).throws<RpcError>(
+          (e) =>
+              e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
+        );
+      }
+    }
+    // Check Again reads the group too: one gone ends the import as well.
+    final p = await oneMember();
+    owui.lose('POST', '/api/v1/groups/id/g-night/users/add');
+    owui.answer('GET', '/api/v1/users/', 200, linden);
+    check((await admin.importRow(window: _w1, lineOf(p))).outcome)
+        .equals(AdminChangeOutcome.unknown);
+    owui.answer('GET', '/api/v1/groups/id/g-night/export', 404, {
+      'detail': 'Not Found',
+    });
+    check((await admin.importCheck(window: _w1, lineOf(p))).groupGone).isTrue();
+  });
+
   test('on a server known to be older than 0.12 every group call is refused '
       'as unsupported with nothing sent; a non-admin is still told so', () async {
     groupsOffered = false;
@@ -1049,6 +2532,18 @@ void main() {
       () => admin.listGroups(const AdminGroupListQuery(accountId: _account)),
       () => admin.groupPermissions(
         const AdminGroupKey(accountId: _account, groupId: 'g-night'),
+      ),
+      () => admin.groupAccess(
+        const AdminGroupKey(accountId: _account, groupId: 'g-night'),
+      ),
+      () => admin.importPreview(
+        window: _w1,
+        const AdminImportFile(
+          accountId: _account,
+          path: '/nonexistent/people.csv',
+          kind: AdminImportKind.members,
+          groupId: 'g-night',
+        ),
       ),
       () => admin.defaultPermissions(
         const AdminDefaultPermissionsQuery(accountId: _account),
@@ -1110,8 +2605,76 @@ void main() {
     check(list.failure).equals(AdminReadFailure.notAdmin);
   });
 
+  test('another account coming in while the groups list waits for the '
+      "server's version gets none of this account's groups", () async {
+    owui.answer('GET', '/api/v1/groups/', 200, [group('g-new')]);
+    // The version isn't known, so the list waits for a config read.
+    _Config.served = const BackendConfig(serverId: _account);
+    container.invalidate(backendConfigProvider);
+    await container.read(backendConfigProvider.future);
+    final held = Completer<void>();
+    final entered = Completer<void>();
+    _Config.held = held;
+    _Config.entered = entered;
+    _Config.served = const BackendConfig(
+      serverId: _account,
+      version: '0.14.0',
+    );
+    final reading = admin.listGroups(
+      const AdminGroupListQuery(accountId: _account),
+    );
+    // The groups were read and checked; the wait for the version is out.
+    await entered.future;
+    switchAccount();
+    held.complete();
+    await expired(reading);
+  });
+
   test('a group made, deleted, and given members: each read back, and an '
-      'add names the people the server dropped', () async {
+      'add names the people the server dropped; the list says whether such '
+      'changes unassign tasks', () async {
+    // Only a server known to be 0.14.0 or newer unassigns tasks on a group
+    // change. With the version not known yet, the config is read again and
+    // the answer waits for that read: as it says, or, if it fails, nothing.
+    // The list is answered either way.
+    owui.answer('GET', '/api/v1/groups/', 200, [group('g-new')]);
+    Future<AdminGroupList> listed() =>
+        admin.listGroups(const AdminGroupListQuery(accountId: _account));
+    for (final (version, fails, unassigns) in <(String?, bool, bool)>[
+      ('0.14.0', false, true),
+      ('0.13.5', false, false),
+      ('0.14.0', true, false),
+    ]) {
+      final because = '$version${fails ? ', the read fails' : ''}';
+      _Config.served = const BackendConfig(serverId: _account);
+      container.invalidate(backendConfigProvider);
+      await container.read(backendConfigProvider.future);
+      final held = Completer<void>();
+      final entered = Completer<void>();
+      _Config.held = held;
+      _Config.entered = entered;
+      _Config.refreshFails = fails;
+      _Config.served = BackendConfig(serverId: _account, version: version);
+      var answered = false;
+      final reading = listed().whenComplete(() => answered = true);
+      // The groups are read and the config read is out: the answer waits.
+      await entered.future;
+      check(because: because, answered).isFalse();
+      held.complete();
+      final list = await reading;
+      check(because: because, list.groups).length.equals(1);
+      check(because: because, list.unassignsTasks).equals(unassigns);
+    }
+    // A version already known for this server: answered at once, no read.
+    _Config.held = Completer<void>();
+    _Config.refreshFails = false;
+    _Config.served = const BackendConfig(
+      serverId: _account,
+      version: '0.14.0',
+    );
+    container.invalidate(backendConfigProvider);
+    await container.read(backendConfigProvider.future);
+    check((await listed()).unassignsTasks).isTrue();
     owui.answer('POST', '/api/v1/groups/create', 200, group('g-new'));
     owui.answer('GET', '/api/v1/groups/id/g-new', 200, group('g-new'));
     final created = await admin.createGroup(
@@ -1519,8 +3082,24 @@ final class _Owui implements HttpClientAdapter {
 final class _Config extends BackendConfigNotifier {
   static BackendConfig served = const BackendConfig(serverId: _account);
 
+  /// A refresh waits on this while it is set, as a slow `/api/config` does.
+  static Completer<void>? held;
+
+  /// Completed when a refresh starts: the point a test waits for before it
+  /// changes anything under the read.
+  static Completer<void>? entered;
+
+  /// A refresh fails, as an `/api/config` read that can't be made does.
+  static bool refreshFails = false;
+
   @override
-  Future<void> refresh() async => state = AsyncData(served);
+  Future<void> refresh() async {
+    final entered = _Config.entered;
+    if (entered != null && !entered.isCompleted) entered.complete();
+    await held?.future;
+    if (refreshFails) throw StateError('the config read failed');
+    state = AsyncData(served);
+  }
 
   @override
   Future<BackendConfig?> build() async => served;

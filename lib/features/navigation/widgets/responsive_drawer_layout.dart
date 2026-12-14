@@ -102,14 +102,33 @@ class ResponsiveDrawerLayout extends StatefulWidget {
   State<ResponsiveDrawerLayout> createState() => ResponsiveDrawerLayoutState();
 }
 
+/// Radius the pushed content's corners reach where the screen's is unknown.
+const double _kPushedContentCornerRadius = 36.0;
+
+/// Radius the pushed content's corners reach when the drawer is open: the
+/// screen's own, so the content follows the display's curve, when the app
+/// fills the screen and the system reports one. The native drawer rounds
+/// the page it pushes to the same.
+double pushedContentCornerRadius(BuildContext context) {
+  final device = PlatformUiCapabilities.displayCornerRadius;
+  if (device == null || PlatformUiCapabilities.isIOSAppOnMac) {
+    return _kPushedContentCornerRadius;
+  }
+  final display = View.of(context).display.size;
+  final window =
+      MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
+  // A window smaller than the screen has corners of its own.
+  final fillsScreen =
+      (display.longestSide - window.longestSide).abs() < 1 &&
+      (display.shortestSide - window.shortestSide).abs() < 1;
+  return fillsScreen ? device : _kPushedContentCornerRadius;
+}
+
 class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
     with SingleTickerProviderStateMixin
     implements SidebarDrawerController {
   // Matches Flutter's default Material drawer edge width.
   static const double _kDrawerEdgeDragWidth = 20.0;
-
-  /// Radius the pushed content's corners reach where the screen's is unknown.
-  static const double _kPushedContentCornerRadius = 36.0;
 
   /// How far the pushed content fades, when the drawer is open, toward a
   /// grey [_kPushedContentVeilTone] of the way from the page to its text. The
@@ -148,24 +167,6 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
     stiffness: 600.0,
     damping: 44.0,
   );
-
-  /// Radius the pushed content's corners reach when the drawer is open: the
-  /// screen's own, so the content follows the display's curve, when the app
-  /// fills the screen and the system reports one.
-  double _pushedContentCornerRadius(BuildContext context) {
-    final device = PlatformUiCapabilities.displayCornerRadius;
-    if (device == null || PlatformUiCapabilities.isIOSAppOnMac) {
-      return _kPushedContentCornerRadius;
-    }
-    final display = View.of(context).display.size;
-    final window =
-        MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
-    // A window smaller than the screen has corners of its own.
-    final fillsScreen =
-        (display.longestSide - window.longestSide).abs() < 1 &&
-        (display.shortestSide - window.shortestSide).abs() < 1;
-    return fillsScreen ? device : _kPushedContentCornerRadius;
-  }
 
   bool _isTablet(BuildContext context) {
     _cachedIsTablet = usesPersistentTabletSidebar(context);
@@ -293,6 +294,14 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
   @override
   void didUpdateWidget(covariant ResponsiveDrawerLayout oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // The drawer that is no longer the choice does not stay out: Labs, where
+    // the choice is made, is reached from Flutter's open sidebar, and once
+    // the external drawer is chosen close() goes to it alone.
+    final previous = oldWidget.externalDrawer;
+    if (!identical(previous, widget.externalDrawer)) {
+      if (previous != null && previous.isOpen) previous.close();
+      if (widget.externalDrawer != null) _closeOwnPanel();
+    }
     if (!widget.tabletDismissible) {
       final compositionChanged = !_composeTabletDrawerChrome;
       if (!_isTabletDocked || compositionChanged) {
@@ -447,6 +456,10 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
       external.close();
       return;
     }
+    _closeOwnPanel(velocity: velocity);
+  }
+
+  void _closeOwnPanel({double velocity = 0.0}) {
     if (_controller.isDismissed) {
       _setComposeMobileDrawerChrome(false);
       return;
@@ -585,6 +598,9 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
       );
       return;
     }
+    // A drag of this drawer that the external one replaced on its way (the
+    // native list's choice resolves as the app starts) moves it no further.
+    if (widget.externalDrawer != null) return;
     _updateDrawerDragFromTotalDelta(
       _dragCumulativeDelta + (d.primaryDelta ?? 0.0),
     );
@@ -595,6 +611,12 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
     if (_externalDrag case final external?) {
       _externalDrag = null;
       external.dragEnded(d.primaryVelocity ?? 0.0);
+      return;
+    }
+    // Its release leaves it closed, and opens neither drawer.
+    if (widget.externalDrawer != null) {
+      _resetDragState();
+      _closeOwnPanel();
       return;
     }
     _endDrawerDragWithVelocity(d.primaryVelocity ?? 0.0);
@@ -813,7 +835,7 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
     final roundContent = widget.pushContent && widget.roundPushedContent;
     // Fixed for the whole animation, so they are read once per build.
     final cornerRadius = roundContent
-        ? _pushedContentCornerRadius(context)
+        ? pushedContentCornerRadius(context)
         : 0.0;
     final veil = Color.lerp(
       theme.surfaceBackground,

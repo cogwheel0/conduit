@@ -1,0 +1,24 @@
+{
+  "accountId": "account-1",
+  "outcome": "notStored",
+  "notAdmin": false,
+  "changedElsewhere": [],
+  "notStored": [
+    "DEFAULT_USER_ROLE"
+  ],
+  "notKnown": [],
+  "read": {
+    "accountId": "account-1",
+    "object": "models",
+    "settings": [],
+    "groups": [],
+    "groupsUnread": false,
+    "serverModels": [
+      {
+        "id": "model-lark",
+        "name": "Lark"
+      }
+    ],
+    "serverModelsUnread": false
+  }
+}

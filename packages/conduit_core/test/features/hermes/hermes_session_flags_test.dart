@@ -28,6 +28,8 @@ import 'package:conduit_core/providers/app_providers.dart'
     show ActiveConversationNotifier, activeConversationProvider;
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable, ProviderOrFamily;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -400,6 +402,85 @@ void main() {
         check(list.query['limit']).equals('100');
       });
     }
+
+    test('both lists fail at once while the gateway cannot be reached, keep '
+        'the rows they last read, and load again on the next read', () {
+      fakeAsync((async) {
+        var refused = false;
+        final routes = _Routes({
+          'GET /api/sessions': (_) => (
+            200,
+            {
+              'sessions': [
+                {'id': 'local-1', 'title': 'Tide pool survey'},
+                {'id': 'local-2', 'title': 'Rock pools', 'archived': true},
+              ],
+            },
+          ),
+        });
+        var sent = 0;
+        routes.hold = (_) async {
+          sent++;
+          if (refused) throw const SocketException('Connection refused');
+        };
+        final container = _container(_desktop(routes));
+        for (final (
+              ProviderOrFamily list,
+              ProviderListenable<AsyncValue<List<HermesSessionSummary>>> state,
+              ProviderListenable<Future<List<HermesSessionSummary>>> future,
+              String id,
+            )
+            in [
+              (
+                hermesSessionsProvider,
+                hermesSessionsProvider,
+                hermesSessionsProvider.future,
+                'local-1',
+              ),
+              (
+                hermesArchivedSessionsProvider,
+                hermesArchivedSessionsProvider,
+                hermesArchivedSessionsProvider.future,
+                'local-2',
+              ),
+            ]) {
+          final sub = container.listen(state, (_, _) {});
+          addTearDown(sub.close);
+          List<HermesSessionSummary>? rows;
+          Object? failure;
+          void read() {
+            rows = null;
+            failure = null;
+            container.invalidate(list);
+            container.read(future).then<void>(
+              (value) => rows = value,
+              onError: (Object error) => failure = error,
+            );
+            // Short of Riverpod's first retry, at 200 ms.
+            async.elapse(const Duration(milliseconds: 100));
+          }
+
+          read();
+          check(rows).isNotNull().single.has((row) => row.id, 'id').equals(id);
+
+          refused = true;
+          read();
+          check(failure).isNotNull();
+          check(container.read(state))
+            ..has((shown) => shown.hasError, 'hasError').isTrue()
+            ..has((shown) => shown.value?.single.id, 'last rows').equals(id);
+          // Nothing asks again behind the user's back.
+          final asked = sent;
+          async.elapse(const Duration(minutes: 1));
+          check(sent).equals(asked);
+
+          refused = false;
+          read();
+          check(rows).isNotNull().single.has((row) => row.id, 'id').equals(id);
+          check(container.read(state).hasError).isFalse();
+        }
+      });
+    });
 
     test('an archived run that cannot be read is still filtered as a run',
         () async {

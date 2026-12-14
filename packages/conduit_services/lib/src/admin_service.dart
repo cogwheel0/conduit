@@ -1,19 +1,27 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:conduit_core/admin/openwebui_admin_access.dart';
 import 'package:conduit_core/admin/openwebui_admin_groups.dart';
+import 'package:conduit_core/admin/openwebui_admin_import.dart';
+import 'package:conduit_core/admin/openwebui_admin_import_file.dart';
 import 'package:conduit_core/admin/openwebui_admin_permissions.dart';
+import 'package:conduit_core/admin/openwebui_admin_settings.dart';
 import 'package:conduit_core/admin/openwebui_admin_users.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
+import 'package:conduit_core/features/tether/tether_offers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
+
+import 'settled.dart';
 
 /// `admin.*`: the Admin Panel of the Open WebUI account in use, through
 /// core's admin user calls.
@@ -24,13 +32,46 @@ import 'package:riverpod/riverpod.dart';
 /// list is kept here: every page is asked for and answered. Only the action
 /// and its outcome are logged, never a person, a search or a server's text.
 final class AdminService {
-  AdminService(this._container);
+  AdminService(this._container) {
+    // Another account, or this one signed in again: the held rows go.
+    _container.listen<Object>(
+      openWebUiAuthSessionEpochProvider,
+      (_, _) => _dropHeld('session'),
+    );
+  }
 
   final ProviderContainer _container;
 
-  /// The hidden switches from the last `/api/config` read that answered, for
-  /// the session and server it was read in ([_hidden]).
-  ({Object session, String server, Set<(String, String)> hidden})? _lastHidden;
+  /// The one import held, in memory only. Its life:
+  ///
+  /// | When | What is held after |
+  /// |---|---|
+  /// | a preview starts | nothing: the import before is ended |
+  /// | the newest preview ends, its window still open, rows ready | the ready rows, each unsent, with their passwords |
+  /// | an older preview ends, or one whose window has closed | nothing installed |
+  /// | a row is sent | that row out, then its outcome; an end that can't be told leaves it not known |
+  /// | a row is made or refused (sent, or checked) | that row's password dropped; its line, email and outcome kept |
+  /// | a row is checked (unsent, not known or retry) | looked up: made, retry, or as it was when not read |
+  /// | its window cancels it | nothing |
+  /// | its window cancels with no import id (its preview call gave up) | nothing, and a preview it is reading installs nothing |
+  /// | the account, server or session changes | nothing |
+  /// | a send or a check finds the account no longer an admin | nothing |
+  /// | a members send or check finds the group gone | nothing |
+  /// | its window's RPC session closes | nothing |
+  ///
+  /// Only the window that read it may send, check or cancel its rows
+  /// ([_heldFor]), and a row goes out only while it is still the one held.
+  _HeldImport? _held;
+
+  /// The newest preview, by its number and window: an older one, or one
+  /// whose window closed while it read, installs nothing.
+  var _previews = 0;
+  String? _previewWindow;
+
+  /// The hidden switches from the last `/api/config` read that answered,
+  /// for each account and server address ([_hidden]): another account's
+  /// read never replaces them, and they outlive a sign-in again.
+  final _lastHidden = <(String, String), Set<(String, String)>>{};
   Future<void> _changes = Future<void>.value();
 
   /// Waits for a change still out, so a read asked meanwhile sees what it
@@ -310,9 +351,15 @@ final class AdminService {
     try {
       final groups = await api.getAdminGroups(authSnapshot: snapshot);
       _stillIn(q.accountId, session, api, snapshot);
+      final unassignsTasks = await _unassignsTasks();
+      // That wait is a second place another account can come in: none of
+      // this account's groups is answered then, and the flag is not
+      // another server's.
+      _stillIn(q.accountId, session, api, snapshot);
       return AdminGroupList(
         accountId: q.accountId,
         groups: [for (final g in groups) _group(g)],
+        unassignsTasks: unassignsTasks,
       );
     } on OpenWebUiAdminException catch (e) {
       _stillIn(q.accountId, session, api, snapshot);
@@ -322,6 +369,30 @@ final class AdminService {
       );
     }
   });
+
+  /// Whether a group change unassigns tasks on this account's server, as
+  /// a config read for it says. The config at hand answers when it knows;
+  /// when it doesn't (none read yet, another server's, a version this app
+  /// can't read), it is read again once and the answer waits for that one
+  /// request, never for the provider's retries. A read that fails says
+  /// nothing (false), and the groups are answered either way.
+  Future<bool> _unassignsTasks() async {
+    bool? known() =>
+        _container.read(openWebUiGroupChangesUnassignTasksProvider);
+    try {
+      await readSettled(_container, backendConfigProvider.future);
+    } on Object {
+      // The read below decides.
+    }
+    if (known() == null) {
+      try {
+        await _container.read(backendConfigProvider.notifier).refresh();
+      } on Object {
+        // Not known: nothing is said.
+      }
+    }
+    return known() ?? false;
+  }
 
   /// One group.
   Future<AdminGroupDetail> getGroup(AdminGroupKey key) => _guard(() async {
@@ -401,6 +472,45 @@ final class AdminService {
           return failed(_readFailure(e, session));
         }
       });
+
+  /// The models, knowledge and tools a group's members can reach, as the
+  /// server's preview of the group lists them (one request; the server reads
+  /// each of the three whole).
+  Future<AdminGroupAccess> groupAccess(AdminGroupKey key) => _guard(() async {
+    final (session, api, snapshot) = _begin(key.accountId);
+    _groupsHere();
+    await _afterChanges(key.accountId, session, api, snapshot);
+    _groupsHere();
+    AdminGroupAccess failed(AdminReadFailure f) => AdminGroupAccess(
+      accountId: key.accountId,
+      groupId: key.groupId,
+      failure: f,
+    );
+    if (!_offered()) return failed(AdminReadFailure.notAdmin);
+    try {
+      final access = await api.getAdminGroupAccess(
+        key.groupId,
+        authSnapshot: snapshot,
+      );
+      _stillIn(key.accountId, session, api, snapshot);
+      AdminAccessList list(OpenWebUiAccessList l) => AdminAccessList(
+        items: [
+          for (final i in l.items) AdminAccessItem(id: i.id, name: i.name),
+        ],
+        total: l.total,
+      );
+      return AdminGroupAccess(
+        accountId: key.accountId,
+        groupId: key.groupId,
+        models: list(access.models),
+        knowledge: list(access.knowledge),
+        tools: list(access.tools),
+      );
+    } on OpenWebUiAdminException catch (e) {
+      _stillIn(key.accountId, session, api, snapshot);
+      return failed(_readFailure(e, session));
+    }
+  });
 
   /// The default permissions every user starts from, as the editor draws
   /// them (each switch its stored value), at a version a save is checked
@@ -482,32 +592,26 @@ final class AdminService {
     }
   }
 
-  /// The switches hidden with their server feature, by the server's
-  /// `/api/config` as it answers now (one request, without the audio reads
-  /// a full config refresh adds; nothing is published, so the app's config
-  /// is as it was). Not read: the flags last read here for this account's
-  /// session stand; before any, the app's own config.
+  /// The switches hidden with their server feature, by the features the
+  /// server's `/api/config` reports now (one request; nothing is published,
+  /// so the app's config is as it was). Not read, or not a config: the
+  /// flags last read here for this account at this address stand; before
+  /// any, the app's own config.
   Future<Set<(String, String)>> _hidden(
     String accountId,
     ApiService api,
     ApiAuthSnapshot snapshot,
     Object session,
   ) async {
-    final server = api.serverConfig.id;
+    final key = (accountId, api.serverConfig.url);
     try {
-      final config = await api.getBackendConfig(
-        authSnapshot: snapshot,
-        withAudio: false,
-      );
+      final features = await api.getServerFeatures(authSnapshot: snapshot);
       // An answer counts only for the account it was asked for: one that
       // comes back after another account took charge stores nothing.
       _stillIn(accountId, session, api, snapshot);
-      if (config != null) {
-        final hidden = openWebUiPermissionsHidden(
-          config: config.copyWith(serverId: server),
-          activeServerId: server,
-        );
-        _lastHidden = (session: session, server: server, hidden: hidden);
+      if (features != null) {
+        final hidden = openWebUiPermissionsHiddenByFeatures(features);
+        _lastHidden[key] = hidden;
         return hidden;
       }
     } on RpcError {
@@ -515,12 +619,8 @@ final class AdminService {
     } on Object {
       // The flags last read stand.
     }
-    final last = _lastHidden;
-    if (last != null &&
-        identical(last.session, session) &&
-        last.server == server) {
-      return last.hidden;
-    }
+    final last = _lastHidden[key];
+    if (last != null) return last;
     try {
       await _container.read(backendConfigProvider.future);
     } on Object {
@@ -624,6 +724,453 @@ final class AdminService {
       }),
     );
   }
+
+  /// The admin settings Conduit edits, as the server's admin config holds
+  /// them, with the groups a default group can be picked from. Offered
+  /// from Open WebUI 0.12, as groups are.
+  Future<AdminSettings> settings(AdminSettingsQuery q) => _guard(() async {
+    final (session, api, snapshot) = _begin(q.accountId);
+    _groupsHere();
+    await _afterChanges(q.accountId, session, api, snapshot);
+    _groupsHere();
+    if (!_offered()) {
+      return AdminSettings(
+        accountId: q.accountId,
+        object: q.object,
+        failure: AdminReadFailure.notAdmin,
+      );
+    }
+    try {
+      final config = await _readObject(api, q.object, snapshot);
+      _stillIn(q.accountId, session, api, snapshot);
+      return await _settingsFrom(
+        q.accountId,
+        q.object,
+        config,
+        session,
+        api,
+        snapshot,
+      );
+    } on OpenWebUiAdminException catch (e) {
+      _stillIn(q.accountId, session, api, snapshot);
+      return AdminSettings(
+        accountId: q.accountId,
+        object: q.object,
+        failure: _readFailure(e, session),
+      );
+    }
+  });
+
+  /// [object] as stored: the admin config, or the models config (never
+  /// `/api/config`, whose default models are resolved for the reader).
+  static Future<Map<String, Object?>> _readObject(
+    ApiService api,
+    AdminSettingsObject object,
+    ApiAuthSnapshot snapshot,
+  ) => switch (object) {
+    AdminSettingsObject.config => api.getAdminConfig(authSnapshot: snapshot),
+    AdminSettingsObject.models => api.getModelsConfig(authSnapshot: snapshot),
+  };
+
+  static Future<void> _writeObject(
+    ApiService api,
+    AdminSettingsObject object,
+    Map<String, Object?> body,
+    ApiAuthSnapshot snapshot,
+  ) => switch (object) {
+    AdminSettingsObject.config => api.saveAdminConfig(
+      body,
+      authSnapshot: snapshot,
+    ),
+    AdminSettingsObject.models => api.saveModelsConfig(
+      body,
+      authSnapshot: snapshot,
+    ),
+  };
+
+  /// Whether [key] is a setting of [object].
+  static bool _ofObject(String key, AdminSettingsObject object) =>
+      openWebUiAdminSettingObject(key) ==
+      switch (object) {
+        AdminSettingsObject.config => OpenWebUiAdminSettingsObject.config,
+        AdminSettingsObject.models => OpenWebUiAdminSettingsObject.models,
+      };
+
+  /// [config], an admin config just read, as the settings page draws it,
+  /// with the server's groups read now. The two reads have their own
+  /// fates: a groups read that fails leaves the config as read, with the
+  /// groups said unread; only the admin role or the session being gone
+  /// ends the whole answer.
+  Future<AdminSettings> _settingsFrom(
+    String accountId,
+    AdminSettingsObject object,
+    Map<String, Object?> config,
+    Object session,
+    ApiService api,
+    ApiAuthSnapshot snapshot,
+  ) async {
+    final settings = [
+      for (final MapEntry(:key, :value) in openWebUiAdminSettingsShown(
+        config,
+      ).entries)
+        AdminSetting(
+          key: key,
+          value: _settingValue(value),
+          asksWhen: switch (openWebUiAdminSettingAsksWhen[key]) {
+            final asks? => _settingValue(asks),
+            null => null,
+          },
+        ),
+    ];
+    // The models config names no group: no groups read. Its lists are
+    // picked from the models the server lists itself, read now; a model a
+    // device offers through Tether is that person's, not the server's.
+    if (object == AdminSettingsObject.models) {
+      try {
+        final models = await api.getServerModels(authSnapshot: snapshot);
+        _stillIn(accountId, session, api, snapshot);
+        return AdminSettings(
+          accountId: accountId,
+          object: object,
+          settings: settings,
+          serverModels: [
+            for (final m in models)
+              if (!isTetherModel(m)) AdminModelRef(id: m.id, name: m.name),
+          ],
+        );
+      } on Object catch (e) {
+        if (e is! DioException && e is! FormatException) rethrow;
+        _stillIn(accountId, session, api, snapshot);
+        return AdminSettings(
+          accountId: accountId,
+          object: object,
+          settings: settings,
+          serverModelsUnread: true,
+        );
+      }
+    }
+    // No groups request to a server known to be older than 0.12, also when
+    // that became known during the config read (an unknown version is
+    // asked): the config read stands, the groups said unread.
+    if (_offered() && !_container.read(openWebUiAdminGroupsOfferedProvider)) {
+      return AdminSettings(
+        accountId: accountId,
+        settings: settings,
+        groupsUnread: true,
+      );
+    }
+    try {
+      final groups = await api.getAdminGroups(authSnapshot: snapshot);
+      _stillIn(accountId, session, api, snapshot);
+      return AdminSettings(
+        accountId: accountId,
+        settings: settings,
+        groups: [
+          for (final g
+              in groups.toList()..sort(
+                (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+              ))
+            AdminGroupRef(id: g.id, name: g.name),
+        ],
+      );
+    } on OpenWebUiAdminException catch (e) {
+      _stillIn(accountId, session, api, snapshot);
+      final failure = _readFailure(e, session);
+      if (failure == AdminReadFailure.notAdmin) {
+        return AdminSettings(accountId: accountId, failure: failure);
+      }
+      return AdminSettings(
+        accountId: accountId,
+        settings: settings,
+        groupsUnread: true,
+      );
+    }
+  }
+
+  /// Saves the admin settings changed. The server keeps no version and
+  /// replaces every field of its admin config, so the config is read just
+  /// before the write: refused with nothing sent if a changed setting no
+  /// longer holds the value seen in that read, otherwise every field the
+  /// admin did not change is sent back as that read holds it, the two-step
+  /// policy left out (`openWebUiAdminConfigBody`). That check holds up to
+  /// the read only: a change made elsewhere between the read and the write
+  /// (one round trip), to any field, is overwritten, and a changed setting
+  /// so overwritten reads back as made. The config is read again after,
+  /// and each change is told from that read: stored as sent, not stored, or
+  /// not known.
+  Future<AdminSettingsResult> saveSettings(AdminSettingsEdit e) {
+    final (Object, ApiService, ApiAuthSnapshot) begun;
+    try {
+      begun = _begin(e.accountId);
+      _groupsHere();
+    } on RpcError catch (error) {
+      return Future<AdminSettingsResult>.error(error);
+    }
+    return _oneAtATime(
+      () => _guard(() async {
+        final (session, api, snapshot) = begun;
+        final id = e.accountId;
+        _stillIn(id, session, api, snapshot);
+        AdminSettingsResult refused(
+          AdminRefusal? refusal, {
+          bool notAdmin = false,
+          List<String> changedElsewhere = const <String>[],
+          AdminSettings? read,
+        }) => AdminSettingsResult(
+          accountId: id,
+          outcome: AdminSettingsOutcome.refused,
+          refusal: refusal,
+          notAdmin: notAdmin,
+          changedElsewhere: changedElsewhere,
+          read: read,
+        );
+        if (!_offered()) return refused(null, notAdmin: true);
+        _groupsHere();
+        final changes = <String, Object>{};
+        final seen = <String, Object>{};
+        for (final c in e.changes) {
+          // One object a save: a setting of the other is refused, nothing
+          // read or sent.
+          if (!_ofObject(c.key, e.object)) return refused(AdminRefusal.other);
+          final value = _settingObject(c.value);
+          final was = _settingObject(c.seen);
+          final problem = value == null
+              ? OpenWebUiAdminSettingProblem.wrongKind
+              : openWebUiAdminSettingProblem(c.key, value);
+          if (problem == OpenWebUiAdminSettingProblem.email) {
+            return refused(AdminRefusal.invalidEmail);
+          }
+          if (value == null ||
+              was == null ||
+              problem != null ||
+              changes.containsKey(c.key) ||
+              openWebUiAdminSettingProblem(c.key, was) ==
+                  OpenWebUiAdminSettingProblem.wrongKind) {
+            return refused(AdminRefusal.other);
+          }
+          changes[c.key] = value;
+          seen[c.key] = was;
+        }
+        if (changes.isEmpty) return refused(AdminRefusal.other);
+        Future<AdminSettings?> readNow() async {
+          try {
+            final config = await _readObject(api, e.object, snapshot);
+            _stillIn(id, session, api, snapshot);
+            return await _settingsFrom(
+              id,
+              e.object,
+              config,
+              session,
+              api,
+              snapshot,
+            );
+          } on OpenWebUiAdminException catch (error) {
+            _stillIn(id, session, api, snapshot);
+            if (error.failure == OpenWebUiAdminFailure.sessionExpired) {
+              throw _sessionExpired;
+            }
+            _learn(error, session);
+            return null;
+          }
+        }
+
+        final Map<String, Object?> fresh;
+        try {
+          fresh = await _readObject(api, e.object, snapshot);
+        } on OpenWebUiAdminException catch (error) {
+          _stillIn(id, session, api, snapshot);
+          _learn(error, session);
+          return switch (error.failure) {
+            OpenWebUiAdminFailure.notAdmin => refused(null, notAdmin: true),
+            OpenWebUiAdminFailure.sessionExpired => throw _sessionExpired,
+            _ => refused(AdminRefusal.notSent),
+          };
+        }
+        _stillIn(id, session, api, snapshot);
+        _groupsHere();
+        final elsewhere = openWebUiAdminSettingsChangedElsewhere(seen, fresh);
+        if (elsewhere.isNotEmpty) {
+          _logSettings('changedElsewhere', changes.keys);
+          return refused(
+            AdminRefusal.changedElsewhere,
+            changedElsewhere: [
+              for (final key in openWebUiAdminSettingKinds.keys)
+                if (elsewhere.contains(key)) key,
+            ],
+            read: await _settingsFrom(
+              id,
+              e.object,
+              fresh,
+              session,
+              api,
+              snapshot,
+            ),
+          );
+        }
+        bool answered;
+        try {
+          await _writeObject(
+            api,
+            e.object,
+            openWebUiAdminConfigBody(fresh, changes),
+            snapshot,
+          );
+          answered = true;
+        } on OpenWebUiAdminException catch (error) {
+          _stillIn(id, session, api, snapshot);
+          _learn(error, session);
+          switch (error.failure) {
+            case OpenWebUiAdminFailure.notAdmin:
+              return refused(null, notAdmin: true);
+            case OpenWebUiAdminFailure.sessionExpired:
+              throw _sessionExpired;
+            case OpenWebUiAdminFailure.outcomeUnknown:
+              answered = false;
+            case _:
+              _logSettings('refused', changes.keys);
+              return refused(
+                _refusals[error.refusal ?? OpenWebUiAdminRefusal.other],
+                read: await readNow(),
+              );
+          }
+        }
+        _stillIn(id, session, api, snapshot);
+        // Told from a read after the write, field by field.
+        Map<String, Object?>? after;
+        try {
+          after = await _readObject(api, e.object, snapshot);
+        } on OpenWebUiAdminException catch (error) {
+          _stillIn(id, session, api, snapshot);
+          if (error.failure == OpenWebUiAdminFailure.sessionExpired) {
+            throw _sessionExpired;
+          }
+          _learn(error, session);
+        }
+        _stillIn(id, session, api, snapshot);
+        final ordered = [
+          for (final key in openWebUiAdminSettingKinds.keys)
+            if (changes.containsKey(key)) key,
+        ];
+        if (after == null) {
+          _logSettings('unknown', changes.keys);
+          return AdminSettingsResult(
+            accountId: id,
+            outcome: AdminSettingsOutcome.unknown,
+            notKnown: ordered,
+          );
+        }
+        final notAsSent = openWebUiAdminSettingsNotAsSent(changes, after);
+        final missing = [
+          for (final key in ordered)
+            if (notAsSent.contains(key)) key,
+        ];
+        final outcome = missing.isEmpty
+            ? AdminSettingsOutcome.made
+            : answered
+            ? AdminSettingsOutcome.notStored
+            : AdminSettingsOutcome.unknown;
+        _logSettings(outcome.name, changes.keys);
+        return AdminSettingsResult(
+          accountId: id,
+          outcome: outcome,
+          notStored: answered ? missing : const <String>[],
+          notKnown: answered ? const <String>[] : missing,
+          read: await _settingsFrom(
+            id,
+            e.object,
+            after,
+            session,
+            api,
+            snapshot,
+          ),
+        );
+      }),
+    );
+  }
+
+  /// Check Again: reads the admin config and answers, setting by setting,
+  /// whether it holds each change as a save sends it (core's
+  /// `openWebUiAdminSettingsNotAsSent`): made when it holds them all, else
+  /// not stored for the ones it doesn't. Writes nothing; a config that
+  /// can't be read answers refused, not sent.
+  Future<AdminSettingsResult> checkSettings(AdminSettingsEdit e) =>
+      _guard(() async {
+        final (session, api, snapshot) = _begin(e.accountId);
+        _groupsHere();
+        await _afterChanges(e.accountId, session, api, snapshot);
+        _groupsHere();
+        final id = e.accountId;
+        AdminSettingsResult refused(
+          AdminRefusal? refusal, {
+          bool notAdmin = false,
+        }) => AdminSettingsResult(
+          accountId: id,
+          outcome: AdminSettingsOutcome.refused,
+          refusal: refusal,
+          notAdmin: notAdmin,
+        );
+        if (!_offered()) return refused(null, notAdmin: true);
+        final changes = <String, Object>{};
+        for (final c in e.changes) {
+          final value = _settingObject(c.value);
+          if (value == null ||
+              !_ofObject(c.key, e.object) ||
+              changes.containsKey(c.key) ||
+              openWebUiAdminSettingProblem(c.key, value) != null) {
+            return refused(AdminRefusal.other);
+          }
+          changes[c.key] = value;
+        }
+        final Map<String, Object?> now;
+        try {
+          now = await _readObject(api, e.object, snapshot);
+        } on OpenWebUiAdminException catch (error) {
+          _stillIn(id, session, api, snapshot);
+          _learn(error, session);
+          return switch (error.failure) {
+            OpenWebUiAdminFailure.notAdmin => refused(null, notAdmin: true),
+            OpenWebUiAdminFailure.sessionExpired => throw _sessionExpired,
+            _ => refused(AdminRefusal.notSent),
+          };
+        }
+        _stillIn(id, session, api, snapshot);
+        final notAsSent = openWebUiAdminSettingsNotAsSent(changes, now);
+        final missing = [
+          for (final key in openWebUiAdminSettingKinds.keys)
+            if (notAsSent.contains(key)) key,
+        ];
+        return AdminSettingsResult(
+          accountId: id,
+          outcome: missing.isEmpty
+              ? AdminSettingsOutcome.made
+              : AdminSettingsOutcome.notStored,
+          notStored: missing,
+          read: await _settingsFrom(id, e.object, now, session, api, snapshot),
+        );
+      });
+
+  /// Logs a settings save's outcome and the names of the settings it
+  /// changed: never a value.
+  static void _logSettings(String outcome, Iterable<String> keys) =>
+      DebugLogger.info(
+        'admin-settings-save',
+        scope: 'admin/settings',
+        data: {'outcome': outcome, 'keys': (keys.toList()..sort()).join(',')},
+      );
+
+  static AdminSettingValue _settingValue(Object value) => switch (value) {
+    final bool flag => AdminSettingValue(flag: flag),
+    final List<String> ids => AdminSettingValue(ids: ids),
+    _ => AdminSettingValue(text: value as String),
+  };
+
+  /// A wire value as core takes it: exactly one of a switch, text or ids.
+  static Object? _settingObject(AdminSettingValue v) => switch (v) {
+    AdminSettingValue(flag: final flag?, text: null, ids: null) => flag,
+    AdminSettingValue(flag: null, text: final text?, ids: null) => text,
+    AdminSettingValue(flag: null, text: null, ids: final ids?) => ids,
+    _ => null,
+  };
 
   /// One page of a group's members.
   Future<AdminGroupMembersPage> groupMembers(AdminGroupMembersQuery q) =>
@@ -760,6 +1307,7 @@ final class AdminService {
         move: e.move,
         moveTo: e.parentGroupId,
         share: e.share == null ? null : _shares[e.share],
+        defaultModels: e.defaultModels,
         data: now.data,
         // The server replaces the object: the rest (unknown keys too) goes
         // back as this read found it.
@@ -971,6 +1519,7 @@ final class AdminService {
     memberCount: g.memberCount,
     updatedAt: g.updatedAt,
     customPermissions: g.customPermissions,
+    defaultModels: g.defaultModels,
   );
 
   static const _shares = <AdminGroupShare, OpenWebUiGroupShare>{
@@ -987,6 +1536,508 @@ final class AdminService {
 
   /// One change at a time, as `ProfileService._oneAtATime` chains them: the
   /// next starts once the previous is over, whatever it ended in.
+  /// Reads an import file by its path and holds its ready rows. The file's
+  /// bytes live only in this call; what the window gets is each row without
+  /// its password ([AdminImportRow.hasPassword]). A new preview drops the
+  /// rows held before.
+  Future<AdminImportPreview> importPreview(
+    AdminImportFile f, {
+    required String window,
+  }) => _guard(() async {
+    _dropHeld('preview');
+    final asked = ++_previews;
+    _previewWindow = window;
+    final (session, api, snapshot) = _begin(f.accountId);
+    if (f.kind == AdminImportKind.members) _groupsHere();
+    await _afterChanges(f.accountId, session, api, snapshot);
+    AdminImportPreview failed(AdminImportFailure failure) => AdminImportPreview(
+      accountId: f.accountId,
+      kind: f.kind,
+      groupId: f.groupId,
+      failure: failure,
+    );
+    if (!_offered()) return failed(AdminImportFailure.notAdmin);
+    final group = f.groupId ?? '';
+    if (f.kind == AdminImportKind.members && group.isEmpty) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'a members import names its group',
+      );
+    }
+    final OpenWebUiImportParse parsed;
+    try {
+      final file = File(f.path);
+      if (await file.length() > openWebUiImportMaxBytes) {
+        return failed(AdminImportFailure.tooLarge);
+      }
+      // The size above is only the quick refusal: the file may grow
+      // before it is opened, so the read itself stops past the limit.
+      final bytes = await readOpenWebUiImportFile(file);
+      if (bytes == null) return failed(AdminImportFailure.tooLarge);
+      parsed = parseOpenWebUiImport(
+        bytes,
+        f.kind == AdminImportKind.users
+            ? OpenWebUiImportKind.users
+            : OpenWebUiImportKind.members,
+      );
+    } on FileSystemException {
+      return failed(AdminImportFailure.unreadable);
+    }
+    _stillIn(f.accountId, session, api, snapshot);
+    if (parsed.failure case final failure?) {
+      return failed(switch (failure) {
+        OpenWebUiImportFailure.unreadable => AdminImportFailure.unreadable,
+        OpenWebUiImportFailure.empty => AdminImportFailure.empty,
+        OpenWebUiImportFailure.tooLarge => AdminImportFailure.tooLarge,
+        OpenWebUiImportFailure.tooManyRows => AdminImportFailure.tooManyRows,
+        OpenWebUiImportFailure.header => AdminImportFailure.header,
+      });
+    }
+    final ready = {
+      for (final row in parsed.rows)
+        if (row.ready) row.line: row,
+    };
+    // A later preview asked meanwhile, or the window closed: this one
+    // holds nothing, and nobody is left to show it.
+    if (asked != _previews) {
+      throw const RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: 'a newer preview, or the window gone',
+      );
+    }
+    final id = ready.isEmpty ? '' : _importId();
+    if (ready.isNotEmpty) {
+      _held = _HeldImport(
+        id: id,
+        window: window,
+        accountId: f.accountId,
+        session: session,
+        server: api.serverConfig.id,
+        kind: f.kind,
+        groupId: group,
+        rows: ready,
+      );
+    }
+    DebugLogger.info(
+      'admin-import-preview',
+      scope: 'admin/import',
+      data: {'rows': parsed.rows.length, 'ready': ready.length},
+    );
+    return AdminImportPreview(
+      accountId: f.accountId,
+      importId: id,
+      kind: f.kind,
+      groupId: f.groupId,
+      rows: [
+        for (final row in parsed.rows)
+          AdminImportRow(
+            line: row.line,
+            name: row.name,
+            email: row.email,
+            role: switch (row.role) {
+              OpenWebUiUserRole.admin => AdminRole.admin,
+              OpenWebUiUserRole.user => AdminRole.user,
+              OpenWebUiUserRole.pending => AdminRole.pending,
+              null => null,
+            },
+            hasPassword: row.hasPassword,
+            problem: switch (row.problem) {
+              null => null,
+              OpenWebUiImportProblem.format => AdminImportProblem.format,
+              OpenWebUiImportProblem.role => AdminImportProblem.role,
+              OpenWebUiImportProblem.email => AdminImportProblem.email,
+              OpenWebUiImportProblem.noPassword =>
+                AdminImportProblem.noPassword,
+              OpenWebUiImportProblem.noName => AdminImportProblem.noName,
+              OpenWebUiImportProblem.duplicateInFile =>
+                AdminImportProblem.duplicateInFile,
+            },
+          ),
+      ],
+    );
+  });
+
+  /// Sends one held row, by its line: the person added (its password taken
+  /// from what is held), or an existing person added to the group. One
+  /// change at a time in the whole service. A row already answered is not
+  /// sent again; one not known is sent again only after
+  /// [importCheck] found nobody, so a retry never makes a second person.
+  Future<AdminImportRowResult> importRow(
+    AdminImportRowKey k, {
+    required String window,
+  }) {
+    final (Object, ApiService, ApiAuthSnapshot) begun;
+    try {
+      begun = _begin(k.accountId);
+    } on RpcError catch (e) {
+      return Future<AdminImportRowResult>.error(e);
+    }
+    return _oneAtATime(
+      () => _guard(() async {
+        final (session, api, snapshot) = begun;
+        _stillIn(k.accountId, session, api, snapshot);
+        final held = _heldFor(k, window, session, api);
+        final row = held.rows[k.line]!;
+        final known = held.outcomes[k.line];
+        if (known != null && known != _Outcome.retry) {
+          return held.result(k.line);
+        }
+        if (!_offered()) return _importNotAdmin(held, k.line);
+        if (held.kind == AdminImportKind.members) _groupsHere();
+        try {
+          if (held.kind == AdminImportKind.users) {
+            _sendNow(held, k.line);
+            await api.addAdminUser(
+              name: row.name,
+              email: row.email,
+              password: row.password,
+              role: row.role!,
+              authSnapshot: snapshot,
+            );
+          } else {
+            final String? id;
+            try {
+              id = await _personByEmail(api, row.email, snapshot);
+            } on OpenWebUiAdminException catch (e) {
+              _stillIn(k.accountId, session, api, snapshot);
+              _learn(e, session);
+              switch (e.failure) {
+                case OpenWebUiAdminFailure.sessionExpired:
+                  throw _sessionExpired;
+                case OpenWebUiAdminFailure.notAdmin:
+                  return _importNotAdmin(held, k.line);
+                case _:
+                  // Nothing sent: it may be sent again.
+                  held.outcomes[k.line] = _Outcome.retry;
+                  held.refusals[k.line] = AdminRefusal.notSent;
+                  return held.result(k.line);
+              }
+            }
+            _stillIn(k.accountId, session, api, snapshot);
+            if (id == null) {
+              held.outcomes[k.line] = _Outcome.refused;
+              held.refusals[k.line] = AdminRefusal.notFound;
+              return _settled(held, k.line);
+            }
+            _groupsHere();
+            _sendNow(held, k.line);
+            await api.addAdminGroupMembers(
+              held.groupId,
+              [id],
+              authSnapshot: snapshot,
+            );
+            // The server skips an id it has no person for and answers made
+            // all the same: made only when the group, read after, holds
+            // them.
+            _stillIn(k.accountId, session, api, snapshot);
+            _groupsHere();
+            final Set<String> members;
+            try {
+              members = await api.getAdminGroupMemberIds(
+                held.groupId,
+                authSnapshot: snapshot,
+              );
+            } on OpenWebUiAdminException catch (e) {
+              _stillIn(k.accountId, session, api, snapshot);
+              _learn(e, session);
+              switch (e.failure) {
+                case OpenWebUiAdminFailure.notFound:
+                  held.outcomes.remove(k.line);
+                  return _importGroupGone(held, k.line);
+                case OpenWebUiAdminFailure.sessionExpired:
+                  held.outcomes[k.line] = _Outcome.unknown;
+                  throw _sessionExpired;
+                case OpenWebUiAdminFailure.notAdmin:
+                  held.outcomes[k.line] = _Outcome.unknown;
+                  return _importNotAdmin(held, k.line);
+                case _:
+                  // Sent, and not read back: not known, never made.
+                  held.outcomes[k.line] = _Outcome.unknown;
+                  return _settled(held, k.line);
+              }
+            }
+            _stillIn(k.accountId, session, api, snapshot);
+            if (!members.contains(id)) {
+              // Nothing of it was stored: as a check finding them not in
+              // the group.
+              held.outcomes[k.line] = _Outcome.retry;
+              held.refusals.remove(k.line);
+              return _settled(held, k.line);
+            }
+          }
+          _stillIn(k.accountId, session, api, snapshot);
+          held.outcomes[k.line] = _Outcome.made;
+        } on OpenWebUiAdminException catch (e) {
+          _stillIn(k.accountId, session, api, snapshot);
+          _learn(e, session);
+          switch (e.failure) {
+            case OpenWebUiAdminFailure.sessionExpired:
+              held.outcomes.remove(k.line);
+              throw _sessionExpired;
+            case OpenWebUiAdminFailure.notAdmin:
+              held.outcomes.remove(k.line);
+              return _importNotAdmin(held, k.line);
+            case OpenWebUiAdminFailure.outcomeUnknown:
+              held.outcomes[k.line] = _Outcome.unknown;
+            // The people a members add names are found first, so its
+            // not-found is the group's.
+            case _
+                when held.kind == AdminImportKind.members &&
+                    e.refusal == OpenWebUiAdminRefusal.notFound:
+              held.outcomes.remove(k.line);
+              return _importGroupGone(held, k.line);
+            case _:
+              held.outcomes[k.line] = _Outcome.refused;
+              held.refusals[k.line] =
+                  _refusals[e.refusal ?? OpenWebUiAdminRefusal.other];
+          }
+        } finally {
+          // Out, and ended some other way (another account took over as it
+          // answered): it may have been made.
+          if (held.outcomes[k.line] == _Outcome.out) {
+            held.outcomes[k.line] = _Outcome.unknown;
+          }
+        }
+        return _settled(held, k.line);
+      }),
+    );
+  }
+
+  /// Marks [line] out, right before its write and with no wait between:
+  /// refused, with nothing sent, when its import is no longer the one held
+  /// (cancelled, or another read, while the row was looked up).
+  void _sendNow(_HeldImport held, int line) {
+    if (!identical(_held, held)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: 'no such import',
+      );
+    }
+    held.outcomes[line] = _Outcome.out;
+  }
+
+  /// Looks up whether a row the window doesn't know the end of was made: a
+  /// person with its email (in the group, for a members import) is made, by
+  /// this import or anyone; nobody means it may be sent again; no answer
+  /// leaves it not known. A row with no outcome here (its send never
+  /// reached the daemon) is looked up the same way.
+  Future<AdminImportRowResult> importCheck(
+    AdminImportRowKey k, {
+    required String window,
+  }) {
+    final (Object, ApiService, ApiAuthSnapshot) begun;
+    try {
+      begun = _begin(k.accountId);
+    } on RpcError catch (e) {
+      return Future<AdminImportRowResult>.error(e);
+    }
+    return _oneAtATime(
+      () => _guard(() async {
+        final (session, api, snapshot) = begun;
+        _stillIn(k.accountId, session, api, snapshot);
+        final held = _heldFor(k, window, session, api);
+        final known = held.outcomes[k.line];
+        if (known == _Outcome.made || known == _Outcome.refused) {
+          return held.result(k.line);
+        }
+        if (!_offered()) return _importNotAdmin(held, k.line);
+        if (held.kind == AdminImportKind.members) _groupsHere();
+        // The window holds it as not known: so does the daemon now, and it
+        // isn't sent again until a lookup found nobody.
+        if (known == null) held.outcomes[k.line] = _Outcome.unknown;
+        try {
+          final id = await _personByEmail(
+            api,
+            held.rows[k.line]!.email,
+            snapshot,
+          );
+          final bool made;
+          if (id == null) {
+            made = false;
+          } else if (held.kind == AdminImportKind.users) {
+            made = true;
+          } else {
+            _stillIn(k.accountId, session, api, snapshot);
+            _groupsHere();
+            final Set<String> members;
+            try {
+              members = await api.getAdminGroupMemberIds(
+                held.groupId,
+                authSnapshot: snapshot,
+              );
+            } on OpenWebUiAdminException catch (e) {
+              if (e.failure != OpenWebUiAdminFailure.notFound) rethrow;
+              _stillIn(k.accountId, session, api, snapshot);
+              return _importGroupGone(held, k.line);
+            }
+            made = members.contains(id);
+          }
+          _stillIn(k.accountId, session, api, snapshot);
+          held.outcomes[k.line] = made ? _Outcome.made : _Outcome.retry;
+          held.refusals.remove(k.line);
+        } on OpenWebUiAdminException catch (e) {
+          _stillIn(k.accountId, session, api, snapshot);
+          _learn(e, session);
+          switch (e.failure) {
+            case OpenWebUiAdminFailure.sessionExpired:
+              throw _sessionExpired;
+            case OpenWebUiAdminFailure.notAdmin:
+              return _importNotAdmin(held, k.line);
+            case _:
+            // Not read: as it was.
+          }
+        }
+        return _settled(held, k.line);
+      }),
+    );
+  }
+
+  /// The account is no longer an admin: [line] isn't sent, nothing more
+  /// is, and the import ends here, not when its window next cancels it.
+  AdminImportRowResult _importNotAdmin(_HeldImport held, int line) {
+    if (identical(_held, held)) _dropHeld('not admin');
+    return held.notAdmin(line);
+  }
+
+  /// A members import's group is gone: nothing more of it can be sent, and
+  /// the import ends here.
+  AdminImportRowResult _importGroupGone(_HeldImport held, int line) {
+    if (identical(_held, held)) _dropHeld('group gone');
+    return held.groupGone(line);
+  }
+
+  /// Drops what is held of the import, saying why (never what).
+  void _dropHeld(String why) {
+    if (_held == null) return;
+    _held = null;
+    DebugLogger.info(
+      'admin-import-dropped',
+      scope: 'admin/import',
+      data: {'why': why},
+    );
+  }
+
+  /// Drops the held rows of [k]'s import, when [window] read it (another
+  /// one's stay). With no import id, whatever [window] holds or is reading
+  /// ends: a window whose preview call gave up never learns the id.
+  Future<OkResult> importCancel(
+    AdminImportKey k, {
+    required String window,
+  }) async {
+    if (k.importId.isEmpty) {
+      _endWindow(window, 'cancel');
+    } else if (_held case final held?
+        when held.id == k.importId && held.window == window) {
+      _dropHeld('cancel');
+    }
+    return const OkResult(ok: true);
+  }
+
+  /// [window]'s RPC session closed: its import ends, and a preview it was
+  /// reading installs nothing.
+  void forgetWindow(String window) => _endWindow(window, 'window');
+
+  void _endWindow(String window, String why) {
+    if (_held?.window == window) _dropHeld(why);
+    if (_previewWindow == window) {
+      _previews++;
+      _previewWindow = null;
+    }
+  }
+
+  /// The import [k] names, for the window, account and session it was read
+  /// in; held rows of another account or session are dropped, and the call
+  /// refused.
+  _HeldImport _heldFor(
+    AdminImportRowKey k,
+    String window,
+    Object session,
+    ApiService api,
+  ) {
+    final held = _held;
+    if (held == null || held.id != k.importId || held.window != window) {
+      throw const RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: 'no such import',
+      );
+    }
+    if (!identical(held.session, session) ||
+        held.accountId != k.accountId ||
+        held.server != api.serverConfig.id) {
+      _dropHeld('session');
+      throw _sessionExpired;
+    }
+    if (!held.rows.containsKey(k.line)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'no such row',
+      );
+    }
+    return held;
+  }
+
+  /// A row's outcome, said; a final one's password goes at once.
+  AdminImportRowResult _settled(_HeldImport held, int line) {
+    final result = held.result(line);
+    DebugLogger.info(
+      'admin-import-row',
+      scope: 'admin/import',
+      data: {
+        'outcome': result.outcome.name,
+        if (result.refusal case final refusal?) 'refusal': refusal.name,
+      },
+    );
+    final outcome = held.outcomes[line];
+    if ((outcome == _Outcome.made || outcome == _Outcome.refused) &&
+        held.dropPassword(line)) {
+      DebugLogger.info(
+        'admin-import-password-dropped',
+        scope: 'admin/import',
+        data: {'left': held.rows.values.where((r) => r.hasPassword).length},
+      );
+    }
+    return result;
+  }
+
+  /// The id of the one person whose email is [email] (case-insensitive),
+  /// or null when the search's every page holds none. The server's search
+  /// also matches names and parts of emails, so it is followed page by
+  /// page, up to [_lookupPages]; past that, whether the person is there
+  /// can't be told, and it is said as not read
+  /// ([OpenWebUiAdminFailure.unreachable]), never as nobody.
+  Future<String?> _personByEmail(
+    ApiService api,
+    String email,
+    ApiAuthSnapshot snapshot,
+  ) async {
+    final wanted = email.toLowerCase();
+    var seen = 0;
+    for (var page = 1; page <= _lookupPages; page++) {
+      final found = await api.getAdminUsers(
+        query: email,
+        page: page,
+        authSnapshot: snapshot,
+      );
+      for (final u in found.users) {
+        if (u.email.toLowerCase() == wanted) return u.id;
+      }
+      seen += found.users.length;
+      if (found.users.isEmpty || seen >= found.total) return null;
+    }
+    throw const OpenWebUiAdminException(OpenWebUiAdminFailure.unreachable);
+  }
+
+  /// Pages of a search an import's lookup follows (30 people each).
+  static const _lookupPages = 10;
+
+  static String _importId() {
+    final random = math.Random.secure();
+    return List.generate(
+      16,
+      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+  }
+
   Future<T> _oneAtATime<T>(Future<T> Function() change) {
     final done = Completer<void>();
     final previous = _changes;
@@ -1131,6 +2182,7 @@ final class AdminService {
     role: u.role,
     lastActiveAt: u.lastActiveAt * 1000,
     createdAt: u.createdAt * 1000,
+    groupIds: u.groupIds,
   );
 
   static const _sessionExpired = RpcError(
@@ -1172,4 +2224,85 @@ final class _ChangedElsewhere implements Exception {
 /// An edit's group couldn't be read before it: nothing was sent.
 final class _NotSent implements Exception {
   const _NotSent();
+}
+
+/// A held row's state; none while it is unsent.
+enum _Outcome { out, made, refused, unknown, retry }
+
+/// An import's ready rows (passwords included) and each one's outcome.
+final class _HeldImport {
+  _HeldImport({
+    required this.id,
+    required this.window,
+    required this.accountId,
+    required this.session,
+    required this.server,
+    required this.kind,
+    required this.groupId,
+    required this.rows,
+  });
+
+  final String id;
+  final String window;
+  final String accountId;
+  final Object session;
+  final String server;
+  final AdminImportKind kind;
+  final String groupId;
+  final Map<int, OpenWebUiImportRow> rows;
+  final outcomes = <int, _Outcome>{};
+
+  /// [line] kept by its line, name, email and role only; whether it held
+  /// a password until now.
+  bool dropPassword(int line) {
+    final r = rows[line]!;
+    if (!r.hasPassword) return false;
+    rows[line] = OpenWebUiImportRow(
+      line: r.line,
+      name: r.name,
+      email: r.email,
+      role: r.role,
+    );
+    return true;
+  }
+  final refusals = <int, AdminRefusal?>{};
+
+  AdminImportRowResult result(int line) => AdminImportRowResult(
+    accountId: accountId,
+    importId: id,
+    line: line,
+    outcome: switch (outcomes[line]) {
+      _Outcome.made => AdminChangeOutcome.made,
+      _Outcome.unknown || _Outcome.out => AdminChangeOutcome.unknown,
+      _ => AdminChangeOutcome.refused,
+    },
+    refusal: switch (outcomes[line]) {
+      _Outcome.refused || _Outcome.retry => refusals[line],
+      _ => null,
+    },
+    retry: outcomes[line] == _Outcome.retry,
+  );
+
+  /// The account is no longer an admin: [line] isn't sent, and nothing
+  /// more is.
+  AdminImportRowResult notAdmin(int line) => AdminImportRowResult(
+    accountId: accountId,
+    importId: id,
+    line: line,
+    outcome: AdminChangeOutcome.refused,
+    notAdmin: true,
+  );
+
+  /// The group is no longer on the server: [line] stored nothing, and
+  /// nothing more is sent.
+  AdminImportRowResult groupGone(int line) => AdminImportRowResult(
+    accountId: accountId,
+    importId: id,
+    line: line,
+    outcome: AdminChangeOutcome.refused,
+    groupGone: true,
+  );
+
+  @override
+  String toString() => '_HeldImport(<redacted>)';
 }

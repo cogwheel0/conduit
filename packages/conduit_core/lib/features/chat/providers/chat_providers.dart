@@ -57,6 +57,9 @@ import 'package:conduit_core/database/account_storage_isolation.dart';
 // moving it to the core without this turns every one of those into an error.
 export 'package:conduit_core/database/account_storage_isolation.dart'
     show conversationUsesOpenWebUiStorage;
+// The refusal a send of this library throws when its context is not taken.
+export 'package:conduit_core/features/chat/services/chat_send_route.dart'
+    show ChatContextNotTakenException;
 import 'package:collection/collection.dart'
     show DeepCollectionEquality, ListEquality;
 import 'package:conduit_core/database/app_database.dart';
@@ -111,6 +114,10 @@ import 'package:conduit_core/sync/sync_api_client.dart'
 
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
     show chatSessionScopedQueuedCompletionOverrides;
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
+import 'package:conduit_core/features/chat/services/chat_send_route.dart';
+import 'package:conduit_core/features/chat/composer/composer_busy.dart'
+    show chatSessionScopedComposerBusyOverrides;
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
     show chatSessionScopedDraftQueueOverrides;
 import 'package:conduit_core/services/chat_completion_transport.dart';

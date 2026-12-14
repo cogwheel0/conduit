@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
+import 'package:conduit_core/features/web_embed/web_embed_document.dart'
+    show WebEmbedNetwork;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -72,6 +74,92 @@ void main() {
       isFalse,
     );
     expect(apps.close(const McpAppRef(appId: 'gone')).ok, isFalse);
+  });
+
+  group('embeds.document', () {
+    EmbedDocument page(
+      EmbedDto embed, {
+      WebEmbedNetwork network = WebEmbedNetwork.allowed,
+    }) {
+      final service = McpAppsService(
+        runtime.container,
+        EventBus(),
+        embedNetwork: network,
+      );
+      addTearDown(service.dispose);
+      return service.embedDocument(EmbedDocumentQuery(embed: embed));
+    }
+
+    test('HTML is a sandboxed frame filling the view, given its arguments', () {
+      final document = page(
+        const EmbedDto(
+          kind: EmbedKind.html,
+          source: '<p>Tides</p>',
+          argsText: '{"spot":"</script>"}',
+        ),
+      );
+      expect(document.baseUrl, 'https://embed.conduit.local/');
+      expect(
+        document.html,
+        allOf(
+          contains('sandbox="allow-scripts allow-forms allow-popups"'),
+          contains('srcdoc="'),
+          contains('window.args = '),
+          contains(r'\u003C/script\u003E'),
+          contains('height: 100vh'),
+          isNot(contains('Content-Security-Policy')),
+        ),
+      );
+    });
+
+    test('a host that blocks the network gets a page that fetches nothing', () {
+      expect(
+        apps
+            .embedDocument(
+              const EmbedDocumentQuery(
+                embed: EmbedDto(kind: EmbedKind.html, source: '<p>Tides</p>'),
+              ),
+            )
+            .html,
+        contains("connect-src 'none'"),
+      );
+      expect(
+        page(
+          const EmbedDto(
+            kind: EmbedKind.url,
+            source: 'https://example.com/cam',
+          ),
+          network: WebEmbedNetwork.blocked,
+        ).html,
+        contains('frame-src https://example.com;'),
+      );
+    });
+
+    test('an embed with no page of its own is refused', () {
+      for (final embed in <EmbedDto>[
+        const EmbedDto(
+          kind: EmbedKind.mcpApp,
+          app: McpAppDto(serverId: 'harbour', toolName: 'tides', binding: 'b'),
+        ),
+        const EmbedDto(kind: EmbedKind.html),
+        const EmbedDto(kind: EmbedKind.html, source: '  '),
+        const EmbedDto(kind: EmbedKind.url, source: 'javascript:alert(1)'),
+        const EmbedDto(kind: EmbedKind.url, source: 'https://'),
+        const EmbedDto(kind: EmbedKind.html, source: 'https://example.com'),
+      ]) {
+        expect(
+          () => page(embed),
+          throwsA(
+            isA<RpcError>().having(
+              (e) => e.code,
+              'code',
+              ConduitErrorCodes.invalidParams,
+            ),
+          ),
+          reason: '$embed',
+        );
+      }
+    });
   });
 
   group('with an account', () {
@@ -259,7 +347,10 @@ void main() {
           if (e.event == ConduitEvents.mcpAppsEvent)
             McpAppEvent.fromJson(e.payload).message ?? '',
       ];
-      expect(delivered.where((m) => m.contains('ui/resource-teardown')), hasLength(1));
+      expect(
+        delivered.where((m) => m.contains('ui/resource-teardown')),
+        hasLength(1),
+      );
     });
   });
 }

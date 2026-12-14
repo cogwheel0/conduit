@@ -1,6 +1,8 @@
 import 'dart:collection';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+
+import '../../../platform/tailscale_webview_proxy.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -138,6 +140,7 @@ final class _HermesDashboardAuthPageState
                   useShouldOverrideUrlLoading: true,
                   useShouldInterceptRequest: true,
                 ),
+                onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
                 initialUserScripts: UnmodifiableListView(_policy.userScripts),
                 shouldInterceptRequest: (_, request) =>
                     _policy.interceptSubresource(request),

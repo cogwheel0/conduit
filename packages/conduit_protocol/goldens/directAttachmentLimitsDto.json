@@ -1,0 +1,10 @@
+{
+  "images": false,
+  "pdf": true,
+  "maxImages": 1,
+  "maxDocuments": 4,
+  "maxDocumentBytes": 8388608,
+  "maxPdfBytesTotal": 16777216,
+  "maxImageBytesTotal": 20971520,
+  "documentExtensions": []
+}

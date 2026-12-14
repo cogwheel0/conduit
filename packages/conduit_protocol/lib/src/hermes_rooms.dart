@@ -26,6 +26,11 @@ abstract class HermesBotDto with _$HermesBotDto {
     /// `local:hermes_<sessionId>` is this bot's.
     String? sessionId,
 
+    /// Every Hermes session that is this bot's Bot Chat, [sessionId]
+    /// included: a gateway may name it by more than one id. A chat whose
+    /// session is one of them is this bot's.
+    @Default(<String>[]) List<String> sessionIds,
+
     /// It has a picture (`hermes.bots.avatar`); without one its face is a
     /// shape in a colour.
     @Default(false) bool hasAvatar,

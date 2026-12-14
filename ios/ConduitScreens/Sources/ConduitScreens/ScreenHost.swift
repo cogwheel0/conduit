@@ -16,12 +16,21 @@ public protocol ScreenHostClient: AnyObject {
 
   /// Opens a session again after the host refused one.
   func reconnect()
+
+  /// `GET path?query` on the host's byte routes: the whole answer, in
+  /// memory, refused past `limit` bytes. Cancelling the calling task
+  /// abandons it.
+  func fetch(_ path: String, query: [String: String], limit: Int) async throws -> FetchedBytes
 }
 
 extension ScreenHostClient {
   func call<M: ConduitMethod>(_ method: M.Type) async throws -> M.Result
   where M.Params == EmptyParams {
     try await call(method, EmptyParams())
+  }
+
+  func fetch(_ path: String, query: [String: String] = [:]) async throws -> FetchedBytes {
+    try await fetch(path, query: query, limit: FetchedBytes.defaultLimit)
   }
 }
 

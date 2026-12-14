@@ -1,0 +1,13 @@
+{
+  "chatId": "local:hermes_stored-1",
+  "drafts": [],
+  "phase": "idle",
+  "admissionFailed": false,
+  "held": false,
+  "sendNowOffered": false,
+  "offer": false,
+  "answering": true,
+  "stop": true,
+  "hermes": "steer",
+  "firstInSession": true
+}

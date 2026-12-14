@@ -10,6 +10,8 @@ import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
@@ -19,6 +21,7 @@ import 'package:conduit_core/ports/browser_auth_port.dart';
 import 'package:conduit_core/ports/cookie_jar_port.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
+import 'package:conduit_core/ports/tailscale_runtime_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -304,6 +307,32 @@ void main() {
     await process.auth.refresh();
     check((await process.settled()).status).equals(AuthStatus.unauthenticated);
     check(await process.auth.switchToAccount('b')).isFalse();
+  });
+
+  test('a full clear that fails partway leaves Tailscale off: its node keys '
+      'may be gone, so it never starts again on a copy of them', () async {
+    await device.twoAccounts();
+    final tailscale = _Tailscale();
+    final process = await device.start(tailscale: tailscale);
+    await process.container
+        .read(tailscaleControllerProvider.notifier)
+        .connect();
+    check(tailscale.starts).equals(1);
+    device.clearAllThrows = true;
+
+    final clearing = process.auth.logoutAndClearAppData(
+      keepServerDetails: true,
+      beforeClear: () async {},
+    );
+    await device.server.asked.future;
+    device.server.answer.complete();
+    await clearing;
+    await pumpEventQueue();
+
+    check(tailscale.starts).equals(1);
+    check(
+      process.container.read(tailscaleControllerProvider).config.enabled,
+    ).isFalse();
   });
 
   test('a crash after the clear, before the server answers: the next start '
@@ -940,6 +969,9 @@ final class _Device {
   /// When set, the next sign-out's storage call throws before it clears.
   var signOutThrows = false;
 
+  /// When set, the next full clear throws once it has cleared.
+  var clearAllThrows = false;
+
   /// When set, the next hold of browser renewals fails.
   var renewalHoldFails = false;
 
@@ -1004,9 +1036,11 @@ final class _Device {
   }
 
   /// A process: a fresh container over this device's storage.
-  Future<_Process> start() async {
+  Future<_Process> start({TailscaleRuntimePort? tailscale}) async {
     final container = ProviderContainer(
       overrides: [
+        if (tailscale != null)
+          tailscaleRuntimePortProvider.overrideWithValue(tailscale),
         optimizedStorageServiceProvider.overrideWithValue(storage),
         apiServiceProvider.overrideWith((ref) {
           final active = ref.watch(activeServerProvider).asData?.value;
@@ -1179,6 +1213,32 @@ final class _Process {
   }
 }
 
+/// A Tailscale node that counts its starts.
+final class _Tailscale implements TailscaleRuntimePort {
+  var starts = 0;
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  Stream<TailscaleRuntimeEvent> get events => const Stream.empty();
+
+  @override
+  Future<void> start(TailscaleStartParams params) async => starts++;
+
+  @override
+  Future<TailscaleStatus?> refreshStatus() async => null;
+
+  @override
+  Future<void> logout() async {}
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  void dispose() {}
+}
+
 /// A point a test waits to be reached, and holds until released.
 final class _Gate {
   final reached = Completer<void>();
@@ -1278,6 +1338,22 @@ final class _Storage extends OptimizedStorageService {
   });
 
   final _Device _device;
+
+  @override
+  Future<bool> clearAllIf({
+    required bool Function() canClear,
+    required bool preserveServerDetails,
+  }) async {
+    final cleared = await super.clearAllIf(
+      canClear: canClear,
+      preserveServerDetails: preserveServerDetails,
+    );
+    if (_device.clearAllThrows) {
+      _device.clearAllThrows = false;
+      throw StateError('server details could not be restored');
+    }
+    return cleared;
+  }
 
   @override
   Future<SignOutSessionResult> signOutSession({

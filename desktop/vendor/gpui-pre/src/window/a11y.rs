@@ -209,6 +209,14 @@ impl A11y {
     ///
     /// See the docs for [`Self::active_flag`] and [`Self::active_this_frame`]
     /// for more commentary.
+    /// Turns accessibility on, as an assistive client's activation does
+    /// (Conduit patch 9: the test platform has no adapter to do it).
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn activate_for_test(&mut self) {
+        self.active_flag.store(true, Ordering::SeqCst);
+        self.sync_active_flag();
+    }
+
     pub(crate) fn sync_active_flag(&mut self) {
         self.active_this_frame = self.is_enabled() && self.active_flag.load(Ordering::SeqCst);
     }
@@ -371,6 +379,10 @@ impl<'a> A11ySubtreeBuilder<'a> {
 pub(crate) struct A11yNodeBuilder {
     ids_stack: SmallVec<[NodeId; 16]>,
     nodes_stack: SmallVec<[accesskit::Node; 16]>,
+    /// For each node on `nodes_stack`, how many of its children came from
+    /// leading elements (Conduit patch 12): they stay at the front, in the
+    /// order they were drawn.
+    leads_stack: SmallVec<[usize; 16]>,
     /// This is the exact type required by accesskit, so we can't just make it a
     /// `HashMap<NodeId, Node>` to remove the need for `seen_ids`
     all_nodes: Vec<(NodeId, accesskit::Node)>,
@@ -387,11 +399,100 @@ pub(crate) struct A11yNodeBuilder {
     node_info: FxHashMap<NodeId, debug::NodeDebugInfo>,
 }
 
+/// Where the node builder stood before a retryable prepaint (Conduit patch
+/// 8): what [`A11yNodeBuilder::rewind`] goes back to when the prepaint is
+/// discarded.
+pub(crate) struct A11yCheckpoint {
+    nodes: usize,
+    parent_children: Option<(Vec<NodeId>, usize)>,
+    depth: usize,
+    focus: Option<NodeId>,
+    active_descendant: Option<NodeId>,
+}
+
+/// Where a leading element started adding to its parent node's children
+/// (Conduit patch 12), for [`A11yNodeBuilder::end_lead`].
+pub(crate) struct A11yLead {
+    depth: usize,
+    start: usize,
+    leads: usize,
+}
+
 impl A11yNodeBuilder {
+    /// Marks where the builder stands, to [`Self::rewind`] to.
+    pub(crate) fn checkpoint(&self) -> A11yCheckpoint {
+        A11yCheckpoint {
+            nodes: self.all_nodes.len(),
+            parent_children: self
+                .nodes_stack
+                .last()
+                .zip(self.leads_stack.last())
+                .map(|(n, leads)| (n.children().to_vec(), *leads)),
+            depth: self.ids_stack.len(),
+            focus: self.focus,
+            active_descendant: self.active_descendant,
+        }
+    }
+
+    /// Forgets everything pushed since `at` (a prepaint that is discarded
+    /// and run again, as a list's autoscroll does): the nodes, and the focus
+    /// and active descendant they claimed, so the retry pushes and claims
+    /// them once.
+    pub(crate) fn rewind(&mut self, at: A11yCheckpoint) {
+        debug_assert_eq!(self.ids_stack.len(), at.depth, "rewind across a node");
+        self.focus = at.focus;
+        self.active_descendant = at.active_descendant;
+        for (id, _) in self.all_nodes.drain(at.nodes.min(self.all_nodes.len())..) {
+            self.seen_ids.remove(&id);
+            #[cfg(debug_assertions)]
+            self.node_info.remove(&id);
+        }
+        if let (Some((children, leads)), Some(parent)) =
+            (at.parent_children, self.nodes_stack.last_mut())
+        {
+            parent.set_children(children);
+            *self.leads_stack.last_mut().unwrap() = leads;
+        }
+    }
+
+    /// Marks where a leading element (Conduit patch 12) starts adding to
+    /// the current node's children, for [`Self::end_lead`].
+    pub(crate) fn begin_lead(&self) -> A11yLead {
+        A11yLead {
+            depth: self.ids_stack.len(),
+            start: self.nodes_stack.last().map_or(0, |n| n.children().len()),
+            leads: self.leads_stack.last().copied().unwrap_or(0),
+        }
+    }
+
+    /// Moves the children a leading element added since `at` to the front
+    /// of the current node's children, after those of earlier leading
+    /// elements: the tree reads them first, wherever they were drawn.
+    pub(crate) fn end_lead(&mut self, at: A11yLead) {
+        debug_assert_eq!(self.ids_stack.len(), at.depth, "lead across a node");
+        let (Some(parent), Some(leads)) =
+            (self.nodes_stack.last_mut(), self.leads_stack.last_mut())
+        else {
+            return;
+        };
+        let children = parent.children();
+        // Leading elements inside this one have moved theirs to the front
+        // already (after `at.leads`), shifting the rest of this one's along.
+        let inner = *leads - at.leads;
+        let start = at.start + inner;
+        let mut order = Vec::with_capacity(children.len());
+        order.extend_from_slice(&children[..*leads]);
+        order.extend_from_slice(&children[start..]);
+        order.extend_from_slice(&children[*leads..start]);
+        *leads += children.len() - start;
+        parent.set_children(order);
+    }
+
     fn new() -> Self {
         Self {
             ids_stack: SmallVec::new(),
             nodes_stack: SmallVec::new(),
+            leads_stack: SmallVec::new(),
             all_nodes: Vec::new(),
             seen_ids: FxHashSet::default(),
             focus: None,
@@ -436,6 +537,7 @@ impl A11yNodeBuilder {
         }
         self.ids_stack.push(id);
         self.nodes_stack.push(node);
+        self.leads_stack.push(0);
         true
     }
 
@@ -465,6 +567,7 @@ impl A11yNodeBuilder {
     pub(crate) fn pop(&mut self) {
         debug_assert!(self.ids_stack.len() > 1, "pop would remove the root node");
 
+        self.leads_stack.pop();
         if let (Some(id), Some(node)) = (self.ids_stack.pop(), self.nodes_stack.pop()) {
             self.all_nodes.push((id, node));
         }
@@ -475,6 +578,7 @@ impl A11yNodeBuilder {
         self.all_nodes.clear();
         self.ids_stack.clear();
         self.nodes_stack.clear();
+        self.leads_stack.clear();
         self.seen_ids.clear();
         #[cfg(debug_assertions)]
         self.node_info.clear();
@@ -485,6 +589,7 @@ impl A11yNodeBuilder {
 
         self.ids_stack.push(ROOT_NODE_ID);
         self.nodes_stack.push(root_node);
+        self.leads_stack.push(0);
         self.focus = None;
         self.active_descendant = None;
     }
@@ -650,6 +755,22 @@ mod tests {
         let mut builder = A11yNodeBuilder::new();
         builder.begin_frame(None);
         builder
+    }
+
+    // Conduit patch 8: a prepaint discarded and run again (a list's
+    // autoscroll) pushes the same nodes a second time; rewound, they are
+    // pushed once, and the parent lists each child once.
+    #[test]
+    fn a_rewound_prepaint_pushes_its_nodes_again_once() {
+        let mut builder = new_builder();
+        assert!(builder.push(NodeId(1), test_node()));
+        let at = builder.checkpoint();
+        assert!(builder.push(NodeId(2), test_node()));
+        builder.pop();
+        builder.rewind(at);
+        assert!(builder.push(NodeId(2), test_node()));
+        builder.pop();
+        assert_eq!(builder.current_node_mut().unwrap().children(), &[NodeId(2)]);
     }
 
     fn new_a11y() -> A11y {

@@ -10,6 +10,7 @@ import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/automations/models/automation.dart';
 import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -416,6 +417,30 @@ class Automations extends _$Automations {
       authSnapshot: operation._auth,
     );
     return _stillOwned(owner, writable);
+  }
+
+  /// The coding agents [terminalId] lists for tasks, asked of [owner]'s own
+  /// server with [owner]'s credentials: refused before any request once
+  /// another account is signed in, so one account's terminal, folder and
+  /// task never go to another's server; an answer that arrives after a
+  /// switch is dropped.
+  Future<List<Model>> terminalAgents({
+    required AutomationsOwner owner,
+    required String terminalId,
+    String? terminalName,
+    String? cwd,
+    String? automationId,
+  }) async {
+    if (!_isCurrent(owner)) throw AutomationsOwnerChangedException();
+    final agents = await owner._api.getTerminalAgentModels(
+      terminalId: terminalId,
+      terminalName: terminalName,
+      cwd: cwd,
+      forAutomation: true,
+      automationId: automationId,
+      authSnapshot: owner._auth,
+    );
+    return _stillOwned(owner, agents);
   }
 
   bool _isCurrent(AutomationsOwner owner) =>

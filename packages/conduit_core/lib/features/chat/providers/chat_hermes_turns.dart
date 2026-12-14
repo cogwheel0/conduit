@@ -755,7 +755,9 @@ Future<void>? prepareChatTurnBackend(dynamic ref) {
     // The user may have opened another chat while the prompt or the switch
     // ran; this turn belongs to the chat it was asked for.
     if (!chatMutationTokenStillActive(ref, chat)) {
-      throw StateError('The conversation changed while preparing the message.');
+      throw ChatSendNotSent(
+        'The conversation changed while preparing the message.',
+      );
     }
     final ready = _requireAnsweringBackendReady(ref);
     if (ready != null) await ready;
@@ -774,7 +776,9 @@ Future<void>? _requireAnsweringBackendReady(dynamic ref) {
   return ready.then((_) {
     if (!chatSendOwnerIsCurrent(ref, owner) ||
         !identical(ref.read(selectedModelProvider), answering)) {
-      throw StateError('The conversation changed while preparing the message.');
+      throw ChatSendNotSent(
+        'The conversation changed while preparing the message.',
+      );
     }
   });
 }
@@ -1039,10 +1043,15 @@ Future<void> _rememberCommittedHermesLocalDocumentPrompt({
   required CancelToken cancelToken,
 }) async {
   try {
-    final rawMessages = await service.getSessionMessages(
-      sessionId,
-      cancelToken: cancelToken,
-    );
+    final rawMessages = service is HermesDesktopApiService
+        ? (await service.getSessionMessagesPage(
+            sessionId,
+            cancelToken: cancelToken,
+          )).messages
+        : await service.getSessionMessages(
+            sessionId,
+            cancelToken: cancelToken,
+          );
     if (cancelToken.isCancelled) return;
     for (final raw in rawMessages.reversed) {
       final roleValue = raw['role'] ?? raw['author'];
@@ -2252,11 +2261,16 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       final baselineSessionId = sessionId;
       if (baselineSessionId != null) {
         try {
-          baselineServerMessageIds =
-              (await service.getSessionMessages(
-                    baselineSessionId,
-                    cancelToken: cancelToken,
-                  ))
+          final baselineRaw = service is HermesDesktopApiService
+              ? (await service.getSessionMessagesPage(
+                  baselineSessionId,
+                  cancelToken: cancelToken,
+                )).messages
+              : await service.getSessionMessages(
+                  baselineSessionId,
+                  cancelToken: cancelToken,
+                );
+          baselineServerMessageIds = baselineRaw
                   .map(
                     (raw) =>
                         _validatedHermesHistoryMessageId(raw['id'], service),

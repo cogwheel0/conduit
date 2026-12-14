@@ -239,38 +239,6 @@ void main() {
     );
   });
 
-  test('a local placeholder settles only a chat meant to stay temporary', () {
-    final placeholder = _conversation.copyWith(id: 'local:herb-chat');
-    expect(
-      chatHeaderConversationSettled(
-        conversation: null,
-        temporaryChatEnabled: false,
-      ),
-      isFalse,
-    );
-    expect(
-      chatHeaderConversationSettled(
-        conversation: placeholder,
-        temporaryChatEnabled: false,
-      ),
-      isFalse,
-    );
-    expect(
-      chatHeaderConversationSettled(
-        conversation: placeholder,
-        temporaryChatEnabled: true,
-      ),
-      isTrue,
-    );
-    expect(
-      chatHeaderConversationSettled(
-        conversation: _conversation,
-        temporaryChatEnabled: false,
-      ),
-      isTrue,
-    );
-  });
-
   testWidgets(
     'a first send changes the bar actions once, to New Chat and More',
     (tester) async {

@@ -27,6 +27,7 @@ abstract class HermesSettings with _$HermesSettings {
     @Default('legacyToken') String desktopAuthKind,
     @Default(false) bool desktopSignedIn,
     @Default(false) bool allowSelfSignedCertificates,
+    @Default('auto') String tailscaleRouting,
 
     /// Whether it is on and has what it needs to be used.
     @Default(false) bool usable,
@@ -54,6 +55,7 @@ abstract class HermesSettingsEdit with _$HermesSettingsEdit {
     /// kind). As the other secrets: null keeps it, empty clears it.
     String? legacyToken,
     @Default(false) bool allowSelfSignedCertificates,
+    @Default('auto') String tailscaleRouting,
 
     /// Saved by onboarding's Hermes choice: Hermes becomes the backend the
     /// app is used through, as the phone's chooser makes it on "Finish
@@ -145,6 +147,11 @@ abstract class HermesSessionDto with _$HermesSessionDto {
     required String chatId,
     @Default('') String title,
     String? preview,
+
+    /// What a list names it, by the phone's rule (`hermesSessionListTitle`):
+    /// its title, else its preview's first line. Null with neither: the
+    /// window's own word for an untitled chat.
+    String? listTitle,
     int? updatedAtMs,
 
     /// Kept at the top of the list, however old.
@@ -171,6 +178,22 @@ abstract class HermesSessionDto with _$HermesSessionDto {
 
   factory HermesSessionDto.fromJson(Map<String, dynamic> json) =>
       _$HermesSessionDtoFromJson(json);
+}
+
+/// Reply to `hermes.markAllRead`.
+@freezed
+abstract class HermesMarkedAllRead with _$HermesMarkedAllRead {
+  const factory HermesMarkedAllRead({
+    /// The sessions as they are after it.
+    required HermesSessions sessions,
+
+    /// Sessions with news the gateway would not mark read: they keep their
+    /// mark.
+    @Default(0) int notMarked,
+  }) = _HermesMarkedAllRead;
+
+  factory HermesMarkedAllRead.fromJson(Map<String, dynamic> json) =>
+      _$HermesMarkedAllReadFromJson(json);
 }
 
 /// Reply to `hermes.sessions`.
@@ -275,6 +298,12 @@ abstract class HermesSessionSearch with _$HermesSessionSearch {
   const factory HermesSessionSearch({
     required String query,
     @Default(20) int limit,
+
+    /// Search as the phone's list does: where the gateway cannot search (no
+    /// search, or unreachable), answer with the listed sessions whose titles
+    /// hold [query] and say so in [HermesSessionSearchResults.titlesOnly];
+    /// and leave out the sessions this device hid.
+    @Default(false) bool matchTitles,
   }) = _HermesSessionSearch;
 
   factory HermesSessionSearch.fromJson(Map<String, dynamic> json) =>
@@ -294,6 +323,9 @@ abstract class HermesSessionSearchHitDto with _$HermesSessionSearchHitDto {
     /// The words around the match, as the gateway's index produced them.
     String? snippet,
     int? updatedAtMs,
+
+    /// Set aside in the list's Archived row: its menu offers Unarchive.
+    @Default(false) bool archived,
   }) = _HermesSessionSearchHitDto;
 
   factory HermesSessionSearchHitDto.fromJson(Map<String, dynamic> json) =>
@@ -308,12 +340,27 @@ abstract class HermesSessionSearchResults with _$HermesSessionSearchResults {
     List<HermesSessionSearchHitDto> hits,
 
     /// False when no Hermes connection in use can search its sessions (none
-    /// is set up, or its gateway has no search): the hits say nothing.
+    /// is set up, or its gateway has no search): the hits say nothing,
+    /// unless [titlesOnly] says they are title matches.
     @Default(false) bool offered,
+
+    /// Set when [HermesSessionSearch.matchTitles] was asked and the hits
+    /// are the listed sessions whose titles match, and why: the gateway
+    /// has no search, or could not be reached.
+    HermesSearchTitlesOnly? titlesOnly,
   }) = _HermesSessionSearchResults;
 
   factory HermesSessionSearchResults.fromJson(Map<String, dynamic> json) =>
       _$HermesSessionSearchResultsFromJson(json);
+}
+
+/// Why a Hermes session search matched titles only.
+enum HermesSearchTitlesOnly {
+  /// The connection has no session search.
+  noServerSearch,
+
+  /// The gateway's search could not be reached.
+  unreachable,
 }
 
 /// One checkpoint of a Hermes chat's working directory, which the gateway

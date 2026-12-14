@@ -1,0 +1,7 @@
+{
+  "pageId": "chats",
+  "rowId": "send-on-enter",
+  "value": {
+    "flag": true
+  }
+}

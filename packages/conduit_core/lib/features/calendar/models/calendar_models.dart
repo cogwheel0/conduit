@@ -154,6 +154,14 @@ class CalendarModel {
   /// calendar.
   bool get isVirtual => isSystem || id == scheduledTasksCalendarId;
 
+  /// Whether the calendar is read from an iCal link (Open WebUI 0.14.0): its
+  /// events come from the link alone, and the server refuses to write one.
+  /// A CalDAV calendar has a source too, but is written back.
+  bool get isSubscription {
+    final source = data?['source'];
+    return source is Map && source.isNotEmpty && source['type'] != 'caldav';
+  }
+
   static CalendarModel? tryFromJson(Map<String, dynamic> json) {
     final id = json['id'];
     if (id is! String || id.isEmpty) return null;

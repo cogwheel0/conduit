@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart'
+    show hermesShowRoomsProvider;
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart'
@@ -33,6 +35,8 @@ final class SettingsService {
     drawerShowPinned: _container.read(showPinnedProvider),
     drawerShowFolders: _container.read(showFoldersProvider),
     drawerShowRecent: _container.read(showRecentProvider),
+    hermesShowBots: _container.read(hermesShowBotsProvider),
+    hermesShowRooms: _container.read(hermesShowRoomsProvider),
   );
 
   /// The stored palette id, or the protocol's default when there is none.
@@ -75,6 +79,12 @@ final class SettingsService {
     }
     if (patch.drawerShowRecent case final show?) {
       await _container.read(showRecentProvider.notifier).set(show);
+    }
+    if (patch.hermesShowBots case final show?) {
+      await _container.read(hermesShowBotsProvider.notifier).set(show);
+    }
+    if (patch.hermesShowRooms case final show?) {
+      await _container.read(hermesShowRoomsProvider.notifier).set(show);
     }
     return read();
   }

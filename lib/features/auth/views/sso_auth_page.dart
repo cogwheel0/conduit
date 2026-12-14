@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../platform/tailscale_webview_proxy.dart';
 import '../../../platform/webview_cookie_helper.dart';
 
 import 'package:conduit_core/auth/webview_origin.dart';
@@ -798,6 +799,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
             useShouldOverrideUrlLoading: true,
             userAgent: _buildUserAgent(),
           ),
+          onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
           onWebViewCreated: (controller) {
             if (mounted) {
               setState(() {

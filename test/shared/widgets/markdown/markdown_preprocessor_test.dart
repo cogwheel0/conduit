@@ -116,12 +116,54 @@ void main() {
       check(result).contains('- \n```python');
     });
 
+    test('fence, heading and label rules keep each match on its line', () {
+      const cases = {
+        '- ```\n  x\n  ```\n\nfoo **a**': '- \n```\n  x\n```\n\nfoo **a**',
+        '*\n\n```': '*\n\n```\n```',
+        '- ```\n\n  x\n  ```': '- \n```\n\n  x\n```',
+        '**a**\n\n---': '**a**\n\n---',
+        '#\n\n1.x': '#\n\n1.x',
+        '# 1.\n\n  1. word': '# 1.\n\n  1. word',
+      };
+      for (final MapEntry(key: input, value: expected) in cases.entries) {
+        check(
+          because: input,
+          ConduitMarkdownPreprocessor.normalize(input),
+        ).equals(expected);
+      }
+    });
+
     test('ensures closing fence on own line', () {
       final result = ConduitMarkdownPreprocessor.normalize(
         '```\nsome code```\n',
       );
       // "code```" at EOL should become "code\n```"
       check(result).contains('some code\n```');
+    });
+
+    test('a line ending in an inline triple-backtick span keeps it inline', () {
+      const cases = {
+        'Run the tests with ```npm test```':
+            'Run the tests with ```npm test```',
+        'Run ```npm test```\n\nThen deploy.\n\n```sh\nnpm run deploy\n```':
+            'Run ```npm test```\n\nThen deploy.\n\n```sh\nnpm run deploy\n```',
+        '- Run ```npm test```\n- Next': '- Run ```npm test```\n- Next',
+        '> Run ```npm test```\n\nAfter.': '> Run ```npm test```\n\nAfter.',
+        'Run ```npm test```   \n\nAfter.': 'Run ```npm test```   \n\nAfter.',
+        'Use ```a``` and ```b```': 'Use ```a``` and ```b```',
+        '```md\nRun ```npm test```\n```': '```md\nRun ```npm test```\n```',
+        // An unpaired run before the last one leaves it a glued fence.
+        'Use ```a``` then b```\nx\n```': 'Use ```a``` then b\n```\nx\n```',
+        'Use ````a```\nx\n```': 'Use ````a\n```\nx\n```',
+        'Run this:```\nnpm test\n```': 'Run this:\n```\nnpm test\n```',
+        '```a```': '```a\n```',
+      };
+      for (final MapEntry(key: input, value: expected) in cases.entries) {
+        check(
+          because: input,
+          ConduitMarkdownPreprocessor.normalize(input),
+        ).equals(expected);
+      }
     });
 
     test('fixes numeric heading by inserting ZWNJ after dot', () {

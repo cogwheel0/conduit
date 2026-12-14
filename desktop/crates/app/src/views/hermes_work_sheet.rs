@@ -465,7 +465,7 @@ impl BackgroundWorkSheet {
                                         IconName::CircleCheck
                                     },
                                     16.,
-                                    if s.running { r.text_subtle } else { r.success },
+                                    r.text_subtle,
                                 ))
                                 .child(
                                     div()

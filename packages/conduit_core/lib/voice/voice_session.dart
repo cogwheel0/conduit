@@ -42,6 +42,9 @@ enum ChatVoiceModeError {
   /// The recognizer heard nothing for several tries.
   noSpeech,
 
+  /// Android Power saving mode may be blocking on-device speech recognition.
+  onDeviceSttPowerSave,
+
   /// `errorMessage` is text meant for the user (the server's reply error, or
   /// why a call cannot start): show it as it is.
   message,

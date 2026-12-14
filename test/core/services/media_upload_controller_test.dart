@@ -17,6 +17,7 @@ import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit/features/chat/services/file_attachment_service.dart';
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
@@ -2140,12 +2141,19 @@ void main() {
   });
 
   // Each entry of [finishes] is one send holding the file, done in turn:
-  // sent (retired) or not.
-  for (final (index, (label, cleared, finishes)) in const [
-    ('removed; sent', false, [true]),
-    ('removed; not sent', false, [false]),
-    ('removed; two sends hold it', false, [true, false]),
-    ('cleared with the tray', true, [false]),
+  // sent (retired) or not. [viaPort]: the sends hold it through the core's
+  // port (`composerTraySendProvider`), as a native page's send does.
+  for (final (index, (label, cleared, finishes, viaPort)) in const [
+    ('removed; sent', false, [true], false),
+    ('removed; not sent', false, [false], false),
+    ('removed; two sends hold it', false, [true, false], false),
+    ('cleared with the tray', true, [false], false),
+    (
+      'removed; two sends hold it through the core\'s port',
+      false,
+      [true, false],
+      true,
+    ),
   ].indexed) {
     test('a staged file a send holds keeps its bytes until the last send '
         'holding it is done ($label)', () async {
@@ -2176,12 +2184,27 @@ void main() {
           attachedFilesProvider.overrideWith(
             () => _SeededAttachedFilesNotifier([uploaded]),
           ),
+          composerTraySendProvider.overrideWith(
+            (ref) =>
+                () => captureSentComposerTray(ref),
+          ),
         ],
       );
       addTearDown(container.dispose);
       final controller = container.read(mediaUploadControllerProvider);
       final sends = [
-        for (final _ in finishes) controller.captureSentAttachments(),
+        for (final _ in finishes)
+          if (viaPort)
+            container.read(composerTraySendProvider)()
+          else
+            () {
+              final sent = controller.captureSentAttachments();
+              return (
+                files: sent.attachments,
+                retire: () => controller.retireAttachmentOwnership(sent),
+                release: () => controller.releaseSentAttachments(sent),
+              );
+            }(),
       ];
 
       if (cleared) {
@@ -2193,8 +2216,8 @@ void main() {
 
       for (final (i, sent) in finishes.indexed) {
         expect(await document.exists(), isTrue);
-        if (sent) await controller.retireAttachmentOwnership(sends[i]);
-        await controller.releaseSentAttachments(sends[i]);
+        if (sent) await sends[i].retire();
+        await sends[i].release();
       }
       expect(await document.exists(), isFalse);
     });
@@ -3302,6 +3325,104 @@ void main() {
     expect(stored.isImage, isFalse);
     expect(stored.base64DataUrl, isNull);
     expect(encodeCalls, 0);
+  });
+
+  // The core's shared cases (attachment_routing.dart) are the phone's: each
+  // document case marked `phone` goes through this controller to the same
+  // verdict.
+  test('direct documents follow the core\'s shared cases', () async {
+    final vectors =
+        jsonDecode(
+              File(
+                'packages/conduit_core/test/fixtures/transcript/attachment_route.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    final cases = (vectors['directFiles'] as List)
+        .cast<Map<String, dynamic>>()
+        .where((c) => c['phone'] == true)
+        .toList();
+    expect(cases.length, greaterThan(10));
+    for (final c in cases) {
+      final name = c['name'] as String;
+      final directory = await Directory.systemTemp.createTemp(
+        'conduit_direct_vectors_',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final spec = c['file'] as Map<String, dynamic>;
+      final file = File('${directory.path}/${spec['name']}');
+      final opened = await file.open(mode: FileMode.write);
+      await opened.truncate(spec['bytes'] as int);
+      await opened.close();
+      final others = [
+        for (final o in (c['others'] as List).cast<Map<String, dynamic>>())
+          o['isImage'] == true
+              ? _pendingImage(
+                  File('${directory.path}/other-${o['name']}'),
+                  reportedBytes: o['bytes'] as int,
+                )
+              : _pendingDocument(
+                  File('${directory.path}/other-${o['name']}'),
+                  reportedBytes: o['bytes'] as int,
+                ),
+      ];
+      final pdf = (c['limits'] as Map<String, dynamic>)['pdf'] == true;
+      final container = _directContainer(
+        profile: pdf
+            ? DirectConnectionProfile(
+                id: 'openrouter-media',
+                name: 'OpenRouter',
+                adapterKey: kOpenAiCompatibleAdapterKey,
+                baseUrl: kOpenRouterApiBaseUrl,
+              )
+            : null,
+        attachments: [
+          ...others,
+          _pendingDocument(file, reportedBytes: spec['bytes'] as int),
+        ],
+        encoder: (file) async => throw StateError('not an image'),
+      );
+      addTearDown(container.dispose);
+      final verdict = c['verdict'] as Map<String, dynamic>;
+      final upload = container
+          .read(mediaUploadControllerProvider)
+          .upload(
+            filePath: file.path,
+            fileName: spec['name'] as String,
+            fileSize: spec['bytes'] as int,
+          );
+      final refusal = verdict['refusal'] as String?;
+      if (refusal != null) {
+        await expectLater(
+          upload,
+          throwsA(
+            isA<DirectChatInputException>().having(
+              (error) => error.message,
+              name,
+              DirectAttachmentRefusal.values
+                  .byName(refusal)
+                  .message(limit: verdict['limit'] as int?),
+            ),
+          ),
+          reason: name,
+        );
+        continue;
+      }
+      await upload;
+      final stored = container
+          .read(attachedFilesProvider)
+          .singleWhere((a) => a.file.path == file.path);
+      expect(stored.status, FileUploadStatus.completed, reason: name);
+      expect(
+        stored.fileId,
+        startsWith(
+          verdict['kind'] == 'openRouterPdf'
+              ? kDirectOpenRouterPdfAttachmentPrefix
+              : kDirectLocalDocumentAttachmentPrefix,
+        ),
+        reason: name,
+      );
+    }
   });
 
   test('direct local document rejects unsupported PDF before send', () async {

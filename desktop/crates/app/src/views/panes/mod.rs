@@ -14,6 +14,7 @@
 
 pub mod automations;
 pub mod calendar;
+pub mod capabilities;
 pub mod channels;
 pub mod hermes;
 pub mod hermes_jobs;
@@ -25,17 +26,15 @@ use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
-use conduit_components::chrome::{self, ChromeStyle};
 use conduit_components::theme::ConduitTheme;
-use conduit_components::views::focus::ControlExt as _;
-use conduit_components::views::kit::{IconButton, heading};
-use conduit_components::views::shell::toolbar_capsule;
-use conduit_components::window::{
-    TOOLBAR_HEIGHT, TRAFFIC_LIGHTS_WIDTH, leading_room, trailing_room,
-};
+use conduit_components::views::kit::heading;
+use conduit_components::views::primitives::{GlassButton, TitleBlock};
+use conduit_components::views::shell::{MainHeader, header, toolbar_capsule};
+use conduit_components::window::{TOOLBAR_HEIGHT, leading_room, trailing_room};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, FontWeight, Role, SharedString, Subscription, Window, div, px,
+    AnyElement, App, Context, ElementId, Entity, FontWeight, Role, SharedString, Subscription,
+    Window, div, px,
 };
 
 use crate::actions::ToggleSidebar;
@@ -43,6 +42,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::layout::LayoutStore;
 use crate::stores::navigation::AreaItem;
+use crate::stores::session::CapabilitiesRead;
 use crate::views::main_window::SidebarReveal;
 use crate::views::notes::area::NotesArea;
 use crate::views::sidebar::{area_label, item_icon, item_title};
@@ -72,6 +72,9 @@ pub struct AreaPane {
     terminals_account: Option<String>,
     /// The Group Chat shown, while one is (its timeline and composer).
     pub room: Option<Entity<crate::views::hermes_room::HermesRoomPane>>,
+    /// Hermes's Capabilities page, kept while it shows (its tab, search
+    /// and chosen entries).
+    pub capabilities: Option<Entity<capabilities::CapabilitiesPane>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -87,6 +90,15 @@ impl AreaPane {
             cx.new(|cx| NotesArea::new(stores, window, cx))
         };
         let subscriptions = vec![
+            // Capabilities starts afresh once left, for a chat as for
+            // another page.
+            cx.observe(&stores.navigation, |this, navigation, cx| {
+                let shown =
+                    crate::stores::navigation::Selection::Area(AreaItem::HermesCapabilities);
+                if *navigation.read(cx).selection() != shown {
+                    this.capabilities = None;
+                }
+            }),
             // Hidden Chats reads its list each time it opens; Scheduled
             // Agents is polled while it shows.
             cx.subscribe(&stores.navigation, |this, _, event, cx| {
@@ -137,6 +149,7 @@ impl AreaPane {
             terminals: HashMap::new(),
             terminals_account,
             room: None,
+            capabilities: None,
             _subscriptions: subscriptions,
         }
     }
@@ -204,6 +217,129 @@ impl AreaPane {
     }
 }
 
+impl AreaPane {
+    /// What the pane shows for `item` now, the selection following (not a
+    /// step of history) so the pane, its switcher and the sidebar agree:
+    /// * a workspace section the account may no longer manage (Back to it
+    ///   after its permission went) shows as the Workspace row would open
+    ///   it;
+    /// * the workspace waiting for its sections shows the section once they
+    ///   are known;
+    /// * Terminal's page with nothing to open shows the server once one can.
+    fn settled_item(&self, item: AreaItem, cx: &mut Context<Self>) -> AreaItem {
+        let shown = match &item {
+            AreaItem::Workspace(section) => {
+                let allowed = crate::stores::areas::workspace_sections(
+                    &self.stores.session.read(cx).capabilities(),
+                );
+                crate::views::sidebar_model::workspace_target(Some(*section), &allowed)
+                    .map(AreaItem::Workspace)
+            }
+            AreaItem::WorkspaceSections => {
+                crate::views::sidebar::workspace_shown(&self.stores, cx).map(AreaItem::Workspace)
+            }
+            AreaItem::TerminalServers => {
+                match crate::views::sidebar::terminal_state(&self.stores, cx) {
+                    crate::views::sidebar_model::TerminalRow::Opens(id) => {
+                        Some(AreaItem::Terminal(id))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        match shown {
+            Some(shown) if shown != item => {
+                let navigation = self.stores.navigation.clone();
+                let from = item.clone();
+                let to = shown.clone();
+                cx.defer(move |cx| navigation.update(cx, |n, cx| n.replace_item(&from, to, cx)));
+                shown
+            }
+            _ => item,
+        }
+    }
+}
+
+/// A destination's page while it has nothing to show, in its old sidebar
+/// section's words: being read, could not be read (Try Again), or nothing
+/// to open.
+pub fn state_page(
+    id: &'static str,
+    text: String,
+    retry: Option<conduit_components::views::kit::ClickHandler>,
+    t: &ConduitTheme,
+    l: &L10n,
+) -> AnyElement {
+    let r = t.roles;
+    div()
+        .id("area-pane-body")
+        .flex_1()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(10.))
+        .px(px(32.))
+        .pb(px(TOOLBAR_HEIGHT))
+        .child(
+            div()
+                .id(id)
+                .role(Role::Status)
+                .aria_label(SharedString::from(text.clone()))
+                .max_w(px(480.))
+                .text_center()
+                .text_size(px(t.metrics.control))
+                .text_color(r.text_subtle)
+                .child(SharedString::from(text)),
+        )
+        .when_some(retry, |d, retry| {
+            d.child(
+                conduit_components::views::kit::Button::new(
+                    ElementId::Name(format!("{id}-retry").into()),
+                    l.desktop_try_again(),
+                )
+                .on_click(retry),
+            )
+        })
+        .into_any_element()
+}
+
+/// `text`'s width at `size` and `weight` in this window's font: a control's
+/// known size, for deciding what a narrow header folds.
+pub fn text_width(text: &str, size: f32, weight: FontWeight, window: &Window) -> f32 {
+    let mut font = window.text_style().font();
+    font.weight = weight;
+    let run = gpui_kit::TextRun {
+        len: text.len(),
+        font,
+        color: gpui_kit::black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    f32::from(
+        window
+            .text_system()
+            .shape_line(text.to_string().into(), px(size), &[run], None)
+            .width,
+    )
+}
+
+/// A page's title block without a picker: its title over where it is
+/// (one line when `subtitle` is empty), read as the page's heading.
+fn page_title(title: &str, subtitle: &str) -> AnyElement {
+    TitleBlock::new(
+        "area-pane-title",
+        SharedString::from(title.to_string()),
+        SharedString::from(subtitle.to_string()),
+    )
+    .pickable(false)
+    .label(SharedString::from(title.to_string()))
+    .into_any_element()
+}
+
 /// `item`'s title, from the account's lists ("Untitled" until listed).
 pub fn title_of(item: &AreaItem, stores: &Stores, cx: &App) -> String {
     let areas = stores.areas.read(cx);
@@ -213,7 +349,7 @@ pub fn title_of(item: &AreaItem, stores: &Stores, cx: &App) -> String {
             .channel(id)
             .map(|c| crate::views::channels::display_title(c, cx.l10n())),
         AreaItem::HermesSession(id) => areas.hermes_session(id).map(|s| s.title.clone()),
-        AreaItem::HermesHidden | AreaItem::HermesJobs => None,
+        AreaItem::HermesHidden | AreaItem::HermesJobs | AreaItem::HermesCapabilities => None,
         AreaItem::HermesBot(name) => stores
             .hermes_rooms
             .read(cx)
@@ -231,6 +367,8 @@ pub fn title_of(item: &AreaItem, stores: &Stores, cx: &App) -> String {
             .or_else(|| Some(id.clone())),
         AreaItem::AllNotes
         | AreaItem::Workspace(_)
+        | AreaItem::WorkspaceSections
+        | AreaItem::TerminalServers
         | AreaItem::Calendar
         | AreaItem::Automations => None,
     };
@@ -288,6 +426,7 @@ impl Render for AreaPane {
             self.room = None;
             return div().size_full().bg(r.content).into_any_element();
         };
+        let item = self.settled_item(item, cx);
         let returning = self.last_item.as_ref() == Some(&item);
         self.last_item = Some(item.clone());
         channels::sync(self, Some(&item), window, cx);
@@ -307,8 +446,25 @@ impl Render for AreaPane {
             }
             _ => self.room = None,
         }
+        match &item {
+            AreaItem::HermesCapabilities => {
+                if self.capabilities.is_none() {
+                    let stores = self.stores.clone();
+                    self.capabilities =
+                        Some(cx.new(|cx| capabilities::CapabilitiesPane::new(stores, window, cx)));
+                }
+            }
+            _ => self.capabilities = None,
+        }
         let title = channels::shown_title(self, &item, cx)
             .unwrap_or_else(|| title_of(&item, &self.stores, cx));
+        // Notes in two columns: the header is the list column's ("Notes",
+        // how many, from where) with New Note and the note's More.
+        let notes_beside = matches!(item, AreaItem::AllNotes | AreaItem::Note(_))
+            && crate::views::notes::columns::shown(
+                crate::views::main_window::PaneWidth::of(window, cx),
+                matches!(item, AreaItem::Note(_)),
+            ) == crate::views::notes::columns::Shown::Both;
         let terminal = match &item {
             AreaItem::Terminal(id) => Some(self.terminal(id, window, cx)),
             _ => None,
@@ -317,6 +473,7 @@ impl Render for AreaPane {
         // note's or a channel's; a room's follow. A
         // terminal's sit beside its leading title instead (below).
         let trailing = match &item {
+            AreaItem::Note(_) | AreaItem::AllNotes if notes_beside => None,
             AreaItem::Note(_) => self
                 .notes
                 .read(cx)
@@ -346,6 +503,10 @@ impl Render for AreaPane {
             // A bot opens its Bot Chat in the chat pane.
             AreaItem::HermesBot(_) => placeholder(&item, &title, &t, &l),
             AreaItem::HermesJobs => hermes_jobs::pane(&self.stores, cx),
+            AreaItem::HermesCapabilities => match &self.capabilities {
+                Some(page) => page.clone().into_any_element(),
+                None => placeholder(&item, &title, &t, &l),
+            },
             AreaItem::Workspace(section) => {
                 workspace::pane(&mut self.workspace, &self.stores, *section, window, cx)
                     .into_any_element()
@@ -354,6 +515,30 @@ impl Render for AreaPane {
                 Some(pane) => terminal::pane(pane),
                 None => placeholder(&item, &title, &t, &l),
             },
+            // Waiting for the sections the account may manage; or there
+            // are none after all (the row has gone too).
+            // Says it is loading only while the read is out: a failed read
+            // says so, and Try Again asks again.
+            AreaItem::WorkspaceSections => {
+                let session = self.stores.session.read(cx);
+                if !session.capabilities().workspace {
+                    state_page("workspace-none", l.workspace_denied(), None, &t, &l)
+                } else if session.capabilities_read() == CapabilitiesRead::Failed {
+                    let session = self.stores.session.downgrade();
+                    state_page(
+                        "workspace-failed",
+                        l.desktop_action_failed(),
+                        Some(Rc::new(move |_, _, cx| {
+                            let _ = session.update(cx, |s, cx| s.refresh_capabilities(cx));
+                        })),
+                        &t,
+                        &l,
+                    )
+                } else {
+                    state_page("workspace-loading", l.loading_short(), None, &t, &l)
+                }
+            }
+            AreaItem::TerminalServers => terminal::servers_state(&self.stores, &t, &l, cx),
             AreaItem::Calendar => {
                 calendar::pane(&mut self.calendar, returning, &self.stores, window, cx)
                     .into_any_element()
@@ -363,23 +548,19 @@ impl Render for AreaPane {
                     .into_any_element()
             }
         };
-        // As the chat's toolbar: with the sidebar hidden it starts after
-        // the traffic lights and offers the sidebar back.
+        // The redesign's header, as the chat's (SPEC "Header"): the
+        // sidebar's glass toggle, the page's title block (title over where
+        // it is), and the page's own controls in glass at the trailing
+        // edge. In the flow: a page's body does not scroll under it.
         let sidebar_visible = self.layout.read(cx).state.sidebar_visible;
         let reveal = SidebarReveal::of(sidebar_visible, cx);
-        let shown = ((0.3 - reveal) / 0.25).clamp(0., 1.);
-        let covered = t.metrics.sidebar_width * reveal;
-        let inset = if reveal < 1. {
-            (leading_room(cx) + 8. - covered).max(10.)
-        } else {
-            10.
+        let covered =
+            (reveal < 1.).then(|| crate::views::main_window::SidebarWidth::of(cx) * reveal);
+        let inset = match covered {
+            Some(covered) => header::leading_inset(leading_room(cx), covered),
+            None => header::EDGE,
         };
-        let style = chrome::style(cx);
-        // Off the Mac the toolbar takes presses as the title bar's: each
-        // control blocks that. GNOME leads with the toggle always.
-        let blocks = style.is_some();
-        let gnome = style == Some(ChromeStyle::Gnome);
-        let trailing_pad = trailing_room(reveal >= 1., cx);
+        let trailing_pad = header::EDGE + trailing_room(covered.is_none(), cx);
         let keys = conduit_components::views::focus::hints(cx);
         let room_actions = match &item {
             AreaItem::HermesRoom(id) => Some(crate::views::hermes_room::toolbar_actions(
@@ -390,161 +571,194 @@ impl Render for AreaPane {
             .filter(|a| !a.is_empty()),
             _ => None,
         };
-        let toolbar = chrome::header_drag("area-pane-toolbar", style, window, cx)
-            .role(Role::Toolbar)
-            .aria_label(SharedString::from(title.clone()))
-            .relative()
-            .h(px(TOOLBAR_HEIGHT))
-            .flex_none()
-            .flex()
-            .items_center()
-            .pl(px(inset))
-            .pr(px(10. + trailing_pad))
-            .when(reveal < 1. || gnome, |d| {
-                d.child(
-                    toolbar_capsule(&t)
-                        .when(blocks, |d| d.occlude())
-                        .p(px(2.))
-                        .opacity(if gnome { 1. } else { shown })
-                        .child(
-                            IconButton::new(
-                                "show-sidebar",
-                                IconName::PanelLeft,
-                                if sidebar_visible {
-                                    l.desktop_menu_hide_sidebar()
-                                } else {
-                                    l.desktop_menu_show_sidebar()
-                                },
-                            )
-                            .size(30., 16.)
-                            .round()
-                            .shortcut(keys.toggle_sidebar.clone())
-                            .on_click(Rc::new(|_, window, cx| {
-                                window.dispatch_action(Box::new(ToggleSidebar), cx)
-                            })),
-                        ),
+        // Where the page is, under its title (none where the title says
+        // it already: Calendar, Scheduled Tasks).
+        let area = match &item {
+            // The connection whose capabilities they are.
+            AreaItem::HermesCapabilities => self
+                .stores
+                .hermes_admin
+                .read(cx)
+                .active()
+                .map(|c| crate::views::privacy::name(&c.name, cx).to_string())
+                .unwrap_or_else(|| area_label(item.area(), &l)),
+            _ => area_label(item.area(), &l),
+        };
+        let subtitle = if area == title { String::new() } else { area };
+        let title_el: AnyElement = match &item {
+            _ if notes_beside => crate::views::notes::columns::header_title(&self.stores, cx),
+            // A room names itself with its bots' faces and who is at work;
+            // a click opens Room Info.
+            AreaItem::HermesRoom(id) => {
+                crate::views::hermes_room::toolbar_title(&self.stores, id, &t, cx)
+            }
+            // A terminal's title picks its server: the title block opens a
+            // menu of the account's terminal servers.
+            AreaItem::Terminal(_) if terminal.is_some() => {
+                let pane = terminal.clone().expect("matched");
+                let shell = pane.read(cx).shell_title().map(str::to_string);
+                let current = pane.read(cx).server_id().to_string();
+                let focus = gpui_kit::Focusable::focus_handle(pane.read(cx), cx);
+                TitleBlock::new(
+                    "area-pane-title",
+                    SharedString::from(title.clone()),
+                    SharedString::from(shell.unwrap_or(subtitle.clone())),
                 )
-            })
-            .when(terminal.is_none(), |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .left(px(TRAFFIC_LIGHTS_WIDTH + 48.))
-                        .right(px(TRAFFIC_LIGHTS_WIDTH + 48.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(match &item {
-                            // A room names itself with its bots' faces and who
-                            // is at work; a click opens Room Info.
-                            AreaItem::HermesRoom(id) => div()
-                                .when(blocks, |d| d.occlude())
-                                .child(crate::views::hermes_room::toolbar_title(
-                                    &self.stores,
-                                    id,
-                                    &t,
-                                    cx,
-                                ))
-                                .into_any_element(),
-                            _ => div()
-                                .id("area-pane-title")
-                                // The item's name, as VoiceOver's headings list
-                                // finds it (a note's own title is a field).
-                                .role(Role::Heading)
-                                .aria_level(1)
-                                .aria_label(SharedString::from(title.clone()))
-                                .truncate()
-                                .text_size(px(t.metrics.control))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(r.text)
-                                .child(SharedString::from(title.clone()))
-                                .into_any_element(),
-                        }),
-                )
-                .child(div().flex_1())
-                .children(trailing.map(|el| div().when(blocks, |d| d.occlude()).child(el)))
-                .when_some(room_actions, |d, actions| {
-                    d.child(
-                        toolbar_capsule(&t)
-                            .when(blocks, |d| d.occlude())
-                            .p(px(2.))
-                            .flex()
-                            .gap(px(2.))
-                            .children(actions),
+                .label(l.desktop_terminal_server_picker(&title))
+                .on_click(Rc::new(move |e, window, cx| {
+                    // The menu's command goes through the pane.
+                    window.focus(&focus, cx);
+                    crate::views::terminal::pane::server_menu(&current, e.position(), window, cx);
+                }))
+                .into_any_element()
+            }
+            // The workspace's sections, the one shown chosen (a menu when
+            // they do not fit).
+            AreaItem::Workspace(section) => {
+                // The width the header lays out in (the window's insets,
+                // the sidebar and the side pane already out), as folding
+                // measures it.
+                let room = header::title_room(
+                    crate::views::main_window::PaneWidth::of(window, cx),
+                    inset,
+                    trailing_pad,
+                    &t.metrics,
+                );
+                workspace::switcher(&self.stores, *section, room, window, cx)
+                    .unwrap_or_else(|| page_title(&title, &subtitle))
+            }
+            // A note alone (the area too narrow for the list beside it):
+            // a way back to All Notes before its name.
+            AreaItem::Note(_)
+                if crate::views::notes::columns::shown(
+                    crate::views::main_window::PaneWidth::of(window, cx),
+                    true,
+                ) == crate::views::notes::columns::Shown::Note =>
+            {
+                let nav = self.stores.navigation.clone();
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        GlassButton::new(
+                            "notes-back",
+                            IconName::ChevronLeft,
+                            l.desktop_all_notes(),
+                        )
+                        .on_click(Rc::new(move |_, _, cx| {
+                            nav.update(cx, |n, cx| n.open_item(AreaItem::AllNotes, cx))
+                        })),
                     )
-                })
-            })
-            // A terminal's controls fill the trailing edge, so its title
-            // leads, as a unified toolbar's does.
-            .when_some(terminal.as_ref(), |d, pane| {
-                let subtitle = pane.read(cx).shell_title().map(str::to_string);
-                d.child(
-                    div()
-                        .when(blocks, |d| d.occlude())
-                        .flex_1()
-                        .min_w_0()
-                        .pl(px(if reveal < 1. { 10. } else { 4. }))
-                        .flex()
-                        .flex_col()
-                        .child({
-                            // The server picker: the title opens a menu of the
-                            // account's terminal servers.
-                            let current = pane.read(cx).server_id().to_string();
-                            let focus = gpui_kit::Focusable::focus_handle(pane.read(cx), cx);
-                            div()
-                                .id("area-pane-title")
-                                .role(Role::Button)
-                                .aria_label(SharedString::from(
-                                    l.desktop_terminal_server_picker(&title),
-                                ))
-                                .flex()
-                                .items_center()
-                                .gap(px(4.))
-                                .max_w_full()
-                                .px(px(6.))
-                                .ml(px(-6.))
-                                .rounded(px(6.))
-                                .cursor_pointer()
-                                .hover(|s| s.bg(r.hover))
-                                .keyboard_shadow(cx)
-                                .on_click(move |e, window, cx| {
-                                    // The menu's command goes through the pane.
-                                    window.focus(&focus, cx);
-                                    crate::views::terminal::pane::server_menu(
-                                        &current,
-                                        e.position(),
-                                        window,
-                                        cx,
-                                    );
-                                })
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_size(px(t.metrics.control))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(r.text)
-                                        .child(SharedString::from(title.clone())),
-                                )
-                                .child(icon(IconName::ChevronDown, 11., r.text_subtle))
-                        })
-                        .when_some(subtitle, |d, sub| {
-                            d.child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(t.metrics.small))
-                                    .text_color(r.text_subtle)
-                                    .child(SharedString::from(sub)),
-                            )
-                        }),
+                    .child(page_title(&title, &subtitle))
+                    .into_any_element()
+            }
+            // The item's name, as VoiceOver's headings list finds it (a
+            // note's own title is a field).
+            _ => page_title(&title, &subtitle),
+        };
+        let mut toolbar = MainHeader::new("area-pane-toolbar", SharedString::from(title.clone()))
+            .leading(
+                GlassButton::new(
+                    "show-sidebar",
+                    IconName::PanelLeft,
+                    if sidebar_visible {
+                        l.desktop_menu_hide_sidebar()
+                    } else {
+                        l.desktop_menu_show_sidebar()
+                    },
                 )
-                .child(div().when(blocks, |d| d.occlude()).child(
-                    crate::views::terminal::pane::TerminalPane::toolbar(pane, window, cx),
-                ))
-            });
+                .shortcut(keys.toggle_sidebar.clone())
+                .on_click(Rc::new(|_, window, cx| {
+                    window.dispatch_action(Box::new(ToggleSidebar), cx)
+                })),
+            )
+            .title(title_el);
+        if let Some(covered) = covered {
+            toolbar = toolbar.sidebar_cover(covered);
+        }
+        // The page's own controls: a note's or a channel's (each in its
+        // glass capsule), a room's, a terminal's. Narrow, a note's or a
+        // terminal's fold whole into More once the title is at its least,
+        // decided from this frame's width alone (their known sizes); a
+        // channel's two and a room's two always fit.
+        let note_pane = match &item {
+            AreaItem::Note(_) if !notes_beside => self.notes.read(cx).note_pane().cloned(),
+            _ => None,
+        };
+        let group_width = match (&note_pane, terminal.as_ref()) {
+            (Some(note), _) => note.read(cx).toolbar_width(window, cx),
+            (None, Some(pane)) => {
+                crate::views::terminal::pane::TerminalPane::toolbar_width(pane, window, cx)
+            }
+            _ => 0.,
+        };
+        let folds = group_width > 0.
+            && header::fold_count(
+                crate::views::main_window::PaneWidth::of(window, cx),
+                inset,
+                header::end_room(covered.is_none(), cx),
+                &t.metrics,
+                0.,
+                &[group_width],
+                t.metrics.glass_button,
+            ) > 0;
+        if folds {
+            let (note, term) = (note_pane.clone(), terminal.clone());
+            toolbar = toolbar.trailing(
+                GlassButton::new("header-more", IconName::Ellipsis, l.more()).on_click(Rc::new(
+                    move |e, window, cx| {
+                        let menu = match (&note, &term) {
+                            (Some(note), _) => note.read(cx).toolbar_menu(cx),
+                            (None, Some(pane)) => {
+                                // Its commands go through the pane, as its
+                                // server menu's do.
+                                let focus = gpui_kit::Focusable::focus_handle(pane.read(cx), cx);
+                                window.focus(&focus, cx);
+                                Some(crate::views::terminal::pane::TerminalPane::toolbar_menu(
+                                    pane, cx,
+                                ))
+                            }
+                            _ => None,
+                        };
+                        if let Some(menu) = menu {
+                            menu.show(e.position(), window, cx);
+                        }
+                    },
+                )),
+            );
+        } else if let Some(pane) = terminal.as_ref() {
+            toolbar = toolbar.trailing(crate::views::terminal::pane::TerminalPane::toolbar(
+                pane, window, cx,
+            ));
+        }
+        if let Some(el) = trailing.filter(|_| !(folds && note_pane.is_some())) {
+            toolbar = toolbar.trailing(el);
+        }
+        if notes_beside {
+            let note = self.notes.read(cx).note_pane().cloned();
+            toolbar = toolbar.trailing(crate::views::notes::columns::header_pair(note, cx));
+        }
+        if let Some(actions) = room_actions {
+            toolbar = toolbar.trailing(
+                toolbar_capsule(&t)
+                    .p(px(2.))
+                    .flex()
+                    .gap(px(2.))
+                    .children(actions),
+            );
+        }
         div()
             .id("area-pane")
+            .on_action(cx.listener(
+                |this, a: &crate::views::terminal::pane::ToolbarCommand, window, cx| {
+                    if let Some(AreaItem::Terminal(id)) = this.item(cx)
+                        && let Some(pane) = this.terminals.get(&id).cloned()
+                    {
+                        pane.update(cx, |p, cx| p.run_toolbar(a, window, cx));
+                    }
+                },
+            ))
             .on_action(cx.listener(
                 |this, a: &crate::views::terminal::pane::SwitchServer, _, cx| {
                     let item = AreaItem::Terminal(a.0.clone());

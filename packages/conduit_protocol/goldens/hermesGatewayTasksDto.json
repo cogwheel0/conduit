@@ -1,0 +1,31 @@
+{
+  "available": true,
+  "tasks": [
+    {
+      "task": "vision",
+      "plugin": false,
+      "route": {},
+      "onMainRoute": true
+    },
+    {
+      "task": "compression",
+      "plugin": false,
+      "route": {
+        "choice": {
+          "provider": "lumen-ai",
+          "model": "lumen-7b"
+        },
+        "effort": "high"
+      },
+      "onMainRoute": false
+    },
+    {
+      "task": "demo_digest",
+      "label": "Daily Digest",
+      "plugin": true,
+      "inheritsFrom": "compression",
+      "route": {},
+      "onMainRoute": true
+    }
+  ]
+}

@@ -395,6 +395,37 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.4",
+      "title": "Co nowego",
+      "intro": "Cześć! Open WebUI 0.14.0 jest obsługiwany. Usunięcie folderu zachowuje teraz czaty i notatki w środku, a wylogowanie z jednego konta nie wylogowuje już z pozostałych. Długie czaty Hermes otwierają się na najnowszych wiadomościach, rozmowy głosowe mają przycisk Zatrzymaj mówienie, a aplikacja uruchamia się szybciej.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.14.0: aplikacja działa bez ostrzeżenia o zgodności. Odpowiedzi, Zatrzymaj, tytuły, tagi i listy zadań działają z nowymi trasami serwera, zaplanowane zadania znów można tworzyć i edytować, a odpowiedź modelu na kanale rośnie w trakcie pisania. Powiadomienia o odpowiedziach wymagają najnowszej funkcji Conduit Push, którą ustawienia push proponują twojemu administratorowi jako aktualizację. Subskrybowane kalendarze są tylko do odczytu, tak jak ustala serwer.",
+          "icon": "direct"
+        },
+        {
+          "text": "Foldery i udostępnianie: usunięcie folderu z paska bocznego zachowuje teraz czaty i notatki w środku; wcześniej były usuwane także na serwerze. Czat napisany w folderze, który usunięto przed wysłaniem, trafia na serwer poza jakimkolwiek folderem. Otwarty z paska bocznego arkusz udostępniania pokazuje istniejący link czatu, więc Kopiuj link już go nie aktualizuje bez słowa. Czaty Open WebUI mają Duplikuj czat w swoich menu.",
+          "icon": "direct"
+        },
+        {
+          "text": "Konta i pamięć: wylogowanie najpierw usuwa konto z tego urządzenia, więc zmiana konta lub dodanie serwera w tym czasie nie wylogowuje już innych kont, a opuszczone konto pozostaje wylogowane. Pamięć działa według ustawienia domyślnego serwera, dopóki sam nie wybierzesz, a strona Pamięć mówi, że serwer ma wyłączone wspomnienia, zamiast ładować się bez końca. Konto LibreChat zachowuje kartę Czaty, gdy skonfigurowany jest też Hermes.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: długie czaty otwierają się na najnowszych wiadomościach, a starsze wczytasz przyciskiem Pokaż starsze; czat bota z długą ostatnią turą otwiera się bez długiego czekania. Wyszukiwanie na karcie Hermes znajduje teraz czaty i mówi, kiedy da się przeszukać tylko tytuły. Odpowiedź, która kończy się podczas otwierania czatu, pojawia się zamiast Myślenie… z Zatrzymaj, a niedostępna brama jest zgłaszana od razu. Połączenie logujące się przez panel może Przełączyć na Zaloguj się przez Hermes bez usuwania.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Głos: rozmowy mają przycisk Zatrzymaj mówienie, gdy asystent mówi, a na Androidzie rozmowy z rozpoznawaniem mowy na serwerze słuchają dalej po pierwszej turze. Przerywanie jest wyłączone przy rozpoznawaniu mowy na serwerze i wyjaśnia, że wymaga rozpoznawania na urządzeniu. Android oznacza każdy głos urządzenia jako Na urządzeniu lub Wymaga sieci, a rozmowa mówi, kiedy tryb oszczędzania energii może blokować rozpoznawanie mowy.",
+          "icon": "polish"
+        },
+        {
+          "text": "Czaty: aplikacja uruchamia się szybciej, a długie odpowiedzi wymagają mniej obliczeń podczas strumieniowania i po zakończeniu. Prompt udostępniony lub wysłany ze Skrótów trafia do nowego czatu zamiast zastępować wersję roboczą innego czatu. Połączenia bezpośrednie czekają do 30 minut, aż wolny model lokalny zacznie odpowiadać. Tekst w arkuszu rozumowania (Myślał przez …) można zaznaczyć i skopiować. Na iPhonie panel załączników jest tak wysoki jak klawiatura, a jego wiersze pozostają czytelne, a na niektórych iPhone'ach, takich jak 13 mini, pasek boczny nie zostawia już luki obok awatara. Na Androidzie przycisk profilu dalej otwiera Ustawienia.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

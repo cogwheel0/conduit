@@ -351,7 +351,7 @@ impl ChannelPane {
             ConnectionEvent::Daemon(event) => {
                 self.store.update(cx, |s, cx| s.on_event(event, cx));
             }
-            ConnectionEvent::LocalDataReset { .. } => {}
+            ConnectionEvent::LocalDataReset { .. } | ConnectionEvent::Reachable => {}
         }
     }
 
@@ -524,6 +524,19 @@ impl ChannelPane {
         } else {
             self.composer_store.clone()
         };
+        // A file shown failed would be left behind: the post waits, as a
+        // chat's send does ([`ComposerStore::take_turn`]).
+        if composer_store.read(cx).send_blocked() {
+            let why = cx.l10n().desktop_send_blocked_by_failed_attachment();
+            self.toast(NoticeLevel::Warning, why, cx);
+            let composer = if thread {
+                self.thread_composer.clone()
+            } else {
+                self.composer.clone()
+            };
+            composer.update(cx, |c, cx| c.restore_with(text, mentions, window, cx));
+            return;
+        }
         let files: Vec<ChannelFileDto> = composer_store
             .read(cx)
             .pending_files()
@@ -818,7 +831,7 @@ impl ChannelPane {
             .gap(px(2.))
             .child(
                 IconButton::new("channel-members", IconName::Users, members)
-                    .size(30., 16.)
+                    .size(28., 16.)
                     .round()
                     .on_click(Rc::new(move |_, window, cx| {
                         members::open(stores.clone(), id.clone(), window, cx)
@@ -826,7 +839,7 @@ impl ChannelPane {
             )
             .child(
                 IconButton::new("channel-more", IconName::Ellipsis, l.more())
-                    .size(30., 16.)
+                    .size(28., 16.)
                     .round()
                     .on_click(Rc::new(move |e, window, cx| {
                         let position = e.position();

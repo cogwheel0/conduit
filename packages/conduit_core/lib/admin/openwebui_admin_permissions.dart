@@ -239,6 +239,46 @@ int openWebUiPermissionsVersion(Map<String, Object?> permissions) {
 /// the flags this app reads ([BackendConfig]): hidden only when the
 /// active server's config says the feature is off; not said, or said for
 /// another server, they're shown.
+/// Each server feature flag (`/api/config`'s `features`) and the switches
+/// the web hides while it is off (`Groups/Permissions.svelte`).
+const _hiddenBy = <String, List<(String, String)>>{
+  'enable_web_search': [('features', 'web_search')],
+  'enable_message_rating': [('chat', 'rate_response')],
+  'enable_user_webhooks': [('features', 'webhooks')],
+  'enable_code_interpreter': [('features', 'code_interpreter')],
+  'enable_automations': [('features', 'automations'), ('sharing', 'automations')],
+  'enable_calendar': [('features', 'calendar'), ('sharing', 'public_calendars')],
+  'enable_tools': [
+    ('workspace', 'tools'),
+    ('workspace', 'tools_import'),
+    ('workspace', 'tools_export'),
+  ],
+  'enable_notes': [
+    ('features', 'notes'),
+    ('sharing', 'notes'),
+    ('sharing', 'public_notes'),
+  ],
+  'enable_folders': [('features', 'folders'), ('sharing', 'folders')],
+  'enable_api_keys': [('features', 'api_keys')],
+  // The web shows encrypted channels only with channels on too.
+  'enable_channels': [('features', 'channels'), ('features', 'encrypted_channels')],
+  'enable_encrypted_channels': [('features', 'encrypted_channels')],
+  'enable_image_generation': [('features', 'image_generation')],
+  'enable_video_generation': [('features', 'video_generation')],
+  'enable_memories': [('features', 'memories')],
+  'enable_subagents': [('features', 'subagents')],
+};
+
+/// The switches hidden by a server's features as `/api/config` reports
+/// them: only a flag that says `false` hides; one not reported, or not true
+/// or false, leaves its switches shown.
+Set<(String, String)> openWebUiPermissionsHiddenByFeatures(
+  Map<String, Object?> features,
+) => {
+  for (final e in _hiddenBy.entries)
+    if (features[e.key] == false) ...e.value,
+};
+
 Set<(String, String)> openWebUiPermissionsHidden({
   required BackendConfig? config,
   required String? activeServerId,

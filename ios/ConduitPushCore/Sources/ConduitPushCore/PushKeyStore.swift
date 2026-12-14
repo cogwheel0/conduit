@@ -246,6 +246,11 @@ public final class PushKeyStore {
     return record
   }
 
+  /// Every stored subscription id, without reading or decoding each item.
+  public func sids() throws -> [String] {
+    try storage.accounts()
+  }
+
   /// Every readable subscription, oldest first.
   public func all() throws -> [PushKeyRecord] {
     try storage.accounts()

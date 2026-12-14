@@ -330,7 +330,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
                     s.update(cx, |s, cx| s.refresh(cx));
                 }
             }
-            ConnectionEvent::LocalDataReset { .. } => {}
+            ConnectionEvent::LocalDataReset { .. } | ConnectionEvent::Reachable => {}
         }
     })
     .detach();

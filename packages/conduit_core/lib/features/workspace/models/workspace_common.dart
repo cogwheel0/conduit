@@ -46,7 +46,21 @@ class WorkspaceOwnerPreview {
       );
 }
 
-enum WorkspacePrincipalType { user, group }
+enum WorkspacePrincipalType {
+  user,
+  group,
+
+  /// A team (Open WebUI 0.14.0). No picker here offers one; a grant to one
+  /// is kept as it is, so a save does not hand it to a user of the same id.
+  team;
+
+  /// The type the server names [name]. Any other name reads as a user's.
+  static WorkspacePrincipalType named(Object? name) => switch (name) {
+    'group' => group,
+    'team' => team,
+    _ => user,
+  };
+}
 
 enum WorkspaceGrantPermission { read, write }
 
@@ -70,9 +84,7 @@ class WorkspaceAccessGrant {
   factory WorkspaceAccessGrant.fromJson(Map<String, dynamic> json) =>
       WorkspaceAccessGrant(
         id: json['id']?.toString(),
-        principalType: json['principal_type'] == 'group'
-            ? WorkspacePrincipalType.group
-            : WorkspacePrincipalType.user,
+        principalType: WorkspacePrincipalType.named(json['principal_type']),
         principalId: json['principal_id']?.toString() ?? '',
         permission: json['permission'] == 'write'
             ? WorkspaceGrantPermission.write

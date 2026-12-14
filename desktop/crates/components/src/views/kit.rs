@@ -13,11 +13,12 @@ use gpui_kit::{
     Stateful, Toggled, Window, div, point, px, relative,
 };
 
+use crate::a11y::A11yDisabledExt as _;
 use crate::assets::{IconName, icon};
 use crate::theme::{ActiveConduitTheme, ConduitTheme, with_alpha};
 use crate::views::focus::{
-    ControlExt as _, Ring, control_focus_handle, full_keyboard_access, pressed_fill, radio_keys,
-    ring_overlay, ring_shadow,
+    ControlExt as _, Ring, control_focus_handle, full_keyboard_access, pressed_fill,
+    radio_keys_past, ring_overlay, ring_shadow,
 };
 
 /// A click callback a view model can hand to a view.
@@ -37,7 +38,8 @@ pub fn on_click_or_noop(
 /// A soft drop shadow for raised controls.
 pub fn control_shadow(t: &ConduitTheme) -> Vec<BoxShadow> {
     vec![BoxShadow {
-        color: with_alpha(gpui_kit::black(), if t.dark { 0.35 } else { 0.08 }),
+        // SPEC `shadow`: #0000001A / #00000080.
+        color: crate::theme::shadow_tone(t.dark),
         offset: point(px(0.), px(0.5)),
         blur_radius: px(1.5),
         spread_radius: px(0.),
@@ -48,15 +50,16 @@ pub fn control_shadow(t: &ConduitTheme) -> Vec<BoxShadow> {
 /// The shadow under menus, the palette and floating cards.
 pub fn overlay_shadow(t: &ConduitTheme) -> Vec<BoxShadow> {
     vec![
+        // SPEC Overlay: 0/12/32 `shadow-overlay` + 0/1/3 `shadow`.
         BoxShadow {
-            color: with_alpha(gpui_kit::black(), if t.dark { 0.5 } else { 0.12 }),
+            color: crate::theme::shadow_overlay_tone(t.dark),
             offset: point(px(0.), px(12.)),
             blur_radius: px(32.),
             spread_radius: px(0.),
             inset: false,
         },
         BoxShadow {
-            color: with_alpha(gpui_kit::black(), if t.dark { 0.4 } else { 0.08 }),
+            color: crate::theme::shadow_tone(t.dark),
             offset: point(px(0.), px(1.)),
             blur_radius: px(3.),
             spread_radius: px(0.),
@@ -207,6 +210,9 @@ pub struct Button {
     trailing_shortcut: Option<SharedString>,
     full_width: bool,
     large: bool,
+    /// Its corners in place of the control radius (the read-only notice's
+    /// 14, inside a capsule).
+    radius: Option<f32>,
     disabled: bool,
     on_click: Option<ClickHandler>,
 }
@@ -221,9 +227,15 @@ impl Button {
             trailing_shortcut: None,
             full_width: false,
             large: false,
+            radius: None,
             disabled: false,
             on_click: None,
         }
+    }
+    /// Corners of `radius` in place of the control radius.
+    pub fn radius(mut self, radius: f32) -> Self {
+        self.radius = Some(radius);
+        self
     }
     pub fn kind(mut self, kind: ButtonKind) -> Self {
         self.kind = kind;
@@ -313,7 +325,7 @@ impl RenderOnce for Button {
         let ring = if self.large {
             height / 2.
         } else {
-            f32::from(t.control_radius())
+            self.radius.unwrap_or(f32::from(t.control_radius()))
         };
         let disabled = self.disabled;
         let el = div()
@@ -332,7 +344,10 @@ impl RenderOnce for Button {
             .gap(px(6.))
             // A large button is the phone's capsule call to action.
             .when(self.large, |d| d.rounded_full())
-            .when(!self.large, |d| d.rounded(t.control_radius()))
+            .when(!self.large, |d| match self.radius {
+                Some(radius) => d.rounded(px(radius)),
+                None => d.rounded(t.control_radius()),
+            })
             .bg(bg)
             .when_some(border, |d, b| d.border_1().border_color(b))
             .when(self.kind == ButtonKind::Secondary, |d| {
@@ -517,130 +532,8 @@ impl RenderOnce for IconButton {
     }
 }
 
-/// A macOS switch.
-#[derive(IntoElement)]
-pub struct Switch {
-    id: ElementId,
-    label: SharedString,
-    on: bool,
-    disabled: bool,
-    on_click: Option<ClickHandler>,
-}
-
-impl Switch {
-    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> Self {
-        Self {
-            id: id.into(),
-            label: label.into(),
-            on,
-            disabled: false,
-            on_click: None,
-        }
-    }
-    pub fn on_click(mut self, handler: ClickHandler) -> Self {
-        self.on_click = Some(handler);
-        self
-    }
-    /// Shown dimmed and not switchable (what it controls is unavailable).
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-}
-
-impl RenderOnce for Switch {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let t = cx.conduit().clone();
-        let r = t.roles;
-        let track = switch_track(self.on, &t);
-        let knob = if self.on {
-            r.checked_foreground
-        } else {
-            gpui_kit::white()
-        };
-        let disabled = self.disabled;
-        let el = div()
-            .id(self.id)
-            .role(Role::Switch)
-            .aria_label(self.label)
-            .aria_toggled(if self.on {
-                Toggled::True
-            } else {
-                Toggled::False
-            })
-            .w(px(32.))
-            .h(px(18.))
-            .flex_none()
-            .rounded_full()
-            .bg(track)
-            .active(|s| s.bg(pressed_fill(track, &t)))
-            .p(px(2.))
-            .flex()
-            .when(self.on, |d| d.justify_end())
-            .when(self.disabled, |d| d.opacity(0.45))
-            .when(!self.disabled, |d| d.cursor_pointer())
-            .child(
-                div()
-                    .size(px(14.))
-                    .rounded_full()
-                    .bg(knob)
-                    .shadow(knob_shadow(&t)),
-            );
-        // As a disabled button: no action and no Tab stop.
-        if disabled {
-            el
-        } else {
-            let pressed = self.on_click.clone();
-            el.on_click(on_click_or_noop(self.on_click))
-                // A screen reader's toggle or press (UIA's Toggle, AT-SPI's
-                // "click", VoiceOver's press) switches it here. GPUI's own
-                // answer presses the pointer at the node's place on screen,
-                // which missed a switch scrolled into view (A-B1).
-                .on_a11y_action(gpui_kit::AccessibleAction::Click, move |_, window, cx| {
-                    if let Some(h) = &pressed {
-                        h(&ClickEvent::default(), window, cx)
-                    }
-                })
-                .keyboard_control(Ring::Outset(9.), window, cx)
-        }
-    }
-}
-
-/// A switch's track: the checked colour when on; off, a grey a white knob
-/// stands out on (light #D1D1D1, about System Settings' off track, where
-/// the old 12% wash left the knob at 1.3:1 to the card around it).
-pub fn switch_track(on: bool, t: &ConduitTheme) -> Hsla {
-    let r = t.roles;
-    if on {
-        r.checked
-    } else if t.dark {
-        with_alpha(r.text, 0.22)
-    } else {
-        with_alpha(r.text, 0.19)
-    }
-}
-
-/// The knob's edge and shadow, as AppKit draws its switch: a half-point
-/// ring (so a white knob keeps its edge on a white card) and a soft 1 pt
-/// drop shadow.
-fn knob_shadow(t: &ConduitTheme) -> Vec<BoxShadow> {
-    vec![
-        BoxShadow {
-            color: with_alpha(gpui_kit::black(), if t.dark { 0.30 } else { 0.16 }),
-            offset: point(px(0.), px(0.)),
-            blur_radius: px(0.),
-            spread_radius: px(0.5),
-            inset: false,
-        },
-        BoxShadow {
-            color: with_alpha(gpui_kit::black(), if t.dark { 0.35 } else { 0.14 }),
-            offset: point(px(0.), px(1.)),
-            blur_radius: px(1.5),
-            spread_radius: px(0.),
-            inset: false,
-        },
-    ]
-}
+mod switch;
+pub use switch::{SWITCH_KNOB, Switch, switch_track};
 
 /// A settings row whose subtitle is a warning: the glyph in the warning
 /// tone, then the message (why the control beside it is unavailable).
@@ -650,27 +543,42 @@ pub fn warning_row(
     control: impl IntoElement,
     cx: &App,
 ) -> Div {
+    warning_row_in(None, title, message, control, cx)
+}
+
+/// [`warning_row`] on a Settings page: SPEC's 40 pt icon column first
+/// (kept empty when `icon` is `None`).
+pub fn settings_warning_row(
+    icon: Option<IconName>,
+    title: impl Into<SharedString>,
+    message: impl Into<SharedString>,
+    control: impl IntoElement,
+    cx: &App,
+) -> Div {
+    warning_row_in(Some(icon), title, message, control, cx)
+}
+
+fn warning_row_in(
+    column: Option<Option<IconName>>,
+    title: impl Into<SharedString>,
+    message: impl Into<SharedString>,
+    control: impl IntoElement,
+    cx: &App,
+) -> Div {
     let t = cx.conduit();
     let r = t.roles;
-    let tone = crate::theme::legible_text(r.warning, r.text, grouped_tones(t).1, 3.0);
-    div()
-        .w_full()
-        .min_h(px(t.metrics.row_height + 16.))
-        .px(px(12.))
-        .py(px(8.))
-        .flex()
-        .items_center()
-        .gap(px(12.))
+    let tone = r.text_subtle;
+    row_frame(column, SETTINGS_ROW_NOTED, cx)
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(2.))
+                .gap(px(1.))
                 .child(
                     div()
-                        .text_size(px(t.metrics.control))
+                        .text_size(px(13.))
                         .text_color(r.text)
                         .child(title.into()),
                 )
@@ -687,7 +595,7 @@ pub fn warning_row(
                         .child(
                             div()
                                 .min_w_0()
-                                .text_size(px(t.metrics.small))
+                                .text_size(px(11.))
                                 .text_color(r.text_subtle)
                                 .child(message.into()),
                         ),
@@ -700,6 +608,14 @@ pub fn warning_row(
 pub struct Segment {
     pub label: SharedString,
     pub icon: Option<IconName>,
+    /// A dot after the label, and what it says, spoken after the label
+    /// (a hidden history with something unread).
+    pub dot: Option<SharedString>,
+    /// Shown dimmed and announced as unavailable: a click or an arrow
+    /// never chooses it.
+    pub disabled: bool,
+    /// Why it is disabled: its tooltip, and its description to VoiceOver.
+    pub reason: Option<SharedString>,
 }
 
 impl Segment {
@@ -707,10 +623,27 @@ impl Segment {
         Self {
             label: label.into(),
             icon: None,
+            dot: None,
+            disabled: false,
+            reason: None,
         }
     }
     pub fn icon(mut self, icon: IconName) -> Self {
         self.icon = Some(icon);
+        self
+    }
+    /// The dot, and the words VoiceOver hears for it.
+    pub fn dot(mut self, spoken: Option<impl Into<SharedString>>) -> Self {
+        self.dot = spoken.map(Into::into);
+        self
+    }
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+    /// Why it is disabled (shown only while it is).
+    pub fn reason(mut self, reason: Option<impl Into<SharedString>>) -> Self {
+        self.reason = reason.map(Into::into);
         self
     }
 }
@@ -769,16 +702,23 @@ impl RenderOnce for Segmented {
         let focus = (full_keyboard_access(cx))
             .then(|| control_focus_handle(&group_id, window, cx).tab_stop(true));
         let focused = focus.as_ref().is_some_and(|f| f.is_focused(window));
+        let off: Vec<bool> = self.segments.iter().map(|s| s.disabled).collect();
         let segments: Vec<_> = self
             .segments
             .into_iter()
             .enumerate()
             .map(|(i, seg)| {
                 let on = i == self.selected;
+                let disabled = seg.disabled;
+                let why = seg.reason.clone().filter(|_| disabled);
+                let spoken: SharedString = match &seg.dot {
+                    Some(dot) => format!("{}, {dot}", seg.label).into(),
+                    None => seg.label.clone(),
+                };
                 div()
                     .id(ElementId::NamedInteger(self.id.clone(), i as u64))
                     .role(Role::RadioButton)
-                    .aria_label(seg.label.clone())
+                    .aria_label(spoken)
                     .aria_toggled(Toggled::from(on))
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(count)
@@ -802,27 +742,42 @@ impl RenderOnce for Segmented {
                     })
                     .text_color(if on { r.text } else { r.text_subtle })
                     .when(on, |d| d.bg(pill).shadow(control_shadow(&t)))
-                    .when(!on, |d| {
+                    .when(!on && !disabled, |d| {
                         d.hover(|s| s.bg(seg_hover)).active(|s| s.bg(seg_pressed))
                     })
-                    .cursor_pointer()
+                    .when(!disabled, |d| d.cursor_pointer())
+                    .when(disabled, |d| d.opacity(0.45))
+                    .when_some(why, |d, why| d.aria_description(why.clone()).tip(why, None))
                     .when_some(seg.icon, |d, ic| {
                         d.child(icon(ic, 14., if on { r.text } else { r.text_subtle }))
                     })
                     .child(seg.label)
+                    .when(seg.dot.is_some(), |d| {
+                        d.child(
+                            div()
+                                .size(px(6.))
+                                .flex_none()
+                                .rounded_full()
+                                // As a row's unread dot: the text's ink.
+                                .bg(r.text),
+                        )
+                    })
                     .when(on && focused, |d| {
                         d.child(ring_overlay(Ring::Outset(5.), &t))
                     })
                     // A click chooses without taking focus, as AppKit's.
                     .on_any_mouse_down(|_, window, _| window.prevent_default())
-                    .on_click({
-                        let handler = self.on_select.clone();
-                        move |_, window, cx| {
-                            if let Some(h) = &handler {
-                                h(i, window, cx)
+                    .when(!disabled, |d| {
+                        d.on_click({
+                            let handler = self.on_select.clone();
+                            move |_, window, cx| {
+                                if let Some(h) = &handler {
+                                    h(i, window, cx)
+                                }
                             }
-                        }
+                        })
                     })
+                    .a11y_disabled(disabled)
             })
             .collect();
         let selected = self.selected;
@@ -834,7 +789,7 @@ impl RenderOnce for Segmented {
             .when_some(focus, |d, focus| {
                 d.track_focus(&focus)
                     .on_any_mouse_down(|_, window, _| window.prevent_default())
-                    .on_key_down(radio_keys(selected, count, on_select))
+                    .on_key_down(radio_keys_past(selected, off, on_select))
             })
             .h(px(t.metrics.control_height))
             .p(px(2.))
@@ -857,14 +812,19 @@ pub fn radio_dot(on: bool, t: &ConduitTheme) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .when(on, |d| d.bg(r.checked))
+        .when(on, |d| d.bg(r.control_accent))
         // Off: a field-toned disc with a 3:1 edge (a black disc with a
         // 1.5:1 ring vanished on the dark approval card).
         .when(!on, |d| {
             d.border_1().border_color(r.control_edge).bg(field_fill(t))
         })
         .when(on, |d| {
-            d.child(div().size(px(6.)).rounded_full().bg(r.checked_foreground))
+            d.child(
+                div()
+                    .size(px(6.))
+                    .rounded_full()
+                    .bg(r.control_accent_foreground),
+            )
         })
 }
 
@@ -1060,21 +1020,40 @@ pub fn field_fill_hover(t: &ConduitTheme) -> Hsla {
 /// the row text), the phone's inset-grouped lists and System Settings'
 /// groups.
 pub fn grouped(rows: Vec<AnyElement>, cx: &App) -> Div {
+    grouped_inset(rows, 12., cx)
+}
+
+/// [`grouped`] whose rules start `inset` in (a Settings page's rows: at
+/// [`SETTINGS_LABEL_INSET`], under the label after the icon column).
+pub fn grouped_inset(rows: Vec<AnyElement>, inset: f32, cx: &App) -> Div {
     let t = cx.conduit();
-    let r = t.roles;
-    let (_, card) = grouped_tones(t);
+    let (card, separator) = crate::views::primitives::group_tones(t);
     let n = rows.len();
-    let mut group = div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .rounded(px(12.))
-        .bg(card)
-        .overflow_hidden();
+    let mut group = crate::views::primitives::hairline(
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .rounded(px(t.radii().card))
+            .bg(card)
+            .overflow_hidden(),
+        t.roles.border,
+    );
     for (i, row) in rows.into_iter().enumerate() {
         group = group.child(row);
         if i + 1 < n {
-            group = group.child(div().pl(px(12.)).child(divider(r.divider)));
+            // SPEC: a half-point rule in `separator`, inset to the label.
+            group = group.child(
+                div()
+                    .pl(px(inset))
+                    // A border, not a 0.5 pt fill: a fill that thin rounds
+                    // away on a 1x display.
+                    .child(
+                        div()
+                            .border_t(px(crate::theme::HAIRLINE))
+                            .border_color(separator),
+                    ),
+            );
         }
     }
     group
@@ -1124,9 +1103,15 @@ pub fn nav_row(
     leading: IconName,
     title: SharedString,
     subtitle: Option<SharedString>,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> Stateful<Div> {
-    nav_row_badged(id, leading, title, None, subtitle, cx)
+    // A keyboard stop, as every control: Tab reaches it, Space opens it.
+    nav_row_badged(id, leading, title, None, subtitle, cx).keyboard_control(
+        Ring::Inset(0.),
+        window,
+        cx,
+    )
 }
 
 /// [`nav_row`] with a small capsule after the title ("Beta").
@@ -1138,6 +1123,7 @@ pub fn nav_row_badged(
     subtitle: Option<SharedString>,
     cx: &App,
 ) -> Stateful<Div> {
+    note_row_label(&title);
     let pressed = pressed_fill(cx.conduit().roles.hover, cx.conduit());
     let t = cx.conduit();
     let r = t.roles;
@@ -1148,22 +1134,31 @@ pub fn nav_row_badged(
         .aria_label(title.clone())
         .when_some(subtitle.clone(), |d, s| d.aria_description(s))
         .w_full()
-        .min_h(px(m.row_height + 20.))
-        .px(px(12.))
-        .py(px(9.))
+        .min_h(px(if subtitle.is_some() {
+            SETTINGS_ROW_NOTED
+        } else {
+            SETTINGS_ROW
+        }))
+        .pr(px(12.))
+        .py(px(7.))
         .flex()
         .items_center()
-        .gap(px(12.))
+        .gap(px(8.))
         .cursor_pointer()
         .hover(|s| s.bg(r.hover))
         .active(|s| s.bg(pressed))
-        .child(icon_tile(
-            leading,
-            32.,
-            with_alpha(r.text, if t.dark { 0.12 } else { 0.06 }),
-            r.text,
-            8.,
-        ))
+        // SPEC "Settings Row": a 40 icon column, the outline glyph 16 in
+        // secondary text (no tile: the redesign is monochrome).
+        // The column is 40 with the row's 8 pt gap in it, as `row_frame`:
+        // the glyph's centre at 20, the label at 40.
+        .child(
+            div()
+                .w(px(SETTINGS_LABEL_INSET - 8.))
+                .flex_none()
+                .flex()
+                .pl(px(12.))
+                .child(icon(leading, 16., r.text_subtle)),
+        )
         .child(
             div()
                 .flex_1()
@@ -1175,8 +1170,9 @@ pub fn nav_row_badged(
                     div()
                         .flex()
                         .items_center()
+                        .debug_selector(|| "setting-row-label".into())
                         .gap(px(6.))
-                        .text_size(px(m.control + 1.))
+                        .text_size(px(13.))
                         .text_color(r.text)
                         .child(title)
                         .when_some(badge, |d, badge| {
@@ -1196,7 +1192,7 @@ pub fn nav_row_badged(
                 .when_some(subtitle, |d, s| {
                     d.child(
                         div()
-                            .text_size(px(m.small))
+                            .text_size(px(11.))
                             .line_height(relative(1.35))
                             .text_color(r.text_subtle)
                             .child(s),
@@ -1226,16 +1222,126 @@ pub fn setting_row_notes(
     control: impl IntoElement,
     cx: &App,
 ) -> Div {
-    let t = cx.conduit();
-    let r = t.roles;
-    div()
+    row_with_notes(None, title, notes, control, cx)
+}
+
+/// A row on a Settings page (SPEC "Settings Row"): the 40 pt icon column
+/// with an outline glyph 16 in secondary text, then the label over its
+/// note, then the control. The column is kept when `icon` is `None`, so
+/// labels line up and nothing moves if a glyph or a value comes later.
+pub fn settings_row(
+    icon: Option<IconName>,
+    title: impl Into<SharedString>,
+    subtitle: Option<SharedString>,
+    control: impl IntoElement,
+    cx: &App,
+) -> Div {
+    row_with_notes(
+        Some(icon),
+        title,
+        subtitle.into_iter().collect(),
+        control,
+        cx,
+    )
+}
+
+/// [`settings_row`] with several notes, each on its own line.
+pub fn settings_row_notes(
+    icon: Option<IconName>,
+    title: impl Into<SharedString>,
+    notes: Vec<SharedString>,
+    control: impl IntoElement,
+    cx: &App,
+) -> Div {
+    row_with_notes(Some(icon), title, notes, control, cx)
+}
+
+thread_local! {
+    /// The labels of setting rows drawn while recording ([`record_row_labels`]).
+    static ROW_LABELS: std::cell::RefCell<Option<Vec<SharedString>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Starts (or stops) collecting the labels of the setting rows drawn on
+/// this thread: rows with a glyph, the ones Settings' search must find.
+/// Off normally; a test turns it on around drawing a page.
+pub fn record_row_labels(on: bool) {
+    ROW_LABELS.with(|r| *r.borrow_mut() = on.then(Vec::new));
+}
+
+/// The labels collected since [`record_row_labels`] turned it on.
+pub fn take_row_labels() -> Vec<SharedString> {
+    ROW_LABELS.with(|r| {
+        r.borrow_mut()
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    })
+}
+
+/// Notes a setting row's label while recording.
+pub fn note_row_label(label: &SharedString) {
+    ROW_LABELS.with(|r| {
+        if let Some(labels) = r.borrow_mut().as_mut() {
+            labels.push(label.clone());
+        }
+    });
+}
+
+/// Where a Settings row's label starts, and so its rule (SPEC: after the
+/// 40 pt icon column).
+pub const SETTINGS_LABEL_INSET: f32 = 40.;
+
+/// A row's frame: SPEC's least height and padding, with the 40 pt icon
+/// column when `column` is `Some` (a Settings page) or the 12 pt inset of
+/// a sheet's form when it is `None`.
+fn row_frame(column: Option<Option<IconName>>, least: f32, cx: &App) -> Div {
+    let r = cx.conduit().roles;
+    let row = div()
         .w_full()
-        .min_h(px(t.metrics.row_height + 16.))
-        .px(px(12.))
-        .py(px(8.))
+        .min_h(px(least))
+        .pr(px(12.))
+        .py(px(7.))
         .flex()
         .items_center()
-        .gap(px(12.))
+        .gap(px(8.));
+    match column {
+        None => row.pl(px(12.)),
+        // The column is 40 with the row's 8 pt gap in it: the glyph's centre
+        // at 20, the label at 40 (SPEC).
+        Some(glyph) => row.child(
+            div()
+                .w(px(SETTINGS_LABEL_INSET - 8.))
+                .flex_none()
+                .flex()
+                .pl(px(12.))
+                .children(glyph.map(|i| icon(i, 16., r.text_subtle))),
+        ),
+    }
+    .debug_selector(|| "setting-row".into())
+}
+
+fn row_with_notes(
+    column: Option<Option<IconName>>,
+    title: impl Into<SharedString>,
+    notes: Vec<SharedString>,
+    control: impl IntoElement,
+    cx: &App,
+) -> Div {
+    let t = cx.conduit();
+    let r = t.roles;
+    // SPEC "Settings Row": at least 40 (54 with a note), growing with long
+    // text; label 13, notes 11 in secondary text. Settings has one density.
+    let least = if notes.is_empty() {
+        SETTINGS_ROW
+    } else {
+        SETTINGS_ROW_NOTED
+    };
+    let title: SharedString = title.into();
+    if matches!(column, Some(Some(_))) {
+        note_row_label(&title);
+    }
+    row_frame(column, least, cx)
         .child(
             // min_w_0: a long subtitle wraps instead of pushing the control
             // out of the row.
@@ -1244,19 +1350,34 @@ pub fn setting_row_notes(
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(2.))
+                .gap(px(1.))
                 .child(
                     div()
-                        .text_size(px(t.metrics.control))
+                        .debug_selector(|| "setting-row-label".into())
+                        .text_size(px(13.))
                         .text_color(r.text)
-                        .child(title.into()),
+                        .child(title),
                 )
                 .children(notes.into_iter().map(|note| {
                     div()
-                        .text_size(px(t.metrics.small))
+                        .text_size(px(11.))
+                        .line_height(relative(1.35))
                         .text_color(r.text_subtle)
                         .child(note)
                 })),
         )
-        .child(control)
+        .child(
+            div()
+                .flex_none()
+                .max_w(px(SETTINGS_TRAILING_MAX))
+                .child(control),
+        )
 }
+
+/// A Settings row's least height (SPEC "Settings Row": 40).
+pub const SETTINGS_ROW: f32 = 40.;
+/// A Settings row's least height with a sub-label (SPEC: 54).
+pub const SETTINGS_ROW_NOTED: f32 = 54.;
+/// The widest a row's trailing control gets, so a long label keeps room
+/// beside a pop-up (it ends in an ellipsis instead).
+pub const SETTINGS_TRAILING_MAX: f32 = 320.;

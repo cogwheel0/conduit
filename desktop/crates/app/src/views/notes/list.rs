@@ -20,8 +20,10 @@ use chrono::Local;
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::announce::{Priority, live_text};
 use conduit_components::assets::{IconName, icon};
+use conduit_components::strings::ActiveStrings as _;
 use conduit_components::theme::ConduitTheme;
-use conduit_components::views::kit::{Button, ClickHandler, IconButton, bare_input, field_frame};
+use conduit_components::views::kit::{Button, ClickHandler, IconButton, bare_input};
+use conduit_components::views::sidebar::search_pill;
 use conduit_protocol::{NoteQuery, NoteSection, NoteSummary, methods};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -41,7 +43,13 @@ pub const NOTES_LIST_CONTEXT: &str = "NotesList";
 
 actions!(
     notes_list,
-    [SelectPrevious, SelectNext, OpenSelected, DeleteSelected]
+    [
+        SelectPrevious,
+        SelectNext,
+        OpenSelected,
+        IntoSelected,
+        DeleteSelected
+    ]
 );
 
 pub fn bindings() -> Vec<KeyBinding> {
@@ -55,6 +63,7 @@ pub fn bindings_on(os: crate::keymap::KeyOs) -> Vec<KeyBinding> {
         KeyBinding::new("up", SelectPrevious, c),
         KeyBinding::new("down", SelectNext, c),
         KeyBinding::new("enter", OpenSelected, c),
+        KeyBinding::new("right", IntoSelected, c),
         KeyBinding::new(
             if os.is_mac() {
                 "cmd-backspace"
@@ -77,6 +86,17 @@ pub enum Row {
         open: bool,
     },
     Note(NoteSummary),
+}
+
+impl Row {
+    /// The same heading or note, whatever it now says.
+    fn same_row(&self, other: &Row) -> bool {
+        match (self, other) {
+            (Row::Heading { group: a, .. }, Row::Heading { group: b, .. }) => a == b,
+            (Row::Note(a), Row::Note(b)) => a.id == b.id,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -220,11 +240,23 @@ pub struct NotesList {
     query: String,
     /// The search's matches (None: not searching, or not answered yet).
     results: Option<Vec<NoteSummary>>,
+    /// The query `results` answers (None while a search is out), and how
+    /// many searches have answered: "No Notes Found" is said once per
+    /// answer, when it comes.
+    answered: Option<String>,
+    answers: u64,
     closed: HashSet<Group>,
     rows: Vec<Row>,
     list: ListState,
     /// The row the arrows are on (a note's id).
     cursor: Option<String>,
+    /// Drawn as the column beside a note: one-line rows.
+    column: bool,
+    /// A note opened before its row was listed: revealed once it is.
+    reveal: Option<String>,
+    /// The open note the list last followed (None once it was closed, so
+    /// the same note opened again is followed afresh).
+    followed: Option<String>,
     hovered: Option<String>,
     focus: FocusHandle,
     revision: u64,
@@ -238,7 +270,7 @@ impl NotesList {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let subscriptions = vec![
             cx.observe(&stores.areas, |this, _, cx| {
-                this.refresh_search(cx);
+                this.refresh_search(false, cx);
                 this.rebuild(cx);
             }),
             cx.subscribe_in(&search, window, |this, input, e: &InputEvent, _, cx| {
@@ -263,10 +295,15 @@ impl NotesList {
             search,
             query: String::new(),
             results: None,
+            answered: None,
+            answers: 0,
             closed: HashSet::new(),
             rows: vec![],
             list: ListState::new(0, ListAlignment::Top, px(600.)),
             cursor: None,
+            column: false,
+            reveal: None,
+            followed: None,
             hovered: None,
             focus: cx.focus_handle(),
             revision: 0,
@@ -282,6 +319,68 @@ impl NotesList {
         self.stores.areas.update(cx, |a, cx| {
             a.refresh(crate::stores::navigation::Area::Notes, cx)
         });
+    }
+
+    /// The note the list has selected (the keyboard's row).
+    pub fn selected(&self) -> Option<&str> {
+        self.cursor.as_deref()
+    }
+
+    /// A note opened anywhere (the sidebar, a link, Back) is the list's
+    /// selection, its row scrolled into view.
+    pub fn follow_open(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.cursor.as_deref() == Some(id)
+            && self.followed.as_deref() == Some(id)
+            && self.reveal.is_none()
+        {
+            return;
+        }
+        self.followed = Some(id.to_string());
+        self.cursor = Some(id.to_string());
+        self.reveal = Some(id.to_string());
+        self.apply_reveal(false);
+        cx.notify();
+    }
+
+    /// The note was closed: a row still waiting to be revealed is not, and
+    /// the same note opened again is revealed again.
+    pub fn note_closed(&mut self) {
+        self.reveal = None;
+        self.followed = None;
+    }
+
+    /// Scrolls the row waiting to be revealed into view, once it is listed.
+    /// Right after the list was reset its rows are not measured yet, so the
+    /// row is put at the top instead.
+    fn apply_reveal(&mut self, reset: bool) {
+        let Some(id) = self.reveal.as_deref() else {
+            return;
+        };
+        if let Some(ix) = self
+            .rows
+            .iter()
+            .position(|r| matches!(r, Row::Note(n) if n.id == id))
+        {
+            if reset {
+                self.list.scroll_to(gpui_kit::ListOffset {
+                    item_ix: ix,
+                    offset_in_item: px(0.),
+                });
+            } else {
+                self.list.scroll_to_reveal_item(ix);
+            }
+            self.reveal = None;
+        }
+    }
+
+    /// Whether the list is the column beside the note open.
+    fn beside_note(&self, window: &Window, cx: &App) -> bool {
+        let open = matches!(
+            self.stores.navigation.read(cx).selected_item(),
+            Some(AreaItem::Note(_))
+        );
+        super::columns::shown(crate::views::main_window::PaneWidth::of(window, cx), open)
+            == super::columns::Shown::Both
     }
 
     pub fn rows(&self) -> &[Row] {
@@ -306,7 +405,7 @@ impl NotesList {
             self.rebuild(cx);
             return;
         }
-        self.refresh_search(cx);
+        self.refresh_search(true, cx);
     }
 
     /// The search field, for the E2E.
@@ -314,9 +413,18 @@ impl NotesList {
         &self.search
     }
 
-    fn refresh_search(&mut self, cx: &mut Context<Self>) {
+    /// Searches again for the query: `asked` by the user (typing), or
+    /// re-read as the notes changed. Only an asked search's answer is
+    /// heard, or a re-read that replaces one still out.
+    fn refresh_search(&mut self, asked: bool, cx: &mut Context<Self>) {
         if !self.is_searching() {
             return;
+        }
+        let heard = asked || self.answered.is_none();
+        if asked {
+            // Until this search's own answer comes, nothing has answered
+            // it (even a query typed back to one answered before).
+            self.answered = None;
         }
         let rpc = self.stores.connection.read(cx).rpc();
         let query = self.query.clone();
@@ -335,7 +443,13 @@ impl NotesList {
                     return;
                 }
                 match result {
-                    Ok(list) => this.results = Some(list.notes),
+                    Ok(list) => {
+                        this.results = Some(list.notes);
+                        this.answered = Some(query);
+                        if heard {
+                            this.answers += 1;
+                        }
+                    }
                     Err(e) => log::warn!("notes.list (search): {e}"),
                 }
                 this.rebuild(cx);
@@ -353,9 +467,19 @@ impl NotesList {
         };
         let rows = rows(&notes, &self.closed, searching);
         if rows != self.rows {
+            // The row at the top stays there (a reveal still waiting wins).
+            let top = self.list.logical_scroll_top();
+            let kept = self
+                .rows
+                .get(top.item_ix)
+                .and_then(|was| rows.iter().position(|r| r.same_row(was)));
             self.rows = rows;
             self.list.reset(self.rows.len());
+            if let Some(item_ix) = kept {
+                self.list.scroll_to(gpui_kit::ListOffset { item_ix, ..top });
+            }
             self.revision += 1;
+            self.apply_reveal(true);
         }
         cx.notify();
     }
@@ -377,7 +501,7 @@ impl NotesList {
             .collect()
     }
 
-    fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
+    fn step(&mut self, forward: bool, window: &Window, cx: &mut Context<Self>) {
         let ids = self.note_ids();
         if ids.is_empty() {
             return;
@@ -400,6 +524,14 @@ impl NotesList {
         {
             self.list.scroll_to_reveal_item(ix);
         }
+        // Beside a note, the note follows the row (Notes' and Mail's
+        // column), each row passed in place of the last.
+        if self.beside_note(window, cx) {
+            let item = AreaItem::Note(ids[next].clone());
+            self.stores
+                .navigation
+                .update(cx, |n, cx| n.show_in_place(item, cx));
+        }
         cx.notify();
     }
 
@@ -411,14 +543,33 @@ impl NotesList {
             .update(cx, |n, cx| n.open_item(item, cx));
     }
 
-    fn menu(
+    fn open_selected(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(id) = self.cursor.clone() else {
+            return;
+        };
+        // Beside its note, Return (→) goes into it.
+        let shown = matches!(
+            self.stores.navigation.read(cx).selected_item(),
+            Some(AreaItem::Note(open)) if *open == id
+        );
+        if shown && self.beside_note(window, cx) {
+            cx.emit(ListEvent::IntoNote);
+        } else {
+            self.open(&id, cx)
+        }
+    }
+
+    pub(crate) fn menu(
         &mut self,
         note: &NoteSummary,
         position: gpui_kit::Point<gpui_kit::Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.cursor = Some(note.id.clone());
+        // Beside a note, its row stays selected (the menu is for this one).
+        if !self.beside_note(window, cx) {
+            self.cursor = Some(note.id.clone());
+        }
         let l = cx.l10n().clone();
         super::note_menu(note, &l).show(position, window, cx);
         cx.notify();
@@ -484,15 +635,66 @@ impl NotesList {
                     .ok();
             })
         };
+        // On the selection, secondary text takes the selected row's colour
+        // (AA on the wash under any accent).
+        let (subtle, faint) = if selected {
+            (r.selected_text_subtle, r.selected_text_subtle)
+        } else {
+            (r.text_subtle, r.text_faint)
+        };
+        // The column beside a note: one line, the title and its date (SPEC
+        // "Chat Row"); "…" in the date's place on hover. The name keeps
+        // the date, pinned and the text.
+        let one_line = self.column.then(|| {
+            div()
+                .w_full()
+                .h(px(t.metrics.row_height))
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .px(px(8.))
+                .rounded(px(10.))
+                .when(selected, |d| d.bg(r.selected))
+                .when(hovered && !selected, |d| d.bg(r.hover))
+                .when(note.pinned, |d| d.child(icon(IconName::Pin, 10., faint)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(t.metrics.row_title))
+                        .text_color(r.text)
+                        .child(title.clone()),
+                )
+                .child(if hovered {
+                    IconButton::new(
+                        SharedString::from(format!("notes-row-more-{}", note.id)),
+                        IconName::Ellipsis,
+                        l.desktop_more_actions_for(&format!("\u{201c}{}\u{201d}", note.title)),
+                    )
+                    .size(24., 15.)
+                    .tooltip(l.more())
+                    .on_click(more.clone())
+                    .into_any_element()
+                } else {
+                    div()
+                        .flex_none()
+                        .text_size(px(t.metrics.row_meta))
+                        .text_color(faint)
+                        .child(date.clone())
+                        .into_any_element()
+                })
+        });
         div()
             .id(SharedString::from(format!("notes-row-{id}")))
             .role(Role::ListBoxOption)
             .aria_label(SharedString::from(label))
             .aria_selected(selected)
             .w_full()
-            .px(px(16.))
-            .child(
-                div()
+            .px(px(if self.column { 8. } else { 16. }))
+            .child(match one_line {
+                Some(row) => row.into_any_element(),
+                None => div()
                     .w_full()
                     .flex()
                     .items_start()
@@ -515,7 +717,7 @@ impl NotesList {
                                     .items_center()
                                     .gap(px(6.))
                                     .when(note.pinned, |d| {
-                                        d.child(icon(IconName::Pin, 12., r.text_subtle))
+                                        d.child(icon(IconName::Pin, 12., subtle))
                                     })
                                     .child(
                                         div()
@@ -539,7 +741,7 @@ impl NotesList {
                                             .flex_1()
                                             .min_w_0()
                                             .truncate()
-                                            .text_color(r.text_subtle)
+                                            .text_color(subtle)
                                             .child(if preview.is_empty() {
                                                 l.desktop_note_no_text()
                                             } else {
@@ -567,8 +769,8 @@ impl NotesList {
                                         .items_center()
                                         .gap(px(4.))
                                         .text_size(px(t.metrics.small))
-                                        .text_color(r.text_subtle)
-                                        .child(icon(IconName::Users, 11., r.text_subtle))
+                                        .text_color(subtle)
+                                        .child(icon(IconName::Users, 11., subtle))
                                         .child(line),
                                 )
                             })
@@ -576,7 +778,7 @@ impl NotesList {
                                 d.child(
                                     div()
                                         .text_size(px(t.metrics.small))
-                                        .text_color(r.warning)
+                                        .text_color(subtle)
                                         .child(l.note_conflict_copy_badge()),
                                 )
                             }),
@@ -598,8 +800,9 @@ impl NotesList {
                                 .tooltip(l.more())
                                 .on_click(more),
                             ),
-                    ),
-            )
+                    )
+                    .into_any_element(),
+            })
             .on_hover(cx.listener(move |this, on: &bool, _, cx| {
                 let id = hover_id.clone();
                 if *on {
@@ -641,41 +844,52 @@ fn heading_row(
         .aria_expanded(open)
         .aria_label(SharedString::from(format!("{label}, {count}")))
         .w_full()
-        .px(px(28.))
-        .pt(px(14.))
-        .pb(px(4.))
-        .flex()
-        .items_center()
-        .gap(px(6.))
+        .px(px(22.))
+        .pt(px(10.))
         .cursor_pointer()
         .child(
-            div()
-                .text_size(px(t.metrics.small + 0.5))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(r.text_subtle)
-                .child(label),
+            conduit_components::views::primitives::heading_face(
+                label.into(),
+                Some(if open { 1. } else { 0. }),
+                Some(count.to_string().into()),
+                t,
+            )
+            .id("face")
+            .hover(move |s| s.bg(r.hover))
+            .active(move |s| s.bg(r.pressed)),
         )
-        .child(
-            div()
-                .text_size(px(t.metrics.small))
-                .text_color(r.text_faint)
-                .child(count.to_string()),
-        )
-        .child(icon(
-            if open {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            },
-            11.,
-            r.text_faint,
-        ))
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_group(group, cx)))
 }
+
+/// What the list asks of the Notes area it is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListEvent {
+    /// Return (→) beside the note open: the keyboard goes into it.
+    IntoNote,
+}
+
+impl gpui_kit::EventEmitter<ListEvent> for NotesList {}
 
 impl gpui_kit::Focusable for NotesList {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
+    }
+}
+
+/// What All Notes shows before its rows: the notes, that they are being
+/// read, or that the read failed (Try Again) while none are held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    Notes,
+    Loading,
+    Failed,
+}
+
+pub fn shown_state(loaded: bool, failed: bool) -> Shown {
+    match (loaded, failed) {
+        (true, _) => Shown::Notes,
+        (false, true) => Shown::Failed,
+        (false, false) => Shown::Loading,
     }
 }
 
@@ -700,50 +914,109 @@ impl Render for NotesList {
                 .ok();
             }) as ClickHandler
         });
+        // Beside a note, the 280 pt column: one-line rows (remeasured when
+        // that changes), and New Note in the header's pair instead.
+        let column = self.beside_note(window, cx);
+        if column != self.column {
+            // Remeasured, the same row kept at the top.
+            self.column = column;
+            let top = self.list.logical_scroll_top();
+            self.list.reset(self.rows.len());
+            self.list.scroll_to(top);
+        }
+        // Beside an empty note area no row is selected (however the list
+        // came to be there: Back, or a window widened).
+        let open = matches!(
+            self.stores.navigation.read(cx).selected_item(),
+            Some(AreaItem::Note(_))
+        );
+        if column && !open {
+            self.cursor = None;
+        }
+        crate::views::forms::follow_placeholder(&self.search, l.desktop_search(), window, cx);
+        let new_keys =
+            crate::keymap::shown(&crate::keymap::area_stroke(crate::keymap::AreaKey::NewNote));
         let header = div()
             .w_full()
             .flex()
             .items_center()
-            .gap(px(10.))
-            .px(px(28.))
+            .gap(px(if column { 6. } else { 10. }))
+            .px(px(if column { 12. } else { 28. }))
             .pt(px(6.))
             .pb(px(10.))
             .child(
                 div().flex_1().min_w_0().child(
-                    field_frame(focused, t.metrics.control_height, cx)
-                        .child(icon(IconName::Search, 14., r.text_subtle))
-                        .child(
-                            div().flex_1().min_w_0().child(
-                                bare_input(
-                                    &self.search,
-                                    l.desktop_search_notes(),
-                                    t.metrics.control,
-                                )
-                                .accessibility_id("notes-search-field"),
-                            ),
-                        )
-                        .when_some(clear, |d, clear| {
-                            d.child(
-                                IconButton::new(
-                                    "notes-search-clear",
-                                    IconName::CircleX,
-                                    l.desktop_clear_search(),
-                                )
-                                .size(20., 13.)
-                                .on_click(clear),
+                    search_pill(
+                        Some(
+                            bare_input(&self.search, l.desktop_search_notes(), t.metrics.control)
+                                .accessibility_id("notes-search-field")
+                                .into_any_element(),
+                        ),
+                        focused,
+                        &t,
+                        cx.strings(),
+                        None,
+                    )
+                    .when_some(clear, |d, clear| {
+                        d.child(
+                            IconButton::new(
+                                "notes-search-clear",
+                                IconName::CircleX,
+                                l.desktop_clear_search(),
                             )
-                        }),
+                            .size(20., 13.)
+                            .on_click(clear),
+                        )
+                    }),
                 ),
             )
-            .child(
-                Button::new("notes-new", l.desktop_new_note())
-                    .icon(IconName::SquarePen)
-                    .shortcut(crate::keymap::shown(&crate::keymap::area_stroke(
-                        crate::keymap::AreaKey::NewNote,
-                    )))
-                    .on_click(new_note.clone()),
-            );
-        let body = if !loaded {
+            .when(!column, |d| {
+                d.child(
+                    Button::new("notes-new", l.desktop_new_note())
+                        .icon(IconName::SquarePen)
+                        .shortcut(new_keys)
+                        .on_click(new_note.clone()),
+                )
+            });
+        let shown = shown_state(
+            loaded,
+            self.stores
+                .areas
+                .read(cx)
+                .failed
+                .contains(&crate::stores::navigation::Area::Notes),
+        );
+        let body = if shown == Shown::Failed {
+            // The notes could not be read (and none are held): the old
+            // Notes section's line and its Try Again, not "Loading" for ever.
+            let areas = self.stores.areas.downgrade();
+            div()
+                .id("notes-failed")
+                .flex_1()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(10.))
+                .child(
+                    div()
+                        .id("notes-failed-text")
+                        .role(gpui_kit::Role::Status)
+                        .aria_label(SharedString::from(l.failed_to_load_notes()))
+                        .text_color(r.text_subtle)
+                        .child(l.failed_to_load_notes()),
+                )
+                .child(
+                    Button::new("notes-retry", l.desktop_try_again()).on_click(Rc::new(
+                        move |_, _, cx| {
+                            let _ = areas.update(cx, |a, cx| {
+                                a.refresh(crate::stores::navigation::Area::Notes, cx)
+                            });
+                        },
+                    )),
+                )
+                .into_any_element()
+        } else if shown == Shown::Loading {
             div()
                 .flex_1()
                 .flex()
@@ -774,14 +1047,37 @@ impl Render for NotesList {
                 .gap(px(8.))
                 .pb(px(60.))
                 .child(icon(IconName::NotebookPen, 32., r.text_faint))
-                .child(
+                .child({
+                    // Heard as one line: the title, then the hint; a search
+                    // that empties the list says so as it happens.
+                    let spoken = SharedString::from(format!("{title}, {hint}"));
                     div()
-                        .text_size(px(t.metrics.body + 4.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(r.text)
-                        .child(title),
-                )
-                .child(div().text_color(r.text_subtle).child(hint))
+                        .id("notes-empty-text")
+                        .role(Role::Status)
+                        .aria_label(spoken.clone())
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .text_size(px(t.metrics.body + 4.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(r.text)
+                                .child(title),
+                        )
+                        .child(div().text_color(r.text_subtle).child(hint))
+                        .when(searching, |d| {
+                            // Only this query's own answer speaks: quiet
+                            // while it is still out (typing).
+                            let heard = (self.answered.as_deref() == Some(self.query.as_str()))
+                                .then_some(spoken);
+                            d.child(
+                                live_text("notes-empty-live", heard, Priority::Medium)
+                                    .attempt(self.answers),
+                            )
+                        })
+                })
                 .when(!searching, |d| {
                     d.child(
                         div().pt(px(8.)).child(
@@ -804,18 +1100,21 @@ impl Render for NotesList {
         div()
             .id("notes-list")
             .key_context(NOTES_LIST_CONTEXT)
-            .track_focus(&self.focus)
-            .role(Role::ListBox)
-            .aria_label(l.desktop_all_notes())
             .size_full()
             .flex()
             .flex_col()
             .bg(r.content)
-            .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.step(false, cx)))
-            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(true, cx)))
-            .on_action(cx.listener(|this, _: &OpenSelected, _, cx| {
-                if let Some(id) = this.cursor.clone() {
-                    this.open(&id, cx)
+            .on_action(
+                cx.listener(|this, _: &SelectPrevious, window, cx| this.step(false, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &SelectNext, window, cx| this.step(true, window, cx)))
+            .on_action(
+                cx.listener(|this, _: &OpenSelected, window, cx| this.open_selected(window, cx)),
+            )
+            // → goes into the note beside the list, and only there.
+            .on_action(cx.listener(|this, _: &IntoSelected, window, cx| {
+                if this.beside_note(window, cx) {
+                    this.open_selected(window, cx)
                 }
             }))
             .on_action(cx.listener(|this, _: &DeleteSelected, window, cx| {
@@ -825,7 +1124,30 @@ impl Render for NotesList {
                 }
             }))
             .child(header)
-            .child(div().flex_1().min_h_0().flex().flex_col().child(body))
+            // The list's notes, its own stop and its own node: the search
+            // field above it is not one of its items.
+            .child(
+                div()
+                    .id("notes-rows")
+                    // A Tab stop with Full Keyboard Access on, as the
+                    // sidebar's list is, while it has notes to stand on.
+                    .track_focus(&self.focus.clone().tab_stop(
+                        shown == Shown::Notes
+                            && !empty
+                            && conduit_components::views::focus::full_keyboard_access(cx),
+                    ))
+                    .role(if shown == Shown::Notes && !empty {
+                        Role::ListBox
+                    } else {
+                        Role::Group
+                    })
+                    .aria_label(l.desktop_all_notes())
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(body),
+            )
     }
 }
 
@@ -839,6 +1161,16 @@ mod tests {
             "section": section,
         }))
         .unwrap()
+    }
+
+    /// A first read that failed says so (with Try Again) instead of
+    /// "Loading notes" for ever; notes held stay shown whatever a later read
+    /// did.
+    #[test]
+    fn all_notes_says_a_failed_read_failed() {
+        assert_eq!(shown_state(false, true), Shown::Failed);
+        assert_eq!(shown_state(false, false), Shown::Loading);
+        assert_eq!(shown_state(true, true), Shown::Notes);
     }
 
     /// A note in a time group this build does not know (from a newer

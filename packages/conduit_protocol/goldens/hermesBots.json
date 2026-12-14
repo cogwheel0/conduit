@@ -4,6 +4,7 @@
     {
       "name": "fern",
       "title": "Fern",
+      "sessionIds": [],
       "hasAvatar": false,
       "shape": "squircle",
       "color": "#8b5cf6"
@@ -11,6 +12,7 @@
     {
       "name": "moss",
       "title": "Moss",
+      "sessionIds": [],
       "hasAvatar": false,
       "shape": "drop",
       "color": "#8b5cf6"

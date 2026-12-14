@@ -3,6 +3,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'blocks.dart';
 import 'chats.dart';
 import 'composer.dart';
+import 'handshake.dart' show ConduitFeatures;
 
 part 'turns.freezed.dart';
 part 'turns.g.dart';
@@ -25,7 +26,9 @@ abstract class SendTurn with _$SendTurn {
     required String text,
     @Default(<String>[]) List<String> toolIds,
 
-    /// Knowledge bases to draw on, chosen with `#`.
+    /// Knowledge bases to draw on, chosen with `#`. With [context], refused
+    /// (`rpc.unsupported`, `contextNotOffered`) before anything is written
+    /// when the model takes no context (`ComposerOptions.context`).
     @Default(<KnowledgeSummary>[]) List<KnowledgeSummary> knowledge,
     @Default(false) bool webSearch,
     @Default(false) bool imageGeneration,
@@ -38,6 +41,8 @@ abstract class SendTurn with _$SendTurn {
 
     /// Web pages, YouTube transcripts, notes and knowledge files (`#`, the
     /// + menu's Web Page): the core's context attachments.
+    ///
+    /// Refused as [knowledge] is for a model that takes none.
     @Default(<ContextAttachmentDto>[]) List<ContextAttachmentDto> context,
 
     /// `@` users and channels and `$` skills in [text], which the daemon
@@ -48,7 +53,8 @@ abstract class SendTurn with _$SendTurn {
     @Default(<String>[]) List<String> filterIds,
 
     /// "Compare Models": the two models to answer side by side. Empty for an
-    /// ordinary turn; [model] is then ignored.
+    /// ordinary turn; [model] is then ignored. With [shownTray], every model
+    /// gets the tray's files and context.
     @Default(<String>[]) List<String> compareModels,
 
     /// Start a conversation the server never stores.
@@ -66,6 +72,39 @@ abstract class SendTurn with _$SendTurn {
     /// A new chat's own settings (`chatSettings.*` keeps them for the
     /// window until the chat exists): its system prompt and parameters.
     Map<String, dynamic>? chatParams,
+
+    /// Send in the app's open chat (`chats.open`), the one the phone's own
+    /// interface shows: [chatId] is that chat's id, or null while it is a
+    /// new chat. Refused (`rpc.unsupported`) by a host with no such chat,
+    /// such as the desktop's daemon; refused (`conflict`) once another chat
+    /// is open.
+    @Default(false) bool openChat,
+
+    /// With [openChat]: what the message takes from the app composer's tray,
+    /// as the page showed it: the key of each finished file and each context
+    /// attachment (the core's `composerTrayFileKey` and
+    /// `composerTrayContextKey`). They leave the tray once the message is
+    /// admitted; a file still uploading is not named, and stays. Refused
+    /// (`conflict`), writing nothing, when the tray no longer matches, as
+    /// checked again when the send takes it: `trayChanged` (a named item is
+    /// gone, or one ready to send is not named), `trayNotReady` (a named file
+    /// has not finished uploading), `hermesFiles` (Hermes files outside a
+    /// Hermes chat); `rpc.unsupported` with `contextNotOffered` when context
+    /// goes to a model that takes none: a Hermes agent, a LibreChat model or
+    /// a Direct connection on the device. Null keeps the rule without it: a
+    /// send in the open chat is refused (`composerHolds`) while the tray
+    /// holds anything.
+    /// Not with [fileIds], [context], [knowledge] or [followUp], nor
+    /// without [openChat] (`invalidParams`).
+    List<String>? shownTray,
+
+    /// With [openChat]: a suggested follow-up tapped, sent as the app's own
+    /// follow-up is. It takes the context attachments the app composer's
+    /// tray holds as it is sent, and leaves its files there for the next
+    /// message, so it is not refused (`composerHolds`) for them. Not with
+    /// [shownTray], [fileIds], [context], [knowledge] or [compareModels], nor
+    /// without [openChat] (`invalidParams`).
+    @Default(false) bool followUp,
   }) = _SendTurn;
 
   factory SendTurn.fromJson(Map<String, dynamic> json) =>
@@ -244,12 +283,57 @@ abstract class TurnStarted with _$TurnStarted {
       _$TurnStartedFromJson(json);
 }
 
+/// What a session that asked for [ConduitFeatures.turnDeltaAppend] is sent
+/// in place of a whole text: the text continues at [offset] with [text].
+///
+/// Offsets count UTF-16 code units (Dart's `String.length`, Swift's `utf16`).
+/// Without [held], [offset] is exactly what the client holds for that
+/// answer, or 0, which replaces everything held. A cut never falls inside a
+/// surrogate pair.
+@freezed
+abstract class TextAppend with _$TextAppend {
+  const factory TextAppend({
+    required int offset,
+    required String text,
+
+    /// Set when what follows [offset] changed (a parser closing a code fence
+    /// it has not seen closed yet, a rewritten tail): exactly what the client
+    /// holds, of which it keeps the first [offset].
+    int? held,
+  }) = _TextAppend;
+
+  factory TextAppend.fromJson(Map<String, dynamic> json) =>
+      _$TextAppendFromJson(json);
+}
+
+/// What a session that asked for [ConduitFeatures.turnDeltaAppend] is sent
+/// in place of a whole block list ([TurnBlocks.change]).
+///
+/// The client keeps the first [from] blocks it holds and drops the rest.
+/// With [grow], block [from] is the `text` block it held there, its
+/// `markdown` continued as [TextAppend] says. Then [blocks] follow. [from]
+/// 0 without [grow] replaces everything held.
+@freezed
+abstract class BlocksChange with _$BlocksChange {
+  const factory BlocksChange({
+    required int from,
+    TextAppend? grow,
+    @Default(<MessageBlockDto>[]) List<MessageBlockDto> blocks,
+  }) = _BlocksChange;
+
+  factory BlocksChange.fromJson(Map<String, dynamic> json) =>
+      _$BlocksChangeFromJson(json);
+}
+
 /// Payload of `turn.delta`.
 ///
 /// Coalesced by the daemon to at most 60 Hz. [text] is the *whole* content so
 /// far rather than the increment: a renderer that missed a frame would
 /// otherwise have to ask for a resync, and the string is cheap next to the
 /// markdown parse that follows it.
+///
+/// A session that asked for [ConduitFeatures.turnDeltaAppend] gets [append]
+/// on every frame instead, and [text] empty.
 @freezed
 abstract class TurnDelta with _$TurnDelta {
   const factory TurnDelta({
@@ -259,6 +343,9 @@ abstract class TurnDelta with _$TurnDelta {
 
     /// Reasoning content, when the model emits it separately.
     String? reasoning,
+
+    /// Only for a session that asked for [ConduitFeatures.turnDeltaAppend].
+    TextAppend? append,
   }) = _TurnDelta;
 
   factory TurnDelta.fromJson(Map<String, dynamic> json) =>
@@ -289,6 +376,11 @@ abstract class TurnBlocks with _$TurnBlocks {
     /// The chat's task checklist as the turn left it ([ChatDetail.tasks]);
     /// null when the turn has not touched it.
     List<ChatTaskDto>? tasks,
+
+    /// Only for a session that asked for [ConduitFeatures.turnDeltaAppend],
+    /// on every frame, with [blocks] empty. [artifacts] and [tasks] stay
+    /// whole.
+    BlocksChange? change,
   }) = _TurnBlocks;
 
   factory TurnBlocks.fromJson(Map<String, dynamic> json) =>
@@ -438,6 +530,21 @@ abstract class SteerResult with _$SteerResult {
       _$SteerResultFromJson(json);
 }
 
+/// Reply to `turns.retryQueued`.
+@freezed
+abstract class RetryQueuedResult with _$RetryQueuedResult {
+  const factory RetryQueuedResult({
+    /// With [QueuedTurnRef.withoutReasoningEffort]: the picker's effort for
+    /// the answer's model and the chat's saved one are back to Automatic.
+    /// False says one may still go with later messages (the answer itself
+    /// goes without one either way): the window says so.
+    @Default(true) bool effortCleared,
+  }) = _RetryQueuedResult;
+
+  factory RetryQueuedResult.fromJson(Map<String, dynamic> json) =>
+      _$RetryQueuedResultFromJson(json);
+}
+
 /// Params for `turns.retryQueued` and `turns.removeQueued`: the queued
 /// answer [messageId] in [chatId] ([ChatMessageDto.queued]).
 @freezed
@@ -447,7 +554,8 @@ abstract class QueuedTurnRef with _$QueuedTurnRef {
     required String messageId,
 
     /// `turns.retryQueued` only: send it again without the reasoning
-    /// effort the provider refused.
+    /// effort the provider refused, clearing the picker's and the chat's
+    /// first ([RetryQueuedResult.effortCleared]).
     @Default(false) bool withoutReasoningEffort,
   }) = _QueuedTurnRef;
 

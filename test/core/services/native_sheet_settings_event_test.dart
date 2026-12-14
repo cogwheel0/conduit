@@ -174,11 +174,24 @@ void main() {
     return container;
   }
 
+  /// Puts page [id] on screen, as the sheet says it does when it shows it:
+  /// its rows act only once it has been described.
+  Future<void> openPage(
+    WidgetTester tester,
+    ProviderContainer container,
+    String id,
+  ) async {
+    await container.read(nativeSheetHydrationServiceProvider).hydrateDetail(id);
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('native automatic actions persist and reject stale reordering', (
     tester,
   ) async {
     final patches = _recordPatches();
     final container = await pumpApp(tester);
+    await openPage(tester, container, 'message-actions');
+    patches.clear();
     for (final automatic in [false, true]) {
       NativeSheetBridge.instance.onControlChanged(
         PlatformNativeSheetControlChangedEvent(
@@ -230,6 +243,8 @@ void main() {
       await container
           .read(appSettingsProvider.notifier)
           .setInlineMessageActions(defaultInlineMessageActions);
+      await openPage(tester, container, 'message-actions');
+      patches.clear();
       NativeSheetBridge.instance.onControlChanged(
         PlatformNativeSheetControlChangedEvent(
           id: 'message-actions-reorder',
@@ -251,6 +266,8 @@ void main() {
         'copy',
         'tts',
       ]);
+      // UIKit has already moved the row: the page the core answers with is
+      // the one on screen, and is not sent again mid-move.
       expect(
         patches.where((patch) => patch.detailId == 'message-actions'),
         isEmpty,
@@ -282,56 +299,38 @@ void main() {
     },
   );
 
-  testWidgets(
-    'the native Advanced toggle saves its boolean and refreshes Chats',
-    (tester) async {
-      final patches = <PlatformNativeSheetApplyDetailPatchRequest>[];
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockDecodedMessageHandler<Object?>(_applyDetailPatchChannel, (
-            message,
-          ) async {
-            patches.add(
-              (message! as List<Object?>).single!
-                  as PlatformNativeSheetApplyDetailPatchRequest,
-            );
-            return <Object?>[true];
-          });
-      final container = await pumpApp(tester);
+  testWidgets('the native Advanced toggle saves its boolean, and Chats, '
+      'showing it already, is not sent again', (tester) async {
+    final patches = _recordPatches();
+    final container = await pumpApp(tester);
+    await openPage(tester, container, 'chats');
+    patches.clear();
+    bool saved() => container.read(appSettingsProvider).advancedFeaturesEnabled;
+    check(saved()).isFalse();
 
-      bool saved() =>
-          container.read(appSettingsProvider).advancedFeaturesEnabled;
-      check(saved()).isFalse();
+    // A non-boolean payload from the platform is ignored.
+    NativeSheetBridge.instance.onControlChanged(
+      PlatformNativeSheetControlChangedEvent(
+        id: 'advanced-features',
+        value: 'true',
+      ),
+    );
+    await tester.pumpAndSettle();
+    check(saved()).isFalse();
 
-      // A non-boolean payload from the platform is ignored.
-      NativeSheetBridge.instance.onControlChanged(
-        PlatformNativeSheetControlChangedEvent(
-          id: 'advanced-features',
-          value: 'true',
-        ),
-      );
-      await tester.pump();
-      await tester.pump();
-      check(saved()).isFalse();
-      check(patches.where((p) => p.detailId == 'chats')).isEmpty();
+    NativeSheetBridge.instance.onControlChanged(
+      PlatformNativeSheetControlChangedEvent(
+        id: 'advanced-features',
+        value: true,
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      NativeSheetBridge.instance.onControlChanged(
-        PlatformNativeSheetControlChangedEvent(
-          id: 'advanced-features',
-          value: true,
-        ),
-      );
-      await tester.pump();
-      await tester.pump();
-
-      check(saved()).isTrue();
-      check(PreferencesStore.getBool(PreferenceKeys.advancedFeaturesEnabled))
-          .equals(true);
-      final chats = patches.lastWhere((p) => p.detailId == 'chats');
-      final advanced = [for (final section in chats.sections) ...section.items]
-          .singleWhere((item) => item.id == 'advanced-features');
-      check(advanced.value).equals(true);
-    },
-  );
+    check(saved()).isTrue();
+    check(PreferencesStore.getBool(PreferenceKeys.advancedFeaturesEnabled))
+        .equals(true);
+    check(patches.where((p) => p.detailId == 'chats')).isEmpty();
+  });
 
   group('the open Settings root', () {
     List<String> rootRows(PlatformNativeSheetApplyDetailPatchRequest patch) => [
@@ -357,6 +356,7 @@ void main() {
       container
           .read(nativeSheetHydrationServiceProvider)
           .rememberProfileRoot(null);
+      await openPage(tester, container, 'chats');
 
       NativeSheetBridge.instance.onControlChanged(
         PlatformNativeSheetControlChangedEvent(
@@ -487,7 +487,9 @@ void main() {
   testWidgets('the native citation titles toggle saves its boolean', (
     tester,
   ) async {
+    _recordPatches();
     final container = await pumpApp(tester);
+    await openPage(tester, container, 'chats');
     bool saved() => container.read(appSettingsProvider).citationShowTitles;
     check(saved()).isFalse();
 
@@ -511,7 +513,9 @@ void main() {
   });
 
   testWidgets('the native Computer toggle saves only booleans', (tester) async {
+    _recordPatches();
     final container = await pumpApp(tester);
+    await openPage(tester, container, 'chats');
     bool saved() => container.read(appSettingsProvider).computerEnabled;
     check(saved()).isTrue();
 

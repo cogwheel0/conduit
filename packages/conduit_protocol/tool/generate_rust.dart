@@ -18,6 +18,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 
 import 'src/protocol_source.dart';
+import 'src/protocol_version.dart';
 
 /// Hand-written in the crate, which the generated code refers to instead.
 const Map<String, String> _handWritten = <String, String>{
@@ -44,6 +45,9 @@ Future<void> _generate(List<String> args) async {
     Directory('${package.path}/lib/src'),
     handWritten: _handWritten.keys.toSet(),
   );
+  if (!syncProtocolVersion(package, protocolVersionOf(source), check: check)) {
+    exitCode = 1;
+  }
   final rust = await _rustfmt(RustEmitter(source).emit(), desktop);
 
   if (check) {
@@ -137,7 +141,7 @@ final class RustEmitter {
   }
 
   void _emitVersion() {
-    final version = source.topString('kConduitProtocolVersion');
+    final version = protocolVersionOf(source);
     _docs(source.topDocs['kConduitProtocolVersion']!);
     _out
       ..writeln('pub const PROTOCOL_VERSION: &str = ${_str(version)};')

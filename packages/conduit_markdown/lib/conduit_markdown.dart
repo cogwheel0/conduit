@@ -29,5 +29,6 @@ export 'src/plain_markdown.dart';
 export 'src/reasoning_parser.dart';
 export 'src/semantic_details.dart';
 export 'src/speech_text.dart';
+export 'src/streaming_markdown_completion.dart';
 export 'src/tool_calls_parser.dart';
 export 'src/typesetting.dart';

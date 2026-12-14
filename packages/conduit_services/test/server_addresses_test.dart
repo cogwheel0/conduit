@@ -446,6 +446,7 @@ void main() {
       ServerAddressForm(
         url: localhost(),
         label: 'Loopback name',
+        tailscaleRouting: 'always',
         headers: const [ServerAddressHeader(name: 'X-Lab', value: 'one')],
       ),
     );
@@ -472,6 +473,7 @@ void main() {
     expect(second.url, localhost());
     expect(second.label, 'Loopback name');
     expect(second.customHeaderNames, ['X-Lab']);
+    expect(second.tailscaleRouting, 'always');
     expect(second.inUse, isFalse);
     expect(saved.addresses!.removable, isTrue);
     expect(changed, contains(serverId));

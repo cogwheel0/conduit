@@ -555,6 +555,39 @@ void main() {
     });
   }
 
+  testWidgets('the native drawer\'s switcher sets the sidebar\'s history, '
+      'and its Hermes New Chat starts a Hermes chat', (tester) async {
+    tester.view.physicalSize = const Size(1024, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      sidebarTestBuildHarness(
+        controllers: SidebarTestSidebarHarnessControllers(),
+        hermesEnabled: true,
+        shellChat: const Scaffold(body: Text('Chat content')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final page = tester.element(find.byType(SidebarPage));
+    final container = ProviderScope.containerOf(page, listen: false);
+    final drawer = NativeDrawer()
+      ..handOffs = nativeDrawerHandOffs(page, page as WidgetRef);
+
+    drawer.historySelected('hermes');
+    expect(container.read(sidebarHistoryTabProvider), SidebarTabId.hermes);
+    final answer = drawer.handOff(
+      PlatformNativeDrawerHandOff(
+        kind: PlatformNativeDrawerHandOffKind.newHermesChat,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(await answer, PlatformNativeDrawerHandOffOutcome.committed);
+    expect(isHermesModel(container.read(selectedModelProvider)!), isTrue);
+    drawer.historySelected('chats');
+    expect(container.read(sidebarHistoryTabProvider), SidebarTabId.chats);
+  });
+
   testWidgets('a failed default retains an eligible selected model', (
     tester,
   ) async {

@@ -479,7 +479,17 @@ fn apply_theme(job: &Job, accent: gpui_kit::Hsla, cx: &mut App) {
     if matches!(job.screen.frame(&job.prefs), Frame::Chrome { .. }) {
         prefs.sidebar = theme::SidebarStyle::Surface;
     }
-    theme::install(ConduitTheme::new(&job.palette, job.dark, prefs, accent), cx);
+    // The Windows and GNOME chrome, and the opaque glass page, are drawn
+    // as those systems draw them (opaque glass, the palette's controls).
+    let mac = match job.screen {
+        Screen::Chrome(_) => false,
+        Screen::Primitives(page) => page.mac(),
+        _ => true,
+    };
+    theme::install(
+        ConduitTheme::new_on(&job.palette, job.dark, prefs, accent, mac),
+        cx,
+    );
     // Only a chrome screen draws the chrome (it sets its own as it draws),
     // with its own chords.
     cx.set_global(conduit_components::chrome::ActiveChrome(None));

@@ -181,18 +181,22 @@ fn the_settings_list_moves_with_the_arrows(cx: &mut TestAppContext) {
     press("up", vcx);
     assert_eq!(selected.get(), 2, "↑ moves back");
     press("end", vcx);
-    assert_eq!(selected.get(), 8);
+    // The redesign's thirteen categories (four groups).
+    assert_eq!(selected.get(), 12);
 }
 
-/// A disabled button between two others, and a segmented control.
+/// A disabled button between two others, and a segmented control (with
+/// one segment disabled when `disabled` says so).
 struct Loop {
     chosen: Rc<Cell<usize>>,
+    disabled: Option<usize>,
 }
 
 impl Render for Loop {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         use conduit_components::views::kit::{Segment, Segmented};
         let chosen = self.chosen.clone();
+        let off = self.disabled;
         div().size_full().child(
             div()
                 .absolute()
@@ -211,11 +215,15 @@ impl Render for Loop {
                     Segmented::new(
                         "layout",
                         "Layout",
-                        vec![
-                            Segment::new("Compact"),
-                            Segment::new("Regular"),
-                            Segment::new("Roomy"),
-                        ],
+                        ["Compact", "Regular", "Roomy"]
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, l)| {
+                                Segment::new(l)
+                                    .disabled(off == Some(i))
+                                    .reason((off == Some(i)).then_some("Not in this layout"))
+                            })
+                            .collect(),
                         self.chosen.get(),
                     )
                     .on_select(Rc::new(move |i, _, _| chosen.set(i))),
@@ -231,6 +239,18 @@ fn loop_bench(
     &mut VisualTestContext,
     Rc<Cell<usize>>,
 ) {
+    loop_bench_with(cx, 1, None)
+}
+
+fn loop_bench_with(
+    cx: &mut TestAppContext,
+    first: usize,
+    disabled: Option<usize>,
+) -> (
+    gpui_kit::Entity<Loop>,
+    &mut VisualTestContext,
+    Rc<Cell<usize>>,
+) {
     cx.update(|cx| {
         gpui_kit::init(cx);
         install(
@@ -240,9 +260,12 @@ fn loop_bench(
         cx.set_global(conduit_components::Strings::default());
         cx.set_global(KeyboardAccess { all_controls: true });
     });
-    let chosen = Rc::new(Cell::new(1));
+    let chosen = Rc::new(Cell::new(first));
     let shared = chosen.clone();
-    let (view, vcx) = cx.add_window_view(move |_, _| Loop { chosen: shared });
+    let (view, vcx) = cx.add_window_view(move |_, _| Loop {
+        chosen: shared,
+        disabled,
+    });
     draw(vcx);
     (view, vcx, chosen)
 }
@@ -290,6 +313,166 @@ fn the_arrows_choose_inside_a_segmented_control(cx: &mut TestAppContext) {
     assert_eq!(chosen.get(), 0);
     press("end", vcx);
     assert_eq!(chosen.get(), 2);
+}
+
+/// A disabled segment says so to VoiceOver, with its reason, takes no
+/// click, and the arrows pass over it.
+#[gpui_kit::test]
+fn a_disabled_segment_is_announced_and_passed_over(cx: &mut TestAppContext) {
+    let (view, vcx, chosen) = loop_bench_with(cx, 0, Some(1));
+    vcx.update(|window, _| window.simulate_a11y_activation());
+    draw(vcx);
+    vcx.update(|window, _| window.refresh());
+    draw(vcx);
+    let json = vcx.update(|window, _| window.debug_a11y_tree_json());
+    let tree: serde_json::Value =
+        serde_json::from_str(&json.unwrap_or_default()).expect("an accessibility tree");
+    let scale = tree
+        .pointer("/frame/scale_factor")
+        .and_then(serde_json::Value::as_f64)
+        .unwrap_or(1.);
+    #[derive(Debug)]
+    struct Seg {
+        label: String,
+        disabled: bool,
+        centre: Option<gpui_kit::Point<gpui_kit::Pixels>>,
+        why: Option<String>,
+    }
+    let segments: Vec<Seg> = tree["nodes"]
+        .as_object()
+        .expect("nodes")
+        .values()
+        .filter(|n| n["aria"]["role"] == "RadioButton")
+        .map(|n| {
+            let b: Vec<f64> = n["bounds"]
+                .as_array()
+                .map(|b| b.iter().filter_map(serde_json::Value::as_f64).collect())
+                .unwrap_or_default();
+            let centre = (b.len() == 4).then(|| {
+                point(
+                    px(((b[0] + b[2]) / 2. / scale) as f32),
+                    px(((b[1] + b[3]) / 2. / scale) as f32),
+                )
+            });
+            Seg {
+                label: n["aria"]["label"].as_str().unwrap_or_default().to_string(),
+                disabled: n["aria"]["disabled"] == true,
+                centre,
+                why: n["aria"]["description"].as_str().map(str::to_string),
+            }
+        })
+        .collect();
+    let regular = segments
+        .iter()
+        .find(|s| s.label == "Regular")
+        .expect("a Regular segment");
+    assert!(
+        regular.disabled,
+        "Regular is announced as disabled: {segments:?}"
+    );
+    assert_eq!(
+        regular.why.as_deref(),
+        Some("Not in this layout"),
+        "and says why"
+    );
+    assert!(
+        segments
+            .iter()
+            .filter(|s| s.label != "Regular")
+            .all(|s| !s.disabled && s.why.is_none()),
+        "only Regular: {segments:?}"
+    );
+    let at = regular.centre.expect("Regular's bounds");
+    vcx.simulate_click(at, Modifiers::none());
+    draw(vcx);
+    assert_eq!(chosen.get(), 0, "a click on Regular chooses nothing");
+    tab(vcx);
+    tab(vcx);
+    vcx.simulate_keystrokes("right");
+    vcx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
+    draw(vcx);
+    assert_eq!(chosen.get(), 2, "→ passes over Regular to Roomy");
+}
+
+/// The sidebar's backend switcher between two buttons.
+struct SwitcherBench {
+    chosen: Rc<Cell<usize>>,
+}
+
+impl Render for SwitcherBench {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        use conduit_components::views::sidebar::{BackendSlot, BackendSwitcher};
+        let chosen = self.chosen.clone();
+        let slot = |letters: &str, label: &str| BackendSlot {
+            letters: letters.to_string().into(),
+            label: label.to_string().into(),
+            dot: None,
+        };
+        div().size_full().child(
+            div()
+                .absolute()
+                .top(px(20.))
+                .left(px(20.))
+                .flex()
+                .gap(px(20.))
+                .child(IconButton::new("before", IconName::SquarePen, "New Chat"))
+                .child(
+                    BackendSwitcher::new(
+                        "history",
+                        "History",
+                        vec![
+                            slot("OI", "Open WebUI"),
+                            slot("H", "Hermes"),
+                            slot("D", "Direct"),
+                        ],
+                        self.chosen.get(),
+                    )
+                    .on_select(Rc::new(move |i, _, _| chosen.set(i))),
+                )
+                .child(IconButton::new("after", IconName::Settings, "Settings")),
+        )
+    }
+}
+
+/// The backend switcher is one Tab stop, as the segmented control it
+/// replaced: the arrows choose a backend and the ring follows the choice.
+#[gpui_kit::test]
+fn the_backend_switcher_is_one_stop_whose_arrows_choose(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        install(
+            ConduitTheme::new("conduit", false, DesignPrefs::default(), gpui_kit::black()),
+            cx,
+        );
+        cx.set_global(conduit_components::Strings::default());
+        cx.set_global(KeyboardAccess { all_controls: true });
+    });
+    let chosen = Rc::new(Cell::new(0));
+    let shared = chosen.clone();
+    let (view, vcx) = cx.add_window_view(move |_, _| SwitcherBench { chosen: shared });
+    draw(vcx);
+    tab(vcx);
+    let first = vcx.update(|window, cx| window.focused(cx));
+    tab(vcx);
+    let ring = |vcx: &mut VisualTestContext| vcx.debug_bounds("focus-ring").map(|b| b.origin.x);
+    let before = ring(vcx).expect("the chosen backend rings");
+    let press = |keys: &str, vcx: &mut VisualTestContext| {
+        vcx.simulate_keystrokes(keys);
+        vcx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
+        draw(vcx);
+    };
+    press("right", vcx);
+    assert_eq!(chosen.get(), 1, "→ chooses the next backend");
+    let after = ring(vcx).expect("the ring follows the choice");
+    assert!(after > before, "{after:?} after {before:?}");
+    press("end", vcx);
+    assert_eq!(chosen.get(), 2);
+    press("left", vcx);
+    assert_eq!(chosen.get(), 1);
+    // One stop: Tab goes on to Settings, then round to New Chat.
+    tab(vcx);
+    tab(vcx);
+    assert_eq!(vcx.update(|window, cx| window.focused(cx)), first);
 }
 
 #[gpui_kit::test]
@@ -402,6 +585,7 @@ impl Render for Rows {
             note: None,
             unread: false,
             unread_spoken: None,
+            pinned_spoken: None,
         };
         let hovered = RowState {
             hovered: true,
@@ -414,16 +598,16 @@ impl Render for Rows {
             .child(chat_row(
                 &row("plain"),
                 RowState::default(),
-                0.,
+                None,
                 vec![],
                 None,
                 &t,
             ))
-            .child(chat_row(&row("read-only"), hovered, 0., vec![], None, &t))
+            .child(chat_row(&row("read-only"), hovered, None, vec![], None, &t))
             .child(chat_row(
                 &row("with-more"),
                 hovered,
-                0.,
+                None,
                 vec![RowAction::new("more", IconName::Ellipsis, "More")],
                 None,
                 &t,
@@ -456,30 +640,34 @@ fn hovering_a_row_never_moves_its_date(cx: &mut TestAppContext) {
     assert_eq!(right(vcx, "with-more"), plain);
 }
 
-/// The chat toolbar as the main window draws it: a control at each end and
-/// the title capsule in the middle.
+/// The chat header as the main window draws it (`v3-chat-light`): the
+/// sidebar's glass toggle, the title block, a situational glass button and
+/// the glass pair.
 struct ToolbarBench;
 
 impl Render for ToolbarBench {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        use conduit_components::views::shell::{ChatToolbar, TitlePill};
-        div().size_full().child(
-            ChatToolbar::new("A chat", "Kestrel 8B")
-                .bare()
-                .leading(IconButton::new(
+        use conduit_components::views::primitives::{GlassButton, GlassPair, PairItem, TitleBlock};
+        use conduit_components::views::shell::MainHeader;
+        div().relative().size_full().child(
+            MainHeader::new("chat-toolbar", "Chat Toolbar")
+                .floating(true)
+                .leading(GlassButton::new(
                     "show-sidebar",
                     IconName::PanelLeft,
-                    "Show Sidebar",
+                    "Hide Sidebar",
                 ))
-                .pill(
-                    TitlePill::new("Kestrel 8B", "Model: Kestrel 8B").title(Some("A chat".into())),
-                )
-                .trailing(IconButton::new(
-                    "temporary-chat",
-                    IconName::CircleDashed,
-                    "Temporary Chat",
+                .title(TitleBlock::new("model-picker", "A chat", "Kestrel 8B"))
+                .trailing(GlassButton::new(
+                    "chat-computer",
+                    IconName::Monitor,
+                    "Computer",
                 ))
-                .trailing(IconButton::new("chat-more", IconName::Ellipsis, "More")),
+                .trailing(GlassPair::new(
+                    "chat-pair",
+                    PairItem::new("new-chat-toolbar", IconName::SquarePen, "New Chat"),
+                    PairItem::new("chat-more", IconName::Ellipsis, "More"),
+                )),
         )
     }
 }
@@ -497,10 +685,10 @@ fn tab_crosses_the_toolbar_left_to_right(cx: &mut TestAppContext) {
     });
     let (_, vcx) = cx.add_window_view(|_, _| ToolbarBench);
     draw(vcx);
-    // Reading order: the sidebar control, the title capsule (the model),
-    // then Temporary Chat and More, never the capsule after its right.
+    // Reading order: the sidebar's toggle, the title block (the model),
+    // then Computer, New Chat and More, never the title after its right.
     let mut xs = vec![];
-    for _ in 0..4 {
+    for _ in 0..5 {
         tab(vcx);
         let ring = vcx.debug_bounds("focus-ring").expect("a focus ring");
         xs.push(f32::from(ring.origin.x));
@@ -536,7 +724,7 @@ impl Render for SearchBench {
             Rc::new(move |_, _, _| cleared.set(cleared.get() + 1));
         div().size_full().child(
             SidebarFrame::new(div(), synced, account)
-                .search(div().child("tides"))
+                .search(div().child("tides"), true, false)
                 .on_clear_search(self.clear.then_some(handler)),
         )
     }
@@ -636,5 +824,46 @@ fn a_form_label_sits_on_its_fields_first_line(cx: &mut TestAppContext) {
             + row.control_height
             - 4.,
         row.row_height + 16.
+    );
+}
+
+/// A click in the category list selects without a keyboard focus ring;
+/// the arrows that follow bring the ring (it marks keyboard focus).
+#[gpui_kit::test]
+fn a_click_in_the_settings_list_leaves_no_focus_ring(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        install(
+            ConduitTheme::new("conduit", false, DesignPrefs::default(), gpui_kit::black()),
+            cx,
+        );
+        cx.set_global(conduit_components::Strings::default());
+        cx.set_global(KeyboardAccess { all_controls: true });
+    });
+    let selected = Rc::new(Cell::new(3));
+    let shared = selected.clone();
+    let (view, vcx) = cx.add_window_view(move |_, _| Pages { selected: shared });
+    draw(vcx);
+    let row = vcx
+        .debug_bounds("settings-selection")
+        .expect("the selection");
+    vcx.simulate_click(row.center(), Modifiers::none());
+    vcx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
+    draw(vcx);
+    assert!(
+        vcx.debug_bounds("key-selection").is_none(),
+        "a click left a ring"
+    );
+    vcx.simulate_keystrokes("down");
+    vcx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
+    draw(vcx);
+    assert_eq!(
+        selected.get(),
+        4,
+        "the click focused the list for the arrows"
+    );
+    assert!(
+        vcx.debug_bounds("key-selection").is_some(),
+        "the keyboard shows the ring"
     );
 }

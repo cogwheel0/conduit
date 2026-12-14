@@ -3,6 +3,8 @@ import 'dart:ui' show SemanticsAction;
 
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/features/chat/composer/composer_busy.dart'
+    show composerRedirectOfferedProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit/features/chat/widgets/composer_overflow_menu.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
@@ -10,6 +12,11 @@ import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:material_ui/material_ui.dart';
@@ -224,6 +231,152 @@ void main() {
       isTrue,
     );
   });
+
+  for (final offered in [true, false]) {
+    testWidgets('with Redirect offered, Steer opens a menu of Steer and '
+        'Redirect; without it, Steer is a plain pill (offered: $offered)', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await _pumpComposer(
+        tester,
+        capabilities: const HermesCapabilities(),
+        desktopGateway: true,
+        turnState: HermesDesktopTurnState.running,
+        redirectOffered: offered,
+      );
+      await tester.enterText(find.byType(TextField), 'Plan two days instead');
+      await tester.pump();
+
+      final en = lookupAppLocalizations(const Locale('en'));
+      final steer = find.byKey(const ValueKey('composer-hermes-steer'));
+      expect(steer, findsOneWidget);
+      expect(find.text(en.hermesTurnSendNext), findsOneWidget);
+      expect(find.text(en.hermesTurnRedirect), findsNothing);
+      expect(
+        find.byKey(const ValueKey('composer-hermes-steer-menu-arrow')),
+        offered ? findsOneWidget : findsNothing,
+      );
+      expect(
+        tester.getSemantics(steer).getSemanticsData().hint,
+        offered ? en.hermesTurnSteerMenuHint : en.hermesTurnSteerDetail,
+      );
+
+      await tester.tap(steer);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(en.hermesTurnRedirect),
+        offered ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.text(en.hermesTurnRedirectDetail),
+        offered ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.text(en.hermesTurnSteerDetail),
+        offered ? findsOneWidget : findsNothing,
+      );
+      semantics.dispose();
+    });
+  }
+
+  for (final switched in [false, true]) {
+    testWidgets("a pick in Steer's menu acts only for the chat that opened "
+        'it (another chat on screen meanwhile: $switched)', (tester) async {
+      final service = HermesDesktopApiService(
+        config: HermesConfig(
+          enabled: true,
+          baseUrl: 'https://hermes.example',
+          mode: HermesBackendMode.desktopGateway,
+          desktopAuthKind: HermesDesktopAuthKind.legacyToken,
+          desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
+        ),
+        dio: Dio()..httpClientAdapter = _Unanswered(),
+      );
+      addTearDown(service.close);
+      await _pumpComposer(
+        tester,
+        capabilities: const HermesCapabilities(),
+        desktopGateway: true,
+        turnState: HermesDesktopTurnState.running,
+        redirectOffered: true,
+        isStreaming: true,
+        overrides: [hermesApiServiceProvider.overrideWithValue(service)],
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ModernChatInput)),
+      );
+      void show(String session) {
+        container
+            .read(activeConversationProvider.notifier)
+            .set(_hermesChat(session));
+        container.read(hermesActiveSessionProvider.notifier).set(session);
+      }
+
+      show('stored-1');
+      await tester.enterText(find.byType(TextField), 'Plan two days instead');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('composer-hermes-steer')));
+      await tester.pumpAndSettle();
+      if (switched) {
+        // Another chat comes on screen with a draft of its own.
+        show('stored-2');
+        await tester.pump();
+        await tester.enterText(find.byType(TextField), 'Book a table');
+        await tester.pump();
+      }
+      final en = lookupAppLocalizations(const Locale('en'));
+      await tester.tap(find.text(en.hermesTurnRedirect));
+      await tester.pumpAndSettle();
+
+      // A Redirect that went out waits on Hermes, which never answers here:
+      // the turn's controls stay off until it does.
+      final sendNext = tester.widget<Semantics>(
+        find.byKey(const ValueKey('composer-hermes-send-next')),
+      );
+      expect(sendNext.properties.enabled, switched);
+    });
+  }
+
+  // The narrowest phone (320 points) at the largest accessibility text size,
+  // in every language: Steer and Send Next stay clear of Stop, with or
+  // without Steer's menu arrow, and nothing overflows.
+  for (final locale in AppLocalizations.supportedLocales) {
+    for (final offered in [true, false]) {
+      testWidgets('the busy row fits 320 points at the largest text size '
+          '($locale, menu: $offered)', (tester) async {
+        tester.view
+          ..physicalSize = const Size(960, 2100)
+          ..devicePixelRatio = 3;
+        tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await _pumpComposer(
+          tester,
+          capabilities: const HermesCapabilities(),
+          desktopGateway: true,
+          turnState: HermesDesktopTurnState.running,
+          redirectOffered: offered,
+          locale: locale,
+        );
+        await tester.enterText(find.byType(TextField), 'Plan two days');
+        await tester.pump();
+
+        final stop = tester.getRect(
+          find.byKey(const ValueKey('primary-btn-stop')),
+        );
+        final controls = tester.getRect(
+          find.byKey(const ValueKey('composer-busy-controls')),
+        );
+        expect(stop.right, lessThanOrEqualTo(320));
+        expect(controls.right, lessThanOrEqualTo(stop.left));
+        expect(
+          find.byKey(const ValueKey('composer-hermes-steer')),
+          findsOneWidget,
+        );
+      });
+    }
+  }
 }
 
 class _DesktopHermesConfigController extends HermesConfigController {
@@ -245,8 +398,12 @@ Future<void> _pumpComposer(
   VoidCallback? onCameraCapture,
   VoidCallback? onWebAttachment,
   bool desktopGateway = false,
+  HermesDesktopTurnState turnState = HermesDesktopTurnState.unsupportedGateway,
+  bool redirectOffered = false,
+  Locale? locale,
   bool isStreaming = false,
   bool notesEnabled = false,
+  List<Override> overrides = const [],
 }) async {
   assert((capabilities == null) != (pendingCapabilities == null));
 
@@ -257,9 +414,10 @@ Future<void> _pumpComposer(
         if (desktopGateway) ...[
           hermesConfigProvider.overrideWith(_DesktopHermesConfigController.new),
           hermesDesktopTurnStateProvider.overrideWith(
-            (_) => Stream.value(HermesDesktopTurnState.unsupportedGateway),
+            (_) => Stream.value(turnState),
           ),
         ],
+        composerRedirectOfferedProvider.overrideWithValue(redirectOffered),
         isChatStreamingProvider.overrideWithValue(isStreaming),
         hermesCapabilitiesProvider.overrideWith(
           (ref) => pendingCapabilities ?? Future.value(capabilities!),
@@ -267,6 +425,7 @@ Future<void> _pumpComposer(
         apiServiceProvider.overrideWithValue(null),
         webSearchAvailableProvider.overrideWithValue(true),
         imageGenerationAvailableProvider.overrideWithValue(true),
+        ...overrides,
         if (notesEnabled) ...[
           notesFeatureEnabledProvider.overrideWith(
             _EnabledNotesFeatureNotifier.new,
@@ -277,6 +436,7 @@ Future<void> _pumpComposer(
         ],
       ],
       child: MaterialApp(
+        locale: locale,
         localizationsDelegates: conduitLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
@@ -301,4 +461,28 @@ Future<void> _pumpComposer(
 final class _EnabledNotesFeatureNotifier extends NotesFeatureEnabledNotifier {
   @override
   bool build() => true;
+}
+
+/// A Hermes session's own chat.
+Conversation _hermesChat(String session) => markNativeHermesConversation(
+  Conversation(
+    id: 'local:hermes_$session',
+    title: 'Weekend plan',
+    createdAt: DateTime.utc(2026, 12, 1),
+    updatedAt: DateTime.utc(2026, 12, 1),
+    metadata: {'hermesSessionId': session},
+  ),
+);
+
+/// An HTTP client whose requests Hermes never answers.
+final class _Unanswered implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) => Completer<ResponseBody>().future;
+
+  @override
+  void close({bool force = false}) {}
 }

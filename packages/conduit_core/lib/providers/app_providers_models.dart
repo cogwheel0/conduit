@@ -85,6 +85,7 @@ Model? unpickedSendModelAmong(
 @Riverpod(keepAlive: true)
 class Models extends _$Models {
   bool _terminalDirectDiscoveryNeedsReconciliation = false;
+  int _hermesDesktopMerges = 0;
   final ListLoads _loads = ListLoads();
   OpenWebUiCacheOwnershipSnapshot? _warmRefreshOwnership;
 
@@ -125,17 +126,15 @@ class Models extends _$Models {
       }
     }
     if (hermesUsable && hermesMode == HermesBackendMode.desktopGateway) {
-      try {
-        await ref.watch(hermesDesktopModelsProvider.future);
-      } catch (error, stackTrace) {
-        DebugLogger.error(
-          'desktop-discovery-failed',
-          scope: 'models/hermes',
-          error: error,
-          stackTrace: stackTrace,
-        );
-      }
-      if (!current()) return const <Model>[];
+      // Not waited for: a slow or unreachable gateway must not hold the main
+      // backend's models (and the default model and sends waiting on them).
+      // Listened, not watched: an arrival that retired a build in flight
+      // leaves a reader's `future` waiting on a rebuild Riverpod does not
+      // schedule while nothing listens to this provider.
+      ref.listen<AsyncValue<List<Model>>>(
+        hermesDesktopModelsProvider,
+        _handleHermesDesktopModels,
+      );
     }
     final directModels = ref.watch(
       directModelDiscoveryProvider.select((value) {
@@ -381,6 +380,7 @@ class Models extends _$Models {
     List<Model> models, {
     bool deferDirectSelection = false,
   }) {
+    final mergesAtReturn = _hermesDesktopMerges;
     unawaited(
       Future<void>(() {
         if (ref.mounted) {
@@ -389,8 +389,10 @@ class Models extends _$Models {
           if (reconcileTerminalDiscovery) {
             _terminalDirectDiscoveryNeedsReconciliation = false;
           }
+          // A gateway list merged since then is in the list published now.
+          final merged = _hermesDesktopMerges != mergesAtReturn;
           _reconcileLocalSelection(
-            models,
+            merged ? state.value ?? models : models,
             deferDirectSelection:
                 deferDirectSelection && !reconcileTerminalDiscovery,
           );
@@ -502,7 +504,8 @@ class Models extends _$Models {
         return models;
       }
 
-      if (_keepsLocalModelBesideLibreChat(ref, currentSelected)) {
+      if (_keepsLocalModelBesideLibreChat(ref, currentSelected) ||
+          _awaitsHermesDesktopList(currentSelected)) {
         return models;
       }
       final replacement = _accountlessSelection(
@@ -543,6 +546,7 @@ class Models extends _$Models {
     if (deferDirectSelection && isLocallyMintedDirectModel(currentSelected)) {
       return models;
     }
+    if (_awaitsHermesDesktopList(currentSelected)) return models;
 
     final matching = models
         .where((model) => model.id == currentSelected.id)
@@ -580,6 +584,81 @@ class Models extends _$Models {
     return models;
   }
 
+  void _handleHermesDesktopModels(
+    AsyncValue<List<Model>>? previous,
+    AsyncValue<List<Model>> next,
+  ) {
+    if (next.isLoading) return;
+    if (next.hasError) {
+      DebugLogger.error(
+        'desktop-discovery-failed',
+        scope: 'models/hermes',
+        error: next.error,
+        stackTrace: next.stackTrace,
+      );
+    }
+    _mergeHermesDesktopModels();
+  }
+
+  /// Puts the gateway's current list into the list shown. A build in flight
+  /// may have read the gateway before its list arrived: merged once it lands.
+  void _mergeHermesDesktopModels() {
+    final listed = state;
+    if (listed.isLoading) {
+      unawaited(
+        future.then<void>((_) {
+          if (ref.mounted) _mergeHermesDesktopModels();
+        }, onError: (Object _, StackTrace _) {}),
+      );
+      return;
+    }
+    // A failed load stays reported; the next build lists the gateway's.
+    if (listed.hasError || !listed.hasValue) return;
+    final directDiscovery = ref.read(directModelDiscoveryProvider);
+    final merged = _reconcileLocalSelection(
+      _withLocalModels(
+        listed.requireValue
+            .where(
+              (model) =>
+                  !isHermesModel(model) &&
+                  !isLocallyMintedDirectModel(model) &&
+                  !isLibreChatModel(model),
+            )
+            .toList(growable: false),
+      ),
+      deferDirectSelection:
+          directDiscovery.isLoading && !directDiscovery.hasValue,
+    );
+    _hermesDesktopMerges++;
+    state = AsyncData<List<Model>>(merged);
+    // The chosen gateway model takes the options the gateway lists now.
+    final selected = ref.read(selectedModelProvider);
+    if (selected == null || !isHermesModel(selected)) return;
+    final fresh = merged
+        .where((model) => isHermesModel(model) && model.id == selected.id)
+        .firstOrNull;
+    if (fresh != null && fresh != selected) {
+      ref.read(selectedModelProvider.notifier).set(fresh);
+    }
+  }
+
+  /// Whether [current] is a model the Desktop gateway offered and the
+  /// gateway's list is on its way with none in hand (a cold start, a
+  /// reconnect): it stays chosen until the list says whether it still is.
+  bool _awaitsHermesDesktopList(Model? current) {
+    if (current == null ||
+        !isHermesModel(current) ||
+        current.id == kHermesDefaultModelId) {
+      return false;
+    }
+    final config = ref.read(hermesConfigProvider);
+    if (!config.isUsable || config.mode != HermesBackendMode.desktopGateway) {
+      return false;
+    }
+    final discovery = ref.read(hermesDesktopModelsProvider);
+    return discovery.isLoading && discovery.asData == null;
+  }
+
   void _clearHermesSelection() {
     final currentSelected = ref.read(selectedModelProvider);
     if (currentSelected == null || !isHermesModel(currentSelected)) return;
@@ -612,18 +691,8 @@ class Models extends _$Models {
     final hermesConfig = ref.read(hermesConfigProvider);
     if (hermesConfig.isUsable &&
         hermesConfig.mode == HermesBackendMode.desktopGateway) {
+      // Asked again but not waited for: its list joins when it arrives.
       ref.invalidate(hermesDesktopModelsProvider);
-      try {
-        await ref.read(hermesDesktopModelsProvider.future);
-      } catch (error, stackTrace) {
-        DebugLogger.error(
-          'desktop-discovery-refresh-failed',
-          scope: 'models/hermes',
-          error: error,
-          stackTrace: stackTrace,
-        );
-      }
-      if (!ref.mounted || !load.isNewest) return;
     }
     // LibreChat's catalog is fetched again too: models, agents or specs
     // added on the server since show up without restarting.
@@ -719,7 +788,9 @@ class Models extends _$Models {
         // A coding agent is listed by its terminal, never in this list.
         // terminalAgentSelectionGuardProvider drops it when its terminal is
         // switched or the server stops offering it.
-        if (currentSelected.isHidden || isTerminalAgentModel(currentSelected)) {
+        if (currentSelected.isHidden ||
+            isTerminalAgentModel(currentSelected) ||
+            _awaitsHermesDesktopList(currentSelected)) {
           return;
         }
         try {

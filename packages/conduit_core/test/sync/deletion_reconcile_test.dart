@@ -135,6 +135,7 @@ void main() {
   late ConversationLocks locks;
   late FakeSyncClock clock;
   late DeletionReconcile reconcile;
+  late List<String> purgedIds;
 
   setUp(() {
     server = FakeOpenWebUiServer(nowEpochSeconds: () => 7000);
@@ -142,11 +143,13 @@ void main() {
     db = AppDatabase(NativeDatabase.memory());
     locks = ConversationLocks();
     clock = FakeSyncClock()..now = 1_000_000;
+    purgedIds = <String>[];
     reconcile = DeletionReconcile(
       client: client,
       db: db,
       locks: locks,
       clock: clock,
+      onPurged: purgedIds.add,
     );
   });
 
@@ -398,6 +401,8 @@ void main() {
       check(result.candidates).equals(1);
       check(await db.chatsDao.getChat('ghost')).isNull();
       check(await db.chatsDao.getChat('alive')).isNotNull();
+      // What else holds something of it is told which chat went.
+      check(purgedIds).deepEquals(<String>['ghost']);
       final ops = await db.outboxDao.pendingForChat('ghost');
       check(ops).isEmpty();
     });

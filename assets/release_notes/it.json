@@ -395,6 +395,37 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.4",
+      "title": "Novità",
+      "intro": "Ciao! Open WebUI 0.14.0 è supportato. Eliminare una cartella ora mantiene le chat e le note al suo interno, e uscire da un account non fa più uscire dagli altri. Le chat Hermes lunghe si aprono sui messaggi più recenti, le chiamate vocali hanno un pulsante Smetti di parlare e l'app si avvia più in fretta.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.14.0: l'app funziona senza avviso di compatibilità. Risposte, Interrompi, titoli, tag ed elenchi di attività funzionano con le nuove route del server, le attività pianificate si possono di nuovo creare e modificare, e la risposta di un modello in un canale cresce mentre viene scritta. Le notifiche delle risposte richiedono l'ultima funzione Conduit Push, che le impostazioni push offrono al tuo admin come aggiornamento. I calendari sottoscritti sono di sola lettura, come stabilisce il server.",
+          "icon": "direct"
+        },
+        {
+          "text": "Cartelle e condivisione: eliminare una cartella dalla barra laterale ora mantiene le chat e le note al suo interno, mentre prima venivano eliminate anche sul server. Una chat scritta in una cartella eliminata prima dell'invio arriva al server fuori da ogni cartella. Aperto dalla barra laterale, il foglio di condivisione mostra il link già esistente di una chat, così Copia link non lo aggiorna più senza dirlo. Le chat Open WebUI hanno Duplica chat nei loro menu.",
+          "icon": "direct"
+        },
+        {
+          "text": "Account e memoria: l'uscita cancella prima l'account da questo dispositivo, così cambiare account o aggiungere un server nel frattempo non fa più uscire dagli altri account, e l'account lasciato resta disconnesso. La memoria segue l'impostazione predefinita del server finché non scegli tu, e la pagina Memoria dice quando il server ha disattivato le memorie invece di restare in caricamento. Un account LibreChat mantiene la scheda Chat quando è configurato anche Hermes.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: le chat lunghe si aprono sui messaggi più recenti, con Mostra precedenti per quelli più vecchi, e una chat del bot con un ultimo turno lungo si apre senza una lunga attesa. La ricerca nella scheda Hermes ora trova le chat e dice quando si possono cercare solo i titoli. Una risposta che finisce mentre la sua chat si apre compare invece di Sta pensando… con Interrompi, e un gateway irraggiungibile viene segnalato subito. Una connessione che accede tramite la dashboard può Passare ad Accedi con Hermes senza essere eliminata.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Voce: le chiamate hanno un pulsante Smetti di parlare mentre l'assistente parla, e su Android le chiamate con il riconoscimento vocale del server continuano ad ascoltare dopo il primo turno. L'opzione Interrompi delle chiamate è disattivata con il riconoscimento vocale del server e spiega che richiede il riconoscimento sul dispositivo. Android indica per ogni voce del dispositivo Sul dispositivo o Richiede rete, e una chiamata avvisa quando la modalità Risparmio energetico potrebbe bloccare il riconoscimento vocale.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chat: l'app si avvia più in fretta, e le risposte lunghe richiedono meno elaborazione mentre arrivano e quando finiscono. Un prompt che condividi o invii da Comandi Rapidi va nella nuova chat invece di sostituire la bozza di un'altra chat. Le connessioni dirette aspettano fino a 30 minuti che un modello locale lento inizi a rispondere. Il testo del foglio del ragionamento (Ha pensato per …) si può selezionare e copiare. Su iPhone, il pannello degli allegati è alto quanto la tastiera e le sue righe restano leggibili, e su alcuni iPhone, come il 13 mini, la barra laterale non lascia più uno spazio vuoto accanto al tuo avatar. Su Android, il pulsante del profilo continua ad aprire le Impostazioni.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

@@ -21,10 +21,12 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'native_stt_service.dart';
+import 'voice_input_permissions.dart';
 
 import 'package:conduit_core/features/chat/services/server_vad_recorder.dart';
 
 export 'package:conduit_core/voice/voice_events.dart' show VoiceTranscriptEvent;
+export 'voice_input_permissions.dart';
 
 part 'voice_input_service.g.dart';
 
@@ -298,13 +300,15 @@ class VoiceInputService implements VoiceModeInput {
   }
 
   @override
-  Future<bool> checkPermissions() async {
-    final micGranted = await _ensureMicrophonePermission();
-    if (!micGranted) {
-      return false;
-    }
-    return true;
-  }
+  Future<bool> checkPermissions() => ensureMicrophonePermission();
+
+  /// Why listening could not start, where the person refused it for the
+  /// app ([readVoiceInputRefusal]).
+  Future<VoiceInputRefusal?> refusal() =>
+      readVoiceInputRefusal(deviceRecognizer: willUseNativeLocalStt);
+
+  /// Opens the app's own page in the system's Settings.
+  Future<bool> openSystemSettings() => openAppSettings();
 
   @override
   bool get isListening => _isListening;
@@ -498,7 +502,13 @@ class VoiceInputService implements VoiceModeInput {
           ? 'Speech recognition failed'
           : message,
     );
-    _reportRecognitionError(error is NativeSttException ? error : exception);
+    final reported = switch (error) {
+      NativeSttException(code: 'ANDROID_SPEECH_POWER_SAVE') =>
+        VoiceInputPowerSaveException(error.toString()),
+      NativeSttException() => error,
+      _ => exception,
+    };
+    _reportRecognitionError(reported);
     unawaited(_stopListening());
   }
 
@@ -510,33 +520,6 @@ class VoiceInputService implements VoiceModeInput {
     final transcriptController = _transcriptEventController;
     if (transcriptController != null && !transcriptController.isClosed) {
       transcriptController.addError(error);
-    }
-  }
-
-  Future<bool> _ensureMicrophonePermission() async {
-    try {
-      final status = await Permission.microphone.status;
-      if (status.isGranted) {
-        return true;
-      }
-      // On a fresh install iOS reports the "not determined" state as denied.
-      // Actively request so the system permission dialog is surfaced instead
-      // of silently failing the voice flow. A permanently denied permission
-      // simply returns its current status without re-prompting.
-      return await requestMicrophonePermission();
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// Requests microphone permission if not already granted.
-  /// Returns true if permission is granted, false otherwise.
-  Future<bool> requestMicrophonePermission() async {
-    try {
-      final status = await Permission.microphone.request();
-      return status.isGranted;
-    } catch (_) {
-      return false;
     }
   }
 
@@ -941,6 +924,21 @@ class VoiceInputService implements VoiceModeInput {
     await _stopListening();
   }
 
+  /// Whether the stop under way keeps nothing of what was heard.
+  bool _discardOnStop = false;
+
+  /// Stops listening and keeps nothing of what was heard: the server
+  /// engine's audio is not sent to be transcribed, and no words come,
+  /// whoever listens for them.
+  Future<void> cancelListening() async {
+    _discardOnStop = true;
+    try {
+      await stopListening();
+    } finally {
+      _discardOnStop = false;
+    }
+  }
+
   /// Prepares the current recognizer for a response-wait handoff. Returns true
   /// when the live server recorder already owns discard-only capture.
   @override
@@ -1014,6 +1012,7 @@ class VoiceInputService implements VoiceModeInput {
   Future<void> _stopActiveListening({
     required bool holdServerRecorderForResponseWait,
   }) async {
+    final discard = _discardOnStop;
     _autoStopTimer?.cancel();
     _autoStopTimer = null;
     _cancelNativeDictationSettle();
@@ -1031,7 +1030,10 @@ class VoiceInputService implements VoiceModeInput {
         hasTranscriptEventConsumer:
             _transcriptEventController?.hasListener ?? false,
       );
-      if (samples != null && samples.isNotEmpty && shouldProcessSamples) {
+      if (!discard &&
+          samples != null &&
+          samples.isNotEmpty &&
+          shouldProcessSamples) {
         await _transcribeWithStatus(samples);
       }
     } else {
@@ -1041,7 +1043,8 @@ class VoiceInputService implements VoiceModeInput {
       _completedTranscriptIsSendable =
           _currentText.trim().isNotEmpty && _receivedFinalResult;
       _isListening = false;
-      if (_currentText.isNotEmpty &&
+      if (!discard &&
+          _currentText.isNotEmpty &&
           (!wasUsingNativeLocalStt || !_receivedFinalResult)) {
         _textStreamController?.add(_currentText);
       }

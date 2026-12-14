@@ -24,6 +24,15 @@
 //!   manual models, the Responses API, the history location, a connection
 //!   kept in Open WebUI, Ollama's models, an MCP server signed in with OAuth
 //!   and its tool called, and web search reaching the request ([`direct`]).
+//! * `attachments-direct`: signed in to the local Open WebUI with the fake
+//!   model saved as a Direct connection, a Direct chat's files are held on
+//!   this Mac and reach the Direct endpoint (the picture matched by its
+//!   SHA-256) while the server's file list does not grow; an Open WebUI
+//!   file is left out of a message to the Direct model ([`attachments`]).
+//! * `attachments-librechat`: signed in to the local Open WebUI (with the
+//!   fake model as a Direct connection) and the fake LibreChat: a LibreChat
+//!   model's file reaches the fake LibreChat alone, and a Direct or Open
+//!   WebUI one never does ([`attachments_librechat`]).
 //! * `hermes`: a fresh profile, Hermes in API-server mode against the fake
 //!   Hermes server (`FAKE_HERMES_URL`, `FAKE_HERMES_KEY`), Test, Save, and
 //!   the Hermes-only main frame.
@@ -108,17 +117,21 @@ mod actions;
 mod agents;
 mod apple;
 mod apps_leftovers;
+mod attachments;
+mod attachments_librechat;
 mod calendar;
 mod channels;
 mod chat;
 mod chat_settings;
 mod composer;
+mod context;
 mod continue_shared;
 mod dictation;
 mod direct;
 mod hermes_admin;
 mod hermes_cards;
 mod hermes_extras;
+mod hermes_read;
 mod hermes_rooms;
 mod hermes_sessions;
 mod integration;
@@ -139,6 +152,7 @@ mod servers;
 mod settings;
 mod share;
 pub mod shell;
+mod sidebar_folders;
 mod sign_in;
 mod tasks;
 mod terminal;
@@ -285,6 +299,38 @@ impl E2eInputs {
         self.get("OWUI_MODEL")
             .unwrap_or_else(|| "fake-model".into())
     }
+}
+
+/// Why this run's pass was skipped, when it was: it needs a rig this run
+/// does not have. The verdict then says SKIPPED, not passed.
+static SKIPPED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Skips the whole pass for `reason` (what to run instead): it is neither
+/// passed nor failed.
+pub(crate) fn skip_pass(reason: &str) -> bool {
+    println!("SMOKE e2e skip {reason}");
+    if let Ok(mut skipped) = SKIPPED.lock() {
+        *skipped = Some(reason.to_string());
+    }
+    true
+}
+
+/// The reason the pass was skipped, if it was.
+pub(crate) fn skipped() -> Option<String> {
+    SKIPPED.lock().ok().and_then(|s| s.clone())
+}
+
+/// A tag unique to this run (the app's start, in milliseconds): a pass puts
+/// it in what it posts, and looks for exactly that, so an earlier run's
+/// message of the same words never passes for this run's.
+pub(crate) fn run_tag() -> &'static str {
+    static TAG: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    TAG.get_or_init(|| {
+        let ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        format!("r{ms}")
+    })
 }
 
 /// Where `tool/local_owui/owui.sh` writes its env file: `CONDUIT_OWUI_ENV`,
@@ -463,156 +509,8 @@ async fn settle(cx: &mut AsyncApp, ms: u64) {
         .await;
 }
 
-/// Roles a VoiceOver user operates (as in the gallery's check).
-const CONTROL_ROLES: &[&str] = &[
-    "Button",
-    "CheckBox",
-    "Switch",
-    "RadioButton",
-    "TextInput",
-    "MultilineTextInput",
-    "SearchInput",
-    "PasswordInput",
-    "ComboBox",
-    "Link",
-    "MenuItem",
-    "Tab",
-    "ListBoxOption",
-    "TreeItem",
-    "Slider",
-];
-
-/// Activates accessibility on `handle`, reads GPUI's AccessKit tree, and
-/// checks every control has a label; writes `<dir>/ax/<name>.json`.
-/// Returns the labelled controls, and the labelled headings, as
-/// `role:label`, followed by their states in brackets when they have any
-/// (`TreeItem:Garden [selected, expanded, focused]`).
-/// Controls without a label any [`ax`] check has found in this run.
-static UNLABELLED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// How many controls without a label this run's [`ax`] checks found.
-pub(crate) fn unlabelled_seen() -> usize {
-    UNLABELLED.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-pub(crate) async fn ax(
-    handle: AnyWindowHandle,
-    name: &str,
-    dir: &Path,
-    cx: &mut AsyncApp,
-) -> Vec<String> {
-    let ptr = cx.update(|cx| {
-        handle
-            .update(cx, |_, window, _| cw::macos::ns_window_ptr(window))
-            .ok()
-            .flatten()
-    });
-    if let Some(ptr) = ptr {
-        // SAFETY: this process's live NSWindow, on the main thread.
-        unsafe { capture::activate_accessibility(ptr) };
-    }
-    let mut tree = None;
-    for _ in 0..20 {
-        settle(cx, 150).await;
-        tree = cx.update(|cx| {
-            handle
-                .update(cx, |_, window, _| {
-                    window.refresh();
-                    window.debug_a11y_tree_json()
-                })
-                .ok()
-                .flatten()
-        });
-        if tree.as_ref().is_some_and(|t| t.contains("\"Button\"")) {
-            break;
-        }
-    }
-    let parsed = tree.as_deref().map(serde_json::from_str::<Value>);
-    let Some(Ok(tree)) = parsed else {
-        // Say why, and keep what came, for the next look.
-        let why = match &parsed {
-            None => "no tree".to_string(),
-            Some(Err(e)) => e.to_string(),
-            Some(Ok(_)) => String::new(),
-        };
-        if let Some(raw) = &tree {
-            let out = dir.join("ax");
-            std::fs::create_dir_all(&out).ok();
-            std::fs::write(out.join(format!("{name}.raw.json")), raw).ok();
-        }
-        ok(&format!("ax {name}: tree ({why})"), false);
-        return vec![];
-    };
-    let mut controls = vec![];
-    let mut failures = vec![];
-    // The node VoiceOver hears as focused: a list's or group's current row
-    // or option when it names one, else the focused element.
-    let focused = tree
-        .get("active_descendant_focus")
-        .and_then(Value::as_str)
-        .or_else(|| tree.get("gpui_focus").and_then(Value::as_str))
-        .map(str::to_string);
-    if let Some(nodes) = tree.get("nodes").and_then(Value::as_object) {
-        for (key, node) in nodes {
-            let aria = node.get("aria").cloned().unwrap_or(Value::Null);
-            let role = aria.get("role").and_then(Value::as_str).unwrap_or("");
-            let label = aria
-                .get("label")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            let control = CONTROL_ROLES.contains(&role);
-            if !control && !(role == "Heading" && !label.is_empty()) {
-                continue;
-            }
-            if control && label.is_empty() {
-                let id = node
-                    .get("element_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or(key);
-                failures.push(format!("{role} {id} has no label"));
-            }
-            let mut states = vec![];
-            if aria.get("selected").and_then(Value::as_bool) == Some(true) {
-                states.push("selected");
-            }
-            match aria.get("expanded").and_then(Value::as_bool) {
-                Some(true) => states.push("expanded"),
-                Some(false) => states.push("collapsed"),
-                None => {}
-            }
-            if focused.as_deref() == Some(key.as_str()) {
-                states.push("focused");
-            }
-            if states.is_empty() {
-                controls.push(format!("{role}:{label}"));
-            } else {
-                controls.push(format!("{role}:{label} [{}]", states.join(", ")));
-            }
-        }
-    }
-    controls.sort();
-    UNLABELLED.fetch_add(failures.len(), std::sync::atomic::Ordering::Relaxed);
-    let out = dir.join("ax");
-    std::fs::create_dir_all(&out).ok();
-    let report = json!({"screen": name, "controls": controls, "failures": failures});
-    std::fs::write(
-        out.join(format!("{name}.json")),
-        serde_json::to_vec_pretty(&report).unwrap_or_default(),
-    )
-    .ok();
-    println!(
-        "SMOKE ax {name}: {} controls, {} unlabelled",
-        controls.len(),
-        failures.len()
-    );
-    ok(
-        &format!("ax {name} labelled"),
-        failures.is_empty() && !controls.is_empty(),
-    );
-    controls
-}
+mod ax_dump;
+pub(crate) use ax_dump::{CONTROL_ROLES, ax, unlabelled_seen};
 
 fn has(controls: &[String], role: &str, label_contains: &str) -> bool {
     controls
@@ -853,7 +751,7 @@ async fn native_sheet(handle: AnyWindowHandle, dir: &Path, cx: &mut AsyncApp) ->
     let l10n = cx.update(|cx| crate::l10n::ActiveL10n::l10n(cx).clone());
     let spec = SheetSpec::new(
         l10n.accounts_sign_out_confirm_title("Avery Example"),
-        l10n.accounts_sign_out_confirm_message(),
+        l10n.accounts_sign_out_confirm_message_here(),
         l10n.sign_out(),
         l10n.cancel(),
     )
@@ -889,6 +787,9 @@ pub async fn run(inputs: E2eInputs, dir: PathBuf, cx: &mut AsyncApp) -> bool {
         "sso" => sso(&inputs, &dir, cx).await,
         "direct" => direct(&inputs, &dir, cx).await,
         "direct-advanced" => direct::run(&inputs, &dir, cx).await,
+        "attachments-direct" => attachments::run(&inputs, &dir, cx).await,
+        "context-backends" => context::run(&inputs, &dir, cx).await,
+        "attachments-librechat" => attachments_librechat::run(&inputs, &dir, cx).await,
         "apple" => apple::run(&inputs, &dir, cx).await,
         "hermes" => hermes(&inputs, &dir, cx).await,
         "hermes-sessions" => hermes_sessions::run_scenario(&inputs, &dir, cx).await,
@@ -907,7 +808,7 @@ pub async fn run(inputs: E2eInputs, dir: PathBuf, cx: &mut AsyncApp) -> bool {
         "composer" => composer::run(&inputs, &dir, cx).await,
         "chat-settings" => chat_settings::run(&inputs, &dir, cx).await,
         "shell" | "shell-notify" | "shell-close" => shell::run(&inputs, &dir, cx).await,
-        "share" | "share-system" => share::run(&inputs, &dir, cx).await,
+        "share" | "share-system" | "share-limited" => share::run(&inputs, &dir, cx).await,
         "offline-setup" => offline::setup(&inputs, &dir, cx).await,
         "offline" => offline::run(&inputs, &dir, cx).await,
         "settings" => settings::run(&inputs, &dir, cx).await,
@@ -1379,6 +1280,8 @@ async fn hermes(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     settle(cx, 800).await;
     shoot_main(dir, "main-hermes-only", cx).await;
     settings_tab(Tab::Hermes, dir, "settings-hermes-saved", cx).await;
+    let key = inputs.get("FAKE_HERMES_KEY").unwrap_or_default();
+    pass &= hermes_read::mark_all(base.trim_end_matches("/v1"), &key, dir, cx).await;
     pass
 }
 
@@ -1505,21 +1408,15 @@ async fn multiple_selection(main: AnyWindowHandle, dir: &Path, cx: &mut AsyncApp
         "⌘-click selects a chat beside the open one, as rows (no checkboxes)",
         rows && set == Some([a.clone(), b.clone()].into_iter().collect()),
     );
-    // The list's top (the pinned rows) on screen: only drawn rows are in
+    // The chats' top (the pinned rows) on screen: only drawn rows are in
     // the accessibility tree.
-    in_main(cx, |mw, _, cx| {
-        mw.sidebar
-            .read(cx)
-            .scroll_handle()
-            .scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
-        mw.sidebar.update(cx, |_, cx| cx.notify());
-    });
+    scroll_chats_to_top(cx);
     settle(cx, 500).await;
     shoot_main(dir, "sidebar-multi-select", cx).await;
     let controls = ax(main, "sidebar-multi-select", dir, cx).await;
-    let row_of = |c: &String, t: &str| {
-        *c == format!("TreeItem:{t}") || c.starts_with(&format!("TreeItem:{t} ["))
-    };
+    // A row is named as it shows ("Title, Yesterday, Pinned"): its own
+    // title, then a comma (another chat's title can start with this one's).
+    let row_of = |c: &String, t: &str| c.starts_with(&format!("TreeItem:{t}, "));
     let rows_shown: Vec<&String> = controls
         .iter()
         .filter(|c| titles[..2].iter().any(|t| row_of(c, t)))
@@ -1665,281 +1562,115 @@ async fn type_name(name: &str, cx: &mut AsyncApp) -> bool {
     true
 }
 
-/// Folders end to end: File › New Folder names one in place; its menu
-/// offers New Subfolder, Rename… and Delete Folder… (another user's
-/// folder none of those); Return on a selected folder renames it; a taken
-/// name is refused and the field opens again; Delete Folder… deletes it
-/// with its subfolder and keeps the chat filed there.
-async fn sidebar_folders(
-    main: AnyWindowHandle,
-    chat_id: &str,
-    dir: &Path,
+/// Scrolls the sidebar so the chats' first heading (the Chats heading, or
+/// Pinned; with neither, the list's first row) is at the top: the chats
+/// come after the destinations, Models and Notes. The sidebar's own scroll
+/// to the top, as the kit's list scrolls a row only to the nearest edge.
+fn scroll_chats_to_top(cx: &mut AsyncApp) {
+    use crate::stores::navigation::Area;
+    use crate::views::sidebar_model::{Section, SidebarItem};
+    in_main(cx, |mw, _, cx| {
+        mw.sidebar.update(cx, |s, cx| {
+            let at = s
+                .rows()
+                .iter()
+                .position(|r| {
+                    matches!(
+                        r,
+                        SidebarItem::AreaHeader {
+                            area: Area::Chats,
+                            ..
+                        } | SidebarItem::Header(Section::Pinned, _)
+                    )
+                })
+                .unwrap_or(0);
+            s.scroll_to_top(at);
+            cx.notify();
+        })
+    });
+}
+
+/// Mark All as Read against the local Open WebUI: chats `active` and
+/// `archived` marked unread on the server, the list showing the active one's
+/// dot, then the command from the Chats heading. The server's own lists say
+/// the active chat is read through its date and the archived one is left
+/// unread, as Open WebUI's own command leaves them.
+async fn mark_all_read_on_the_server(
+    inputs: &E2eInputs,
+    active: &str,
+    archived: &str,
     cx: &mut AsyncApp,
 ) -> bool {
-    use crate::views::sidebar::{FolderCommand, FolderMenu, NameTarget};
-    let folder_command = |id: &str, command: FolderCommand| FolderMenu {
-        folder_id: id.to_string(),
-        command,
+    let Some((url, email, password)) = inputs.owui() else {
+        return ok("Mark All as Read: the seeded account", false);
     };
-
-    // New Folder: the field opens named "New Folder", where it will be.
-    in_main(cx, |_, window, cx| {
-        window.dispatch_action(Box::new(crate::actions::NewFolder), cx)
+    let base = url.trim_end_matches('/').to_string();
+    let Some(token) = direct::owui_token(&base, &email, &password) else {
+        return ok("Mark All as Read: signed in to the server", false);
+    };
+    let unread = [active, archived].iter().all(|id| {
+        direct::http_request(
+            "POST",
+            &format!("{base}/api/v1/chats/{id}/unread"),
+            Some(&token),
+            None,
+        )
+        .is_some_and(|(status, _)| status == 200)
     });
-    settle(cx, 400).await;
-    let mut pass = ok(
-        "New Folder opens a name field at the top level",
-        name_target(cx) == Some(NameTarget::NewFolder { parent: None }),
-    );
-    let suggested = in_main(cx, |mw, _, cx| {
-        mw.sidebar
-            .read(cx)
-            .rename_input()
-            .map(|i| i.read(cx).value().to_string())
-    })
-    .flatten();
-    pass &= ok(
-        &format!("it is named New Folder ({suggested:?})"),
-        suggested.as_deref() == Some("New Folder"),
-    );
-    shoot_main(dir, "sidebar-new-folder", cx).await;
-    let named = ax(main, "sidebar-new-folder", dir, cx).await;
-    pass &= ok(
-        "the new folder's field is labelled",
-        has(&named, "TextInput", "Folder Name"),
-    );
-    pass &= type_name("Field notes", cx).await;
-    let made = wait_until(cx, Duration::from_secs(20), |cx| {
-        folder_named("Field notes", cx).is_some()
+    let mut pass = ok("Mark All as Read: two chats unread on the server", unread);
+    // A pull now (`chats.refresh`), past the list's own throttle, then the
+    // list again: the server's unread marks reach the rows.
+    let rpc = cx.update(|cx| cx.global::<AppState>().stores.connection.read(cx).rpc());
+    let pulled = rpc
+        .call::<conduit_protocol::methods::ChatsRefresh>(&conduit_protocol::NoParams)
+        .await;
+    pass &= ok("Mark All as Read: the list pulled again", pulled.is_ok());
+    let s = cx.update(|cx| cx.global::<AppState>().stores.chat_list.clone());
+    s.update(cx, |c, cx| c.refresh(cx));
+    let dotted = wait_until(cx, Duration::from_secs(20), |cx| {
+        let c = cx.global::<AppState>().stores.chat_list.read(cx);
+        c.offers_mark_all_read(false) && c.row_chats().any(|r| r.id == active && r.unread)
     })
     .await;
-    pass &= ok("Return makes the folder", made);
-    let Some(field_notes) = cx.update(|cx| folder_named("Field notes", cx)) else {
-        return ok("the new folder", false);
-    };
-
-    // Its menu, and another user's.
-    let menus = in_main(cx, |mw, _, cx| {
-        let store = mw.stores.chat_list.read(cx);
-        let list = store.list.as_ref()?;
-        let own = list.folders.iter().find(|f| f.name == "Field notes")?;
-        let shared = list.folders.iter().find(|f| f.shared)?;
-        let labels = |f| {
-            mw.sidebar
-                .read(cx)
-                .folder_menu_items(f, false, cx)
-                .into_iter()
-                .map(|i| i.map_or("—".to_string(), |(label, _)| label))
-                .collect::<Vec<_>>()
-        };
-        Some((labels(own), labels(shared)))
-    })
-    .flatten()
-    .unwrap_or_default();
-    println!("SMOKE folder menus {menus:?}");
     pass &= ok(
-        "a folder's menu offers New Chat, New Subfolder, Folder Settings…, Share Folder…, \
-         Rename…, Expand, Delete Folder…",
-        menus.0
-            == [
-                "New Chat in Folder",
-                "New Subfolder",
-                "—",
-                "Folder Settings…",
-                "Share Folder…",
-                "—",
-                "Rename…",
-                "Expand",
-                "—",
-                "Delete Folder…",
-            ],
+        "Mark All as Read: offered, the active chat's dot shown",
+        dotted,
     );
-    pass &= ok(
-        "a read-only shared folder offers no rename, delete or new subfolder",
-        menus.1 == ["Expand"],
-    );
-
-    // Rename… from its menu.
-    in_main(cx, {
-        let action = folder_command(&field_notes, FolderCommand::Rename);
-        move |_, window, cx| window.dispatch_action(Box::new(action), cx)
+    in_main(cx, |mw, _, cx| {
+        mw.sidebar.update(cx, |s, cx| s.mark_all_chats_read(cx))
     });
-    settle(cx, 300).await;
-    pass &= ok(
-        "Rename… opens the folder's name field",
-        name_target(cx) == Some(NameTarget::Folder(field_notes.clone())),
-    );
-    if let Some(field) = in_main(cx, |mw, _, cx| mw.sidebar.read(cx).rename_input()).flatten() {
-        in_main(cx, move |_, window, cx| {
-            set_text(&field, "Field notes, renamed", window, cx)
-        });
-    }
-    settle(cx, 200).await;
-    shoot_main(dir, "sidebar-folder-rename", cx).await;
-    pass &= type_name("Field notes, renamed", cx).await;
-    let fid = field_notes.clone();
-    let renamed = wait_until(cx, Duration::from_secs(20), move |cx| {
-        let store = cx.global::<AppState>().stores.chat_list.read(cx);
-        store
-            .folder(&fid)
-            .is_some_and(|f| f.name == "Field notes, renamed")
+    let done = wait_until(cx, Duration::from_secs(20), |cx| {
+        let c = cx.global::<AppState>().stores.chat_list.read(cx);
+        !c.row_chats().any(|r| r.id == active && r.unread)
     })
     .await;
-    pass &= ok("the folder's new name reached the server", renamed);
-
-    // A name another folder beside it has: refused, and the field again.
-    in_main(cx, {
-        let action = folder_command(&field_notes, FolderCommand::Rename);
-        move |_, window, cx| window.dispatch_action(Box::new(action), cx)
-    });
-    settle(cx, 300).await;
-    pass &= type_name("garden", cx).await;
-    settle(cx, 600).await;
-    pass &= ok(
-        "a taken name opens the field again",
-        name_target(cx) == Some(NameTarget::Folder(field_notes.clone())),
-    );
-    in_main(cx, |mw, window, cx| {
-        mw.sidebar.update(cx, |s, cx| s.cancel_rename(window, cx))
-    });
-    let fid = field_notes.clone();
-    let kept = cx.update(move |cx| {
-        let store = cx.global::<AppState>().stores.chat_list.read(cx);
-        store.folder(&fid).map(|f| f.name.clone())
-    });
-    pass &= ok(
-        "Esc leaves the name as it was",
-        kept.as_deref() == Some("Field notes, renamed"),
-    );
-
-    // Return on the selected folder renames it (the keyboard path).
-    in_main(cx, |mw, window, cx| {
-        mw.sidebar.update(cx, |s, cx| s.focus_list(window, cx))
-    });
-    settle(cx, 200).await;
-    let target = crate::views::sidebar_keys::KeyRow::Folder(field_notes.clone());
-    for _ in 0..80 {
-        let at = in_main(cx, |mw, _, cx| mw.sidebar.read(cx).cursor().cloned()).flatten();
-        if at.as_ref() == Some(&target) {
-            break;
+    pass &= ok("Mark All as Read: the active chat's dot goes", done);
+    // The server's own lists: `last_read_at` against `updated_at`.
+    let row = |query: &str, id: &str| -> Option<(i64, i64)> {
+        let (status, body) = direct::http_request(
+            "GET",
+            &format!("{base}/api/v1/chats/list?page=1{query}"),
+            Some(&token),
+            None,
+        )?;
+        if status != 200 {
+            return None;
         }
-        press(main, "down", cx);
-        settle(cx, 30).await;
-    }
-    press(main, "enter", cx);
-    settle(cx, 300).await;
-    pass &= ok(
-        "Return on a selected folder edits its name",
-        name_target(cx) == Some(NameTarget::Folder(field_notes.clone())),
-    );
-    press(main, "escape", cx);
-    settle(cx, 200).await;
-
-    // New Subfolder, and a chat filed in it.
-    in_main(cx, {
-        let action = folder_command(&field_notes, FolderCommand::NewSubfolder);
-        move |_, window, cx| window.dispatch_action(Box::new(action), cx)
-    });
-    settle(cx, 400).await;
-    pass &= ok(
-        "New Subfolder opens a field inside the folder",
-        name_target(cx)
-            == Some(NameTarget::NewFolder {
-                parent: Some(field_notes.clone()),
-            }),
-    );
-    pass &= type_name("Tide tables", cx).await;
-    let fid = field_notes.clone();
-    let nested = wait_until(cx, Duration::from_secs(20), move |cx| {
-        let store = cx.global::<AppState>().stores.chat_list.read(cx);
-        store.list.as_ref().is_some_and(|l| {
-            l.folders
-                .iter()
-                .any(|f| f.name == "Tide tables" && f.parent_id.as_deref() == Some(fid.as_str()))
-        })
-    })
-    .await;
-    pass &= ok("the subfolder is made inside it", nested);
-    let Some(tides) = cx.update(|cx| folder_named("Tide tables", cx)) else {
-        return ok("the subfolder", false);
+        let rows: serde_json::Value = serde_json::from_str(&body).ok()?;
+        let row = rows.as_array()?.iter().find(|r| r["id"] == id)?;
+        Some((
+            row["last_read_at"].as_i64().unwrap_or(0),
+            row["updated_at"].as_i64()?,
+        ))
     };
-    chat_command(chat_id, ChatCommand::MoveTo(tides.clone()), cx).await;
-    let t = tides.clone();
-    pass &= wait_chat(
-        chat_id,
-        "a chat filed in the subfolder",
-        Duration::from_secs(20),
-        move |c| c.is_some_and(|c| c.folder_id.as_deref() == Some(t.as_str())),
-        cx,
-    )
-    .await;
-    settle(cx, 500).await;
-    shoot_main(dir, "sidebar-folder-nested", cx).await;
-
-    // An icon chosen on the web (any Open WebUI shortcode, here `fire`):
-    // drawn in the sidebar, and offered as the folder's current choice.
-    let rpc = cx.update(|cx| cx.global::<AppState>().connection.read(cx).rpc());
-    let set = rpc
-        .call::<conduit_protocol::methods::FoldersUpdate>(&conduit_protocol::FolderUpdate {
-            id: field_notes.clone(),
-            name: None,
-            icon: Some("fire".into()),
-            system_prompt: None,
-            model_ids: None,
-            knowledge: None,
-        })
-        .await;
-    let f = field_notes.clone();
-    let drawn = set.is_ok()
-        && wait_until(cx, Duration::from_secs(20), move |cx| {
-            cx.global::<AppState>()
-                .stores
-                .chat_list
-                .read(cx)
-                .folder(&f)
-                .is_some_and(|f| f.icon.as_deref() == Some("\u{1F525}\u{FE0F}"))
-        })
-        .await;
     pass &= ok(
-        "a folder icon chosen on the web shows in the sidebar",
-        drawn,
+        "Mark All as Read: the server reads the active chat through its date",
+        row("", active).is_some_and(|(read, updated)| read >= updated),
     );
-    let offered = rpc
-        .call::<conduit_protocol::methods::FoldersGet>(&conduit_protocol::FolderRef {
-            folder_id: field_notes.clone(),
-        })
-        .await;
     pass &= ok(
-        "and is offered first, selected, among the icon choices",
-        offered.as_ref().is_ok_and(|f| {
-            f.icon.as_deref() == Some("fire")
-                && f.icon_choices.first().is_some_and(|c| c.alias == "fire")
-        }),
+        "Mark All as Read: the server leaves the archived chat unread",
+        row("&status=archived", archived).is_some_and(|(read, updated)| read < updated),
     );
-    settle(cx, 400).await;
-    shoot_main(dir, "sidebar-folder-web-icon", cx).await;
-
-    // Delete Folder… (the sheet is answered "Delete" in the E2E): both
-    // folders go, the chat stays, out of any folder.
-    in_main(cx, {
-        let action = folder_command(&field_notes, FolderCommand::Delete);
-        move |_, window, cx| window.dispatch_action(Box::new(action), cx)
-    });
-    let (f1, f2) = (field_notes.clone(), tides.clone());
-    let gone = wait_until(cx, Duration::from_secs(20), move |cx| {
-        let store = cx.global::<AppState>().stores.chat_list.read(cx);
-        store.folder(&f1).is_none() && store.folder(&f2).is_none()
-    })
-    .await;
-    pass &= ok("Delete Folder… deletes it and its subfolder", gone);
-    pass &= wait_chat(
-        chat_id,
-        "the chat in it is kept, out of any folder",
-        Duration::from_secs(20),
-        |c| c.is_some_and(|c| c.folder_id.is_none()),
-        cx,
-    )
-    .await;
     pass
 }
 
@@ -2005,11 +1736,19 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     settle(cx, 1500).await;
     shoot_main(dir, "sidebar", cx).await;
     let controls = ax(main, "sidebar", dir, cx).await;
+    // The list draws only what is on screen: the first screen shows open
+    // Garden and its first chat (the seed's "Raised bed layout"); the
+    // pinned chats ("Orbital period of a moon") show with their heading at
+    // the top.
+    scroll_chats_to_top(cx);
+    settle(cx, 500).await;
+    let chats = ax(main, "sidebar-chats", dir, cx).await;
     pass &= ok(
         "the sidebar's rows, folders and controls are labelled",
         has(&controls, "TreeItem", "Garden")
-            && has(&controls, "TreeItem", "Sourdough starter schedule")
-            && has(&controls, "TextInput", "Search chats")
+            && has(&controls, "TreeItem", "Raised bed layout")
+            && has(&chats, "TreeItem", "Orbital period of a moon")
+            && has(&controls, "Button", "Search chats")
             && has(&controls, "Button", "New Chat"),
     );
 
@@ -2173,7 +1912,7 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     )
     .await;
 
-    pass &= sidebar_folders(main, &tomato.id, dir, cx).await;
+    pass &= sidebar_folders::sidebar_folders(main, &tomato.id, dir, cx).await;
 
     // Archive, then show the archived section.
     let Some(jazz) = cx.update(|cx| chat_titled("Jazz chord voicings", cx)) else {
@@ -2190,10 +1929,11 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     .await;
     settle(cx, 600).await;
     shoot_main(dir, "sidebar-after-edits", cx).await;
-    cx.update(|cx| {
-        let s = cx.global::<AppState>().stores.chat_list.clone();
-        s.update(cx, |c, cx| c.set_archived_visible(true, cx))
-            .detach();
+    // The Chats heading's menu: All Chats.
+    in_main(cx, |mw, _, cx| {
+        mw.sidebar.update(cx, |s, cx| {
+            s.set_chats_shown(crate::views::sidebar_model::ChatsShown::All, cx)
+        })
     });
     let shown = wait_until(cx, Duration::from_secs(20), |cx| {
         let s = cx.global::<AppState>().stores.chat_list.read(cx);
@@ -2204,6 +1944,28 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     .await;
     pass &= ok("the archived section lists archived chats", shown);
     settle(cx, 600).await;
+    // Its rows: the chat archived above, under the Archived heading.
+    let under_heading = in_main(cx, |mw, _, cx| {
+        let rows = mw.sidebar.read(cx).rows().to_vec();
+        let heading = rows.iter().position(|r| {
+            matches!(
+                r,
+                crate::views::sidebar_model::SidebarItem::Header(
+                    crate::views::sidebar_model::Section::Archived,
+                    _,
+                )
+            )
+        });
+        let row = rows
+            .iter()
+            .position(|r| r.chat_id() == Some(jazz.id.as_str()));
+        matches!((heading, row), (Some(h), Some(r)) if h < r)
+    })
+    .unwrap_or(false);
+    pass &= ok(
+        "All Chats lists the archived chat under the Archived heading",
+        under_heading,
+    );
     // The section is at the end of the list.
     in_main(cx, |mw, _, cx| {
         mw.sidebar.read(cx).scroll_handle().scroll_to_bottom();
@@ -2211,11 +1973,24 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     });
     settle(cx, 400).await;
     shoot_main(dir, "sidebar-archived", cx).await;
-    cx.update(|cx| {
-        let s = cx.global::<AppState>().stores.chat_list.clone();
-        s.update(cx, |c, cx| c.set_archived_visible(false, cx))
-            .detach();
+    in_main(cx, |mw, _, cx| {
+        mw.sidebar.update(cx, |s, cx| {
+            s.set_chats_shown(crate::views::sidebar_model::ChatsShown::Active, cx)
+        })
     });
+    let hidden = wait_until(cx, Duration::from_secs(20), |cx| {
+        let s = cx.global::<AppState>().stores.chat_list.read(cx);
+        s.list.as_ref().is_some_and(|l| !l.archived_visible)
+    })
+    .await;
+    pass &= ok("Active Chats leaves the archived chats out again", hidden);
+
+    // Mark All as Read, read back from the server: an active chat and an
+    // archived one marked unread there first. Open WebUI's own reads the
+    // active one through its date and leaves the archived one.
+    // The chat renamed above: active, in no folder, so the server's list
+    // (`/chats/list`, folders left out) and the sidebar's rows hold it.
+    pass &= mark_all_read_on_the_server(inputs, &target.id, &jazz.id, cx).await;
 
     // Delete (the sheet is answered "Delete" in the E2E).
     let Some(gone) = cx.update(|cx| chat_titled("Trip budget for a city break", cx)) else {
@@ -2281,8 +2056,8 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     pass &= ok("sidebar search finds espresso", found);
     settle(cx, 500).await;
     shoot_main(dir, "sidebar-search", cx).await;
-    // A query shows the field's ⓧ in place of the ⌥⌘F hint; Esc clears
-    // the field, then leaves it (NSSearchField's).
+    // A query shows the field's ⓧ; Esc clears the field, then closes it
+    // and gives the keyboard back (NSSearchField's).
     let search_ax = ax(main, "sidebar-search", dir, cx).await;
     pass &= ok(
         "a query shows the search field's clear button",
@@ -2324,9 +2099,10 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     let left = in_main(cx, |mw, window, cx| {
         let field = mw.sidebar.read(cx).search.clone();
         !gpui_kit::Focusable::focus_handle(field.read(cx), cx).is_focused(window)
+            && !mw.sidebar.read(cx).search_shown(cx)
     })
     .unwrap_or(false);
-    pass &= ok("a second Esc leaves the empty field", left);
+    pass &= ok("a second Esc leaves the empty field, and closes it", left);
 
     // ⌘K: recent chats and commands, then a search, then open a hit.
     in_main(cx, |_, window, cx| {
@@ -2416,7 +2192,7 @@ async fn sidebar(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     cx.update(|cx| {
         let s = cx.global::<AppState>().settings.clone();
         s.update(cx, |s, cx| {
-            s.set_appearance(|a| a.density = crate::prefs::DensityChoice::Compact, cx)
+            s.set_appearance(|a| a.density = crate::prefs::DensityChoice::Standard, cx)
         });
     });
     pass

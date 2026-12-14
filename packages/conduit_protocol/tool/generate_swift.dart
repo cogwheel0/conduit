@@ -13,6 +13,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 
 import 'src/protocol_source.dart';
+import 'src/protocol_version.dart';
 
 /// Written by hand in the package (`RpcError.swift`), which the generated
 /// code refers to by the same name.
@@ -31,6 +32,9 @@ void main(List<String> args) {
     Directory('${package.path}/lib/src'),
     handWritten: _handWritten,
   );
+  if (!syncProtocolVersion(package, protocolVersionOf(source), check: check)) {
+    exitCode = 1;
+  }
   final swift = SwiftEmitter(source).emit();
 
   if (check) {
@@ -158,7 +162,7 @@ final class SwiftEmitter {
   }
 
   void _emitVersion() {
-    final version = source.topString('kConduitProtocolVersion');
+    final version = protocolVersionOf(source);
     _docs(source.topDocs['kConduitProtocolVersion']!);
     _out
       ..writeln('public let protocolVersion = ${_str(version)}')

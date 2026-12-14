@@ -14,6 +14,11 @@ Commands (each prints what it made, as JSON on one line):
                                cannot reach)
   messages CHANNEL             the channel's newest messages, as the second
                                user reads them
+  chat TITLE                   make a chat of the second user's own, with one
+                               question and its answer
+  chat-share on|off            let every user (the second one too) make
+                               share links, or not: the server's default
+                               chat.share permission, set as the admin
 
 For the desktop app's channel pass (`--e2e channels`). Everything it writes
 is synthetic. Run it with the venv's python (owui.sh peer), which has
@@ -56,12 +61,15 @@ APP_MESSAGE = {
 
 
 def read_env(path):
+    """KEY=VALUE lines, read as the desktop's `parse_env` reads them."""
     values = {}
     for line in open(path).read().splitlines():
         line = line.strip()
+        if line.startswith('export '):
+            line = line[len('export '):]
         if line and not line.startswith('#') and '=' in line:
             key, value = line.split('=', 1)
-            values[key.strip()] = value.strip()
+            values[key.strip()] = value.strip().strip('"').strip("'")
     return values
 
 
@@ -71,13 +79,13 @@ class Peer:
         self.token = self.signin(env['OWUI_SECOND_EMAIL'], env['OWUI_SECOND_PASSWORD'])
         self.admin = self.signin(env['OWUI_EMAIL'], env['OWUI_PASSWORD'], whole=True)
 
-    def call(self, method, path, body=None, signed=True):
+    def call(self, method, path, body=None, signed=True, token=None):
         data = None if body is None else json.dumps(body).encode()
         request = urllib.request.Request(f'{self.base}{path}', data=data, method=method)
         request.add_header('Content-Type', 'application/json')
         request.add_header('User-Agent', 'conduit-local-owui')
         if signed:
-            request.add_header('Authorization', f'Bearer {self.token}')
+            request.add_header('Authorization', f'Bearer {token or self.token}')
         with urllib.request.urlopen(request, timeout=30) as response:
             text = response.read().decode()
             return json.loads(text) if text else None
@@ -103,6 +111,33 @@ class Peer:
         channel = self.call('GET', f"/api/v1/channels/users/{self.admin['id']}")
         posted = self.post(channel['id'], text)
         return {'channel': channel['id'], 'message': posted['id']}
+
+    def chat(self, title):
+        now = int(time.time())
+        question, answer = str(uuid.uuid4()), str(uuid.uuid4())
+        messages = {
+            question: {'id': question, 'parentId': None, 'childrenIds': [answer],
+                       'role': 'user', 'content': 'Which trail is shortest?',
+                       'timestamp': now},
+            answer: {'id': answer, 'parentId': question, 'childrenIds': [],
+                     'role': 'assistant', 'content': 'The ridge loop, at four miles.',
+                     'timestamp': now},
+        }
+        made = self.call('POST', '/api/v1/chats/new', {'chat': {
+            'title': title,
+            'models': [],
+            'messages': list(messages.values()),
+            'history': {'messages': messages, 'currentId': answer},
+            'timestamp': now * 1000,
+        }})
+        return {'id': made['id']}
+
+    def chat_share(self, allowed):
+        admin = self.admin['token']
+        permissions = self.call('GET', '/api/v1/users/default/permissions', token=admin)
+        permissions.setdefault('chat', {})['share'] = allowed
+        self.call('POST', '/api/v1/users/default/permissions', permissions, token=admin)
+        return {'share': allowed}
 
     def messages(self, channel):
         return self.call('GET', f'/api/v1/channels/{channel}/messages?skip=0&limit=20')
@@ -174,6 +209,10 @@ def main(argv):
         result = peer.dm(args[0])
     elif command == 'messages':
         result = peer.messages(args[0])
+    elif command == 'chat':
+        result = peer.chat(args[0])
+    elif command == 'chat-share' and args[:1] in (['on'], ['off']):
+        result = peer.chat_share(args[0] == 'on')
     else:
         print(f'unknown command: {command}', file=sys.stderr)
         return 64

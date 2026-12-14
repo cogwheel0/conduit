@@ -1,0 +1,6 @@
+{
+  "order": [
+    "message-action:copy",
+    "message-action:share"
+  ]
+}

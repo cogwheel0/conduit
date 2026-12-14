@@ -19,8 +19,49 @@ final class ConduitStringsTests: XCTestCase {
     let strings = ConduitStrings(languageTag: "en")
     XCTAssertEqual(strings.localization, "en")
     let english = try englishTemplate()
-    // No listed key has a placeholder yet, so every accessor is a property.
-    XCTAssertEqual(ConduitStrings.textAccessors.map(\.key), try listedKeys())
+    // Every listed key is a property but the ones with counts or text to
+    // fill in.
+    let withArguments: Set = [
+      "hermesScheduledRunsHidden", "hermesSchedulesSummary", "hermesRoomBotCount",
+      "nativeChatPageSources", "thoughtForDuration", "toolCallUsed", "toolCallRunning",
+      "markdownDetailsGroupPendingTitle", "markdownDetailsGroupCompleteTitle",
+      "thinkingElapsedMinutes", "thinkingElapsedSeconds", "deleteMessagesMessage",
+      "usageContextWindowValue", "usageTokensPerSecond", "usageTokenCount", "usageSecondsFormat",
+      "nativeChatPagePicksNotCopied", "directMcpContentPromptHeading", "directMcpContentResourceHeading",
+      "charCount", "queuedDraftsCount", "hermesChangedFiles", "hermesChangedFilesMore", "hermesDiffLineCounts",
+      "workspacePromptHistoryDiffAddedLine", "workspacePromptHistoryDiffRemovedLine", "embedLoadFailedWithStatus",
+      "chatSettingErrorRange", "chatSettingErrorMinimum",
+      "hermesContextUsed", "hermesContextPercentFull", "hermesContextRequestEstimate", "hermesContextUsedPercent",
+      "hermesContextResets", "hermesContextLeftOf", "hermesContextRenews", "hermesContextRateLimitedUntil",
+      "hermesContextUsageLevel", "hermesContextCompactedTokens", "hermesContextCompactedMessages",
+      "chatComparisonSlotLabel", "chatCompareErrorModelUnavailable", "chatCompareErrorVision",
+      "chatCompareErrorTerminal", "chatCompareErrorInterpreter", "chatCompareErrorEffortOverride",
+      "chatCompareModelPair",
+    ]
+    XCTAssertEqual(
+      ConduitStrings.textAccessors.map(\.key),
+      try listedKeys().filter { !withArguments.contains($0) })
+    XCTAssertEqual(strings.nativeChatPageSources(count: 1), "1 Source")
+    XCTAssertEqual(strings.nativeChatPageSources(count: 4), "4 Sources")
+    XCTAssertEqual(ConduitStrings(languageTag: "pl").nativeChatPageSources(count: 5), "5 źródeł")
+    XCTAssertEqual(strings.toolCallUsed(name: "tide_table"), "Used tide_table")
+    XCTAssertEqual(strings.hermesScheduledRunsHidden(count: 1), "1 scheduled run hidden")
+    XCTAssertEqual(strings.hermesScheduledRunsHidden(count: 3), "3 scheduled runs hidden")
+    XCTAssertEqual(
+      ConduitStrings(languageTag: "ru").hermesScheduledRunsHidden(count: 21),
+      "Скрыт 21 запланированный запуск")
+    XCTAssertEqual(strings.hermesSchedulesSummary(active: 2, total: 1), "2 active · 1 schedule")
+    XCTAssertEqual(strings.hermesSchedulesSummary(active: 1, total: 3), "1 active · 3 schedules")
+    XCTAssertEqual(strings.deleteMessagesMessage(count: 1), "Delete 1 message?")
+    XCTAssertEqual(strings.deleteMessagesMessage(count: 2), "Delete 2 messages?")
+    XCTAssertEqual(strings.hermesRoomBotCount(count: 1), "1 bot")
+    XCTAssertEqual(strings.hermesRoomBotCount(count: 3), "3 bots")
+    XCTAssertEqual(ConduitStrings(languageTag: "fr").hermesRoomBotCount(count: 0), "0 bot")
+    let polish = ConduitStrings(languageTag: "pl")
+    XCTAssertEqual(polish.hermesSchedulesSummary(active: 1, total: 1), "1 aktywny · 1 harmonogram")
+    XCTAssertEqual(polish.hermesSchedulesSummary(active: 5, total: 22), "5 aktywnych · 22 harmonogramy")
+    XCTAssertEqual(polish.hermesRoomBotCount(count: 1), "1 bot")
+    XCTAssertEqual(polish.hermesRoomBotCount(count: 5), "5 botów")
     for (key, accessor) in ConduitStrings.textAccessors {
       XCTAssertEqual(strings[keyPath: accessor], english[key], key)
     }

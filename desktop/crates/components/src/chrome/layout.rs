@@ -121,7 +121,10 @@ pub struct Placement {
     /// ☰.
     pub main_menu: Slot,
     pub sidebar_toggle: Slot,
-    pub new_chat: Slot,
+    /// New Chat: the content header's glass pair (the redesign keeps it
+    /// there with the sidebar shown too; `None` is kept for a header that
+    /// has none).
+    pub new_chat: Option<Slot>,
     /// The window controls the layout puts at the start, and at the end.
     pub start_controls: Slot,
     pub end_controls: Slot,
@@ -130,8 +133,10 @@ pub struct Placement {
 impl Placement {
     pub fn of(style: ChromeStyle, sidebar_shown: bool) -> Self {
         use {Edge::*, Header::*};
-        // Without the sidebar the content's header takes everything; New
-        // Chat goes to its end, as the Mac's toolbar takes it.
+        // The content's header leads with the sidebar's toggle and ends
+        // with New Chat (its glass pair) whether or not the sidebar shows,
+        // as the Mac's does (`v3-win11-chat-light`, `v3-gnome-chat-light`).
+        // Without the sidebar it takes the window's controls and ☰ too.
         if !sidebar_shown {
             return Self {
                 main_menu: Slot(
@@ -142,27 +147,26 @@ impl Placement {
                     },
                 ),
                 sidebar_toggle: Slot(Content, Start),
-                new_chat: Slot(Content, End),
+                new_chat: Some(Slot(Content, End)),
                 start_controls: Slot(Content, Start),
                 end_controls: Slot(Content, End),
             };
         }
         match style {
-            // ☰ in the traffic lights' place, the toggle after it, New
-            // Chat at the sidebar header's end, as the Mac has them.
+            // ☰ in the traffic lights' place, as the Mac has them.
             ChromeStyle::Windows => Self {
                 main_menu: Slot(Sidebar, Start),
-                sidebar_toggle: Slot(Sidebar, Start),
-                new_chat: Slot(Sidebar, End),
+                sidebar_toggle: Slot(Content, Start),
+                new_chat: Some(Slot(Content, End)),
                 start_controls: Slot(Sidebar, Start),
                 end_controls: Slot(Content, End),
             },
-            // libadwaita's split view: New Chat, the app's name and the
-            // primary menu over the sidebar; the toggle leads the content.
+            // libadwaita's split view: the app's name and the primary menu
+            // over the sidebar; the toggle leads the content.
             ChromeStyle::Gnome => Self {
                 main_menu: Slot(Sidebar, End),
                 sidebar_toggle: Slot(Content, Start),
-                new_chat: Slot(Sidebar, Start),
+                new_chat: Some(Slot(Content, End)),
                 start_controls: Slot(Sidebar, Start),
                 end_controls: Slot(Content, End),
             },
@@ -173,6 +177,8 @@ impl Placement {
 /// Windows' caption button: as wide as Windows 11 draws them, as tall as the
 /// toolbar.
 pub const CAPTION_BUTTON_WIDTH: f32 = 46.;
+/// A caption button's height (Windows 11: 32 at the top edge).
+pub const CAPTION_BUTTON_HEIGHT: f32 = 32.;
 /// ☰ (and the other header buttons drawn with it).
 pub const MENU_BUTTON: f32 = 32.;
 /// A GNOME window control's circle, and the room each takes in a row.
@@ -238,6 +244,38 @@ impl Rooms {
     }
 }
 
+impl Rooms {
+    /// A window with no ☰ of its own (Settings): its controls' room alone.
+    pub fn window(style: ChromeStyle, buttons: &ButtonLayout, decorated: bool) -> Self {
+        if !decorated && style == ChromeStyle::Gnome {
+            return Self::default();
+        }
+        match style {
+            ChromeStyle::Windows => Self {
+                start: 0.,
+                end: if decorated {
+                    buttons.end.len() as f32 * CAPTION_BUTTON_WIDTH
+                } else {
+                    0.
+                },
+            },
+            ChromeStyle::Gnome => {
+                let row = |n: usize| {
+                    if n == 0 {
+                        0.
+                    } else {
+                        CHROME_EDGE + n as f32 * GNOME_CONTROL_STEP
+                    }
+                };
+                Self {
+                    start: row(buttons.start.len()),
+                    end: row(buttons.end.len()),
+                }
+            }
+        }
+    }
+}
+
 /// libadwaita's window corner radius.
 pub const GNOME_CORNER_RADIUS: f32 = 12.;
 
@@ -271,11 +309,50 @@ impl Corners {
     }
 }
 
+/// The account monogram's size in the sidebar's header.
+pub const SIDEBAR_MONOGRAM: f32 = 26.;
+
+/// Whether GNOME's sidebar header, `width` wide, has room for the app's
+/// name (`title` wide) whole, beside the window controls' room at its start
+/// and ☰, the monogram and search (`search` wide), as it lays them out.
+pub fn gnome_title_fits(width: f32, start: f32, search: f32, title: f32) -> bool {
+    let beside = MENU_BUTTON + SIDEBAR_MONOGRAM + search + 3. * 8. + 2. * 6.;
+    title <= width - start.max(CHROME_EDGE) - 12. - beside
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use WindowButton::*;
     use gpui_kit::Tiling;
+
+    /// A window without ☰ (Settings) leaves room for its controls only:
+    /// Windows' caption buttons at the end, GNOME's controls where the
+    /// layout puts them, and nothing under a window manager's frame.
+    #[test]
+    fn a_window_without_the_menu_leaves_room_for_its_controls_only() {
+        let windows = Rooms::window(ChromeStyle::Windows, &ButtonLayout::windows(), true);
+        assert_eq!(windows.start, 0., "Windows: no ☰ at the start");
+        assert_eq!(
+            windows.end,
+            3. * CAPTION_BUTTON_WIDTH,
+            "Windows: the caption buttons"
+        );
+        let start = ButtonLayout::parse("close,minimize:");
+        let gnome = Rooms::window(ChromeStyle::Gnome, &start, true);
+        assert_eq!(
+            gnome.start,
+            CHROME_EDGE + 2. * GNOME_CONTROL_STEP,
+            "GNOME: two at the start"
+        );
+        assert_eq!(gnome.end, 0., "GNOME: no ☰ at the end");
+        let framed = Rooms::window(ChromeStyle::Gnome, &start, false);
+        assert_eq!(
+            framed,
+            Rooms::default(),
+            "under a window manager's frame: none"
+        );
+    }
 
     #[test]
     fn button_layout_reads_both_ends_as_gtk_does() {
@@ -392,24 +469,27 @@ mod tests {
     const CONTENT_END: Slot = Slot(Header::Content, Edge::End);
 
     #[test]
-    fn windows_moves_the_menu_and_toggle_to_the_chat_toolbar_when_the_sidebar_hides() {
+    fn windows_moves_the_menu_to_the_chat_header_when_the_sidebar_hides() {
         let shown = Placement::of(ChromeStyle::Windows, true);
         assert_eq!(shown.main_menu, SIDEBAR_START);
-        assert_eq!(shown.sidebar_toggle, SIDEBAR_START);
-        assert_eq!(shown.new_chat, SIDEBAR_END);
+        // The redesign's header (`v3-win11-chat-light`): the toggle leads
+        // the chat's header and New Chat is in its glass pair, whether or
+        // not the sidebar shows.
+        assert_eq!(shown.sidebar_toggle, CONTENT_START);
+        assert_eq!(shown.new_chat, Some(CONTENT_END));
         assert_eq!(shown.end_controls, CONTENT_END);
         let hidden = Placement::of(ChromeStyle::Windows, false);
         assert_eq!(hidden.main_menu, CONTENT_START);
         assert_eq!(hidden.sidebar_toggle, CONTENT_START);
         // As on the Mac: the toolbar takes New Chat at its end.
-        assert_eq!(hidden.new_chat, CONTENT_END);
+        assert_eq!(hidden.new_chat, Some(CONTENT_END));
         assert_eq!(hidden.end_controls, CONTENT_END);
     }
 
     #[test]
     fn gnome_keeps_the_toggle_in_the_chat_header_and_moves_the_menu_there_when_hidden() {
         let shown = Placement::of(ChromeStyle::Gnome, true);
-        assert_eq!(shown.new_chat, SIDEBAR_START);
+        assert_eq!(shown.new_chat, Some(CONTENT_END));
         assert_eq!(shown.main_menu, SIDEBAR_END);
         assert_eq!(shown.sidebar_toggle, CONTENT_START);
         // Controls the layout puts at the start sit in the sidebar's header
@@ -419,7 +499,7 @@ mod tests {
         let hidden = Placement::of(ChromeStyle::Gnome, false);
         assert_eq!(hidden.main_menu, CONTENT_END);
         assert_eq!(hidden.sidebar_toggle, CONTENT_START);
-        assert_eq!(hidden.new_chat, CONTENT_END);
+        assert_eq!(hidden.new_chat, Some(CONTENT_END));
         assert_eq!(hidden.start_controls, CONTENT_START);
         assert_eq!(hidden.end_controls, CONTENT_END);
     }

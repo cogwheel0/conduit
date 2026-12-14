@@ -1,0 +1,15 @@
+{
+  "chatId": "chat-7c1f0b2a",
+  "messageId": "msg-assistant-1",
+  "blocks": [],
+  "artifacts": [],
+  "change": {
+    "from": 0,
+    "blocks": [
+      {
+        "kind": "text",
+        "markdown": "The outbox drains"
+      }
+    ]
+  }
+}

@@ -113,15 +113,7 @@ if [ -n "$next_key" ]; then
   app_key_wanted="$next_key"
 fi
 mount="$(mktemp -d "${TMPDIR:-/tmp}/conduit-appcast-dmg.XXXXXX")"
-# On a hosted runner hdiutil now and then fails to attach an image, and a
-# later try succeeds. Not -quiet: it closes hdiutil's stderr, and a failure
-# would stop this script without a word.
-for try in 1 2 3; do
-  out="$(hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg" 2>&1)" && break
-  [ "$try" -lt 3 ] || die "hdiutil could not attach $(basename "$dmg") (3 tries): $out"
-  warn "hdiutil could not attach $(basename "$dmg") (try $try of 3), trying again in 5 s: $out"
-  sleep 5
-done
+hdiutil_retry "attach $(basename "$dmg")" attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
 app_plist="$mount/Conduit.app/Contents/Info.plist"
 app_key="$(plutil -extract SUPublicEDKey raw -o - "$app_plist" 2>/dev/null || true)"
 app_version="$(plutil -extract CFBundleShortVersionString raw -o - "$app_plist" 2>/dev/null || true)"

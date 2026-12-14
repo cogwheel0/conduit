@@ -1,0 +1,80 @@
+{
+  "about": "Shared cases for an answer's version pager (the core's assistantVersionPagerIndices and assistantVersionPagerPosition). A message gives its id, modelIdx (its model column in Compare Models; absent is column 0) and versions (its stored alternatives, oldest first, each with an id and maybe a modelIdx). activeVersionIndex is the version on screen, -1 for the message itself. Expected indices are the answers the pager steps through, as indexes into versions with -1 for the message, oldest first; position is where the one on screen stands among them (the pager reads position + 1 / count). The pager shows only with two or more indices. A regenerated answer's versions are one column; in a comparison the pager steps through the shown column's answers only, and tabs reach the others. Every id is invented.",
+  "cases": [
+    {
+      "name": "an answer without versions has no pager",
+      "message": { "id": "a1", "versions": [] },
+      "activeVersionIndex": -1,
+      "expected": { "indices": [], "position": -1 }
+    },
+    {
+      "name": "Open WebUI, LibreChat, Direct, Apple and Hermes: regenerations, the answer itself last",
+      "message": { "id": "a1", "versions": [{ "id": "v1" }, { "id": "v2" }] },
+      "activeVersionIndex": -1,
+      "expected": { "indices": [0, 1, -1], "position": 2 }
+    },
+    {
+      "name": "an earlier regeneration on screen",
+      "message": { "id": "a1", "versions": [{ "id": "v1" }, { "id": "v2" }] },
+      "activeVersionIndex": 0,
+      "expected": { "indices": [0, 1, -1], "position": 0 }
+    },
+    {
+      "name": "kept odd case: a version index past the versions reads as the answer itself",
+      "message": { "id": "a1", "versions": [{ "id": "v1" }, { "id": "v2" }] },
+      "activeVersionIndex": 5,
+      "expected": { "indices": [0, 1, -1], "position": 2 }
+    },
+    {
+      "name": "Open WebUI Compare Models: the answer's own column",
+      "message": {
+        "id": "a1",
+        "modelIdx": 0,
+        "versions": [
+          { "id": "v1", "modelIdx": 1 },
+          { "id": "v2", "modelIdx": 0 },
+          { "id": "v3", "modelIdx": 1 }
+        ]
+      },
+      "activeVersionIndex": -1,
+      "expected": { "indices": [1, -1], "position": 1 }
+    },
+    {
+      "name": "Open WebUI Compare Models: another column's latest answer on screen",
+      "message": {
+        "id": "a1",
+        "modelIdx": 0,
+        "versions": [
+          { "id": "v1", "modelIdx": 1 },
+          { "id": "v2", "modelIdx": 0 },
+          { "id": "v3", "modelIdx": 1 }
+        ]
+      },
+      "activeVersionIndex": 2,
+      "expected": { "indices": [0, 2], "position": 1 }
+    },
+    {
+      "name": "Open WebUI Compare Models: a column of one answer has no pager",
+      "message": {
+        "id": "a1",
+        "modelIdx": 1,
+        "versions": [{ "id": "v1", "modelIdx": 0 }]
+      },
+      "activeVersionIndex": -1,
+      "expected": { "indices": [-1], "position": 0 }
+    },
+    {
+      "name": "versions all in the answer's own column are regenerations",
+      "message": {
+        "id": "a1",
+        "modelIdx": 1,
+        "versions": [
+          { "id": "v1", "modelIdx": 1 },
+          { "id": "v2", "modelIdx": 1 }
+        ]
+      },
+      "activeVersionIndex": 1,
+      "expected": { "indices": [0, 1, -1], "position": 1 }
+    }
+  ]
+}

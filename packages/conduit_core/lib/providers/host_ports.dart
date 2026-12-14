@@ -43,15 +43,6 @@ final appLifecycleProvider = Provider<AppLifecyclePort>(
   (ref) => const StaticAppLifecycle(),
 );
 
-/// The lifecycle of the host's own view, for a screen that asks whether it
-/// is seen rather than whether the app is in front.
-///
-/// The same as [appLifecycleProvider] except while a native screen covers
-/// the view ([CoverableAppLifecycle]): the app is in front, its view is not.
-final viewLifecycleProvider = Provider<AppLifecyclePort>(
-  (ref) => ref.watch(appLifecycleProvider),
-);
-
 /// Runs CPU-bound work off the calling isolate.
 ///
 /// Defaults to inline. Spawning an isolate is a host capability — Flutter's
@@ -156,6 +147,15 @@ final uiRequestPortProvider = Provider<UiRequestPort>(
 /// binds the app's `GoRouter`.
 final routeNavigatorProvider = Provider<RouteNavigatorPort>(
   (ref) => const NullRouteNavigator(),
+);
+
+/// Embedded userspace Tailscale (`tsnet`) runtime port.
+///
+/// Defaults to [UnavailableTailscaleRuntime] so unit tests and builds without
+/// the native Go library degrade cleanly. `main.dart` and `conduitd` bind
+/// `FfiTailscaleRuntime`.
+final tailscaleRuntimePortProvider = Provider<TailscaleRuntimePort>(
+  (ref) => const UnavailableTailscaleRuntime(),
 );
 
 /// The BCP-47 tag of the language the user picked in the app, or null when

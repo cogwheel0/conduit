@@ -12,15 +12,17 @@
 //! * **The key loop.** A disabled control is no stop. A radio group or
 //!   segmented control is one stop ([`RadioGroupExt`], [`radio_keys`]): the
 //!   arrows choose inside it and the chosen option rings.
-//! * **Lists.** A focused (key) list shows its focus by inverting its
-//!   selection ([`selection_fill`]): the label colour as the fill, the page
-//!   colour as the text ([`on_selection`]), as Finder's key list draws its
-//!   selection in the accent and an inactive one in grey (Conduit has no
-//!   accent: black on white, white on black). Never a ring over a row.
+//! * **Lists.** A selected row is a wash of the text colour, whether or not
+//!   its list has keyboard focus ([`selection_fill`]); a list with keyboard
+//!   focus rings its selected row inside its edge ([`key_selection_ring`]),
+//!   as the redesign decided (DECISIONS.md: "2 pt focus ring plus the wash
+//!   on a keyboard-focused row; never the old inverted black row"). Text on
+//!   a selection keeps its colours ([`on_selection`]).
 //! * **Tooltips.** Every icon-only control names itself, with its shortcut
 //!   when it has one ("New Chat ⌘N"), after [`TOOLTIP_DELAY`].
-//! * **Pressed.** Pressed reads darker than hover: the hover fill plus a 7%
-//!   wash of the label colour ([`pressed_fill`]).
+//! * **Pressed.** Pressed reads darker than hover: the hover fill plus a
+//!   wash of the label colour, so a ghost row lands on the sheet's `press`
+//!   (13% / 19%) ([`pressed_fill`]).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -33,9 +35,9 @@ use gpui_kit::{
 
 use crate::theme::{ActiveConduitTheme, ConduitTheme, composite, ui_font, with_alpha};
 
-/// How long the pointer rests on a control before its tooltip shows (AppKit
-/// waits about a second).
-pub const TOOLTIP_DELAY: Duration = Duration::from_millis(800);
+/// How long the pointer rests on a control before its first tooltip shows
+/// (MOTION.md); a neighbour's then shows at once.
+pub const TOOLTIP_DELAY: Duration = Duration::from_millis(600);
 
 /// The ring's width and its gap from the control's edge.
 pub const RING_WIDTH: f32 = 2.;
@@ -111,9 +113,28 @@ pub enum Ring {
     Inset(f32),
 }
 
-/// The ring's colour: the label colour at 55%, never an accent.
+/// The ring's colour (SPEC `focus`, #8E8E93), never an accent: its
+/// lightness moved (darker in light mode, lighter in dark) until it reads
+/// at 3:1 on everything it is drawn over or inside: the page, the window,
+/// the sidebar's surface or material, and a selected row's wash on each,
+/// since a key list rings its selected row inside the wash.
 pub fn ring_color(t: &ConduitTheme) -> Hsla {
-    with_alpha(t.roles.text, 0.55)
+    let r = &t.roles;
+    let mut under = vec![r.content, r.window, t.colors.sidebar_background];
+    if t.prefs.sidebar == crate::theme::SidebarStyle::Material {
+        under.push(crate::theme::material_backdrop(t.dark));
+    }
+    let layers: Vec<Hsla> = under
+        .iter()
+        .flat_map(|bg| {
+            [
+                *bg,
+                composite(r.selected, *bg),
+                composite(r.selected_material, *bg),
+            ]
+        })
+        .collect();
+    crate::theme::legible_lightness(gpui_kit::rgb(0x8E8E93).into(), &layers, t.dark, 3.0)
 }
 
 /// The ring itself, as an overlay of the control (which must be
@@ -159,10 +180,11 @@ pub fn ring_shadow(t: &ConduitTheme) -> Vec<BoxShadow> {
     }]
 }
 
-/// The fill a control shows while the pointer presses it: `hover` plus a 7%
-/// wash of the label colour, so pressed always reads darker than hover.
+/// The fill a control shows while the pointer presses it: `hover` plus a
+/// wash of the label colour (9% / 14%), so pressed always reads darker
+/// than hover and a hovered ghost row lands on the sheet's `press`.
 pub fn pressed_fill(hover: Hsla, t: &ConduitTheme) -> Hsla {
-    let wash = with_alpha(t.roles.text, if t.dark { 0.10 } else { 0.07 });
+    let wash = with_alpha(t.roles.text, if t.dark { 0.14 } else { 0.09 });
     if hover.a >= 0.999 {
         composite(wash, hover)
     } else {
@@ -171,63 +193,71 @@ pub fn pressed_fill(hover: Hsla, t: &ConduitTheme) -> Hsla {
     }
 }
 
-/// A list's selection fill: the plain grey wash, or, while the list is key
-/// (has keyboard focus), the label colour itself, opaque (black in light,
-/// near-white in dark). AppKit shows a focused list by emphasizing its
-/// selection (the accent in Finder, grey once another view is key), never
-/// by ringing a row on top of it.
+/// A list's selection fill: the wash of the text colour, whether or not
+/// the list has keyboard focus (`key`): a key list shows its focus with
+/// [`key_selection_ring`], never by inverting the row.
 pub fn selection_fill(t: &ConduitTheme, key: bool) -> Hsla {
-    if !key {
-        return t.roles.selected;
-    }
-    // With Settings › Appearance's system accent, Finder's own: the accent,
-    // darkened as far as white text needs for AA.
-    if t.prefs.accent == crate::theme::AccentPolicy::System {
-        return crate::theme::legible_fill(t.roles.selected_icon, t.roles.checked_foreground, 4.5);
-    }
-    let mut fill = t.roles.text;
-    fill.a = 1.;
-    fill
+    let _ = key;
+    t.roles.selected
 }
+
+/// The ring a list with keyboard focus draws inside its selected row's
+/// edge (rows of `radius`): the wash stays, the ring says where the keys
+/// act.
+pub fn key_selection_ring(radius: f32, t: &ConduitTheme) -> Div {
+    ring_overlay(Ring::Inset(radius), t).debug_selector(|| "key-selection".into())
+}
+
+/// A selectable row's selection, for every row a list with keyboard focus
+/// can stand on: the wash when `selected`, and the ring inside its edge
+/// when its list has the keyboard (`key`). The two always come together,
+/// so no row shows the wash alone while its list is key.
+pub trait SelectionExt: Styled + ParentElement + Sized {
+    fn selection(self, selected: bool, key: bool, t: &ConduitTheme) -> Self {
+        self.selection_in(selected, key, t.roles.selected, t)
+    }
+
+    /// [`SelectionExt::selection`] on the sidebar's material: its own
+    /// wash (SPEC `sel-material`, 10% / 14%), the same ring.
+    fn sidebar_selection(self, selected: bool, key: bool, t: &ConduitTheme) -> Self {
+        self.selection_in(selected, key, t.roles.selected_material, t)
+    }
+
+    /// The selection in `wash`.
+    fn selection_in(self, selected: bool, key: bool, wash: Hsla, t: &ConduitTheme) -> Self {
+        let mut el = self;
+        if selected {
+            el = el.bg(wash);
+        }
+        if selected && key {
+            el = el
+                .relative()
+                .child(key_selection_ring(f32::from(t.row_radius()), t));
+        }
+        el
+    }
+}
+
+impl<E: Styled + ParentElement> SelectionExt for E {}
 
 /// `color` (a selected row's title, date or glyph) as drawn on its
-/// selection: unchanged on the grey one; on a key list's inverted fill, the
-/// page colour for the label and primary text, and a softer page tone (still
-/// AA) for anything secondary.
+/// selection: unchanged, since the selection is a light wash whether or
+/// not its list is key.
 pub fn on_selection(color: Hsla, t: &ConduitTheme, key: bool) -> Hsla {
-    if !key {
-        return color;
-    }
-    let r = &t.roles;
-    if color == r.text || color == r.sidebar_text {
-        selection_ink(t)
-    } else {
-        selection_ink_subtle(t)
-    }
+    let _ = (t, key);
+    color
 }
 
-/// Text on a key list's inverted selection: the page colour (white on the
-/// system accent).
+/// Text on a key list's selection: the text colour (the row is a wash,
+/// not inverted).
 pub fn selection_ink(t: &ConduitTheme) -> Hsla {
-    let mut ink = if t.prefs.accent == crate::theme::AccentPolicy::System {
-        t.roles.checked_foreground
-    } else {
-        t.roles.content
-    };
-    ink.a = 1.;
-    ink
+    t.roles.text
 }
 
-/// Secondary text and glyphs on a key list's inverted selection: the page
-/// colour toward the fill, as far as AA (4.5:1) on the fill allows.
+/// Secondary text on a key list's selection: the selected row's
+/// secondary colour (AA on the wash).
 pub fn selection_ink_subtle(t: &ConduitTheme) -> Hsla {
-    let fill = selection_fill(t, true);
-    let ink = selection_ink(t);
-    let soft = crate::theme::mix(ink, fill, 0.3);
-    // A light fill (the label colour in dark mode) takes darker ink; a dark
-    // one lighter.
-    let light_fill = crate::theme::contrast::relative_luminance(fill) > 0.5;
-    crate::theme::legible_lightness(soft, &[fill], !light_fill, 4.5)
+    t.roles.selected_text_subtle
 }
 
 /// Where a key takes the choice in a radio group or segmented control of
@@ -235,17 +265,27 @@ pub fn selection_ink_subtle(t: &ConduitTheme) -> Hsla {
 /// one after (stopping at the ends, as AppKit's), Home and End the ends.
 /// `None` for any other key, or when the choice would not change.
 pub fn radio_step(key: &str, selected: usize, count: usize) -> Option<usize> {
-    if count == 0 {
-        return None;
-    }
+    radio_step_past(key, selected, count, |_| false)
+}
+
+/// [`radio_step`], passing over the options `off` says are disabled (an
+/// arrow takes the next one it may choose; Home and End the first and
+/// last).
+pub fn radio_step_past(
+    key: &str,
+    selected: usize,
+    count: usize,
+    off: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    let mut on = (0..count).filter(|&i| !off(i));
     let next = match key {
-        "left" | "up" => selected.checked_sub(1)?,
-        "right" | "down" => selected + 1,
-        "home" => 0,
-        "end" => count - 1,
+        "left" | "up" => (0..selected.min(count)).rev().find(|&i| !off(i))?,
+        "right" | "down" => on.find(|&i| i > selected)?,
+        "home" => on.next()?,
+        "end" => on.next_back()?,
         _ => return None,
     };
-    (next < count && next != selected).then_some(next)
+    (next != selected).then_some(next)
 }
 
 /// A radio group's key handler: an arrow chooses through `on_select`
@@ -255,12 +295,23 @@ pub fn radio_keys(
     count: usize,
     on_select: Option<crate::views::kit::SelectHandler>,
 ) -> impl Fn(&gpui_kit::KeyDownEvent, &mut Window, &mut App) + 'static {
+    radio_keys_past(selected, vec![false; count], on_select)
+}
+
+/// [`radio_keys`] for options some of which are disabled (`off[i]`): the
+/// arrows pass over those ([`radio_step_past`]).
+pub fn radio_keys_past(
+    selected: usize,
+    off: Vec<bool>,
+    on_select: Option<crate::views::kit::SelectHandler>,
+) -> impl Fn(&gpui_kit::KeyDownEvent, &mut Window, &mut App) + 'static {
     move |ev, window, cx| {
         let k = &ev.keystroke;
         if k.modifiers.modified() {
             return;
         }
-        if let Some(next) = radio_step(&k.key, selected, count) {
+        let step = radio_step_past(&k.key, selected, off.len(), |i| off[i]);
+        if let Some(next) = step {
             if let Some(h) = &on_select {
                 h(next, window, cx);
             }
@@ -443,6 +494,22 @@ impl ControlExt for Stateful<Div> {
     }
 }
 
+/// A tooltip's fill and edge: SPEC's `menu` and `menu-line` (the
+/// system's tooltip card).
+pub fn tip_colors(t: &ConduitTheme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
+    if t.dark {
+        (
+            gpui_kit::rgba(0x2A2A2CEB).into(),
+            gpui_kit::rgba(0xFFFFFF26).into(),
+        )
+    } else {
+        (
+            gpui_kit::rgba(0xF4F4F4EB).into(),
+            gpui_kit::rgba(0x00000026).into(),
+        )
+    }
+}
+
 /// A tooltip: the name and, after it in the secondary tone, the shortcut,
 /// on the menu surface (the system draws its tooltips on a pale card).
 pub struct Tip {
@@ -469,9 +536,9 @@ impl Render for Tip {
                 .px(px(7.))
                 .py(px(3.))
                 .rounded(px(5.))
-                .bg(r.overlay)
-                .border_1()
-                .border_color(with_alpha(r.text, if t.dark { 0.18 } else { 0.12 }))
+                .bg(tip_colors(&t).0)
+                .border(px(crate::theme::HAIRLINE))
+                .border_color(tip_colors(&t).1)
                 .shadow(vec![BoxShadow {
                     color: with_alpha(gpui_kit::black(), if t.dark { 0.45 } else { 0.14 }),
                     offset: point(px(0.), px(2.)),
@@ -480,7 +547,7 @@ impl Render for Tip {
                     inset: false,
                 }])
                 .font_family(ui_font())
-                .text_size(px(11.5))
+                .text_size(px(11.))
                 .text_color(r.text)
                 .whitespace_nowrap()
                 .child(self.label.clone())
@@ -514,6 +581,126 @@ pub fn tip_text(label: &str, shortcut: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A control's tooltip doesn't come back once it was pressed (its menu
+    /// may be open over it) until the pointer leaves the control and
+    /// returns, as AppKit's tooltips (the vendored GPUI's patch 10).
+    #[gpui_kit::test]
+    fn a_pressed_controls_tooltip_waits_for_the_pointer_to_leave(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use std::cell::Cell;
+        use std::rc::Rc;
+        use std::time::Duration;
+
+        use gpui_kit::{Modifiers, point};
+
+        struct Blank;
+        impl Render for Blank {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+        struct Bench(Rc<Cell<usize>>);
+        impl Render for Bench {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let shown = self.0.clone();
+                div().size_full().child(
+                    div()
+                        .id("control")
+                        .absolute()
+                        .top(px(10.))
+                        .left(px(10.))
+                        .size(px(40.))
+                        .on_click(|_, _, _| {})
+                        .tooltip(move |_, cx| {
+                            shown.set(shown.get() + 1);
+                            cx.new(|_| Blank).into()
+                        }),
+                )
+            }
+        }
+        let shown = Rc::new(Cell::new(0));
+        let s = shown.clone();
+        let (_view, vcx) = cx.add_window_view(move |_, _| Bench(s));
+        let wait = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.executor().advance_clock(Duration::from_secs(3));
+            vcx.run_until_parked();
+        };
+        let on = point(px(20.), px(20.));
+        vcx.simulate_mouse_move(on, None, Modifiers::none());
+        wait(vcx);
+        assert_eq!(shown.get(), 1, "hovered: the tooltip shows");
+        vcx.simulate_click(on, Modifiers::none());
+        vcx.simulate_mouse_move(point(px(22.), px(21.)), None, Modifiers::none());
+        wait(vcx);
+        assert_eq!(
+            shown.get(),
+            1,
+            "pressed: it came back while the pointer stayed"
+        );
+        vcx.simulate_mouse_move(point(px(200.), px(200.)), None, Modifiers::none());
+        wait(vcx);
+        vcx.simulate_mouse_move(on, None, Modifiers::none());
+        wait(vcx);
+        assert_eq!(shown.get(), 2, "left and back: the tooltip shows again");
+    }
+
+    /// The first tooltip waits [`TOOLTIP_DELAY`] (600 ms, MOTION.md); while
+    /// one shows, or just after, the next control's shows at once.
+    #[gpui_kit::test]
+    fn a_neighbouring_tooltip_shows_at_once(cx: &mut gpui_kit::TestAppContext) {
+        use std::cell::Cell;
+        use std::rc::Rc;
+        use std::time::Duration;
+
+        use gpui_kit::{Modifiers, point};
+
+        struct Blank;
+        impl Render for Blank {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+        struct Bench(Rc<Cell<usize>>, Rc<Cell<usize>>);
+        impl Render for Bench {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let control = |id: &'static str, left: f32, shown: Rc<Cell<usize>>| {
+                    div()
+                        .id(id)
+                        .absolute()
+                        .top(px(10.))
+                        .left(px(left))
+                        .size(px(40.))
+                        .tooltip(move |_, cx| {
+                            shown.set(shown.get() + 1);
+                            cx.new(|_| Blank).into()
+                        })
+                        .tooltip_show_delay(TOOLTIP_DELAY)
+                };
+                div()
+                    .size_full()
+                    .child(control("a", 10., self.0.clone()))
+                    .child(control("b", 54., self.1.clone()))
+            }
+        }
+        let (a, b) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let (sa, sb) = (a.clone(), b.clone());
+        let (_view, vcx) = cx.add_window_view(move |_, _| Bench(sa, sb));
+        let advance = |vcx: &mut gpui_kit::VisualTestContext, ms: u64| {
+            vcx.executor().advance_clock(Duration::from_millis(ms));
+            vcx.run_until_parked();
+        };
+        vcx.simulate_mouse_move(point(px(30.), px(30.)), None, Modifiers::none());
+        advance(vcx, 500);
+        assert_eq!(a.get(), 0, "the first tooltip came early");
+        advance(vcx, 150);
+        assert_eq!(a.get(), 1, "the first tooltip waits 600 ms, not longer");
+        vcx.simulate_mouse_move(point(px(52.), px(30.)), None, Modifiers::none());
+        vcx.simulate_mouse_move(point(px(74.), px(30.)), None, Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(b.get(), 1, "the neighbour's tooltip waited");
+    }
 
     #[test]
     fn pressed_reads_darker_than_hover() {
@@ -552,9 +739,13 @@ mod tests {
         assert_eq!(radio_step("right", 0, 0), None);
     }
 
+    /// A key list keeps the wash under its selected row (DECISIONS.md: the
+    /// ring marks the focus), and the row's text keeps its colours, which
+    /// read at AA on the wash; with the system accent chosen the wash takes
+    /// the accent's tint, still never a solid fill.
     #[test]
-    fn a_key_list_inverts_its_selection() {
-        use crate::theme::contrast::contrast_ratio;
+    fn a_key_list_keeps_the_wash_under_its_selection() {
+        use crate::theme::contrast_ratio;
         for dark in [false, true] {
             let t = ConduitTheme::new(
                 "conduit",
@@ -562,36 +753,15 @@ mod tests {
                 crate::theme::DesignPrefs::default(),
                 gpui_kit::rgb(crate::theme::DEFAULT_SYSTEM_ACCENT).into(),
             );
-            let (rest, key) = (selection_fill(&t, false), selection_fill(&t, true));
-            // Grey while another view is key; the label colour, opaque,
-            // while the list is.
-            assert_eq!(rest, t.roles.selected);
-            assert_eq!(key.a, 1.);
-            assert_eq!(
-                (key.h, key.s, key.l),
-                (t.roles.text.h, t.roles.text.s, t.roles.text.l)
-            );
-            // Black on white in light, white on black in dark.
-            if dark {
-                assert!(key.l > 0.8 && selection_ink(&t).l < 0.2, "{key:?}");
-            } else {
-                assert!(key.l < 0.2 && selection_ink(&t).l > 0.8, "{key:?}");
-            }
-            // The title flips to the page colour; a date or glyph to a softer
-            // tone of it; both read at AA on the fill.
+            let key = composite(selection_fill(&t, true), t.roles.content);
+            assert_eq!(selection_fill(&t, true), selection_fill(&t, false));
+            assert!(selection_fill(&t, true).a < 0.2, "{dark}");
             let title = on_selection(t.roles.sidebar_text, &t, true);
             let date = on_selection(t.roles.selected_text_subtle, &t, true);
-            assert_eq!(title, selection_ink(&t));
-            assert_ne!(date, title);
+            assert_eq!(title, t.roles.sidebar_text);
             assert!(contrast_ratio(title, key) >= 7., "title {dark}");
             assert!(contrast_ratio(date, key) >= 4.5, "date {dark}");
-            // Not key: as given.
-            assert_eq!(
-                on_selection(t.roles.sidebar_text, &t, false),
-                t.roles.sidebar_text
-            );
-            // With the system accent chosen, Finder's own: the accent with
-            // white text, at AA.
+            assert!(contrast_ratio(selection_ink_subtle(&t), key) >= 4.5);
             let accented = ConduitTheme::new(
                 "conduit",
                 dark,
@@ -601,13 +771,48 @@ mod tests {
                 },
                 gpui_kit::rgb(crate::theme::DEFAULT_SYSTEM_ACCENT).into(),
             );
-            let fill = selection_fill(&accented, true);
-            assert!(
-                (fill.h - accented.roles.selected_icon.h).abs() < 0.02,
-                "{fill:?}"
+            assert!(selection_fill(&accented, true).a < 0.5);
+        }
+    }
+
+    struct Row {
+        selected: bool,
+        key: bool,
+    }
+
+    impl gpui_kit::Render for Row {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let t = cx.conduit().clone();
+            div()
+                .size_full()
+                .child(div().h(px(32.)).selection(self.selected, self.key, &t))
+        }
+    }
+
+    /// A selected row in a key list rings; one in a list without the
+    /// keyboard, or one not selected, does not.
+    #[gpui_kit::test]
+    fn a_key_lists_selected_row_rings(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(ConduitTheme::new(
+                "conduit",
+                false,
+                crate::theme::DesignPrefs::default(),
+                gpui_kit::blue(),
+            ))
+        });
+        for (selected, key, rings) in [
+            (true, true, true),
+            (true, false, false),
+            (false, true, false),
+        ] {
+            let (_, vcx) = cx.add_window_view(move |_, _| Row { selected, key });
+            vcx.run_until_parked();
+            assert_eq!(
+                vcx.debug_bounds("key-selection").is_some(),
+                rings,
+                "selected {selected}, key {key}"
             );
-            assert!(contrast_ratio(selection_ink(&accented), fill) >= 4.5);
-            assert!(contrast_ratio(selection_ink_subtle(&accented), fill) >= 4.5);
         }
     }
 

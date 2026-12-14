@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
+import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/chat/services/url_context.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
@@ -75,7 +76,6 @@ import '../../chat/voice_mode/voice_mode_error_text.dart';
 
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
-import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -734,7 +734,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
           .toList(growable: false);
       final toolIds = container.read(selectedToolIdsProvider);
       // Asked too before the folder's draft gives way to a new chat, with
-      // the files the send takes: a refusal leaves the user on this page.
+      // the files and context the send takes: a refusal leaves the user here.
       final sendingModel = container.read(selectedModelProvider);
       ensureHermesFilesStayInHermesChats(
         toHermes: sendingModel != null && isHermesModel(sendingModel),
@@ -742,7 +742,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         attachmentIds: uploadedFileIds,
         states: files.attachments,
       );
-
+      chat.refuseContextNotTaken(container, chat: null);
       ConduitHaptics.selectionClick();
       container.read(temporaryChatEnabledProvider.notifier).startNewChat();
       container.read(pendingFolderIdProvider.notifier).set(widget.folderId);
@@ -755,18 +755,21 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       final directBinding = selectedModel == null
           ? null
           : container.read(directModelRegistryProvider).resolve(selectedModel);
-      final signalsTurnStart =
-          (selectedModel != null && isHermesModel(selectedModel)) ||
-          directBinding?.source == DirectModelSource.device;
-      final hasDurableOutbox =
-          container.read(appDatabaseProvider) != null &&
-          !container.read(reviewerModeProvider) &&
-          !container.read(temporaryChatEnabledProvider);
-      final usesOutbox =
-          hasDurableOutbox &&
-          !(selectedModel != null && isHermesModel(selectedModel)) &&
-          !(selectedModel != null && isLibreChatModel(selectedModel)) &&
-          directBinding == null;
+      // A new chat: never temporary, and not a LibreChat chat.
+      final ChatSendRouteFacts routeFacts = (
+        temporaryChat: false,
+        temporaryChatEnabled: container.read(temporaryChatEnabledProvider),
+        hasDatabase: container.read(appDatabaseProvider) != null,
+        reviewerMode: container.read(reviewerModeProvider),
+        modelSelected: selectedModel != null,
+        hermesModel: selectedModel != null && isHermesModel(selectedModel),
+        libreChatModel:
+            selectedModel != null && isLibreChatModel(selectedModel),
+        libreChatChat: false,
+        directBinding: directBinding?.source,
+      );
+      final signalsTurnStart = chatSendSignalsTurnStart(routeFacts);
+      final usesOutbox = chatSendRoute(routeFacts) == ChatSendRoute.outbox;
       var admissionConfirmed = false;
 
       // Durable send: a NEW local chat with folderId set on the chat row
@@ -813,11 +816,11 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       // Hermes or nowhere.
       if (mounted) showHermesFilesRefused(context, error.reason);
       return null;
+    } on ChatContextNotTakenException {
+      if (mounted) showChatContextNotTaken(context);
+      return null;
     } catch (e, stackTrace) {
-      // durableSend adds an optimistic streaming placeholder before its
-      // throwable DB work; on failure recover the UI by finishing the
-      // placeholder so it does not hang in `isStreaming: true` forever
-      // (parity with chat_page.dart).
+      // Finishes the optimistic placeholder so it does not stay streaming.
       DebugLogger.error(
         'durable-send-failed',
         scope: 'navigation/folder',

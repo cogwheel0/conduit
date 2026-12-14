@@ -23,3 +23,16 @@ abstract class UploadedFile with _$UploadedFile {
   factory UploadedFile.fromJson(Map<String, dynamic> json) =>
       _$UploadedFileFromJson(json);
 }
+
+/// Params for `files.releaseHeld`: files held on this computer for a message
+/// not sent (`/direct-files`, `/hermes-files`), let go at once: removed from
+/// the composer, the draft cleared, or the message now going elsewhere.
+/// Ids not held are ignored.
+@freezed
+abstract class HeldFileIds with _$HeldFileIds {
+  const factory HeldFileIds({@Default(<String>[]) List<String> ids}) =
+      _HeldFileIds;
+
+  factory HeldFileIds.fromJson(Map<String, dynamic> json) =>
+      _$HeldFileIdsFromJson(json);
+}

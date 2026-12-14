@@ -83,6 +83,20 @@ pub fn is_open_router_url(value: &str) -> bool {
 
 /// The provider choice, as mobile's: OpenRouter is an OpenAI-compatible
 /// server the core tells apart by its address.
+/// The server address's help for `preset` on `os`: Ollama's names the
+/// machine it runs on.
+fn url_help(preset: Preset, l10n: &L10n, os: crate::keymap::KeyOs) -> String {
+    match preset {
+        Preset::OpenAi => l10n.direct_base_url_description(),
+        Preset::OpenRouter => l10n.direct_open_router_base_url_description(),
+        Preset::Ollama => crate::l10n::mac_or_pc_on(
+            os,
+            l10n.desktop_direct_ollama_url_help(),
+            l10n.desktop_direct_ollama_url_help_pc(),
+        ),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Preset {
     OpenAi,
@@ -217,6 +231,7 @@ pub struct DirectView {
     pub clear_private_key: bool,
     pub key_password: Entity<InputState>,
     pub self_signed: bool,
+    pub tailscale_routing: String,
     pub advanced: bool,
     /// Saving.
     pub busy: bool,
@@ -280,7 +295,7 @@ impl DirectView {
                 .auto_grow(3, 8)
                 .placeholder("model-a\nmodel-b")
         });
-        let mut subscriptions = vec![];
+        let mut subscriptions = vec![cx.observe(&stores.tailscale, |_, _, cx| cx.notify())];
         // Return is Save's (while it is on); typing clears the last error.
         for input in [
             &name,
@@ -337,6 +352,7 @@ impl DirectView {
             clear_private_key: false,
             key_password,
             self_signed: false,
+            tailscale_routing: "auto".into(),
             advanced: false,
             busy: false,
             testing: false,
@@ -369,6 +385,7 @@ impl DirectView {
         };
         self.api_mode = c.api_mode;
         self.self_signed = c.allow_self_signed_certificates;
+        self.tailscale_routing = c.tailscale_routing.clone();
         let set = |state: &Entity<InputState>, value: String, window: &mut Window, cx: &mut App| {
             state.update(cx, |s, cx| s.set_value(value, window, cx));
         };
@@ -678,6 +695,7 @@ impl DirectView {
             custom_headers,
             manual_model_ids,
             allow_self_signed_certificates: local && self.self_signed,
+            tailscale_routing: self.tailscale_routing.clone(),
             tags,
             certificate_pem,
             certificate_label,
@@ -938,12 +956,8 @@ impl DirectView {
                 .into_any_element(),
             );
         }
-        let url_help: SharedString = match self.preset {
-            Preset::OpenAi => l10n.direct_base_url_description(),
-            Preset::OpenRouter => l10n.direct_open_router_base_url_description(),
-            Preset::Ollama => l10n.desktop_direct_ollama_url_help(),
-        }
-        .into();
+        let url_help: SharedString =
+            url_help(self.preset, l10n, crate::keymap::KeyOs::CURRENT).into();
         let url_help = if self.secrets_stay_behind(cx) {
             l10n.desktop_direct_secrets_stay_behind().into()
         } else {
@@ -962,6 +976,29 @@ impl DirectView {
             )
             .into_any_element(),
         );
+        if let Some(picker) = crate::views::settings::tailscale::peer_picker_bar(
+            &self.stores,
+            {
+                let base_url = self.base_url.clone();
+                Rc::new(move |url, window, cx| {
+                    base_url.update(cx, |i, cx| {
+                        i.set_value(url, window, cx);
+                        let handle = gpui_kit::Focusable::focus_handle(i, cx);
+                        window.focus(&handle, cx);
+                    });
+                })
+            },
+            window,
+            cx,
+        ) {
+            rows.push(
+                div()
+                    .px(px(12.))
+                    .py(px(6.))
+                    .child(picker)
+                    .into_any_element(),
+            );
+        }
         let choices = self.auth_choices();
         let auth = controls::popup(
             MENU_AUTH,
@@ -1163,6 +1200,37 @@ impl DirectView {
             )
             .into_any_element(),
         );
+
+        let ts_routing = {
+            let this = cx.entity().downgrade();
+            Rc::new(move |mode: String, _: &mut Window, cx: &mut App| {
+                let _ = this.update(cx, |s, cx| {
+                    if s.busy || s.testing {
+                        return;
+                    }
+                    s.tailscale_routing = mode;
+                    // A Test's result was for the route it took.
+                    s.note = None;
+                    cx.notify();
+                });
+            })
+        };
+        // Open WebUI keeps only its own fields for the connections it stores.
+        if !self.open_web_ui {
+            groups.push(
+                form_group(
+                    vec![crate::views::settings::tailscale::server_routing_row(
+                        "direct-tailscale-routing",
+                        &self.tailscale_routing,
+                        self.busy || self.testing,
+                        ts_routing,
+                        cx,
+                    )],
+                    cx,
+                )
+                .into_any_element(),
+            );
+        }
 
         // The connection's models in the picker.
         groups.push(
@@ -1526,6 +1594,25 @@ impl Render for DirectView {
 #[cfg(test)]
 mod tests {
     use conduit_protocol::methods;
+
+    /// Ollama's address help names the machine as each OS does: "this
+    /// Mac" only on the Mac (0.2.1's check found it on Windows and Linux).
+    #[test]
+    fn ollama_help_names_the_machine_each_os_runs_on() {
+        use crate::keymap::KeyOs;
+        let l = crate::l10n::L10n::new("en");
+        for (os, want) in [
+            (KeyOs::Mac, l.desktop_direct_ollama_url_help()),
+            (KeyOs::Windows, l.desktop_direct_ollama_url_help_pc()),
+            (KeyOs::Linux, l.desktop_direct_ollama_url_help_pc()),
+        ] {
+            assert_eq!(
+                super::url_help(super::Preset::Ollama, &l, os),
+                want,
+                "{os:?}"
+            );
+        }
+    }
     use gpui_kit::{TestAppContext, VisualTestContext};
     use serde_json::json;
 

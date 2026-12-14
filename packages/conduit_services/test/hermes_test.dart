@@ -11,11 +11,19 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         chatComposerTextInsertionTargetId,
         chatMessagesProvider,
         composerTextInsertionProvider;
+import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
     show HermesHeldModelSwitch;
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show HermesDesktopApiService;
+import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
+    show kHermesModelSwitchKeptKey;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesCapabilitiesProvider, hermesConfigProvider;
+    show
+        hermesApiServiceProvider,
+        hermesCapabilitiesProvider,
+        hermesConfigProvider;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -55,6 +63,153 @@ void main() {
       ),
     );
     connected = true;
+  }
+
+  /// A Desktop Gateway that pages [rows] as Hermes does, newest first when
+  /// asked, saved as the connection in use until the test ends. Rows the
+  /// test changes later are what it answers with. While [ignoresOffsets]
+  /// says so, every read is answered from the newest row, as a read that
+  /// pages by cursor is. [transcript] answers `session.transcript`, a Bot
+  /// Chat's read. [afterRead] runs once each read of the rows is answered,
+  /// with how many there have been; [beforeAnswer] is waited for before a
+  /// read is answered. Returns the queries it was sent; past 40 it refuses
+  /// them.
+  Future<List<Map<String, String>>> useTailGateway(
+    List<Map<String, dynamic>> rows, {
+    bool Function()? ignoresOffsets,
+    Object? Function(Map<String, dynamic> params)? transcript,
+    void Function(int reads)? afterRead,
+    Future<void> Function(int reads)? beforeAnswer,
+  }) async {
+    final queries = <Map<String, String>>[];
+    final gatewayServer = await HttpServer.bind(
+      InternetAddress.loopbackIPv4,
+      0,
+    );
+    addTearDown(() => gatewayServer.close(force: true));
+    gatewayServer.listen((request) async {
+      final path = request.uri.path;
+      if (path == '/api/ws') {
+        final ws = await WebSocketTransformer.upgrade(request);
+        ws.add(
+          jsonEncode({
+            'jsonrpc': '2.0',
+            'method': 'event',
+            'params': {
+              'type': 'gateway.ready',
+              'payload': {'session_authority': true},
+            },
+          }),
+        );
+        ws.listen((raw) {
+          final frame = jsonDecode(raw as String) as Map<String, dynamic>;
+          final id = frame['id'];
+          final method = frame['method'];
+          if (id == null) return;
+          if (method == 'session.resume') {
+            final sid =
+                (frame['params'] as Map)['session_id']?.toString() ?? 'sess-1';
+            ws.add(
+              jsonEncode({
+                'jsonrpc': '2.0',
+                'id': id,
+                'result': {
+                  'session_id': sid,
+                  'stored_session_id': sid,
+                  'running': false,
+                  'messages': const <Object?>[],
+                  'info': {'desktop_protocol': 2},
+                },
+              }),
+            );
+            return;
+          }
+          if (method == 'session.transcript' && transcript != null) {
+            final params = Map<String, dynamic>.from(frame['params'] as Map);
+            ws.add(
+              jsonEncode({
+                'jsonrpc': '2.0',
+                'id': id,
+                'result': transcript(params),
+              }),
+            );
+            return;
+          }
+          ws.add(jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': const {}}));
+        });
+        return;
+      }
+      final response = request.response
+        ..statusCode = 200
+        ..headers.contentType = ContentType.json;
+      if (path == '/api/status') {
+        response.write(
+          jsonEncode({'auth_required': false, 'gateway_running': true}),
+        );
+      } else if (path == '/api/sessions/sess-1/messages') {
+        queries.add(Map<String, String>.from(request.uri.queryParameters));
+        if (queries.length > 40) {
+          response.statusCode = 500;
+          await response.close();
+          return;
+        }
+        final limit = int.parse(request.uri.queryParameters['limit'] ?? '50');
+        final offset = ignoresOffsets?.call() == true
+            ? 0
+            : int.parse(request.uri.queryParameters['offset'] ?? '0');
+        // Only an explicit `latest` reads from the tail, as a gateway's
+        // does: a read that asks for another order, or none, gets the chat
+        // from its first row.
+        final newestFirst = request.uri.queryParameters['order'] == 'latest';
+        final List<Map<String, dynamic>> slice;
+        if (newestFirst) {
+          final end = (rows.length - offset).clamp(0, rows.length);
+          final start = (end - limit).clamp(0, end);
+          slice = rows.sublist(start, end);
+        } else {
+          final start = offset.clamp(0, rows.length);
+          final end = (start + limit).clamp(0, rows.length);
+          slice = rows.sublist(start, end);
+        }
+        // Read as the rows stood when asked; answered once let go.
+        final read = queries.length;
+        await beforeAnswer?.call(read);
+        response.write(
+          jsonEncode({
+            'session_id': 'sess-1',
+            'messages': slice,
+            'pagination': {
+              'limit': limit,
+              'offset': offset,
+              'order': newestFirst ? 'latest' : 'oldest',
+              'returned': slice.length,
+            },
+          }),
+        );
+        afterRead?.call(read);
+      } else {
+        response.write('{}');
+      }
+      await response.close();
+    });
+
+    addTearDown(() async {
+      await hermes.saveSettings(
+        HermesSettingsEdit(
+          baseUrl: hermesServer.baseUrl,
+          apiKey: hermesServer.key,
+        ),
+      );
+    });
+    await hermes.saveSettings(
+      HermesSettingsEdit(
+        baseUrl: 'http://127.0.0.1:${gatewayServer.port}',
+        mode: 'desktop',
+        desktopAuthKind: 'legacyToken',
+        legacyToken: 'gateway-token',
+      ),
+    );
+    return queries;
   }
 
   setUpAll(() async {
@@ -964,4 +1119,500 @@ void main() {
     expect(saved.usable, isTrue);
     expect(await runtime.needsOnboarding(), isFalse);
   });
+
+  test('Desktop Gateway chats.get opens on the tail and chats.loadOlder prepends older pages', () async {
+    await connect();
+    final totalRows = [
+      for (var i = 1; i <= 70; i++)
+        <String, dynamic>{
+          'id': i,
+          'role': i.isOdd ? 'user' : 'assistant',
+          'content': 'Message $i',
+        },
+    ];
+    final queries = await useTailGateway(totalRows);
+
+    final chats = ChatsService(
+      runtime.container,
+      events: EventBus(),
+      hermes: hermes,
+    );
+    addTearDown(chats.dispose);
+
+    final chatId = hermesChatId('sess-1');
+    final initial = await chats.get(chatId);
+    expect(initial, isNotNull);
+    expect(initial!.hasOlder, isTrue);
+    expect(initial.messages.length, 50);
+    expect(initial.messages.first.content, 'Message 21');
+    expect(initial.messages.last.content, 'Message 70');
+    expect(queries.single['order'], 'latest');
+    final firstTailId = initial.messages.first.id;
+
+    // A settled turn drops what the service kept of the transcript, not the
+    // window it paged: the chat still says older rows are there.
+    hermes.forget('sess-1');
+    // Asked before a read refills what was forgotten.
+    expect(hermes.hasOlder('sess-1'), isTrue);
+    expect((await chats.get(chatId))!.hasOlder, isTrue);
+
+    // The page that uses up the older rows answers with the whole window: a
+    // second window that missed pages while this one paged fills them from
+    // this answer rather than on a later reread.
+    final older = await chats.loadOlder(chatId);
+    expect(older.hasOlder, isFalse);
+    expect(older.reset, isFalse);
+    expect(older.messages.length, 70);
+    expect(older.messages.first.content, 'Message 1');
+    expect(older.messages.last.content, 'Message 70');
+    expect(older.messages[20].id, firstTailId);
+
+    final combined = await chats.get(chatId);
+    expect(combined!.hasOlder, isFalse);
+    expect(combined.messages.length, 70);
+    expect(combined.messages.first.content, 'Message 1');
+    expect(combined.messages[20].id, firstTailId);
+
+    // A second window that still shows only the tail asks after everything
+    // is loaded: it is given the window this chat holds, without a read.
+    final requests = queries.length;
+    final forSecondWindow = await hermes.loadOlder('sess-1');
+    expect(queries.length, requests);
+    expect(forSecondWindow.hasOlder, isFalse);
+    expect(forSecondWindow.messages.length, 70);
+    expect(forSecondWindow.messages.first.content, 'Message 1');
+  });
+
+  // The Mac shows what `chats.get` answers and whether older rows remain: an
+  // older page that completes the window while that answer is parsed leaves
+  // neither of them as they were.
+  test('a chat read while an older page completes its window answers with '
+      'that window', () async {
+    await connect();
+    final rows = [
+      for (var i = 1; i <= 70; i++)
+        <String, dynamic>{
+          'id': i,
+          'role': i.isOdd ? 'user' : 'assistant',
+          'content': 'Message $i',
+        },
+    ];
+    await useTailGateway(rows);
+    final parser = _HeldBlockParser();
+    addTearDown(parser.close);
+    final chats = ChatsService(
+      runtime.container,
+      events: EventBus(),
+      hermes: hermes,
+      blockParser: parser,
+    );
+    addTearDown(chats.dispose);
+    final chatId = hermesChatId('sess-1');
+    expect((await chats.get(chatId))!.hasOlder, isTrue);
+
+    // A turn settles, and the chat is read again with its new answer.
+    rows.addAll([
+      {'id': 71, 'role': 'user', 'content': 'Message 71'},
+      {'id': 72, 'role': 'assistant', 'content': 'Message 72'},
+    ]);
+    hermes.forget('sess-1');
+    final parsing = parser.holdNext();
+    final reading = chats.get(chatId);
+    await parsing.reached;
+    final older = await chats.loadOlder(chatId);
+    expect(older.hasOlder, isFalse);
+    parsing.release();
+
+    final read = (await reading)!;
+    expect(read.messages.first.content, 'Message 1');
+    expect(read.messages.last.content, 'Message 72');
+    expect(read.hasOlder, isFalse);
+  });
+
+  // An undo or an edit on the Mac takes rows off the session's end while the
+  // chat stays open, so nothing reads it again before an older page is asked
+  // for: that page starts where the chat now ends, and the window it
+  // completes holds what Hermes holds.
+  for (final (change, alter)
+      in <(String, void Function(List<Map<String, dynamic>>))>[
+        ('an undo', (rows) => rows.removeRange(68, 70)),
+        (
+          'an edit',
+          (rows) => rows
+            ..removeRange(58, 70)
+            ..addAll([
+              {'id': 71, 'role': 'user', 'content': 'Message 59 edited'},
+              {'id': 72, 'role': 'assistant', 'content': 'Message 59 answered'},
+            ]),
+        ),
+      ]) {
+    test('after $change on the Mac, the older page starts where the chat now '
+        'ends', () async {
+      await connect();
+      final rows = [
+        for (var i = 1; i <= 70; i++)
+          <String, dynamic>{
+            'id': i,
+            'role': i.isOdd ? 'user' : 'assistant',
+            'content': 'Message $i',
+          },
+      ];
+      await useTailGateway(rows);
+      final chats = ChatsService(
+        runtime.container,
+        events: EventBus(),
+        hermes: hermes,
+      );
+      addTearDown(chats.dispose);
+      final chatId = hermesChatId('sess-1');
+      final initial = await chats.get(chatId);
+      expect(initial!.messages.first.content, 'Message 21');
+
+      alter(rows);
+      // What TurnsService does once the change is made.
+      hermes.forget('sess-1');
+      final older = await chats.loadOlder(chatId);
+
+      expect(older.hasOlder, isFalse);
+      expect(older.messages.map((message) => message.content), [
+        for (final row in rows) row['content'],
+      ]);
+    });
+  }
+
+  Map<String, dynamic> messageRow(int id) => <String, dynamic>{
+    'id': id,
+    'role': id.isOdd ? 'user' : 'assistant',
+    'content': 'Message $id',
+  };
+
+  // A gateway that answers any offset with its newest rows: the walk back
+  // after a change cannot meet the rows it holds, so the older page fails
+  // as one to try again, rather than read without end or report success.
+  // Once offsets are honoured again, the next ask brings the older rows.
+  test('an older page after a change fails when the reads stop reaching '
+      'back, and the next ask reads it', () async {
+    await connect();
+    final rows = [for (var i = 1; i <= 70; i++) messageRow(i)];
+    var ignoring = false;
+    final queries = await useTailGateway(rows, ignoresOffsets: () => ignoring);
+    final chats = ChatsService(
+      runtime.container,
+      events: EventBus(),
+      hermes: hermes,
+    );
+    addTearDown(chats.dispose);
+    final chatId = hermesChatId('sess-1');
+    await chats.get(chatId);
+
+    rows.addAll([for (var i = 71; i <= 130; i++) messageRow(i)]);
+    ignoring = true;
+    hermes.forget('sess-1');
+    final asked = queries.length;
+    await expectLater(
+      chats.loadOlder(chatId),
+      throwsA(isA<RpcError>().having((e) => e.retryable, 'retryable', isTrue)),
+    );
+    // The newest rows, then the bounded search for the row the walk holds.
+    expect(queries.length - asked, inInclusiveRange(2, 6));
+
+    ignoring = false;
+    final older = await chats.loadOlder(chatId);
+
+    expect(older.hasOlder, isFalse);
+    expect(older.messages.map((message) => message.content), [
+      for (var i = 1; i <= 130; i++) 'Message $i',
+    ]);
+  });
+
+  // Rows arriving between two reads of the walk back move the offsets: the
+  // reads meet at a row both hold, and none comes twice.
+  test('an older page after a change holds each row once though rows arrive '
+      'during it', () async {
+    await connect();
+    final rows = [for (var i = 1; i <= 70; i++) messageRow(i)];
+    var arriveAfter = -1;
+    final queries = await useTailGateway(
+      rows,
+      afterRead: (reads) {
+        if (reads == arriveAfter) {
+          rows.addAll([messageRow(121), messageRow(122)]);
+        }
+      },
+    );
+    final chats = ChatsService(
+      runtime.container,
+      events: EventBus(),
+      hermes: hermes,
+    );
+    addTearDown(chats.dispose);
+    final chatId = hermesChatId('sess-1');
+    await chats.get(chatId);
+
+    rows.addAll([for (var i = 71; i <= 120; i++) messageRow(i)]);
+    hermes.forget('sess-1');
+    // Two rows arrive right after the walk back's first read.
+    arriveAfter = queries.length + 1;
+    final older = await chats.loadOlder(chatId);
+
+    expect(older.messages.map((message) => message.content), [
+      for (var i = 1; i <= 120; i++) 'Message $i',
+    ]);
+  });
+
+  // Another client takes the newest rows off while the Mac holds the newest
+  // page, and this chat is not told: the next older page still starts right
+  // behind the rows the chat holds, none skipped.
+  test('an older page after another client takes rows off starts right '
+      'behind the window', () async {
+    await connect();
+    final rows = [for (var i = 1; i <= 120; i++) messageRow(i)];
+    await useTailGateway(rows);
+    final chats = ChatsService(
+      runtime.container,
+      events: EventBus(),
+      hermes: hermes,
+    );
+    addTearDown(chats.dispose);
+    final chatId = hermesChatId('sess-1');
+    expect((await chats.get(chatId))!.messages.first.content, 'Message 71');
+
+    rows.removeRange(110, 120);
+    final older = await chats.loadOlder(chatId);
+
+    expect(older.messages.map((message) => message.content), [
+      for (var i = 61; i <= 70; i++) 'Message $i',
+    ]);
+  });
+
+  // A refresh that replaces the window while an older page is read (more
+  // rows arrived than a page holds) leaves that page following nothing: it
+  // is read again behind the window as it now is, and no row is skipped.
+  test('an older page read while a refresh replaces the window is read '
+      'again behind the new window', () async {
+    await connect();
+    final rows = [for (var i = 1; i <= 120; i++) messageRow(i)];
+    var holdRead = -1;
+    late Future<void> refreshed;
+    final queries = await useTailGateway(
+      rows,
+      beforeAnswer: (read) async {
+        if (read != holdRead) return;
+        rows.addAll([for (var i = 121; i <= 180; i++) messageRow(i)]);
+        refreshed = hermes.transcript('sess-1', reload: true);
+        await refreshed;
+      },
+    );
+    final chats = ChatsService(
+      runtime.container,
+      events: EventBus(),
+      hermes: hermes,
+    );
+    addTearDown(chats.dispose);
+    final chatId = hermesChatId('sess-1');
+    expect((await chats.get(chatId))!.messages.first.content, 'Message 71');
+
+    // The refresh lands while the older page's read is out.
+    holdRead = queries.length + 1;
+    final older = await chats.loadOlder(chatId);
+
+    expect(older.messages.map((message) => message.content), [
+      for (var i = 83; i <= 130; i++) 'Message $i',
+    ]);
+  });
+
+  // An undo that lands while the older page is read moves the window the
+  // read was asked for: the page is read again from the window as it now
+  // is, so no row is skipped and the undone turn does not come back.
+  test('an older page read while an undo lands is read again from the '
+      'window as it now is', () async {
+    await connect();
+    final rows = [for (var i = 1; i <= 70; i++) messageRow(i)];
+    var undoAfter = -1;
+    final queries = await useTailGateway(
+      rows,
+      afterRead: (reads) {
+        if (reads != undoAfter) return;
+        rows.removeRange(68, 70);
+        // What TurnsService does once the undo is made.
+        hermes.forget('sess-1');
+      },
+    );
+    final chats = ChatsService(
+      runtime.container,
+      events: EventBus(),
+      hermes: hermes,
+    );
+    addTearDown(chats.dispose);
+    final chatId = hermesChatId('sess-1');
+    await chats.get(chatId);
+
+    // The undo lands while the older page's read is out.
+    undoAfter = queries.length + 1;
+    final older = await chats.loadOlder(chatId);
+
+    expect(older.hasOlder, isFalse);
+    expect(older.messages.map((message) => message.content), [
+      for (final row in rows) row['content'],
+    ]);
+  });
+
+  // A turn that settled here has no row ids in the chat: the whole window
+  // an older page completes calls it what the chat does, or the Mac, which
+  // matches messages by id, would show it twice.
+  test('the window an older page completes keeps a turn settled here under '
+      'its ids', () async {
+    await connect();
+    final rows = [for (var i = 1; i <= 70; i++) messageRow(i)];
+    await useTailGateway(rows);
+    final chats = ChatsService(
+      runtime.container,
+      events: EventBus(),
+      hermes: hermes,
+    );
+    addTearDown(chats.dispose);
+    final chatId = hermesChatId('sess-1');
+    await chats.get(chatId);
+    final shown = await hermes.transcript('sess-1');
+
+    rows.addAll([messageRow(71), messageRow(72)]);
+    // What TurnsService does once the turn settles.
+    hermes.forget(
+      'sess-1',
+      latest: [
+        ...shown,
+        ChatMessage(
+          id: 'asked-here',
+          role: 'user',
+          content: 'Message 71',
+          timestamp: DateTime(2026),
+        ),
+        ChatMessage(
+          id: 'answered-here',
+          role: 'assistant',
+          content: 'Message 72',
+          timestamp: DateTime(2026),
+        ),
+      ],
+    );
+    final older = await chats.loadOlder(chatId);
+
+    expect(older.hasOlder, isFalse);
+    expect(older.messages.map((message) => message.content), [
+      for (final row in rows) row['content'],
+    ]);
+    expect(older.messages.skip(70).map((message) => message.id), [
+      'asked-here',
+      'answered-here',
+    ]);
+  });
+
+  // A Bot Chat's older read can come back reset, a fresh slice of its
+  // newest rows: the window takes the chat's messages as its scope merges
+  // them, which keep what only the chat holds, not the server's rows alone.
+  test('a reset older page keeps a prompt only the chat holds', () async {
+    await connect();
+    Map<String, Object?> botRow(int id) => {
+      'row_kind': 'message',
+      'row_id': id,
+      'role': id.isOdd ? 'user' : 'assistant',
+      'text': 'Bot message $id',
+    };
+    await useTailGateway(
+      const [],
+      // The reset answers with a fresh slice: rows the first page did not
+      // hold.
+      transcript: (params) => {
+        'session_id': params['session_id'],
+        'rows': params['cursor'] == null
+            ? [botRow(3), botRow(4)]
+            : [botRow(5), botRow(6)],
+        'next_cursor': params['cursor'] == null ? 'cursor-1' : null,
+        'reset': params['cursor'] != null,
+      },
+    );
+    final service =
+        runtime.container.read(hermesApiServiceProvider)!
+            as HermesDesktopApiService;
+    final stored = await service.openBotChat(
+      const HermesBot(name: 'fern', title: 'Fern'),
+    );
+    final events = EventBus();
+    final turns = TurnsService(runtime.container, events, hermes: hermes);
+    addTearDown(turns.dispose);
+    final chats = ChatsService(
+      runtime.container,
+      events: events,
+      hermes: hermes,
+    )..turns = turns;
+    addTearDown(chats.dispose);
+    final chatId = hermesChatId(stored);
+    expect((await chats.get(chatId))!.hasOlder, isTrue);
+    final scope = await turns.holdScope(chatId);
+    addTearDown(() => turns.releaseScope(chatId));
+    scope.read(chatMessagesProvider.notifier).setMessages([
+      ...scope.read(chatMessagesProvider),
+      ChatMessage(
+        id: 'kept-here',
+        role: 'user',
+        content: 'A prompt kept off a declined model switch',
+        timestamp: DateTime(2026),
+        metadata: const {kHermesModelSwitchKeptKey: true},
+      ),
+    ]);
+
+    final older = await chats.loadOlder(chatId);
+
+    expect(older.reset, isTrue);
+    expect(older.messages.map((message) => message.id), contains('kept-here'));
+    // The server's rows are the reset's, in order: neither of the rows it
+    // replaced stays.
+    expect(
+      older.messages
+          .where((message) => message.id != 'kept-here')
+          .map((message) => message.content),
+      ['Bot message 5', 'Bot message 6'],
+    );
+  });
+}
+
+/// Parses as the daemon does, but holds one batch until the test lets it go.
+final class _HeldBlockParser implements BlockParser {
+  final InlineBlockParser _inner = InlineBlockParser();
+  ({Completer<void> reached, Completer<void> released})? _next;
+
+  /// Holds the next batch: [reached] completes when it starts, and it ends
+  /// once [release] is called.
+  ({Future<void> reached, void Function() release}) holdNext() {
+    final held = (reached: Completer<void>(), released: Completer<void>());
+    _next = held;
+    return (reached: held.reached.future, release: held.released.complete);
+  }
+
+  @override
+  bool get isClosed => _inner.isClosed;
+
+  @override
+  Future<List<ParsedBlocks>> parseBatch(List<BatchBlockItem> items) async {
+    final held = _next;
+    _next = null;
+    if (held != null) {
+      held.reached.complete();
+      await held.released.future;
+    }
+    return _inner.parseBatch(items);
+  }
+
+  @override
+  Future<ParsedBlocks> parseStream(StreamBlockRequest request) =>
+      _inner.parseStream(request);
+
+  @override
+  void releaseStream(int streamId) => _inner.releaseStream(streamId);
+
+  @override
+  void close() => _inner.close();
+
+  @override
+  Future<void> dispose() => _inner.dispose();
 }

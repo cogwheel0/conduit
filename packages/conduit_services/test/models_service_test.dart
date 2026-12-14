@@ -22,6 +22,8 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
         directModelDiscoveryProvider,
         directModelRegistryProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart'
+    show hermesSyntheticModel;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesFastTierSelectionProvider;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
@@ -1489,6 +1491,48 @@ void main() {
         ].contains(model)).equals(offered);
         check(await models.modelFor(chatId)).equals(model);
       }
+    });
+
+    // After a relaunch no chat has a pick and the account's selection is
+    // an Open WebUI model: a Hermes session's chat showed it, and its first
+    // message went to Open WebUI's path and never reached the gateway.
+    test("a Hermes session's chat shows and runs on its gateway's model, "
+        "whatever the account's selection, and is never read as a server's "
+        'chat', () async {
+      _Growing.extra = const <core.Model>[];
+      addTearDown(() => _Growing.extra = const <core.Model>[]);
+      final container = _agentContainer(_AgentsApi(), models: _Growing.new);
+      final models = ModelsService(container);
+      const chatId = 'local:hermes_sess_tide';
+      const query = ModelListQuery(chatId: chatId);
+
+      // Opened before the Hermes connection answered: no model to show,
+      // and a turn that names none is refused, not sent elsewhere.
+      check((await models.list(query)).selectedId).isNull();
+      await expectLater(
+        models.modelFor(chatId),
+        refused(ConduitErrorCodes.unsupported),
+      );
+
+      // Then the connection's agent is listed: the chat's model.
+      final agent = hermesSyntheticModel(name: 'Local Hermes');
+      _Growing.extra = <core.Model>[agent];
+      container.invalidate(modelsProvider);
+      check((await models.list(query)).selectedId).equals(agent.id);
+      check(await models.modelFor(chatId)).equals(agent.id);
+
+      // The account selecting another model elsewhere changes nothing
+      // here, and another backend's model is not picked for it.
+      container
+          .read(selectedModelProvider.notifier)
+          .set(const core.Model(id: 'preferred-model', name: 'Preferred'));
+      check((await models.list(query)).selectedId).equals(agent.id);
+      await expectLater(
+        models.select('preferred-model', chatId: chatId),
+        refused(ConduitErrorCodes.unsupported),
+      );
+      check(await models.modelFor(chatId)).equals(agent.id);
+      check(_chatReads).not((it) => it.contains(chatId));
     });
 
     test("a chat's own pick wins without asking the server for hidden "

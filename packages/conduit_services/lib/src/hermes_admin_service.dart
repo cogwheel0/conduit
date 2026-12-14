@@ -2,12 +2,17 @@ import 'dart:async';
 
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/hermes/models/hermes_gateway_fallbacks.dart'
+    as core_fallbacks;
 import 'package:conduit_core/features/hermes/models/hermes_gateway_model.dart'
     as core_model;
 import 'package:conduit_core/features/hermes/models/hermes_gateway_settings.dart'
     as core_settings;
+import 'package:conduit_core/features/hermes/models/hermes_gateway_tasks.dart'
+    as core_tasks;
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_mcp.dart';
 import 'package:conduit_core/features/hermes/models/hermes_side_task.dart'
@@ -272,6 +277,7 @@ final class HermesAdminService {
     desktopAuthKind: profile.desktopAuthKind.name,
     desktopProfile: profile.desktopProfile,
     allowSelfSignedCertificates: profile.allowSelfSignedCertificates,
+    tailscaleRouting: profile.tailscaleRouting.storageValue,
     active: active,
     plainHttp: HermesConfig.plainHttpOrigin(profile.baseUrl) != null,
     hasApiKey: config?.apiKey?.trim().isNotEmpty ?? false,
@@ -329,6 +335,9 @@ final class HermesAdminService {
           ? edit.desktopProfile.trim()
           : 'default',
       allowSelfSignedCertificates: edit.allowSelfSignedCertificates,
+      tailscaleRouting: ServerTailscaleRouting.fromStorage(
+        edit.tailscaleRouting,
+      ),
       plainHttpConsentOrigin: edit.allowPlainHttp
           ? HermesConfig.plainHttpOrigin(edit.baseUrl)
           : null,
@@ -589,8 +598,11 @@ final class HermesAdminService {
     final live = _container.read(hermesApiServiceProvider);
     final editsActive = edit.id != null && edit.id == active.connectionId;
     // A token refresh while listing lands with the connection it belongs
-    // to, and only while the form still matches it.
-    final writeCredentials = _config.credentialsWriterFor(saved);
+    // to, and only while the form still matches it. A client of its own
+    // (over another route than the live one, say) takes turns renewing with
+    // the connection's other clients, so it never re-sends a spent token.
+    final tokens = _config.tokenAccessFor(saved);
+    final sharesTokens = hermesDesktopConnectionMatches(saved, draft);
     final coordinator = HermesDesktopConnectionCoordinator(
       openExternalUrl: _container.read(openExternalUrlProvider),
       dashboardBridgeFactory: _container.read(
@@ -602,19 +614,20 @@ final class HermesAdminService {
         draft,
         service: switch (live) {
           final HermesDesktopApiService service
-              when editsActive &&
-                  hermesDesktopConnectionMatches(saved, draft) =>
+              when editsActive && hermesDesktopClientServes(saved, draft) =>
             service,
           _ => null,
         },
         onCredentialsChanged: (credentials) async {
-          if (!hermesDesktopConnectionMatches(saved, draft)) {
+          if (!sharesTokens) {
             throw StateError(
               'Save the Hermes server before refreshing its sign-in.',
             );
           }
-          await writeCredentials(credentials);
+          await tokens.write(credentials);
         },
+        readStoredTokens: sharesTokens ? tokens.read : null,
+        guardTokens: sharesTokens ? tokens.guard : null,
       );
       if (listed.isEmpty) {
         return HermesProfiles(issue: HermesProfileListIssue.empty.name);
@@ -1714,6 +1727,182 @@ final class HermesAdminService {
       notice: change.notice,
     );
   });
+
+  // ---------------------------------------------------------------------------
+  // hermes.gatewayFallbacks.*
+  // ---------------------------------------------------------------------------
+
+  /// The models the connection in use tries when its default model fails,
+  /// as written in its config: only each entry's provider and model.
+  /// Unavailable on an API server. A read that fails is refused with no
+  /// word of what the gateway said.
+  Future<HermesGatewayFallbacksDto> gatewayFallbacks() =>
+      _bound(null, (scope) async {
+        final service = _container.read(hermesApiServiceProvider);
+        if (service is! HermesDesktopApiService) {
+          return const HermesGatewayFallbacksDto();
+        }
+        final core_fallbacks.HermesGatewayFallbacks fallbacks;
+        try {
+          fallbacks = await service.gatewayFallbacks();
+        } catch (error) {
+          throw _settingsReadFailed(error);
+        }
+        _check(scope);
+        return _fallbacksDto(fallbacks);
+      });
+
+  /// Writes the fallback list the rows make of the one shown, for the
+  /// connection [request] names, if the gateway still holds that list. The
+  /// outcome comes from a read made after it, and nothing is retried.
+  Future<HermesGatewayFallbacksChange> setGatewayFallbacks(
+    HermesGatewayFallbacksSet request,
+  ) => _change(request.connection, (scope) async {
+    final service = _gatewayService();
+    _check(scope);
+    final rows = <core_fallbacks.HermesFallbackRow>[];
+    for (final row in request.rows) {
+      switch ((row.from, row.added)) {
+        case (final int from, null):
+          rows.add(core_fallbacks.HermesFallbackKept(from));
+        case (null, final HermesGatewayModelChoiceDto added):
+          rows.add(core_fallbacks.HermesFallbackAdded(_modelChoice(added)!));
+        default:
+          // Neither or both: not a row the list can take.
+          return const HermesGatewayFallbacksChange(
+            outcome: HermesSettingOutcome.refused,
+            reason: HermesSettingReason.notAllowed,
+          );
+      }
+    }
+    final change = await service.changeGatewayFallbacks(
+      rows,
+      seen: [for (final c in request.seen) _modelChoice(c)!],
+      // Withdrawn, unsent, once another connection is in use.
+      stillCurrent: () => _current(scope),
+    );
+    _check(scope);
+    return HermesGatewayFallbacksChange(
+      outcome: HermesSettingOutcome.values.byName(change.outcome.name),
+      reason: switch (change.reason) {
+        null => null,
+        final reason => HermesSettingReason.values.byName(reason.name),
+      },
+      current: switch (change.current) {
+        null => null,
+        final current => _fallbacksDto(current),
+      },
+    );
+  });
+
+  static HermesGatewayFallbacksDto _fallbacksDto(
+    core_fallbacks.HermesGatewayFallbacks fallbacks,
+  ) => HermesGatewayFallbacksDto(
+    available: true,
+    entries: [for (final c in fallbacks.entries) _modelChoiceDto(c)!],
+    legacy: [for (final c in fallbacks.legacy) _modelChoiceDto(c)!],
+  );
+
+  // ---------------------------------------------------------------------------
+  // hermes.gatewayTasks.*
+  // ---------------------------------------------------------------------------
+
+  /// The background tasks of the connection in use: which tasks there are,
+  /// and the model and effort each uses as written in its config (only a
+  /// provider, a model and an effort). Unavailable on an API server. A
+  /// read that fails is refused with no word of what the gateway said.
+  Future<HermesGatewayTasksDto> gatewayTasks() => _bound(null, (scope) async {
+    final service = _container.read(hermesApiServiceProvider);
+    if (service is! HermesDesktopApiService) {
+      return const HermesGatewayTasksDto();
+    }
+    final core_tasks.HermesGatewayTasks tasks;
+    try {
+      tasks = await service.gatewayTasks();
+    } catch (error) {
+      throw _settingsReadFailed(error);
+    }
+    _check(scope);
+    return _tasksDto(tasks);
+  });
+
+  /// Makes one task use the route [request] names, where it showed its
+  /// `seen`, for the connection it names. The outcome comes from a read
+  /// made after it, and nothing is retried.
+  Future<HermesGatewayTasksChange> setGatewayTask(
+    HermesGatewayTaskSet request,
+  ) => _change(request.connection, (scope) async {
+    final service = _gatewayService();
+    _check(scope);
+    final change = await service.changeGatewayTask(
+      request.task,
+      _taskRoute(request.target),
+      seen: _taskRoute(request.seen),
+      confirmed: request.confirmed,
+      // Withdrawn, unsent, once another connection is in use.
+      stillCurrent: () => _current(scope),
+    );
+    _check(scope);
+    return _tasksChangeDto(change);
+  });
+
+  /// Makes every task use the main model, if the tasks are still the ones
+  /// shown, for the connection [request] names.
+  Future<HermesGatewayTasksChange> useMainModelForAllTasks(
+    HermesGatewayTasksReset request,
+  ) => _change(request.connection, (scope) async {
+    final service = _gatewayService();
+    _check(scope);
+    final change = await service.useMainModelForAllTasks(
+      seen: [
+        for (final task in request.seen)
+          (task: task.task, route: _taskRoute(task.route)),
+      ],
+      stillCurrent: () => _current(scope),
+    );
+    _check(scope);
+    return _tasksChangeDto(change);
+  });
+
+  static HermesGatewayTasksChange _tasksChangeDto(
+    core_tasks.HermesGatewayTasksChange change,
+  ) => HermesGatewayTasksChange(
+    outcome: HermesModelChangeOutcome.values.byName(change.outcome.name),
+    reason: switch (change.reason) {
+      null => null,
+      final reason => HermesModelChangeReason.values.byName(reason.name),
+    },
+    current: switch (change.current) {
+      null => null,
+      final current => _tasksDto(current),
+    },
+    warning: change.warning,
+  );
+
+  static HermesGatewayTasksDto _tasksDto(core_tasks.HermesGatewayTasks tasks) =>
+      HermesGatewayTasksDto(
+        available: true,
+        tasks: [
+          for (final task in tasks.tasks)
+            HermesGatewayTaskDto(
+              task: task.key,
+              label: task.label,
+              plugin: task.plugin,
+              inheritsFrom: task.inheritsFrom,
+              route: HermesTaskRouteDto(
+                choice: _modelChoiceDto(task.route.choice),
+                effort: task.route.effort,
+              ),
+              onMainRoute: task.onMainRoute,
+            ),
+        ],
+      );
+
+  static core_tasks.HermesTaskRoute _taskRoute(HermesTaskRouteDto route) =>
+      core_tasks.HermesTaskRoute(
+        choice: _modelChoice(route.choice),
+        effort: route.effort,
+      );
 
   static HermesGatewayModelChoiceDto? _modelChoiceDto(
     core_model.HermesModelChoice? choice,

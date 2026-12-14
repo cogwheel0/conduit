@@ -47,6 +47,7 @@ class PlatformService {
     if (isIOS) {
       return showCupertinoModalPopup<T>(
         context: context,
+        anchorPoint: popupAnchorOf(context),
         builder: (context) => CupertinoActionSheet(
           title: Text(title),
           actions: actions

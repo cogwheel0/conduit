@@ -21,7 +21,7 @@ use std::rc::Rc;
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::announce::{Priority, live_text};
 use conduit_components::views::kit::{Button, Segment, Segmented, Switch, setting_row};
-use conduit_components::views::settings::settings_section;
+use conduit_components::views::settings::form_section;
 use conduit_daemon::RpcError;
 use conduit_protocol::{
     NoParams, PersonalConnectionDraft, PersonalConnectionDto, PersonalConnectionSave,
@@ -999,7 +999,7 @@ impl ConnectionEditorSheet {
             .on_click(Rc::new(move |_, _, cx| {
                 let _ = view.update(cx, |v, cx| v.press_switch(cx));
             }));
-        settings_section(
+        form_section(
             SharedString::default(),
             (!self.tool())
                 .then(|| SharedString::from(l10n.personal_connections_terminal_one_active())),
@@ -1016,7 +1016,7 @@ impl ConnectionEditorSheet {
         };
         vec![
             controls::lead(l10n.personal_connections_unsupported(), cx).into_any_element(),
-            settings_section(
+            form_section(
                 SharedString::default(),
                 None,
                 vec![

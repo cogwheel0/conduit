@@ -1,12 +1,15 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/features/auth/widgets/auth_grouped_form.dart';
+import 'package:conduit/features/librechat/controllers/librechat_sign_in_controller.dart';
 import 'package:conduit/features/librechat/views/librechat_account_form.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
@@ -188,6 +191,39 @@ void main() {
         .text;
     check(typed('librechat-email-field')).isEmpty();
     check(typed('librechat-password-field')).isEmpty();
+  });
+
+  test('signing in again keeps how the saved server is reached', () async {
+    fake.addUser();
+    final registry = LibreChatRegistry(
+      accounts: [
+        LibreChatAccount(
+          id: 'librechat:saved',
+          server: LibreChatServer(
+            baseUrl: fake.baseUrl,
+            tailscaleRouting: ServerTailscaleRouting.always,
+          ),
+          userId: 'saved-user',
+        ),
+      ],
+    );
+    LibreChatServer? saved;
+    final controller = LibreChatSignInController(
+      saveSignedIn: ({required server, required session, info}) async {
+        saved = server;
+        return LibreChatAccount.forUser(server, session.user);
+      },
+      serverAt: (baseUrl) async => registry.serverAt(baseUrl),
+      adapter: fake,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.startAt(fake.baseUrl);
+    controller.email.text = 'dev@example.com';
+    controller.password.text = 'devpassword';
+    await controller.signIn();
+
+    check(saved?.tailscaleRouting).equals(ServerTailscaleRouting.always);
   });
 
   testWidgets('passes on a wrong password in the server\'s words', (

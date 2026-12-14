@@ -171,5 +171,8 @@ GoogleService-Info.plist
 # Push relay (Rust) build output
 relay/target/
 
+# Embedded Tailscale native build outputs (built from native/tailscale/)
+ios/Frameworks/ConduitTailscale.xcframework/
+
 # T3 Code worktree setup markers (tool/setup_worktree.dart).
 .t3/

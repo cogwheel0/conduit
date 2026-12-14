@@ -199,7 +199,8 @@ fn window_rect(handle: AnyWindowHandle, cx: &mut App) -> Option<CGRect> {
         .ok()
 }
 
-pub(crate) async fn shoot(handle: AnyWindowHandle, out: PathBuf, cx: &mut AsyncApp) {
+/// Shoots `handle` to `out`; whether the file was written.
+pub(crate) async fn shoot(handle: AnyWindowHandle, out: PathBuf, cx: &mut AsyncApp) -> bool {
     cx.update(|cx| {
         // Every pass that shoots (the fixtures' too) has the backdrop, so a
         // material never samples another app's windows.
@@ -220,21 +221,38 @@ pub(crate) async fn shoot(handle: AnyWindowHandle, out: PathBuf, cx: &mut AsyncA
             .ok()
             .flatten();
         let path = out.to_string_lossy().to_string();
-        match number.map(|n| conduit_components::capture::capture_window(n, &path)) {
-            Some(Ok((w, h))) => println!("SMOKE shot {} ({w}x{h})", out.display()),
-            Some(Err(e)) => println!("SMOKE FAILED shot {}: {e}", out.display()),
-            None => println!("SMOKE FAILED shot {}: window gone", out.display()),
-        }
-        return;
+        return match number.map(|n| conduit_components::capture::capture_window(n, &path)) {
+            Some(Ok((w, h))) => {
+                println!("SMOKE shot {} ({w}x{h})", out.display());
+                true
+            }
+            Some(Err(e)) => {
+                println!("SMOKE FAILED shot {}: {e}", out.display());
+                false
+            }
+            None => {
+                println!("SMOKE FAILED shot {}: window gone", out.display());
+                false
+            }
+        };
     }
     // This process's windows only (the window, its sheets and menus, the
     // backdrop under it), front to back, within the window's rect.
     let rect = cx.update(|cx| window_rect(handle, cx));
     let windows = crate::shell::grab::own_window_ids();
     match rect.map(|r| capture_windows(&windows, Some(r), &out.to_string_lossy())) {
-        Some(Ok((w, h))) => println!("SMOKE shot {} ({w}x{h})", out.display()),
-        Some(Err(e)) => println!("SMOKE FAILED shot {}: {e}", out.display()),
-        None => println!("SMOKE FAILED shot {}: window gone", out.display()),
+        Some(Ok((w, h))) => {
+            println!("SMOKE shot {} ({w}x{h})", out.display());
+            true
+        }
+        Some(Err(e)) => {
+            println!("SMOKE FAILED shot {}: {e}", out.display());
+            false
+        }
+        None => {
+            println!("SMOKE FAILED shot {}: window gone", out.display());
+            false
+        }
     }
 }
 
@@ -302,21 +320,25 @@ async fn intents_types() {
     }
 }
 
+/// Shoots `handle` in light, then dark: whether both captures were written
+/// now (a check that reads one back must not read an earlier run's).
 pub(crate) async fn shoot_both_modes(
     handle: AnyWindowHandle,
     dir: &std::path::Path,
     name: &str,
     cx: &mut AsyncApp,
-) {
+) -> bool {
+    let mut written = true;
     for mode in [ThemeMode::Light, ThemeMode::Dark] {
         cx.update(|cx| set_mode(mode, cx));
-        shoot(
+        written &= shoot(
             handle,
             dir.join(format!("{name}-{}.png", mode_name(mode))),
             cx,
         )
         .await;
     }
+    written
 }
 
 fn kept_folders(user_data: &std::path::Path) -> Vec<String> {
@@ -347,9 +369,13 @@ async fn run_e2e(options: &SmokeOptions, dir: &Path, started: Instant, cx: &mut 
     };
     let scenario = inputs.scenario.clone();
     let passed = crate::e2e::run(inputs, dir.to_path_buf(), cx).await;
+    let verdict = match crate::e2e::skipped() {
+        Some(_) if passed => "SKIPPED",
+        _ if passed => "passed",
+        _ => "FAILED",
+    };
     println!(
-        "SMOKE e2e {scenario} {} after {:?}",
-        if passed { "passed" } else { "FAILED" },
+        "SMOKE e2e {scenario} {verdict} after {:?}",
         started.elapsed()
     );
     true

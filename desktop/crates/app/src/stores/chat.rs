@@ -45,7 +45,7 @@
 //!   if refused), and how many of the newest messages the transcript shows
 //!   (older ones load a page at a time as the user scrolls up).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use conduit_daemon::RpcError;
@@ -55,12 +55,11 @@ use conduit_protocol::{
     ChatFileDto, ChatForked, ChatMessageDto, ChatPromptAnswer, ChatPromptAnswerItem,
     ChatPromptDecision, ChatPromptDto, ChatPromptElicitation, ChatPromptKind, ChatPromptRef,
     ChatPromptState, ChatRef, ChatSourceDto, ChatTaskDto, ChatUsageDto, CompactChat,
-    ComposerMentionDto, ContextAttachmentDto, ContinueTurn, DeleteMessages, EditAnswer, EditTurn,
-    Event, ForkChat, KnowledgeSummary, McpAppEvent, MergeProgress, MergeTurn, MessageBlockDto,
-    MessageBlockKind, QueueAdd, QueueDraftRef, QueueEdit, QueueSendNowResult, QueueState,
-    QueuedCompletionDto, QueuedTurnRef, RateTurn, RatingDetailsDto, RegenerateTurn, SendTurn,
-    SendTurnAccepted, ServerWrittenRowDto, SteerResult, SteerTurn, StopTurn, TurnFeedback, events,
-    methods,
+    ComposerMentionDto, ContinueTurn, DeleteMessages, EditAnswer, EditTurn, Event, ForkChat,
+    McpAppEvent, MergeProgress, MergeTurn, MessageBlockDto, MessageBlockKind, QueueAdd,
+    QueueDraftRef, QueueEdit, QueueSendNowResult, QueueState, QueuedCompletionDto, QueuedTurnRef,
+    RateTurn, RatingDetailsDto, RegenerateTurn, SendTurn, SendTurnAccepted, ServerWrittenRowDto,
+    SteerResult, SteerTurn, StopTurn, TurnFeedback, events, methods,
 };
 use gpui_kit::{
     App, AppContext as _, AsyncApp, Context, Entity, EventEmitter, Subscription, Task, WeakEntity,
@@ -71,6 +70,8 @@ use super::rpc::Rpc;
 
 mod code_runs;
 pub use code_runs::{CodeBlockAt, CodeRun, RunOutput};
+mod turn_options;
+pub use turn_options::{ReadSwitches, TurnOptions, TurnSwitches, empty_queue};
 
 /// The events an open chat follows (`turn.*` scoped to its id;
 /// `chats.changed` and `turn.finished` are unscoped).
@@ -217,6 +218,39 @@ impl LiveTurn {
         }
         blocks
     }
+}
+
+/// Which of a chat's answers (by their models, oldest first) name who
+/// wrote them. In a chat one model answers, none do: the header's model
+/// line says who it is, as on the phone. Once two models have answered,
+/// the first answer and each one whose model is not the one before it's
+/// are named, so two speakers never read as one. An answer whose model is
+/// unknown is not named and does not count as a change.
+pub fn speakers_named(models: &[Option<&str>]) -> Vec<bool> {
+    let distinct: std::collections::HashSet<&str> = models.iter().flatten().copied().collect();
+    if distinct.len() < 2 {
+        return vec![false; models.len()];
+    }
+    let mut last: Option<&str> = None;
+    models
+        .iter()
+        .map(|m| match m {
+            Some(m) => {
+                let named = last != Some(*m);
+                last = Some(m);
+                named
+            }
+            None => false,
+        })
+        .collect()
+}
+
+/// [`ChatStore::names_speaker`]'s answers, and what they were worked out
+/// from.
+struct SpeakerCache {
+    rev: u64,
+    live: Option<(String, Option<String>)>,
+    named: HashSet<String>,
 }
 
 /// A block with only its kind set.
@@ -526,6 +560,9 @@ pub enum ChatStoreEvent {
         action: ChatAction,
         error: String,
         reason: Option<String>,
+        /// The rest of the daemon's refusal (a refused comparison's
+        /// `models`, a Hermes file refusal's `refusal`).
+        args: BTreeMap<String, String>,
     },
     /// The chat no longer exists (deleted elsewhere).
     Missing,
@@ -848,6 +885,10 @@ pub struct ChatStore {
     /// (`messages[i]`, hidden): its reply's.
     carried: Vec<(Row, usize)>,
     hidden: usize,
+    /// Whether older pages remain on the server beyond `detail.messages`.
+    remote_has_older: bool,
+    /// True while a `chats.loadOlder` RPC is in flight.
+    loading_older: bool,
     generation: u64,
     /// The read (its [`Self::generation`]) whose stored copy is shown.
     shown_read: u64,
@@ -859,6 +900,11 @@ pub struct ChatStore {
     /// copy, versions, ratings), and when the live answer does.
     stored_rev: u64,
     live_rev: u64,
+    /// Which answers name their speaker, as last worked out
+    /// ([`Self::names_speaker`]).
+    speakers: std::cell::RefCell<Option<SpeakerCache>>,
+    #[cfg(test)]
+    speaker_scans: std::cell::Cell<usize>,
     /// Bumped when the answer being written, or a comparison's other
     /// answer, has other artifacts: what [`Self::artifacts`] reads changes
     /// with this and [`Self::stored_rev`] only, not with every word.
@@ -934,6 +980,7 @@ pub struct ChatStore {
     /// would leave the card busy).
     _prompt: Option<Task<()>>,
     _fetch: Option<Task<()>>,
+    _older_fetch: Option<Task<()>>,
     _refetch: Option<Task<()>>,
     _queue: Option<Task<()>>,
     _hermes: Subscription,
@@ -984,11 +1031,16 @@ impl ChatStore {
             rows: vec![],
             carried: vec![],
             hidden: 0,
+            remote_has_older: false,
+            loading_older: false,
             generation: 0,
             shown_read: 0,
             ended_at: HashMap::new(),
             stored_rev: 0,
             live_rev: 0,
+            speakers: Default::default(),
+            #[cfg(test)]
+            speaker_scans: Default::default(),
             artifacts_rev: 0,
             queue: empty_queue(String::new()),
             companions: vec![],
@@ -1019,6 +1071,7 @@ impl ChatStore {
             held_answers: Default::default(),
             _prompt: None,
             _fetch: None,
+            _older_fetch: None,
             _refetch: None,
             _queue: None,
             _hermes: hermes_seen,
@@ -1225,6 +1278,7 @@ impl ChatStore {
             message_id: message_id.to_string(),
             without_reasoning_effort,
         });
+        let call = async move { call.await.map(|_| conduit_protocol::OkResult { ok: true }) };
         self.queued_call(message_id, call, true, cx);
     }
 
@@ -1474,6 +1528,8 @@ impl ChatStore {
         let call = self.rpc.call::<methods::ChatsGet>(&ChatRef {
             id: self.chat_id.clone(),
         });
+        self.loading_older = false;
+        self._older_fetch = None;
         self.loading = self.detail.is_none();
         self._fetch = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -1503,6 +1559,7 @@ impl ChatStore {
                     if detail.abilities.hermes_work && !self.hermes.read(cx).watching() {
                         self.hermes.update(cx, |h, cx| h.watch(cx));
                     }
+                    self.remote_has_older = detail.has_older;
                     self.detail = Some(detail);
                     self.shown_read = generation;
                     self.missing = false;
@@ -1533,6 +1590,7 @@ impl ChatStore {
                     action: ChatAction::Load,
                     error: e.to_string(),
                     reason: None,
+                    args: Default::default(),
                 });
             }
         }
@@ -1935,6 +1993,7 @@ impl ChatStore {
                         action: ChatAction::Merge,
                         error: error.clone(),
                         reason: Some(error.clone()),
+                        args: Default::default(),
                     });
                 }
                 self.merge = Some(p.clone());
@@ -2464,16 +2523,120 @@ impl ChatStore {
         self.hidden
     }
 
-    /// Shows another page of older messages. Returns how many rows came in
-    /// at the top.
+    /// Whether older messages remain either locally hidden or on the server.
+    pub fn has_older(&self) -> bool {
+        self.hidden > 0 || self.remote_has_older
+    }
+
+    /// Whether a remote `chats.loadOlder` page request is currently in flight.
+    pub fn loading_older(&self) -> bool {
+        self.loading_older
+    }
+
+    /// Shows another page of older messages. Reveals locally hidden messages
+    /// immediately; once exhausted, requests the next older page remotely via
+    /// `chats.loadOlder`. Returns how many rows came in synchronously.
     pub fn load_older(&mut self, cx: &mut Context<Self>) -> usize {
-        if self.hidden == 0 {
+        if self.hidden > 0 {
+            let before = self.rows.len();
+            self.window += PAGE;
+            self.rebuild(cx);
+            return self.rows.len() - before;
+        }
+        if !self.remote_has_older || self.loading_older {
             return 0;
         }
-        let before = self.rows.len();
-        self.window += PAGE;
-        self.rebuild(cx);
-        self.rows.len() - before
+        self.loading_older = true;
+        let generation = self.generation;
+        let call = self.rpc.call::<methods::ChatsLoadOlder>(&ChatRef {
+            id: self.chat_id.clone(),
+        });
+        cx.notify();
+        self._older_fetch = Some(cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                let _ = this.update(cx, |s, cx| s.loaded_older(generation, result, cx));
+            },
+        ));
+        0
+    }
+
+    fn loaded_older(
+        &mut self,
+        generation: u64,
+        result: Result<conduit_protocol::ChatOlderResult, RpcError>,
+        cx: &mut Context<Self>,
+    ) {
+        self.loading_older = false;
+        if generation != self.generation {
+            cx.notify();
+            return;
+        }
+        match result {
+            Ok(page) => {
+                self.remote_has_older = page.has_older;
+                if let Some(detail) = &mut self.detail {
+                    detail.has_older = page.has_older;
+                    if page.reset {
+                        detail.messages = page.messages;
+                        self.window = detail.messages.len().max(PAGE);
+                    } else if !page.messages.is_empty() {
+                        // The reply's rows in its own order (a page is older
+                        // rows, a terminal answer is the whole window), with
+                        // what only this window holds where it showed it:
+                        // before the first reply row that followed it.
+                        let held = std::mem::take(&mut detail.messages);
+                        let rows = page.messages;
+                        let page_len = rows.len();
+                        let named: std::collections::HashMap<String, usize> = rows
+                            .iter()
+                            .enumerate()
+                            .map(|(index, m)| (m.id.clone(), index))
+                            .collect();
+                        let held_named = held.iter().filter(|m| named.contains_key(&m.id)).count();
+                        let mut slots: std::collections::HashMap<usize, Vec<ChatMessageDto>> =
+                            std::collections::HashMap::new();
+                        let mut tail: Vec<ChatMessageDto> = Vec::new();
+                        for (index, message) in held.iter().enumerate() {
+                            if named.contains_key(&message.id) {
+                                continue;
+                            }
+                            match held
+                                .iter()
+                                .skip(index + 1)
+                                .find_map(|next| named.get(&next.id).copied())
+                            {
+                                Some(slot) => slots.entry(slot).or_default().push(message.clone()),
+                                None => tail.push(message.clone()),
+                            }
+                        }
+                        // Rows the reply brings that this window did not hold.
+                        let mut merged: Vec<ChatMessageDto> =
+                            Vec::with_capacity(page_len + held.len());
+                        for (index, message) in rows.into_iter().enumerate() {
+                            if let Some(extra) = slots.remove(&index) {
+                                merged.extend(extra);
+                            }
+                            merged.push(message);
+                        }
+                        merged.append(&mut tail);
+                        self.window += page_len.saturating_sub(held_named);
+                        detail.messages = merged;
+                    }
+                }
+                self.rebuild(cx);
+            }
+            Err(e) => {
+                log::warn!("chats.loadOlder: {e}");
+                cx.emit(ChatStoreEvent::Failed {
+                    action: ChatAction::Load,
+                    error: e.to_string(),
+                    reason: None,
+                    args: Default::default(),
+                });
+                cx.notify();
+            }
+        }
     }
 
     /// The row showing `key` (its row key or its message's id), if one
@@ -2909,6 +3072,79 @@ impl ChatStore {
         self.hermes().is_some_and(|h| h.read_only)
     }
 
+    /// Whether the answer `key` names who wrote it over its text (see
+    /// [`speakers_named`]), each answer going by the model it shows (its
+    /// shown version's, the live answer's own). Worked out once per change
+    /// of the stored rows or of the live answer's model, not per row drawn.
+    pub fn names_speaker(&self, key: &str) -> bool {
+        let live = self
+            .live
+            .as_ref()
+            .map(|l| (l.message_id.clone(), l.model.clone()));
+        let mut cache = self.speakers.borrow_mut();
+        let fresh = cache
+            .as_ref()
+            .is_some_and(|c| c.rev == self.stored_rev && c.live == live);
+        if !fresh {
+            *cache = Some(SpeakerCache {
+                rev: self.stored_rev,
+                named: self.named_speakers(),
+                live,
+            });
+        }
+        cache.as_ref().is_some_and(|c| c.named.contains(key))
+    }
+
+    /// Which answers name their speaker, by id: one pass over the chat.
+    fn named_speakers(&self) -> HashSet<String> {
+        #[cfg(test)]
+        self.speaker_scans.set(self.speaker_scans.get() + 1);
+        let live = self.live.as_ref();
+        let mut answers: Vec<(&str, Option<&str>)> = self
+            .messages()
+            .iter()
+            .filter(|m| m.role == "assistant" && !m.hidden)
+            .map(|m| {
+                // The live answer stands in for the one it rewrites, under
+                // its own id (the row drawing it asks by that id).
+                if let Some(l) = live.filter(|l| {
+                    l.message_id == m.id || l.replaces.as_deref() == Some(m.id.as_str())
+                }) {
+                    return (
+                        l.message_id.as_str(),
+                        l.model.as_deref().or(m.model.as_deref()),
+                    );
+                }
+                let shown = self
+                    .versions
+                    .get(&m.id)
+                    .and_then(|ix| m.versions.get(*ix))
+                    .and_then(|v| v.model.as_deref());
+                (m.id.as_str(), shown.or(m.model.as_deref()))
+            })
+            .collect();
+        if let Some(l) = live
+            && !answers
+                .iter()
+                .any(|(id, _)| *id == l.message_id || l.replaces.as_deref() == Some(*id))
+        {
+            answers.push((l.message_id.as_str(), l.model.as_deref()));
+        }
+        let models: Vec<Option<&str>> = answers.iter().map(|(_, m)| *m).collect();
+        answers
+            .iter()
+            .zip(speakers_named(&models))
+            .filter(|(_, named)| *named)
+            .map(|((id, _), _)| id.to_string())
+            .collect()
+    }
+
+    /// How many times the speaker labels were worked out (tests).
+    #[cfg(test)]
+    pub fn speaker_scans(&self) -> usize {
+        self.speaker_scans.get()
+    }
+
     /// The newest stored answer's id (Chat › Regenerate).
     pub fn last_answer_id(&self) -> Option<String> {
         self.messages()
@@ -3123,6 +3359,7 @@ impl ChatStore {
             action,
             error: e.to_string(),
             reason: e.args.get("reason").cloned(),
+            args: e.args.clone(),
         });
     }
 
@@ -3155,7 +3392,11 @@ impl ChatStore {
                 Err(e) => {
                     s.pending = None;
                     s.answered(false, cx);
-                    s.failed(ChatAction::Send, e, cx);
+                    // A refusal that names a file is the composer's to say,
+                    // on that file's chip; the sender says it otherwise.
+                    if !e.args.contains_key("fileId") {
+                        s.failed(ChatAction::Send, e, cx);
+                    }
                     s.rebuild(cx);
                 }
             });
@@ -3508,6 +3749,7 @@ impl ChatStore {
                         action: ChatAction::Branch,
                         error: "the answer's words are split around tool calls".into(),
                         reason: Some("unavailable".into()),
+                        args: Default::default(),
                     }),
                     Err(e) => s.failed(ChatAction::Branch, &e, cx),
                 }
@@ -4274,106 +4516,6 @@ pub fn compare_columns(m: &ChatMessageDto) -> Vec<CompareColumn> {
         .collect()
 }
 
-/// The composer's switches and tools, which a regenerate or an edit takes
-/// as a send does.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct TurnSwitches {
-    pub web_search: bool,
-    pub image_generation: bool,
-    pub code_interpreter: bool,
-    pub tool_ids: Vec<String>,
-}
-
-/// Reads the composer's switches and tools now (none once it is gone).
-pub type ReadSwitches = Rc<dyn Fn(&App) -> Option<TurnSwitches>>;
-
-/// The parameters of a new turn, from the composer.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct TurnOptions {
-    pub model: Option<String>,
-    pub tool_ids: Vec<String>,
-    pub filter_ids: Vec<String>,
-    pub knowledge: Vec<KnowledgeSummary>,
-    /// Notes, knowledge files, web pages and transcripts.
-    pub context: Vec<ContextAttachmentDto>,
-    /// `@` users and channels and `$` skills in the text.
-    pub mentions: Vec<ComposerMentionDto>,
-    pub web_search: bool,
-    pub image_generation: bool,
-    pub code_interpreter: bool,
-    pub file_ids: Vec<String>,
-    /// Compare Models: the two models to answer side by side.
-    pub compare_models: Vec<String>,
-    /// A new chat made in this folder (New Chat in Folder).
-    pub folder_id: Option<String>,
-    /// A new chat's own settings (Chat Settings on a new chat).
-    pub chat_params: Option<serde_json::Value>,
-}
-
-/// A chat's queue with nothing in it.
-pub fn empty_queue(chat_id: String) -> QueueState {
-    QueueState {
-        chat_id,
-        drafts: vec![],
-        phase: conduit_protocol::QueuePhase::Idle,
-        admission_failed: false,
-        offer: false,
-    }
-}
-
-impl TurnOptions {
-    pub fn into_turn(self, text: String, chat_id: Option<String>, temporary: bool) -> SendTurn {
-        SendTurn {
-            chat_id,
-            model: self.model,
-            text,
-            tool_ids: self.tool_ids,
-            knowledge: self.knowledge,
-            web_search: self.web_search,
-            image_generation: self.image_generation,
-            code_interpreter: self.code_interpreter,
-            file_ids: self.file_ids,
-            context: self.context,
-            mentions: self.mentions,
-            filter_ids: self.filter_ids,
-            // A temporary chat is never compared: the server stores no
-            // second answer for it.
-            compare_models: if temporary {
-                vec![]
-            } else {
-                self.compare_models
-            },
-            temporary,
-            folder_id: self.folder_id,
-            chat_params: self.chat_params,
-        }
-    }
-
-    /// The same message queued behind the running answer of `chat_id`. Its
-    /// knowledge bases go as context, as the core attaches a whole base (a
-    /// knowledge entry with no file). The switches and tools are the chat's
-    /// own when the queue sends it.
-    pub fn into_queued(self, text: String, chat_id: String) -> QueueAdd {
-        let mut context = self.context;
-        context.extend(self.knowledge.into_iter().map(|k| ContextAttachmentDto {
-            id: k.id,
-            kind: conduit_protocol::ContextAttachmentKind::Knowledge,
-            name: k.name,
-            url: None,
-            content: k.description,
-            collection_name: None,
-            file_id: None,
-        }));
-        QueueAdd {
-            chat_id,
-            text,
-            mentions: self.mentions,
-            file_ids: self.file_ids,
-            context,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -4484,6 +4626,7 @@ mod tests {
             queued: None,
             held: false,
             server_rows: vec![],
+            hidden: false,
         }
     }
 
@@ -4498,6 +4641,7 @@ mod tests {
         ChatResult {
             chat: Some(ChatDetail {
                 shared_link: None,
+                has_older: false,
                 hermes: None,
                 abilities: Default::default(),
                 temporary: false,
@@ -4534,6 +4678,7 @@ mod tests {
             message_id: message.into(),
             blocks,
             tasks: None,
+            change: None,
         })
     }
 
@@ -6057,6 +6202,7 @@ mod tests {
                     message_id: "a1".into(),
                     text: "Partial".into(),
                     reasoning: None,
+                    append: None,
                 }),
                 cx,
             );
@@ -6681,105 +6827,7 @@ mod tests {
         })
     }
 
-    /// A failed answer is told to the views with the error its row shows,
-    /// once: screen readers hear it where the row only draws it. The same
-    /// failure again (a reconnect's replay) is not news.
-    #[gpui_kit::test]
-    fn a_failed_answer_is_told_with_the_error_its_row_shows(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u1", "user", "hi")]));
-        let (store, _) = open(&daemon, "c1", cx);
-        let told = told_failures(&store, cx);
-        store.update(cx, |s, cx| {
-            s.on_event(&turn_started("a1", &[]), cx);
-            s.on_event(&turn_failed("a1", "Synthetic model failure"), cx);
-            s.on_event(&turn_failed("a1", "Synthetic model failure"), cx);
-        });
-        cx.run_until_parked();
-        assert_eq!(*told.borrow(), ["Synthetic model failure"]);
-    }
-
-    /// In a comparison, an answer other than the first that fails is told
-    /// too; the ones that finish are not.
-    #[gpui_kit::test]
-    fn a_comparisons_failed_answer_is_told(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u1", "user", "hi")]));
-        let (store, _) = open(&daemon, "c1", cx);
-        let told = told_failures(&store, cx);
-        store.update(cx, |s, cx| {
-            s.on_event(&turn_started("a9", &["a9", "b9"]), cx);
-            s.on_event(&turn_failed("b9", "Synthetic second-model failure"), cx);
-            s.on_event(
-                &Event::TurnCompleted(TurnCompleted {
-                    chat_id: "c1".into(),
-                    message_id: "a9".into(),
-                    text: "Synthetic first answer".into(),
-                    reasoning: None,
-                    usage: None,
-                }),
-                cx,
-            );
-        });
-        cx.run_until_parked();
-        assert_eq!(*told.borrow(), ["Synthetic second-model failure"]);
-    }
-
-    /// A chat opened again (or shown in Quick Ask and the main window) gets
-    /// the turn that failed replayed: what was told already stays quiet.
-    #[gpui_kit::test]
-    fn a_failure_told_once_stays_quiet_when_the_chat_opens_again(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u1", "user", "hi")]));
-        let (first, _) = open(&daemon, "c1", cx);
-        let told = told_failures(&first, cx);
-        first.update(cx, |s, cx| {
-            s.on_event(&turn_started("a1", &[]), cx);
-            s.on_event(&turn_failed("a1", "Synthetic model failure"), cx);
-        });
-        cx.run_until_parked();
-        assert_eq!(told.borrow().len(), 1);
-        drop(first);
-        let (again, _) = open(&daemon, "c1", cx);
-        let told_again = told_failures(&again, cx);
-        // The daemon's catch-up: the ended turn's failure, no `turn.started`.
-        again.update(cx, |s, cx| {
-            s.on_event(&turn_failed("a1", "Synthetic model failure"), cx)
-        });
-        cx.run_until_parked();
-        assert!(told_again.borrow().is_empty(), "{:?}", told_again.borrow());
-    }
-
-    /// Run again under the same id (Direct's regenerate, Hermes' Retry), a
-    /// failure is a new attempt's, and told.
-    #[gpui_kit::test]
-    fn a_retry_under_the_same_id_tells_its_own_failure(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ChatsGet>(chat(
-            "c1",
-            vec![message("u1", "user", "hi"), message("a1", "assistant", "")],
-        ));
-        let (store, _) = open(&daemon, "c1", cx);
-        let told = told_failures(&store, cx);
-        store.update(cx, |s, cx| {
-            s.on_event(&turn_started("a1", &[]), cx);
-            s.on_event(&turn_failed("a1", "Synthetic model failure"), cx);
-        });
-        cx.run_until_parked();
-        daemon.returns::<methods::TurnsRegenerate>(SendTurnAccepted {
-            chat_id: "c1".into(),
-            user_message_id: "u1".into(),
-            assistant_message_id: "a1".into(),
-        });
-        store.update(cx, |s, cx| s.regenerate("a1", None, cx));
-        cx.run_until_parked();
-        store.update(cx, |s, cx| {
-            s.on_event(&turn_started("a1", &[]), cx);
-            s.on_event(&turn_failed("a1", "Synthetic model failure"), cx);
-        });
-        cx.run_until_parked();
-        assert_eq!(told.borrow().len(), 2, "{:?}", told.borrow());
-    }
+    mod told_failures;
 
     /// What Auto-Copy Response copies and Auto-Playback Response reads: an
     /// answer this chat waited for, told once as its turn completes, with
@@ -7689,6 +7737,101 @@ mod tests {
         });
     }
 
+    /// An answer goes by the model it shows: one whose arrows show a
+    /// version another model wrote is compared as that model, for itself
+    /// and for its neighbours. And the labels are worked out once per
+    /// change of the rows, not once per row drawn.
+    #[gpui_kit::test]
+    fn speaker_labels_follow_the_shown_versions_and_are_worked_out_once(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let by = |id: &str, model: &str| ChatMessageDto {
+            model: Some(model.into()),
+            ..message(id, "assistant", "An answer.")
+        };
+        let mut first = by("a1", "pebble");
+        first.versions = vec![ChatMessageVersionDto {
+            slot: None,
+            ..column_version("a0", 0, "granite")
+        }];
+        let mut messages = vec![message("u1", "user", "hi"), first];
+        for i in 2..40 {
+            messages.push(message(&format!("u{i}"), "user", "more"));
+            messages.push(by(&format!("a{i}"), "granite"));
+        }
+        daemon.returns::<methods::ChatsGet>(chat("c1", messages));
+        let (store, _) = open(&daemon, "c1", cx);
+        let named = |cx: &mut TestAppContext| {
+            store.read_with(cx, |s, _| {
+                (1..40)
+                    .filter(|i| s.names_speaker(&format!("a{i}")))
+                    .collect::<Vec<_>>()
+            })
+        };
+        // As stored: Pebble, then Granite.
+        assert_eq!(named(cx), vec![1, 2]);
+        let scans = store.read_with(cx, |s, _| s.speaker_scans());
+        assert_eq!(named(cx), vec![1, 2]);
+        assert_eq!(
+            store.read_with(cx, |s, _| s.speaker_scans()),
+            scans,
+            "worked out again with nothing changed"
+        );
+        // Its arrows show Granite's version: one model answers.
+        store.update(cx, |s, cx| s.show_version("a1", 0, cx));
+        assert_eq!(named(cx), Vec::<usize>::new());
+    }
+
+    /// A regenerate written by another model under a new id is labelled
+    /// by that id while it streams (its row asks by its own id).
+    #[gpui_kit::test]
+    fn a_regenerate_under_a_new_id_by_another_model_is_labelled_as_it_streams(
+        cx: &mut TestAppContext,
+    ) {
+        let daemon = FakeDaemon::new();
+        let by = |id: &str, model: &str| ChatMessageDto {
+            model: Some(model.into()),
+            ..message(id, "assistant", "An answer.")
+        };
+        daemon.returns::<methods::ChatsGet>(chat(
+            "c1",
+            vec![
+                message("u0", "user", "hi"),
+                by("a0", "pebble"),
+                message("u1", "user", "more"),
+                by("a1", "pebble"),
+            ],
+        ));
+        let (store, _) = open(&daemon, "c1", cx);
+        store.update(cx, |s, cx| {
+            s.live = Some(LiveTurn {
+                replaces: Some("a1".into()),
+                model: Some("granite".into()),
+                ..LiveTurn::new("a2")
+            });
+            s.rebuild(cx);
+        });
+        store.read_with(cx, |s, _| {
+            assert!(s.names_speaker("a2"), "the regenerate is not labelled");
+            assert!(s.names_speaker("a0"));
+        });
+    }
+
+    #[test]
+    fn answers_name_their_model_only_once_a_second_model_has_answered() {
+        // One model: no answer is named (the header says which).
+        assert_eq!(
+            speakers_named(&[Some("a"), Some("a"), None]),
+            vec![false; 3]
+        );
+        assert!(speakers_named(&[]).is_empty());
+        // Two: the first, and each change of model, so the two never read
+        // as one speaker; an unknown model is neither named nor a change.
+        assert_eq!(
+            speakers_named(&[Some("a"), Some("a"), Some("b"), None, Some("b"), Some("a")]),
+            vec![true, false, true, false, false, true]
+        );
+    }
+
     #[gpui_kit::test]
     fn sending_ends_the_last_answer_so_its_suggestions_go_at_once(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
@@ -8126,6 +8269,7 @@ mod tests {
                     message_id: "a0".into(),
                     text: "New words".into(),
                     reasoning: None,
+                    append: None,
                 }),
                 cx,
             );
@@ -8141,6 +8285,7 @@ mod tests {
                         ..empty_block(MessageBlockKind::Text)
                     }],
                     tasks: None,
+                    change: None,
                 }),
                 cx,
             );
@@ -8266,6 +8411,113 @@ mod tests {
         assert_eq!(store.update(cx, |s, cx| s.load_older(cx)), 50);
         assert_eq!(store.update(cx, |s, cx| s.load_older(cx)), 0);
         store.read_with(cx, |s, _| assert_eq!(s.row_key(s.rows()[0]), "m0"));
+    }
+
+    #[gpui_kit::test]
+    fn remote_load_older_fetches_and_prepends_hermes_pages(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let mut initial = chat(
+            "local:hermes_s1",
+            vec![
+                message("m3", "user", "Latest question"),
+                message("m4", "assistant", "Latest answer"),
+            ],
+        );
+        initial.chat.as_mut().unwrap().has_older = true;
+        daemon.returns::<methods::ChatsGet>(initial);
+        daemon.once::<methods::ChatsLoadOlder>(Ok(conduit_protocol::ChatOlderResult {
+            messages: vec![
+                message("m1", "user", "Earlier question"),
+                message("m2", "assistant", "Earlier answer"),
+                // Duplicate id from shifted offset is ignored cleanly.
+                message("m3", "user", "Latest question"),
+            ],
+            has_older: true,
+            reset: false,
+        }));
+        daemon.once::<methods::ChatsLoadOlder>(Ok(conduit_protocol::ChatOlderResult {
+            messages: vec![message("m0", "user", "Oldest question")],
+            has_older: false,
+            reset: false,
+        }));
+
+        let (store, _) = open(&daemon, "local:hermes_s1", cx);
+        store.read_with(cx, |s, _| {
+            assert!(s.has_older());
+            assert_eq!(s.hidden(), 0);
+            assert_eq!(s.rows().len(), 2);
+            assert_eq!(s.row_key(s.rows()[0]), "m3");
+        });
+
+        store.update(cx, |s, cx| {
+            s.load_older(cx);
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(s.has_older());
+            assert!(!s.loading_older());
+            assert_eq!(s.rows().len(), 4);
+            assert_eq!(s.row_key(s.rows()[0]), "m1");
+            assert_eq!(s.row_key(s.rows()[2]), "m3");
+        });
+
+        store.update(cx, |s, cx| {
+            s.load_older(cx);
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.has_older());
+            assert_eq!(s.rows().len(), 5);
+            assert_eq!(s.row_key(s.rows()[0]), "m0");
+        });
+        assert_eq!(
+            daemon.calls::<methods::ChatsLoadOlder>(),
+            vec![
+                json!({"id": "local:hermes_s1"}),
+                json!({"id": "local:hermes_s1"}),
+            ]
+        );
+    }
+
+    // A row only this window holds (a prompt kept off a declined model
+    // switch, or its note) stays where the window showed it when a terminal
+    // reply brings every row of the chat back.
+    #[gpui_kit::test]
+    fn remote_terminal_page_keeps_local_rows_in_place(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let mut initial = chat(
+            "local:hermes_s1",
+            vec![
+                message("m3", "user", "Latest question"),
+                message("kept", "assistant", "Kept on this model"),
+                message("m4", "assistant", "Latest answer"),
+            ],
+        );
+        initial.chat.as_mut().unwrap().has_older = true;
+        daemon.returns::<methods::ChatsGet>(initial);
+        daemon.once::<methods::ChatsLoadOlder>(Ok(conduit_protocol::ChatOlderResult {
+            messages: vec![
+                message("m2", "user", "Earlier question"),
+                message("m3", "user", "Latest question"),
+                message("m4", "assistant", "Latest answer"),
+            ],
+            has_older: false,
+            reset: false,
+        }));
+
+        let (store, _) = open(&daemon, "local:hermes_s1", cx);
+        store.update(cx, |s, cx| {
+            s.load_older(cx);
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.has_older());
+            assert_eq!(s.rows().len(), 4);
+            assert_eq!(s.row_key(s.rows()[0]), "m2");
+            assert_eq!(s.row_key(s.rows()[1]), "m3");
+            assert_eq!(s.row_key(s.rows()[2]), "kept");
+            assert_eq!(s.row_key(s.rows()[3]), "m4");
+        });
     }
 
     #[gpui_kit::test]
@@ -8433,7 +8685,9 @@ mod tests {
             failed: true,
             ..Default::default()
         };
-        daemon.returns::<methods::TurnsRetryQueued>(conduit_protocol::OkResult { ok: true });
+        daemon.returns::<methods::TurnsRetryQueued>(conduit_protocol::RetryQueuedResult {
+            effort_cleared: true,
+        });
         daemon.returns::<methods::ChatsGet>(queued_in(failed.clone()));
         let subscribe: Subscribe = Rc::new(|_, _| {});
         let rpc = daemon.rpc();
@@ -8502,7 +8756,9 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let daemon = FakeDaemon::new();
-        daemon.returns::<methods::TurnsRetryQueued>(conduit_protocol::OkResult { ok: true });
+        daemon.returns::<methods::TurnsRetryQueued>(conduit_protocol::RetryQueuedResult {
+            effort_cleared: true,
+        });
         daemon.returns::<methods::ChatsGet>(queued_in(failed()));
         let (store, told) = queued_store(&daemon, cx);
         // Read while the retry is still out: the old failure.
@@ -8533,7 +8789,9 @@ mod tests {
     #[gpui_kit::test]
     fn a_retry_that_fails_again_at_once_is_heard(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        daemon.returns::<methods::TurnsRetryQueued>(conduit_protocol::OkResult { ok: true });
+        daemon.returns::<methods::TurnsRetryQueued>(conduit_protocol::RetryQueuedResult {
+            effort_cleared: true,
+        });
         daemon.returns::<methods::ChatsGet>(queued_in(failed()));
         let (store, told) = queued_store(&daemon, cx);
         let reread = daemon.hold::<methods::ChatsGet>();
@@ -8910,5 +9168,73 @@ mod tests {
             assert_eq!(s.companions.len(), 1);
             assert!(!s.held_answers.contains("a10"));
         });
+    }
+
+    /// The core's shared cases (`transcript/version_pager.json`, the core's
+    /// `assistantVersionPagerIndices` and `…Position`) against the `n / N`
+    /// a stored answer's row carries ([`RowItem::version`]). A Compare
+    /// Models answer's columns come from the daemon (`comparison`, which
+    /// carries each column's answers): the cases whose versions span
+    /// columns are its, not this rule's, and are left out by name.
+    #[gpui_kit::test]
+    fn the_core_shared_version_pager_cases(cx: &mut TestAppContext) {
+        use crate::shared_cases::{cases, same, verdict};
+
+        const THE_DAEMONS: &[&str] = &[
+            "Open WebUI Compare Models: the answer's own column",
+            "Open WebUI Compare Models: another column's latest answer on screen",
+            "Open WebUI Compare Models: a column of one answer has no pager",
+        ];
+        let mut results = vec![];
+        let mut left_out = vec![];
+        for case in cases("transcript/version_pager.json") {
+            let f = case.take(&["message", "activeVersionIndex", "expected"]);
+            let m = f["message"].as_object().unwrap();
+            let column = m.get("modelIdx").and_then(|v| v.as_i64()).unwrap_or(0);
+            let versions = m["versions"].as_array().unwrap();
+            if versions
+                .iter()
+                .any(|v| v.get("modelIdx").and_then(|v| v.as_i64()).unwrap_or(0) != column)
+            {
+                left_out.push(case.name.clone());
+                continue;
+            }
+            let answer = ChatMessageDto {
+                parent_id: Some("q1".into()),
+                versions: versions
+                    .iter()
+                    .map(|v| {
+                        serde_json::from_value(serde_json::json!({
+                            "id": v["id"], "content": "Older words.", "timestampMs": 1,
+                        }))
+                        .unwrap()
+                    })
+                    .collect(),
+                ..message(m["id"].as_str().unwrap(), "assistant", "Newest words.")
+            };
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::ChatsGet>(chat(
+                "c1",
+                vec![message("q1", "user", "A question."), answer],
+            ));
+            let (store, _) = open(&daemon, "c1", cx);
+            let active = f["activeVersionIndex"].as_i64().unwrap();
+            if active >= 0 {
+                store.update(cx, |s, cx| {
+                    s.show_version(m["id"].as_str().unwrap(), active as usize, cx)
+                });
+            }
+            let got = store.read_with(cx, |s, _| s.item(Row::Stored(1)).unwrap().version);
+            let indices = f["expected"]["indices"].as_array().unwrap().len();
+            let position = f["expected"]["position"].as_i64().unwrap();
+            // The pager shows with two answers or more, at position + 1.
+            let want = (indices >= 2).then(|| (position as usize + 1, indices));
+            results.push((case.name.clone(), same(got, want)));
+        }
+        assert_eq!(
+            left_out, THE_DAEMONS,
+            "the cases left to the daemon's comparison"
+        );
+        verdict("transcript/version_pager.json", results, &[]);
     }
 }

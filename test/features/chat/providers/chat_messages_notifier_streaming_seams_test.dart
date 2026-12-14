@@ -1363,7 +1363,7 @@ void main() {
 
         await expectLater(
           sendMessageWithContainer(container, 'use this context', null),
-          throwsA(isA<HermesAttachmentsUnsupportedException>()),
+          throwsA(isA<ChatContextNotTakenException>()),
         );
 
         final messages = container.read(chatMessagesProvider);

@@ -1,0 +1,8 @@
+{
+  "line": 3,
+  "name": "Juniper Vale",
+  "email": "juniper.vale@example.test",
+  "role": "pending",
+  "hasPassword": true,
+  "problem": "duplicateInFile"
+}

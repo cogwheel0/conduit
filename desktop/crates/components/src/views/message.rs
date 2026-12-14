@@ -8,7 +8,7 @@ use gpui_kit::{
     relative,
 };
 
-use crate::assets::{IconName, icon};
+use crate::assets::IconName;
 use crate::strings::ActiveStrings as _;
 use crate::theme::{ActiveConduitTheme, ConduitTheme, UserMessageStyle, with_alpha};
 use crate::views::blocks;
@@ -192,13 +192,13 @@ impl RenderOnce for UserMessageView {
                 })
                 .child(
                     div()
-                        .max_w(relative(0.78))
-                        .px(px(14.))
-                        .py(px(9.))
-                        .rounded(px(18.))
+                        .max_w(px(m.bubble_text_width + 24.))
+                        .px(px(12.))
+                        .py(px(m.bubble_padding_y))
+                        .rounded(px(t.radii().bubble))
                         .bg(r.bubble)
                         .text_size(px(m.body))
-                        .line_height(relative(m.leading - 0.05))
+                        .line_height(relative(m.leading))
                         .text_color(r.text)
                         .child(msg.text.clone()),
                 )
@@ -402,22 +402,9 @@ impl Render for AssistantMessageView {
             .flex()
             .flex_col()
             .gap(px(6.))
-            // The phone's answer header: a small glyph and the model's name
-            // in the secondary tone, over a reply that shares its edge.
-            .child(
-                div()
-                    .h(px(16.))
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .child(icon(IconName::Sparkles, 15., r.text_subtle))
-                    .child(
-                        div()
-                            .text_size(px(m.small))
-                            .text_color(r.text_subtle)
-                            .child(msg.model.clone()),
-                    ),
-            )
+            // No model label over the reply: in a one-model chat the
+            // header's model line says who answered (the app names a
+            // speaker only where two would read as one).
             .child(
                 div()
                     .flex()

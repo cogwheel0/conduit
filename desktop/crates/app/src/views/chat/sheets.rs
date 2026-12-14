@@ -159,7 +159,17 @@ pub fn frame(
                     )
                 }),
         )
-        .child(div().flex_1().min_h_0().px(px(20.)).child(body))
+        // The rows scroll rather than run under the buttons when they are
+        // taller than the sheet.
+        .child(
+            div()
+                .id("sheet-body")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .px(px(20.))
+                .child(body),
+        )
         .child(
             div()
                 .px(px(20.))

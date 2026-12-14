@@ -9,11 +9,11 @@ import 'package:conduit/l10n/app_localizations.dart';
 AppLocalizations currentAppLocalizations() {
   final configuredLocale = _configuredAppLocale();
   if (configuredLocale != null) {
-    final resolved = _resolveSupportedLocale([configuredLocale]);
+    final resolved = resolveCurrentAppLocale([configuredLocale]);
     if (resolved != null) return lookupAppLocalizations(resolved);
   }
 
-  final resolved = _resolveSupportedLocale(
+  final resolved = resolveCurrentAppLocale(
     ui.PlatformDispatcher.instance.locales,
   );
   if (resolved != null) return lookupAppLocalizations(resolved);
@@ -57,7 +57,8 @@ Locale? _parseLocaleTag(String code) {
   );
 }
 
-Locale? _resolveSupportedLocale(List<Locale>? locales) {
+@visibleForTesting
+Locale? resolveCurrentAppLocale(List<Locale>? locales) {
   if (locales == null || locales.isEmpty) return null;
   final supported = AppLocalizations.supportedLocales;
 
@@ -104,6 +105,12 @@ Locale? _resolveSupportedLocale(List<Locale>? locales) {
 bool _prefersTraditionalChinese(Locale locale) {
   final script = locale.scriptCode?.toLowerCase();
   if (script == 'hant') return true;
+  if (script == 'hans') return false;
+
+  // A region says how Chinese, Cantonese included, is written there, and
+  // nothing about any other language: English (Taiwan) is English.
+  final language = locale.languageCode.toLowerCase();
+  if (language != 'zh' && language != 'yue') return false;
 
   final country = locale.countryCode?.toUpperCase();
   return country == 'TW' || country == 'HK' || country == 'MO';

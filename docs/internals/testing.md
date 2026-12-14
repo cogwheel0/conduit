@@ -74,6 +74,7 @@ flutter test test/features/chat/some_test.dart     # one app test file
 cd packages/conduit_core && dart test test/...     # one package test file
 dart run tool/check_changed.dart                   # fast checks for this branch
 dart run tool/run_test_shards.dart                 # the whole app suite
+dart run tool/known_failures.dart <results.json>   # do these failures also fail on main?
 ```
 
 Tests use `flutter_test` or `package:test`, `package:checks` for assertions,

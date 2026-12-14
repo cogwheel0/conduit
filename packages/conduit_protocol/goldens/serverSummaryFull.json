@@ -5,6 +5,7 @@
   "isActive": true,
   "lastConnectedMs": 1758412800000,
   "allowSelfSignedCertificates": true,
+  "tailscaleRouting": "auto",
   "hasMutualTlsCredentials": true,
   "mtlsCertificateLabel": "corp-client.pem",
   "mtlsPrivateKeyLabel": "corp-client-key.pem",

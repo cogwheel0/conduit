@@ -153,6 +153,11 @@ fn line_row(i: usize, line: &DiffLineDto, t: &conduit_components::ConduitTheme) 
 }
 
 impl SheetBody for DiffSheet {
+    fn choose(&mut self, choice: &SettingsChoice, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = window;
+        self.on_choice(choice, cx);
+    }
+
     fn cancel(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         sheet::dismiss(cx);
     }
@@ -232,7 +237,6 @@ impl Render for DiffSheet {
         .h(px(height));
         div()
             .id("hermes-diff-sheet")
-            .on_action(cx.listener(|this, a: &SettingsChoice, _, cx| this.on_choice(a, cx)))
             .flex()
             .flex_col()
             .gap(px(10.))

@@ -43,6 +43,7 @@ Future<CoreRuntime> startTestCore(
   PostFrameScheduler? postFrameScheduler,
   AppLifecyclePort? lifecycle,
   Future<void> Function()? outboxDrainGate,
+  List<Override> overrides = const <Override>[],
 }) async {
   // `PreferencesStore` is process-wide and keeps the first store it loads,
   // so each runtime gets its own rather than one an earlier test left.
@@ -62,6 +63,7 @@ Future<CoreRuntime> startTestCore(
     for (final box in boxes) {
       await box.close();
     }
+    PreferencesStore.debugReset();
   }
 
   Future<Box<dynamic>> open(String name) async {
@@ -89,6 +91,7 @@ Future<CoreRuntime> startTestCore(
         overrides: <Override>[
           if (outboxDrainGate != null)
             outboxDrainGateProvider.overrideWithValue(outboxDrainGate),
+          ...overrides,
         ],
         close: close,
         flushScheduler: flushScheduler,

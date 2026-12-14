@@ -1,13 +1,18 @@
 import 'dart:convert';
-import 'dart:io' show HandshakeException, HttpException, SocketException;
+import 'dart:io'
+    show HandshakeException, HttpClient, HttpException, SocketException;
 
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart' show IOHttpClientAdapter;
 import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../features/auth/providers/unified_auth_providers.dart'
     show authTokenProvider3;
+import '../features/tailscale/models/tailscale_models.dart';
+import '../features/tailscale/services/tailscale_router.dart'
+    show applyTailscaleProxyToHttpClient;
 import '../models/openwebui_registry.dart';
 import '../models/server_config.dart';
 import '../network/conduit_user_agent.dart';
@@ -538,6 +543,7 @@ OpenWebUiEndpoint? editedAddress({
     mtlsPrivateKeyPem: connection.mtlsPrivateKeyPem,
     mtlsPrivateKeyLabel: connection.mtlsPrivateKeyLabel,
     mtlsPrivateKeyPassword: connection.mtlsPrivateKeyPassword,
+    tailscaleRouting: connection.tailscaleRouting,
   );
   final movedElsewhere = origin(stored) != origin(from);
   if (origin(edited) != origin(from)) {
@@ -584,6 +590,7 @@ OpenWebUiEndpoint? editedAddress({
     mtlsPrivateKeyPem: tls.mtlsPrivateKeyPem,
     mtlsPrivateKeyLabel: tls.mtlsPrivateKeyLabel,
     mtlsPrivateKeyPassword: tls.mtlsPrivateKeyPassword,
+    tailscaleRouting: pick((e) => e.tailscaleRouting),
   );
 }
 
@@ -822,6 +829,7 @@ final class ServerAddressDraft {
     this.privateKeyPem,
     this.privateKeyLabel,
     this.privateKeyPassword = '',
+    this.tailscaleRouting = ServerTailscaleRouting.auto,
     this.from,
   }) : headers = {...?headers};
 
@@ -842,6 +850,7 @@ final class ServerAddressDraft {
         privateKeyPem: endpoint.mtlsPrivateKeyPem,
         privateKeyLabel: endpoint.mtlsPrivateKeyLabel,
         privateKeyPassword: endpoint.mtlsPrivateKeyPassword ?? '',
+        tailscaleRouting: endpoint.tailscaleRouting,
       );
 
   /// The saved address this draft began from, which its save tells its
@@ -857,6 +866,7 @@ final class ServerAddressDraft {
   String? privateKeyPem;
   String? privateKeyLabel;
   String privateKeyPassword;
+  ServerTailscaleRouting tailscaleRouting;
 
   bool get hasCertificate => certificatePem?.isNotEmpty ?? false;
   bool get hasPrivateKey => privateKeyPem?.isNotEmpty ?? false;
@@ -888,6 +898,7 @@ final class ServerAddressDraft {
     certificatePem,
     privateKeyPem,
     privateKeyPassword,
+    tailscaleRouting,
   );
 }
 
@@ -931,10 +942,23 @@ bool hasExplicitHttpScheme(String input) {
 /// [url], typed without a scheme and so tried over http first, as the https
 /// address its server redirects to on the same host; else [url] itself. The
 /// probe carries no custom header, which may hold credentials.
-Future<String> upgradeSchemeLessServerUrl(String url) async {
+Future<String> upgradeSchemeLessServerUrl(
+  String url, {
+  ServerTailscaleRouting routing = ServerTailscaleRouting.auto,
+}) async {
   final original = Uri.parse(url);
   if (original.scheme != 'http') return url;
   final dio = Dio(buildSchemeLessPlaintextHealthProbeOptions(url));
+  // The address is not saved yet, so its route is not among the router's.
+  if (routing != ServerTailscaleRouting.auto) {
+    dio.httpClientAdapter = IOHttpClientAdapter(
+      createHttpClient: () {
+        final client = HttpClient();
+        applyTailscaleProxyToHttpClient(client, explicitOverride: routing);
+        return client;
+      },
+    );
+  }
   try {
     final response = await dio.get('/health');
     return _sameHostHttpsRedirect(
@@ -1234,7 +1258,10 @@ Future<ServerAddressCheck> checkServerAddressDraft(
   try {
     var url = formatServerAddressInput(draft.url);
     if (!hasExplicitHttpScheme(draft.url)) {
-      url = await upgradeSchemeLessServerUrl(url);
+      url = await upgradeSchemeLessServerUrl(
+        url,
+        routing: draft.tailscaleRouting,
+      );
     }
     final config = ServerConfig(
       id: const Uuid().v4(),
@@ -1248,6 +1275,7 @@ Future<ServerAddressCheck> checkServerAddressDraft(
       mtlsPrivateKeyPem: draft.privateKeyPem,
       mtlsPrivateKeyLabel: draft.privateKeyLabel,
       mtlsPrivateKeyPassword: draft.normalizedPrivateKeyPassword,
+      tailscaleRouting: draft.tailscaleRouting,
     );
     final registry = await storage.getOpenWebUiRegistryStrict();
     final activeId = await storage.getEffectiveActiveServerId();
@@ -1383,6 +1411,7 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
     mtlsPrivateKeyPem: verified.mtlsPrivateKeyPem,
     mtlsPrivateKeyLabel: verified.mtlsPrivateKeyLabel,
     mtlsPrivateKeyPassword: verified.mtlsPrivateKeyPassword,
+    tailscaleRouting: verified.tailscaleRouting,
   );
   // The proxy sign-in this save keeps, for the account it settles on.
   final capturedSession = <String, String>{

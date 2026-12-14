@@ -1,0 +1,17 @@
+{
+  "config": {
+    "enabled": true,
+    "controlUrl": "",
+    "hostname": "conduit-mac",
+    "hasAuthKey": false,
+    "hasSavedNode": false
+  },
+  "status": {
+    "state": "needs_login",
+    "backendState": "NeedsLogin",
+    "selfIps": [],
+    "authUrl": "https://login.tailscale.com/a/sample",
+    "peers": [],
+    "nativeAvailable": true
+  }
+}

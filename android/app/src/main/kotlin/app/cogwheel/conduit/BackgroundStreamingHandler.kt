@@ -74,6 +74,8 @@ class BackgroundStreamingService : Service() {
     private var foregroundStartTime: Long = 0
 
     companion object {
+        @Volatile
+        internal var isForegroundActive: Boolean = false
         const val CHANNEL_ID = "conduit_streaming_channel"
         const val NOTIFICATION_ID = 1001
         const val ACTION_START = "START_STREAMING"
@@ -103,9 +105,13 @@ class BackgroundStreamingService : Service() {
                 0
             }
             if (!isForeground) {
-                // Channel should already exist (created in ConduitApplication)
-                // but ensure it exists as a fallback
-                ensureNotificationChannel()
+                // Serialize channel setup with ConduitApplication's startup
+                // channel upgrade so deleteNotificationChannel cannot race a
+                // running foreground service.
+                synchronized(ConduitApplication.streamingChannelLock) {
+                    isForegroundActive = true
+                    ensureNotificationChannel()
+                }
                 val notification = createMinimalNotification()
                 val success = startForegroundInternal(notification, initialType)
                 if (!success) {
@@ -120,7 +126,10 @@ class BackgroundStreamingService : Service() {
             try {
                 // Must ensure channel exists before creating notification on Android O+
                 // Otherwise startForeground throws "Bad notification" error
-                ensureNotificationChannel()
+                synchronized(ConduitApplication.streamingChannelLock) {
+                    isForegroundActive = true
+                    ensureNotificationChannel()
+                }
                 val fallbackNotification = NotificationCompat.Builder(this, CHANNEL_ID)
                     .setContentTitle("Conduit")
                     .setSmallIcon(R.drawable.ic_hub)
@@ -513,6 +522,9 @@ class BackgroundStreamingService : Service() {
         releaseWakeLock()
         activeLeases = emptyList()
         isForeground = false
+        synchronized(ConduitApplication.streamingChannelLock) {
+            isForegroundActive = false
+        }
         foregroundStartTime = 0
         super.onDestroy()
         println("BackgroundStreamingService: Service destroyed")
@@ -571,8 +583,6 @@ class BackgroundStreamingHandler(private val activity: MainActivity) : Backgroun
         context = activity.applicationContext
         isActivityForeground = !activity.isFinishing
 
-        createNotificationChannel()
-        setupBroadcastReceiver()
         if (!lifecycleObserverRegistered) {
             activity.lifecycle.addObserver(activityLifecycleObserver)
             lifecycleObserverRegistered = true
@@ -770,6 +780,7 @@ class BackgroundStreamingHandler(private val activity: MainActivity) : Backgroun
 
     private fun startForegroundService(): Boolean {
         try {
+            setupBroadcastReceiver()
             val serviceIntent = Intent(context, BackgroundStreamingService::class.java)
             putLeases(serviceIntent)
             serviceIntent.action = BackgroundStreamingService.ACTION_START

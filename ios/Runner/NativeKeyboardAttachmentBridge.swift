@@ -8,7 +8,8 @@ import UIKit
 
 private var nativeKeyboardAttachmentInputViewKey: UInt8 = 0
 
-private struct NativeKeyboardAttachmentAction: Equatable {
+/// The native chat page builds its own panel from the same rows.
+struct NativeKeyboardAttachmentAction: Equatable {
     /// Whether the row turns an option on and off, or runs a command.
     enum Kind: Equatable {
         case toggle
@@ -101,6 +102,10 @@ final class NativeKeyboardAttachmentBridge: NativeKeyboardAttachmentHostApi {
     private var shouldPresentOnNextFocus = false
     /// The docked keyboard's height, once one was seen.
     private var cachedKeyboardHeight: CGFloat?
+
+    /// The docked keyboard's height, once one was seen: the native chat
+    /// page's panel takes it too.
+    var keyboardHeight: CGFloat? { cachedKeyboardHeight }
     private lazy var attachmentInputView = NativeKeyboardAttachmentInputView {
         [weak self] action in
         self?.handleAction(action)
@@ -444,7 +449,8 @@ final class NativeKeyboardAttachmentBridge: NativeKeyboardAttachmentHostApi {
     }
 }
 
-private final class NativeKeyboardAttachmentInputView: UIInputView {
+/// The native chat page shows its own instance of this panel.
+final class NativeKeyboardAttachmentInputView: UIInputView {
     static let defaultHeight: CGFloat = 300
     static let minimumHeight: CGFloat = 170
     private static let panelCornerRadius: CGFloat = 26

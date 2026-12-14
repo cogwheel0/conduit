@@ -1,0 +1,15 @@
+{
+  "id": "nodekey:sample",
+  "hostName": "homelab",
+  "dnsName": "homelab.tail1234.ts.net",
+  "tailscaleIps": [
+    "100.64.0.2"
+  ],
+  "os": "linux",
+  "online": true,
+  "active": true,
+  "tags": [
+    "tag:server"
+  ],
+  "preferredServerUrl": "https://homelab.tail1234.ts.net"
+}

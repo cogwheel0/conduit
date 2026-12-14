@@ -163,6 +163,13 @@ abstract class ChatList with _$ChatList {
 
     @Default(<FolderSummary>[]) List<FolderSummary> folders,
 
+    /// Whether `chats.markAllRead` can be done: the account in charge keeps
+    /// its chats' read state where it can be set (a LibreChat account's and
+    /// on-device chats here; an Open WebUI server from 0.11.0). Wider than
+    /// `ChatMenuAbilities.markUnread`, which an unread mark needs a server
+    /// to keep.
+    @Default(false) bool markAllRead,
+
     /// Whether folders can be made here: an Open WebUI account whose
     /// server has the folders feature on. Without one, `folders.create`
     /// is refused, so the sidebar does not offer New Folder.
@@ -284,6 +291,17 @@ abstract class ChatMessageDto with _$ChatMessageDto {
     /// is this one), or where the bubble was while it has none. Hosts offer
     /// no action on such a message. Empty for every other message.
     @Default(<ServerWrittenRowDto>[]) List<ServerWrittenRowDto> serverRows,
+
+    /// The transcript draws no row of its own for this message, as the
+    /// core's row rule decides: an answer a Regenerate is replacing, and a
+    /// restored Hermes decision, whose card shows over the composer. It
+    /// neither breaks a grouped response nor carries that response's header
+    /// or action bar. It is still sent, so frames that name it stay known.
+    /// A replaced answer is hidden until the new one is stored, which keeps
+    /// it among the new one's versions, and shows again if the Regenerate
+    /// gives up; on a Direct connection the new answer takes over its id as
+    /// it starts. False for the user's messages.
+    @Default(false) bool hidden,
   }) = _ChatMessageDto;
 
   factory ChatMessageDto.fromJson(Map<String, dynamic> json) =>
@@ -475,6 +493,10 @@ abstract class ChatDetail with _$ChatDetail {
     /// A shared chat opened from its link (`chats.openShared`), shown
     /// read-only: its link, and whether Clone Chat is offered.
     SharedLinkChatDto? sharedLink,
+
+    /// Whether older messages remain on the server before [messages] and can
+    /// be fetched on demand with `chats.loadOlder`.
+    @Default(false) bool hasOlder,
   }) = _ChatDetail;
 
   factory ChatDetail.fromJson(Map<String, dynamic> json) =>
@@ -1306,6 +1328,23 @@ abstract class SetChatFlag with _$SetChatFlag {
 /// core's `ResourceAudience`).
 enum ShareAudience { private, public, open }
 
+/// Why a chat has no link to share here (the core's
+/// `ShareLinkUnavailable`).
+enum ChatShareUnavailable {
+  /// A Direct or Apple chat kept on this device: no server holds it.
+  onDevice,
+
+  /// A temporary chat: never stored, so no server holds it either.
+  temporary,
+
+  /// A Hermes session's chat: Hermes makes no links.
+  hermes,
+
+  /// Another user's chat, reached through a shared folder: its server
+  /// refuses every change to it.
+  readOnly,
+}
+
 /// Params for `chats.share`.
 @freezed
 abstract class ShareChat with _$ShareChat {
@@ -1318,6 +1357,14 @@ abstract class ShareChat with _$ShareChat {
 
     /// Who may open it, chosen on purpose; null leaves it as it is.
     ShareAudience? audience,
+
+    /// For a publish after a read that was not [ChatShare.confirmed]: the
+    /// share id that read gave, empty for none. The server is asked first,
+    /// and a link other than this one is handed out as it is rather than
+    /// updated, which would show its recipients newer messages unasked; the
+    /// publish is refused while the server still cannot say. Null after a
+    /// confirmed read.
+    String? unconfirmedShareId,
   }) = _ShareChat;
 
   factory ShareChat.fromJson(Map<String, dynamic> json) =>
@@ -1339,6 +1386,28 @@ abstract class ChatShare with _$ChatShare {
 
     /// Who may open it, when the server said.
     ShareAudience? audience,
+
+    /// Why the chat has no link to share here; null when it can have one.
+    /// Every other field is then empty, and no server was asked.
+    ChatShareUnavailable? unavailable,
+
+    /// The chat's server said just now whether the chat has a link (Open
+    /// WebUI's chat, LibreChat's link for the chat). False when it could
+    /// not answer in time (`chats.share` waits five seconds): [shareId] is
+    /// then what this device holds, and a publish sends it back as
+    /// [ShareChat.unconfirmedShareId].
+    @Default(false) bool confirmed,
+
+    /// This account may make a link, or update the one there is: an Open
+    /// WebUI chat of its own where the account is an admin or has
+    /// `chat.share`, or a LibreChat chat where the role may make public
+    /// links. A permission that cannot be read reads as no. A link there is
+    /// still shows, to copy as it is, and can be deleted either way.
+    @Default(false) bool canPublish,
+
+    /// Who may open the link can be chosen ([audience]): an Open WebUI
+    /// chat's. A LibreChat link opens for whoever has it.
+    @Default(false) bool audienceOffered,
   }) = _ChatShare;
 
   factory ChatShare.fromJson(Map<String, dynamic> json) =>
@@ -1400,12 +1469,35 @@ abstract class ChatsChanged with _$ChatsChanged {
       _$ChatsChangedFromJson(json);
 }
 
+/// Reply to `chats.open` and payload of `chats.openChanged`: the chat the
+/// phone app's own interface has open, which a native screen shows rather
+/// than a copy of its own.
+///
+/// While it is open its transcript is the app's, and every turn in it,
+/// whoever started it, streams to the windows subscribed to [chatId] as
+/// any chat's does. `turns.*` naming it act in the app's chat.
+@freezed
+abstract class OpenChat with _$OpenChat {
+  const factory OpenChat({
+    /// Null while the app shows a new chat that has no answer yet: send in
+    /// it with `turns.send` and [SendTurn.openChat].
+    String? chatId,
+  }) = _OpenChat;
+
+  factory OpenChat.fromJson(Map<String, dynamic> json) =>
+      _$OpenChatFromJson(json);
+}
+
 /// Payload of `route.remap`.
 ///
 /// A chat made on this computer -- a direct-connection chat mirrored to
 /// Open WebUI -- starts with a `local:` id and is given the server's on its
 /// first sync. A window showing it rewrites its address rather than
 /// losing the conversation.
+///
+/// A host inside the phone's app also sends it for its open chat when a
+/// Hermes answer is continued in another session: the same chat, open
+/// still, under the new session's id.
 @freezed
 abstract class RouteRemap with _$RouteRemap {
   const factory RouteRemap({required String fromId, required String toId}) =
@@ -1460,6 +1552,34 @@ abstract class ChatResult with _$ChatResult {
 
   factory ChatResult.fromJson(Map<String, dynamic> json) =>
       _$ChatResultFromJson(json);
+}
+
+/// Reply to `chats.loadOlder`: the older messages to add before the ones the
+/// window holds, in chronological order, and whether even older messages
+/// remain on the server.
+///
+/// With [hasOlder] false the page used up the older rows, and [messages] is
+/// the whole window the chat now holds rather than only the rows just read:
+/// a window that missed pages while another one paged takes them from this
+/// reply. Consumers take that window in the order given, keeping what only
+/// they hold where they showed it, even with [reset] unset: prepending the
+/// rows they lack could put them before rows they already hold. A page with
+/// [hasOlder] true is prepended, by id, unless [reset] is set, in which case
+/// [messages] replaces the window.
+@freezed
+abstract class ChatOlderResult with _$ChatOlderResult {
+  const factory ChatOlderResult({
+    @Default(<ChatMessageDto>[]) List<ChatMessageDto> messages,
+    @Default(false) bool hasOlder,
+
+    /// True when the server reset its paging cursor (for example after a
+    /// compaction rotation) and [messages] replaces the transcript instead
+    /// of prepending to it.
+    @Default(false) bool reset,
+  }) = _ChatOlderResult;
+
+  factory ChatOlderResult.fromJson(Map<String, dynamic> json) =>
+      _$ChatOlderResultFromJson(json);
 }
 
 /// Params for `chats.fork`: a new chat from the start of [chatId] to

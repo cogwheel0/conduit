@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/args.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduitd/conduitd.dart';
@@ -41,6 +42,7 @@ DaemonLog? _log;
 
 /// Runs the daemon and answers the process exit code.
 Future<int> _run(List<String> args) async {
+  TailscaleHttpOverrides.install();
   final parser = ArgParser()
     ..addOption(
       'user-data',
@@ -143,9 +145,6 @@ Future<int> _run(List<String> args) async {
     ..redactExactly(<String>[config.sessionToken, config.masterKey])
     ..attachFile(RotatingLogFile(Directory(directories.paths.logs)));
   DebugLogger.sink = DaemonLogSink(log);
-  if (!installModelLogoCatalog()) {
-    log.info('no model logo catalog; direct models show their initials');
-  }
 
   final server = DaemonServer(
     config: config,
@@ -168,6 +167,10 @@ Future<int> _run(List<String> args) async {
   // why DaemonLog writes to stderr.
   stdout.writeln(jsonEncode(<String, Object>{'ready': true, 'port': port}));
   await stdout.flush();
+
+  if (!installModelLogoCatalog()) {
+    log.info('no model logo catalog; direct models show their initials');
+  }
 
   // After the port is published, deliberately. The core reads a database and
   // a secure store off disk, and the app should not be kept waiting on that

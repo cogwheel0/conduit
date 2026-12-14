@@ -5,6 +5,7 @@
     "url": "https://chat.example.com",
     "label": "",
     "allowSelfSignedCertificates": false,
+    "tailscaleRouting": "auto",
     "headers": [],
     "clearMutualTls": false
   }

@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:conduit_core/features/native_screens/native_screen_choice.dart';
+import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart'
+    show SidebarTabId;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart';
@@ -7,19 +10,21 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart' show RouteInformation, TextDirection;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../features/navigation/widgets/sidebar_tab_registry.dart'
+    show sidebarTabForLocation;
 import '../shared/widgets/sidebar_layout_contract.dart' show ExternalDrawer;
 import 'conduit_platform_apis.g.dart';
 import 'native_screens.dart' show routeChangeClosesNativeScreen;
 
-/// Debug and profile builds only, until Labs has a switch: whether the
-/// phone's sidebar is the native drawer ([NativeDrawer.debugChosen]).
-final nativeDrawerChosenProvider = Provider<bool>((ref) {
-  final chosen = NativeDrawer.instance.debugChosen;
-  void changed() => ref.invalidateSelf();
-  chosen.addListener(changed);
-  ref.onDispose(() => chosen.removeListener(changed));
-  return chosen.value;
-});
+/// Whether the phone's sidebar is the native drawer with the native chat
+/// list: in a build with native screens, on an iPhone where the person chose
+/// it in Labs. With Hermes as the only backend it shows the Hermes history
+/// alone (`histories`).
+final nativeDrawerChosenProvider = Provider<bool>(
+  (ref) =>
+      kNativeScreensBuilt &&
+      ref.watch(nativeScreenChosenProvider(chatListScreen)),
+);
 
 /// What Flutter does when the native drawer hands something off, given by
 /// the page under the drawer.
@@ -30,6 +35,17 @@ class NativeDrawerHandOffs {
     required this.cannotOpen,
     required this.newChat,
     required this.openSettings,
+    required this.openFolder,
+    required this.openDestination,
+    required this.resolveSharedChat,
+    required this.shareChat,
+    required this.openHermesSession,
+    required this.newHermesChat,
+    required this.selectHistory,
+    required this.openScheduledAgents,
+    required this.openHermesBot,
+    required this.openHermesRoom,
+    required this.newHermesRoom,
     this.whereShown,
   });
 
@@ -51,6 +67,54 @@ class NativeDrawerHandOffs {
 
   final void Function() openSettings;
 
+  /// Opens the folder page of the folder with this id, as the sidebar's
+  /// folder row does.
+  final PlatformNativeDrawerHandOffOutcome Function(String folderId) openFolder;
+
+  /// Opens the full page of [destination], as the sliding sidebar's rows do:
+  /// failed (the person told) when the sidebar no longer offers it.
+  final PlatformNativeDrawerHandOffOutcome Function(SidebarTabId destination)
+  openDestination;
+
+  /// The chat with this id as the sidebar's Share finds it, or null when it
+  /// cannot be found here. A lookup that has to wait is a future.
+  final FutureOr<Conversation?> Function(String chatId) resolveSharedChat;
+
+  /// Shows the share sheet for [chat], as the sidebar's menu does.
+  final void Function(Conversation chat) shareChat;
+
+  /// Opens the Hermes session with this id, as its row in the sidebar's
+  /// Hermes history does: committed, cancelled when a newer open came first,
+  /// failed when it did not open (the person was told).
+  final Future<PlatformNativeDrawerHandOffOutcome> Function(String sessionId)
+  openHermesSession;
+
+  /// Starts a chat with Hermes, as the Hermes history's New Chat does.
+  final Future<PlatformNativeDrawerHandOffOutcome> Function() newHermesChat;
+
+  /// Shows [history], [SidebarTabId.chats] or [SidebarTabId.hermes], in
+  /// the sliding sidebar, as its switcher does.
+  final void Function(SidebarTabId history) selectHistory;
+
+  /// Shows the Scheduled Agents sheet, as the Hermes tab's row does. Asked
+  /// once the drawer has gone: the sheet presents over what is on top.
+  final void Function() openScheduledAgents;
+
+  /// Opens the Bot Chat of the bot named [name], as its row in the Hermes
+  /// tab does: committed, cancelled when something newer came first,
+  /// failed when it did not open (the person was told); null when the
+  /// roster has no such bot.
+  final Future<PlatformNativeDrawerHandOffOutcome?> Function(String name)
+  openHermesBot;
+
+  /// Opens the Hermes room with this id, as its row does.
+  final PlatformNativeDrawerHandOffOutcome Function(String roomId)
+  openHermesRoom;
+
+  /// Shows the sheet that makes a room, as the Rooms header's "+" does.
+  /// Asked once the drawer has gone.
+  final void Function() newHermesRoom;
+
   /// What Flutter shows, compared by `==`: a lookup that has to wait is
   /// dropped when this changed meanwhile, as `NativeScreens.present` does.
   final Object? Function()? whereShown;
@@ -59,11 +123,8 @@ class NativeDrawerHandOffs {
 /// The native drawer over the live Flutter view (`NativeDrawerHostApi`): the
 /// drawer layout's [ExternalDrawer] on an iPhone where it is chosen.
 ///
-/// Flutter's view stays in the window and keeps drawing, so none of a
-/// cover's bookkeeping applies: the app's lifecycle is not covered, no
-/// forced frame is needed (`NativeScreens.hostSent` acts only while a cover
-/// is up), and `viewLifecycleProvider` stays resumed, as under Flutter's own
-/// drawer.
+/// Flutter's view stays in the window and keeps drawing, so no forced frame
+/// is needed (`NativeScreens.hostSent` acts only while a screen is pushed).
 class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
   NativeDrawer({NativeDrawerHostApi? api})
     : _api = api ?? NativeDrawerHostApi();
@@ -71,10 +132,6 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
   static final NativeDrawer instance = NativeDrawer();
 
   final NativeDrawerHostApi _api;
-
-  /// Debug and profile builds only, until Labs has a switch: whether the
-  /// phone's sidebar is this drawer. Not saved.
-  final ValueNotifier<bool> debugChosen = ValueNotifier(false);
 
   /// Set by the page under the drawer while it is shown.
   NativeDrawerHandOffs? handOffs;
@@ -90,17 +147,146 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
   ValueListenable<RouteInformation>? _routes;
   RouteInformation? _route;
 
+  /// The chat open in Flutter, and the destinations the sidebar offers.
+  String? _chatId;
+  List<SidebarTabId> _destinations = const [];
+
+  /// The history the sliding sidebar shows, which the switcher shows too.
+  SidebarTabId _history = SidebarTabId.chats;
+
+  /// The histories the sidebar has (Chats, Hermes), by the core's tab rule.
+  List<SidebarTabId> _histories = const [];
+
+  /// The Hermes room Flutter shows.
+  String? _roomId;
+
+  /// The profile button's image, and the pushed page's look, until the
+  /// shell says otherwise: the layout's own fallback radius, white and black.
+  Uint8List? _profileImage;
+  double _pageCornerRadius = 36;
+  int _pageColor = 0xFFFFFFFF;
+  int _pageTextColor = 0xFF000000;
+
+  /// What the drawer was last told Flutter shows.
+  PlatformNativeDrawerShown? _told;
+
+  /// Whether the drawer shows the archived chats, which page into the list
+  /// the sidebar shares: the sidebar leaves that list's archived chats to
+  /// them meanwhile.
+  final ValueNotifier<bool> archivedShowing = ValueNotifier(false);
+
   @override
   bool get isOpen => _shown;
 
   /// Listens for what the drawer says.
   void attach() => NativeDrawerFlutterApi.setUp(this);
 
-  PlatformNativeDrawerRequest _request(TextDirection direction) =>
-      PlatformNativeDrawerRequest(
-        content: PlatformNativeDrawerContent.placeholder,
-        rightToLeft: direction == TextDirection.rtl,
-      );
+  PlatformNativeDrawerRequest _request(TextDirection direction) {
+    final shown = _told = _shownNow();
+    return PlatformNativeDrawerRequest(
+      content: PlatformNativeDrawerContent.chatList,
+      rightToLeft: direction == TextDirection.rtl,
+      shown: shown,
+    );
+  }
+
+  /// The chat Flutter has open, which the drawer tints and never marks
+  /// unread; null on a new chat.
+  void showChat(String? chatId) {
+    _chatId = chatId;
+    _tellShown();
+  }
+
+  /// The sidebar's tabs by the core's tab rule: its destinations besides
+  /// its chats, and which histories it has.
+  void showDestinations(List<SidebarTabId> destinations) {
+    _destinations = [
+      for (final destination in destinations)
+        if (destination != SidebarTabId.chats) destination,
+    ];
+    // Which histories there are, in the sidebar's order: Hermes alone has
+    // no chats to switch to.
+    _histories = [
+      for (final destination in destinations)
+        if (destination == SidebarTabId.chats ||
+            destination == SidebarTabId.hermes)
+          destination,
+    ];
+    _tellShown();
+  }
+
+  /// The history the sliding sidebar shows: [SidebarTabId.chats] or
+  /// [SidebarTabId.hermes].
+  void showHistory(SidebarTabId history) {
+    _history = history;
+    _tellShown();
+  }
+
+  /// The Hermes room Flutter shows, or null.
+  void showRoom(String? roomId) {
+    _roomId = roomId;
+    _tellShown();
+  }
+
+  /// The sidebar profile button's image, as its native glass button draws
+  /// it; null while it loads or with no account to show.
+  void showProfile(Uint8List? image) {
+    _profileImage = image;
+    _tellShown();
+  }
+
+  /// How the page the drawer pushes aside looks, as the sliding sidebar
+  /// draws it (`pushedContentCornerRadius`, the page's and its text's
+  /// colours).
+  void showPage({
+    required double cornerRadius,
+    required int color,
+    required int textColor,
+  }) {
+    _pageCornerRadius = cornerRadius;
+    _pageColor = color;
+    _pageTextColor = textColor;
+    _tellShown();
+  }
+
+  /// What Flutter shows now: the open chat, and the folder or destination
+  /// page from where the router is.
+  PlatformNativeDrawerShown _shownNow() {
+    final location = _route?.uri;
+    final segments = location?.pathSegments ?? const <String>[];
+    final destination = location == null
+        ? SidebarTabId.chats
+        : sidebarTabForLocation(location.path);
+    return PlatformNativeDrawerShown(
+      chatId: _chatId,
+      folderId: segments.length == 2 && segments.first == 'folder'
+          ? segments[1]
+          : null,
+      destination: destination == SidebarTabId.chats ? null : destination.name,
+      destinations: [for (final destination in _destinations) destination.name],
+      histories: [for (final history in _histories) history.name],
+      history: _history.name,
+      roomId: _roomId,
+      profileImage: _profileImage,
+      pageCornerRadius: _pageCornerRadius,
+      pageColor: _pageColor,
+      pageTextColor: _pageTextColor,
+    );
+  }
+
+  /// Tells the drawer, while it is up, what Flutter shows, when that
+  /// changed since it was last told.
+  void _tellShown() {
+    if (!_shown) return;
+    final shown = _shownNow();
+    if (shown == _told) return;
+    _told = shown;
+    unawaited(
+      _api.update(shown).catchError((Object error, StackTrace stackTrace) {
+        _logFailure('update', error, stackTrace);
+      }),
+    );
+  }
 
   @override
   void open(TextDirection direction) {
@@ -163,7 +349,7 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
   static void _ignore(Object _) {}
 
   /// Takes the drawer away when [routes], the router's, go somewhere while
-  /// it is up, by the rule a cover follows
+  /// it is up, by the rule a pushed screen follows
   /// ([routeChangeClosesNativeScreen]): a notification tap or a link ends
   /// with the drawer gone and the route shown.
   void followRoutes(ValueListenable<RouteInformation> routes) {
@@ -178,6 +364,7 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
     // The router also notifies when it only refreshes, with the same value.
     final navigated = !identical(routes.value, _route);
     _route = routes.value;
+    _tellShown();
     if (!_shown || !navigated) return;
     if (!routeChangeClosesNativeScreen(routes.value)) return;
     DebugLogger.log('close-on-route', scope: 'platform/native-drawer');
@@ -185,18 +372,26 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
   }
 
   @override
-  void closed() {
-    _shown = false;
-    _dragging = false;
-    final gone = _gone;
-    _gone = null;
-    gone?.complete();
+  void archivedShown(bool shown) => archivedShowing.value = shown;
+
+  @override
+  void historySelected(String history) {
+    final tab = switch (history) {
+      'chats' => SidebarTabId.chats,
+      'hermes' => SidebarTabId.hermes,
+      _ => null,
+    };
+    if (tab != null) handOffs?.selectHistory(tab);
   }
 
   @override
-  void useFlutterDrawer() {
-    debugChosen.value = false;
-    close();
+  void closed() {
+    _shown = false;
+    _dragging = false;
+    archivedShowing.value = false;
+    final gone = _gone;
+    _gone = null;
+    gone?.complete();
   }
 
   /// Closes the drawer and completes once it has gone.
@@ -227,21 +422,90 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
         case PlatformNativeDrawerHandOffKind.newChat:
           return await handOffs.newChat();
         case PlatformNativeDrawerHandOffKind.openSettings:
-          // The sheet presents over whatever is on top, and the drawer going
-          // would take it along: the drawer goes first. A page gone to
-          // meanwhile (a notification, a link) stays uncovered.
-          final shownAsked = handOffs.whereShown?.call();
-          await _closeAndWait();
-          if (handOffs.whereShown?.call() != shownAsked) {
+          if (!await _goneFirst(handOffs)) {
             return PlatformNativeDrawerHandOffOutcome.cancelled;
           }
           handOffs.openSettings();
           return PlatformNativeDrawerHandOffOutcome.committed;
+        case PlatformNativeDrawerHandOffKind.shareChat:
+          final chatId = request.id;
+          if (chatId == null || chatId.isEmpty) {
+            handOffs.cannotOpen();
+            return PlatformNativeDrawerHandOffOutcome.failed;
+          }
+          if (!await _goneFirst(handOffs)) {
+            return PlatformNativeDrawerHandOffOutcome.cancelled;
+          }
+          final shownAsked = handOffs.whereShown?.call();
+          final resolving = handOffs.resolveSharedChat(chatId);
+          final Conversation? chat;
+          if (resolving is Future<Conversation?>) {
+            chat = await resolving;
+            // The person went somewhere else meanwhile: no sheet over that.
+            if (handOffs.whereShown?.call() != shownAsked) {
+              return PlatformNativeDrawerHandOffOutcome.cancelled;
+            }
+          } else {
+            chat = resolving;
+          }
+          if (chat == null) {
+            handOffs.cannotOpen();
+            return PlatformNativeDrawerHandOffOutcome.failed;
+          }
+          handOffs.shareChat(chat);
+          return PlatformNativeDrawerHandOffOutcome.committed;
         case PlatformNativeDrawerHandOffKind.openFolder:
+          final folderId = request.id;
+          if (folderId == null || folderId.isEmpty) {
+            handOffs.cannotOpen();
+            return PlatformNativeDrawerHandOffOutcome.failed;
+          }
+          return handOffs.openFolder(folderId);
         case PlatformNativeDrawerHandOffKind.openDestination:
-          // The chat list stage: a folder's id comes from the list, and the
-          // destination pages open only in the sliding layout today.
-          return PlatformNativeDrawerHandOffOutcome.unsupported;
+          final destination = SidebarTabId.values.asNameMap()[request.id];
+          if (destination == null || destination == SidebarTabId.chats) {
+            handOffs.cannotOpen();
+            return PlatformNativeDrawerHandOffOutcome.failed;
+          }
+          return handOffs.openDestination(destination);
+        case PlatformNativeDrawerHandOffKind.openHermesSession:
+          final sessionId = request.id;
+          if (sessionId == null || sessionId.isEmpty) {
+            handOffs.cannotOpen();
+            return PlatformNativeDrawerHandOffOutcome.failed;
+          }
+          return await handOffs.openHermesSession(sessionId);
+        case PlatformNativeDrawerHandOffKind.newHermesChat:
+          return await handOffs.newHermesChat();
+        case PlatformNativeDrawerHandOffKind.openScheduledAgents:
+          if (!await _goneFirst(handOffs)) {
+            return PlatformNativeDrawerHandOffOutcome.cancelled;
+          }
+          handOffs.openScheduledAgents();
+          return PlatformNativeDrawerHandOffOutcome.committed;
+        case PlatformNativeDrawerHandOffKind.newHermesRoom:
+          if (!await _goneFirst(handOffs)) {
+            return PlatformNativeDrawerHandOffOutcome.cancelled;
+          }
+          handOffs.newHermesRoom();
+          return PlatformNativeDrawerHandOffOutcome.committed;
+        case PlatformNativeDrawerHandOffKind.openHermesBot:
+          final name = request.id;
+          final opened = name == null || name.isEmpty
+              ? null
+              : await handOffs.openHermesBot(name);
+          if (opened == null) {
+            handOffs.cannotOpen();
+            return PlatformNativeDrawerHandOffOutcome.failed;
+          }
+          return opened;
+        case PlatformNativeDrawerHandOffKind.openHermesRoom:
+          final roomId = request.id;
+          if (roomId == null || roomId.isEmpty) {
+            handOffs.cannotOpen();
+            return PlatformNativeDrawerHandOffOutcome.failed;
+          }
+          return handOffs.openHermesRoom(roomId);
       }
     } on Object catch (error, stackTrace) {
       _logFailure('hand-off', error, stackTrace);
@@ -249,6 +513,15 @@ class NativeDrawer implements ExternalDrawer, NativeDrawerFlutterApi {
       handOffs.cannotOpen();
       return PlatformNativeDrawerHandOffOutcome.failed;
     }
+  }
+
+  /// The sheet opens once the drawer has gone, so it rises over a page at
+  /// rest rather than beside a drawer closing under it. False when a page
+  /// was gone to meanwhile (a notification, a link), which stays uncovered.
+  Future<bool> _goneFirst(NativeDrawerHandOffs handOffs) async {
+    final shownAsked = handOffs.whereShown?.call();
+    await _closeAndWait();
+    return handOffs.whereShown?.call() == shownAsked;
   }
 
   Future<PlatformNativeDrawerHandOffOutcome> _openChat(

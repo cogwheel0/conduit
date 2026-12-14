@@ -8,6 +8,7 @@
 //! overrides it.
 
 pub mod components;
+mod here;
 pub mod icu;
 pub mod locale;
 
@@ -209,10 +210,47 @@ impl ActiveL10n for App {
     }
 }
 
+/// [`L10n::desktop_hermes_mcp_key_help`], "this computer" off the Mac.
+pub fn hermes_mcp_key_help(l: &L10n) -> String {
+    mac_or_pc(
+        l.desktop_hermes_mcp_key_help(),
+        l.desktop_hermes_mcp_key_help_pc(),
+    )
+}
+
+/// [`L10n::desktop_hermes_dashboard_headers_unsupported`], off the Mac too.
+pub fn dashboard_headers_unsupported(l: &L10n) -> String {
+    mac_or_pc(
+        l.desktop_hermes_dashboard_headers_unsupported(),
+        l.desktop_hermes_dashboard_headers_unsupported_pc(),
+    )
+}
+
+/// [`L10n::desktop_scheduled_tasks_description`], off the Mac too.
+pub fn scheduled_tasks_description(l: &L10n) -> String {
+    mac_or_pc(
+        l.desktop_scheduled_tasks_description(),
+        l.desktop_scheduled_tasks_description_pc(),
+    )
+}
+
+/// "On This Mac", or "On This Computer" off the Mac.
+pub fn on_this_device(l: &L10n) -> String {
+    mac_or_pc(l.desktop_on_this_mac(), l.desktop_on_this_mac_pc())
+}
+
 /// `mac` on the Mac; on Windows and Linux `pc`, the same words with "this
 /// computer" for "this Mac".
 pub fn mac_or_pc(mac: String, pc: String) -> String {
-    if cfg!(target_os = "macos") { mac } else { pc }
+    mac_or_pc_on(crate::keymap::KeyOs::CURRENT, mac, pc)
+}
+
+/// [`mac_or_pc`] for `os`.
+pub fn mac_or_pc_on(os: crate::keymap::KeyOs, mac: String, pc: String) -> String {
+    match os {
+        crate::keymap::KeyOs::Mac => mac,
+        crate::keymap::KeyOs::Windows | crate::keymap::KeyOs::Linux => pc,
+    }
 }
 
 /// The index of `key` in the generated tables.

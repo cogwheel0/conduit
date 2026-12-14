@@ -1,5 +1,11 @@
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageKind;
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show isNativeHermesConversation;
 import 'package:conduit_core/models/chat_message.dart';
-import 'package:conduit_core/providers/app_providers.dart' show isTemporaryChat;
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show chatStorageKindOf, isTemporaryChat;
 
 /// Conversations the server never stores.
 ///
@@ -17,6 +23,14 @@ final class TemporaryChats {
   final Set<String> _deleted = <String>{};
 
   static bool isTemporary(String? chatId) => isTemporaryChat(chatId);
+
+  /// Whether [conversation] is a temporary chat stored nowhere: a scope's,
+  /// or the one the app has open.
+  static bool isUnstored(Conversation? conversation) =>
+      conversation != null &&
+      isTemporaryChat(conversation.id) &&
+      chatStorageKindOf(conversation) != ChatStorageKind.openWebUi &&
+      !isNativeHermesConversation(conversation);
 
   bool contains(String chatId) => _transcripts.containsKey(chatId);
 

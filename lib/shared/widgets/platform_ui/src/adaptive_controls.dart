@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/services/haptic_service.dart';
 import '../../../../core/services/ios_native_dropdown_bridge.dart';
 import 'platform_ui_capabilities.dart';
+import 'popup_anchor.dart';
 import 'sf_symbols.dart';
 
 /// Native SF Symbol extent for 44-point iOS toolbar and composer controls.
@@ -734,6 +735,15 @@ class AdaptivePopupMenuButton<T> {
     );
   }
 
+  /// Opens [items] from code under [anchorContext]'s widget, for a control
+  /// that keeps its own look and gestures; as [widget]'s menu otherwise.
+  static Future<void> show<T>(
+    BuildContext anchorContext, {
+    required List<AdaptivePopupMenuEntry> items,
+    required void Function(int index, AdaptivePopupMenuItem<T> entry)
+    onSelected,
+  }) => _showWidgetMenu<T>(anchorContext, items, onSelected);
+
   /// From iOS 26 the menu is the system's, anchored to [context]. A menu
   /// with an item the system one cannot show, such as an image, or one the
   /// system fails to present, opens the Flutter menu instead.
@@ -1002,6 +1012,7 @@ class AdaptivePopupMenuButton<T> {
     final flat = _flatEntries<T>(items);
     final selected = await showCupertinoModalPopup<int>(
       context: context,
+      anchorPoint: popupAnchorOf(context),
       builder: (sheetContext) => CupertinoActionSheet(
         title: title == null ? null : Text(title),
         actions: [

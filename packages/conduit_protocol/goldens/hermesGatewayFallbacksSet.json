@@ -1,0 +1,24 @@
+{
+  "seen": [
+    {
+      "provider": "harbor-labs",
+      "model": "kestrel-pro"
+    },
+    {
+      "provider": "lumen-ai",
+      "model": "lumen-7b"
+    }
+  ],
+  "rows": [
+    {
+      "from": 1
+    },
+    {
+      "added": {
+        "provider": "lumen-ai",
+        "model": "lumen-reasoner"
+      }
+    }
+  ],
+  "connection": "0a1b2c3d:2"
+}

@@ -2951,6 +2951,14 @@ impl Window {
         self.on_next_frame(move |_, cx| cx.notify(entity));
     }
 
+    /// Turns accessibility on for this window, as an assistive client's
+    /// activation does (Conduit patch 9: the test platform has no adapter).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn simulate_a11y_activation(&mut self) {
+        self.a11y.activate_for_test();
+        self.refresh();
+    }
+
     /// Runs all callbacks scheduled via [`Self::on_next_frame`], returning how many ran.
     ///
     /// Tests have no platform frame loop, so this simulates the delivery of the
@@ -4473,8 +4481,12 @@ impl Window {
     pub fn transact<T, U>(&mut self, f: impl FnOnce(&mut Self) -> Result<T, U>) -> Result<T, U> {
         self.invalidator.debug_assert_prepaint();
         let index = self.prepaint_index();
+        // Conduit patch 8: the accessibility nodes a discarded prepaint
+        // pushed go with it, or the retry pushes duplicates.
+        let a11y_at = self.a11y.nodes.checkpoint();
         let result = f(self);
         if result.is_err() {
+            self.a11y.nodes.rewind(a11y_at);
             self.next_frame.hitboxes.truncate(index.hitboxes_index);
             self.next_frame
                 .tooltip_requests

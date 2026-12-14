@@ -2,11 +2,15 @@ import 'dart:async';
 
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId;
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
+    show AttachmentDestination, AttachmentRoute;
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
     show alwaysConvertImageFormats;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_send_route.dart'
+    show ChatSendRefusal, chatSendTakesContext;
 import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
 import 'package:conduit_core/features/chat/services/url_context.dart';
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart'
@@ -21,6 +25,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart'
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show
         hermesCapabilitiesProvider,
+        hermesConnectionGenerationProvider,
         hermesConfigProvider,
         hermesSecretsLoadingProvider;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart'
@@ -51,6 +56,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'account_scope.dart';
+import 'direct_files_service.dart' show directLimitsFor;
 import 'server_rules.dart';
 import 'settled.dart';
 
@@ -64,9 +70,17 @@ import 'settled.dart';
 /// every source still loading, and each provider's own fallback for
 /// "loading" would decide the answer. So the sources are awaited first.
 final class ComposerService {
-  ComposerService(this._container);
+  ComposerService(
+    this._container, {
+    Future<Conversation> Function(String chatId)? readChat,
+  }) : _readChat = readChat;
 
   final ProviderContainer _container;
+
+  /// The chat a send in it reads (`TurnsService.readChat`): an open
+  /// temporary or native Hermes chat included. The core's stored chat when
+  /// no host gives one.
+  final Future<Conversation> Function(String chatId)? _readChat;
 
   /// Bound to the account it was asked under ([AccountScope]): the tools,
   /// personal tool servers and models are that account's, or refused.
@@ -138,7 +152,11 @@ final class ComposerService {
     // through the uploads to Open WebUI: offered only where the gateway
     // takes them. The phone reads a Hermes chat's files on the device.
     final hermes = model != null && isHermesModel(model);
-    final hermesFiles = await _hermesGatewayTakesFiles(wait: hermes);
+    // The gateway the answer below is read from: one switched to meanwhile
+    // has said nothing yet.
+    final gateway = hermes ? _hermesConnection() : null;
+    final asked = await _hermesGatewayTakesFiles(wait: hermes);
+    bool gatewayMoved() => hermes && _hermesConnection() != gateway;
     final openWebUi = composerSkillsAvailable(read, model);
     final directModel = model != null && hasReservedDirectIdentity(model);
     final webSearch = _container.read(webSearchAvailableProvider);
@@ -159,12 +177,50 @@ final class ComposerService {
     final chatId = query.chatId;
     // The chat is read for the account that asked, or not at all.
     if (chatId != null) account.require('the chat is read');
-    final conversation = chatId == null ? null : await _conversation(chatId);
+    final chatRead = chatId == null ? null : await _conversation(chatId);
+    final conversation = chatRead?.chat;
     final agentChat = conversationUsesTerminalAgent(model, conversation);
     final folderTerminal = await _folderTerminal(
       chatId == null ? query.folderId : conversation?.folderId,
       account,
     );
+    // Where this message's files go is the core's to say; the composer draws
+    // it and holds no rule of its own. Not known -- the chat named but not
+    // read, the model asked for not found (the options then show another's),
+    // or the rule not read -- the composer keeps a file and sends it nowhere.
+    final hermesFiles = gatewayMoved() ? null : asked;
+    final unknown =
+        chatRead?.unread == true ||
+        (query.modelId != null && model?.id != query.modelId) ||
+        gatewayMoved();
+    AttachmentRoute? route;
+    if (!unknown && model == null) {
+      // No model in the one read: the route never reads a newer selection,
+      // which the limits below would not be read for.
+      route = const AttachmentRoute(
+        AttachmentDestination.pending,
+        sendRefusal: ChatSendRefusal.noModel,
+      );
+    } else if (!unknown) {
+      try {
+        route = attachmentRouteForChat(
+          _container,
+          chat: conversation,
+          model: model,
+          hermesTakesFiles: hermesFiles,
+        );
+      } on Object catch (error) {
+        DebugLogger.error(
+          'route-failed',
+          scope: 'daemon/composer',
+          error: error,
+        );
+      }
+    }
+    final directLimits =
+        route?.destination == AttachmentDestination.device && model != null
+        ? directLimitsFor(_container, model)
+        : null;
     account.require('the composer options are answered');
     return ComposerOptions(
       folderTerminal: folderTerminal,
@@ -198,9 +254,18 @@ final class ComposerService {
         mcpContent: kinds.mcpContent,
       ),
       skills: openWebUi,
+      // As the send takes it: a Direct model on this computer, a LibreChat
+      // or a Hermes one would refuse it.
       context:
-          composerContextAvailable(model) &&
-          _container.read(apiServiceProvider) != null,
+          _container.read(apiServiceProvider) != null &&
+          (model == null ||
+              chatSendTakesContext(
+                chatSendRouteFactsFor(
+                  _container,
+                  chat: conversation,
+                  model: model,
+                ),
+              )),
       notes: _container.read(notesFeatureEnabledProvider),
       // Users and channels are Open WebUI's, and a turn that never reaches
       // the server would carry their tokens as plain text.
@@ -209,6 +274,25 @@ final class ComposerService {
       redirect: composerRedirectAvailable(read, model),
       hermesPaths: isHermesDesktopComposer(read, model),
       hermesFiles: hermesFiles,
+      attachmentRoute: route == null
+          ? null
+          : AttachmentRouteDto(
+              destination: route.destination.name,
+              refusal: route.refusal?.name,
+              sendRefusal: route.sendRefusal?.name,
+            ),
+      directLimits: directLimits == null
+          ? null
+          : DirectAttachmentLimitsDto(
+              images: directLimits.images,
+              pdf: directLimits.pdf,
+              maxImages: directLimits.maxImages,
+              maxDocuments: directLimits.maxDocuments,
+              maxDocumentBytes: directLimits.maxDocumentBytes,
+              maxPdfBytesTotal: directLimits.maxPdfBytesTotal,
+              maxImageBytesTotal: directLimits.maxImageBytesTotal,
+              documentExtensions: directLimits.documentExtensions,
+            ),
       imageConversions: alwaysConvertImageFormats.toList()..sort(),
       compareModels:
           !agentChat && _container.read(comparisonCommandAvailableProvider),
@@ -253,14 +337,21 @@ final class ComposerService {
     }
   }
 
-  Future<Conversation?> _conversation(String chatId) async {
+  /// The chat [chatId] names; [unread] when it could not be read.
+  Future<({Conversation? chat, bool unread})> _conversation(
+    String chatId,
+  ) async {
     try {
-      return await readSettled(
-        _container,
-        loadConversationProvider(chatId).future,
-      );
+      final reader = _readChat;
+      final chat = reader != null
+          ? await reader(chatId)
+          : await readSettled(
+              _container,
+              loadConversationProvider(chatId).future,
+            );
+      return (chat: chat, unread: false);
     } on Object {
-      return null;
+      return (chat: null, unread: true);
     }
   }
 
@@ -372,6 +463,22 @@ final class ComposerService {
   /// Gateway has said so. Only a Hermes model's options [wait] for it: any
   /// other chat answers with what the gateway said so far and asks it
   /// meanwhile, for the next answer (an `@` Hermes agent asks again).
+  /// The Hermes connection in use, as its client is built from: another
+  /// generation or another saved connection is another gateway.
+  Object? _hermesConnection() {
+    try {
+      final config = _container.read(hermesConfigProvider);
+      return (
+        _container.read(hermesConnectionGenerationProvider),
+        config.connectionId,
+        config.baseUrl,
+        config.mode,
+      );
+    } on Object {
+      return null;
+    }
+  }
+
   Future<bool?> _hermesGatewayTakesFiles({required bool wait}) async {
     if (_container.read(hermesConfigProvider).mode !=
         HermesBackendMode.desktopGateway) {

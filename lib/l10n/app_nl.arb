@@ -146,6 +146,10 @@
   "recordingDiscardConfirmation": "Weet je zeker dat je deze opname wilt verwijderen?",
   "recordingDiscardFailed": "Deze opname kon niet worden verwijderd. Probeer het opnieuw.",
   "recordingCaptureInterrupted": "Opname onderbroken. De opgeslagen audio is mogelijk onvolledig.",
+  "transcribeOnDeviceNeedsNewerIos": "Vereist iOS 26 of nieuwer",
+  "transcribeOnDeviceLanguageNotSupported": "Niet beschikbaar voor deze taal",
+  "transcribeOnDeviceNotAvailable": "Niet beschikbaar op dit apparaat",
+  "transcribeOnDeviceSpeechRecognitionOff": "Spraakherkenning staat uit voor Conduit in Instellingen",
   "recordingLoadFailed": "Opnamen konden niet worden geladen. Opnieuw proberen",
   "recordingSaveFailed": "Je opname kon niet op dit apparaat worden opgeslagen. Houd de app open en probeer het opnieuw.",
   "transcribeOnServer": "Transcriberen op de server",
@@ -220,6 +224,7 @@
   "enterChatName": "Chatnaam invoeren",
   "failedToRenameChat": "Kan chat niet hernoemen",
   "failedToUpdateArchive": "Kan archief niet bijwerken",
+  "markAsRead": "Markeren als gelezen",
   "markAsUnread": "Markeren als ongelezen",
   "failedToMarkChatUnread": "Kan chat niet als ongelezen markeren",
   "unarchive": "Uit archief halen",
@@ -244,7 +249,7 @@
   "slovak": "Slovenčina",
   "polish": "Pools",
   "deleteMessagesTitle": "Berichten verwijderen",
-  "deleteMessagesMessage": "{count, plural, =1{1 bericht verwijderen?} other{{count} berichten verwijderen?}}",
+  "deleteMessagesMessage": "{count, plural, one{1 bericht verwijderen?} other{{count} berichten verwijderen?}}",
   "@deleteMessagesMessage": {
     "placeholders": {
       "count": {
@@ -1147,6 +1152,7 @@
   "processingRecording": "Verwerken...",
   "audioRecordingSaved": "Audio-opname opgeslagen",
   "microphonePermissionDenied": "Microfoontoegang geweigerd",
+  "speechRecognitionPermissionDenied": "Toegang tot spraakherkenning geweigerd",
   "recordingFailed": "Opname mislukt",
   "removeFileConfirm": "Dit bestand uit de notitie verwijderen?",
   "fileRemoved": "Bestand verwijderd",
@@ -3176,7 +3182,7 @@
   "hermesSchedulesLoading": "Planningen laden…",
   "hermesSchedulesUnavailable": "Planningen niet beschikbaar",
   "hermesNoSchedulesYet": "Geen planningen",
-  "hermesSchedulesSummary": "{active} actief · {total, plural, =1{1 planning} other{{total} planningen}}",
+  "hermesSchedulesSummary": "{active} actief · {total, plural, one{1 planning} other{{total} planningen}}",
   "hermesReviewSchedules": "Planningen bekijken",
   "hermesScheduledAgentsTitle": "Geplande agents",
   "workspaceToolImportUrlHost": "Alleen tool-URL’s van GitHub kunnen worden geïmporteerd.",
@@ -3419,7 +3425,7 @@
   "hermesRoomMessageHint": "Bericht aan de ruimte, @ om een bot te noemen",
   "hermesRoomScheduled": "Gepland",
   "hermesRoomEveryone": "Iedereen",
-  "hermesRoomBotCount": "{count, plural, =1{1 bot} other{{count} bots}}",
+  "hermesRoomBotCount": "{count, plural, one{{count} bot} other{{count} bots}}",
   "@hermesRoomBotCount": {"placeholders": {"count": {"type": "int", "example": "2"}}},
   "hermesRoomWorking": "bezig",
   "hermesRoomWaiting": "wacht",
@@ -3499,6 +3505,21 @@
   "hermesTurnSteer": "Bijsturen",
   "hermesTurnSendNext": "Volgende verzenden",
   "hermesSteerUncertain": "Hermes heeft je bijsturing niet bevestigd. Controleer het antwoord voordat je je bijsturing opnieuw verzendt.",
+  "hermesTurnRedirect": "Omleiden",
+  "hermesTurnRedirectDetail": "De lopende beurt nu een andere kant op sturen, met behoud van het werk",
+  "hermesTurnSteerDetail": "Na de volgende stap",
+  "hermesTurnSteerMenuHint": "Opent een menu: Bijsturen of Omleiden",
+  "hermesQueueEditMovesLast": "Een bewerkt bericht gaat naar het einde van de wachtrij.",
+  "hermesQueueEditStarted": "Dat bericht begon voordat je bewerking was opgeslagen. Je woorden staan in het berichtveld.",
+  "hermesQueueEditGone": "Dat bericht stond niet meer in de wachtrij, dus je bewerking is niet opgeslagen. Je woorden staan in het berichtveld.",
+  "hermesQueueEditUnsupported": "Hermes kan dat bericht niet wijzigen, dus je bewerking is niet opgeslagen. Je woorden staan in het berichtveld.",
+  "hermesQueueEditStartedCopy": "Dat bericht begon voordat je bewerking was opgeslagen. Kopieer je woorden hier.",
+  "hermesQueueEditGoneCopy": "Dat bericht stond niet meer in de wachtrij, dus je bewerking is niet opgeslagen. Kopieer je woorden hier.",
+  "hermesQueueEditUnsupportedCopy": "Hermes kan dat bericht niet wijzigen, dus je bewerking is niet opgeslagen. Kopieer je woorden hier.",
+  "hermesQueueEditUnknown": "Hermes antwoordde niet, dus je bewerking is misschien niet opgeslagen. Sla opnieuw op om zeker te zijn; ze wordt niet twee keer uitgevoerd.",
+  "hermesQueueRemoveStarted": "Dat bericht was al begonnen, dus Hermes heeft het gestopt.",
+  "hermesQueueRemoveGone": "Dat bericht stond niet meer in de wachtrij.",
+  "hermesQueueRemoveUnknown": "Hermes antwoordde niet, dus het bericht is misschien niet verwijderd. De wachtrij toont wat de gateway heeft.",
   "hermesTurnControlsUnsupported": "Werk Hermes bij om veilige beurtbediening in te schakelen.",
   "sidebarHermesTab": "Hermes",
   "markdownShowMoreLines": "{count, plural, =1{Toon nog 1 regel} other{Toon nog {count} regels}}",
@@ -3584,6 +3605,7 @@
   ,"@directMcpContentResourceHeading": {"placeholders":{"serverName":{"type":"String"},"resourceUri":{"type":"String"}}}
   ,"directMcpContentRoleUser": "Gebruiker"
   ,"directMcpContentRoleAssistant": "Assistent"
+  ,"directMcpContentRoleSystem": "Systeem"
   ,"directMcpContentRequestFailed": "Kan deze MCP-inhoud niet laden. Probeer het opnieuw."
   ,"directMcpContentUnsupported": "Dit item is binair of wordt niet ondersteund. Kies een tekstprompt of tekstbron."
   ,"directMcpContentChanged": "Dit item is op de server gewijzigd. Vernieuw en kies het opnieuw."
@@ -3953,6 +3975,7 @@
   "queuedDraftUploading": "Wachten tot een bestand is geüpload",
   "queuedDraftFileFailed": "Een bestand is niet geüpload. Probeer het opnieuw of verwijder het.",
   "queuedDraftsSendFailed": "De berichten in de wachtrij konden niet worden verzonden. Ze blijven in de wachtrij staan.",
+  "queuedDraftsHeldAfterFailure": "Het antwoord is mislukt, dus je berichten in de wachtrij wachten. Stuur ze wanneer je klaar bent.",
   "queuedDraftsSending": "Berichten uit de wachtrij verzenden…",
   "@queuedDraftsCount": {"placeholders": {"count": {"type": "int"}}},
   "calendarTitle": "Agenda",
@@ -4231,7 +4254,7 @@
   "chatCompareChooseModel": "Kies een model",
   "chatCompareStart": "Vergelijken",
   "chatCompareErrorUnavailable": "Modellen vergelijken is niet beschikbaar in deze chat.",
-  "chatCompareErrorModelUnavailable": "{count, plural, =1{{models} is niet beschikbaar op deze server.} other{{models} zijn niet beschikbaar op deze server.}}",
+  "chatCompareErrorModelUnavailable": "{count, plural, one{{models} is niet beschikbaar op deze server.} other{{models} zijn niet beschikbaar op deze server.}}",
   "@chatCompareErrorModelUnavailable": {
     "placeholders": {
       "models": {
@@ -4239,7 +4262,7 @@
       }
     }
   },
-  "chatCompareErrorVision": "{count, plural, =1{{models} kan geen afbeeldingen lezen. Verwijder de afbeelding of kies een ander model.} other{{models} kunnen geen afbeeldingen lezen. Verwijder de afbeelding of kies andere modellen.}}",
+  "chatCompareErrorVision": "{count, plural, one{{models} kan geen afbeeldingen lezen. Verwijder de afbeelding of kies een ander model.} other{{models} kunnen geen afbeeldingen lezen. Verwijder de afbeelding of kies andere modellen.}}",
   "@chatCompareErrorVision": {
     "placeholders": {
       "models": {
@@ -4247,7 +4270,7 @@
       }
     }
   },
-  "chatCompareErrorTerminal": "{count, plural, =1{{models} kan de geselecteerde terminal niet gebruiken. Schakel de terminal uit of kies een ander model.} other{{models} kunnen de geselecteerde terminal niet gebruiken. Schakel de terminal uit of kies andere modellen.}}",
+  "chatCompareErrorTerminal": "{count, plural, one{{models} kan de geselecteerde terminal niet gebruiken. Schakel de terminal uit of kies een ander model.} other{{models} kunnen de geselecteerde terminal niet gebruiken. Schakel de terminal uit of kies andere modellen.}}",
   "@chatCompareErrorTerminal": {
     "placeholders": {
       "models": {
@@ -4255,7 +4278,7 @@
       }
     }
   },
-  "chatCompareErrorInterpreter": "{count, plural, =1{{models} kan de code-interpreter niet uitvoeren. Schakel de interpreter uit of kies een ander model.} other{{models} kunnen de code-interpreter niet uitvoeren. Schakel de interpreter uit of kies andere modellen.}}",
+  "chatCompareErrorInterpreter": "{count, plural, one{{models} kan de code-interpreter niet uitvoeren. Schakel de interpreter uit of kies een ander model.} other{{models} kunnen de code-interpreter niet uitvoeren. Schakel de interpreter uit of kies andere modellen.}}",
   "@chatCompareErrorInterpreter": {
     "placeholders": {
       "models": {
@@ -4263,7 +4286,7 @@
       }
     }
   },
-  "chatCompareErrorEffortOverride": "{count, plural, =1{Deze chat slaat een redeneerniveau op dat {models} niet kan gebruiken. Verwijder het in de chatinstellingen of kies een ander model.} other{Deze chat slaat een redeneerniveau op dat {models} niet kunnen gebruiken. Verwijder het in de chatinstellingen of kies andere modellen.}}",
+  "chatCompareErrorEffortOverride": "{count, plural, one{Deze chat slaat een redeneerniveau op dat {models} niet kan gebruiken. Verwijder het in de chatinstellingen of kies een ander model.} other{Deze chat slaat een redeneerniveau op dat {models} niet kunnen gebruiken. Verwijder het in de chatinstellingen of kies andere modellen.}}",
   "@chatCompareErrorEffortOverride": {
     "placeholders": {
       "models": {
@@ -4629,9 +4652,9 @@
   "hermesClarifySkip": "Overslaan",
   "hermesClarifySkipped": "Overgeslagen",
   "hermesClarifyRecommended": "Aanbevolen",
-  "hermesChangedFiles": "{count, plural, =1{1 bestand gewijzigd} other{{count} bestanden gewijzigd}}",
+  "hermesChangedFiles": "{count, plural, one{1 bestand gewijzigd} other{{count} bestanden gewijzigd}}",
   "@hermesChangedFiles": {"placeholders": {"count": {"type": "int"}}},
-  "hermesChangedFilesMore": "{count, plural, =1{Nog 1 bestand} other{Nog {count} bestanden}}",
+  "hermesChangedFilesMore": "{count, plural, one{Nog 1 bestand} other{Nog {count} bestanden}}",
   "@hermesChangedFilesMore": {"placeholders": {"count": {"type": "int"}}},
   "hermesDiffUnnamedFile": "Gewijzigd bestand",
   "hermesDiffLineCounts": "Regels toegevoegd: {added}, verwijderd: {removed}",
@@ -5126,7 +5149,7 @@
   },
   "hermesShowScheduledRuns": "Geplande uitvoeringen tonen",
   "hermesShowScheduledRunsDescription": "Elke uitvoering van een geplande agent start een eigen chat. Zet dit uit om die chats uit de Hermes-lijst weg te laten. Vastgepinde chats blijven staan.",
-  "hermesScheduledRunsHidden": "{count, plural, =1{1 geplande uitvoering verborgen} other{{count} geplande uitvoeringen verborgen}}",
+  "hermesScheduledRunsHidden": "{count, plural, one{1 geplande uitvoering verborgen} other{{count} geplande uitvoeringen verborgen}}",
   "@hermesScheduledRunsHidden": {
     "placeholders": {
       "count": {
@@ -5397,6 +5420,89 @@
   "labsTitle": "Lab",
   "labsArchivedChats": "Native gearchiveerde chats",
   "labsFooter": "Probeer native versies van sommige schermen. Ze kunnen veranderen of verdwijnen. Hermes-sessies houden hun eigen lijst Gearchiveerd.",
+  "labsChatList": "Native chatlijst",
+  "labsChatListFooter": "Deze chatlijst is nieuw.",
+  "labsChatPage": "Native chatpagina",
+  "labsChatPageFooter": "Een eerste blik op de native chatpagina: die toont de berichten van de open chat en opent de standaard chatpagina om te versturen en voor alles wat hij nog niet toont. Vereist de native chatlijst.",
+  "nativeChatPageStepAside": "Openen in de standaard chatpagina",
+  "nativeChatPageSelectText": "Tekst selecteren",
+  "nativeChatPageFormula": "Formule",
+  "nativeChatPageDiagram": "Diagram",
+  "contextCompacted": "Context gecomprimeerd",
+  "compactingContext": "Context wordt gecomprimeerd…",
+  "contextCompactionFailed": "Comprimeren van context mislukt",
+  "nativeChatPageSources": "{count, plural, one{{count} bron} other{{count} bronnen}}",
+  "nativeChatPageLoadFailed": "Deze chat kon niet worden geladen.",
+  "nativeChatPageNotSent": "Niet verzonden",
+  "nativeChatPageOpensStandardPage": "Opent de standaard chatpagina.",
+  "nativeChatPageEditing": "Bewerken",
+  "nativeChatPageRemoveAttachment": "Verwijderen",
+  "nativeChatPageAttachmentWaiting": "Wacht op uploaden",
+  "nativeChatPageAttachmentUploading": "Bezig met uploaden",
+  "nativeChatPageTrayChanged": "De bijlagen zijn gewijzigd. Controleer ze en verstuur opnieuw.",
+  "nativeChatPagePicksNotCopied": "{count, plural, one{Een gekozen bestand kon niet worden bijgevoegd.} other{{count} gekozen bestanden konden niet worden bijgevoegd.}}",
+  "nativeChatPageContextNotOffered": "Dit model kan geen webpagina’s of kennis ontvangen. Verwijder ze en verstuur opnieuw.",
+  "attachmentOwnerChanged": "De chat, het account of het model is gewijzigd terwijl je koos. Er is niets bijgevoegd.",
+  "chatListSectionExpanded": "Uitgevouwen",
+  "chatListSectionCollapsed": "Ingevouwen",
   "archivedChatsEmpty": "Geen gearchiveerde chats",
-  "memoryServerOff": "Herinneringen staan uit op deze server."
+  "chatShowEarlier": "Eerdere tonen",
+  "chatShowEarlierFailed": "Eerdere berichten konden niet worden geladen. Probeer het opnieuw.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
+  "memoryServerOff": "Herinneringen staan uit op deze server.",
+  "ttsVoiceRequiresNetwork": "Vereist netwerk",
+  "voiceCallPowerSaveBlocked": "De energiebesparingsmodus blokkeert mogelijk spraakherkenning op het apparaat. Zet energiebesparing uit of schakel spraak-naar-tekst over op Server.",
+  "tailscaleTitle": "Tailscale",
+  "tailscaleSubtitle": "Verbind met privéservers via je tailnet",
+  "tailscaleEnableLabel": "Ingebouwde Tailscale",
+  "tailscaleEnableDescription": "Verbind binnen Conduit zonder de systeem-Tailscale-VPN-app.",
+  "tailscaleStatusConnected": "Verbonden",
+  "tailscaleStatusConnecting": "Verbinden...",
+  "tailscaleStatusNeedsLogin": "Inloggen vereist",
+  "tailscaleStatusDisabled": "Uit",
+  "tailscaleStatusError": "Verbindingsfout",
+  "tailscaleStatusUnavailable": "Niet beschikbaar in deze build",
+  "tailscaleUnavailableDescription": "De ingebouwde Tailscale-bibliotheek zit niet in deze build.",
+  "tailscaleSignInButton": "Inloggen bij Tailscale",
+  "tailscaleCopySignInUrl": "Inloglink kopiëren",
+  "tailscaleSignInUrlCopied": "Inloglink gekopieerd",
+  "tailscaleSignOutButton": "Uitloggen en node resetten",
+  "tailscaleSignOutConfirmMessage": "Hiermee wordt dit apparaat losgekoppeld van je tailnet en worden opgeslagen Tailscale-sleutels verwijderd.",
+  "tailscaleRoutingDescription": "Leidt *.ts.net, 100.64.0.0/10 en tailnet-apparaten automatisch via Tailscale.",
+  "tailscaleAuthSectionTitle": "Node & authenticatie",
+  "tailscaleAuthKeyLabel": "Auth-sleutel (optioneel)",
+  "tailscaleAuthKeyHint": "tskey-auth-...",
+  "tailscaleAuthKeySaved": "Auth-sleutel veilig opgeslagen",
+  "tailscaleClearAuthKey": "Auth-sleutel wissen",
+  "tailscaleControlUrlLabel": "Control-server-URL (optioneel)",
+  "tailscaleControlUrlHint": "https://controlplane.tailscale.com",
+  "tailscaleControlUrlHelper": "Laat leeg voor Tailscale of voer je Headscale-server-URL in.",
+  "tailscaleHostnameLabel": "Apparaatnaam",
+  "tailscaleHostnameHint": "conduit",
+  "tailscaleSaveSettings": "Instellingen opslaan",
+  "tailscaleSettingsSaved": "Tailscale-instellingen opgeslagen",
+  "tailscaleDevicesSectionTitle": "Tailnet-apparaten",
+  "tailscaleDevicesEmpty": "Nog geen andere apparaten gevonden op je tailnet.",
+  "tailscaleDeviceOnline": "Online",
+  "tailscaleDeviceOffline": "Offline",
+  "tailscalePickDevice": "Kies uit Tailscale",
+  "tailscalePickDeviceTitle": "Tailscale-apparaat kiezen",
+  "tailscaleNotConnectedPrompt": "Verbind ingebouwde Tailscale om apparaten op je tailnet te bekijken.",
+  "tailscaleConfigureButton": "Tailscale configureren",
+  "tailscaleServerRoutingLabel": "Tailscale-routering",
+  "tailscaleServerRoutingAuto": "Automatisch",
+  "tailscaleServerRoutingAlways": "Altijd",
+  "tailscaleServerRoutingNever": "Alleen direct",
+  "tailscaleTailnetLabel": "Tailnet",
+  "tailscaleIpLabel": "Tailscale-IP",
+  "tailscaleAddressCopied": "Adres gekopieerd",
+  "tailscalePrivacyNote": "Wanneer ingeschakeld maakt Conduit verbinding met het Tailscale-besturingsvlak en DERP-relays (of je eigen Headscale-server). Tailscale-telemetrielogging is uitgeschakeld en knooppuntsleutels blijven in de beveiligde opslag van je apparaat.",
+  "settingsRowNotAvailable": "Niet beschikbaar in deze versie",
+  "chatShareUnavailableOnDevice": "Deze chat staat op dit apparaat, dus er is geen link om te delen.",
+  "chatShareUnavailableTemporary": "Een tijdelijke chat wordt niet opgeslagen, dus er is geen link om te delen.",
+  "chatShareUnavailableHermes": "Hermes-chats hebben geen links om te delen.",
+  "chatShareUnavailableReadOnly": "Deze chat is van iemand anders, dus je kunt hem niet delen.",
+  "chatContextNotTaken": "Dit model kan geen notities, kennis of webpagina's gebruiken. Verwijder ze om te verzenden."
 }

@@ -1,0 +1,5 @@
+{
+  "query": "ferry",
+  "limit": 20,
+  "matchTitles": true
+}

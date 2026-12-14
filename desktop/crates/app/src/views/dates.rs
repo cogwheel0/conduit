@@ -27,7 +27,8 @@ pub enum Dated {
 }
 
 /// `ms` as a chat's date, by Mail's rules (and Notes', under the same
-/// date headings): the time today, "Yesterday", the weekday within the
+/// date headings): the time today (and yesterday, under its heading),
+/// "Yesterday", the weekday within the
 /// last week, then the day and month ("4 Jul", in the app's language), or
 /// the system's short date for a year before this one on a row no heading
 /// dates. The second string is what VoiceOver reads (the long date).
@@ -40,6 +41,12 @@ pub fn stamp_in(ms: i64, now: &DateTime<Local>, dated: Dated, l: &L10n) -> (Stri
     let locale = l.locale();
     match stamp_for(ms, now) {
         Stamp::Time => {
+            let time = format(ms, Form::Time, locale);
+            (time.clone(), time)
+        }
+        // Under the Yesterday heading the day goes without saying (as
+        // Today's rows give their time).
+        Stamp::Yesterday if dated == Dated::ByHeading => {
             let time = format(ms, Form::Time, locale);
             (time.clone(), time)
         }
@@ -561,5 +568,23 @@ mod tests {
         let now = Local.with_ymd_and_hms(2026, 11, 9, 12, 0, 0).unwrap();
         assert_eq!(month_title(2026, 7, &now, "de"), "Juli");
         assert_eq!(month_title(2025, 10, &now, "de"), "Oktober 2025");
+    }
+
+    /// Under the Yesterday heading a row gives its time, as Today's do (the
+    /// heading says the day); a row no heading dates still says Yesterday.
+    #[test]
+    fn under_its_heading_yesterday_reads_as_the_time() {
+        let l = L10n::new("en");
+        let now = Local.with_ymd_and_hms(2026, 3, 10, 12, 0, 0).unwrap();
+        let ms = Local
+            .with_ymd_and_hms(2026, 3, 9, 16, 40, 0)
+            .unwrap()
+            .timestamp_millis();
+        let time = format(ms, Form::Time, "en");
+        assert_eq!(
+            stamp_in(ms, &now, Dated::ByHeading, &l),
+            (time.clone(), time)
+        );
+        assert_eq!(stamp_in(ms, &now, Dated::Alone, &l).0, l.yesterday());
     }
 }

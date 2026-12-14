@@ -183,7 +183,7 @@ async fn sso(fake: &Fake, dir: &Path, cx: &mut AsyncApp) -> bool {
 
 /// The fake's own view of what it holds (`/__fake/state`), off the main
 /// thread.
-async fn fake_state(url: &str, cx: &mut AsyncApp) -> Option<Value> {
+pub(super) async fn fake_state(url: &str, cx: &mut AsyncApp) -> Option<Value> {
     let url = url.to_string();
     cx.background_executor()
         .spawn(async move {

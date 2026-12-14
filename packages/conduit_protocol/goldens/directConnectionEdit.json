@@ -15,6 +15,7 @@
     "gpt-4o"
   ],
   "allowSelfSignedCertificates": false,
+  "tailscaleRouting": "auto",
   "tags": [
     "work"
   ],

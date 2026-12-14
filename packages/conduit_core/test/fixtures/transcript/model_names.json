@@ -1,0 +1,147 @@
+{
+  "about": "Shared cases for the model name a transcript row shows (the core's transcriptRowModelPresentation, over chatModelLookup and chatModelPresentation). directProfiles are Direct connections the device holds; each lists its provider's models, which the app mints as Direct models (id direct:<profile>:<base64url of the provider's id, unpadded>), and a profile whose source is openWebUi is reached through an Open WebUI server, which names its models <modelIdPrefix>.<id>. The model list is those Direct models first, in profile order, then the server's models, in order. modelsLoaded false means the list has not loaded. A message gives its role, model (the id it was answered by), metadata (a stored modelName or model_name) and, for a Hermes bot chat, botTitle. Expected is the name shown (null for none) and the id of the listed model it matched (null for none). No models.dev catalog is installed, so a raw id only loses its provider prefix. Every name and id is invented.",
+  "directProfiles": [
+    {
+      "id": "local",
+      "adapterKey": "ollama",
+      "source": "device",
+      "models": [{ "id": "llama3", "name": "Llama 3" }]
+    },
+    {
+      "id": "apple",
+      "adapterKey": "apple-pcc",
+      "source": "device",
+      "models": [
+        { "id": "on-device", "name": "Apple On-Device" },
+        { "id": "private-cloud-compute", "name": "Private Cloud Compute" }
+      ]
+    },
+    {
+      "id": "lab",
+      "adapterKey": "openai-compatible",
+      "source": "openWebUi",
+      "urlIndex": 0,
+      "modelIdPrefix": "lab",
+      "models": [{ "id": "qwen", "name": "Qwen" }]
+    }
+  ],
+  "models": [
+    { "id": "gpt-4o", "name": "GPT-4o" },
+    { "id": "research-helper", "name": "Research Helper" },
+    { "id": "openai/gpt-5-mini", "name": "openai/gpt-5-mini" },
+    { "id": "hermes-agent", "name": "Hermes Agent" },
+    { "id": "lab.qwen", "name": "Server Qwen" },
+    { "id": "b", "name": "Bee" },
+    { "id": "x", "name": "b" }
+  ],
+  "cases": [
+    {
+      "name": "Open WebUI: a listed model by its id",
+      "message": { "role": "assistant", "model": "gpt-4o" },
+      "expected": { "displayName": "GPT-4o", "matchedModelId": "gpt-4o" }
+    },
+    {
+      "name": "Open WebUI: a listed model by its name",
+      "message": { "role": "assistant", "model": "Research Helper" },
+      "expected": { "displayName": "Research Helper", "matchedModelId": "research-helper" }
+    },
+    {
+      "name": "Open WebUI: an id is trimmed before it is looked up",
+      "message": { "role": "assistant", "model": "  gpt-4o " },
+      "expected": { "displayName": "GPT-4o", "matchedModelId": "gpt-4o" }
+    },
+    {
+      "name": "Open WebUI: a listed model named after its id loses the provider prefix",
+      "message": { "role": "assistant", "model": "openai/gpt-5-mini" },
+      "expected": { "displayName": "gpt-5-mini", "matchedModelId": "openai/gpt-5-mini" }
+    },
+    {
+      "name": "Open WebUI: a model no longer listed shows its id without the provider prefix",
+      "message": { "role": "assistant", "model": "anthropic/claude-x" },
+      "expected": { "displayName": "claude-x", "matchedModelId": null }
+    },
+    {
+      "name": "Open WebUI: a model no longer listed shows the name the answer stored",
+      "message": { "role": "assistant", "model": "retired-model", "metadata": { "modelName": "Retired Helper" } },
+      "expected": { "displayName": "Retired Helper", "matchedModelId": null }
+    },
+    {
+      "name": "Open WebUI: the stored name may be under model_name",
+      "message": { "role": "assistant", "model": "retired-model", "metadata": { "model_name": "Old Helper" } },
+      "expected": { "displayName": "Old Helper", "matchedModelId": null }
+    },
+    {
+      "name": "an answer with no model shows its stored name",
+      "message": { "role": "assistant", "model": "  ", "metadata": { "modelName": " Old Helper " } },
+      "expected": { "displayName": "Old Helper", "matchedModelId": null }
+    },
+    {
+      "name": "an answer with no model and no stored name shows none",
+      "message": { "role": "assistant" },
+      "expected": { "displayName": null, "matchedModelId": null }
+    },
+    {
+      "name": "Open WebUI: before the model list loads, the id shows",
+      "modelsLoaded": false,
+      "message": { "role": "assistant", "model": "gpt-4o" },
+      "expected": { "displayName": "gpt-4o", "matchedModelId": null }
+    },
+    {
+      "name": "Open WebUI: a coding agent's reply names the agent, over any stored name",
+      "message": { "role": "assistant", "model": "agent:term1:codex:gpt-5-1-e7ee8b01", "metadata": { "modelName": "Ignored" } },
+      "expected": { "displayName": "Codex · gpt-5-1", "matchedModelId": null }
+    },
+    {
+      "name": "kept odd case: an id that is also another model's name matches the model listed later",
+      "message": { "role": "assistant", "model": "b" },
+      "expected": { "displayName": "b", "matchedModelId": "x" }
+    },
+    {
+      "name": "Direct: a model of the device's own connection",
+      "message": { "role": "assistant", "model": "direct:local:bGxhbWEz" },
+      "expected": { "displayName": "Llama 3", "matchedModelId": "direct:local:bGxhbWEz" }
+    },
+    {
+      "name": "Apple: the on-device model",
+      "message": { "role": "assistant", "model": "direct:apple:b24tZGV2aWNl" },
+      "expected": { "displayName": "Apple On-Device", "matchedModelId": "direct:apple:b24tZGV2aWNl" }
+    },
+    {
+      "name": "Apple: Private Cloud Compute",
+      "message": { "role": "assistant", "model": "direct:apple:cHJpdmF0ZS1jbG91ZC1jb21wdXRl" },
+      "expected": { "displayName": "Private Cloud Compute", "matchedModelId": "direct:apple:cHJpdmF0ZS1jbG91ZC1jb21wdXRl" }
+    },
+    {
+      "name": "Direct through Open WebUI: the server's id for a trusted connection names the device's model, not a server model of the same id",
+      "message": { "role": "assistant", "model": "lab.qwen" },
+      "expected": { "displayName": "lab.Qwen", "matchedModelId": "direct:lab:cXdlbg" }
+    },
+    {
+      "name": "Hermes: a session's answer by its agent's listed model",
+      "message": { "role": "assistant", "model": "hermes-agent" },
+      "expected": { "displayName": "Hermes Agent", "matchedModelId": "hermes-agent" }
+    },
+    {
+      "name": "Hermes: after a model switch, the stored name of an unlisted model",
+      "message": { "role": "assistant", "model": "anthropic/claude-sonnet", "metadata": { "modelName": "Claude Sonnet" } },
+      "expected": { "displayName": "Claude Sonnet", "matchedModelId": null }
+    },
+    {
+      "name": "Hermes: a bot chat's answer shows the bot's title and matches no model",
+      "message": { "role": "assistant", "model": "gpt-4o" },
+      "botTitle": "Night Owl",
+      "expected": { "displayName": "Night Owl", "matchedModelId": null }
+    },
+    {
+      "name": "Hermes: a bot chat's question keeps its own model",
+      "message": { "role": "user", "model": "gpt-4o" },
+      "botTitle": "Night Owl",
+      "expected": { "displayName": "GPT-4o", "matchedModelId": "gpt-4o" }
+    },
+    {
+      "name": "LibreChat: a model the list does not hold shows its id",
+      "message": { "role": "assistant", "model": "gpt-4o-mini" },
+      "expected": { "displayName": "gpt-4o-mini", "matchedModelId": null }
+    }
+  ]
+}

@@ -205,7 +205,7 @@ void main() {
           toolIds,
           contextAttachments,
           onAssistantPlaceholderCreated,
-          onAdmissionCommitted,
+          onCommitted,
         }) async {
           sent.add(text);
         }),

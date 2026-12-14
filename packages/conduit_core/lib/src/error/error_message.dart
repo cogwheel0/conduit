@@ -7,6 +7,10 @@ import 'package:meta/meta.dart';
 /// share a language. So it classifies the failure and lets each front-end
 /// render it.
 ///
+/// The Settings pages the core describes are the one exception: their text
+/// is the core's, from `l10n/core_strings.dart`, and a host serves them only
+/// where it knows the app's language (`docs/internals/settings-pages.md`).
+///
 /// An enum rather than a string: the Flutter resolver switches over it
 /// exhaustively, so adding a code without localizing it is a compile error
 /// instead of a mystery blank in some locale. `.name` is what crosses the RPC

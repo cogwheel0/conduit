@@ -189,12 +189,12 @@ void main() {
       final changes = <String>[];
       await show(tester, _field(query, onChanged: changes.add));
 
-      // A second text before the field has reported the first.
+      // The field reports back each text the app gives it, as the native
+      // field does once it has taken it; the package's Flutter fallback,
+      // which tests get, reports it at once.
       query.text = 'alpha';
       query.text = 'beta';
       await tester.pump();
-      bar(tester).onChanged!('alpha');
-      bar(tester).onChanged!('beta');
       // A text sent again reports nothing new.
       bar(tester).onChanged!('beta');
       expect(changes, isEmpty);

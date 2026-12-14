@@ -41,6 +41,21 @@ pub fn input<V: 'static>(
     state
 }
 
+/// Keeps a field's own placeholder in the language shown: read at render,
+/// as the language may change while the field lives; set only when it
+/// differs (setting it redraws).
+pub fn follow_placeholder(
+    state: &Entity<InputState>,
+    text: impl Into<SharedString>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let text = text.into();
+    if *state.read(cx).presentation().placeholder() != text {
+        state.update(cx, |i, cx| i.set_placeholder(text, window, cx));
+    }
+}
+
 /// Replaces a field's placeholder (empty: none).
 pub fn set_hint(state: &Entity<InputState>, hint: impl Into<SharedString>, cx: &mut App) {
     let hint = hint.into();
@@ -117,7 +132,9 @@ fn labelled_row(label: &SharedString, value: AnyElement, first_line: Option<f32>
         .text_size(px(m.control))
         .line_height(relative(1.25))
         .text_color(t.roles.text)
-        .child(label.clone());
+        // In a box of its own: as a flex item the text would keep its full
+        // width and run under the field instead of wrapping in the column.
+        .child(div().w_full().min_w_0().child(label.clone()));
     let row = div()
         .w_full()
         .min_h(px(min_height))

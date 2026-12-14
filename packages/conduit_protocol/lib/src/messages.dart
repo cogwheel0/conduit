@@ -95,6 +95,40 @@ abstract class AnswerText with _$AnswerText {
       _$AnswerTextFromJson(json);
 }
 
+/// Params for `messages.copyText`: what a page copies or shares as one
+/// thing.
+@freezed
+abstract class MessageCopyRef with _$MessageCopyRef {
+  const factory MessageCopyRef({
+    required String chatId,
+
+    /// One message, or a grouped response's answers in the order they are
+    /// drawn.
+    required List<String> messageIds,
+
+    /// The version shown in place of the one answer [messageIds] names: an
+    /// index into its [ChatMessageDto.versions] as `chats.get` lists them
+    /// (a saved version may carry the answer's own id). Null for the answer
+    /// itself.
+    int? version,
+  }) = _MessageCopyRef;
+
+  factory MessageCopyRef.fromJson(Map<String, dynamic> json) =>
+      _$MessageCopyRefFromJson(json);
+}
+
+/// Reply to `messages.copyText`: the text Copy and Share give, read from the
+/// transcript `chats.get` answers with. A question's words as typed; an
+/// answer's, or a grouped response's joined, cleaned for the clipboard (no
+/// reasoning or tool calls, entities decoded). Empty when nothing is left.
+@freezed
+abstract class MessageCopyText with _$MessageCopyText {
+  const factory MessageCopyText({required String text}) = _MessageCopyText;
+
+  factory MessageCopyText.fromJson(Map<String, dynamic> json) =>
+      _$MessageCopyTextFromJson(json);
+}
+
 /// Params for `messages.addPair`: Generate Message Pair, Open WebUI's
 /// ⌘⇧↩. [text] becomes a message after the one shown last, with an empty
 /// answer to it from [model], and no model is asked; the answer is then

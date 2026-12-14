@@ -125,14 +125,10 @@ impl Spec {
 pub mod specs {
     use super::{Curve, Spec};
 
-    /// The sidebar sliding in and out, the content beside it reflowing, as
-    /// NSSplitView collapses a pane (220 ms, even at both ends).
-    pub const SIDEBAR: Spec = Spec::new(220, Curve::Standard);
-    /// ⌘K: in quickly, out quicker (typing never waits for it). Scrim and
-    /// panel leave together on one even fade, so no faint panel outlasts
-    /// the scrim.
-    pub const PALETTE_IN: Spec = Spec::new(120, Curve::EaseOut);
-    pub const PALETTE_OUT: Spec = Spec::new(90, Curve::Linear);
+    /// The sidebar sliding in and out, the content beside it reflowing
+    /// (MOTION.md: the drawer curve, 220 ms in and 200 ms out).
+    pub const SIDEBAR_IN: Spec = Spec::new(220, Curve::Drawer);
+    pub const SIDEBAR_OUT: Spec = Spec::new(200, Curve::Drawer);
     /// The model picker and the citation popover, from their trigger: in
     /// with a short tail (no last step landing late), out evenly.
     pub const POPOVER_IN: Spec = Spec::new(120, Curve::Decelerate);
@@ -141,19 +137,26 @@ pub mod specs {
     pub const TOAST_IN: Spec = Spec::new(200, Curve::EaseOut);
     pub const TOAST_OUT: Spec = Spec::new(150, Curve::EaseOut);
     /// The approval card docking above the composer, and leaving: once
-    /// answered it fades and collapses where it stands.
+    /// answered it fades and collapses where it stands (MOTION.md: out).
     pub const CARD_IN: Spec = Spec::new(200, Curve::EaseOut);
-    pub const CARD_OUT: Spec = Spec::new(150, Curve::Standard);
+    pub const CARD_OUT: Spec = Spec::new(150, Curve::EaseOut);
     /// Reasoning and tool disclosures: the height and the chevron.
     pub const DISCLOSURE: Spec = Spec::new(180, Curve::EaseOut);
-    /// A Settings pane replacing another.
-    pub const CROSSFADE: Spec = Spec::new(100, Curve::Decelerate);
+    /// A Settings pane replacing another (MOTION.md: out, 120 ms).
+    pub const CROSSFADE: Spec = Spec::new(120, Curve::EaseOut);
+    /// Settings: a deep page pushed in from the right (MOTION.md: drawer,
+    /// 240 ms), and back the other way (220 ms).
+    pub const SETTINGS_PUSH: Spec = Spec::new(240, Curve::Drawer);
+    pub const SETTINGS_BACK: Spec = Spec::new(220, Curve::Drawer);
     /// Quick Ask's panel.
     pub const QUICK_ASK_IN: Spec = Spec::new(150, Curve::EaseOut);
     pub const QUICK_ASK_OUT: Spec = Spec::new(120, Curve::EaseOut);
     /// A finished answer's actions and its suggestions, arriving together,
     /// and the suggestions leaving at a send.
     pub const REVEAL: Spec = Spec::new(150, Curve::Decelerate);
+    /// The transcript's scroll-to-bottom button showing and going: opacity,
+    /// and a scale from 0.9 (MOTION.md: out, 150 ms).
+    pub const SCROLL_BUTTON: Spec = Spec::new(150, Curve::EaseOut);
     pub const REVEAL_OUT: Spec = Spec::new(150, Curve::EaseOut);
     /// An answer being regenerated dims while the new one is on its way.
     pub const STALE: Spec = Spec::new(200, Curve::EaseOut);
@@ -170,6 +173,37 @@ pub mod specs {
     /// …while the message rises into place from the composer's side and
     /// fades in (the whole hand-off about 200 ms, as Messages').
     pub const HANDOFF_IN: Spec = Spec::new(200, Curve::Decelerate);
+    /// Press feedback: down to [`super::PRESS_SCALE`] quickly, back a
+    /// little slower, both ease-out (MOTION.md: 100 ms down, 160 ms up).
+    pub const PRESS_DOWN: Spec = Spec::new(100, Curve::EaseOut);
+    pub const PRESS_UP: Spec = Spec::new(160, Curve::EaseOut);
+}
+
+/// How far a pressed control shrinks (the component sheet: 0.97).
+pub const PRESS_SCALE: f32 = 0.97;
+
+/// The scale a control draws at, `progress` (0 released … 1 held) of the
+/// way into its press.
+pub fn press_scale(progress: f32) -> f32 {
+    1. - (1. - PRESS_SCALE) * progress.clamp(0., 1.)
+}
+
+/// How far control `id` shows its press (0 … 1) while the pointer holds it
+/// (`held`): eased toward the target from where it is, so a quick click
+/// dips and returns, and a release mid-press heads back from there. Under
+/// Reduce Motion there is no scale at all: 0, always (the redesign brief;
+/// the pressed fill still shows).
+pub fn press(id: impl Into<ElementId>, held: bool, window: &mut Window, cx: &mut App) -> f32 {
+    let target = if held && !cx.reduce_motion() { 1. } else { 0. };
+    tween_with(
+        id,
+        target,
+        specs::PRESS_DOWN,
+        specs::PRESS_UP,
+        Reduced::Snap,
+        window,
+        cx,
+    )
 }
 
 /// How far a new chat's first message rises into place (points).
@@ -972,34 +1006,32 @@ mod tests {
     }
 
     #[test]
-    fn the_sidebar_moves_evenly_with_no_crawl_into_place() {
-        assert_eq!(specs::SIDEBAR.duration, Duration::from_millis(220));
-        let p = frames(specs::SIDEBAR);
-        // On its way from the first frame, never more than a fifth of the
-        // way in one frame (the drawer curve covered 80% in two), and the
-        // last tenth of the distance takes at most a third of the frames
-        // (the drawer curve crawled through it for over half).
-        let tail = |p: &[f32]| p.iter().filter(|v| **v > 0.9).count() * 3 <= p.len();
-        assert!(p[0] > 0.005, "{p:?}");
-        assert!(p.windows(2).all(|w| w[1] - w[0] <= 0.2), "{p:?}");
-        assert!(tail(&p), "{p:?}");
-        assert!(!tail(&frames(Spec::new(220, Curve::Drawer))));
+    fn the_sidebar_slides_on_the_drawer_curve_from_the_first_frame() {
+        // MOTION.md: the drawer curve, 220 ms in, 200 ms out.
+        assert_eq!(specs::SIDEBAR_IN.duration, Duration::from_millis(220));
+        assert_eq!(specs::SIDEBAR_OUT.duration, Duration::from_millis(200));
+        for spec in [specs::SIDEBAR_IN, specs::SIDEBAR_OUT] {
+            assert_eq!(spec.curve, Curve::Drawer, "{spec:?}");
+            let p = frames(spec);
+            // On its way from the first frame, never stepping back, and
+            // in place on its last.
+            assert!(p[0] > 0.005, "{p:?}");
+            assert!(p.windows(2).all(|w| w[1] >= w[0]), "{p:?}");
+            assert_eq!(*p.last().unwrap(), 1., "{p:?}");
+        }
     }
 
     #[test]
     fn fades_leave_without_a_faint_tail() {
         // Out: every frame takes a visible step, the last one included.
-        for spec in [specs::PALETTE_OUT, specs::POPOVER_OUT] {
-            let p = frames(spec);
-            assert!(p.windows(2).all(|w| w[1] - w[0] > 0.05), "{spec:?} {p:?}");
-        }
+        let p = frames(specs::POPOVER_OUT);
+        assert!(p.windows(2).all(|w| w[1] - w[0] > 0.05), "{p:?}");
         // In: the popover and a Settings pane are nearly there with a
         // quarter of their time left (a strong ease-out still creeps).
         for spec in [specs::POPOVER_IN, specs::CROSSFADE, specs::REVEAL] {
             assert!(spec.curve.sample(0.75) > 0.97, "{spec:?}");
         }
-        assert!(specs::CROSSFADE.duration <= Duration::from_millis(100));
-        assert!(specs::PALETTE_OUT.duration <= Duration::from_millis(90));
+        assert_eq!(specs::CROSSFADE.duration, Duration::from_millis(120));
     }
 
     #[test]

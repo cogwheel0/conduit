@@ -7,6 +7,7 @@
     "url": "https://chat.example.com",
     "isActive": true,
     "allowSelfSignedCertificates": false,
+    "tailscaleRouting": "auto",
     "hasMutualTlsCredentials": false,
     "customHeaderNames": [],
     "hasStoredSession": true

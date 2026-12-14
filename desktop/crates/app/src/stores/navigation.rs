@@ -87,6 +87,10 @@ impl WorkspaceSection {
             Self::Skills => "skills",
         }
     }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.id() == id)
+    }
 }
 
 /// An item of an area other than Chats: what its pane shows.
@@ -108,9 +112,19 @@ pub enum AreaItem {
     HermesRoom(String),
     /// Hermes's Scheduled Agents: its cron jobs, their runs and history.
     HermesJobs,
+    /// What the Hermes connection in use can do: its skills, toolsets and
+    /// MCP servers.
+    HermesCapabilities,
     Workspace(WorkspaceSection),
+    /// The workspace while the sections the account may manage are not
+    /// known yet: its pane says so, then shows the one the row opens.
+    WorkspaceSections,
     /// A terminal server, by its id.
     Terminal(String),
+    /// The terminal page with no server to open: its pane says why (the
+    /// servers are being read, could not be read, or none opens outside a
+    /// chat), then shows the server once one can open.
+    TerminalServers,
     Calendar,
     Automations,
 }
@@ -124,9 +138,10 @@ impl AreaItem {
             | Self::HermesHidden
             | Self::HermesBot(_)
             | Self::HermesRoom(_)
-            | Self::HermesJobs => Area::Hermes,
-            Self::Workspace(_) => Area::Workspace,
-            Self::Terminal(_) => Area::Terminal,
+            | Self::HermesJobs
+            | Self::HermesCapabilities => Area::Hermes,
+            Self::Workspace(_) | Self::WorkspaceSections => Area::Workspace,
+            Self::Terminal(_) | Self::TerminalServers => Area::Terminal,
             Self::Calendar => Area::Calendar,
             Self::Automations => Area::Automations,
         }
@@ -190,6 +205,17 @@ pub enum NavigationEvent {
     Changed(Selection),
 }
 
+/// A chat or item was asked to open, whether or not it already shows (the
+/// palette, a link or a row choosing the chat on screen): the sidebar
+/// shows its history's list for it. Not a step of navigation; that is
+/// [`NavigationEvent::Changed`], which follows when it was not open.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpenRequested {
+    pub selection: Selection,
+    /// It already showed: no [`NavigationEvent::Changed`] follows.
+    pub already_open: bool,
+}
+
 /// How many steps Back remembers.
 pub const HISTORY_LIMIT: usize = 64;
 
@@ -216,6 +242,7 @@ impl Default for NavigationStore {
 }
 
 impl EventEmitter<NavigationEvent> for NavigationStore {}
+impl EventEmitter<OpenRequested> for NavigationStore {}
 
 impl NavigationStore {
     pub fn new() -> Self {
@@ -259,6 +286,12 @@ impl NavigationStore {
         self.set(Selection::Area(item), cx);
     }
 
+    /// Shows `item` in place of what shows: not a step of history (the
+    /// Notes list column's arrows, passing notes on the way to one).
+    pub fn show_in_place(&mut self, item: AreaItem, cx: &mut Context<Self>) {
+        self.set_quietly(Selection::Area(item), cx);
+    }
+
     pub fn new_chat(&mut self, temporary: bool, cx: &mut Context<Self>) {
         self.new_chat_folder = None;
         self.set(Selection::New { temporary }, cx);
@@ -293,18 +326,21 @@ impl NavigationStore {
         if from == to {
             return;
         }
+        // A stored chat, or a Hermes session's (Hermes moved its running
+        // answer to another session). A new Hermes chat's first answer names
+        // its session: the sidebar's row for it is selected from then on.
+        let moved = |step: &Selection| step.chat_id().as_deref() == Some(from);
+        let to = match hermes_session_of(to) {
+            Some(session) => Selection::Area(AreaItem::HermesSession(session.to_string())),
+            None => Selection::Chat(to.to_string()),
+        };
         for step in self.back.iter_mut().chain(self.forward.iter_mut()) {
-            if *step == Selection::Chat(from.to_string()) {
-                *step = Selection::Chat(to.to_string());
+            if moved(step) {
+                *step = to.clone();
             }
         }
-        if self.selected_chat() == Some(from) {
-            // A new Hermes chat's first answer names its session: the
-            // sidebar's row for it is selected from then on.
-            self.selection = match hermes_session_of(to) {
-                Some(session) => Selection::Area(AreaItem::HermesSession(session.to_string())),
-                None => Selection::Chat(to.to_string()),
-            };
+        if moved(&self.selection) {
+            self.selection = to;
             cx.notify();
         }
     }
@@ -337,12 +373,18 @@ impl NavigationStore {
     }
 
     /// Whether Back has somewhere to go that `usable` accepts.
+    /// Whether Back has somewhere to go that `usable` accepts and is not
+    /// what shows (the steps [`Self::go_back`] would take).
     pub fn can_go_back(&self, usable: impl Fn(&Selection) -> bool) -> bool {
-        self.back.iter().any(usable)
+        self.back
+            .iter()
+            .any(|step| usable(step) && *step != self.selection)
     }
 
     pub fn can_go_forward(&self, usable: impl Fn(&Selection) -> bool) -> bool {
-        self.forward.iter().any(usable)
+        self.forward
+            .iter()
+            .any(|step| usable(step) && *step != self.selection)
     }
 
     /// Go › Back (⌘[): what was shown before, passing over steps `usable`
@@ -371,6 +413,10 @@ impl NavigationStore {
     }
 
     fn set(&mut self, selection: Selection, cx: &mut Context<Self>) {
+        cx.emit(OpenRequested {
+            selection: selection.clone(),
+            already_open: self.selection == selection,
+        });
         if self.selection == selection {
             return;
         }
@@ -496,6 +542,26 @@ mod tests {
         }
     }
 
+    /// An item replaced by what the pane shows instead (a withdrawn
+    /// workspace section) can leave a step equal to it: Back and Forward
+    /// are offered only with somewhere else to go.
+    #[gpui_kit::test]
+    fn back_and_forward_are_offered_only_with_a_distinct_step(cx: &mut TestAppContext) {
+        use WorkspaceSection::*;
+        let store = cx.new(|_| NavigationStore::new());
+        let any = |_: &Selection| true;
+        store.update(cx, |s, cx| {
+            s.open_item(AreaItem::Workspace(Tools), cx);
+            s.open_item(AreaItem::Workspace(Models), cx);
+            s.go_back(any, cx);
+            // Tools withdrawn: the pane shows Models instead.
+            s.replace_item(&AreaItem::Workspace(Tools), AreaItem::Workspace(Models), cx);
+            assert!(!s.can_go_forward(any), "Forward to what shows");
+            s.open_item(AreaItem::Calendar, cx);
+            assert!(s.can_go_back(any));
+        });
+    }
+
     #[gpui_kit::test]
     fn a_hermes_chat_opens_as_its_session_in_the_chat_pane(cx: &mut TestAppContext) {
         let store = cx.new(|_| NavigationStore::new());
@@ -519,5 +585,24 @@ mod tests {
         });
         assert_eq!(hermes_session_of("local:hermes_"), None);
         assert_eq!(hermes_chat_id("s3"), "local:hermes_s3");
+    }
+
+    /// Hermes continued a running answer in another session: the open
+    /// session's chat moves to it, and so do Back's steps to it.
+    #[gpui_kit::test]
+    fn a_hermes_chat_moved_to_another_session_stays_open(cx: &mut TestAppContext) {
+        let store = cx.new(|_| NavigationStore::new());
+        store.update(cx, |s, cx| {
+            s.open("local:hermes_s1", cx);
+            s.open_item(AreaItem::Calendar, cx);
+            s.open("local:hermes_s1", cx);
+            s.on_remap("local:hermes_s1", "local:hermes_s2", cx);
+            let moved = Selection::Area(AreaItem::HermesSession("s2".into()));
+            assert_eq!(s.selection(), &moved);
+            assert_eq!(s.selection().chat_id().as_deref(), Some("local:hermes_s2"));
+            s.go_back(|_| true, cx);
+            s.go_back(|_| true, cx);
+            assert_eq!(s.selection(), &moved, "Back's step follows the chat");
+        });
     }
 }

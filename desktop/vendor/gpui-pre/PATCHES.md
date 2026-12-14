@@ -18,11 +18,14 @@ copied. It is excluded from the workspace, so fmt, clippy and tests skip it.
    ignored.
 
 2. `src/window/a11y/debug.rs`, `node_to_json`: each node's `bounds`
-   (device pixels, window-relative) in `Window::debug_a11y_tree_json`.
+   (device pixels, window-relative), and `disabled` and `hidden` when set,
+   in `Window::debug_a11y_tree_json`.
 
    The dump is debug output only; the desktop app's capture harness
    (`--capture`) finds controls by role and label in it and needs to know
-   where they are on screen to hover, press and drag them.
+   where they are on screen to hover, press and drag them, and the probe's
+   screen dump (`tool/screen_check.dart`) judges disabled and hidden
+   controls apart.
 
 3. `src/window.rs`, `Window::set_focus_reveal_inset` and
    `Window::reveal_focused`, called from `Interactivity::prepaint`
@@ -68,6 +71,103 @@ copied. It is excluded from the workspace, so fmt, clippy and tests skip it.
    and every AT-SPI extent was window-relative: Orca's pointer review and
    GNOME Zoom's focus tracking looked in the wrong place. The other
    platforms' implementation is the default no-op.
+
+6. `src/elements/list.rs`, `ListState::prepaint_items`: an autoscroll
+   (a revealed match, a keyboard-focused control) counts a target in the
+   list's top padding as out of view and scrolls it to the padding's
+   edge, as it already did for one above the list.
+
+   The desktop chat's header (and its Find bar) float over the
+   transcript, whose top padding is their height: without it, a Find
+   match or a Tab stop under them counted as on screen and stayed hidden.
+
+7. `src/elements/list.rs`, `ListState::prepaint_items`: an autoscroll
+   counts a target in the list's bottom padding as out of view and scrolls
+   it up to the padding's edge (the scroll it computes already left the
+   padding out).
+
+   The desktop chat's composer floats over the transcript, whose bottom
+   padding is its height: without it, a Tab stop or a Find match under the
+   composer counted as on screen and stayed hidden. Patch 6 does the same
+   for the top padding.
+
+8. `src/window.rs`, `Window::transact`, and `src/window/a11y.rs`,
+   `A11yNodeBuilder::checkpoint` / `rewind`: a prepaint that is discarded
+   and run again (a list's autoscroll retry, the only caller) also
+   discards what it gave the accessibility tree: the nodes it pushed, the
+   parent's child entries, and the focus and active descendant it claimed.
+   Action listeners come in paint, and the focusable and bounds maps are
+   keyed, so nothing else doubles.
+
+   With an accessibility client active (VoiceOver), the retry pushed every
+   row's node a second time and claimed focus twice: a debug build panicked
+   ("Duplicate a11y node id", then "set_focus called more than once"); a
+   release build dropped the retry's nodes, so the tree kept the first
+   pass's rows at their pre-scroll bounds, and logged a warning for the
+   focus. Patch 7 made the retry happen whenever Tab reached a control
+   under the chat's floating composer; patch 6 reaches it at the top.
+
+9. `src/window.rs`, `Window::simulate_a11y_activation` (test-support only):
+   turns a window's accessibility on, as a client's activation does, so a
+   test can draw with the tree built (the test platform has no adapter).
+   `crates/components/tests/focus_reveal_bottom.rs` uses it for patch 8.
+
+10. `src/elements/div.rs`, the tooltip's mouse handlers: a press on the
+    element while it is hovered puts its tooltip in a new
+    `ActiveTooltip::Suppressed` state, which the next mouse moves leave
+    alone until the pointer is off the element; then it is cleared and
+    the tooltip can show again on the next hover.
+
+    Upstream, a press only clears the tooltip, and the next move over the
+    still-hovered element schedules it again. Off the Mac and Windows a
+    control's menu is drawn in the window, under the pointer, so the
+    control's tooltip came back on top of the menu it had just opened
+    (Linux, lab check of 0.2.3 and R7a). AppKit's tooltips wait for the
+    pointer to leave and return, as this does. Covered by
+    `conduit-components`' `a_pressed_controls_tooltip_waits_for_the_pointer_to_leave`.
+
+11. `src/elements/div.rs`, the tooltip's mouse handlers: when the pointer
+    leaves an element whose tooltip is showing, the time is kept (a
+    thread-local, `TOOLTIP_LEFT_AT`). An element whose hover would start a
+    tooltip's delay within `TOOLTIP_NEIGHBOUR_GRACE` (300 ms) of that
+    shows its tooltip at once instead.
+
+    Upstream, every tooltip waits its full delay, so moving along a row of
+    toolbar buttons waits again at each one. AppKit, and the app's motion
+    spec, wait only for the first. Covered by `conduit-components`'
+    `a_neighbouring_tooltip_shows_at_once`.
+
+12. `src/elements/div.rs`, `InteractiveElement::a11y_read_first`, with
+    `Element::a11y_read_first` (`src/element.rs`, forwarded by `Div` and
+    `Stateful`): an element can ask for its accessibility nodes to be read
+    before those of its earlier siblings. In `Drawable::prepaint`
+    (`src/element.rs`), `A11yNodeBuilder::begin_lead` / `end_lead`
+    (`src/window/a11y.rs`) move the children it added to the nearest node
+    above it to the front of that node's children, after any earlier
+    leading element's. Only the accessibility tree changes: paint,
+    hit-testing and Tab order are as drawn. Patch 8's checkpoint now keeps
+    the parent's children whole, not a count, so a retry inside a leading
+    element rewinds them correctly.
+
+    The tree is built in prepaint order, which is paint order. The desktop
+    chat's header is drawn after the transcript so that it floats over it,
+    so VoiceOver read the header's toolbar last, after every message and
+    the composer. Covered by the app's
+    `the_headers_toolbar_is_read_before_the_messages`.
+
+13. `src/elements/div.rs`, `StatefulInteractiveElement::aria_modal` and
+    `Interactivity::write_a11y_info`: an element can be a modal dialog
+    (AccessKit's `Node::set_modal`, which the macOS adapter reports as
+    `AXModal`). `src/window/a11y/debug.rs`, `node_to_json`, adds
+    `modal: true` to the node's `aria` in `Window::debug_a11y_tree_json`.
+
+    GPUI had no way to mark a node modal, so with the command palette or
+    the model picker open (drawn in the window, over the chat), VoiceOver's
+    cursor could leave the dialog for the transcript behind it while the
+    keyboard stayed inside. The app marks its dialogs modal only while
+    they are open; each is out of the tree once it closes. Covered by the
+    app's `the_palette_is_modal_only_while_open` and
+    `the_model_picker_is_modal_only_while_open`.
 
 To update: copy the new release's `src/`, `build.rs`, `resources/`,
 README and licence over this one, re-apply the changes above, and keep the

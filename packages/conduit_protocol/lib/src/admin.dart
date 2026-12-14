@@ -114,6 +114,9 @@ abstract class AdminUserRow with _$AdminUserRow {
     /// Milliseconds since the epoch.
     @Default(0) int lastActiveAt,
     @Default(0) int createdAt,
+
+    /// The groups the person is directly in, as the server lists them.
+    @Default(<String>[]) List<String> groupIds,
   }) = _AdminUserRow;
 
   factory AdminUserRow.fromJson(Map<String, dynamic> json) =>
@@ -168,6 +171,22 @@ abstract class AdminUserRef with _$AdminUserRef {
 
   @override
   String toString() => 'AdminUserRef(<redacted>)';
+}
+
+/// A model the Open WebUI server lists: its id and name.
+@freezed
+@redactedOutsideDart
+abstract class AdminModelRef with _$AdminModelRef {
+  const AdminModelRef._();
+
+  const factory AdminModelRef({required String id, @Default('') String name}) =
+      _AdminModelRef;
+
+  factory AdminModelRef.fromJson(Map<String, dynamic> json) =>
+      _$AdminModelRefFromJson(json);
+
+  @override
+  String toString() => 'AdminModelRef(<redacted>)';
 }
 
 /// A group a person is in.
@@ -377,6 +396,10 @@ abstract class AdminGroup with _$AdminGroup {
 
     /// The group has permissions of its own (else it uses the defaults).
     @Default(false) bool customPermissions,
+
+    /// The models its members start new chats with, in order; empty: the
+    /// server's default models.
+    @Default(<String>[]) List<String> defaultModels,
   }) = _AdminGroup;
 
   factory AdminGroup.fromJson(Map<String, dynamic> json) =>
@@ -411,6 +434,12 @@ abstract class AdminGroupList with _$AdminGroupList {
   const factory AdminGroupList({
     required String accountId,
     @Default(<AdminGroup>[]) List<AdminGroup> groups,
+
+    /// Whether this server (Open WebUI 0.14.0 and later, known) unassigns
+    /// folder tasks when a group change takes edit access away: a parent
+    /// move, a member's removal or a group's deletion. False when the
+    /// version isn't known.
+    @Default(false) bool unassignsTasks,
     AdminReadFailure? failure,
   }) = _AdminGroupList;
 
@@ -504,6 +533,10 @@ abstract class AdminGroupEdit with _$AdminGroupEdit {
     /// between that read and the write is put back.
     @Default(<AdminPermissionChange>[])
     List<AdminPermissionChange> permissionChanges,
+
+    /// The group's default models, in order, when changed (`[]`: none, the
+    /// server's own); null leaves them as stored.
+    List<String>? defaultModels,
   }) = _AdminGroupEdit;
 
   factory AdminGroupEdit.fromJson(Map<String, dynamic> json) =>
@@ -581,6 +614,65 @@ abstract class AdminGroupPermissions with _$AdminGroupPermissions {
 
   @override
   String toString() => 'AdminGroupPermissions(<redacted>)';
+}
+
+/// One model, knowledge base or tool a group's members can reach.
+@freezed
+@redactedOutsideDart
+abstract class AdminAccessItem with _$AdminAccessItem {
+  const AdminAccessItem._();
+
+  const factory AdminAccessItem({
+    required String id,
+    @Default('') String name,
+  }) = _AdminAccessItem;
+
+  factory AdminAccessItem.fromJson(Map<String, dynamic> json) =>
+      _$AdminAccessItemFromJson(json);
+
+  @override
+  String toString() => 'AdminAccessItem(<redacted>)';
+}
+
+/// What a group reaches of one kind, with how many the server has.
+@freezed
+@redactedOutsideDart
+abstract class AdminAccessList with _$AdminAccessList {
+  const AdminAccessList._();
+
+  const factory AdminAccessList({
+    @Default(<AdminAccessItem>[]) List<AdminAccessItem> items,
+    @Default(0) int total,
+  }) = _AdminAccessList;
+
+  factory AdminAccessList.fromJson(Map<String, dynamic> json) =>
+      _$AdminAccessListFromJson(json);
+
+  @override
+  String toString() => 'AdminAccessList(<redacted>)';
+}
+
+/// Reply to `admin.groups.access`: the models, knowledge and tools a
+/// group's members can reach; none with a [failure].
+@freezed
+@redactedOutsideDart
+abstract class AdminGroupAccess with _$AdminGroupAccess {
+  const AdminGroupAccess._();
+
+  const factory AdminGroupAccess({
+    required String accountId,
+    required String groupId,
+    @Default(AdminAccessList()) AdminAccessList models,
+    @Default(AdminAccessList()) AdminAccessList knowledge,
+    @Default(AdminAccessList()) AdminAccessList tools,
+    AdminReadFailure? failure,
+  }) = _AdminGroupAccess;
+
+  factory AdminGroupAccess.fromJson(Map<String, dynamic> json) =>
+      _$AdminGroupAccessFromJson(json);
+
+  @override
+  String toString() => 'AdminGroupAccess(<redacted>)';
 }
 
 /// Params for `admin.permissions.defaults`.
@@ -786,4 +878,370 @@ abstract class AdminGroupMemberChange with _$AdminGroupMemberChange {
 
   @override
   String toString() => 'AdminGroupMemberChange(<redacted>)';
+}
+
+/// What an import file adds: people to the server (Name, Email, Password,
+/// Role), or existing people to a group (Name, Email).
+enum AdminImportKind { users, members }
+
+/// What is wrong with one row of an import file; such a row is never sent.
+enum AdminImportProblem {
+  format,
+  role,
+  email,
+  noPassword,
+  noName,
+  duplicateInFile,
+}
+
+/// Why a whole import file is refused, holding no row. [header]: its first
+/// row doesn't name the kind's columns in order (Name, Email, Password,
+/// Role; or Name, Email).
+enum AdminImportFailure {
+  unreadable,
+  empty,
+  tooLarge,
+  tooManyRows,
+  notAdmin,
+  header,
+}
+
+/// Params for `admin.import.preview`: the file the daemon reads, by its
+/// path (its bytes, passwords included, never cross the protocol).
+@freezed
+@redactedOutsideDart
+abstract class AdminImportFile with _$AdminImportFile {
+  const AdminImportFile._();
+
+  const factory AdminImportFile({
+    required String accountId,
+    required String path,
+    @Default(AdminImportKind.users) AdminImportKind kind,
+
+    /// The group a members file adds to.
+    String? groupId,
+  }) = _AdminImportFile;
+
+  factory AdminImportFile.fromJson(Map<String, dynamic> json) =>
+      _$AdminImportFileFromJson(json);
+
+  @override
+  String toString() => 'AdminImportFile(<redacted>)';
+}
+
+/// One row of an import file as the preview shows it: whether it has a
+/// password, never the password.
+@freezed
+@redactedOutsideDart
+abstract class AdminImportRow with _$AdminImportRow {
+  const AdminImportRow._();
+
+  const factory AdminImportRow({
+    /// Its line in the file, from 1 (the header).
+    required int line,
+    @Default('') String name,
+    @Default('') String email,
+    AdminRole? role,
+    @Default(false) bool hasPassword,
+    AdminImportProblem? problem,
+  }) = _AdminImportRow;
+
+  factory AdminImportRow.fromJson(Map<String, dynamic> json) =>
+      _$AdminImportRowFromJson(json);
+
+  @override
+  String toString() => 'AdminImportRow(<redacted>)';
+}
+
+/// Reply to `admin.import.preview`: the file's rows under an [importId] the
+/// daemon holds them by; none with a [failure].
+@freezed
+@redactedOutsideDart
+abstract class AdminImportPreview with _$AdminImportPreview {
+  const AdminImportPreview._();
+
+  const factory AdminImportPreview({
+    required String accountId,
+    @Default('') String importId,
+    @Default(AdminImportKind.users) AdminImportKind kind,
+    String? groupId,
+    @Default(<AdminImportRow>[]) List<AdminImportRow> rows,
+    AdminImportFailure? failure,
+  }) = _AdminImportPreview;
+
+  factory AdminImportPreview.fromJson(Map<String, dynamic> json) =>
+      _$AdminImportPreviewFromJson(json);
+
+  @override
+  String toString() => 'AdminImportPreview(<redacted>)';
+}
+
+/// Params for `admin.import.row` and `admin.import.check`: a row, by its
+/// line, of the import held as [importId].
+@freezed
+@redactedOutsideDart
+abstract class AdminImportRowKey with _$AdminImportRowKey {
+  const AdminImportRowKey._();
+
+  const factory AdminImportRowKey({
+    required String accountId,
+    required String importId,
+    required int line,
+  }) = _AdminImportRowKey;
+
+  factory AdminImportRowKey.fromJson(Map<String, dynamic> json) =>
+      _$AdminImportRowKeyFromJson(json);
+
+  @override
+  String toString() => 'AdminImportRowKey(<redacted>)';
+}
+
+/// A row's outcome: made, refused with the reason the server gave, or not
+/// known (its answer never came). [retry]: the row may be sent again. For
+/// a members row, the email lookup may have failed before the add request
+/// (with [refusal] `notSent`): nothing of it was sent. Check Again may also
+/// have found no person with its email or, for members, the person not in
+/// the group (with no [refusal]); an add request may already have been
+/// sent for it then.
+@freezed
+@redactedOutsideDart
+abstract class AdminImportRowResult with _$AdminImportRowResult {
+  const AdminImportRowResult._();
+
+  const factory AdminImportRowResult({
+    required String accountId,
+    required String importId,
+    required int line,
+    required AdminChangeOutcome outcome,
+    AdminRefusal? refusal,
+    @Default(false) bool retry,
+
+    /// Refused because the account is no longer an admin.
+    @Default(false) bool notAdmin,
+
+    /// The group of a members import is no longer on the server: nothing
+    /// of the row was stored, and nothing more of the import can be sent.
+    @Default(false) bool groupGone,
+  }) = _AdminImportRowResult;
+
+  factory AdminImportRowResult.fromJson(Map<String, dynamic> json) =>
+      _$AdminImportRowResultFromJson(json);
+
+  @override
+  String toString() => 'AdminImportRowResult(<redacted>)';
+}
+
+/// Params for `admin.import.cancel`. An empty [importId] ends whatever
+/// the calling window holds or is still reading: a window whose preview
+/// call gave up never learned the id.
+@freezed
+@redactedOutsideDart
+abstract class AdminImportKey with _$AdminImportKey {
+  const AdminImportKey._();
+
+  const factory AdminImportKey({
+    required String accountId,
+    required String importId,
+  }) = _AdminImportKey;
+
+  factory AdminImportKey.fromJson(Map<String, dynamic> json) =>
+      _$AdminImportKeyFromJson(json);
+
+  @override
+  String toString() => 'AdminImportKey(<redacted>)';
+}
+
+/// How a save of the admin settings ended (`admin.settings.save`), from
+/// the server's answer and a read of the settings made after it.
+enum AdminSettingsOutcome {
+  /// The read after holds every change as sent.
+  made,
+
+  /// The server answered, but the read after doesn't hold the settings in
+  /// [AdminSettingsResult.notStored] as sent (it skips a value it doesn't
+  /// take); the other changes were made.
+  notStored,
+
+  /// It isn't known whether the settings in [AdminSettingsResult.notKnown]
+  /// were saved: the answer never came (or was a 5xx) and the read after
+  /// doesn't show them, or the read after failed.
+  unknown,
+
+  /// Nothing was changed: [AdminSettingsResult.refusal] says why.
+  refused,
+}
+
+/// Where admin settings come from: the admin config, or the models config
+/// (default and pinned models). A read, a save or a check is about one.
+enum AdminSettingsObject { config, models }
+
+/// An admin setting's value: a switch's [flag], [text] (`''` for none), or
+/// model [ids] in order.
+@freezed
+@redactedOutsideDart
+abstract class AdminSettingValue with _$AdminSettingValue {
+  const AdminSettingValue._();
+
+  const factory AdminSettingValue({
+    bool? flag,
+    String? text,
+    List<String>? ids,
+  }) = _AdminSettingValue;
+
+  factory AdminSettingValue.fromJson(Map<String, dynamic> json) =>
+      _$AdminSettingValueFromJson(json);
+
+  @override
+  String toString() => 'AdminSettingValue(<redacted>)';
+}
+
+/// One admin setting Conduit edits, by the server's own field name (such
+/// as `ENABLE_SIGNUP`), as stored.
+@freezed
+@redactedOutsideDart
+abstract class AdminSetting with _$AdminSetting {
+  const AdminSetting._();
+
+  const factory AdminSetting({
+    required String key,
+    required AdminSettingValue value,
+
+    /// The value that, when a save turns the setting to it, asks first;
+    /// null when no value does.
+    AdminSettingValue? asksWhen,
+  }) = _AdminSetting;
+
+  factory AdminSetting.fromJson(Map<String, dynamic> json) =>
+      _$AdminSettingFromJson(json);
+
+  @override
+  String toString() => 'AdminSetting(<redacted>)';
+}
+
+/// Params for `admin.settings.get`.
+@freezed
+@redactedOutsideDart
+abstract class AdminSettingsQuery with _$AdminSettingsQuery {
+  const AdminSettingsQuery._();
+
+  const factory AdminSettingsQuery({
+    required String accountId,
+    @Default(AdminSettingsObject.config) AdminSettingsObject object,
+  }) = _AdminSettingsQuery;
+
+  factory AdminSettingsQuery.fromJson(Map<String, dynamic> json) =>
+      _$AdminSettingsQueryFromJson(json);
+
+  @override
+  String toString() => 'AdminSettingsQuery(<redacted>)';
+}
+
+/// Reply to `admin.settings.get`: the settings Conduit edits that the
+/// server holds, in the order they are shown, and the groups a default
+/// group can be picked from, by name.
+@freezed
+@redactedOutsideDart
+abstract class AdminSettings with _$AdminSettings {
+  const AdminSettings._();
+
+  const factory AdminSettings({
+    required String accountId,
+    @Default(AdminSettingsObject.config) AdminSettingsObject object,
+    @Default(<AdminSetting>[]) List<AdminSetting> settings,
+    @Default(<AdminGroupRef>[]) List<AdminGroupRef> groups,
+
+    /// The settings were read but the groups weren't: [groups] is empty and
+    /// says nothing about which groups the server has.
+    @Default(false) bool groupsUnread,
+
+    /// With the models config: the models the Open WebUI server itself
+    /// lists for this account (never the app's own: Direct connections,
+    /// Hermes, coding agents, a device's), the ones a model list may hold.
+    @Default(<AdminModelRef>[]) List<AdminModelRef> serverModels,
+
+    /// The models config was read but the server's models weren't:
+    /// [serverModels] is empty and says nothing about them.
+    @Default(false) bool serverModelsUnread,
+    AdminReadFailure? failure,
+  }) = _AdminSettings;
+
+  factory AdminSettings.fromJson(Map<String, dynamic> json) =>
+      _$AdminSettingsFromJson(json);
+
+  @override
+  String toString() => 'AdminSettings(<redacted>)';
+}
+
+/// A setting changed in a save: its [value], and the value [seen] when it
+/// was changed. [seen] is checked against a read of the server made just
+/// before the write: if that read holds another value, nothing is sent. The
+/// server keeps no version, so a change made elsewhere between that read
+/// and the write is overwritten, and reads back as made.
+@freezed
+@redactedOutsideDart
+abstract class AdminSettingChange with _$AdminSettingChange {
+  const AdminSettingChange._();
+
+  const factory AdminSettingChange({
+    required String key,
+    required AdminSettingValue value,
+    required AdminSettingValue seen,
+  }) = _AdminSettingChange;
+
+  factory AdminSettingChange.fromJson(Map<String, dynamic> json) =>
+      _$AdminSettingChangeFromJson(json);
+
+  @override
+  String toString() => 'AdminSettingChange(<redacted>)';
+}
+
+/// Params for `admin.settings.save`: only the settings changed.
+@freezed
+@redactedOutsideDart
+abstract class AdminSettingsEdit with _$AdminSettingsEdit {
+  const AdminSettingsEdit._();
+
+  const factory AdminSettingsEdit({
+    required String accountId,
+    @Default(AdminSettingsObject.config) AdminSettingsObject object,
+    @Default(<AdminSettingChange>[]) List<AdminSettingChange> changes,
+  }) = _AdminSettingsEdit;
+
+  factory AdminSettingsEdit.fromJson(Map<String, dynamic> json) =>
+      _$AdminSettingsEditFromJson(json);
+
+  @override
+  String toString() => 'AdminSettingsEdit(<redacted>)';
+}
+
+/// Reply to `admin.settings.save`.
+@freezed
+@redactedOutsideDart
+abstract class AdminSettingsResult with _$AdminSettingsResult {
+  const AdminSettingsResult._();
+
+  const factory AdminSettingsResult({
+    required String accountId,
+    required AdminSettingsOutcome outcome,
+
+    /// Why, for [AdminSettingsOutcome.refused].
+    AdminRefusal? refusal,
+    @Default(false) bool notAdmin,
+
+    /// With [AdminRefusal.changedElsewhere]: the changed settings the
+    /// server held another value for than the one seen.
+    @Default(<String>[]) List<String> changedElsewhere,
+    @Default(<String>[]) List<String> notStored,
+    @Default(<String>[]) List<String> notKnown,
+
+    /// The settings as read after the save, or, when it was refused as
+    /// changed elsewhere, as read just before; null when not read.
+    AdminSettings? read,
+  }) = _AdminSettingsResult;
+
+  factory AdminSettingsResult.fromJson(Map<String, dynamic> json) =>
+      _$AdminSettingsResultFromJson(json);
+
+  @override
+  String toString() => 'AdminSettingsResult(<redacted>)';
 }

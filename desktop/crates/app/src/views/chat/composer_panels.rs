@@ -242,39 +242,10 @@ impl McpPanel {
 
     /// The server's prompts, then its resources, matching the search.
     pub fn items(&self, cx: &App) -> Vec<McpItem> {
-        let Some(content) = &self.content else {
-            return vec![];
-        };
-        let query = self.search.read(cx).value().trim().to_lowercase();
-        let hit = |a: &str, b: &str| {
-            query.is_empty()
-                || a.to_lowercase().contains(&query)
-                || b.to_lowercase().contains(&query)
-        };
-        let mut items = vec![];
-        for p in &content.prompts {
-            if hit(&p.display_name, &p.description) {
-                items.push(McpItem::Prompt {
-                    name: p.name.clone(),
-                    title: p.display_name.clone(),
-                    detail: p.description.clone(),
-                });
-            }
+        match &self.content {
+            Some(content) => mcp_items(content, &self.search.read(cx).value()),
+            None => vec![],
         }
-        for r in &content.resources {
-            if hit(&r.display_name, &r.uri) {
-                items.push(McpItem::Resource {
-                    uri: r.uri.clone(),
-                    title: r.display_name.clone(),
-                    detail: if r.description.is_empty() {
-                        r.uri.clone()
-                    } else {
-                        r.description.clone()
-                    },
-                });
-            }
-        }
-        items
     }
 
     /// Reads `item` for its preview and the text to insert, formatted as the
@@ -344,6 +315,41 @@ impl McpPanel {
         })
         .detach();
     }
+}
+
+/// `content`'s prompts, then its resources, matching `query` (its case and
+/// surrounding space ignored), as the core filters them: a prompt by its
+/// display name, name or description, a resource by its display name, URI
+/// or description.
+fn mcp_items(content: &McpContent, query: &str) -> Vec<McpItem> {
+    let query = query.trim().to_lowercase();
+    let hit = |fields: [&str; 3]| {
+        query.is_empty() || fields.iter().any(|f| f.to_lowercase().contains(&query))
+    };
+    let mut items = vec![];
+    for p in &content.prompts {
+        if hit([&p.display_name, &p.name, &p.description]) {
+            items.push(McpItem::Prompt {
+                name: p.name.clone(),
+                title: p.display_name.clone(),
+                detail: p.description.clone(),
+            });
+        }
+    }
+    for r in &content.resources {
+        if hit([&r.display_name, &r.uri, &r.description]) {
+            items.push(McpItem::Resource {
+                uri: r.uri.clone(),
+                title: r.display_name.clone(),
+                detail: if r.description.is_empty() {
+                    r.uri.clone()
+                } else {
+                    r.description.clone()
+                },
+            });
+        }
+    }
+    items
 }
 
 /// The core's insertion: the heading, then a prompt's messages each under
@@ -803,5 +809,108 @@ impl ChatComposer {
                     .into_any_element()
             }
         })
+    }
+}
+
+/// The core's shared cases (`direct_mcp_content/insertion.json`) against
+/// the desktop's copies: the insertion text and the search filter. Where
+/// the text lands is the message field's own caret, too large an item is
+/// the daemon's answer (`tooLarge`), and the field has no byte limit of its
+/// own: those parts of the file have no copy here.
+#[cfg(test)]
+mod shared_case_tests {
+    use super::*;
+    use crate::shared_cases::{bool_at, cases_at, same, str_at, verdict};
+
+    const FILE: &str = "direct_mcp_content/insertion.json";
+
+    #[test]
+    fn the_core_shared_insertion_cases() {
+        let l10n = crate::l10n::L10n::new("en");
+        let results = cases_at(FILE, "insertion")
+            .iter()
+            .map(|case| {
+                let f = case.take(&["heading", "prompt", "messages", "expect"]);
+                let preview: McpContentPreview =
+                    serde_json::from_value(serde_json::json!({ "messages": f["messages"] }))
+                        .unwrap();
+                let got = insertion_text(
+                    str_at(f, "heading").unwrap(),
+                    &preview,
+                    bool_at(f, "prompt", false),
+                    &l10n,
+                );
+                (
+                    case.name.clone(),
+                    same(got.as_str(), str_at(f, "expect").unwrap()),
+                )
+            })
+            .collect();
+        verdict(FILE, results, &[]);
+    }
+
+    #[test]
+    fn the_core_shared_filter_cases() {
+        let results = cases_at(FILE, "filter")
+            .iter()
+            .map(|case| {
+                let f = case.take(&[
+                    "query",
+                    "prompts",
+                    "resources",
+                    "expectPrompts",
+                    "expectResources",
+                ]);
+                let content: McpContent = serde_json::from_value(serde_json::json!({
+                    "serverId": "s",
+                    "serverName": "S",
+                    "prompts": f["prompts"].as_array().unwrap().iter().map(|p| {
+                        let mut p = p.clone();
+                        p["arguments"] = serde_json::json!([]);
+                        p
+                    }).collect::<Vec<_>>(),
+                    "resources": f["resources"],
+                }))
+                .unwrap();
+                let items = mcp_items(&content, str_at(f, "query").unwrap());
+                let index = |list: &serde_json::Value, key: &str, value: &str| {
+                    list.as_array()
+                        .unwrap()
+                        .iter()
+                        .position(|v| v[key] == value)
+                        .unwrap() as u64
+                };
+                let prompts: Vec<u64> = items
+                    .iter()
+                    .filter_map(|i| match i {
+                        McpItem::Prompt { name, .. } => Some(index(&f["prompts"], "name", name)),
+                        McpItem::Resource { .. } => None,
+                    })
+                    .collect();
+                let resources: Vec<u64> = items
+                    .iter()
+                    .filter_map(|i| match i {
+                        McpItem::Resource { uri, .. } => Some(index(&f["resources"], "uri", uri)),
+                        McpItem::Prompt { .. } => None,
+                    })
+                    .collect();
+                let want = |key: &str| -> Vec<u64> {
+                    f[key]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|v| v.as_u64().unwrap())
+                        .collect()
+                };
+                (
+                    case.name.clone(),
+                    same(
+                        (prompts, resources),
+                        (want("expectPrompts"), want("expectResources")),
+                    ),
+                )
+            })
+            .collect();
+        verdict(FILE, results, &[]);
     }
 }

@@ -125,6 +125,16 @@ Model hermesDesktopModel({
   return model;
 }
 
+/// The model a chat that belongs to a Hermes session shows and sends with:
+/// [pick] when it is a Hermes model (one chosen for the chat), else the first
+/// Hermes model [listed] (the connection's agent, as opening the session
+/// selects it). Never another backend's: null while no Hermes model is listed
+/// (the connection not set up, or not answered yet).
+Model? hermesSessionChatModel(Iterable<Model> listed, {Model? pick}) {
+  if (pick != null && isHermesModel(pick)) return pick;
+  return listed.where(isHermesModel).firstOrNull;
+}
+
 /// The picker entry a chat returns to when the user keeps its current model
 /// over a switch Hermes held: the Hermes model this app last applied to the
 /// session ([previousModel] from [previousProvider]), or else the connection's

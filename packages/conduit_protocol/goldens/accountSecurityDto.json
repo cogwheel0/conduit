@@ -1,6 +1,7 @@
 {
   "apiKeyOffered": true,
   "hasApiKey": true,
+  "apiKeyShownOnce": false,
   "twoStep": {
     "enabled": true,
     "required": true,

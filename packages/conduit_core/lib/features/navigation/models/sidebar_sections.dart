@@ -45,21 +45,21 @@ final class SidebarChatSections {
 /// folder is not in [folders] falls back there rather than disappear.
 ///
 /// Folders nest by `parentId`; one whose parent is empty or not in [folders]
-/// is top level. Siblings sort A to Z ignoring case, keeping the list's order
-/// on a tie. Folders whose parents loop back on themselves are never reached
-/// from the top level, so they and their chats are left out.
+/// is top level, and so is one whose parents lead into a loop, so no chat is
+/// out of reach. A folder id listed twice is its first copy. Siblings sort A
+/// to Z ignoring case, keeping the list's order on a tie.
 ///
-/// With [foldersEnabled] off there is no tree, but a chat filed in one of
-/// [folders] still stays out of Recent; the caller passes no folders when
-/// there are none to show.
+/// With [foldersEnabled] off there is no tree, and a chat filed in one of
+/// [folders] goes to Recent like any other.
 SidebarChatSections sidebarChatSections({
   required List<Conversation> chats,
   required List<Folder> folders,
   required bool foldersEnabled,
 }) {
-  final foldersById = <String, Folder>{
-    for (final folder in folders) folder.id: folder,
-  };
+  final foldersById = <String, Folder>{};
+  for (final folder in folders) {
+    foldersById.putIfAbsent(folder.id, () => folder);
+  }
 
   final pinned = <Conversation>[];
   final recent = <Conversation>[];
@@ -71,7 +71,8 @@ SidebarChatSections sidebarChatSections({
       pinned.add(chat);
     } else if (chat.archived) {
       archived.add(chat);
-    } else if (folderId != null &&
+    } else if (foldersEnabled &&
+        folderId != null &&
         folderId.isNotEmpty &&
         foldersById.containsKey(folderId)) {
       chatsByFolderId.putIfAbsent(folderId, () => <Conversation>[]).add(chat);
@@ -95,13 +96,31 @@ List<SidebarFolderNode> _folderTree(
   Map<String, Folder> foldersById,
   Map<String, List<Conversation>> chatsByFolderId,
 ) {
+  // Whether following [parentId]'s parents from [id] comes back around.
+  bool loops(String id, String parentId) {
+    final seen = <String>{id};
+    String? cursor = parentId;
+    while (cursor != null) {
+      if (!seen.add(cursor)) return true;
+      final next = foldersById[cursor]?.parentId;
+      cursor = next != null && foldersById.containsKey(next) ? next : null;
+    }
+    return false;
+  }
+
   final childrenByParentId = <String?, List<Folder>>{};
-  for (final folder in folders) {
+  // An id is placed once, as its first copy, however it was listed again
+  // (another object of that id, or the same object twice).
+  final placed = <String>{};
+  for (final listed in folders) {
+    if (!placed.add(listed.id)) continue;
+    final folder = foldersById[listed.id]!;
     final parentId = folder.parentId;
     final knownParentId =
         parentId != null &&
             parentId.isNotEmpty &&
-            foldersById.containsKey(parentId)
+            foldersById.containsKey(parentId) &&
+            !loops(folder.id, parentId)
         ? parentId
         : null;
     childrenByParentId.putIfAbsent(knownParentId, () => <Folder>[]).add(folder);
@@ -113,15 +132,13 @@ List<SidebarFolderNode> _folderTree(
     );
   }
 
-  // Only a folder id listed twice can lead back into its own branch.
-  List<SidebarFolderNode> branch(String? parentId, Set<String> visited) => [
+  List<SidebarFolderNode> branch(String? parentId) => [
     for (final folder in childrenByParentId[parentId] ?? const <Folder>[])
-      if (!visited.contains(folder.id))
-        SidebarFolderNode(
-          folder: folder,
-          children: branch(folder.id, {...visited, folder.id}),
-          chats: chatsByFolderId[folder.id] ?? const <Conversation>[],
-        ),
+      SidebarFolderNode(
+        folder: folder,
+        children: branch(folder.id),
+        chats: chatsByFolderId[folder.id] ?? const <Conversation>[],
+      ),
   ];
-  return branch(null, const <String>{});
+  return branch(null);
 }

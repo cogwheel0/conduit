@@ -16,10 +16,12 @@
 //! This Mac, its models are listed here to download, use and delete; a
 //! download's progress comes as `voice.changed`.
 
+use conduit_components::assets::IconName;
+use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::views::kit::{Button, Segment, Segmented, Switch, setting_row};
+use conduit_components::views::kit::{Button, Segment, Segmented, Switch};
 use conduit_components::views::settings::{settings_section, stepper_with};
 use conduit_protocol::{
     AppSettingsDto, AppSettingsPatch, DirectVoiceProviderDto, Event, NoParams, VoiceModel,
@@ -78,6 +80,18 @@ pub struct AudioPane {
     pub provider_saved: Option<bool>,
     /// The fields hold the loaded settings' provider.
     provider_filled: bool,
+    /// Counts the reads of `voice.settings`: only the latest one's answer
+    /// is taken.
+    voice_read: u64,
+}
+
+/// Settings › Voice is shown: a pane kept since asks the daemon again
+/// what it shows, which asks the server whether it speaks
+/// (`VoiceService.settings`); a new pane asks as it is made.
+pub fn tab_shown(pane: Option<&Entity<AudioPane>>, cx: &mut App) {
+    if let Some(pane) = pane {
+        pane.update(cx, |p, cx| p.refresh_voice(cx));
+    }
 }
 
 impl AudioPane {
@@ -154,6 +168,7 @@ impl AudioPane {
             provider: None,
             provider_saved: None,
             provider_filled: false,
+            voice_read: 0,
         };
         this.refresh(window, cx);
         this
@@ -169,6 +184,8 @@ impl AudioPane {
 
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rpc = self.rpc(cx);
+        self.voice_read += 1;
+        let read = self.voice_read;
         let voice = rpc.call::<methods::VoiceSettings>(&NoParams);
         let voices = rpc.call::<methods::VoiceVoices>(&NoParams);
         let providers = rpc.call::<methods::SettingsVoiceProviders>(&NoParams);
@@ -181,7 +198,8 @@ impl AudioPane {
                 let models = models.await;
                 let _ = this.update(cx, |s, cx| {
                     match voice {
-                        Ok(v) => s.voice = Some(v),
+                        Ok(v) if s.voice_read == read => s.voice = Some(v),
+                        Ok(_) => {}
                         Err(e) => log::warn!("voice.settings: {e}"),
                     }
                     match models {
@@ -201,14 +219,19 @@ impl AudioPane {
         .detach();
     }
 
-    /// Reads `voice.settings` again (a model finished downloading).
+    /// Reads `voice.settings` again (a model finished downloading, or the
+    /// pane shown again: whether the server speaks may have changed).
     fn refresh_voice(&mut self, cx: &mut Context<Self>) {
+        self.voice_read += 1;
+        let read = self.voice_read;
         let call = self.rpc(cx).call::<methods::VoiceSettings>(&NoParams);
         cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
-                    if let Ok(v) = result {
+                    if let Ok(v) = result
+                        && s.voice_read == read
+                    {
                         s.voice = Some(v);
                     }
                     cx.notify();
@@ -542,7 +565,16 @@ impl AudioPane {
         settings_section(
             SharedString::default(),
             Some(footer.into()),
-            vec![setting_row(l10n.voice_call_mode_title(), None, control, cx).into_any_element()],
+            vec![
+                settings_row(
+                    Some(IconName::AudioWaveform),
+                    l10n.voice_call_mode_title(),
+                    None,
+                    control,
+                    cx,
+                )
+                .into_any_element(),
+            ],
             cx,
         )
         .into_any_element()
@@ -557,15 +589,22 @@ impl AudioPane {
     ) -> AnyElement {
         let voice = self.voice.as_ref();
         let engine = stt_engine(s, voice);
-        let mut engines = vec![Choice::new("device", l10n.desktop_on_this_mac())];
+        let mut engines = vec![Choice::new("device", crate::l10n::on_this_device(l10n))];
         if voice.is_none_or(|v| v.server_stt) || engine == "server" {
             engines.push(Choice::new("server", l10n.stt_engine_server()));
         }
         if voice.is_some_and(|v| v.local_stt) || engine == "local" {
-            engines.push(Choice::new("local", l10n.desktop_stt_engine_whisper()));
+            engines.push(Choice::new(
+                "local",
+                crate::l10n::mac_or_pc(
+                    l10n.desktop_stt_engine_whisper(),
+                    l10n.desktop_stt_engine_whisper_pc(),
+                ),
+            ));
         }
         let mut rows = vec![
-            setting_row(
+            settings_row(
+                Some(IconName::Mic),
                 l10n.desktop_speech_recognition(),
                 None,
                 popup(
@@ -598,7 +637,8 @@ impl AudioPane {
                 languages.push(Choice::new(current.clone(), current.clone()).separated());
             }
             rows.push(
-                setting_row(
+                settings_row(
+                    Some(IconName::Globe),
                     l10n.stt_transcription_language(),
                     None,
                     popup(
@@ -635,7 +675,8 @@ impl AudioPane {
                 cx,
             );
             rows.push(
-                setting_row(
+                settings_row(
+                    Some(IconName::Timer),
                     l10n.desktop_silence_duration(),
                     Some(l10n.desktop_silence_duration_description().into()),
                     stepper,
@@ -647,7 +688,8 @@ impl AudioPane {
         let store = self.store();
         let barge = s.voice_barge_in_enabled;
         rows.push(
-            setting_row(
+            settings_row(
+                Some(IconName::CircleStop),
                 l10n.voice_barge_in(),
                 Some(l10n.voice_barge_in_description().into()),
                 Switch::new("voice-barge-in", l10n.voice_barge_in(), barge).on_click(Rc::new(
@@ -789,7 +831,8 @@ impl AudioPane {
                 .into_any_element(),
             );
         }
-        setting_row(
+        settings_row(
+            None,
             m.name.clone(),
             Some(detail.join(" \u{00b7} ").into()),
             div().flex().items_center().gap(px(8.)).children(controls),
@@ -812,16 +855,10 @@ impl AudioPane {
         let engine = Segmented::new(
             "tts-engine",
             l10n.tts_settings(),
-            vec![
-                Segment::new(l10n.desktop_on_this_mac()),
-                Segment::new(l10n.tts_engine_server()),
-            ],
+            tts_engines(l10n, server_ok),
             usize::from(!device),
         )
         .on_select(Rc::new(move |i, _, cx| {
-            if i == 1 && !server_ok {
-                return;
-            }
             store.update(cx, |st, cx| {
                 st.set(
                     AppSettingsPatch {
@@ -919,11 +956,38 @@ impl AudioPane {
             .child(preview);
         settings_section(
             l10n.tts_settings(),
-            (!server_ok && !device).then(|| l10n.desktop_server_speech_unavailable().into()),
+            warns_server_silent(server_ok, device, crate::keymap::KeyOs::CURRENT).then(|| {
+                crate::l10n::mac_or_pc(
+                    l10n.desktop_server_speech_unavailable(),
+                    l10n.desktop_server_speech_unavailable_pc(),
+                )
+                .into()
+            }),
             vec![
-                setting_row(l10n.desktop_speech_engine(), None, engine, cx).into_any_element(),
-                setting_row(l10n.tts_voice(), None, voice_control, cx).into_any_element(),
-                setting_row(l10n.tts_playback_speed(), None, speeds, cx).into_any_element(),
+                settings_row(
+                    Some(IconName::Cpu),
+                    l10n.desktop_speech_engine(),
+                    None,
+                    engine,
+                    cx,
+                )
+                .into_any_element(),
+                settings_row(
+                    Some(IconName::AudioLines),
+                    l10n.tts_voice(),
+                    None,
+                    voice_control,
+                    cx,
+                )
+                .into_any_element(),
+                settings_row(
+                    Some(IconName::SkipForward),
+                    l10n.tts_playback_speed(),
+                    None,
+                    speeds,
+                    cx,
+                )
+                .into_any_element(),
             ],
             cx,
         )
@@ -944,7 +1008,8 @@ impl AudioPane {
         }
         let selected = self.provider.clone().unwrap_or_default();
         let mut rows = vec![
-            setting_row(
+            settings_row(
+                Some(IconName::Plug),
                 l10n.voice_provider_connection(),
                 None,
                 popup(
@@ -1011,7 +1076,7 @@ impl AudioPane {
         let footer = if providers.connections.is_empty() {
             l10n.voice_provider_no_connections()
         } else if self.provider.is_some() {
-            l10n.voice_provider_models_hint()
+            l10n.voice_provider_models_hint_here()
         } else {
             l10n.voice_provider_description()
         };
@@ -1074,6 +1139,25 @@ fn size_label(bytes: i64) -> String {
     }
 }
 
+/// Text to Speech's engines: this computer's, and the server's.
+/// The server's can't be chosen while the server can't speak, and says
+/// why (on the Mac with this Mac's engine chosen, nothing else does).
+fn tts_engines(l10n: &L10n, server_ok: bool) -> Vec<Segment> {
+    vec![
+        Segment::new(crate::l10n::on_this_device(l10n)),
+        Segment::new(l10n.tts_engine_server())
+            .disabled(!server_ok)
+            .reason((!server_ok).then(|| l10n.desktop_server_does_not_speak())),
+    ]
+}
+
+/// Whether Text to Speech warns that the server can't speak: on the Mac
+/// while the server's engine is chosen; off it whichever is, since this
+/// computer can't speak yet either (`shell::speech_engine`).
+fn warns_server_silent(server_ok: bool, device: bool, os: crate::keymap::KeyOs) -> bool {
+    !server_ok && (!device || !os.is_mac())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1096,6 +1180,101 @@ mod tests {
         voice.stt_engine = "local".into();
         assert_eq!(stt_engine(&s, Some(&voice)), "local");
         assert_eq!(stt_engine(&s, None), "server");
+    }
+
+    /// Settings › Voice asks again whether the server speaks each time it
+    /// is shown, as its admin may have changed it since: the pane is kept
+    /// while Settings stays open.
+    #[gpui_kit::test]
+    fn whether_the_server_speaks_is_read_each_time_voice_is_shown(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::stores::rpc::fake::FakeDaemon;
+        use crate::stores::settings::SettingsStore;
+        use crate::views::settings::{SettingsView, Tab};
+        let daemon = FakeDaemon::new();
+        let speaks = |server_tts| VoiceSettings {
+            server_tts,
+            ..Default::default()
+        };
+        daemon.returns::<methods::VoiceSettings>(speaks(true));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, stores, Tab::Audio, window, cx)
+        });
+        vcx.run_until_parked();
+        let server_tts = |vcx: &mut gpui_kit::VisualTestContext| {
+            let pane = view
+                .read_with(vcx, |v, _| v.audio.clone())
+                .expect("no Voice pane");
+            pane.read_with(vcx, |p, _| p.voice.as_ref().map(|v| v.server_tts))
+        };
+        assert_eq!(server_tts(vcx), Some(true));
+        // The admin turns the server's voices off while Settings is open.
+        daemon.returns::<methods::VoiceSettings>(speaks(false));
+        view.update(vcx, |v, cx| v.show_tab(Tab::Language, cx));
+        vcx.run_until_parked();
+        view.update(vcx, |v, cx| v.show_tab(Tab::Audio, cx));
+        vcx.run_until_parked();
+        assert_eq!(server_tts(vcx), Some(false), "Voice showed the old answer");
+    }
+
+    /// An earlier read of `voice.settings` that answers after a later one
+    /// does not replace the later answer.
+    #[gpui_kit::test]
+    fn an_earlier_read_answering_late_does_not_replace_a_later_one(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use crate::stores::rpc::fake::FakeDaemon;
+        use crate::stores::settings::SettingsStore;
+        use crate::views::settings::{SettingsView, Tab};
+        let daemon = FakeDaemon::new();
+        let speaks = |server_tts| VoiceSettings {
+            server_tts,
+            ..Default::default()
+        };
+        daemon.returns::<methods::VoiceSettings>(speaks(true));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let settings =
+            cx.new(|_| SettingsStore::load(scratch.join("prefs.json"), false, vec!["en".into()]));
+        let (view, vcx) = cx.add_window_view(move |window, cx| {
+            SettingsView::new(settings, stores, Tab::Audio, window, cx)
+        });
+        vcx.run_until_parked();
+        let show_again = |vcx: &mut gpui_kit::VisualTestContext| {
+            view.update(vcx, |v, cx| v.show_tab(Tab::Language, cx));
+            vcx.run_until_parked();
+            view.update(vcx, |v, cx| v.show_tab(Tab::Audio, cx));
+            vcx.run_until_parked();
+        };
+        // The first of two reads says the server speaks, and is slow.
+        daemon.once::<methods::VoiceSettings>(Ok(speaks(true)));
+        let slow = daemon.hold_one::<methods::VoiceSettings>(0);
+        show_again(vcx);
+        daemon.returns::<methods::VoiceSettings>(speaks(false));
+        show_again(vcx);
+        slow.release();
+        vcx.run_until_parked();
+        let pane = view
+            .read_with(vcx, |v, _| v.audio.clone())
+            .expect("no Voice pane");
+        assert_eq!(
+            pane.read_with(vcx, |p, _| p.voice.as_ref().map(|v| v.server_tts)),
+            Some(false),
+            "the slow earlier answer replaced the later one"
+        );
     }
 
     #[gpui_kit::test]
@@ -1199,5 +1378,66 @@ mod tests {
         view.read_with(vcx, |p, _| {
             assert_eq!(p.provider, None, "None was replaced by the saved provider");
         });
+    }
+
+    /// Off the Mac this computer can't speak either, so a server that
+    /// can't is warned of whichever engine is chosen; on the Mac only while
+    /// the server's is.
+    #[test]
+    fn a_silent_server_is_warned_of_off_the_mac_whatever_the_engine() {
+        use crate::keymap::KeyOs;
+        for os in [KeyOs::Windows, KeyOs::Linux] {
+            assert!(
+                warns_server_silent(false, true, os),
+                "{os:?}, device chosen"
+            );
+            assert!(
+                warns_server_silent(false, false, os),
+                "{os:?}, server chosen"
+            );
+            assert!(
+                !warns_server_silent(true, false, os),
+                "{os:?}, server speaks"
+            );
+        }
+        assert!(
+            !warns_server_silent(false, true, KeyOs::Mac),
+            "Mac, device chosen"
+        );
+        assert!(
+            warns_server_silent(false, false, KeyOs::Mac),
+            "Mac, server chosen"
+        );
+    }
+
+    /// While the server can't speak, its engine is shown but can't be
+    /// chosen (it was shown live and ignored the click, #1653).
+    #[test]
+    fn the_server_engine_is_disabled_while_the_server_cannot_speak() {
+        let l = L10n::new("en");
+        let off: Vec<bool> = tts_engines(&l, false).iter().map(|s| s.disabled).collect();
+        assert_eq!(off, [false, true]);
+        let on: Vec<bool> = tts_engines(&l, true).iter().map(|s| s.disabled).collect();
+        assert_eq!(on, [false, false]);
+    }
+
+    /// The disabled Server engine says why, whatever the engine and OS: on
+    /// the Mac with this Mac's engine chosen no warning shows under the
+    /// group (#1663), so the segment carries the reason itself.
+    #[test]
+    fn the_disabled_server_engine_carries_its_reason() {
+        use crate::keymap::KeyOs;
+        let l = L10n::new("en");
+        assert!(
+            !warns_server_silent(false, true, KeyOs::Mac),
+            "no warning there"
+        );
+        let engines = tts_engines(&l, false);
+        assert_eq!(
+            engines[1].reason.as_deref(),
+            Some(l.desktop_server_does_not_speak().as_str())
+        );
+        assert_eq!(engines[0].reason, None);
+        assert_eq!(tts_engines(&l, true)[1].reason, None);
     }
 }

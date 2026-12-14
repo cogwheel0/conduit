@@ -556,6 +556,10 @@
   "recordingDiscardConfirmation": "Opravdu chcete tuto nahrávku zahodit?",
   "recordingDiscardFailed": "Nahrávku se nepodařilo zahodit. Zkuste to znovu.",
   "recordingCaptureInterrupted": "Nahrávání bylo přerušeno. Uložený zvuk nemusí být úplný.",
+  "transcribeOnDeviceNeedsNewerIos": "Vyžaduje iOS 26 nebo novější",
+  "transcribeOnDeviceLanguageNotSupported": "Pro tento jazyk není k dispozici",
+  "transcribeOnDeviceNotAvailable": "Na tomto zařízení není k dispozici",
+  "transcribeOnDeviceSpeechRecognitionOff": "Rozpoznávání řeči je pro Conduit v Nastavení vypnuté",
   "recordingLoadFailed": "Nahrávky se nepodařilo načíst. Zkusit znovu",
   "recordingSaveFailed": "Nahrávku se nepodařilo uložit do tohoto zařízení. Nechte aplikaci otevřenou a zkuste to znovu.",
   "transcribeOnServer": "Přepsat na serveru",
@@ -944,6 +948,7 @@
   "@failedToUpdateArchive": {
     "description": "Error notice when archiving/unarchiving fails."
   },
+  "markAsRead": "Označit jako přečtené",
   "markAsUnread": "Označit jako nepřečtené",
   "@markAsUnread": {
     "description": "Context action that marks a chat unread so it shows the unread dot again."
@@ -2147,6 +2152,10 @@
   "microphonePermissionDenied": "Přístup k mikrofonu byl odepřen",
   "@microphonePermissionDenied": {
     "description": "Error when microphone access is denied."
+  },
+  "speechRecognitionPermissionDenied": "Přístup k rozpoznávání řeči byl odepřen",
+  "@speechRecognitionPermissionDenied": {
+    "description": "Error when dictation cannot start because speech recognition is turned off for the app in the system's settings; shown with an Open Settings action."
   },
   "recordingFailed": "Nahrávání selhalo",
   "@recordingFailed": {
@@ -5548,7 +5557,7 @@
   "hermesRoomMessageHint": "Zpráva do místnosti, @ zmíní bota",
   "hermesRoomScheduled": "Naplánováno",
   "hermesRoomEveryone": "Všichni",
-  "hermesRoomBotCount": "{count, plural, =1{1 bot} few{{count} boti} many{{count} botu} other{{count} botů}}",
+  "hermesRoomBotCount": "{count, plural, one{{count} bot} few{{count} boti} many{{count} botu} other{{count} botů}}",
   "@hermesRoomBotCount": {"placeholders": {"count": {"type": "int", "example": "2"}}},
   "hermesRoomWorking": "pracuje",
   "hermesRoomWaiting": "čeká",
@@ -5628,6 +5637,21 @@
   "hermesTurnSteer": "Nasměrovat",
   "hermesTurnSendNext": "Odeslat další",
   "hermesSteerUncertain": "Hermes nepotvrdil vaše nasměrování. Než nasměrování odešlete znovu, zkontrolujte odpověď.",
+  "hermesTurnRedirect": "Přesměrovat",
+  "hermesTurnRedirectDetail": "Změnit směr běžícího tahu hned, i s dosavadní prací",
+  "hermesTurnSteerDetail": "Po jeho dalším kroku",
+  "hermesTurnSteerMenuHint": "Otevře nabídku: Nasměrovat nebo Přesměrovat",
+  "hermesQueueEditMovesLast": "Upravená zpráva se přesune na konec fronty.",
+  "hermesQueueEditStarted": "Ta zpráva začala dřív, než se vaše úprava uložila. Vaše slova jsou v poli zprávy.",
+  "hermesQueueEditGone": "Ta zpráva už nebyla ve frontě, takže se vaše úprava neuložila. Vaše slova jsou v poli zprávy.",
+  "hermesQueueEditUnsupported": "Hermes tu zprávu nemůže změnit, takže se vaše úprava neuložila. Vaše slova jsou v poli zprávy.",
+  "hermesQueueEditStartedCopy": "Ta zpráva začala dřív, než se vaše úprava uložila. Svá slova si odsud zkopírujte.",
+  "hermesQueueEditGoneCopy": "Ta zpráva už nebyla ve frontě, takže se vaše úprava neuložila. Svá slova si odsud zkopírujte.",
+  "hermesQueueEditUnsupportedCopy": "Hermes tu zprávu nemůže změnit, takže se vaše úprava neuložila. Svá slova si odsud zkopírujte.",
+  "hermesQueueEditUnknown": "Hermes neodpověděl, takže se vaše úprava možná neuložila. Pro jistotu ji uložte znovu; neprovede se dvakrát.",
+  "hermesQueueRemoveStarted": "Ta zpráva už začala, takže ji Hermes zastavil.",
+  "hermesQueueRemoveGone": "Ta zpráva už nebyla ve frontě.",
+  "hermesQueueRemoveUnknown": "Hermes neodpověděl, takže zpráva možná nebyla odebrána. Fronta ukazuje, co má brána.",
   "hermesTurnControlsUnsupported": "Aktualizujte Hermes, abyste povolili bezpečné ovládání tahů.",
   "sidebarHermesTab": "Hermes",
   "markdownShowMoreLines": "{count, plural, one{Zobrazit další řádek} few{Zobrazit další {count} řádky} other{Zobrazit dalších {count} řádků}}",
@@ -5713,6 +5737,7 @@
   ,"@directMcpContentResourceHeading": {"placeholders":{"serverName":{"type":"String"},"resourceUri":{"type":"String"}}}
   ,"directMcpContentRoleUser": "Uživatel"
   ,"directMcpContentRoleAssistant": "Asistent"
+  ,"directMcpContentRoleSystem": "Systém"
   ,"directMcpContentRequestFailed": "Tento obsah MCP se nepodařilo načíst. Zkuste to znovu."
   ,"directMcpContentUnsupported": "Tato položka je binární nebo nepodporovaná. Vyberte textový prompt nebo textový zdroj."
   ,"directMcpContentChanged": "Tato položka se na serveru změnila. Obnovte obsah a vyberte ji znovu."
@@ -6082,6 +6107,7 @@
   "queuedDraftUploading": "Čekání na dokončení nahrávání souboru",
   "queuedDraftFileFailed": "Soubor se nenahrál. Zkuste to znovu, nebo jej odeberte.",
   "queuedDraftsSendFailed": "Zprávy ve frontě se nepodařilo odeslat. Zůstávají ve frontě.",
+  "queuedDraftsHeldAfterFailure": "Odpověď selhala, takže zprávy ve frontě čekají. Odešlete je, až budete připraveni.",
   "queuedDraftsSending": "Odesílání zpráv z fronty…",
   "@queuedDraftsCount": {"placeholders": {"count": {"type": "int"}}},
   "calendarTitle": "Kalendář",
@@ -6360,7 +6386,7 @@
   "chatCompareChooseModel": "Vyberte model",
   "chatCompareStart": "Porovnat",
   "chatCompareErrorUnavailable": "Porovnávání modelů není v tomto chatu k dispozici.",
-  "chatCompareErrorModelUnavailable": "{count, plural, =1{Model {models} není na tomto serveru k dispozici.} other{Modely {models} nejsou na tomto serveru k dispozici.}}",
+  "chatCompareErrorModelUnavailable": "{count, plural, one{Model {models} není na tomto serveru k dispozici.} other{Modely {models} nejsou na tomto serveru k dispozici.}}",
   "@chatCompareErrorModelUnavailable": {
     "placeholders": {
       "models": {
@@ -6368,7 +6394,7 @@
       }
     }
   },
-  "chatCompareErrorVision": "{count, plural, =1{Model {models} neumí číst obrázky. Odstraňte obrázek nebo zvolte jiný model.} other{Modely {models} neumějí číst obrázky. Odstraňte obrázek nebo zvolte jiné modely.}}",
+  "chatCompareErrorVision": "{count, plural, one{Model {models} neumí číst obrázky. Odstraňte obrázek nebo zvolte jiný model.} other{Modely {models} neumějí číst obrázky. Odstraňte obrázek nebo zvolte jiné modely.}}",
   "@chatCompareErrorVision": {
     "placeholders": {
       "models": {
@@ -6376,7 +6402,7 @@
       }
     }
   },
-  "chatCompareErrorTerminal": "{count, plural, =1{Model {models} neumí použít vybraný terminál. Vypněte terminál nebo zvolte jiný model.} other{Modely {models} neumějí použít vybraný terminál. Vypněte terminál nebo zvolte jiné modely.}}",
+  "chatCompareErrorTerminal": "{count, plural, one{Model {models} neumí použít vybraný terminál. Vypněte terminál nebo zvolte jiný model.} other{Modely {models} neumějí použít vybraný terminál. Vypněte terminál nebo zvolte jiné modely.}}",
   "@chatCompareErrorTerminal": {
     "placeholders": {
       "models": {
@@ -6384,7 +6410,7 @@
       }
     }
   },
-  "chatCompareErrorInterpreter": "{count, plural, =1{Model {models} neumí spouštět interpret kódu. Vypněte ho nebo zvolte jiný model.} other{Modely {models} neumějí spouštět interpret kódu. Vypněte ho nebo zvolte jiné modely.}}",
+  "chatCompareErrorInterpreter": "{count, plural, one{Model {models} neumí spouštět interpret kódu. Vypněte ho nebo zvolte jiný model.} other{Modely {models} neumějí spouštět interpret kódu. Vypněte ho nebo zvolte jiné modely.}}",
   "@chatCompareErrorInterpreter": {
     "placeholders": {
       "models": {
@@ -6392,7 +6418,7 @@
       }
     }
   },
-  "chatCompareErrorEffortOverride": "{count, plural, =1{Tento chat ukládá úroveň uvažování, kterou model {models} neumí použít. Odstraňte ji v nastavení chatu nebo zvolte jiný model.} other{Tento chat ukládá úroveň uvažování, kterou modely {models} neumějí použít. Odstraňte ji v nastavení chatu nebo zvolte jiné modely.}}",
+  "chatCompareErrorEffortOverride": "{count, plural, one{Tento chat ukládá úroveň uvažování, kterou model {models} neumí použít. Odstraňte ji v nastavení chatu nebo zvolte jiný model.} other{Tento chat ukládá úroveň uvažování, kterou modely {models} neumějí použít. Odstraňte ji v nastavení chatu nebo zvolte jiné modely.}}",
   "@chatCompareErrorEffortOverride": {
     "placeholders": {
       "models": {
@@ -6758,9 +6784,9 @@
   "hermesClarifySkip": "Přeskočit",
   "hermesClarifySkipped": "Přeskočeno",
   "hermesClarifyRecommended": "Doporučeno",
-  "hermesChangedFiles": "{count, plural, =1{Změněn 1 soubor} few{Změněny {count} soubory} other{Změněno {count} souborů}}",
+  "hermesChangedFiles": "{count, plural, one{Změněn 1 soubor} few{Změněny {count} soubory} other{Změněno {count} souborů}}",
   "@hermesChangedFiles": {"placeholders": {"count": {"type": "int"}}},
-  "hermesChangedFilesMore": "{count, plural, =1{Ještě 1 soubor} few{Ještě {count} soubory} other{Ještě {count} souborů}}",
+  "hermesChangedFilesMore": "{count, plural, one{Ještě 1 soubor} few{Ještě {count} soubory} other{Ještě {count} souborů}}",
   "@hermesChangedFilesMore": {"placeholders": {"count": {"type": "int"}}},
   "hermesDiffUnnamedFile": "Změněný soubor",
   "hermesDiffLineCounts": "Přidané řádky: {added}, odebrané: {removed}",
@@ -7526,6 +7552,89 @@
   "labsTitle": "Laboratoř",
   "labsArchivedChats": "Nativní archivované chaty",
   "labsFooter": "Vyzkoušejte nativní verze některých obrazovek. Mohou se změnit nebo zmizet. Relace Hermes mají vlastní seznam Archivováno.",
+  "labsChatList": "Nativní seznam chatů",
+  "labsChatListFooter": "Tento seznam chatů je nový.",
+  "labsChatPage": "Nativní stránka chatu",
+  "labsChatPageFooter": "První pohled na nativní stránku chatu: zobrazuje zprávy otevřeného chatu a k odesílání a pro vše, co zatím nezobrazuje, otevře běžnou stránku chatu. Vyžaduje nativní seznam chatů.",
+  "nativeChatPageStepAside": "Otevřít na běžné stránce chatu",
+  "nativeChatPageSelectText": "Vybrat text",
+  "nativeChatPageFormula": "Vzorec",
+  "nativeChatPageDiagram": "Diagram",
+  "contextCompacted": "Kontext zhuštěn",
+  "compactingContext": "Zhušťuji kontext…",
+  "contextCompactionFailed": "Zhuštění kontextu se nezdařilo",
+  "nativeChatPageSources": "{count, plural, one{{count} zdroj} few{{count} zdroje} many{{count} zdroje} other{{count} zdrojů}}",
+  "nativeChatPageLoadFailed": "Tento chat se nepodařilo načíst.",
+  "nativeChatPageNotSent": "Neodesláno",
+  "nativeChatPageOpensStandardPage": "Otevře běžnou stránku chatu.",
+  "nativeChatPageEditing": "Úprava",
+  "nativeChatPageRemoveAttachment": "Odebrat",
+  "nativeChatPageAttachmentWaiting": "Čeká na nahrání",
+  "nativeChatPageAttachmentUploading": "Nahrávání",
+  "nativeChatPageTrayChanged": "Přílohy se změnily. Zkontrolujte je a odešlete znovu.",
+  "nativeChatPagePicksNotCopied": "{count, plural, one{Vybraný soubor se nepodařilo připojit.} few{{count} vybrané soubory se nepodařilo připojit.} many{{count} vybraného souboru se nepodařilo připojit.} other{{count} vybraných souborů se nepodařilo připojit.}}",
+  "nativeChatPageContextNotOffered": "Tento model nepřijímá webové stránky ani znalosti. Odeberte je a odešlete znovu.",
+  "attachmentOwnerChanged": "Chat, účet nebo model se během výběru změnil. Nic nebylo připojeno.",
+  "chatListSectionExpanded": "Rozbaleno",
+  "chatListSectionCollapsed": "Sbaleno",
   "archivedChatsEmpty": "Žádné archivované chaty",
-  "memoryServerOff": "Paměti jsou na tomto serveru vypnuté."
+  "chatShowEarlier": "Zobrazit starší",
+  "chatShowEarlierFailed": "Starší zprávy se nepodařilo načíst. Zkuste to znovu.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
+  "memoryServerOff": "Paměti jsou na tomto serveru vypnuté.",
+  "ttsVoiceRequiresNetwork": "Vyžaduje síť",
+  "voiceCallPowerSaveBlocked": "Úsporný režim může blokovat rozpoznávání řeči v zařízení. Vypněte úsporný režim nebo přepněte převod řeči na text na Server.",
+  "tailscaleTitle": "Tailscale",
+  "tailscaleSubtitle": "Připojte se k soukromým serverům přes svůj tailnet",
+  "tailscaleEnableLabel": "Vestavěný Tailscale",
+  "tailscaleEnableDescription": "Připojení přímo v Conduitu bez systémové aplikace Tailscale VPN.",
+  "tailscaleStatusConnected": "Připojeno",
+  "tailscaleStatusConnecting": "Připojování...",
+  "tailscaleStatusNeedsLogin": "Vyžadováno přihlášení",
+  "tailscaleStatusDisabled": "Vypnuto",
+  "tailscaleStatusError": "Chyba připojení",
+  "tailscaleStatusUnavailable": "V tomto sestavení nedostupné",
+  "tailscaleUnavailableDescription": "Vestavěná knihovna Tailscale není součástí tohoto sestavení.",
+  "tailscaleSignInButton": "Přihlásit se k Tailscale",
+  "tailscaleCopySignInUrl": "Kopírovat přihlašovací odkaz",
+  "tailscaleSignInUrlCopied": "Přihlašovací odkaz zkopírován",
+  "tailscaleSignOutButton": "Odhlásit se a resetovat uzel",
+  "tailscaleSignOutConfirmMessage": "Odpojí toto zařízení od vašeho tailnetu a odstraní uložené klíče Tailscale.",
+  "tailscaleRoutingDescription": "Automaticky směruje *.ts.net, 100.64.0.0/10 a zařízení tailnetu přes Tailscale.",
+  "tailscaleAuthSectionTitle": "Uzel a ověření",
+  "tailscaleAuthKeyLabel": "Ověřovací klíč (volitelný)",
+  "tailscaleAuthKeyHint": "tskey-auth-...",
+  "tailscaleAuthKeySaved": "Ověřovací klíč uložen v zabezpečeném úložišti",
+  "tailscaleClearAuthKey": "Vymazat ověřovací klíč",
+  "tailscaleControlUrlLabel": "URL řídicího serveru (volitelné)",
+  "tailscaleControlUrlHint": "https://controlplane.tailscale.com",
+  "tailscaleControlUrlHelper": "Ponechte prázdné pro Tailscale nebo zadejte URL serveru Headscale.",
+  "tailscaleHostnameLabel": "Název zařízení",
+  "tailscaleHostnameHint": "conduit",
+  "tailscaleSaveSettings": "Uložit nastavení",
+  "tailscaleSettingsSaved": "Nastavení Tailscale uloženo",
+  "tailscaleDevicesSectionTitle": "Zařízení v tailnetu",
+  "tailscaleDevicesEmpty": "V tailnetu zatím nebyla nalezena žádná další zařízení.",
+  "tailscaleDeviceOnline": "Online",
+  "tailscaleDeviceOffline": "Offline",
+  "tailscalePickDevice": "Vybrat z Tailscale",
+  "tailscalePickDeviceTitle": "Vybrat zařízení Tailscale",
+  "tailscaleNotConnectedPrompt": "Připojte vestavěný Tailscale pro procházení zařízení v tailnetu.",
+  "tailscaleConfigureButton": "Nastavit Tailscale",
+  "tailscaleServerRoutingLabel": "Směrování Tailscale",
+  "tailscaleServerRoutingAuto": "Automaticky",
+  "tailscaleServerRoutingAlways": "Vždy",
+  "tailscaleServerRoutingNever": "Pouze přímo",
+  "tailscaleTailnetLabel": "Tailnet",
+  "tailscaleIpLabel": "Tailscale IP",
+  "tailscaleAddressCopied": "Adresa zkopírována",
+  "tailscalePrivacyNote": "Po zapnutí se Conduit připojí k řídicí rovině Tailscale a relé DERP (nebo k vašemu vlastnímu serveru Headscale). Telemetrické logování Tailscale je zakázáno a klíče uzlu zůstávají v zabezpečeném úložišti zařízení.",
+  "settingsRowNotAvailable": "V této verzi není k dispozici",
+  "chatShareUnavailableOnDevice": "Tento chat je uložen v tomto zařízení, takže nemá odkaz ke sdílení.",
+  "chatShareUnavailableTemporary": "Dočasný chat se neukládá, takže nemá odkaz ke sdílení.",
+  "chatShareUnavailableHermes": "Chaty Hermes nemají odkazy ke sdílení.",
+  "chatShareUnavailableReadOnly": "Tento chat patří někomu jinému, takže ho nemůžete sdílet.",
+  "chatContextNotTaken": "Tento model nemůže používat poznámky, znalosti ani webové stránky. Před odesláním je odeberte."
 }

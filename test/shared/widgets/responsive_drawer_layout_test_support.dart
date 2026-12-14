@@ -118,11 +118,12 @@ Widget drawerTestBuildHarness({
   TextDirection textDirection = TextDirection.ltr,
   double? layoutWidth,
   ExternalDrawer? externalDrawer,
+  MediaQueryData? mediaQuery,
 }) {
   final content = Directionality(
     textDirection: textDirection,
     child: MediaQuery(
-      data: MediaQueryData(size: size),
+      data: mediaQuery ?? MediaQueryData(size: size),
       child: ResponsiveDrawerLayout(
         key: layoutKey,
         edgeFraction: edgeFraction,

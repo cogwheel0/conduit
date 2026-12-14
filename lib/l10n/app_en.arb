@@ -786,6 +786,14 @@
   "recordingDiscardFailed": "Could not discard this recording. Try again.",
   "recordingCaptureInterrupted": "Recording interrupted. Saved audio may be incomplete.",
   "@recordingCaptureInterrupted": {"description": "Details explaining that a capture failure may have left only part of a saved recording."},
+  "transcribeOnDeviceNeedsNewerIos": "Needs iOS 26 or later",
+  "@transcribeOnDeviceNeedsNewerIos": {"description": "Under a dimmed Transcribe on Device for a saved recording: transcribing on the iPhone needs iOS 26 or later."},
+  "transcribeOnDeviceLanguageNotSupported": "Not available for this language",
+  "@transcribeOnDeviceLanguageNotSupported": {"description": "Under a dimmed Transcribe on Device for a saved recording: the device's own recognizer cannot transcribe the chosen language."},
+  "transcribeOnDeviceNotAvailable": "Not available on this device",
+  "@transcribeOnDeviceNotAvailable": {"description": "Under a dimmed Transcribe on Device for a saved recording: this build or device has no on-device recognizer."},
+  "transcribeOnDeviceSpeechRecognitionOff": "Speech Recognition is off for Conduit in Settings",
+  "@transcribeOnDeviceSpeechRecognitionOff": {"description": "Under a dimmed Transcribe on Device for a saved recording: Speech Recognition is refused for the app in the system Settings."},
   "@recordingDiscardFailed": {"description": "Error shown when discarding a saved recording fails."},
   "recordingLoadFailed": "Could not load recordings. Retry",
   "@recordingLoadFailed": {"description": "Error shown when a saved recording cannot be loaded."},
@@ -1185,6 +1193,10 @@
   "@failedToUpdateArchive": {
     "description": "Error notice when archiving/unarchiving fails."
   },
+  "markAsRead": "Mark as Read",
+  "@markAsRead": {
+    "description": "Menu action that marks a Hermes chat read on its gateway, so it no longer shows as unread."
+  },
   "markAsUnread": "Mark as Unread",
   "@markAsUnread": {
     "description": "Context action that marks a chat unread so it shows the unread dot again."
@@ -1281,7 +1293,7 @@
   "@deleteMessagesTitle": {
     "description": "Dialog title asking to confirm deletion of messages."
   },
-  "deleteMessagesMessage": "{count, plural, =1{Delete 1 message?} other{Delete {count} messages?}}",
+  "deleteMessagesMessage": "{count, plural, one{Delete 1 message?} other{Delete {count} messages?}}",
   "@deleteMessagesMessage": {
     "description": "Confirmation prompt asking to delete a number of messages.",
     "placeholders": {
@@ -2542,6 +2554,10 @@
   "microphonePermissionDenied": "Microphone permission denied",
   "@microphonePermissionDenied": {
     "description": "Error when microphone access is denied."
+  },
+  "speechRecognitionPermissionDenied": "Speech recognition permission denied",
+  "@speechRecognitionPermissionDenied": {
+    "description": "Error when dictation cannot start because speech recognition is turned off for the app in the system's settings; shown with an Open Settings action."
   },
   "recordingFailed": "Recording failed",
   "@recordingFailed": {
@@ -6543,7 +6559,7 @@
   "@hermesNoSchedulesYet": {
     "description": "Status shown when no Hermes schedules exist."
   },
-  "hermesSchedulesSummary": "{active} active · {total, plural, =1{1 schedule} other{{total} schedules}}",
+  "hermesSchedulesSummary": "{active} active · {total, plural, one{1 schedule} other{{total} schedules}}",
   "@hermesSchedulesSummary": {
     "description": "Summary of active and total Hermes schedules.",
     "placeholders": {
@@ -7123,7 +7139,7 @@
   "@hermesRoomEveryone": {
     "description": "The @everyone mention and the who-answers choice where every bot answers."
   },
-  "hermesRoomBotCount": "{count, plural, =1{1 bot} other{{count} bots}}",
+  "hermesRoomBotCount": "{count, plural, one{{count} bot} other{{count} bots}}",
   "@hermesRoomBotCount": {
     "description": "How many bots a Hermes room has.",
     "placeholders": {
@@ -7463,6 +7479,66 @@
   "@hermesSteerUncertain": {
     "description": "Warning when Hermes rejected a steer without saying whether the running turn already received it; the draft is kept."
   },
+  "hermesTurnRedirect": "Redirect",
+  "@hermesTurnRedirect": {
+    "description": "Item in the menu that the Steer action opens while a Hermes turn runs on a Desktop Gateway that supports it: the running turn changes course to the typed text, keeping the work it has done so far."
+  },
+  "hermesTurnRedirectDetail": "Change the running turn's course now, keeping its work so far",
+  "@hermesTurnRedirectDetail": {
+    "description": "Second line of the Redirect item in Steer's menu while Hermes works: the turn drops its current plan for the typed text but keeps what it has already done."
+  },
+  "hermesTurnSteerDetail": "After its next step",
+  "@hermesTurnSteerDetail": {
+    "description": "Accessibility hint of the Steer action while Hermes works, and the second line of the Steer item in its menu: the running turn takes the typed text after its next step."
+  },
+  "hermesTurnSteerMenuHint": "Opens a menu: Steer or Redirect",
+  "@hermesTurnSteerMenuHint": {
+    "description": "Accessibility hint of the Steer action while Hermes works, when a tap opens a menu of Steer and Redirect instead of steering at once (a Desktop Gateway that serves Redirect)."
+  },
+  "hermesQueueEditMovesLast": "An edited message moves to the end of the queue.",
+  "@hermesQueueEditMovesLast": {
+    "description": "Note at the bottom of the sheet listing the messages queued on a Hermes Desktop Gateway: Hermes queues an edited message again at the end."
+  },
+  "hermesQueueEditStarted": "That message started before your edit was saved. Your words are in the message box.",
+  "@hermesQueueEditStarted": {
+    "description": "Notice when an edit of a message queued in a Hermes chat could not be saved because the message started running first. The edited words are put in the message box, so nothing is lost."
+  },
+  "hermesQueueEditGone": "That message was no longer queued, so your edit wasn't saved. Your words are in the message box.",
+  "@hermesQueueEditGone": {
+    "description": "Notice when an edit of a message queued in a Hermes chat could not be saved because the message was no longer queued (removed or edited from another device or Hermes client). The edited words are put in the message box."
+  },
+  "hermesQueueEditUnsupported": "Hermes can't change that message, so your edit wasn't saved. Your words are in the message box.",
+  "@hermesQueueEditUnsupported": {
+    "description": "Notice when Hermes does not take new words for a queued message. The edited words are put in the message box."
+  },
+  "hermesQueueEditStartedCopy": "That message started before your edit was saved. Copy your words from here.",
+  "@hermesQueueEditStartedCopy": {
+    "description": "Note in the editor of a message queued in a Hermes chat when the message started running before the edit was saved, and the message box already holds other words or another chat is open: the edited words stay in the editor with Copy, or, once the editor has closed, in a notice with Copy."
+  },
+  "hermesQueueEditGoneCopy": "Your edit wasn't saved because that message is no longer queued. Copy your words from here.",
+  "@hermesQueueEditGoneCopy": {
+    "description": "Note in the editor of a message queued in a Hermes chat when the message was no longer queued (it ran, or was removed or edited elsewhere), and the message box already holds other words or another chat is open: the edited words stay in the editor with Copy, or, once the editor has closed, in a notice with Copy."
+  },
+  "hermesQueueEditUnsupportedCopy": "Hermes can't change that message, so your edit wasn't saved. Copy your words from here.",
+  "@hermesQueueEditUnsupportedCopy": {
+    "description": "Note in the editor of a message queued in a Hermes chat when Hermes does not take new words for it, and the message box already holds other words or another chat is open: the edited words stay in the editor with Copy, or, once the editor has closed, in a notice with Copy."
+  },
+  "hermesQueueEditUnknown": "Hermes didn't answer, so your edit may not have been saved. Save again to make sure; it won't be made twice.",
+  "@hermesQueueEditUnknown": {
+    "description": "Notice when Hermes did not answer an edit of a queued message, so it may or may not have been saved. The editor stays open; saving again is applied once by Hermes, never twice."
+  },
+  "hermesQueueRemoveStarted": "That message had already started, so Hermes stopped it.",
+  "@hermesQueueRemoveStarted": {
+    "description": "Notice after deleting a message queued in a Hermes chat when it had started running before Hermes took the removal; Hermes stopped it instead."
+  },
+  "hermesQueueRemoveGone": "That message was no longer queued.",
+  "@hermesQueueRemoveGone": {
+    "description": "Notice after deleting a message queued in a Hermes chat when it was no longer queued (it had already run, or was removed elsewhere)."
+  },
+  "hermesQueueRemoveUnknown": "Hermes didn't answer, so the message may not have been removed. The queue shows what the gateway has.",
+  "@hermesQueueRemoveUnknown": {
+    "description": "Notice after deleting a message queued in a Hermes chat when Hermes did not answer, so the message may or may not have been removed; the queue shows what the gateway lists."
+  },
   "hermesTurnControlsUnsupported": "Upgrade Hermes to enable safe turn controls.",
   "@hermesTurnControlsUnsupported": {
     "description": "Notice that the connected Hermes server cannot use turn controls."
@@ -7627,6 +7703,10 @@
   "@directMcpContentRoleUser": {"description":"Role label for a user message returned by an MCP prompt."},
   "directMcpContentRoleAssistant": "Assistant",
   "@directMcpContentRoleAssistant": {"description":"Role label for an assistant message returned by an MCP prompt."},
+  "directMcpContentRoleSystem": "System",
+  "@directMcpContentRoleSystem": {
+    "description": "Label before a system message in the text an MCP prompt inserts into the composer (Direct connections), as 'System:'."
+  },
   "directMcpContentRequestFailed": "Could not load this MCP content. Try again.",
   "@directMcpContentRequestFailed": {"description":"Sanitized failure while loading an MCP prompt or resource preview."},
   "directMcpContentUnsupported": "This item is binary or unsupported. Choose a text prompt or text resource.",
@@ -8243,6 +8323,10 @@
   "@queuedDraftsSendFailed": {
     "description": "Shown when queued messages were refused or the running response could not be stopped. The messages are kept and the user can retry."
   },
+  "queuedDraftsHeldAfterFailure": "The answer failed, so your queued messages are waiting. Send them when you're ready.",
+  "@queuedDraftsHeldAfterFailure": {
+    "description": "Shown on the queue summary and sheet when the answer the queued messages waited for failed: they are kept and wait for the user to send them."
+  },
   "queuedDraftsSending": "Sending queued messages…",
   "@queuedDraftsSending": {
     "description": "Shown on the queue summary while the queued messages are being committed as one message."
@@ -8794,7 +8878,7 @@
   "@chatCompareErrorUnavailable": {
     "description": "Shown when a model comparison cannot be started in this chat (for example a temporary chat or a Direct or Hermes chat)."
   },
-  "chatCompareErrorModelUnavailable": "{count, plural, =1{{models} isn't available on this server.} other{{models} aren't available on this server.}}",
+  "chatCompareErrorModelUnavailable": "{count, plural, one{{models} isn't available on this server.} other{{models} aren't available on this server.}}",
   "@chatCompareErrorModelUnavailable": {
     "description": "Shown when a chosen model is not on the server's model list. models is the model name or names; count is how many models it names.",
     "placeholders": {
@@ -8806,7 +8890,7 @@
       }
     }
   },
-  "chatCompareErrorVision": "{count, plural, =1{{models} can't read images. Remove the image or choose another model.} other{{models} can't read images. Remove the image or choose other models.}}",
+  "chatCompareErrorVision": "{count, plural, one{{models} can't read images. Remove the image or choose another model.} other{{models} can't read images. Remove the image or choose other models.}}",
   "@chatCompareErrorVision": {
     "description": "Shown when the message has an image and a chosen model cannot read images. models is the model name or names; count is how many models it names.",
     "placeholders": {
@@ -8818,7 +8902,7 @@
       }
     }
   },
-  "chatCompareErrorTerminal": "{count, plural, =1{{models} can't use the selected terminal. Turn the terminal off or choose another model.} other{{models} can't use the selected terminal. Turn the terminal off or choose other models.}}",
+  "chatCompareErrorTerminal": "{count, plural, one{{models} can't use the selected terminal. Turn the terminal off or choose another model.} other{{models} can't use the selected terminal. Turn the terminal off or choose other models.}}",
   "@chatCompareErrorTerminal": {
     "description": "Shown when a terminal is selected and a chosen model cannot use it. models is the model name or names; count is how many models it names.",
     "placeholders": {
@@ -8830,7 +8914,7 @@
       }
     }
   },
-  "chatCompareErrorInterpreter": "{count, plural, =1{{models} can't run the code interpreter. Turn it off or choose another model.} other{{models} can't run the code interpreter. Turn it off or choose other models.}}",
+  "chatCompareErrorInterpreter": "{count, plural, one{{models} can't run the code interpreter. Turn it off or choose another model.} other{{models} can't run the code interpreter. Turn it off or choose other models.}}",
   "@chatCompareErrorInterpreter": {
     "description": "Shown when the code interpreter is on and a chosen model cannot run it. models is the model name or names; count is how many models it names.",
     "placeholders": {
@@ -8842,7 +8926,7 @@
       }
     }
   },
-  "chatCompareErrorEffortOverride": "{count, plural, =1{This chat saves a reasoning effort that {models} can't use. Remove it in chat settings or choose another model.} other{This chat saves a reasoning effort that {models} can't use. Remove it in chat settings or choose other models.}}",
+  "chatCompareErrorEffortOverride": "{count, plural, one{This chat saves a reasoning effort that {models} can't use. Remove it in chat settings or choose another model.} other{This chat saves a reasoning effort that {models} can't use. Remove it in chat settings or choose other models.}}",
   "@chatCompareErrorEffortOverride": {
     "description": "Shown when the chat saves a reasoning effort that a chosen model cannot use, since one request sends the same setting to every model. models is the model name or names; count is how many models it names.",
     "placeholders": {
@@ -10348,7 +10432,7 @@
   "@hermesClarifyRecommended": {
     "description": "Badge on the choice Hermes recommends in a question form."
   },
-  "hermesChangedFiles": "{count, plural, =1{1 file changed} other{{count} files changed}}",
+  "hermesChangedFiles": "{count, plural, one{1 file changed} other{{count} files changed}}",
   "@hermesChangedFiles": {
     "description": "Title of the card under a Hermes reply listing the files its tools edited.",
     "placeholders": {
@@ -10357,7 +10441,7 @@
       }
     }
   },
-  "hermesChangedFilesMore": "{count, plural, =1{1 more file} other{{count} more files}}",
+  "hermesChangedFilesMore": "{count, plural, one{1 more file} other{{count} more files}}",
   "@hermesChangedFilesMore": {
     "description": "Last row of the changed-files card under a Hermes reply when it lists only some files; opens the rest.",
     "placeholders": {
@@ -11919,7 +12003,7 @@
   "@hermesShowScheduledRunsDescription": {
     "description": "Explains the Show Scheduled Runs switch in Hermes settings: scheduled agents start a new chat per run, and pinned chats stay listed when it is off."
   },
-  "hermesScheduledRunsHidden": "{count, plural, =1{1 scheduled run hidden} other{{count} scheduled runs hidden}}",
+  "hermesScheduledRunsHidden": "{count, plural, one{1 scheduled run hidden} other{{count} scheduled runs hidden}}",
   "@hermesScheduledRunsHidden": {
     "description": "Row in the Hermes chat list, shown while Show Scheduled Runs is off, saying how many chats that scheduled agents started were left out of the list.",
     "placeholders": {
@@ -12222,12 +12306,342 @@
   "@labsFooter": {
     "description": "Footer under the Labs page's switches in Settings: what the page does, that its screens are not final, and that Hermes's archived sessions are not part of the native Archived screen. 'Hermes' is a product name; keep it. 'Archived' is the name of the list, as the sidebar labels it."
   },
+  "labsChatList": "Native Chat List",
+  "@labsChatList": {
+    "description": "Switch on the Labs page in Settings that makes the sidebar's chat list a native iPhone list in the same drawer. 'Native' means built with the iPhone's own controls."
+  },
+  "labsChatListFooter": "This chat list is new.",
+  "@labsChatListFooter": {
+    "description": "Footer under the Labs page's Native Chat List switch: the native chat list is new."
+  },
+  "labsChatPage": "Native Chat Page",
+  "@labsChatPage": {
+    "description": "Switch on the Labs page in Settings, offered only in debug and profile builds for now, that shows the chat page as a native iPhone page over the app. 'Native' means built with the iPhone's own controls."
+  },
+  "labsChatPageFooter": "A first look at the native chat page: it shows the open chat's messages, and opens the standard chat page to send and for anything it does not show yet. Needs the Native Chat List.",
+  "@labsChatPageFooter": {
+    "description": "Footer under the Labs page's Native Chat Page switch: the page is an early version that shows the open chat's messages; sending, and anything it cannot show yet, happen in the app's usual chat page, which it opens; and it works only with the Native Chat List switch (labsChatList) on."
+  },
+  "nativeChatPageStepAside": "Open in the standard chat page",
+  "@nativeChatPageStepAside": {
+    "description": "Button at the bottom of the native iPhone chat page that shows the same chat in the app's usual chat page, where everything the native page lacks works."
+  },
+  "nativeChatPageSelectText": "Select Text",
+  "@nativeChatPageSelectText": {
+    "description": "Item in the menu under an answer on the native iPhone chat page: opens the whole answer in a sheet where any part of it can be selected and copied."
+  },
+  "nativeChatPageFormula": "Formula",
+  "@nativeChatPageFormula": {
+    "description": "Label of a box on the native iPhone chat page that shows a maths formula's source (as the model wrote it, in TeX) because the page cannot draw formulas yet; a button beside it opens the app's usual chat page, which draws it."
+  },
+  "nativeChatPageDiagram": "Diagram",
+  "@nativeChatPageDiagram": {
+    "description": "Label of a box on the native iPhone chat page that shows a diagram's source (Mermaid text the model wrote) because the page cannot draw diagrams yet; a button beside it opens the app's usual chat page, which draws it."
+  },
+  "contextCompacted": "Context compacted",
+  "@contextCompacted": {
+    "description": "Line in the transcript of an Open WebUI chat on the native iPhone chat page, on the message where the chat was compacted (its older messages were replaced by a summary in later requests), and inside an answer once the server's compaction is done. Tapping it shows or hides that summary."
+  },
+  "compactingContext": "Compacting context…",
+  "@compactingContext": {
+    "description": "Line inside an answer of an Open WebUI chat on the native iPhone chat page while the server compacts the conversation (replaces its older messages with a summary) before the model goes on."
+  },
+  "contextCompactionFailed": "Context compaction failed",
+  "@contextCompactionFailed": {
+    "description": "Line inside an answer of an Open WebUI chat on the native iPhone chat page when the server tried to compact the conversation (replace its older messages with a summary) and could not; the model went on with the whole conversation."
+  },
+  "nativeChatPageSources": "{count, plural, one{{count} Source} other{{count} Sources}}",
+  "@nativeChatPageSources": {
+    "description": "Button under an answer on the native iPhone chat page that lists the web pages and documents the answer cites. {count} is how many.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "nativeChatPageLoadFailed": "This chat could not be loaded.",
+  "@nativeChatPageLoadFailed": {
+    "description": "Text in the middle of the native iPhone chat page when the open chat's messages could not be read; Retry and a button that opens the app's usual chat page are under it."
+  },
+  "nativeChatPageNotSent": "Not sent",
+  "@nativeChatPageNotSent": {
+    "description": "Caption under a question sent from the native iPhone chat page that did not go out; the reason follows after a middle dot."
+  },
+  "nativeChatPageOpensStandardPage": "Opens the standard chat page.",
+  "@nativeChatPageOpensStandardPage": {
+    "description": "Spoken by VoiceOver after a control on the native iPhone chat page that leaves it for the app's usual chat page (for content the native page cannot show yet). A short sentence."
+  },
+  "nativeChatPageEditing": "Editing",
+  "@nativeChatPageEditing": {
+    "description": "Above the native iPhone chat page's message box while the person edits one of their own messages there: the box holds the message's text, and sending it sends the message again changed. Beside a Cancel button. One word."
+  },
+  "nativeChatPageRemoveAttachment": "Remove",
+  "@nativeChatPageRemoveAttachment": {
+    "description": "On an attachment in the native iPhone chat page's message box (a photo, a file or a web page about to be sent): takes it out of the message. Spoken by VoiceOver and the button's label. One word."
+  },
+  "nativeChatPageAttachmentWaiting": "Waiting to upload",
+  "@nativeChatPageAttachmentWaiting": {
+    "description": "Spoken by VoiceOver for an attachment in the native iPhone chat page's message box that has not started uploading yet (for example while offline)."
+  },
+  "nativeChatPageAttachmentUploading": "Uploading",
+  "@nativeChatPageAttachmentUploading": {
+    "description": "Spoken by VoiceOver for an attachment in the native iPhone chat page's message box while it uploads; the percentage follows."
+  },
+  "nativeChatPageTrayChanged": "The attachments changed. Check them and send again.",
+  "@nativeChatPageTrayChanged": {
+    "description": "After 'Not sent ·' on the native iPhone chat page: the message was not sent because its attachments changed after the person looked at them (a file finished uploading, or one arrived from the share sheet). The page now shows them as they are."
+  },
+  "nativeChatPagePicksNotCopied": "{count, plural, one{A file you picked couldn't be attached.} other{{count} files you picked couldn't be attached.}}",
+  "@nativeChatPagePicksNotCopied": {
+    "description": "Alert on the native iPhone chat page after a pick: some of the files or photos the person picked could not be copied for the app, so they were left out; the others were attached. {count} is how many were left out.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "nativeChatPageContextNotOffered": "This model cannot take web pages or knowledge. Remove them and send again.",
+  "@nativeChatPageContextNotOffered": {
+    "description": "After 'Not sent ·' on the native iPhone chat page: the message was not sent because the chat's model cannot take attached web pages or knowledge bases (a LibreChat model, or a connection on this device)."
+  },
+  "attachmentOwnerChanged": "The chat, account or model changed while you were choosing. Nothing was attached.",
+  "@attachmentOwnerChanged": {
+    "description": "Shown when a photo, file or web page picked for a message comes back after the chat, the account (or its sign-in) or the model changed: so it does not go to another chat or server, nothing was attached."
+  },
+  "chatListSectionExpanded": "Expanded",
+  "@chatListSectionExpanded": {
+    "description": "Spoken by VoiceOver after the name of a section or folder in the native chat list (iOS 17 and earlier) when it is open and shows its chats. One word."
+  },
+  "chatListSectionCollapsed": "Collapsed",
+  "@chatListSectionCollapsed": {
+    "description": "Spoken by VoiceOver after the name of a section or folder in the native chat list (iOS 17 and earlier) when it is closed and hides its chats. One word."
+  },
   "archivedChatsEmpty": "No archived chats",
   "@archivedChatsEmpty": {
     "description": "Shown on the native Archived chats screen when no chat is archived, for example after the last one was unarchived."
   },
+  "chatShowEarlier": "Show earlier",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
+  "chatShowEarlierFailed": "Could not load earlier messages. Try again.",
+  "@chatShowEarlierFailed": {
+    "description": "Notice when loading an older page of a chat's messages failed, shown in place of the loaded page."
+  },
   "memoryServerOff": "Memories are turned off on this server.",
   "@memoryServerOff": {
     "description": "Shown on the Memory page in place of Manage Memories when the Open WebUI server has memories turned off (ENABLE_MEMORIES). Saved memories stay on the server and come back once memories are turned on again."
+  },
+  "ttsVoiceRequiresNetwork": "Requires network",
+  "@ttsVoiceRequiresNetwork": {
+    "description": "Subtitle badge in the Playback Voice picker when an Android text-to-speech voice requires a network connection."
+  },
+  "voiceCallPowerSaveBlocked": "Power saving mode may be blocking on-device speech recognition. Turn off Power saving or switch Speech to text to Server.",
+  "@voiceCallPowerSaveBlocked": {
+    "description": "Error shown when an Android voice call fails with on-device speech recognition while Power saving mode is active."
+  },
+  "tailscaleTitle": "Tailscale",
+  "@tailscaleTitle": {
+    "description": "Title for Conduit's inbuilt Tailscale settings and picker."
+  },
+  "tailscaleSubtitle": "Connect to private servers over your tailnet",
+  "@tailscaleSubtitle": {
+    "description": "Short description of inbuilt Tailscale."
+  },
+  "tailscaleEnableLabel": "Inbuilt Tailscale",
+  "@tailscaleEnableLabel": {
+    "description": "Toggle label to enable or disable inbuilt Tailscale."
+  },
+  "tailscaleEnableDescription": "Connect inside Conduit without the system Tailscale VPN app.",
+  "@tailscaleEnableDescription": {
+    "description": "Helper text explaining userspace embedded Tailscale."
+  },
+  "tailscaleStatusConnected": "Connected",
+  "@tailscaleStatusConnected": {
+    "description": "Tailscale status label when connected to a tailnet."
+  },
+  "tailscaleStatusConnecting": "Connecting...",
+  "@tailscaleStatusConnecting": {
+    "description": "Tailscale status label while starting or connecting."
+  },
+  "tailscaleStatusNeedsLogin": "Sign-in required",
+  "@tailscaleStatusNeedsLogin": {
+    "description": "Tailscale status label when interactive browser authentication is needed."
+  },
+  "tailscaleStatusDisabled": "Off",
+  "@tailscaleStatusDisabled": {
+    "description": "Tailscale status label when disabled."
+  },
+  "tailscaleStatusError": "Connection error",
+  "@tailscaleStatusError": {
+    "description": "Tailscale status label when an error occurred."
+  },
+  "tailscaleStatusUnavailable": "Unavailable in this build",
+  "@tailscaleStatusUnavailable": {
+    "description": "Tailscale status label when native tsnet library is not bundled."
+  },
+  "tailscaleUnavailableDescription": "The embedded Tailscale library is not included in this build.",
+  "@tailscaleUnavailableDescription": {
+    "description": "Explanation when native Tailscale runtime is unavailable."
+  },
+  "tailscaleSignInButton": "Sign in to Tailscale",
+  "@tailscaleSignInButton": {
+    "description": "Button label to open the Tailscale authentication URL in the browser."
+  },
+  "tailscaleCopySignInUrl": "Copy sign-in link",
+  "@tailscaleCopySignInUrl": {
+    "description": "Button label to copy the Tailscale login URL."
+  },
+  "tailscaleSignInUrlCopied": "Sign-in link copied",
+  "@tailscaleSignInUrlCopied": {
+    "description": "Toast message when the Tailscale login URL is copied."
+  },
+  "tailscaleSignOutButton": "Sign out & reset node",
+  "@tailscaleSignOutButton": {
+    "description": "Destructive button label to log out of Tailscale and wipe local node keys."
+  },
+  "tailscaleSignOutConfirmMessage": "This disconnects this device from your tailnet and removes its saved Tailscale keys.",
+  "@tailscaleSignOutConfirmMessage": {
+    "description": "Confirmation dialog body before signing out of Tailscale."
+  },
+  "tailscaleRoutingDescription": "Automatically routes *.ts.net, 100.64.0.0/10, and tailnet devices through Tailscale.",
+  "@tailscaleRoutingDescription": {
+    "description": "Explains which addresses inbuilt Tailscale carries; everything else connects directly."
+  },
+  "tailscaleAuthSectionTitle": "Node & Authentication",
+  "@tailscaleAuthSectionTitle": {
+    "description": "Section header for Tailscale auth key, hostname, and control server."
+  },
+  "tailscaleAuthKeyLabel": "Auth key (optional)",
+  "@tailscaleAuthKeyLabel": {
+    "description": "Label for optional Tailscale auth key input."
+  },
+  "tailscaleAuthKeyHint": "tskey-auth-...",
+  "@tailscaleAuthKeyHint": {
+    "description": "Placeholder hint for Tailscale auth key input."
+  },
+  "tailscaleAuthKeySaved": "Auth key saved in secure storage",
+  "@tailscaleAuthKeySaved": {
+    "description": "Indicator that a Tailscale auth key is stored securely."
+  },
+  "tailscaleClearAuthKey": "Clear auth key",
+  "@tailscaleClearAuthKey": {
+    "description": "Action label to remove a saved Tailscale auth key."
+  },
+  "tailscaleControlUrlLabel": "Control server URL (optional)",
+  "@tailscaleControlUrlLabel": {
+    "description": "Label for custom Headscale or coordination server URL."
+  },
+  "tailscaleControlUrlHint": "https://controlplane.tailscale.com",
+  "@tailscaleControlUrlHint": {
+    "description": "Placeholder hint for Tailscale control server URL."
+  },
+  "tailscaleControlUrlHelper": "Leave blank for Tailscale, or enter your Headscale server URL.",
+  "@tailscaleControlUrlHelper": {
+    "description": "Helper text for custom control server URL."
+  },
+  "tailscaleHostnameLabel": "Device name",
+  "@tailscaleHostnameLabel": {
+    "description": "Label for custom Tailscale device hostname."
+  },
+  "tailscaleHostnameHint": "conduit",
+  "@tailscaleHostnameHint": {
+    "description": "Placeholder hint for Tailscale device hostname."
+  },
+  "tailscaleSaveSettings": "Save settings",
+  "@tailscaleSaveSettings": {
+    "description": "Button label to persist Tailscale configuration changes."
+  },
+  "tailscaleSettingsSaved": "Tailscale settings saved",
+  "@tailscaleSettingsSaved": {
+    "description": "Confirmation message when Tailscale settings are saved."
+  },
+  "tailscaleDevicesSectionTitle": "Tailnet devices",
+  "@tailscaleDevicesSectionTitle": {
+    "description": "Section header for discovered devices on the user's tailnet."
+  },
+  "tailscaleDevicesEmpty": "No other devices found on your tailnet yet.",
+  "@tailscaleDevicesEmpty": {
+    "description": "Empty state message when no Tailscale peers are discovered."
+  },
+  "tailscaleDeviceOnline": "Online",
+  "@tailscaleDeviceOnline": {
+    "description": "Badge label indicating a Tailscale peer is online."
+  },
+  "tailscaleDeviceOffline": "Offline",
+  "@tailscaleDeviceOffline": {
+    "description": "Badge label indicating a Tailscale peer is offline."
+  },
+  "tailscalePickDevice": "Pick from Tailscale",
+  "@tailscalePickDevice": {
+    "description": "Button label to choose a Tailscale device as a server address."
+  },
+  "tailscalePickDeviceTitle": "Select Tailscale device",
+  "@tailscalePickDeviceTitle": {
+    "description": "Sheet or dialog title for picking a Tailscale peer."
+  },
+  "tailscaleNotConnectedPrompt": "Connect inbuilt Tailscale to browse devices on your tailnet.",
+  "@tailscaleNotConnectedPrompt": {
+    "description": "Message shown in the device picker when Tailscale is not connected."
+  },
+  "tailscaleConfigureButton": "Configure Tailscale",
+  "@tailscaleConfigureButton": {
+    "description": "Button label to open Tailscale settings."
+  },
+  "tailscaleServerRoutingLabel": "Tailscale routing",
+  "@tailscaleServerRoutingLabel": {
+    "description": "Per-server setting label for inbuilt Tailscale routing override."
+  },
+  "tailscaleServerRoutingAuto": "Automatic",
+  "@tailscaleServerRoutingAuto": {
+    "description": "Per-server Tailscale routing option: follow global routing mode."
+  },
+  "tailscaleServerRoutingAlways": "Always",
+  "@tailscaleServerRoutingAlways": {
+    "description": "Per-server Tailscale routing option: always route through Tailscale."
+  },
+  "tailscaleServerRoutingNever": "Direct only",
+  "@tailscaleServerRoutingNever": {
+    "description": "Per-server Tailscale routing option: never route through Tailscale."
+  },
+  "tailscaleTailnetLabel": "Tailnet",
+  "@tailscaleTailnetLabel": {
+    "description": "Label for the connected tailnet name."
+  },
+  "tailscaleIpLabel": "Tailscale IP",
+  "@tailscaleIpLabel": {
+    "description": "Label for the device's assigned Tailscale IP address."
+  },
+  "tailscaleAddressCopied": "Address copied",
+  "@tailscaleAddressCopied": {
+    "description": "Confirmation message when a peer address is copied."
+  },
+  "tailscalePrivacyNote": "When enabled, Conduit connects to Tailscale's control plane and DERP relays (or your custom Headscale server). Tailscale telemetry logging is disabled, and node keys stay in your device's secure storage.",
+  "@tailscalePrivacyNote": {
+    "description": "Opt-in privacy footer shown on the Tailscale settings screen explaining control plane / DERP relay connections, disabled telemetry, and secure key storage"
+  },
+  "settingsRowNotAvailable": "Not available in this version",
+  "@settingsRowNotAvailable": {
+    "description": "Shown under a Settings row's title when this version of the app cannot draw that row."
+  },
+  "chatShareUnavailableOnDevice": "This chat is kept on this device, so it has no link to share.",
+  "@chatShareUnavailableOnDevice": {
+    "description": "Shown on the native iPhone chat page when Share Chat is asked for a Direct or Apple chat kept on this device: no server holds it, so there is no link."
+  },
+  "chatShareUnavailableTemporary": "A temporary chat is not saved, so it has no link to share.",
+  "@chatShareUnavailableTemporary": {
+    "description": "Shown on the native iPhone chat page when Share Chat is asked for a temporary chat, which is never stored."
+  },
+  "chatShareUnavailableHermes": "Hermes chats have no links to share.",
+  "@chatShareUnavailableHermes": {
+    "description": "Shown on the native iPhone chat page when Share Chat is asked for a Hermes chat: Hermes makes no share links."
+  },
+  "chatShareUnavailableReadOnly": "This chat belongs to someone else, so you can't share it.",
+  "@chatShareUnavailableReadOnly": {
+    "description": "Shown on the native iPhone chat page when Share Chat is asked for another user's chat reached through a shared folder: its server refuses any change."
+  },
+  "chatContextNotTaken": "This model can't use notes, knowledge or web pages. Remove them to send.",
+  "@chatContextNotTaken": {
+    "description": "Shown when a message is not sent because notes, knowledge or web pages are attached (with #, the + menu, Share or Shortcuts) and the model it goes to cannot use them: a LibreChat model, a Hermes agent, or a Direct or Apple model on the device. The draft and its attachments stay. Not tied to one screen: any send that is refused for this reason shows it."
   }
 }

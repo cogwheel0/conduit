@@ -58,6 +58,10 @@ away.
 - Open WebUI **0.11.0 or newer**. Its reply events, `chat.finished` and
   `chat.failed`, first appear in 0.11.0, and Open WebUI's editor refuses to
   save the function on older versions.
+- On Open WebUI **0.14.0 or newer**, version **1.0.1** or newer of the
+  function. 0.14.0 renamed the reply events to `chat.response_completed` and
+  `chat.response_failed`, and an older function sends no reply notifications
+  there. Channel notifications are not affected.
 - **Plugins enabled.** That is the default; `ENABLE_PLUGINS=false` turns them
   off. Conduit reads `features.enable_plugins` from `/api/config`.
 - Outbound HTTPS from the Open WebUI server to the push endpoints your users

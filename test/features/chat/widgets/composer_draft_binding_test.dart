@@ -15,6 +15,10 @@ class _Store extends ComposerDraftStore {
   final values = <String, String>{};
   final aliases = <String, String>{};
   Completer<String?>? pendingRead;
+
+  /// Completed as a read begins, for a test that waits for the bind to
+  /// reach it.
+  Completer<void>? readStarted;
   Completer<void>? pendingClear;
   bool failRead = false;
   bool failWrite = false;
@@ -28,6 +32,7 @@ class _Store extends ComposerDraftStore {
 
   @override
   Future<String?> read(String scope, String chatId) async {
+    if (readStarted?.isCompleted == false) readStarted!.complete();
     if (failRead) throw StateError('Synthetic disk failure');
     return pendingRead?.future ?? values[chatId];
   }
@@ -78,6 +83,7 @@ void main() {
   late MentionTextEditingController controller;
   late ComposerDraftBinding binding;
   late List<({bool loading, void Function() retry})> failures;
+  late List<String> bound;
 
   ComposerDraftContext context(
     String id, {
@@ -104,11 +110,13 @@ void main() {
     store = _Store(database);
     controller = MentionTextEditingController();
     failures = [];
+    bound = [];
     binding = ComposerDraftBinding(
       controller,
       onFailure: (loading, retry) {
         failures.add((loading: loading, retry: retry));
       },
+      onBound: () => bound.add(binding.context!.chatId),
     );
   });
 
@@ -149,6 +157,69 @@ void main() {
       expect(store.values['a'], '');
     },
   );
+
+  test('each bind that lands says so, the same empty text included, and a '
+      'bind overtaken by another does not', () async {
+    // The native chat page learns which chat the composer holds from this:
+    // two empty drafts change no text.
+    await binding.bind(context('reef'));
+    // Loaded once the chat's saved draft has been read, not before.
+    store.values['lagoon'] = snapshot('Saved notes');
+    store.pendingRead = Completer<String?>();
+    store.readStarted = Completer<void>();
+    final lagoon = binding.bind(context('lagoon'));
+    await store.readStarted!.future;
+    expect(binding.context?.chatId, 'lagoon');
+    expect(binding.settled, isFalse);
+    expect(binding.isLoading, isTrue);
+    expect(bound, ['reef']);
+    store.pendingRead!.complete(store.values['lagoon']);
+    store.pendingRead = null;
+    await lagoon;
+    expect(binding.settled, isTrue);
+    expect(binding.readFailed, isFalse);
+    expect(controller.text, 'Saved notes');
+    expect(bound, ['reef', 'lagoon']);
+    // A read that fails still settles: the input is the composer's own
+    // then, as Flutter's field goes on after a failed read.
+    store.failRead = true;
+    await binding.bind(context('atoll'));
+    expect(binding.settled, isTrue);
+    expect(binding.readFailed, isTrue, reason: 'its saved draft is unknown');
+    expect(bound, ['reef', 'lagoon', 'atoll']);
+    store.failRead = false;
+    await Future.wait([
+      binding.bind(context('shoal')),
+      binding.bind(context('cove')),
+    ]);
+    expect(bound, ['reef', 'lagoon', 'atoll', 'cove']);
+    // A new chat is no different: until its saved draft is read the binding
+    // is not settled and says nothing, so the native page's message box
+    // (which takes typing only on that report) stays closed meanwhile.
+    final newChat = (
+      owner: context('reef').owner,
+      scope: 'new:',
+      chatId: '',
+      store: store as ComposerDraftStore?,
+      temporary: false,
+    );
+    store.values[''] = snapshot('Unsent first words');
+    store.pendingRead = Completer<String?>();
+    store.readStarted = Completer<void>();
+    final opened = binding.bind(newChat);
+    await store.readStarted!.future;
+    expect(binding.context?.chatId, '');
+    expect(binding.settled, isFalse);
+    expect(binding.isLoading, isTrue);
+    expect(bound, ['reef', 'lagoon', 'atoll', 'cove']);
+    store.pendingRead!.complete(store.values['']);
+    store.pendingRead = null;
+    await opened;
+    expect(binding.settled, isTrue);
+    expect(binding.readFailed, isFalse);
+    expect(controller.text, 'Unsent first words');
+    expect(bound, ['reef', 'lagoon', 'atoll', 'cove', '']);
+  });
 
   test('a disposed editor cannot clear a newer stored draft', () async {
     final origin = context('a');

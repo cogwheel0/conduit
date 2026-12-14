@@ -1,0 +1,130 @@
+/// What every Settings page's rule builds from: where a server's answer
+/// stands, the rows that say so, the layout of a page that is one list, and
+/// the draft of a page that saves as a whole.
+library;
+
+import 'package:riverpod/riverpod.dart';
+
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/l10n/core_strings.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+
+import 'models/settings_page.dart';
+
+/// Where what a page waits on from the server stands.
+enum SettingsLoad {
+  /// Nothing to show yet.
+  loading,
+  ready,
+  failed,
+}
+
+/// [value] as a page sees it. A refresh or a retry that still has the last
+/// answer shows that answer, and one with none is still loading, as a
+/// reader of the provider's `future` waits either out. An answer kept
+/// while the provider loads again because what it reads changed (another
+/// account, another server) is the last one's, and is not shown. Only a
+/// failure that is not being tried again fails the page.
+SettingsLoad settingsLoadOf(AsyncValue<Object?> value) {
+  if (value.isLoading) {
+    return value.hasValue && !value.isReloading
+        ? SettingsLoad.ready
+        : SettingsLoad.loading;
+  }
+  return value.hasError ? SettingsLoad.failed : SettingsLoad.ready;
+}
+
+/// The row a page shows while it waits.
+SettingsRow settingsLoadingRow(CoreStrings strings, String pageId) =>
+    SettingsRow(
+      id: '$pageId-loading',
+      title: strings.loadingShort,
+      symbol: SettingsSymbol.ellipsisCircle,
+      kind: SettingsRowKind.info,
+    );
+
+/// The row a page shows in place of what it could not read.
+SettingsRow settingsErrorRow(String pageId, String title) => SettingsRow(
+  id: '$pageId-error',
+  title: title,
+  symbol: SettingsSymbol.exclamationmarkTriangle,
+  kind: SettingsRowKind.info,
+);
+
+/// A page that is one list of rows, laid out as Settings lays one out: the
+/// rows in one group with [footer] under it, and the destructive rows in a
+/// group of their own below.
+SettingsPage settingsListPage({
+  required String id,
+  required String title,
+  required List<SettingsRow> rows,
+  String? footer,
+  SettingsDiscardPrompt? discardPrompt,
+}) {
+  final plain = [
+    for (final row in rows)
+      if (!row.destructive) row,
+  ];
+  final destructive = [
+    for (final row in rows)
+      if (row.destructive) row,
+  ];
+  return SettingsPage(
+    id: id,
+    title: title,
+    discardPrompt: discardPrompt,
+    sections: [
+      if (plain.isNotEmpty) SettingsSection(footer: footer, rows: plain),
+      if (destructive.isNotEmpty) SettingsSection(rows: destructive),
+    ],
+  );
+}
+
+/// How often each page has been opened (`SettingsPages.opened`). What a
+/// page holds for one visit starts over on the next.
+///
+/// Kept, not disposed with the page: the count names a visit, so a change
+/// sent on one can tell it is not the next one's.
+final settingsPageOpensProvider =
+    NotifierProvider.family<SettingsPageOpens, int, String>(
+      SettingsPageOpens.new,
+    );
+
+final class SettingsPageOpens extends Notifier<int> {
+  SettingsPageOpens(String _);
+
+  @override
+  int build() => 0;
+
+  /// Starts a new visit; returns its number.
+  int opened() => ++state;
+}
+
+/// What has been typed on a page that saves as a whole and is not saved yet,
+/// by row id. The page's rule draws it over what is saved.
+///
+/// It lives while the page is watched, so leaving the page drops it, and it
+/// starts empty on each visit and when the signed-in Open WebUI user or
+/// server changes, the account `SettingsPages.act` checks.
+final settingsDraftProvider = NotifierProvider.autoDispose
+    .family<SettingsDraft, Map<String, String>, String>(SettingsDraft.new);
+
+final class SettingsDraft extends Notifier<Map<String, String>> {
+  SettingsDraft(this.pageId);
+
+  final String pageId;
+
+  @override
+  Map<String, String> build() {
+    ref.watch(settingsPageOpensProvider(pageId));
+    ref.watch(currentUserProvider2.select((user) => user?.id));
+    ref.watch(apiServiceProvider.select((api) => api?.serverConfig.id));
+    return const <String, String>{};
+  }
+
+  void set(String rowId, String text) => state = {...state, rowId: text};
+
+  void remove(String rowId) => state = {...state}..remove(rowId);
+
+  void clear() => state = const <String, String>{};
+}

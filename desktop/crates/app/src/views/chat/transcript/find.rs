@@ -490,6 +490,7 @@ mod tests {
             queued: None,
             held: false,
             server_rows: vec![],
+            hidden: false,
         }
     }
 
@@ -502,6 +503,17 @@ mod tests {
         Entity<Transcript>,
         &mut VisualTestContext,
     ) {
+        let (store, transcript) = transcript_for(messages, cx);
+        let cx = cx.add_empty_window();
+        draw(&transcript, cx);
+        (store, transcript, cx)
+    }
+
+    /// The store and transcript for `messages`, in no window yet.
+    fn transcript_for(
+        messages: Vec<ChatMessageDto>,
+        cx: &mut TestAppContext,
+    ) -> (Entity<ChatStore>, Entity<Transcript>) {
         cx.update(|cx| {
             gpui_kit::init(cx);
             install(
@@ -515,6 +527,7 @@ mod tests {
         daemon.returns::<methods::ChatsGet>(ChatResult {
             chat: Some(ChatDetail {
                 shared_link: None,
+                has_older: false,
                 hermes: None,
                 abilities: Default::default(),
                 temporary: false,
@@ -553,9 +566,71 @@ mod tests {
             composer: None,
         };
         let transcript = cx.new(|cx| Transcript::new(store.clone(), host, cx));
-        let cx = cx.add_empty_window();
-        draw(&transcript, cx);
-        (store, transcript, cx)
+        (store, transcript)
+    }
+
+    /// A window whose root holds the transcript 400 pt tall: its own frames
+    /// build the accessibility tree.
+    struct Pane(Entity<Transcript>);
+
+    impl gpui_kit::Render for Pane {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
+            div()
+                .w(px(800.))
+                .h(px(400.))
+                .flex()
+                .flex_col()
+                .child(self.0.clone())
+        }
+    }
+
+    /// Typing a search that finds a match partway down a long answer, with
+    /// an assistive client on, reveals the match (the list lays its rows out
+    /// again, scrolled) without pushing the answer's accessibility nodes
+    /// twice: a debug build panicked ("Duplicate a11y node id"), a release
+    /// build dropped them (gpui-pre patch 8).
+    #[gpui_kit::test]
+    fn a_match_partway_down_a_long_answer_is_revealed_with_accessibility_on(
+        cx: &mut TestAppContext,
+    ) {
+        let text = (1..=60)
+            .map(|i| {
+                if i == 30 {
+                    format!("Paragraph {i} hides the needle in the middle.")
+                } else {
+                    format!("Paragraph {i}: plain words about tides and harbours.")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let (_, transcript) = transcript_for(
+            vec![
+                message("u1", "user", "Tell me about tides."),
+                message("a1", "assistant", &text),
+            ],
+            cx,
+        );
+        let pane = Pane(transcript.clone());
+        let (_, cx) = cx.add_window_view(move |_, _| pane);
+        cx.update(|window, _| window.simulate_a11y_activation());
+        let frames = |cx: &mut VisualTestContext| {
+            for _ in 0..3 {
+                cx.run_until_parked();
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+            }
+        };
+        frames(cx);
+        transcript.update(cx, |t, cx| t.set_find(Some("needle".into()), cx));
+        frames(cx);
+        assert_eq!(
+            transcript.read_with(cx, |t, _| t.find_status()),
+            Some((Some(1), 1)),
+            "the match is found and current"
+        );
     }
 
     /// Lays the transcript out 400 pt tall, then again once the text parsed
@@ -692,6 +767,150 @@ mod tests {
         );
     }
 
+    fn long_chat() -> Vec<ChatMessageDto> {
+        let mut messages = vec![message("u0", "user", "First question?")];
+        for i in 1..40 {
+            messages.push(message(
+                &format!("a{i}"),
+                "assistant",
+                &format!("Answer {i} of many, long enough to take a line."),
+            ));
+            messages.push(message(&format!("u{i}"), "user", &format!("Question {i}?")));
+        }
+        messages
+    }
+
+    /// Where row `ix` lands on screen once Find reveals `query`'s match in
+    /// it, the row having started 20 pt from the list's top (inside an
+    /// `inset` the header and the Find bar float over).
+    fn revealed_at(query: &str, ix: usize, inset: f32, cx: &mut TestAppContext) -> f32 {
+        let (_, transcript, cx) = open(long_chat(), cx);
+        transcript.update(cx, |t, cx| t.set_top_inset(inset, cx));
+        draw(&transcript, cx);
+        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+        list.scroll_to(ListOffset {
+            item_ix: ix,
+            offset_in_item: px(inset - 20.),
+        });
+        draw(&transcript, cx);
+        // `bounds_for_item` leaves the list's top padding out: on screen a
+        // row is that much lower.
+        let screen = |list: &gpui_kit::ListState| {
+            f32::from(list.bounds_for_item(ix).expect("drawn").top()) + inset
+        };
+        assert!((screen(&list) - 20.).abs() < 1.);
+        find(&transcript, Some(query), cx);
+        assert_eq!(status(&transcript, cx), Some((Some(1), 1)));
+        draw(&transcript, cx);
+        draw(&transcript, cx);
+        screen(&list)
+    }
+
+    /// Under the main window's header and the Find bar (both over the
+    /// list's top inset, 88 = 48 + 40), a match is brought exactly to the
+    /// inset's edge: a question's row lands on it; an answer's matched line
+    /// does (moving the inset by 16 moves the row by exactly 16), however far
+    /// into its row the line is.
+    #[gpui_kit::test]
+    fn a_match_under_the_header_and_find_bar_is_brought_below_them(cx: &mut TestAppContext) {
+        // "Question 20?" (row 40).
+        let question = revealed_at("question 20?", 40, 88., &mut cx.clone());
+        assert!(
+            (question - 88.).abs() < 0.5,
+            "the question's row at {question}, not at the inset's edge (88)"
+        );
+        // "Answer 20 of many…" (row 39), its row still partly in view below
+        // the inset (40, then 56), so Find scrolls to the matched line: the
+        // line lands on the inset's edge, so the row moves with the edge.
+        // (Under a deeper inset the whole row hides and Find brings the row
+        // itself to the edge, as the question's above.)
+        let at_40 = revealed_at("answer 20 of", 39, 40., &mut cx.clone());
+        let at_56 = revealed_at("answer 20 of", 39, 56., &mut cx.clone());
+        assert!(
+            ((at_56 - at_40) - 16.).abs() < 0.5,
+            "the answer's match does not land on the inset's edge: its row at {at_40} under 40, {at_56} under 56"
+        );
+        // The line is inside the row, near its top: the row sits just above
+        // the edge, and came down from 20.
+        assert!(at_56 <= 56. && at_56 > 20., "the answer's row at {at_56}");
+    }
+
+    /// Opening and closing the Find bar changes the inset under it; the
+    /// row being read stays where it is on screen.
+    #[gpui_kit::test]
+    fn a_new_top_inset_keeps_the_reading_position(cx: &mut TestAppContext) {
+        let (_, transcript, cx) = open(long_chat(), cx);
+        transcript.update(cx, |t, cx| t.set_top_inset(48., cx));
+        draw(&transcript, cx);
+        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+        list.scroll_to(ListOffset {
+            item_ix: 30,
+            offset_in_item: px(0.),
+        });
+        draw(&transcript, cx);
+        // On screen: `bounds_for_item` leaves the top padding (the inset)
+        // out.
+        let at = |inset: f32| f32::from(list.bounds_for_item(31).expect("drawn").top()) + inset;
+        let before = at(48.);
+        for inset in [88., 48.] {
+            transcript.update(cx, |t, cx| t.set_top_inset(inset, cx));
+            draw(&transcript, cx);
+            let now = at(inset);
+            assert!(
+                (now - before).abs() < 1.,
+                "inset {inset}: the row jumped from {before} to {now}"
+            );
+        }
+    }
+
+    /// The inset changes by the Find bar's height when the top row has less
+    /// than that scrolled out (closing) or left in view (opening): the
+    /// difference carries into the next row over, and what is read stays
+    /// exactly where it was.
+    #[gpui_kit::test]
+    fn a_new_top_inset_across_a_row_boundary_keeps_the_reading_position(cx: &mut TestAppContext) {
+        let (_, transcript, cx) = open(long_chat(), cx);
+        let list = transcript.read_with(cx, |t, _| t.list_state().clone());
+        let height = |ix: usize| {
+            let b = list.bounds_for_item(ix).expect("drawn");
+            f32::from(b.bottom() - b.top())
+        };
+        // On screen: `bounds_for_item` leaves the top padding (the inset)
+        // out.
+        let at = |inset: f32| f32::from(list.bounds_for_item(31).expect("drawn").top()) + inset;
+        for (from, to, offset) in [
+            // Closing: row 30 has only 10 scrolled out.
+            (88., 48., None),
+            // Opening: row 30 is 10 from its end.
+            (48., 88., Some(10.)),
+        ] {
+            transcript.update(cx, |t, cx| t.set_top_inset(from, cx));
+            draw(&transcript, cx);
+            list.scroll_to(ListOffset {
+                item_ix: 30,
+                offset_in_item: px(0.),
+            });
+            draw(&transcript, cx);
+            let into = match offset {
+                None => 10.,
+                Some(left) => height(30) - left,
+            };
+            list.scroll_to(ListOffset {
+                item_ix: 30,
+                offset_in_item: px(into),
+            });
+            draw(&transcript, cx);
+            let before = at(from);
+            transcript.update(cx, |t, cx| t.set_top_inset(to, cx));
+            draw(&transcript, cx);
+            let now = at(to);
+            assert!(
+                (now - before).abs() < 1.,
+                "{from} -> {to}: the row moved from {before} to {now}"
+            );
+        }
+    }
+
     #[gpui_kit::test]
     fn an_answer_streaming_in_is_searched_as_it_grows(cx: &mut TestAppContext) {
         let (store, transcript, cx) = open(
@@ -719,6 +938,7 @@ mod tests {
                             ..empty_block(MessageBlockKind::Text)
                         }],
                         tasks: None,
+                        change: None,
                     }),
                     cx,
                 )

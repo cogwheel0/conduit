@@ -159,6 +159,7 @@ impl HttpClient {
             attempt,
             channel,
             None,
+            &[],
         )
         .await
     }
@@ -186,6 +187,78 @@ impl HttpClient {
             1,
             None,
             hold,
+            &[],
+        )
+        .await
+    }
+
+    /// `POST /direct-files`: a file held on this computer for the next
+    /// message to `model` in `chat` (none for a new chat), beside `tray`, the
+    /// message's other files as `(name, size, image)`, as
+    /// [`conduit_protocol::routes::DIRECT_FILES`] names.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn direct_file(
+        &self,
+        name: &str,
+        content_type: Option<&str>,
+        body: Bytes,
+        progress: Option<Progress>,
+        model: &str,
+        chat: Option<&str>,
+        tray: &[(String, u64, bool)],
+        hold: Option<(&str, u32)>,
+    ) -> Result<Value, RpcError> {
+        let mut headers = vec![("x-conduit-model", encode_component(model))];
+        if let Some(chat) = chat {
+            headers.push(("x-conduit-chat", encode_component(chat)));
+        }
+        if !tray.is_empty() {
+            let entries: Vec<String> = tray
+                .iter()
+                .map(|(name, size, image)| {
+                    let kind = if *image { "image" } else { "file" };
+                    format!("{}:{size}:{kind}", encode_component(name))
+                })
+                .collect();
+            headers.push(("x-conduit-tray", entries.join(",")));
+        }
+        self.post_file(
+            routes::DIRECT_FILES,
+            name,
+            content_type,
+            body,
+            progress,
+            1,
+            None,
+            hold,
+            &headers,
+        )
+        .await
+    }
+
+    /// `POST /librechat-files`: a file for the next message to `model`, a
+    /// LibreChat model, sent at once to the LibreChat server of the account
+    /// in use, as [`conduit_protocol::routes::LIBRECHAT_FILES`] names.
+    /// `attempt`: which try this is, for the retry rules `/upload` has.
+    pub async fn librechat_file(
+        &self,
+        name: &str,
+        content_type: Option<&str>,
+        body: Bytes,
+        progress: Option<Progress>,
+        model: &str,
+        attempt: u32,
+    ) -> Result<Value, RpcError> {
+        self.post_file(
+            routes::LIBRECHAT_FILES,
+            name,
+            content_type,
+            body,
+            progress,
+            attempt,
+            None,
+            None,
+            &[("x-conduit-model", encode_component(model))],
         )
         .await
     }
@@ -201,6 +274,7 @@ impl HttpClient {
         attempt: u32,
         channel: Option<&str>,
         hold: Option<(&str, u32)>,
+        extra: &[(&str, String)],
     ) -> Result<Value, RpcError> {
         let total = body.len() as u64;
         let sent = Arc::new(AtomicU64::new(0));
@@ -228,6 +302,9 @@ impl HttpClient {
         }
         if let Some(channel) = channel {
             request = request.header("x-conduit-channel", channel);
+        }
+        for (name, value) in extra {
+            request = request.header(*name, value);
         }
         if let Some((key, try_)) = hold {
             request = request

@@ -1,0 +1,16 @@
+{
+  "enabled": true,
+  "host": "127.0.0.1",
+  "port": 49152,
+  "username": "conduit",
+  "password": "sample-proxy-password",
+  "matchDomains": [
+    ".ts.net",
+    "homelab.tailnet.ts.net"
+  ],
+  "excludedDomains": [
+    "localhost",
+    "127.0.0.1",
+    "::1"
+  ]
+}

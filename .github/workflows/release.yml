@@ -121,6 +121,11 @@ jobs:
             with:
               channel: 'stable'
               cache: true
+          - name: Set Up Go
+            uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+            with:
+              go-version-file: native/tailscale/go.mod
+              cache-dependency-path: native/tailscale/go.sum
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
 
@@ -199,7 +204,8 @@ jobs:
 
   build-ios:
     name: Build iOS
-    runs-on: macos-26
+    # GitHub's macOS 27 Apple Silicon runner image is labelled `xcode-27`.
+    runs-on: xcode-27
     needs: generate-release-notes
     permissions:
       contents: write
@@ -220,6 +226,11 @@ jobs:
             with:
               channel: 'stable'
               cache: true
+          - name: Set Up Go
+            uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+            with:
+              go-version-file: native/tailscale/go.mod
+              cache-dependency-path: native/tailscale/go.sum
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
 

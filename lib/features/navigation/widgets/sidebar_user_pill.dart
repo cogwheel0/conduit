@@ -361,6 +361,134 @@ class SidebarProfileAppBarLeading extends ConsumerStatefulWidget {
       _SidebarProfileAppBarLeadingState();
 }
 
+/// What the sidebar's profile button shows for the account in charge: its
+/// photo or initials and, when [raster], the image its native glass button
+/// draws (a [TouchTarget.minimum] canvas with the photo or initials centred
+/// on it), which the native chat list draws too. Null when there is no
+/// account to show.
+SidebarProfileImage? watchSidebarProfileImage(
+  BuildContext context,
+  WidgetRef ref, {
+  required bool raster,
+}) {
+  final user = resolveSidebarUser(ref);
+  final hermesOnly = ref.watch(hermesOnlyModeProvider);
+  final directPrimary =
+      ref.watch(preferredBackendProvider) == PreferredBackend.direct;
+  // With LibreChat in charge there is no Open WebUI user: the button
+  // stands for the LibreChat account.
+  final libreChatUser =
+      ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+      ? ref.watch(primaryUserProvider)
+      : null;
+  if (user == null && !hermesOnly && !directPrimary && libreChatUser == null) {
+    return null;
+  }
+
+  final api = ref.watch(apiServiceProvider);
+  final l10n = AppLocalizations.of(context)!;
+  final directTitle = l10n.directConnectionsTitle;
+  final hermesName = ref.watch(hermesActiveConnectionNameProvider);
+  final displayName = libreChatUser != null
+      ? (libreChatUser.displayName.isEmpty
+            ? l10n.libreChatTitle
+            : libreChatUser.displayName)
+      : hermesOnly
+      ? hermesName ?? kHermesDefaultConnectionName
+      : directPrimary && user == null
+      ? directTitle
+      : deriveUserDisplayName(user, fallback: l10n.userFallbackName);
+  // The button's initials and avatar stand for the same account as its
+  // name: LibreChat's, when it is in charge, over a Hermes connection.
+  final hermesShown = hermesOnly && libreChatUser == null;
+  final initial = hermesShown
+      ? hermesConnectionInitials(hermesName)
+      : directPrimary && user == null
+      ? directTitle.characters.first.toUpperCase()
+      : displayName.isEmpty
+      ? 'U'
+      : displayName.characters.first.toUpperCase();
+  // Open WebUI gives a user without a photo a grey silhouette; show their
+  // initials on a neutral disc instead, as iOS does for a contact. A
+  // LibreChat account in charge has no photo here, so it is drawn the same
+  // way, never with the parked Open WebUI user's photo.
+  final showsMonogram =
+      libreChatUser != null ||
+      (!hermesOnly &&
+          user != null &&
+          isDefaultProfileImageUrl(deriveUserProfileImage(user)));
+  final monogram = extractAvatarInitials(displayName);
+  final avatarUrl = hermesOnly || user == null || showsMonogram
+      ? null
+      : resolveUserAvatarUrlForUser(api, user);
+  final inlineAvatarBytes = _decodeDataImage(avatarUrl);
+  final rawNativeAvatarBytes = !raster
+      ? null
+      : hermesShown
+      ? ref.watch(_sidebarHermesAvatarBytesProvider).asData?.value
+      : inlineAvatarBytes ??
+            (api == null || avatarUrl == null || avatarUrl.isEmpty
+                ? null
+                : ref
+                      .watch(
+                        sidebarNativeAvatarBytesProvider((
+                          api: api,
+                          avatarUrl: avatarUrl,
+                        )),
+                      )
+                      .asData
+                      ?.value);
+  final nativeAvatarBytes = raster && showsMonogram
+      ? ref
+            .watch(
+              sidebarMonogramRasterProvider((
+                initials: monogram,
+                canvasExtent: TouchTarget.minimum,
+                diameter: _sidebarNativeProfileAvatarSize,
+                devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+                brightness: context.conduitTheme.isDark
+                    ? Brightness.dark
+                    : Brightness.light,
+              )),
+            )
+            .asData
+            ?.value
+      : rawNativeAvatarBytes == null
+      ? null
+      : ref
+            .watch(
+              sidebarNativeAvatarRasterProvider(
+                SidebarNativeAvatarRasterRequest(
+                  cacheKey:
+                      '${avatarUrl ?? 'hermes'}:'
+                      '${rawNativeAvatarBytes.length}:'
+                      '${identityHashCode(rawNativeAvatarBytes)}',
+                  bytes: rawNativeAvatarBytes,
+                  devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+                ),
+              ),
+            )
+            .asData
+            ?.value;
+
+  return (
+    showsMonogram: showsMonogram,
+    monogram: monogram,
+    avatarUrl: avatarUrl,
+    initial: initial,
+    nativeAvatarBytes: nativeAvatarBytes,
+  );
+}
+
+/// See [watchSidebarProfileImage].
+typedef SidebarProfileImage = ({
+  bool showsMonogram,
+  String monogram,
+  String? avatarUrl,
+  String initial,
+  Uint8List? nativeAvatarBytes,
+});
+
 class _SidebarProfileAppBarLeadingState
     extends ConsumerState<SidebarProfileAppBarLeading> {
   bool _openingProfile = false;
@@ -378,114 +506,26 @@ class _SidebarProfileAppBarLeadingState
 
   @override
   Widget build(BuildContext context) {
-    final user = resolveSidebarUser(ref);
-    final hermesOnly = ref.watch(hermesOnlyModeProvider);
-    final directPrimary =
-        ref.watch(preferredBackendProvider) == PreferredBackend.direct;
-    // With LibreChat in charge there is no Open WebUI user: the button
-    // stands for the LibreChat account.
-    final libreChatUser =
-        ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
-        ? ref.watch(primaryUserProvider)
-        : null;
-    if (user == null &&
-        !hermesOnly &&
-        !directPrimary &&
-        libreChatUser == null) {
-      return const SizedBox.shrink();
-    }
-
-    final api = ref.watch(apiServiceProvider);
+    final supportsNativeGlass = conduitSupportsNativeGlass();
+    final profile = watchSidebarProfileImage(
+      context,
+      ref,
+      raster: supportsNativeGlass,
+    );
+    if (profile == null) return const SizedBox.shrink();
+    final (
+      :showsMonogram,
+      :monogram,
+      :avatarUrl,
+      :initial,
+      :nativeAvatarBytes,
+    ) = profile;
     final l10n = AppLocalizations.of(context)!;
-    final directTitle = l10n.directConnectionsTitle;
-    final hermesName = ref.watch(hermesActiveConnectionNameProvider);
-    final displayName = libreChatUser != null
-        ? (libreChatUser.displayName.isEmpty
-              ? l10n.libreChatTitle
-              : libreChatUser.displayName)
-        : hermesOnly
-        ? hermesName ?? kHermesDefaultConnectionName
-        : directPrimary && user == null
-        ? directTitle
-        : deriveUserDisplayName(user, fallback: l10n.userFallbackName);
-    // The button's initials and avatar stand for the same account as its
-    // name: LibreChat's, when it is in charge, over a Hermes connection.
-    final hermesShown = hermesOnly && libreChatUser == null;
-    final initial = hermesShown
-        ? hermesConnectionInitials(hermesName)
-        : directPrimary && user == null
-        ? directTitle.characters.first.toUpperCase()
-        : displayName.isEmpty
-        ? 'U'
-        : displayName.characters.first.toUpperCase();
-    // Open WebUI gives a user without a photo a grey silhouette; show their
-    // initials on a neutral disc instead, as iOS does for a contact. A
-    // LibreChat account in charge has no photo here, so it is drawn the same
-    // way, never with the parked Open WebUI user's photo.
-    final showsMonogram =
-        libreChatUser != null ||
-        (!hermesOnly &&
-            user != null &&
-            isDefaultProfileImageUrl(deriveUserProfileImage(user)));
-    final monogram = extractAvatarInitials(displayName);
-    final avatarUrl = hermesOnly || user == null || showsMonogram
-        ? null
-        : resolveUserAvatarUrlForUser(api, user);
     final iconColor = context.conduitTheme.textPrimary;
     final useOpaqueFallback = conduitUsesOpaqueGlassFallback();
     final style = useOpaqueFallback
         ? AdaptiveButtonStyle.plain
         : AdaptiveButtonStyle.glass;
-    final inlineAvatarBytes = _decodeDataImage(avatarUrl);
-    final supportsNativeGlass = conduitSupportsNativeGlass();
-    final rawNativeAvatarBytes = !supportsNativeGlass
-        ? null
-        : hermesShown
-        ? ref.watch(_sidebarHermesAvatarBytesProvider).asData?.value
-        : inlineAvatarBytes ??
-              (api == null || avatarUrl == null || avatarUrl.isEmpty
-                  ? null
-                  : ref
-                        .watch(
-                          sidebarNativeAvatarBytesProvider((
-                            api: api,
-                            avatarUrl: avatarUrl,
-                          )),
-                        )
-                        .asData
-                        ?.value);
-    final nativeAvatarBytes = supportsNativeGlass && showsMonogram
-        ? ref
-              .watch(
-                sidebarMonogramRasterProvider((
-                  initials: monogram,
-                  canvasExtent: TouchTarget.minimum,
-                  diameter: _sidebarNativeProfileAvatarSize,
-                  devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-                  brightness: context.conduitTheme.isDark
-                      ? Brightness.dark
-                      : Brightness.light,
-                )),
-              )
-              .asData
-              ?.value
-        : rawNativeAvatarBytes == null
-        ? null
-        : ref
-              .watch(
-                sidebarNativeAvatarRasterProvider(
-                  SidebarNativeAvatarRasterRequest(
-                    cacheKey:
-                        '${avatarUrl ?? 'hermes'}:'
-                        '${rawNativeAvatarBytes.length}:'
-                        '${identityHashCode(rawNativeAvatarBytes)}',
-                    bytes: rawNativeAvatarBytes,
-                    devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-                  ),
-                ),
-              )
-              .asData
-              ?.value;
 
     Future<void> presentProfile() async {
       await Navigator.of(context).maybePop();

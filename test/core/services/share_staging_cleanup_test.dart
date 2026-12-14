@@ -9,31 +9,36 @@ import 'package:path/path.dart' as p;
 
 void main() {
   group('share staging path ownership', () {
-    test(
-      'deletes a regular UUID file in the exact native staging root',
-      () async {
-        final stagingDirectory = Directory(
-          p.join(Directory.systemTemp.path, 'conduit-native-paste'),
-        );
-        await stagingDirectory.create();
-        final file = File(
-          p.join(
-            stagingDirectory.path,
-            '123e4567-e89b-12d3-a456-426614174000-'
-            '${DateTime.now().microsecondsSinceEpoch}.png',
-          ),
-        );
-        await file.writeAsBytes([1, 2, 3]);
-        addTearDown(() async {
-          if (await file.exists()) await file.delete();
-        });
+    for (final root in [
+      'conduit-native-paste',
+      nativePickStagingDirectoryName,
+    ]) {
+      test(
+        'deletes a regular UUID file in the exact native staging root $root',
+        () async {
+          final stagingDirectory = Directory(
+            p.join(Directory.systemTemp.path, root),
+          );
+          await stagingDirectory.create();
+          final file = File(
+            p.join(
+              stagingDirectory.path,
+              '123e4567-e89b-12d3-a456-426614174000-'
+              '${DateTime.now().microsecondsSinceEpoch}.png',
+            ),
+          );
+          await file.writeAsBytes([1, 2, 3]);
+          addTearDown(() async {
+            if (await file.exists()) await file.delete();
+          });
 
-        expect(await isShareStagingPath(file.path), isTrue);
-        await deleteShareStagingFile(file.path);
+          expect(await isShareStagingPath(file.path), isTrue);
+          await deleteShareStagingFile(file.path);
 
-        expect(await file.exists(), isFalse);
-      },
-    );
+          expect(await file.exists(), isFalse);
+        },
+      );
+    }
 
     test('reports an injected owned-file delete failure', () async {
       final stagingDirectory = Directory(

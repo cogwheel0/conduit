@@ -37,13 +37,16 @@ import 'package:conduit_core/sync/id_remapper.dart';
 class OutboxTaskQueueMigrator {
   OutboxTaskQueueMigrator({
     required AppDatabase db,
-    required HiveBoxes hiveBoxes,
+    HiveBoxes? hiveBoxes,
+    Future<HiveBoxes> Function()? openHiveBoxes,
     required ConversationLocks chatLocks,
     required SyncClock clock,
     String Function() resolveDefaultModel = _emptyModel,
     Uuid uuid = const Uuid(),
-  }) : _db = db,
+  }) : assert(hiveBoxes != null || openHiveBoxes != null),
+       _db = db,
        _boxes = hiveBoxes,
+       _openBoxes = openHiveBoxes,
        _chatLocks = chatLocks,
        _clock = clock,
        _resolveDefaultModel = resolveDefaultModel,
@@ -61,11 +64,15 @@ class OutboxTaskQueueMigrator {
   static String _emptyModel() => '';
 
   final AppDatabase _db;
-  final HiveBoxes _boxes;
+  HiveBoxes? _boxes;
+  final Future<HiveBoxes> Function()? _openBoxes;
   final ConversationLocks _chatLocks;
   final SyncClock _clock;
   final String Function() _resolveDefaultModel;
   final Uuid _uuid;
+
+  Future<HiveBoxes> _resolveBoxes() async =>
+      _boxes ??= await _openBoxes!.call();
 
   /// Migrates eligible queued/running tasks into the outbox, exactly once.
   ///
@@ -78,10 +85,11 @@ class OutboxTaskQueueMigrator {
       return const TaskQueueMigrationReport(alreadyMigrated: true);
     }
 
-    final taskQueueKeyPresent = _boxes.caches.containsKey(
+    final boxes = await _resolveBoxes();
+    final taskQueueKeyPresent = boxes.caches.containsKey(
       HiveStoreKeys.taskQueue,
     );
-    final raw = _readRawTasks();
+    final raw = _readRawTasks(boxes);
     if (raw == null) {
       // Clean install: no persisted queue exists after the app-level
       // SharedPreferences→Hive migration has already run, so mark this per-server
@@ -143,7 +151,7 @@ class OutboxTaskQueueMigrator {
 
     // All eligible tasks converted: commit the flag, then purge the Hive key.
     await _db.syncMetaDao.setValue(migratedFlagKey, '1');
-    await _boxes.caches.delete(HiveStoreKeys.taskQueue);
+    await boxes.caches.delete(HiveStoreKeys.taskQueue);
 
     DebugLogger.log(
       'task-queue migration complete',
@@ -172,8 +180,8 @@ class OutboxTaskQueueMigrator {
   /// queue an app build persisted as a JSON-encoded string MUST be parsed here;
   /// returning an empty list for it would silently DROP every queued send
   /// (§9.2 / D-09 data loss).
-  List<Map<String, dynamic>>? _readRawTasks() {
-    final stored = _boxes.caches.get(HiveStoreKeys.taskQueue);
+  List<Map<String, dynamic>>? _readRawTasks(HiveBoxes boxes) {
+    final stored = boxes.caches.get(HiveStoreKeys.taskQueue);
     if (stored == null) return null;
     List? rawList;
     if (stored is List) {

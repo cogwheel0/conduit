@@ -1030,6 +1030,7 @@ void main() {
         expect(find.text(_en.chatSettingsOwnerChanged), findsOneWidget);
         // Still open, still holding what was typed, and nothing was written.
         expect(find.text(_en.chatSettingsTitle), findsOneWidget);
+        expect(saveEnabled(tester), isTrue);
         expect(
           tester
               .widget<TextField>(

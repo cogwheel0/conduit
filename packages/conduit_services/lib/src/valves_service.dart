@@ -34,6 +34,11 @@ final class ValvesService {
 
   final ProviderContainer _container;
 
+  /// The sign-in each target's form was last read for: an identity, never a
+  /// credential. A save names only the target, so without this a form read
+  /// for one account would be saved into the next one that has the target.
+  final _readFor = <(ValveTargetKind, String), Object>{};
+
   /// What the chat's model, tools and filters offer personal valves for.
   Future<ValveTargets> targets(ValveTargetsQuery query) async {
     // Read for the account in use now: once another is, the targets (its
@@ -103,10 +108,15 @@ final class ValvesService {
       id: ref.id,
       label: ref.label,
     );
-    return _withEditor(
+    final session = _container.read(openWebUiAuthSessionEpochProvider);
+    final document = await _withEditor(
       target,
       (editor, state, current) async => _document(target, state),
     );
+    if (document.phase == ValvesPhase.ready) {
+      _readFor[(ref.kind, ref.id)] = session;
+    }
+    return document;
   }
 
   Future<ValvesDocument> save(ValvesSave request) async {
@@ -115,6 +125,17 @@ final class ValvesService {
       id: request.id,
       label: request.label,
     );
+    if (!identical(
+      _readFor[(request.kind, request.id)],
+      _container.read(openWebUiAuthSessionEpochProvider),
+    )) {
+      return ValvesDocument(
+        kind: request.kind,
+        id: request.id,
+        label: request.label,
+        phase: ValvesPhase.ownerChanged,
+      );
+    }
     return _withEditor(target, (editor, state, current) async {
       final document = state.document;
       if (state.phase != PersonalValvesPhase.ready || document == null) {

@@ -1,0 +1,342 @@
+{
+  "about": "Shared cases for an answer's footer actions (the core's assistantFooterActions): which actions it offers, in order, and which are enabled. Each case changes some facts from base. responseCompleted: the shown answer is finished. uiStreaming: the row is drawn as still streaming. rowStreaming: the message's own streaming flag. chatStreaming: a reply runs in the chat. readOnly: a chat shared by another user, or a Hermes session another app owns. voiceReply: a voice call's reply. allowsRegenerate: not a coding agent's chat or answer. regenerateAvailable, copyAvailable, deleteAvailable: the page offers those (delete is off in a LibreChat chat). hasError: the shown answer stored an error. hasText: its text is not blank. textLooksLikeError: its text reads as an error (assistantContentLooksLikeError; error_wording.json holds that rule). ttsInitialized and ttsAvailable: the speech engine's state; ttsActiveHere: read-aloud is on this answer; ttsPlaying: read-aloud is speaking, paused or loading; preparingTts: the answer's text is being prepared for it. mergeRunningHere and canMerge: Merge Responses (Open WebUI Advanced). hasUsageReport: token usage was reported. canFork: Fork Chat is offered. hermesBranch and hermesUndo: the Hermes history actions. previewingVersion: an earlier version is on screen. hasShareableText: there is text to share. rejectsReasoningEffort: the error was the model refusing the reasoning effort it was sent. Expected lists each action's id, whether it is enabled, and stop (read-aloud shows Stop). The page lays them out with messageActionLayout. Every text is invented.",
+  "base": {
+    "responseCompleted": true,
+    "uiStreaming": false,
+    "rowStreaming": false,
+    "chatStreaming": false,
+    "readOnly": false,
+    "voiceReply": false,
+    "allowsRegenerate": true,
+    "regenerateAvailable": true,
+    "copyAvailable": true,
+    "deleteAvailable": true,
+    "hasError": false,
+    "hasText": true,
+    "textLooksLikeError": false,
+    "hasMessageId": true,
+    "ttsInitialized": true,
+    "ttsAvailable": true,
+    "ttsActiveHere": false,
+    "ttsPlaying": false,
+    "preparingTts": false,
+    "mergeRunningHere": false,
+    "canMerge": false,
+    "hasUsageReport": false,
+    "canFork": false,
+    "hermesBranch": false,
+    "hermesUndo": false,
+    "previewingVersion": false,
+    "hasShareableText": true,
+    "rejectsReasoningEffort": false
+  },
+  "cases": [
+    {
+      "name": "Open WebUI, Direct and Apple: a finished answer",
+      "facts": {},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "regenerate", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "LibreChat: no Delete, which its server would undo",
+      "facts": {"deleteAvailable": false},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "regenerate", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "an answer still being written: only Delete is enabled",
+      "facts": {"responseCompleted": false, "uiStreaming": true, "rowStreaming": true, "chatStreaming": true},
+      "expected": [
+        {"id": "copy", "enabled": false, "stop": false},
+        {"id": "tts", "enabled": false, "stop": false},
+        {"id": "regenerate", "enabled": false, "stop": false},
+        {"id": "share", "enabled": false, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "an answer finished while its stream is still closing can be regenerated",
+      "facts": {"rowStreaming": true, "chatStreaming": true},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "regenerate", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "an earlier answer waits while another reply runs in the chat",
+      "facts": {"chatStreaming": true},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "regenerate", "enabled": false, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "an answer with an error offers Retry",
+      "facts": {"hasError": true},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "retry", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "an answer whose text reads as an error offers Retry without any stored error",
+      "facts": {"textLooksLikeError": true},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "retry", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "Open WebUI and Direct: a reasoning effort the model refused offers a retry without it",
+      "facts": {"hasError": true, "rejectsReasoningEffort": true},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "retry", "enabled": true, "stop": false},
+        {"id": "retry-without-effort", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "a refused reasoning effort is not offered while the answer cannot be regenerated",
+      "facts": {"hasError": true, "rejectsReasoningEffort": true, "chatStreaming": true},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "retry", "enabled": false, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "kept odd case: a read-only chat offers a retry without reasoning effort but not Retry",
+      "facts": {"readOnly": true, "hasError": true, "rejectsReasoningEffort": true},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "retry-without-effort", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "Open WebUI shared chat or another app's Hermes session: read-only",
+      "facts": {"readOnly": true},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "a voice call's reply is not regenerated",
+      "facts": {"voiceReply": true},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "Open WebUI: a coding agent's answer is not regenerated, nor retried without effort",
+      "facts": {"allowsRegenerate": false, "hasError": true, "rejectsReasoningEffort": true},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "Regenerate without a handler is shown disabled",
+      "facts": {"regenerateAvailable": false},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "regenerate", "enabled": false, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "Copy without a handler is shown disabled",
+      "facts": {"copyAvailable": false},
+      "expected": [
+        {"id": "copy", "enabled": false, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "regenerate", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "read-aloud speaking this answer shows Stop",
+      "facts": {"ttsActiveHere": true, "ttsPlaying": true},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": true},
+        {"id": "regenerate", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "read-aloud speaking another answer leaves this one's Listen",
+      "facts": {"ttsPlaying": true},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "regenerate", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "read-aloud of a streaming answer can still be stopped",
+      "facts": {"responseCompleted": false, "uiStreaming": true, "rowStreaming": true, "chatStreaming": true, "ttsActiveHere": true, "ttsPlaying": true},
+      "expected": [
+        {"id": "copy", "enabled": false, "stop": false},
+        {"id": "tts", "enabled": true, "stop": true},
+        {"id": "regenerate", "enabled": false, "stop": false},
+        {"id": "share", "enabled": false, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "kept odd case: while its text is prepared, read-aloud shows Stop, disabled",
+      "facts": {"preparingTts": true},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": false, "stop": true},
+        {"id": "regenerate", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "a speech engine found unavailable disables Listen",
+      "facts": {"ttsAvailable": false},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": false, "stop": false},
+        {"id": "regenerate", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "a speech engine not started yet still offers Listen",
+      "facts": {"ttsInitialized": false, "ttsAvailable": false},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "regenerate", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "an empty answer offers no Listen and no Share",
+      "facts": {"hasShareableText": false, "hasText": false},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "regenerate", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "an answer without an id offers no Listen",
+      "facts": {"hasMessageId": false},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "regenerate", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "Open WebUI Advanced: Merge Responses, then Stop Merging while it runs",
+      "facts": {"canMerge": true},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "regenerate", "enabled": true, "stop": false},
+        {"id": "merge", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "Open WebUI Advanced: a running merge shows Stop Merging in Merge's place",
+      "facts": {"canMerge": true, "mergeRunningHere": true},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "regenerate", "enabled": true, "stop": false},
+        {"id": "stop-merge", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "Open WebUI and LibreChat: usage and Fork Chat",
+      "facts": {"hasUsageReport": true, "canFork": true},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "regenerate", "enabled": true, "stop": false},
+        {"id": "usage", "enabled": true, "stop": false},
+        {"id": "fork", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "Hermes: branch and undo from the stored reply",
+      "facts": {"hermesBranch": true, "hermesUndo": true},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "regenerate", "enabled": true, "stop": false},
+        {"id": "hermes-branch", "enabled": true, "stop": false},
+        {"id": "hermes-undo", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    },
+    {
+      "name": "Hermes: an earlier version on screen is not branched from, but undo stays",
+      "facts": {"hermesBranch": true, "hermesUndo": true, "previewingVersion": true},
+      "expected": [
+        {"id": "copy", "enabled": true, "stop": false},
+        {"id": "tts", "enabled": true, "stop": false},
+        {"id": "regenerate", "enabled": true, "stop": false},
+        {"id": "hermes-undo", "enabled": true, "stop": false},
+        {"id": "share", "enabled": true, "stop": false},
+        {"id": "delete", "enabled": true, "stop": false}
+      ]
+    }
+  ]
+}

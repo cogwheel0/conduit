@@ -12,13 +12,12 @@ pub mod prefs;
 use std::sync::OnceLock;
 
 use gpui_kit::component::{Theme, ThemeMode};
-use gpui_kit::{App, Global, Hsla, Pixels, SharedString, px, rgb};
+use gpui_kit::{App, BoxShadow, Global, Hsla, Pixels, SharedString, point, px, rgb};
 
 pub use contrast::{composite, contrast_ratio, mix, with_alpha};
 pub use palette::{ColorTokens, Palette, PaletteSet, PaletteVariant, SurfaceTokens};
 pub use prefs::{
-    AccentPolicy, Density, DesignPrefs, Metrics, SidebarStyle, ToolbarLayout, UserMessageStyle,
-    VARIANT_KEYS,
+    AccentPolicy, Density, DesignPrefs, Metrics, SidebarStyle, UserMessageStyle, VARIANT_KEYS,
 };
 
 /// The UI font: SF Pro, through the system font alias (Windows' message
@@ -150,6 +149,9 @@ const MONO_WORDS: &[&str] = &[
 
 /// macOS's default accent (blue), used when the system colour can't be read.
 pub const DEFAULT_SYSTEM_ACCENT: u32 = 0x007AFF;
+/// GNOME's default accent (Adwaita blue), used on Linux when the desktop
+/// reports none (GNOME before 47 has no accent setting).
+pub const LINUX_DEFAULT_ACCENT: u32 = 0x3584E4;
 /// How far raised content moves from the column toward the text colour in
 /// dark mode: Conduit's #000 column and #ECECEC text give #181818.
 pub const DARK_RAISED_LIFT: f32 = DARK_RAMP[1];
@@ -197,7 +199,7 @@ pub struct Roles {
     pub sidebar_text: Hsla,
     pub sidebar_text_subtle: Hsla,
     /// Secondary text on a selected row (a date, a badge): AA on the
-    /// selection fill.
+    /// selection fill, on every layer a list draws it on.
     pub selected_text_subtle: Hsla,
     /// Raised content inside a frame: code blocks, disclosures, cards.
     pub raised: Hsla,
@@ -211,15 +213,28 @@ pub struct Roles {
     pub overlay_hover: Hsla,
     /// Row hover (translucent, works on any layer).
     pub hover: Hsla,
-    /// Selected row fill.
+    /// Selected row fill on the page: a wash of the text colour (8% / 13%).
     pub selected: Hsla,
+    /// Selected row fill on the sidebar's material (SPEC `sel-material`,
+    /// 10% / 14%): a little heavier, as the material is busier than the page.
+    pub selected_material: Hsla,
+    /// What a pressed row or ghost control shows (SPEC `press`, text at
+    /// 13% / 19%).
+    pub pressed: Hsla,
     /// Icon colour on a selected row.
     pub selected_icon: Hsla,
     /// Focus ring and focused border.
     pub focus: Hsla,
-    /// Fill of a checked switch, the chosen segment, a selected radio.
+    /// Fill of a checked control drawn by Conduit (a ticked row in
+    /// selection mode, a progress bar).
     pub checked: Hsla,
     pub checked_foreground: Hsla,
+    /// The native-style controls' "on" colour (a switch's track, a ticked
+    /// checkbox, a chosen radio, a slider's filled part): the system accent
+    /// on the Mac (the maintainer's answer 1), the palette's checked colour
+    /// elsewhere. Nothing else in the app reads it.
+    pub control_accent: Hsla,
+    pub control_accent_foreground: Hsla,
     /// Text selection highlight.
     pub text_selection: Hsla,
     pub border: Hsla,
@@ -229,6 +244,18 @@ pub struct Roles {
     /// The strong colour: send button, primary buttons.
     pub primary: Hsla,
     pub primary_foreground: Hsla,
+    /// The strong colour under the pointer and pressed (SPEC
+    /// `primary-hover` #2A2A2A / #D6D6D6, `primary-press` #3D3D3D /
+    /// #C2C2C2): moved toward the page.
+    pub primary_hover: Hsla,
+    pub primary_pressed: Hsla,
+    /// The send disc with nothing to send, and its arrow (SPEC
+    /// `disc-empty`).
+    pub disc_empty: Hsla,
+    pub disc_empty_glyph: Hsla,
+    /// The half-point rule between a grouped card's rows (SPEC
+    /// `separator`).
+    pub separator: Hsla,
     pub secondary: Hsla,
     pub secondary_foreground: Hsla,
     /// User message bubble fill (`user=bubble`).
@@ -259,9 +286,96 @@ pub struct ConduitTheme {
     pub metrics: Metrics,
     pub system_accent: Hsla,
     pub roles: Roles,
+    /// Drawn as the Mac draws it (glass, the accent on native controls), or
+    /// as Windows and Linux do.
+    pub mac: bool,
 }
 
 impl Global for ConduitTheme {}
+
+/// A half-point line: glass edges, cards, Settings rows' separators.
+pub const HAIRLINE: f32 = 0.5;
+
+/// How opaque glass's tint is over its backdrop blur (SPEC.md: `glass` is
+/// `#FFFFFFC7 / #1C1C1EC7`, 199 / 255).
+pub const GLASS_TINT: f32 = 199. / 255.;
+
+/// Whether GPUI can blur what lies behind one element. GPUI Kit 0.9 blurs
+/// only a whole window's background, so glass is drawn as its tint over
+/// the page, opaque (how it reads over the page, which is where the
+/// component sheet draws every resting glass control). When GPUI gains a
+/// backdrop blur, the tint goes translucent over it here.
+pub const BACKDROP_BLUR: bool = false;
+
+/// The radii of the component sheet, in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Radii {
+    /// Buttons, fields, pop-ups (macOS-sized).
+    pub control: f32,
+    /// Sidebar and list rows' highlights (12 at Comfortable).
+    pub row: f32,
+    /// Code cards and tables.
+    pub code: f32,
+    /// Grouped cards, toasts, approval cards.
+    pub card: f32,
+    /// Menus, the model picker, the palette.
+    pub overlay: f32,
+    /// The user's bubble (20 at Comfortable).
+    pub bubble: f32,
+    /// The composer capsule on one line (27 at Comfortable; 20 once it
+    /// holds more than one line).
+    pub composer: f32,
+    /// The title block, model rows, palette rows.
+    pub title_block: f32,
+    /// Key-caps.
+    pub keycap: f32,
+}
+
+/// What glass is drawn as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlassKind {
+    /// The Mac: the glass tint (over a backdrop blur once GPUI has one, see
+    /// [`BACKDROP_BLUR`]), a half-point glass line, the glass shadows.
+    Tinted,
+    /// Windows, GNOME (and Reduce Transparency): the opaque `card` grey, a
+    /// half-point border, one soft shadow. The maintainer's answer 6.
+    Opaque,
+}
+
+/// The glass recipe, resolved for one theme: round glass buttons, the
+/// glass pair, the composer, the backend switcher, toasts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Glass {
+    pub kind: GlassKind,
+    /// Fill at rest, and under the pointer.
+    pub fill: Hsla,
+    pub hover: Hsla,
+    /// The edge, drawn [`HAIRLINE`] wide.
+    pub border: Hsla,
+    pub shadow: Vec<BoxShadow>,
+}
+
+/// SPEC.md's shadow colours: `shadow`, `shadow-soft`, `shadow-overlay`.
+pub fn shadow_tone(dark: bool) -> Hsla {
+    with_alpha(rgb(0x000000).into(), if dark { 0.50 } else { 0.10 })
+}
+pub fn shadow_soft_tone(dark: bool) -> Hsla {
+    with_alpha(rgb(0x000000).into(), if dark { 0.35 } else { 0.04 })
+}
+pub fn shadow_overlay_tone(dark: bool) -> Hsla {
+    with_alpha(rgb(0x000000).into(), if dark { 0.60 } else { 0.12 })
+}
+
+/// One drop shadow, `y` down with `blur`, in `color`.
+pub fn drop_shadow(y: f32, blur: f32, color: Hsla) -> BoxShadow {
+    BoxShadow {
+        color,
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(0.),
+        inset: false,
+    }
+}
 
 impl ConduitTheme {
     /// Resolves `palette_id` (falling back to Conduit's own) in one mode.
@@ -297,7 +411,67 @@ impl ConduitTheme {
             prefs,
             metrics: Metrics::for_density(prefs.density),
             system_accent,
+            // Native controls wear the system accent on every OS (Windows'
+            // and the desktop portal's accent off the Mac).
             roles,
+            mac,
+        }
+    }
+
+    /// The component sheet's radii, at this density.
+    pub fn radii(&self) -> Radii {
+        let comfortable = self.prefs.density == Density::Comfortable;
+        Radii {
+            control: 6.,
+            row: if comfortable { 12. } else { 10. },
+            code: self.radius.clamp(6., 12.),
+            card: 12.,
+            overlay: (self.radius + 2.).clamp(8., 14.),
+            bubble: if comfortable { 20. } else { 18. },
+            composer: if comfortable { 27. } else { 22. },
+            title_block: 8.,
+            keycap: 5.,
+        }
+    }
+
+    /// The glass recipe for this theme ([`Glass`]): tinted on the Mac,
+    /// opaque on Windows and Linux.
+    pub fn glass(&self) -> Glass {
+        let dark = self.dark;
+        let page = self.surfaces.panel;
+        if self.mac {
+            let tint: Hsla = rgb(if dark { 0x1C1C1E } else { 0xFFFFFF }).into();
+            let hover: Hsla = rgb(if dark { 0x2A2A2C } else { 0xF4F4F4 }).into();
+            let over = |c: Hsla, a: f32| {
+                if BACKDROP_BLUR {
+                    with_alpha(c, a)
+                } else {
+                    composite(with_alpha(c, a), page)
+                }
+            };
+            Glass {
+                kind: GlassKind::Tinted,
+                fill: over(tint, GLASS_TINT),
+                hover: over(hover, 224. / 255.),
+                border: if dark {
+                    with_alpha(rgb(0xFFFFFF).into(), 0.12)
+                } else {
+                    with_alpha(rgb(0x000000).into(), 0.10)
+                },
+                shadow: vec![
+                    drop_shadow(4., 16., shadow_tone(dark)),
+                    drop_shadow(1., 4., shadow_soft_tone(dark)),
+                ],
+            }
+        } else {
+            let fill = self.colors.card;
+            Glass {
+                kind: GlassKind::Opaque,
+                fill,
+                hover: composite(self.roles.hover, fill),
+                border: self.colors.border,
+                shadow: vec![drop_shadow(1., 3., shadow_soft_tone(dark))],
+            }
         }
     }
 
@@ -325,8 +499,9 @@ impl ConduitTheme {
             } else {
                 (
                     // A wash of the text colour, as the phone highlights a
-                    // selected row: never an accent, in any palette.
-                    with_alpha(c.foreground, if dark { 0.14 } else { 0.12 }),
+                    // selected row: never an accent, in any palette (the
+                    // component sheet's 8% / 13%).
+                    with_alpha(c.foreground, if dark { 0.13 } else { 0.08 }),
                     c.foreground,
                     mix(c.ring, c.foreground, 0.25),
                     c.primary,
@@ -361,6 +536,7 @@ impl ConduitTheme {
         // palette's own grey, its lightness moved only as far as that needs
         // (same hue and saturation). The palette files stay as they are.
         let raised = composite(raised_fill, s.panel);
+        let primary = legible_fill(c.primary, c.primary_foreground, 4.5);
         let content_layers = [
             s.panel,
             s.window,
@@ -411,7 +587,26 @@ impl ConduitTheme {
             .iter()
             .map(|bg| composite(selected, *bg))
             .collect();
-        let selected_text_subtle = legible_lightness(sidebar_text_subtle, &on_selection, dark, 4.5);
+        let selected_material = if system {
+            selected
+        } else {
+            with_alpha(c.foreground, if dark { 0.14 } else { 0.10 })
+        };
+        // A selected row's secondary text, judged on the selection wherever
+        // a list draws one (the sidebar, Settings' sidebar on its own fill,
+        // the Notes list on the page, the palette): a pale or warm accent
+        // lightens the wash, so its date moves toward the row's text.
+        let list_layers = [s.panel, if dark { s.panel } else { s.window }, overlay];
+        let every_selection: Vec<Hsla> = (on_selection.iter().copied())
+            .chain(list_layers.iter().map(|bg| composite(selected, *bg)))
+            .chain(
+                sidebar_layers
+                    .iter()
+                    .map(|bg| composite(selected_material, *bg)),
+            )
+            .collect();
+        let selected_text_subtle =
+            legible_lightness(sidebar_text_subtle, &every_selection, dark, 4.5);
         let all_sidebar: Vec<Hsla> = sidebar_layers
             .iter()
             .chain(on_selection.iter())
@@ -450,16 +645,40 @@ impl ConduitTheme {
             overlay_hover,
             hover,
             selected,
+            selected_material,
+            pressed: with_alpha(c.foreground, if dark { 0.19 } else { 0.13 }),
             selected_icon,
             focus,
             checked,
             checked_foreground,
+            // The system accent: [`Self::new_on`] keeps it on the Mac only.
+            // A white mark reads at 3:1 on it whatever accent the user
+            // picked (a yellow one darkens).
+            control_accent: legible_fill(accent, rgb(0xffffff).into(), 3.0),
+            control_accent_foreground: rgb(0xffffff).into(),
             text_selection,
             border: c.border,
             border_strong: s.border_hover,
             divider: c.border,
-            primary: legible_fill(c.primary, c.primary_foreground, 4.5),
+            primary,
             primary_foreground: c.primary_foreground,
+            primary_hover: mix(primary, s.panel, if dark { 0.093 } else { 0.165 }),
+            primary_pressed: mix(primary, s.panel, if dark { 0.178 } else { 0.24 }),
+            disc_empty: if dark {
+                rgb(0x48484C).into()
+            } else {
+                rgb(0xB4B4B8).into()
+            },
+            disc_empty_glyph: if dark {
+                rgb(0x1C1C1E).into()
+            } else {
+                rgb(0xFFFFFF).into()
+            },
+            separator: if dark {
+                mix(s.panel, c.foreground, 0.155)
+            } else {
+                c.border
+            },
             secondary: c.secondary,
             secondary_foreground: c.secondary_foreground,
             // The phone's user bubble: the card tone in light, the muted
@@ -492,10 +711,10 @@ impl ConduitTheme {
         px(6.)
     }
 
-    /// Radius for sidebar and list rows: a little rounder than controls,
-    /// as the phone's row highlights.
+    /// Radius for sidebar and list rows' highlights ([`Radii::row`]: 10,
+    /// 12 at Comfortable).
     pub fn row_radius(&self) -> Pixels {
-        px(7.)
+        px(self.radii().row)
     }
 
     /// Radius for cards, disclosures and code blocks.
@@ -609,7 +828,8 @@ impl ConduitTheme {
         t.scrollbar_thumb_hover = with_alpha(c.foreground, if self.dark { 0.42 } else { 0.36 });
         t.switch = c.input;
         t.switch_thumb = rgb(0xffffff).into();
-        t.slider_bar = r.checked;
+        // A slider is a native-style control: the accent on the Mac.
+        t.slider_bar = r.control_accent;
         t.slider_thumb = rgb(0xffffff).into();
         t.progress_bar = r.checked;
         t.skeleton = c.muted;
@@ -729,34 +949,64 @@ pub fn install(theme: ConduitTheme, cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// Rich text as Kit draws it, but with tables in hairlines: a quiet header
-/// fill and a rule between rows, no box around the table and no column
-/// lines, as Notes and Pages draw a simple table. (Kit installs its own
+/// Between an answer's paragraphs, lists and other blocks (SPEC: 10).
+pub const PARAGRAPH_GAP: f32 = 10.;
+
+/// Rich text as SPEC's Answer text styles draw it (Kit installs its own
 /// defaults on every theme change; this replaces only their style, keeping
-/// its code highlighter and text-colour inheritance.)
+/// its code highlighter and text-colour inheritance):
+/// - headings semibold at Kit's sizes for their level (Notes' editor
+///   draws its headings with this style too, so one fixed size would flatten
+///   its levels);
+/// - inline code as a chip: mono at body − 1.5 on the `chip` wash, padded
+///   1 × 5, radius 5;
+/// - a quote behind a 2 pt rule in the strong border tone, 12 in, in the
+///   secondary tone;
+/// - tables in a 0.5 frame with radius 10, cells 7 × 12 at 13, the header
+///   row on the card tone in semibold, no column lines.
 fn install_text_defaults(theme: &ConduitTheme, cx: &mut App) {
     use gpui_kit::{HighlightStyle, StyleRefinement, Styled as _};
     let kit = Theme::global(cx).clone();
-    let radius = theme.card_radius();
-    let mut corners = StyleRefinement::default();
-    corners.corner_radii.top_left = Some(radius.into());
-    corners.corner_radii.top_right = Some(radius.into());
-    corners.corner_radii.bottom_left = Some(radius.into());
-    corners.corner_radii.bottom_right = Some(radius.into());
-    let code_block = corners.clone();
-    let mut table = corners;
-    table.border_widths.top = Some(px(0.).into());
-    table.border_widths.right = Some(px(0.).into());
-    table.border_widths.bottom = Some(px(0.).into());
-    table.border_widths.left = Some(px(0.).into());
+    let r = theme.roles;
+    let m = theme.metrics;
+    let rounded = |radius: f32| {
+        let mut corners = StyleRefinement::default();
+        corners.corner_radii.top_left = Some(px(radius).into());
+        corners.corner_radii.top_right = Some(px(radius).into());
+        corners.corner_radii.bottom_left = Some(px(radius).into());
+        corners.corner_radii.bottom_right = Some(px(radius).into());
+        corners
+    };
+    let code_block = rounded(f32::from(theme.card_radius()));
+    let mut table = rounded(theme.radii().code);
+    let hairline = px(HAIRLINE);
+    table.border_widths.top = Some(hairline.into());
+    table.border_widths.right = Some(hairline.into());
+    table.border_widths.bottom = Some(hairline.into());
+    table.border_widths.left = Some(hairline.into());
+    table.border_color = Some(r.border);
     let cell = StyleRefinement {
         border_color: Some(with_alpha(kit.border, 0.)),
         ..Default::default()
-    };
+    }
+    .px(px(12.))
+    .py(px(7.))
+    .text_size(px(m.control));
     let head = StyleRefinement::default()
-        .bg(kit.table_head)
-        .text_color(kit.table_head_foreground)
+        .bg(theme.colors.card)
+        .text_color(r.text)
         .font_weight(gpui_kit::FontWeight::SEMIBOLD);
+    let chip = StyleRefinement::default()
+        .font_family(mono_font())
+        .text_size(px(m.body - 1.5))
+        .bg(with_alpha(r.text, if theme.dark { 0.14 } else { 0.07 }))
+        .px(px(5.))
+        .py(px(1.))
+        .rounded(px(5.));
+    let quote = StyleRefinement::default()
+        .border_color(r.border_strong)
+        .pl(px(12.))
+        .text_color(r.text_subtle);
     let style = gpui_kit::base::TextViewStyle::default()
         .with_foreground(kit.foreground)
         .with_muted_foreground(kit.muted_foreground)
@@ -764,14 +1014,20 @@ fn install_text_defaults(theme: &ConduitTheme, cx: &mut App) {
         .with_selection(kit.selection)
         .with_code_background(kit.muted)
         .with_border(kit.border)
+        // SPEC: 10 between blocks (Kit's gap is in rems of the window's
+        // 16 pt rem).
+        .with_paragraph_gap(gpui_kit::rems(PARAGRAPH_GAP / 16.))
+        .with_heading(|_| StyleRefinement::default().font_weight(gpui_kit::FontWeight::SEMIBOLD))
         .with_code_block(code_block)
         .with_table(table)
         .with_table_head(head)
         .with_table_cell(cell)
         .with_inline_code(HighlightStyle {
-            background_color: Some(kit.accent),
+            background_color: Some(with_alpha(r.text, if theme.dark { 0.14 } else { 0.07 })),
             ..Default::default()
         })
+        .with_inline_code_style(chip)
+        .with_blockquote_style(quote)
         .with_dark(theme.dark);
     gpui_kit::base::TextViewDefaults::global(cx)
         .with_style(style)

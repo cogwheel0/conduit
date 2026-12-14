@@ -197,7 +197,9 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     });
     new_chat(cx).await;
     let hidden = wait_until(cx, Duration::from_secs(15), |cx| {
-        pane(cx).is_some_and(|p| !p.read(cx).settings_offer.chat_settings)
+        pane(cx).is_some_and(|p| {
+            p.read(cx).settings_offer.chat_settings == conduit_protocol::ChatSettingsEntry::None
+        })
     })
     .await;
     pass &= ok(
@@ -215,7 +217,9 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
         s.update(cx, |s, cx| s.refresh(cx));
     });
     let offered = wait_until(cx, Duration::from_secs(15), |cx| {
-        pane(cx).is_some_and(|p| p.read(cx).settings_offer.chat_settings)
+        pane(cx).is_some_and(|p| {
+            p.read(cx).settings_offer.chat_settings != conduit_protocol::ChatSettingsEntry::None
+        })
     })
     .await;
     pass &= ok("with Advanced on, Chat Settings is offered", offered);
@@ -613,7 +617,9 @@ async fn new_chat_settings(log: &Path, dir: &Path, cx: &mut AsyncApp) -> (bool, 
     let mut pass = true;
     new_chat(cx).await;
     let offered = wait_until(cx, Duration::from_secs(15), |cx| {
-        pane(cx).is_some_and(|p| p.read(cx).settings_offer.chat_settings)
+        pane(cx).is_some_and(|p| {
+            p.read(cx).settings_offer.chat_settings != conduit_protocol::ChatSettingsEntry::None
+        })
     })
     .await;
     pass &= ok("a new chat offers Chat Settings (Advanced on)", offered);

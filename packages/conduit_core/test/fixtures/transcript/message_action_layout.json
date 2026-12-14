@@ -1,0 +1,61 @@
+{
+  "about": "Shared cases for how an answer's footer actions are laid out (the core's messageActionLayout): available lists the actions offered now, by id, in the footer's order; preferred is Settings › Chats › Message Actions (null: the automatic layout, three inline, Share, Delete and the Hermes history actions in More); inline and more are the expected split, in order. The desktop mirrors these cases in its own message action layout tests.",
+  "cases": [
+    {
+      "name": "automatic: the first three that are not overflow-only",
+      "available": ["copy", "regenerate", "merge", "usage", "fork", "share", "delete"],
+      "preferred": null,
+      "inline": ["copy", "regenerate", "merge"],
+      "more": ["usage", "fork", "share", "delete"]
+    },
+    {
+      "name": "automatic: Share and Delete stay in More with room to spare",
+      "available": ["copy", "share", "delete"],
+      "preferred": null,
+      "inline": ["copy"],
+      "more": ["share", "delete"]
+    },
+    {
+      "name": "automatic: Hermes history actions are overflow-only",
+      "available": ["copy", "hermes-branch", "hermes-undo", "usage"],
+      "preferred": null,
+      "inline": ["copy", "usage"],
+      "more": ["hermes-branch", "hermes-undo"]
+    },
+    {
+      "name": "chosen: exactly those, in the chosen order",
+      "available": ["copy", "regenerate", "merge", "usage", "fork", "share", "delete"],
+      "preferred": ["delete", "copy"],
+      "inline": ["delete", "copy"],
+      "more": ["regenerate", "merge", "usage", "fork", "share"]
+    },
+    {
+      "name": "chosen: an action not offered now is skipped",
+      "available": ["copy", "usage"],
+      "preferred": ["fork", "usage"],
+      "inline": ["usage"],
+      "more": ["copy"]
+    },
+    {
+      "name": "chosen: Retry follows Regenerate, Stop Merging follows Merge",
+      "available": ["copy", "retry", "stop-merge", "usage"],
+      "preferred": ["regenerate", "merge"],
+      "inline": ["retry", "stop-merge"],
+      "more": ["copy", "usage"]
+    },
+    {
+      "name": "chosen: a repeated choice counts once",
+      "available": ["copy", "usage"],
+      "preferred": ["copy", "copy"],
+      "inline": ["copy"],
+      "more": ["usage"]
+    },
+    {
+      "name": "chosen: none puts every action in More",
+      "available": ["copy", "share"],
+      "preferred": [],
+      "inline": [],
+      "more": ["copy", "share"]
+    }
+  ]
+}

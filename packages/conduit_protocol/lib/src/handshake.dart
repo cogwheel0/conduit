@@ -24,6 +24,17 @@ enum WindowKind {
   headless,
 }
 
+/// What a client can ask a host for in its handshake
+/// ([HandshakeRequest.features]), beyond the frames every client gets.
+abstract final class ConduitFeatures {
+  /// `turn.delta` and `turn.blocks` carry only what is new for each answer
+  /// ([TurnDelta.append], [TurnBlocks.change]), against what this session
+  /// was sent before.
+  static const String turnDeltaAppend = 'turn.delta.append';
+
+  static const List<String> all = <String>[turnDeltaAppend];
+}
+
 /// First frame the UI sends after the socket opens.
 ///
 /// Sent as a normal JSON-RPC request (`system.handshake`) rather than as
@@ -47,6 +58,10 @@ abstract class HandshakeRequest with _$HandshakeRequest {
     /// window knows it. The daemon tells the signed-in Open WebUI account's
     /// server, as Open WebUI's web app does.
     String? timeZone,
+
+    /// [ConduitFeatures] this client asks for. A name the host does not know
+    /// is ignored; [HandshakeResponse.features] says which it honours.
+    List<String>? features,
   }) = _HandshakeRequest;
 
   factory HandshakeRequest.fromJson(Map<String, dynamic> json) =>
@@ -93,6 +108,10 @@ abstract class HandshakeResponse with _$HandshakeResponse {
     /// True when this daemon was started fresh and has no server configured
     /// yet, so the UI can route straight to onboarding without a round trip.
     @Default(false) bool needsOnboarding,
+
+    /// The [HandshakeRequest.features] this host honours for the session;
+    /// absent when the client asked for none.
+    List<String>? features,
   }) = _HandshakeResponse;
 
   factory HandshakeResponse.fromJson(Map<String, dynamic> json) =>

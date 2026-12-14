@@ -39,6 +39,12 @@ const _uuid = Uuid();
 Map<String, dynamic> _chatParams(Object? chatObject) =>
     openWebUiChatParamsFrom(chatObject is Map ? chatObject['params'] : null);
 
+/// The chat's checklist: `todos` from Open WebUI 0.14.0, `tasks` before.
+List<dynamic>? _chatChecklist(Map<String, dynamic> chatData) {
+  final list = chatData['todos'] ?? chatData['tasks'];
+  return list is List ? list : null;
+}
+
 Map<String, dynamic> parseConversationSummary(Map<String, dynamic> chatData) {
   final id = (chatData['id'] ?? '').toString();
   final title = _stringOr(chatData['title'], 'Chat');
@@ -78,7 +84,7 @@ Map<String, dynamic> parseConversationSummary(Map<String, dynamic> chatData) {
     'messages': const <Map<String, dynamic>>[],
     'metadata': {
       ..._withoutLibreChatProvenance(_coerceJsonMap(chatData['metadata'])),
-      if (chatData['tasks'] is List) 'openwebui_tasks': chatData['tasks'],
+      'openwebui_tasks': ?_chatChecklist(chatData),
     },
     'pinned': pinned,
     'archived': archived,
@@ -228,7 +234,7 @@ Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
     'messages': messages,
     'metadata': {
       ..._withoutLibreChatProvenance(_coerceJsonMap(chatData['metadata'])),
-      if (chatData['tasks'] is List) 'openwebui_tasks': chatData['tasks'],
+      'openwebui_tasks': ?_chatChecklist(chatData),
       // The full saved `chat.models` list; `model` above projects only its
       // first entry. A multi-model chat keeps one id per slot, in order.
       if (savedModels.length > 1) kConversationModelsMetadataKey: savedModels,

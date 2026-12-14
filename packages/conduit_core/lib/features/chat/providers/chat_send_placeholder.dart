@@ -263,10 +263,101 @@ class ChatAdmissionNotDurableException implements Exception {
       'to the outbox';
 }
 
+/// What decides how a message sent now in [chat] goes out ([chatSendRoute]),
+/// read from [ref] as [durableSend] reads it: a caller that must act at the
+/// moment its send is admitted reads the route the send will take. [model]
+/// reads another model's facts than the selection's, as a composer asks
+/// before it sends; null reads the selection.
+ChatSendRouteFacts chatSendRouteFactsFor(
+  dynamic ref, {
+  required Conversation? chat,
+  Model? model,
+}) {
+  model ??= ref.read(selectedModelProvider) as Model?;
+  return (
+    temporaryChat: isTemporaryChat(chat?.id),
+    temporaryChatEnabled: ref.read(temporaryChatEnabledProvider) as bool,
+    hasDatabase: _readAppDatabaseOrNull(ref) != null,
+    reviewerMode: ref.read(reviewerModeProvider) as bool,
+    modelSelected: model != null,
+    hermesModel: model != null && isHermesModel(model),
+    libreChatModel: model != null && isLibreChatModel(model),
+    libreChatChat: isLibreChatConversation(chat),
+    directBinding: model == null
+        ? null
+        : ref.read(directModelRegistryProvider).resolve(model)?.source,
+  );
+}
+
+/// What the send reads beyond [ChatSendRouteFacts] to refuse a message in
+/// [chat]: the chat kept on the device by a Direct connection, and a model
+/// minted as a Direct one whose connection is gone (`isSendBlocked`: its
+/// trusted origin, never its id).
+({bool directLocalChat, bool directModelUnbound}) _chatSendRefusalInputs(
+  dynamic ref,
+  Conversation? chat,
+  ChatSendRouteFacts facts,
+  Model? model,
+) {
+  model ??= ref.read(selectedModelProvider) as Model?;
+  return (
+    directLocalChat: isDirectLocalConversation(chat),
+    directModelUnbound:
+        model != null &&
+        hasReservedDirectIdentity(model) &&
+        facts.directBinding == null,
+  );
+}
+
+/// Why the send would refuse the next message in [chat] ([chatSendRefusal]),
+/// read from [ref] as the send reads it; null when it would try it.
+ChatSendRefusal? chatSendRefusalFor(
+  dynamic ref, {
+  required Conversation? chat,
+  Model? model,
+}) {
+  final facts = chatSendRouteFactsFor(ref, chat: chat, model: model);
+  final inputs = _chatSendRefusalInputs(ref, chat, facts, model);
+  return chatSendRefusal(
+    facts,
+    newChat: chat == null,
+    directLocalChat: inputs.directLocalChat,
+    directModelUnbound: inputs.directModelUnbound,
+  );
+}
+
+/// Where files attached now go for the next message in [chat]
+/// ([attachmentRouteFor]), read from [ref] as the send reads it. [model] is
+/// the model the message goes to when that is not the selection (an `@`
+/// model, a pick still on its way); null reads the selection.
+AttachmentRoute attachmentRouteForChat(
+  dynamic ref, {
+  required Conversation? chat,
+  Model? model,
+  bool channel = false,
+  bool? hermesTakesFiles,
+}) {
+  final facts = chatSendRouteFactsFor(ref, chat: chat, model: model);
+  final inputs = _chatSendRefusalInputs(ref, chat, facts, model);
+  return attachmentRouteFor(
+    facts,
+    chatId: chat?.id,
+    directLocalChat: inputs.directLocalChat,
+    directModelUnbound: inputs.directModelUnbound,
+    channel: channel,
+    hermesTakesFiles: hermesTakesFiles,
+  );
+}
+
 /// [onAdmissionCommitted] runs once, after the rows and outbox operation are
 /// committed and before the outbox is drained. A caller that passes it needs
 /// that certification, so a send that would take an inline path throws
 /// [ChatAdmissionNotDurableException] instead of running without one.
+///
+/// [onCommitted] runs once the message is the send's for good: with
+/// [onAdmissionCommitted] on the outbox route, and on any other once the
+/// question and its answer's placeholder are in the chat. A refusal before
+/// then leaves nothing in the chat; a failure after it is the answer's.
 ///
 /// [onTurnStarted] runs once a Hermes or Direct turn is in the chat and
 /// handed to its run. The send itself returns only when that run ends,
@@ -287,6 +378,7 @@ Future<void> durableSend(
   void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
   void Function(ChatSendAdmissionReceipt receipt)? onAdmissionCommitted,
+  void Function()? onCommitted,
   void Function()? onTurnStarted,
 
   /// The composer's files [attachments] were taken from, as the send took
@@ -302,10 +394,21 @@ Future<void> durableSend(
   /// any other.
   String? filesHermesConnection,
 
+  /// The model [attachmentStates] were judged for, by a host that holds
+  /// files itself: they go to that model or nowhere, so the turn is refused
+  /// when another is selected by the time the send reads its model.
+  String? filesModelId,
+
   /// A new message, which Open WebUI 0.13.5 may hold under a reply still
   /// running when asked. False for an edit sent again.
   bool mayBeHeld = true,
-}) async {
+
+  /// Runs with the context attachments the send takes from the composer's
+  /// tray, as it takes them, before anything is written or shown; it may
+  /// throw to refuse the send. Not run by a send that takes none from the
+  /// tray: a stored one given [contextAttachments], or a LibreChat one.
+  void Function(List<ChatContextAttachment> taken)? onContextTaken,
+}) => _whileNewChatSettingsTaken(ref, () async {
   // The files' states the Hermes check reads are the ones the send takes.
   final sentStates =
       attachmentStates ??
@@ -321,12 +424,20 @@ Future<void> durableSend(
       toolIds,
       isVoiceMode,
       pendingFolderIdOverride,
-      onAssistantPlaceholderCreated,
+      onCommitted == null
+          ? onAssistantPlaceholderCreated
+          : (handle) {
+              onAssistantPlaceholderCreated?.call(handle);
+              onCommitted();
+            },
       voice,
       onTurnStarted,
       sentStates,
       true,
       filesHermesConnection,
+      onContextTaken,
+      filesModelId,
+      contextAttachments,
     );
   }
 
@@ -370,20 +481,20 @@ Future<void> durableSend(
     final prepared = prepareChatTurnBackend(ref);
     if (prepared != null) await prepared;
   }
+  _refuseFilesHeldForAnotherModel(ref, filesModelId);
 
-  if (isTemporaryChat(activeAtSendStart?.id)) {
+  // The first rule of [chatSendRoute], taken before anything below is read.
+  final temporaryChat = isTemporaryChat(activeAtSendStart?.id);
+  if (temporaryChat) {
     await inlineSend();
     return;
   }
 
   final db = _readAppDatabaseOrNull(ref);
-  final reviewerMode = ref.read(reviewerModeProvider);
   final selectedModel = ref.read(selectedModelProvider);
-  final temporary = ref.read(temporaryChatEnabledProvider);
   final trustedDirectBinding = selectedModel == null
       ? null
       : ref.read(directModelRegistryProvider).resolve(selectedModel);
-  final hasTrustedDirectBinding = trustedDirectBinding != null;
   final hasDeviceDirectBinding =
       trustedDirectBinding?.source == DirectModelSource.device;
 
@@ -396,22 +507,14 @@ Future<void> durableSend(
     );
   }
 
-  // Hermes agent chats never touch the OpenWebUI outbox/sync engine — route
-  // them through the inline path, which dispatches to the Hermes runs transport.
-  if (selectedModel != null && isHermesModel(selectedModel)) {
-    await inlineSend();
-    return;
-  }
+  final route = chatSendRoute(
+    chatSendRouteFactsFor(ref, chat: activeAtSendStart),
+  );
 
-  // LibreChat runs its turns on its server, which keeps them across a
-  // dropped connection; they never touch Open WebUI's outbox either.
-  if ((selectedModel != null && isLibreChatModel(selectedModel)) ||
-      isLibreChatConversation(activeAtSendStart)) {
-    await inlineSend();
-    return;
-  }
-
-  if (hasTrustedDirectBinding) {
+  // Hermes, LibreChat and Direct turns never touch Open WebUI's outbox.
+  if (route == ChatSendRoute.hermes ||
+      route == ChatSendRoute.libreChat ||
+      route == ChatSendRoute.direct) {
     await inlineSend();
     return;
   }
@@ -419,9 +522,9 @@ Future<void> durableSend(
     throw StateError('The selected direct connection is no longer available.');
   }
 
-  // No durable backend (reviewer mode, no active server) OR a temporary chat
-  // (never persisted): fall back to the legacy inline send path unchanged.
-  if (db == null || reviewerMode || selectedModel == null || temporary) {
+  // No durable backend (reviewer mode, no active server, no model) OR a
+  // temporary chat (never persisted): the inline send path.
+  if (route != ChatSendRoute.outbox || db == null || selectedModel == null) {
     await inlineSend();
     return;
   }
@@ -453,6 +556,7 @@ Future<void> durableSend(
   final sentContextAttachments =
       contextAttachments ??
       ref.read(contextAttachmentsProvider) as List<ChatContextAttachment>;
+  if (contextAttachments == null) onContextTaken?.call(sentContextAttachments);
   final contextFiles = _contextAttachmentsToFiles(sentContextAttachments);
   final attachmentIds = attachments;
   final userMessage = _withUserVoice(
@@ -748,20 +852,20 @@ Future<void> durableSend(
         ),
       );
     }
+    onCommitted?.call();
 
     // Context attachments (web page / YouTube transcript / KB doc) have now been
     // folded into the persisted user message + durable rows, so clear them —
     // otherwise they stay attached and are silently re-sent on the next message
     // (mirrors `_sendMessageInternal`). Ones the caller supplied never lived in
-    // the composer, and a draft that moved on keeps its own.
+    // the composer, and a draft that moved on keeps its own. Only the ones
+    // this message took: any attached since stay for the next.
     if (contextAttachments == null &&
         (activeAtSendStart != null || presentingDraft) &&
-        sendHandle._owns(ref, activeConversation) &&
-        identical(
-          ref.read(contextAttachmentsProvider),
-          sentContextAttachments,
-        )) {
-      ref.read(contextAttachmentsProvider.notifier).clear();
+        sendHandle._owns(ref, activeConversation)) {
+      ref
+          .read(contextAttachmentsProvider.notifier)
+          .removeTaken(sentContextAttachments);
     }
 
     // Drive only the database that owns this write. If the user switched
@@ -789,7 +893,7 @@ Future<void> durableSend(
   } finally {
     await databaseLease?.release();
   }
-}
+});
 
 Map<String, dynamic> _buildDurableNewChatBlob({
   required String userMsgId,
@@ -1179,6 +1283,33 @@ String _deriveHermesSessionTitle(String input, Iterable<ChatMessage> messages) {
   final trimmed = source.trim().replaceAll(RegExp(r'\s+'), ' ');
   if (trimmed.isEmpty) return 'New Hermes chat';
   return trimmed.length <= 60 ? trimmed : '${trimmed.substring(0, 60)}…';
+}
+
+/// Refuses a send in [chat] whose context its backend does not take
+/// ([chatSendTakesContext]), before anything of it is stored or sent: the
+/// context and the draft stay. [context] is what the send carries (a queued
+/// batch's own); null is the composer's. A caller that leaves its page to
+/// send (a folder's new chat) asks before it goes.
+void refuseContextNotTaken(
+  dynamic ref, {
+  required Conversation? chat,
+  List<ChatContextAttachment>? context,
+}) {
+  final List<ChatContextAttachment> carried =
+      context ?? ref.read(contextAttachmentsProvider);
+  if (carried.isEmpty) return;
+  if (!chatSendTakesContext(chatSendRouteFactsFor(ref, chat: chat))) {
+    throw const ChatContextNotTakenException();
+  }
+}
+
+/// Refuses a send whose files were held for [filesModelId] while another
+/// model is selected, before anything of them is read, stored or sent.
+void _refuseFilesHeldForAnotherModel(dynamic ref, String? filesModelId) {
+  if (filesModelId == null) return;
+  final model = ref.read(selectedModelProvider) as Model?;
+  if (model?.id == filesModelId) return;
+  throw ChatSendNotSent('These files were attached for another model.');
 }
 
 /// Refuses a send whose files would go from a Hermes model into a chat its

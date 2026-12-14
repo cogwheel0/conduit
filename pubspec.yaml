@@ -1,6 +1,6 @@
 name: conduit
 description: Open-source mobile client for Open-WebUI
-version: 4.3.3+158
+version: 4.3.4+159
 publish_to: 'none'
 
 environment:
@@ -141,7 +141,7 @@ dependencies:
   # just_audio 0.10.6, patched; see its PATCHES.md.
   just_audio:
     path: third_party/just_audio
-  cupertino_native_better: ^2.5.2
+  cupertino_native_better: ^2.20.0
   flutter_tex: ^5.2.6
   xterm: ^4.0.0
   web_socket: ^1.0.1
@@ -200,6 +200,7 @@ flutter:
   assets:
     - assets/computer/
     - THIRD_PARTY_NOTICES.md
+    - native/tailscale/THIRD_PARTY_NOTICES.md
     - assets/icons/
     - assets/model_logos/
     - assets/release_notes/

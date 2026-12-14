@@ -9,7 +9,8 @@
       "email": "",
       "role": "user",
       "lastActiveAt": 0,
-      "createdAt": 0
+      "createdAt": 0,
+      "groupIds": []
     },
     "groups": [],
     "isActive": false,

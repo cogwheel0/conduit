@@ -576,10 +576,10 @@ impl CalendarPane {
                         format!(
                             "{} {}",
                             l.desktop_calendar_visibility_footer(),
-                            l.calendar_timezone_note()
+                            l.calendar_timezone_note_here()
                         )
                     } else {
-                        l.calendar_timezone_note()
+                        l.calendar_timezone_note_here()
                     })),
             )
             .into_any_element()
@@ -732,7 +732,7 @@ impl CalendarPane {
             .flex()
             .items_center()
             .gap(px(10.))
-            .child(icon(IconName::TriangleAlert, 14., t.roles.warning))
+            .child(icon(IconName::TriangleAlert, 14., t.roles.text_subtle))
             .child(
                 div()
                     .flex_1()

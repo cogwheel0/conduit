@@ -21,14 +21,7 @@ public final class ArchivedChatsModel: ObservableObject {
   }
 
   /// An action that did not happen, to say so.
-  public enum Failure: Equatable, Sendable {
-    case unarchive, pin, delete, rename, markUnread, duplicate, move, createFolder
-    case generateTitle
-    /// A pull to refresh failed with the list already shown.
-    case refresh
-    /// The model wrote no title.
-    case generateTitleNone
-  }
+  public typealias Failure = ChatActionFailure
 
   /// What the screen shows.
   public enum Content: Equatable, Sendable {
@@ -71,6 +64,7 @@ public final class ArchivedChatsModel: ObservableObject {
   public var onAppearance: ((ScreenAppearance) -> Void)?
 
   private let client: ScreenHostClient?
+  private let accountChanges: AccountChanges
   private var watching: AnyObject?
   /// Counts the lists asked for: only the latest is shown.
   private var lists = 0
@@ -84,6 +78,7 @@ public final class ArchivedChatsModel: ObservableObject {
 
   public init(client: ScreenHostClient?) {
     self.client = client
+    accountChanges = AccountChanges(client)
     connection = client?.state ?? .idle
     watching = client?.watch { [weak self] event in self?.take(event) }
     if connection == .connected { Task { await self.load() } }
@@ -315,12 +310,15 @@ public final class ArchivedChatsModel: ObservableObject {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let client, !trimmed.isEmpty else { return }
     let created: FolderCreated
+    let accounts = accountChanges.count
     do {
       created = try await client.call(Methods.FoldersCreate.self, CreateFolder(name: trimmed))
     } catch {
       failure = .createFolder
       return
     }
+    // Another account by now: its chats are not this one's to move.
+    guard accounts == accountChanges.count else { return }
     accept(created.list)
     await move(id, to: created.folder.id)
   }
@@ -332,7 +330,7 @@ public final class ArchivedChatsModel: ObservableObject {
       let copy = try await client.call(Methods.ChatsClone.self, ChatRef(id: id))
       onExit?(.openChat(copy.chatId))
     } catch {
-      failure = .duplicate
+      failure = .duplicate(error)
     }
   }
 
@@ -392,5 +390,17 @@ public final class ArchivedChatsModel: ObservableObject {
 
   static func code(of error: Error) -> ErrorCode {
     (error as? RpcError)?.code ?? .internal
+  }
+}
+
+extension ArchivedChatsModel: ChatRowActing {
+  /// Its chats are archived and not pinned: pinning or unarchiving one takes
+  /// it off this list, and nothing here asks the other way.
+  public func setPinned(_ id: String, _ pinned: Bool) async {
+    if pinned { await pin(id) }
+  }
+
+  public func setArchived(_ id: String, _ archived: Bool) async {
+    if !archived { await unarchive(id) }
   }
 }

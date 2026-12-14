@@ -3,13 +3,16 @@
 //! and nothing else.
 
 use conduit_protocol::{
-    AdminAddResult, AdminChangeResult, AdminDefaultPermissions, AdminDefaultPermissionsEdit,
-    AdminDefaultPermissionsResult, AdminGroup, AdminGroupChangeResult, AdminGroupDetail,
-    AdminGroupEdit, AdminGroupKey, AdminGroupList, AdminGroupListQuery, AdminGroupMember,
-    AdminGroupMemberChange, AdminGroupMembersPage, AdminGroupMembersQuery, AdminGroupNew,
-    AdminGroupPermissions, AdminGroupRef, AdminPasswordChange, AdminPermission,
-    AdminPermissionChange, AdminRoleChange, AdminUserDetail, AdminUserEdit, AdminUserNew,
-    AdminUserPage, AdminUserQuery, AdminUserRef, AdminUserRow,
+    AdminAccessItem, AdminAccessList, AdminAddResult, AdminChangeResult, AdminDefaultPermissions,
+    AdminDefaultPermissionsEdit, AdminDefaultPermissionsResult, AdminGroup, AdminGroupAccess,
+    AdminGroupChangeResult, AdminGroupDetail, AdminGroupEdit, AdminGroupKey, AdminGroupList,
+    AdminGroupListQuery, AdminGroupMember, AdminGroupMemberChange, AdminGroupMembersPage,
+    AdminGroupMembersQuery, AdminGroupNew, AdminGroupPermissions, AdminGroupRef, AdminImportFile,
+    AdminImportKey, AdminImportPreview, AdminImportRow, AdminImportRowKey, AdminImportRowResult,
+    AdminModelRef, AdminPasswordChange, AdminPermission, AdminPermissionChange, AdminRoleChange,
+    AdminSetting, AdminSettingChange, AdminSettingValue, AdminSettings, AdminSettingsEdit,
+    AdminSettingsResult, AdminUserDetail, AdminUserEdit, AdminUserNew, AdminUserPage,
+    AdminUserQuery, AdminUserRef, AdminUserRow,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -57,6 +60,10 @@ fn every_admin_type_prints_its_name_and_nothing_else() {
             printed::<AdminUserRef>(json!({"accountId": "a", "userId": "u-nell"})),
         ),
         ("AdminGroupRef", printed::<AdminGroupRef>(group)),
+        (
+            "AdminModelRef",
+            printed::<AdminModelRef>(json!({"id": "model-lark", "name": "Lark"})),
+        ),
         (
             "AdminUserDetail",
             printed::<AdminUserDetail>(detail.clone()),
@@ -150,6 +157,61 @@ fn every_admin_type_prints_its_name_and_nothing_else() {
             })),
         ),
         (
+            "AdminImportFile",
+            printed::<AdminImportFile>(
+                json!({"accountId": "a", "path": "/tmp/harbour-lantern.csv"}),
+            ),
+        ),
+        (
+            "AdminImportRow",
+            printed::<AdminImportRow>(
+                json!({"line": 2, "name": "Nell Brightwater", "email": "nell.brightwater@example.test", "hasPassword": true}),
+            ),
+        ),
+        (
+            "AdminImportPreview",
+            printed::<AdminImportPreview>(json!({
+                "accountId": "a",
+                "importId": "u-nell",
+                "rows": [{"line": 2, "name": "Nell Brightwater", "email": "nell.brightwater@example.test"}],
+            })),
+        ),
+        (
+            "AdminImportRowKey",
+            printed::<AdminImportRowKey>(
+                json!({"accountId": "a", "importId": "u-nell", "line": 2}),
+            ),
+        ),
+        (
+            "AdminImportRowResult",
+            printed::<AdminImportRowResult>(
+                json!({"accountId": "a", "importId": "u-nell", "line": 2, "outcome": "made"}),
+            ),
+        ),
+        (
+            "AdminImportKey",
+            printed::<AdminImportKey>(json!({"accountId": "a", "importId": "u-nell"})),
+        ),
+        (
+            "AdminAccessItem",
+            printed::<AdminAccessItem>(json!({"id": "u-nell", "name": "Harbour Crew"})),
+        ),
+        (
+            "AdminAccessList",
+            printed::<AdminAccessList>(json!({
+                "items": [{"id": "u-nell", "name": "Harbour Crew"}],
+                "total": 3,
+            })),
+        ),
+        (
+            "AdminGroupAccess",
+            printed::<AdminGroupAccess>(json!({
+                "accountId": "a",
+                "groupId": "g-harbour",
+                "models": {"items": [{"id": "u-nell", "name": "Harbour Crew"}], "total": 3},
+            })),
+        ),
+        (
             "AdminDefaultPermissions",
             printed::<AdminDefaultPermissions>(json!({
                 "accountId": "a",
@@ -208,6 +270,52 @@ fn every_admin_type_prints_its_name_and_nothing_else() {
             ),
         ),
         (
+            "AdminSettingValue",
+            printed::<AdminSettingValue>(json!({"text": "nell.brightwater@example.test"})),
+        ),
+        (
+            "AdminSetting",
+            printed::<AdminSetting>(json!({
+                "key": "ADMIN_EMAIL",
+                "value": {"text": "nell.brightwater@example.test"},
+            })),
+        ),
+        (
+            "AdminSettings",
+            printed::<AdminSettings>(json!({
+                "accountId": "a",
+                "settings": [{"key": "ADMIN_EMAIL", "value": {"text": "nell.brightwater@example.test"}}],
+                "groups": [{"id": "harbour-lantern", "name": "Harbour Crew"}],
+            })),
+        ),
+        (
+            "AdminSettingChange",
+            printed::<AdminSettingChange>(json!({
+                "key": "ADMIN_EMAIL",
+                "value": {"text": "nell.brightwater@example.test"},
+                "seen": {"text": ""},
+            })),
+        ),
+        (
+            "AdminSettingsEdit",
+            printed::<AdminSettingsEdit>(json!({
+                "accountId": "a",
+                "changes": [{
+                    "key": "ADMIN_EMAIL",
+                    "value": {"text": "nell.brightwater@example.test"},
+                    "seen": {"text": ""},
+                }],
+            })),
+        ),
+        (
+            "AdminSettingsResult",
+            printed::<AdminSettingsResult>(json!({
+                "accountId": "a",
+                "outcome": "made",
+                "read": {"accountId": "a", "groups": [{"id": "harbour-lantern", "name": "Harbour Crew"}]},
+            })),
+        ),
+        (
             "AdminGroupMemberChange",
             printed::<AdminGroupMemberChange>(
                 json!({"accountId": "a", "groupId": "g-harbour", "userIds": ["u-nell"]}),
@@ -232,7 +340,7 @@ fn every_generated_admin_struct_is_redacted() {
         .filter_map(|l| l.strip_prefix("pub struct Admin"))
         .map(|rest| rest.trim_end_matches(" {"))
         .collect();
-    assert_eq!(structs.len(), 31, "{structs:?}");
+    assert_eq!(structs.len(), 48, "{structs:?}");
     for name in structs {
         assert!(
             source.contains(&format!("impl std::fmt::Debug for Admin{name} {{")),

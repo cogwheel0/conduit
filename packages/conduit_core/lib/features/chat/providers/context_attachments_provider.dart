@@ -130,6 +130,16 @@ class ContextAttachmentsNotifier extends Notifier<List<ChatContextAttachment>> {
   void clear() {
     state = const [];
   }
+
+  /// Removes [taken], the entries a message took, matched by identity:
+  /// entries attached since stay.
+  void removeTaken(List<ChatContextAttachment> taken) {
+    final kept = [
+      for (final item in state)
+        if (!taken.any((t) => identical(t, item))) item,
+    ];
+    if (kept.length != state.length) state = kept;
+  }
 }
 
 final contextAttachmentsProvider =

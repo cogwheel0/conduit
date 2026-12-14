@@ -19,15 +19,16 @@
 //! The sidebar's NSVisualEffectView follows the sidebar setting, the
 //! density's width and the sidebar's visibility.
 //!
-//! Hiding or showing the sidebar slides it over 220 ms on AppKit's
-//! ease-in-ease-out, as NSSplitView collapses a pane
-//! (`motion::specs::SIDEBAR`), interruptible, with the content reflowing
+//! Hiding or showing the sidebar slides it on the drawer curve, 220 ms in
+//! and 200 ms out (`motion::specs::SIDEBAR_IN`, `SIDEBAR_OUT`),
+//! interruptible, with the content reflowing
 //! beside it; the toolbar's traffic-light room follows the same progress
 //! ([`SidebarReveal`]). Under Reduce Motion it is instant.
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::chrome::{
     ActiveChrome, ButtonLayout, Chrome, ChromeStyle, ClientFrame, ControlLabels, MainMenu,
+    content_insets,
 };
 use conduit_components::motion::{self, Reduced, specs};
 #[cfg(target_os = "macos")]
@@ -45,13 +46,14 @@ use crate::actions::{
     DuplicateChat, ExportChatAs, FindChats, FindInChat, FindNext, FindPrevious, GenerateChatTitle,
     GoBack, GoForward, GoToSection, MarkChatUnread, MoveChatTo, NewChat, NewFolder,
     NewTemporaryChat, NextChat, OpenPalette, PreviousChat, ReadAloud, RegenerateLastAnswer,
-    RenameChat, SaveTemporaryChat, ShareChat, ShowBranches, TogglePinChat, ToolSettings, VoiceCall,
+    RenameChat, SaveTemporaryChat, ShareChat, ShowBranches, StopGenerating, TogglePinChat,
+    ToolSettings, VoiceCall,
 };
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::connection::Status;
 use crate::stores::layout::LayoutStore;
-use crate::stores::navigation::AreaItem;
+use crate::stores::navigation::{AreaItem, Selection};
 use crate::stores::session::Route;
 use crate::stores::settings::SettingsStore;
 use crate::views::approvals::ApprovalsView;
@@ -62,6 +64,7 @@ use crate::views::panes::AreaPane;
 use crate::views::sidebar::{
     ActOnSelected, ChatCommand, ChatMenu, FolderMenu, MoveSelected, SidebarView,
 };
+use crate::views::sidebar_model::TopRow;
 use crate::views::status::{offline_banner, reconnect_banner, status_screen};
 use crate::views::toasts::toast_overlay;
 
@@ -78,6 +81,62 @@ impl SidebarReveal {
     pub fn of(visible: bool, cx: &App) -> f32 {
         cx.try_global::<Self>()
             .map_or(if visible { 1. } else { 0. }, |r| r.0)
+    }
+}
+
+/// The sidebar's width this frame, set by the main window before its
+/// content draws: the width its edge kept (else the density's), as far as
+/// the window leaves the content its room ([`crate::prefs::sidebar_width`]).
+#[derive(Clone, Copy, Debug)]
+pub struct SidebarWidth(pub f32);
+
+impl Global for SidebarWidth {}
+
+impl SidebarWidth {
+    /// This frame's width, or the density's when nothing set one.
+    pub fn of(cx: &App) -> f32 {
+        cx.try_global::<Self>()
+            .map_or(cx.conduit().metrics.sidebar_width, |w| w.0)
+    }
+}
+
+/// The width of the window's content this frame, set by the main window
+/// before its content draws: the window less the shadow GNOME's frame
+/// leaves around a floating window ([`content_insets`]). The sidebar's and
+/// the side pane's widest are measured against it.
+#[derive(Clone, Copy, Debug)]
+pub struct ContentWidth(pub f32);
+
+impl Global for ContentWidth {}
+
+impl ContentWidth {
+    /// This frame's width, or the window's when nothing set one.
+    pub fn of(window: &Window, cx: &App) -> f32 {
+        cx.try_global::<Self>()
+            .map_or(f32::from(window.viewport_size().width), |w| w.0)
+    }
+}
+
+/// The width of the main pane this frame (the chat, or another area's
+/// page), set by the main window before it draws: the window's content less
+/// the sidebar's shown part and the side pane beside a chat. Headers fold
+/// what does not fit from it, every frame, with nothing kept between frames.
+#[derive(Clone, Copy, Debug)]
+pub struct PaneWidth(pub f32);
+
+impl Global for PaneWidth {}
+
+impl PaneWidth {
+    /// This frame's width, or the window's when nothing set one.
+    pub fn of(window: &Window, cx: &App) -> f32 {
+        cx.try_global::<Self>()
+            .map_or(f32::from(window.viewport_size().width), |w| w.0)
+    }
+
+    /// The main pane's width beside a sidebar `sidebar` wide showing
+    /// `reveal` of itself and a side pane `side` wide.
+    pub fn compute(content: f32, sidebar: f32, reveal: f32, side: Option<f32>) -> f32 {
+        (content - sidebar * reveal - side.unwrap_or(0.)).max(0.)
     }
 }
 
@@ -103,8 +162,8 @@ pub struct MainWindow {
     #[cfg(target_os = "macos")]
     pub side_pane: Entity<crate::views::side_pane::SidePane>,
     focus: FocusHandle,
-    /// The page drawn last.
-    page: Option<Page>,
+    /// The page drawn last, and what it showed.
+    page: Option<(Page, Selection)>,
     /// ☰, off the Mac (`menus::primary_menu`); the Mac has its menu bar.
     main_menu: Option<Entity<MainMenu>>,
     #[cfg(target_os = "macos")]
@@ -112,6 +171,8 @@ pub struct MainWindow {
     /// Frames drawn without the sidebar while its material is still up.
     #[cfg(target_os = "macos")]
     material_hold: MaterialHold,
+    /// Whether the key being dispatched is the Esc key.
+    esc_key: std::rc::Rc<std::cell::Cell<bool>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -221,10 +282,14 @@ impl MainWindow {
                         gpui_kit::WindowAppearance::Dark | gpui_kit::WindowAppearance::VibrantDark
                     );
                     settings.update(cx, |s, cx| s.set_system_dark(dark, cx));
+                    // Off the Mac GPUI sets every dialog's title bar to the
+                    // system's here; each asks for the app's again as it draws.
+                    cx.refresh_windows();
                 }
             }),
         ];
         let focus = cx.focus_handle();
+        chat_pane.update(cx, |p, _| p.set_home(focus.clone()));
         let main_menu = ChromeStyle::native().map(|style| {
             let items: conduit_components::chrome::MenuItems =
                 std::rc::Rc::new(move |window, cx| {
@@ -235,6 +300,21 @@ impl MainWindow {
             cx.new(|cx| MainMenu::new(style, name, items, window, cx).home(home))
         });
         let mut subscriptions = subscriptions;
+        // Whether the key being dispatched is Esc itself, for Stop
+        // Generating's handler here (`close_live_on_esc`).
+        let esc_key = std::rc::Rc::new(std::cell::Cell::new(false));
+        subscriptions.push(cx.intercept_keystrokes({
+            let esc_key = esc_key.clone();
+            move |ev, _, cx| {
+                let k = &ev.keystroke;
+                if k.key == "escape" && !k.modifiers.modified() {
+                    esc_key.set(true);
+                    // Until this key's dispatch is over.
+                    let esc_key = esc_key.clone();
+                    cx.defer(move |_| esc_key.set(false));
+                }
+            }
+        }));
         #[cfg(target_os = "macos")]
         let side_pane = {
             let pane = {
@@ -287,6 +367,7 @@ impl MainWindow {
             material: Default::default(),
             #[cfg(target_os = "macos")]
             material_hold: MaterialHold::default(),
+            esc_key,
             _subscriptions: subscriptions,
         }
     }
@@ -294,6 +375,22 @@ impl MainWindow {
     /// The route, as the window shows it.
     pub fn route(&self, cx: &App) -> Route {
         self.stores.session.read(cx).route(cx)
+    }
+
+    /// Esc closes the open chat's Live Updates popover, wherever the
+    /// keyboard is in this window, once nothing nearer the focus took the
+    /// key (the sidebar's search, Find in Chat, the palette, a menu): those
+    /// close first. Then Live Updates, before Esc stops a running answer.
+    /// Another key bound to Stop Generating, or the menu's item, goes on
+    /// to stop the answer.
+    fn close_live_on_esc(&mut self, cx: &mut Context<Self>) {
+        let closed = self.esc_key.get()
+            && self.shows_main(cx)
+            && self.shows_chat(cx)
+            && self.chat_pane.update(cx, |p, cx| p.close_live(cx));
+        if !closed {
+            cx.propagate();
+        }
     }
 
     /// Whether the main frame shows (routed there, nothing blocking).
@@ -357,7 +454,7 @@ impl MainWindow {
     /// chat that draws a notice in its place (another user's), there is no
     /// composer on screen, so the window keeps its own focus.
     pub fn take_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.shows_chat(cx) && self.chat_pane.read(cx).has_composer(cx) {
+        if self.shows_chat(cx) && self.chat_pane.read(cx).composer_drawn(cx) {
             self.chat_pane
                 .update(cx, |p, cx| p.focus_composer(window, cx));
         } else {
@@ -411,6 +508,15 @@ impl MainWindow {
             .find(id)
             .filter(|c| !c.read_only)
             .map(|c| c.id.clone())
+    }
+
+    /// The open chat when it is another user's that may still be exported
+    /// (the core's rule): Export Chat is the one Chat menu command for it.
+    /// From the chat's detail, so its sidebar row need not be listed.
+    pub(crate) fn read_only_export(&self, cx: &App) -> Option<String> {
+        let id = self.stores.navigation.read(cx).selected_chat()?;
+        let open = self.chat_pane.read(cx).read_only_export(cx)?;
+        (open == id).then_some(open)
     }
 
     /// The open Hermes session, as the sidebar lists it.
@@ -596,21 +702,26 @@ impl MainWindow {
         });
     }
 
-    /// Go › a section (⌘1…): the `index`th area the sidebar shows, the
-    /// sidebar shown first.
+    /// Go › a section (⌘1…): the `index`th area the account has, in
+    /// 0.2.0's order, the sidebar shown first. A destination that is a top
+    /// row now opens its pane, the keyboard on its row; Notes' opens every
+    /// note (its section may be hidden).
     pub fn go_to_section(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if !self.shows_main(cx) {
             return;
         }
-        let areas = self.sidebar.read(cx).areas(cx);
-        let Some(area) = index.checked_sub(1).and_then(|i| areas.get(i)).copied() else {
+        let order = self.sidebar.read(cx).areas(cx);
+        let Some(area) = index.checked_sub(1).and_then(|i| order.get(i)).copied() else {
             return;
         };
         if !self.layout.read(cx).state.sidebar_visible {
             self.layout.update(cx, |l, cx| l.toggle_sidebar(cx));
         }
         self.sidebar
-            .update(cx, |s, cx| s.go_to_area(area, window, cx));
+            .update(cx, |s, cx| match TopRow::of_area(area) {
+                Some(row) => s.go_to_top(row, window, cx),
+                None => s.go_to_area(area, window, cx),
+            });
     }
 
     fn main_frame(
@@ -619,6 +730,13 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let side = self.side_pane_beside_chat(reveal, window, cx);
+        cx.set_global(PaneWidth(PaneWidth::compute(
+            ContentWidth::of(window, cx),
+            SidebarWidth::of(cx),
+            reveal,
+            side,
+        )));
         let content: AnyElement = if self.shows_chat(cx) {
             let chat = self.chat_pane.clone().into_any_element();
             match self.side_pane(reveal, window, cx) {
@@ -634,9 +752,19 @@ impl MainWindow {
             self.release_side_pane(cx);
             self.area_pane.clone().into_any_element()
         };
-        let mut frame = MainWindowFrame::new(content).sidebar_reveal(reveal);
+        let mut frame = MainWindowFrame::new(content)
+            .sidebar_reveal(reveal)
+            .sidebar_width(SidebarWidth::of(cx));
+        if !self.shows_chat(cx) {
+            let area = self.stores.navigation.read(cx).selection().area();
+            frame = frame.content_label(crate::views::sidebar::area_label(area, cx.l10n()));
+        }
         if reveal > 0. {
             frame = frame.sidebar(self.sidebar.clone());
+        }
+        // Its trailing edge, while it shows whole: drag, double-click, keys.
+        if reveal >= 1. {
+            frame = frame.sidebar_edge(self.sidebar_edge(window, cx));
         }
         // Always drawn: it fades out after it closes (and draws nothing
         // once gone).
@@ -646,6 +774,33 @@ impl MainWindow {
 }
 
 impl MainWindow {
+    /// The sidebar's trailing edge, over its border: it resizes the
+    /// sidebar between its range and what the window leaves the content.
+    fn sidebar_edge(&self, window: &Window, cx: &App) -> AnyElement {
+        use conduit_components::views::split_edge::{Sizes, SplitEdge};
+        let width = SidebarWidth::of(cx);
+        let max = crate::prefs::sidebar_max_width(ContentWidth::of(window, cx));
+        let (resize, reset) = (self.layout.clone(), self.layout.clone());
+        div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(px(width - 3.))
+            .child(SplitEdge::new(
+                "sidebar-edge",
+                cx.l10n().desktop_resize_sidebar(),
+                Sizes::Before,
+                width,
+                (crate::prefs::SIDEBAR_MIN_WIDTH, max),
+                crate::prefs::SIDEBAR_WIDTH_STEP,
+                std::rc::Rc::new(move |w, _, cx| {
+                    resize.update(cx, |l, cx| l.set_sidebar_width(w, cx))
+                }),
+                std::rc::Rc::new(move |_, cx| reset.update(cx, |l, cx| l.reset_sidebar_width(cx))),
+            ))
+            .into_any_element()
+    }
+
     /// The side pane beside the chat, when it is open and the window has
     /// room for it beside a chat column ([`crate::views::side_pane::fitted_width`]);
     /// otherwise its page is let go.
@@ -678,9 +833,22 @@ impl MainWindow {
     #[cfg(target_os = "macos")]
     fn side_pane_width(&self, reveal: f32, window: &Window, cx: &App) -> Option<f32> {
         let wanted = self.layout.read(cx).state.side_pane_width;
-        let sidebar = cx.conduit().metrics.sidebar_width * reveal;
-        let available = f32::from(window.viewport_size().width) - sidebar;
+        let sidebar = SidebarWidth::of(cx) * reveal;
+        let available = ContentWidth::of(window, cx) - sidebar;
         crate::views::side_pane::fitted_width(available, wanted)
+    }
+
+    /// The side pane's width beside the chat this frame, when it shows.
+    #[cfg(target_os = "macos")]
+    fn side_pane_beside_chat(&self, reveal: f32, window: &Window, cx: &App) -> Option<f32> {
+        (self.shows_chat(cx) && self.layout.read(cx).state.side_pane_open)
+            .then(|| self.side_pane_width(reveal, window, cx))
+            .flatten()
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn side_pane_beside_chat(&self, _: f32, _: &Window, _: &App) -> Option<f32> {
+        None
     }
 
     /// Whether the side pane has room in this window now: Preview on a block
@@ -739,15 +907,35 @@ impl Render for MainWindow {
         cx.set_global(ActiveChrome(chrome.clone()));
         let t = cx.conduit().clone();
         let shows_main = !blocked && route == Route::Main;
-        let reveal = motion::tween(
+        let reveal = motion::tween_with(
             "sidebar-reveal",
             if sidebar_visible { 1. } else { 0. },
-            specs::SIDEBAR,
+            specs::SIDEBAR_IN,
+            specs::SIDEBAR_OUT,
             Reduced::Snap,
             window,
             cx,
         );
         cx.set_global(SidebarReveal(reveal));
+        let insets = chrome
+            .as_ref()
+            .map(|c| {
+                content_insets(
+                    c.style,
+                    c.decorations,
+                    c.maximized,
+                    conduit_components::chrome::controls::shadow_reach(cx),
+                )
+            })
+            .unwrap_or_default();
+        let content_width = f32::from(window.viewport_size().width) - insets.left - insets.right;
+        cx.set_global(ContentWidth(content_width));
+        let sidebar_width = crate::prefs::sidebar_width(
+            self.layout.read(cx).state.sidebar_width,
+            t.metrics.sidebar_width,
+            content_width,
+        );
+        cx.set_global(SidebarWidth(sidebar_width));
         let shows_sidebar = shows_main && reveal > 0.;
 
         // The material stays full width while any of the sidebar shows:
@@ -758,7 +946,7 @@ impl Render for MainWindow {
         #[cfg(target_os = "macos")]
         {
             let want = (shows_sidebar && t.prefs.sidebar == SidebarStyle::Material)
-                .then_some(f64::from(t.metrics.sidebar_width));
+                .then_some(f64::from(sidebar_width));
             match self.material_hold.step(want, self.material.is_shown()) {
                 MaterialStep::Sync(want) => self.material.sync(window, want),
                 MaterialStep::Hold => window.request_animation_frame(),
@@ -806,18 +994,34 @@ impl Render for MainWindow {
             (Page::Status, card)
         };
         // A field of the page that went (the server form's address, after
-        // Connect) would keep focus out of sight, and Tab would find no way
-        // into the new page: once that page is drawn, focus comes back to
-        // the window unless it already went somewhere on it.
-        if self.page.is_some_and(|p| p != page) {
+        // Connect; the composer, for another area's pane) would keep focus
+        // out of sight. Keys and actions would then start at no element
+        // under this one, past the window's own handlers, and Tab would
+        // find no way into the new page. Once that page (or the window's
+        // first) is drawn, focus left on the window itself, or on nothing
+        // drawn, goes to the chat's message box when the page is a chat that
+        // has one, else to the window. Focus somewhere on the page (the
+        // sidebar's list or search field, a name field, the find bar) stays
+        // where it is. Focus is the window's own: it activates nothing.
+        let shown = (page, self.stores.navigation.read(cx).selection().clone());
+        if self.page.as_ref().is_none_or(|p| *p != shown) {
             let root = self.focus.clone();
+            let chat =
+                (shown.0 == Page::Main && shown.1.is_chat()).then(|| self.chat_pane.downgrade());
             window.on_next_frame(move |window, cx| {
-                if !root.contains_focused(window, cx) {
-                    window.focus(&root, cx);
+                if root.contains_focused(window, cx) && !root.is_focused(window) {
+                    return;
+                }
+                match chat
+                    .and_then(|pane| pane.upgrade())
+                    .filter(|pane| pane.read(cx).composer_drawn(cx))
+                {
+                    Some(pane) => pane.update(cx, |p, cx| p.focus_composer(window, cx)),
+                    None => window.focus(&root, cx),
                 }
             });
         }
-        self.page = Some(page);
+        self.page = Some(shown);
         let banner = match status {
             Status::Reconnecting { .. } if !blocked => Some(reconnect_banner(
                 cx.l10n().desktop_core_reconnecting().into(),
@@ -859,11 +1063,7 @@ impl Render for MainWindow {
         };
         // Centred in the content pane, beside the sidebar (as far as it
         // has slid in).
-        let banner = banner.map(|b| {
-            b.when(shows_sidebar, |d| {
-                d.pl(px(t.metrics.sidebar_width * reveal))
-            })
-        });
+        let banner = banner.map(|b| b.when(shows_sidebar, |d| d.pl(px(sidebar_width * reveal))));
         // A window with nothing focused sends actions to its root only, past
         // these handlers (and the menus would read as unavailable): keep
         // focus somewhere.
@@ -880,6 +1080,7 @@ impl Render for MainWindow {
         });
         let chat_menu = open_chat.is_some();
         let (archived, offered) = open_chat.unwrap_or_default();
+        let read_only_export = shows_main && self.read_only_export(cx).is_some();
         // With chats chosen, a command for one chat is left undone.
         let choosing = self.sidebar.read(cx).has_selection();
         let acts = |command: ChatCommand| {
@@ -921,9 +1122,26 @@ impl Render for MainWindow {
             .aria_label(SharedString::from(cx.l10n().app_title()))
             .key_context("ConduitMainWindow")
             .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &StopGenerating, _, cx| this.close_live_on_esc(cx)))
             .on_action(cx.listener(|this, _: &AllowRequest, _, cx| {
                 this.answer_request(true, cx);
             }))
+            // The MCP servers' menus shown from Capabilities (Add from
+            // Catalog's picks): taken here, where the page lives.
+            .on_action(
+                cx.listener(|this, a: &crate::actions::SettingsChoice, window, cx| {
+                    use crate::views::settings::hermes::{CATALOG_MENU, MCP_MENU};
+                    if a.menu == CATALOG_MENU || a.menu == MCP_MENU {
+                        crate::views::settings::hermes::choose(
+                            &this.stores,
+                            &a.menu,
+                            &a.value,
+                            window,
+                            cx,
+                        );
+                    }
+                }),
+            )
             .on_action(cx.listener(|this, _: &DenyRequest, _, cx| {
                 this.answer_request(false, cx);
             }))
@@ -978,6 +1196,11 @@ impl Render for MainWindow {
                     }
                 }),
             )
+            .on_action(cx.listener(
+                |this, a: &crate::views::account_menu::AccountMenuPick, window, cx| {
+                    crate::views::account_menu::run(&this.stores, a, window, cx);
+                },
+            ))
             .on_action(
                 cx.listener(|_, _: &crate::actions::OpenHermesSettings, _, cx| {
                     crate::open_settings(Some(crate::views::settings::Tab::Hermes), cx);
@@ -1013,6 +1236,37 @@ impl Render for MainWindow {
                 this.sidebar
                     .update(cx, |s, cx| s.bulk(action, None, window, cx));
             }))
+            // The Chats heading's menu.
+            .on_action(
+                cx.listener(|this, a: &crate::views::sidebar::ShowChats, _, cx| {
+                    let shown = a.shown;
+                    this.sidebar
+                        .update(cx, |s, cx| s.set_chats_shown(shown, cx));
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::views::sidebar::MarkAllChatsRead, _, cx| {
+                    this.sidebar.update(cx, |s, cx| s.mark_all_chats_read(cx));
+                }),
+            )
+            .on_action(cx.listener(
+                |this, _: &crate::views::sidebar::MarkAllHermesRead, _, cx| {
+                    this.sidebar.update(cx, |s, cx| s.mark_all_hermes_read(cx));
+                },
+            ))
+            .on_action(
+                cx.listener(|this, _: &crate::views::sidebar::SelectChats, window, cx| {
+                    this.sidebar.update(cx, |s, cx| s.select_chats(window, cx));
+                }),
+            )
+            // Hermes's filter menu (the sidebar's Conversations heading).
+            .on_action(
+                cx.listener(|this, a: &crate::views::sidebar::HermesListFilter, _, cx| {
+                    let (filter, on) = (a.filter, a.on);
+                    this.sidebar
+                        .update(cx, |s, cx| s.set_hermes_filter(filter, on, cx));
+                }),
+            )
             // A channel's menu (the sidebar's row, the pane's More), a
             // message's, and New Channel….
             .on_action(cx.listener(
@@ -1206,14 +1460,20 @@ impl Render for MainWindow {
                 }))
             })
             .when(
-                offered.export
+                (offered.export
                     && acts(ChatCommand::Export(
                         conduit_protocol::ChatExportFormat::Json,
-                    )),
+                    )))
+                    || (read_only_export && !choosing),
                 |d| {
                     d.on_action(cx.listener(|this, a: &ExportChatAs, window, cx| {
-                        let format = a.format;
-                        this.chat_command(move |_| ChatCommand::Export(format), window, cx)
+                        let command = ChatCommand::Export(a.format);
+                        match this.read_only_export(cx) {
+                            Some(id) => this
+                                .sidebar
+                                .update(cx, |s, cx| s.run(&id, command, window, cx)),
+                            None => this.chat_command(move |_| command, window, cx),
+                        }
                     }))
                 },
             )
@@ -1344,7 +1604,7 @@ fn answers_chat_prompt(shows_main: bool, shows_chat: bool) -> bool {
 }
 
 /// The window controls' names, in each platform's words.
-fn control_labels(style: ChromeStyle, l: &crate::l10n::L10n) -> ControlLabels {
+pub(crate) fn control_labels(style: ChromeStyle, l: &crate::l10n::L10n) -> ControlLabels {
     ControlLabels {
         minimize: l.desktop_minimize_window().into(),
         maximize: l.desktop_maximize_window().into(),
@@ -1433,7 +1693,9 @@ mod approvals_tests {
 /// answers its action (AppKit's validation asks GPUI, which ignores the
 /// item's `disabled`), so these check the window itself.
 #[cfg(test)]
-mod chat_menu_tests {
+pub(crate) mod chat_menu_tests {
+    mod main_name;
+
     use chrono::Local;
     use gpui_kit::{Action, Entity, TestAppContext, VisualTestContext};
 
@@ -1445,7 +1707,7 @@ mod chat_menu_tests {
     /// Two chats whose menus offer everything, one whose menu offers
     /// nothing, an archived one, another user's (read-only), and a folder.
     /// Only A has branches.
-    fn chats() -> FakeDaemon {
+    pub(crate) fn chats() -> FakeDaemon {
         use conduit_protocol::methods;
         let now = Local::now().timestamp_millis();
         let all = serde_json::json!({
@@ -1457,7 +1719,8 @@ mod chat_menu_tests {
             {"id": "chat-b", "title": "Bread starter", "updatedAtMs": now - 1, "menu": all},
             {"id": "chat-c", "title": "Kiln notes", "updatedAtMs": now - 2},
             {"id": "chat-d", "title": "Old maps", "updatedAtMs": now - 3, "archived": true, "menu": all},
-            {"id": "chat-e", "title": "Shared survey", "updatedAtMs": now - 4, "readOnly": true},
+            {"id": "chat-e", "title": "Shared survey", "updatedAtMs": now - 4, "readOnly": true,
+             "menu": {"export": true}},
         ]);
         let list: conduit_protocol::ChatList = serde_json::from_value(serde_json::json!({
             "chats": chats,
@@ -1479,6 +1742,412 @@ mod chat_menu_tests {
             )
         });
         daemon
+    }
+
+    /// ⌘1… keep 0.2.0's order (Chats, Hermes, Notes, Terminal, Channels,
+    /// Workspace, Calendar, Scheduled Tasks, each the account has), for
+    /// each setup; a destination's number opens its row's pane, and a
+    /// number past the last does nothing.
+    #[gpui_kit::test]
+    fn each_go_shortcut_lands_on_the_row_it_names(cx: &mut TestAppContext) {
+        use crate::stores::navigation::{AreaItem, Selection};
+        use crate::views::sidebar_keys::KeyRow;
+        use conduit_protocol::Capabilities;
+        let daemon = chats();
+        let (stores, _settings, view, vcx) = bench_with_settings(&daemon, cx);
+        let set = |caps: Capabilities, vcx: &mut VisualTestContext| {
+            stores.session.update(vcx, |s, cx| {
+                s.system_capabilities = Some(caps);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+        };
+        let go = |n: usize, vcx: &mut VisualTestContext| {
+            view.update_in(vcx, |v, window, cx| v.go_to_section(n, window, cx));
+            vcx.run_until_parked();
+            let cursor = view.read_with(vcx, |v, cx| v.sidebar.read(cx).cursor().cloned());
+            let shown = stores
+                .navigation
+                .read_with(vcx, |n, _| n.selection().clone());
+            (cursor, shown)
+        };
+        // An Open WebUI user with Notes, Calendar and Channels.
+        set(
+            Capabilities {
+                notes: true,
+                calendar: true,
+                channels: true,
+                ..Default::default()
+            },
+            vcx,
+        );
+        // ⌘1: the chats sit under their own headings (no Chats heading):
+        // the keyboard lands on a chat, the one on screen here.
+        assert_eq!(go(1, vcx).0, Some(KeyRow::Chat("chat-a".into())));
+        // Notes' number opens every note: its section may be hidden.
+        assert_eq!(
+            go(2, vcx),
+            (
+                Some(KeyRow::Top(TopRow::Notes)),
+                Selection::Area(AreaItem::AllNotes)
+            )
+        );
+        // Channels is a destination row, its channels under it.
+        assert_eq!(go(3, vcx).0, Some(KeyRow::Top(TopRow::Channels)));
+        assert_eq!(
+            go(4, vcx),
+            (
+                Some(KeyRow::Top(TopRow::Calendar)),
+                Selection::Area(AreaItem::Calendar)
+            )
+        );
+        let before = go(4, vcx);
+        assert_eq!(go(5, vcx), before, "⌘5 names nothing");
+        // A destination's number ends a search, as a section's does.
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.search
+                .update(cx, |i, cx| i.set_value("bread", window, cx));
+        });
+        stores
+            .chat_list
+            .update(vcx, |c, cx| c.set_query("bread", cx));
+        assert!(stores.chat_list.read_with(vcx, |c, _| c.is_searching()));
+        go(2, vcx);
+        assert!(
+            !stores.chat_list.read_with(vcx, |c, _| c.is_searching()),
+            "⌘2 (Notes) stayed on the search's chats"
+        );
+        // Without Notes, Calendar is ⌘2, as it was in 0.2.0.
+        set(
+            Capabilities {
+                calendar: true,
+                ..Default::default()
+            },
+            vcx,
+        );
+        assert_eq!(go(2, vcx).0, Some(KeyRow::Top(TopRow::Calendar)));
+        // LibreChat or Direct: no other area; ⌘1 is Chats (beside the
+        // fixture's folder, its chats under their own headings) and ⌘2
+        // names nothing.
+        set(Capabilities::default(), vcx);
+        let chats = go(1, vcx);
+        assert!(matches!(chats.0, Some(KeyRow::Chat(_))), "{chats:?}");
+        assert_eq!(go(2, vcx), chats);
+    }
+
+    /// The destination rows are the list's own rows, one area for moving
+    /// between areas: with the keyboard on one, Next Area and Tab leave the
+    /// sidebar (as from any row) and Previous Area comes back to it; from
+    /// the search field Next Area leaves too, Tab reaches the list, and
+    /// Shift-Tab from the list reaches the field while it is open.
+    #[gpui_kit::test]
+    fn the_destination_rows_and_the_list_are_one_area_for_focus_moves(cx: &mut TestAppContext) {
+        use crate::actions::{MoveFocusToNextArea, MoveFocusToPreviousArea};
+        use crate::stores::navigation::Area;
+        use crate::views::sidebar_keys::KeyRow;
+        use crate::views::sidebar_model::TopRow;
+        use conduit_protocol::Capabilities;
+        let daemon = chats();
+        let (stores, _settings, view, vcx) = bench_with_settings(&daemon, cx);
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(Capabilities {
+                notes: true,
+                calendar: true,
+                ..Default::default()
+            });
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        // Focus listeners hear an active window only.
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        // Where focus is: the list, the search field, or outside the
+        // sidebar's source list.
+        let at = |vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| {
+                let s = sidebar.read(cx);
+                let search = gpui_kit::Focusable::focus_handle(s.search.read(cx), cx);
+                if s.list_focus.is_focused(window) {
+                    "list"
+                } else if search.is_focused(window) {
+                    "search"
+                } else {
+                    "outside"
+                }
+            })
+        };
+        let step = |action: Box<dyn Action>, vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.update(|window, cx| window.dispatch_action(action, cx));
+            vcx.run_until_parked();
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.run_until_parked();
+        };
+        let cursor =
+            |vcx: &mut VisualTestContext| sidebar.read_with(vcx, |s, _| s.cursor().cloned());
+        sidebar.update_in(vcx, |s, window, cx| s.go_to_top(TopRow::Notes, window, cx));
+        vcx.run_until_parked();
+        assert_eq!(at(vcx), "list");
+        step(Box::new(MoveFocusToNextArea), vcx);
+        assert_eq!(
+            at(vcx),
+            "outside",
+            "Next Area from a destination row stayed in the sidebar"
+        );
+        step(Box::new(MoveFocusToPreviousArea), vcx);
+        assert_eq!(at(vcx), "list", "Previous Area came back somewhere else");
+        assert_eq!(
+            cursor(vcx),
+            Some(KeyRow::Top(TopRow::Notes)),
+            "the cursor left its destination row"
+        );
+        // Tab from a destination row (the window's own Tab): as from the
+        // list.
+        let tab = |forward: bool, vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.update(|window, cx| {
+                if forward {
+                    window.focus_next(cx)
+                } else {
+                    window.focus_prev(cx)
+                }
+            });
+            vcx.run_until_parked();
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.run_until_parked();
+        };
+        sidebar.update_in(vcx, |s, window, cx| s.go_to_top(TopRow::Notes, window, cx));
+        vcx.run_until_parked();
+        tab(true, vcx);
+        assert_eq!(at(vcx), "outside");
+        // The search field, open: Next Area leaves the sidebar; Tab reaches
+        // the list, and Tab again leaves (no loop back up).
+        sidebar.update_in(vcx, |s, window, cx| s.focus_search(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(at(vcx), "search");
+        step(Box::new(MoveFocusToNextArea), vcx);
+        assert_eq!(
+            at(vcx),
+            "outside",
+            "Next Area from search stayed in the sidebar"
+        );
+        sidebar.update_in(vcx, |s, window, cx| s.focus_search(window, cx));
+        vcx.run_until_parked();
+        tab(true, vcx);
+        assert_eq!(at(vcx), "list", "Tab from search went somewhere else");
+        // Shift-Tab from the list: the open search field.
+        tab(false, vcx);
+        assert_eq!(at(vcx), "search");
+        tab(true, vcx);
+        tab(true, vcx);
+        assert_eq!(at(vcx), "outside", "Tab from the list looped back");
+        // From a list row: out, and back to the list.
+        sidebar.update_in(vcx, |s, window, cx| s.go_to_area(Area::Chats, window, cx));
+        vcx.run_until_parked();
+        assert_eq!(at(vcx), "list");
+        step(Box::new(MoveFocusToNextArea), vcx);
+        assert_eq!(at(vcx), "outside");
+        step(Box::new(MoveFocusToPreviousArea), vcx);
+        assert_eq!(at(vcx), "list");
+        assert!(!matches!(cursor(vcx), Some(KeyRow::Top(_))));
+    }
+
+    /// A destination row always opens its page, and the page shows the
+    /// destination once there is something to show: the workspace once its
+    /// sections are known, the terminal once a server can open.
+    #[gpui_kit::test]
+    fn a_destination_page_shows_its_content_once_known(cx: &mut TestAppContext) {
+        use crate::stores::navigation::{Area, AreaItem, Selection, WorkspaceSection};
+        use conduit_protocol::Capabilities;
+        let daemon = chats();
+        let (stores, _settings, view, vcx) = bench_with_settings(&daemon, cx);
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        let shown = |vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.run_until_parked();
+            stores
+                .navigation
+                .read_with(vcx, |n, _| n.selection().clone())
+        };
+        // The server status says Workspace, the section flags are not in.
+        let caps = |sections: bool| Capabilities {
+            workspace: true,
+            workspace_prompts: sections,
+            terminal: true,
+            ..Default::default()
+        };
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(caps(false));
+            cx.notify();
+        });
+        stores.areas.update(vcx, |a, _| a.terminals = None);
+        vcx.run_until_parked();
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.activate_top(TopRow::Workspace, window, cx)
+        });
+        assert_eq!(shown(vcx), Selection::Area(AreaItem::WorkspaceSections));
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(caps(true));
+            cx.notify();
+        });
+        assert_eq!(
+            shown(vcx),
+            Selection::Area(AreaItem::Workspace(WorkspaceSection::Prompts))
+        );
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.activate_top(TopRow::Terminal, window, cx)
+        });
+        assert_eq!(shown(vcx), Selection::Area(AreaItem::TerminalServers));
+        stores.areas.update(vcx, |a, cx| {
+            a.failed.remove(&Area::Terminal);
+            a.terminals = Some(vec![conduit_protocol::TerminalServerDto {
+                id: "box".into(),
+                name: "Box".into(),
+                kind: "system".into(),
+                requires_saved_chat: false,
+                device: false,
+            }]);
+            cx.notify();
+        });
+        assert_eq!(
+            shown(vcx),
+            Selection::Area(AreaItem::Terminal("box".into()))
+        );
+    }
+
+    /// The workspace switcher's pop-up form sends its choice from a native
+    /// menu, from wherever focus is: often nowhere in the main window (the
+    /// sidebar's rows take none), where the window's own handlers are never
+    /// reached. The choice opens the section all the same.
+    #[gpui_kit::test]
+    fn a_section_picked_from_the_pop_up_opens_wherever_focus_is(cx: &mut TestAppContext) {
+        use crate::stores::navigation::{AreaItem, Selection, WorkspaceSection::*};
+        use crate::views::panes::workspace::ShowWorkspaceSection;
+        let daemon = chats();
+        let (stores, settings, view, vcx) = bench_with_settings(&daemon, cx);
+        crate::install_main_for_test(stores.clone(), settings, view, vcx);
+        vcx.update(|_, cx| crate::register_actions(cx));
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.open_item(AreaItem::Workspace(Tools), cx));
+        vcx.run_until_parked();
+        vcx.update(|_, cx| cx.dispatch_action(&ShowWorkspaceSection(Knowledge)));
+        vcx.run_until_parked();
+        assert_eq!(
+            stores
+                .navigation
+                .read_with(vcx, |n, _| n.selection().clone()),
+            Selection::Area(AreaItem::Workspace(Knowledge))
+        );
+    }
+
+    /// Back to a workspace section the account may no longer manage shows
+    /// the section the Workspace row would open instead, and the selection
+    /// (which the switcher marks) says the same.
+    #[gpui_kit::test]
+    fn back_to_a_withdrawn_workspace_section_shows_an_allowed_one(cx: &mut TestAppContext) {
+        use crate::stores::navigation::{AreaItem, Selection, WorkspaceSection::*};
+        use conduit_protocol::Capabilities;
+        let daemon = chats();
+        let (stores, _settings, view, vcx) = bench_with_settings(&daemon, cx);
+        let set = |tools: bool, vcx: &mut VisualTestContext| {
+            stores.session.update(vcx, |s, cx| {
+                s.system_capabilities = Some(Capabilities {
+                    workspace: true,
+                    workspace_models: true,
+                    workspace_knowledge: true,
+                    workspace_tools: tools,
+                    ..Default::default()
+                });
+                cx.notify();
+            });
+            vcx.run_until_parked();
+        };
+        set(true, vcx);
+        for section in [Tools, Models] {
+            stores
+                .navigation
+                .update(vcx, |n, cx| n.open_item(AreaItem::Workspace(section), cx));
+            vcx.run_until_parked();
+        }
+        set(false, vcx);
+        view.update(vcx, |v, cx| v.go(true, cx));
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            stores
+                .navigation
+                .read_with(vcx, |n, _| n.selection().clone()),
+            Selection::Area(AreaItem::Workspace(Models))
+        );
+    }
+
+    /// The sidebar's trailing edge: a drag sets its width (kept, and the
+    /// content takes the rest), a double-click puts back the default, and
+    /// a window too narrow for the kept width shows less until it widens.
+    #[gpui_kit::test]
+    fn the_sidebars_edge_drags_resets_and_gives_way_to_a_narrow_window(cx: &mut TestAppContext) {
+        use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, point, size};
+        let daemon = chats();
+        let (_stores, view, vcx) = bench(&daemon, cx);
+        vcx.simulate_resize(size(px(1280.), px(860.)));
+        vcx.run_until_parked();
+        let layout = view.read_with(vcx, |v, _| v.layout.clone());
+        let shown = |vcx: &mut VisualTestContext| {
+            view.update(vcx, |_, cx| cx.notify());
+            vcx.run_until_parked();
+            vcx.update(|_, cx| SidebarWidth::of(cx))
+        };
+        let kept =
+            |vcx: &mut VisualTestContext| layout.read_with(vcx, |l, _| l.state.sidebar_width);
+        let default = vcx.update(|_, cx| cx.conduit().metrics.sidebar_width);
+        assert_eq!(shown(vcx), default);
+        let none = Modifiers::default();
+        let at = |x: f32| point(px(x), px(400.));
+        vcx.simulate_mouse_down(at(default), MouseButton::Left, none);
+        vcx.run_until_parked();
+        vcx.simulate_mouse_move(at(340.), MouseButton::Left, none);
+        vcx.run_until_parked();
+        vcx.simulate_mouse_up(at(340.), MouseButton::Left, none);
+        vcx.run_until_parked();
+        assert_eq!(kept(vcx), Some(340.));
+        assert_eq!(shown(vcx), 340.);
+        // Past the widest: stops there.
+        vcx.simulate_mouse_down(at(340.), MouseButton::Left, none);
+        vcx.run_until_parked();
+        vcx.simulate_mouse_move(at(900.), MouseButton::Left, none);
+        vcx.run_until_parked();
+        vcx.simulate_mouse_up(at(900.), MouseButton::Left, none);
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), crate::prefs::SIDEBAR_MAX_WIDTH);
+        // A narrow window shows less; the kept width comes back with room.
+        vcx.simulate_resize(size(px(720.), px(600.)));
+        assert_eq!(shown(vcx), 720. - crate::prefs::SIDEBAR_CONTENT_MIN_WIDTH);
+        assert_eq!(kept(vcx), Some(crate::prefs::SIDEBAR_MAX_WIDTH));
+        vcx.simulate_resize(size(px(1280.), px(860.)));
+        assert_eq!(shown(vcx), crate::prefs::SIDEBAR_MAX_WIDTH);
+        // A double-click on the edge: the default again.
+        let edge = crate::prefs::SIDEBAR_MAX_WIDTH;
+        for _ in 0..1 {
+            vcx.simulate_event(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at(edge),
+                modifiers: none,
+                click_count: 2,
+                first_mouse: false,
+            });
+            vcx.simulate_event(MouseUpEvent {
+                button: MouseButton::Left,
+                position: at(edge),
+                modifiers: none,
+                click_count: 2,
+            });
+        }
+        vcx.run_until_parked();
+        assert_eq!(kept(vcx), None);
+        assert_eq!(shown(vcx), default);
     }
 
     /// The main window going full screen (F11, View › Enter Full Screen)
@@ -1845,6 +2514,48 @@ mod chat_menu_tests {
         });
     }
 
+    /// With Hermes beside the account, a Go number shows its own history:
+    /// Go › Chats the account's, Go › Hermes Hermes's on its first row.
+    #[gpui_kit::test]
+    fn go_shows_its_own_history(cx: &mut TestAppContext) {
+        use crate::views::sidebar_keys::KeyRow;
+        use crate::views::sidebar_model::History;
+        let daemon = chats();
+        let (stores, view, vcx) = bench(&daemon, cx);
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(conduit_protocol::Capabilities {
+                hermes: true,
+                ..Default::default()
+            });
+            cx.notify();
+        });
+        stores.areas.update(vcx, |a, cx| {
+            a.adopt_hermes(
+                serde_json::from_value(serde_json::json!({"sessions": [
+                    {"id": "s1", "chatId": "local:hermes_s1", "title": "Ferry times"},
+                ]}))
+                .unwrap(),
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        // Go › Hermes (⌘2: Chats, Hermes): Hermes's list, its first row;
+        // Go › Chats (⌘1): the account's again.
+        view.update_in(vcx, |v, window, cx| v.go_to_section(2, window, cx));
+        vcx.run_until_parked();
+        sidebar.read_with(vcx, |s, cx| {
+            assert_eq!(s.shown_history(cx), Some(History::Hermes));
+            let first = s.rows().iter().find_map(KeyRow::of);
+            assert_eq!(s.cursor().cloned(), first, "{:?}", s.rows());
+        });
+        view.update_in(vcx, |v, window, cx| v.go_to_section(1, window, cx));
+        vcx.run_until_parked();
+        sidebar.read_with(vcx, |s, cx| {
+            assert_eq!(s.shown_history(cx), Some(History::Chats));
+        });
+    }
+
     fn composer_focused(main: &Entity<MainWindow>, vcx: &mut VisualTestContext) -> bool {
         main.update_in(vcx, |m, window, cx| {
             let input = m.chat_pane.read(cx).composer.read(cx).input.clone();
@@ -1852,7 +2563,7 @@ mod chat_menu_tests {
         })
     }
 
-    fn bench<'a>(
+    pub(crate) fn bench<'a>(
         daemon: &FakeDaemon,
         cx: &'a mut TestAppContext,
     ) -> (Stores, Entity<MainWindow>, &'a mut VisualTestContext) {
@@ -2059,6 +2770,101 @@ mod chat_menu_tests {
             assert!(available(vcx, action.as_ref()), "{name} is off, offered");
         }
         assert!(available(vcx, &ShowBranches), "Show Branches… is off");
+    }
+
+    /// Another user's chat open: Export Chat alone (the core's rule offers
+    /// it there too), and it asks for that chat's file.
+    #[gpui_kit::test]
+    fn another_users_chat_offers_export_alone(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = chats();
+        let (stores, _, vcx) = bench(&daemon, cx);
+        stores.navigation.update(vcx, |n, cx| n.open("chat-e", cx));
+        vcx.run_until_parked();
+        let changes: [(&str, Box<dyn Action>); 5] = [
+            ("Rename…", Box::new(RenameChat)),
+            ("Pin", Box::new(TogglePinChat)),
+            ("Archive", Box::new(ArchiveChat)),
+            ("Delete…", Box::new(DeleteChat)),
+            ("Share Chat…", Box::new(ShareChat)),
+        ];
+        for (name, action) in &changes {
+            assert!(!available(vcx, action.as_ref()), "{name} is on");
+        }
+        assert!(available(vcx, &json_export()), "Export Chat is off");
+        vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+        vcx.dispatch_action(json_export());
+        vcx.run_until_parked();
+        let asked = daemon.calls::<methods::ChatsExport>();
+        assert_eq!(asked.len(), 1, "no export asked for");
+        assert_eq!(asked[0]["chatId"], "chat-e");
+    }
+
+    /// Another user's chat whose details arrive after the menu bar was
+    /// installed for it: the installed Chat menu offers Export Chat once
+    /// they are in.
+    #[gpui_kit::test]
+    fn export_is_in_the_installed_menu_once_the_details_arrive(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = chats();
+        let (stores, main, vcx) = bench(&daemon, cx);
+        vcx.update(|_, cx| {
+            crate::install_state_for_test(stores.clone(), cx);
+            cx.global_mut::<crate::AppState>().main_view = Some(main.clone());
+        });
+        let held = daemon.hold::<methods::ChatsGet>();
+        stores.navigation.update(vcx, |n, cx| n.open("chat-e", cx));
+        vcx.run_until_parked();
+        vcx.update(|_, cx| crate::menus::refresh_menus(cx));
+        let installed = |vcx: &mut VisualTestContext| {
+            vcx.update(|_, cx| crate::menus::tests::installed_read_only_export(cx))
+        };
+        assert_eq!(installed(vcx), Some(false), "offered before the details");
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(
+            installed(vcx),
+            Some(true),
+            "the menu bar was not installed again"
+        );
+    }
+
+    /// Another user's chat whose row is not listed (its shared folder
+    /// closed): Chat › Export Chat is still on, and asks for its file.
+    #[gpui_kit::test]
+    fn another_users_unlisted_chat_still_offers_export(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = chats();
+        let (stores, main, vcx) = bench(&daemon, cx);
+        stores.navigation.update(vcx, |n, cx| n.open("chat-e", cx));
+        vcx.run_until_parked();
+        stores.chat_list.update(vcx, |c, cx| {
+            if let Some(list) = c.list.as_mut() {
+                list.chats.retain(|c| c.id != "chat-e");
+            }
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        assert!(
+            stores
+                .chat_list
+                .read_with(vcx, |c, _| c.find("chat-e").is_none()),
+            "the chat still has a row"
+        );
+        assert!(available(vcx, &json_export()), "Export Chat is off");
+        vcx.update(|_, cx| {
+            crate::install_state_for_test(stores.clone(), cx);
+            cx.global_mut::<crate::AppState>().main_view = Some(main.clone());
+        });
+        assert!(
+            vcx.update(|_, cx| crate::menus::menu_state(cx).read_only_export),
+            "the Chat menu greys Export Chat"
+        );
+        vcx.dispatch_action(json_export());
+        vcx.run_until_parked();
+        let asked = daemon.calls::<methods::ChatsExport>();
+        assert_eq!(asked.len(), 1, "no export asked for");
+        assert_eq!(asked[0]["chatId"], "chat-e");
     }
 
     /// Go › Back and Forward only with a step to go to.
@@ -2417,4 +3223,700 @@ mod chat_menu_tests {
             "quitting read the chat of a closed window"
         );
     }
+
+    /// The main windows open now: the test's, and any the app opened (in
+    /// its root view, as `open_main` opens them).
+    fn main_windows(vcx: &mut VisualTestContext) -> usize {
+        vcx.cx.update(|cx| {
+            cx.windows()
+                .iter()
+                .filter(|w| {
+                    w.downcast::<MainWindow>().is_some()
+                        || w.downcast::<gpui_kit::base::Root>().is_some()
+                })
+                .count()
+        })
+    }
+
+    fn selection(stores: &Stores, vcx: &mut VisualTestContext) -> Selection {
+        stores
+            .navigation
+            .read_with(&vcx.cx, |n, _| n.selection().clone())
+    }
+
+    /// The window draws what changed, then the frame after it.
+    fn redraw(vcx: &mut VisualTestContext) {
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.simulate_next_frame(cx));
+        vcx.run_until_parked();
+    }
+
+    /// The main window with the app's handlers and keys, as the app runs
+    /// it, on a chat whose composer has the keyboard, with Scheduled Tasks
+    /// offered.
+    fn bench_on_a_chat<'a>(
+        daemon: &FakeDaemon,
+        cx: &'a mut TestAppContext,
+    ) -> (Stores, Entity<MainWindow>, &'a mut VisualTestContext) {
+        use conduit_protocol::{Capabilities, methods};
+        daemon.returns::<methods::AutomationsList>(Default::default());
+        let (stores, settings, view, vcx) = bench_with_settings(daemon, cx);
+        crate::install_main_for_test(stores.clone(), settings, view.clone(), vcx);
+        vcx.update(|_, cx| {
+            crate::register_actions(cx);
+            cx.bind_keys([
+                gpui_kit::KeyBinding::new("ctrl-n", NewChat, None),
+                gpui_kit::KeyBinding::new("ctrl-shift-n", NewTemporaryChat, None),
+                gpui_kit::KeyBinding::new("ctrl-k", OpenPalette, None),
+            ]);
+        });
+        stores.session.update(vcx, |s, cx| {
+            s.system_capabilities = Some(Capabilities {
+                automations: true,
+                scheduled_tasks: true,
+                ..Default::default()
+            });
+            cx.notify();
+        });
+        stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        vcx.run_until_parked();
+        view.update_in(vcx, |m, window, cx| m.take_over(window, cx));
+        redraw(vcx);
+        (stores, view, vcx)
+    }
+
+    /// The composer had the keyboard and the Scheduled Tasks row was
+    /// clicked (a row takes no focus).
+    fn to_scheduled_tasks(view: &Entity<MainWindow>, vcx: &mut VisualTestContext) {
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.activate_top(TopRow::ScheduledTasks, window, cx)
+        });
+        redraw(vcx);
+    }
+
+    /// How a command reached the window: as its row or menu item sends it,
+    /// or by its key.
+    #[derive(Clone, Copy, Debug)]
+    enum Sent {
+        Row,
+        Key,
+    }
+
+    /// New Chat, New Temporary Chat and the palette, sent as a row or a
+    /// menu item sends them (from the focus) and by their keys.
+    fn send(
+        command: &dyn Action,
+        sent: Sent,
+        _view: &Entity<MainWindow>,
+        vcx: &mut VisualTestContext,
+    ) {
+        match sent {
+            // The sidebar's round compose button sends it as it is.
+            Sent::Row if command.partial_eq(&NewChat) => {
+                vcx.update(|window, cx| window.dispatch_action(Box::new(NewChat), cx));
+            }
+            Sent::Row => {
+                let command = command.boxed_clone();
+                vcx.update(|window, cx| window.dispatch_action(command, cx));
+            }
+            Sent::Key if command.partial_eq(&NewChat) => vcx.simulate_keystrokes("ctrl-n"),
+            Sent::Key if command.partial_eq(&NewTemporaryChat) => {
+                vcx.simulate_keystrokes("ctrl-shift-n")
+            }
+            Sent::Key => vcx.simulate_keystrokes("ctrl-k"),
+        }
+        vcx.run_until_parked();
+    }
+
+    /// What the command did, read off the main window: the chat it shows,
+    /// and whether the palette is up.
+    fn acted(
+        command: &dyn Action,
+        stores: &Stores,
+        view: &Entity<MainWindow>,
+        vcx: &mut VisualTestContext,
+    ) -> bool {
+        if command.partial_eq(&OpenPalette) {
+            let palette = view.read_with(vcx, |v, _| v.palette.clone());
+            let open = palette.read_with(vcx, |p, cx| p.is_open(cx));
+            if open {
+                view.update_in(vcx, |m, window, cx| m.toggle_palette(window, cx));
+                vcx.run_until_parked();
+            }
+            return open;
+        }
+        let temporary = command.partial_eq(&NewTemporaryChat);
+        selection(stores, vcx) == Selection::New { temporary }
+    }
+
+    fn commands() -> [Box<dyn Action>; 3] {
+        [
+            Box::new(NewChat),
+            Box::new(NewTemporaryChat),
+            Box::new(OpenPalette),
+        ]
+    }
+
+    /// F1 of 0.2.1's release check: with Scheduled Tasks showing, New Chat
+    /// (its row, Ctrl+N) opened a second main window. The composer that had
+    /// the keyboard went with the chat, so the command started at no element
+    /// of the window and reached the app's handler, which took the window,
+    /// busy with that very command, for closed. Each command stays in the
+    /// one main window and does what it says there.
+    #[gpui_kit::test]
+    fn new_chat_on_the_scheduled_tasks_page_stays_in_the_main_window(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        for command in commands() {
+            for sent in [Sent::Row, Sent::Key] {
+                stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+                vcx.run_until_parked();
+                view.update_in(vcx, |m, window, cx| m.take_over(window, cx));
+                redraw(vcx);
+                to_scheduled_tasks(&view, vcx);
+                send(command.as_ref(), sent, &view, vcx);
+                let case = format!("{} by {sent:?}", command.name());
+                assert_eq!(main_windows(vcx), 1, "{case}: another main window opened");
+                assert!(
+                    acted(command.as_ref(), &stores, &view, vcx),
+                    "{case}: the main window did nothing"
+                );
+            }
+        }
+    }
+
+    /// The page that went took the keyboard with it: once the new page is
+    /// drawn, the window has it, so its own keys and commands answer.
+    #[gpui_kit::test]
+    fn the_keyboard_stays_in_the_window_when_its_page_goes(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (_, view, vcx) = bench_on_a_chat(&daemon, cx);
+        to_scheduled_tasks(&view, vcx);
+        assert!(
+            view.update_in(vcx, |m, window, cx| m.focus.contains_focused(window, cx)),
+            "the keyboard stayed with the chat's composer, no longer drawn"
+        );
+    }
+
+    /// Focus nowhere in the main window (on nothing it draws, as after a
+    /// native menu), the commands still reach it: from inside its own update
+    /// it is busy, not closed, and the command runs once that update ends.
+    #[gpui_kit::test]
+    fn commands_from_outside_the_windows_handlers_stay_in_the_main_window(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        for command in commands() {
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+            let _outside = focus_outside(vcx);
+            send(command.as_ref(), Sent::Row, &view, vcx);
+            let case = command.name();
+            assert_eq!(main_windows(vcx), 1, "{case}: another main window opened");
+            assert!(
+                acted(command.as_ref(), &stores, &view, vcx),
+                "{case}: the main window did nothing"
+            );
+        }
+    }
+
+    /// Focus on an element the window doesn't draw: commands sent from it
+    /// start at none of the window's handlers.
+    fn focus_outside(vcx: &mut VisualTestContext) -> gpui_kit::FocusHandle {
+        vcx.update(|window, cx| {
+            let outside = cx.focus_handle();
+            window.focus(&outside, cx);
+            outside
+        })
+    }
+
+    /// The app's handlers for the menus' commands, when focus is outside
+    /// the main window's own: sent from inside the main window, they did
+    /// nothing at all. Each now acts.
+    #[gpui_kit::test]
+    fn the_menus_commands_from_outside_the_windows_handlers_act(cx: &mut TestAppContext) {
+        use crate::views::hermes_sessions::{HermesCommand, HermesMenu};
+        use crate::views::notes::{NoteCommand, NoteMenu};
+        use crate::views::sidebar::{
+            ActOnSelected, ChatCommand, FolderCommand, FolderMenu, MoveSelected,
+        };
+        use conduit_protocol::BulkChatAction;
+        let daemon = chats();
+        let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        let layout = view.read_with(vcx, |v, _| v.layout.clone());
+        let choosing =
+            |vcx: &mut VisualTestContext| sidebar.read_with(vcx, |s, _| s.has_selection());
+        let select = |vcx: &mut VisualTestContext| {
+            sidebar.update_in(vcx, |s, window, cx| {
+                s.run("chat-a", ChatCommand::Select, window, cx)
+            });
+            vcx.run_until_parked();
+        };
+        let run = |action: Box<dyn Action>, vcx: &mut VisualTestContext| {
+            let _outside = focus_outside(vcx);
+            vcx.update(|window, cx| window.dispatch_action(action, cx));
+            vcx.run_until_parked();
+        };
+
+        run(
+            Box::new(ChatMenu {
+                chat_id: "chat-a".into(),
+                command: ChatCommand::Select,
+            }),
+            vcx,
+        );
+        assert!(choosing(vcx), "ChatMenu: Select chose nothing");
+
+        run(
+            Box::new(ActOnSelected {
+                action: BulkChatAction::Archive,
+            }),
+            vcx,
+        );
+        assert!(
+            !choosing(vcx),
+            "ActOnSelected: the chosen chats were left as they were"
+        );
+
+        select(vcx);
+        run(
+            Box::new(MoveSelected {
+                folder_id: Some("recipes".into()),
+            }),
+            vcx,
+        );
+        assert!(
+            !choosing(vcx),
+            "MoveSelected: the chosen chats were left as they were"
+        );
+
+        run(
+            Box::new(FolderMenu {
+                folder_id: "recipes".into(),
+                command: FolderCommand::NewChat,
+            }),
+            vcx,
+        );
+        assert_eq!(
+            selection(&stores, vcx),
+            Selection::New { temporary: false },
+            "FolderMenu: no new chat"
+        );
+
+        run(
+            Box::new(NoteMenu {
+                note_id: "note-1".into(),
+                command: NoteCommand::Open,
+            }),
+            vcx,
+        );
+        assert_eq!(
+            selection(&stores, vcx),
+            Selection::Area(AreaItem::Note("note-1".into())),
+            "NoteMenu: the note didn't open"
+        );
+
+        // Rename shows the sidebar first, to rename the row in.
+        layout.update(&mut vcx.cx, |l, cx| l.toggle_sidebar(cx));
+        run(
+            Box::new(HermesMenu {
+                session_id: "session-1".into(),
+                command: HermesCommand::Rename,
+            }),
+            vcx,
+        );
+        assert!(
+            layout.read_with(&vcx.cx, |l, _| l.state.sidebar_visible),
+            "HermesMenu: Rename left the sidebar hidden"
+        );
+        assert_eq!(main_windows(vcx), 1);
+    }
+
+    /// A window that answers none of these commands itself, as Settings.
+    struct Plain(gpui_kit::FocusHandle);
+
+    impl Render for Plain {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().track_focus(&self.0).size_full()
+        }
+    }
+
+    fn plain_window(vcx: &mut VisualTestContext) -> gpui_kit::WindowHandle<Plain> {
+        vcx.cx.update(|cx| {
+            cx.open_window(Default::default(), |window, cx| {
+                cx.new(|cx| {
+                    let focus = cx.focus_handle();
+                    window.focus(&focus, cx);
+                    Plain(focus)
+                })
+            })
+            .unwrap()
+        })
+    }
+
+    fn new_chat_from(plain: gpui_kit::WindowHandle<Plain>, vcx: &mut VisualTestContext) {
+        vcx.cx.update(|cx| {
+            plain
+                .update(cx, |_, window, cx| {
+                    window.dispatch_action(Box::new(NewChat), cx)
+                })
+                .unwrap()
+        });
+        vcx.run_until_parked();
+    }
+
+    /// New Chat from Settings: the main window starts it, and one is
+    /// opened only when there is none (closed, not to the menu bar).
+    #[gpui_kit::test]
+    fn new_chat_from_settings_uses_the_one_main_window(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, _view, vcx) = bench_on_a_chat(&daemon, cx);
+        let plain = plain_window(vcx);
+        new_chat_from(plain, vcx);
+        assert_eq!(main_windows(vcx), 1, "with the main window open");
+        assert_eq!(selection(&stores, vcx), Selection::New { temporary: false });
+
+        stores
+            .navigation
+            .update(&mut vcx.cx, |n, cx| n.open("chat-a", cx));
+        let main = vcx.window_handle();
+        vcx.cx.update(|cx| {
+            main.update(cx, |_, window, _| window.remove_window())
+                .unwrap()
+        });
+        vcx.cx.run_until_parked();
+        assert_eq!(main_windows(vcx), 0);
+        new_chat_from(plain, vcx);
+        assert_eq!(main_windows(vcx), 1, "with the main window closed");
+        assert_eq!(selection(&stores, vcx), Selection::New { temporary: false });
+    }
+
+    /// Composer focused on chat A, then the Notes page (the window takes
+    /// the keyboard back from the composer, which isn't drawn there).
+    fn chat_then_notes<'a>(
+        daemon: &FakeDaemon,
+        cx: &'a mut TestAppContext,
+    ) -> (Stores, Entity<MainWindow>, &'a mut VisualTestContext) {
+        let (stores, view, vcx) = bench_on_a_chat(daemon, cx);
+        stores.session.update(vcx, |s, cx| {
+            let mut caps = s.system_capabilities.clone().unwrap_or_default();
+            caps.notes = true;
+            s.system_capabilities = Some(caps);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.activate_top(TopRow::Notes, window, cx)
+        });
+        redraw(vcx);
+        (stores, view, vcx)
+    }
+
+    fn focused(vcx: &mut VisualTestContext) -> Option<gpui_kit::FocusHandle> {
+        vcx.update(|window, cx| window.focused(cx))
+    }
+
+    /// N1 of 0.2.2's release check: after a page, back to the same chat by
+    /// its row or by Back, typing was dropped until the message box was
+    /// clicked. The message box has the keyboard, and what is typed lands
+    /// in it.
+    #[gpui_kit::test]
+    fn back_to_a_chat_from_a_page_puts_the_keyboard_in_its_message_box(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, view, vcx) = chat_then_notes(&daemon, cx);
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        let pane = view.read_with(vcx, |v, _| v.chat_pane.clone());
+        sidebar.update(vcx, |s, cx| s.pick_chat("chat-a", Pick::Only, cx));
+        redraw(vcx);
+        assert_eq!(selection(&stores, vcx), Selection::Chat("chat-a".into()));
+        assert!(
+            composer_focused(&view, vcx),
+            "by its row: the keyboard stayed on the window"
+        );
+        vcx.simulate_input("q");
+        assert!(
+            composer_text(&pane, vcx).ends_with('q'),
+            "by its row: the typed key was dropped"
+        );
+
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update_in(vcx, |s, window, cx| {
+            s.activate_top(TopRow::Notes, window, cx)
+        });
+        redraw(vcx);
+        view.update(vcx, |m, cx| m.go(true, cx));
+        redraw(vcx);
+        assert_eq!(selection(&stores, vcx), Selection::Chat("chat-a".into()));
+        assert!(
+            composer_focused(&view, vcx),
+            "by Back: the keyboard stayed on the window"
+        );
+    }
+
+    /// The search field keeps the keyboard when a hit is clicked, from a
+    /// page, as it does from a chat.
+    #[gpui_kit::test]
+    fn the_search_field_keeps_the_keyboard_when_a_chat_opens(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, view, vcx) = chat_then_notes(&daemon, cx);
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update_in(vcx, |s, window, cx| s.focus_search(window, cx));
+        vcx.run_until_parked();
+        let search = focused(vcx);
+        sidebar.update(vcx, |s, cx| s.pick_chat("chat-a", Pick::Only, cx));
+        redraw(vcx);
+        assert_eq!(selection(&stores, vcx), Selection::Chat("chat-a".into()));
+        assert!(focused(vcx) == search, "the search field lost the keyboard");
+    }
+
+    /// A name field keeps the keyboard when Back opens a chat.
+    #[gpui_kit::test]
+    fn a_name_field_keeps_the_keyboard_when_a_chat_opens(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, view, vcx) = chat_then_notes(&daemon, cx);
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update_in(vcx, |s, window, cx| s.start_rename("chat-b", window, cx));
+        vcx.run_until_parked();
+        let name = focused(vcx);
+        view.update(vcx, |m, cx| m.go(true, cx));
+        redraw(vcx);
+        assert_eq!(selection(&stores, vcx), Selection::Chat("chat-a".into()));
+        assert!(focused(vcx) == name, "the name field lost the keyboard");
+    }
+
+    /// Arrowing through the list opens each chat it reaches and keeps the
+    /// keyboard in the list.
+    #[gpui_kit::test]
+    fn arrowing_through_the_list_keeps_the_keyboard_in_it(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, view, vcx) = chat_then_notes(&daemon, cx);
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update_in(vcx, |s, window, cx| s.focus_list(window, cx));
+        vcx.run_until_parked();
+        let list = focused(vcx);
+        for _ in 0..12 {
+            if selection(&stores, vcx).is_chat() {
+                break;
+            }
+            vcx.simulate_keystrokes("down");
+            redraw(vcx);
+        }
+        assert!(selection(&stores, vcx).is_chat(), "arrowing opened no chat");
+        assert!(focused(vcx) == list, "the list lost the keyboard");
+    }
+
+    /// A chat with its voice call open shows the call's strip where the
+    /// message box goes: back to it from a page, the keyboard stays on the
+    /// window (not on the message box, which isn't drawn, where keys and
+    /// commands would start past the window's handlers), and New Chat sent
+    /// then stays in the one main window.
+    #[gpui_kit::test]
+    fn back_to_a_chat_with_its_call_open_leaves_the_keyboard_on_the_window(
+        cx: &mut TestAppContext,
+    ) {
+        use conduit_protocol::methods;
+        let daemon = chats();
+        let (stores, view, vcx) = chat_then_notes(&daemon, cx);
+        daemon.returns::<methods::CallsStart>(
+            serde_json::from_value(serde_json::json!({
+                "phase": "starting", "call": 1, "chatId": "chat-a"
+            }))
+            .unwrap(),
+        );
+        stores.call.update(vcx, |c, cx| {
+            c.start(Some("chat-a".into()), None, None, false, cx)
+        });
+        vcx.run_until_parked();
+        assert!(stores.call.read_with(vcx, |c, _| c.is_shown()));
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update(vcx, |s, cx| s.pick_chat("chat-a", Pick::Only, cx));
+        redraw(vcx);
+        assert_eq!(selection(&stores, vcx), Selection::Chat("chat-a".into()));
+        assert!(
+            !composer_focused(&view, vcx),
+            "the message box, not drawn, took the keyboard"
+        );
+        assert!(
+            view.update_in(vcx, |m, window, _| m.focus.is_focused(window)),
+            "the window lost the keyboard"
+        );
+        send(&NewChat, Sent::Row, &view, vcx);
+        assert_eq!(main_windows(vcx), 1, "New Chat opened another main window");
+    }
+
+    /// A chat whose details come back read-only after it is shown: the
+    /// message box gives way to the notice while it has the keyboard, and
+    /// the window takes the keyboard back, so its keys answer.
+    #[gpui_kit::test]
+    fn a_chat_found_read_only_gives_the_keyboard_back_to_the_window(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = chats();
+        let (stores, view, vcx) = chat_then_notes(&daemon, cx);
+        let held = daemon.hold::<methods::ChatsGet>();
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update(vcx, |s, cx| s.pick_chat("chat-e", Pick::Only, cx));
+        redraw(vcx);
+        assert!(composer_focused(&view, vcx), "not yet known read-only");
+        held.release();
+        redraw(vcx);
+        assert!(
+            !composer_focused(&view, vcx),
+            "the message box, gone, kept the keyboard"
+        );
+        assert!(
+            view.update_in(vcx, |m, window, _| m.focus.is_focused(window)),
+            "the window didn't take the keyboard back"
+        );
+        send(&NewChat, Sent::Key, &view, vcx);
+        assert_eq!(selection(&stores, vcx), Selection::New { temporary: false });
+        assert_eq!(main_windows(vcx), 1);
+    }
+
+    /// A voice call opening in the chat while its message box has the
+    /// keyboard: the call's strip takes the box's place, and the window
+    /// takes the keyboard back.
+    #[gpui_kit::test]
+    fn a_call_opening_gives_the_keyboard_back_to_the_window(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = chats();
+        let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        assert!(composer_focused(&view, vcx));
+        daemon.returns::<methods::CallsStart>(
+            serde_json::from_value(serde_json::json!({
+                "phase": "starting", "call": 1, "chatId": "chat-a"
+            }))
+            .unwrap(),
+        );
+        stores.call.update(vcx, |c, cx| {
+            c.start(Some("chat-a".into()), None, None, false, cx)
+        });
+        redraw(vcx);
+        assert!(
+            !composer_focused(&view, vcx),
+            "the message box, under the call's strip, kept the keyboard"
+        );
+        assert!(
+            view.update_in(vcx, |m, window, _| m.focus.is_focused(window)),
+            "the window didn't take the keyboard back"
+        );
+    }
+
+    /// As the app draws it: the chat's details come back read-only and the
+    /// window draws once, with nothing else to draw it again. The keyboard
+    /// is already under the window's handlers then: a command only the
+    /// window answers (a pinned model's New Chat) reaches it.
+    #[gpui_kit::test]
+    fn a_chat_found_read_only_answers_the_windows_commands_after_one_draw(cx: &mut TestAppContext) {
+        use conduit_protocol::methods;
+        let daemon = chats();
+        let (stores, view, vcx) = chat_then_notes(&daemon, cx);
+        let held = daemon.hold::<methods::ChatsGet>();
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update(vcx, |s, cx| s.pick_chat("chat-e", Pick::Only, cx));
+        redraw(vcx);
+        assert!(composer_focused(&view, vcx), "not yet known read-only");
+        // The answer lands and the window draws the notice once (the test
+        // platform draws a dirty window as it runs); nothing draws it again.
+        held.release();
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.dispatch_action(
+                Box::new(crate::actions::NewChatWithModel {
+                    model_id: "m".into(),
+                }),
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        assert_eq!(
+            selection(&stores, vcx),
+            Selection::New { temporary: false },
+            "the window's command went past its handlers"
+        );
+    }
+
+    /// New Chat from another user's (read-only) chat, with the sidebar's
+    /// search field focused: the command asks for the message box, and gets
+    /// the new chat's, not the read-only chat's it left.
+    #[gpui_kit::test]
+    fn new_chat_from_a_read_only_chat_puts_the_keyboard_in_the_new_message_box(
+        cx: &mut TestAppContext,
+    ) {
+        let daemon = chats();
+        let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+        stores.navigation.update(vcx, |n, cx| n.open("chat-e", cx));
+        redraw(vcx);
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update_in(vcx, |s, window, cx| s.focus_search(window, cx));
+        vcx.run_until_parked();
+        send(&NewChat, Sent::Row, &view, vcx);
+        redraw(vcx);
+        assert_eq!(selection(&stores, vcx), Selection::New { temporary: false });
+        assert!(
+            composer_focused(&view, vcx),
+            "New Chat left the keyboard where it was"
+        );
+        let pane = view.read_with(vcx, |v, _| v.chat_pane.clone());
+        vcx.simulate_input("q");
+        assert!(
+            composer_text(&pane, vcx).ends_with('q'),
+            "the typed key went elsewhere"
+        );
+    }
+
+    /// A chat on screen as the window opens (a relaunch, signed in): the
+    /// message box has the keyboard once the first frame is drawn, so
+    /// typing goes into it instead of nowhere.
+    #[gpui_kit::test]
+    fn a_chat_shown_at_launch_has_the_keyboard_in_its_message_box(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (_, main, vcx) = bench(&daemon, cx);
+        redraw(vcx);
+        assert!(
+            composer_focused(&main, vcx),
+            "the window kept the keyboard at launch"
+        );
+    }
+
+    /// One batch of links, a chat's and then a note's: the chat's request
+    /// for the message box goes with the note, so it never takes the
+    /// keyboard later from the search field, when that chat is opened again
+    /// by its row.
+    #[gpui_kit::test]
+    fn a_request_for_the_message_box_goes_when_the_navigation_leaves(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let (stores, view, vcx) = chat_then_notes(&daemon, cx);
+        vcx.cx.update(|cx| {
+            crate::desktop::handle_urls(
+                vec![
+                    "conduit://chat/chat-b".into(),
+                    "conduit://note/note-1".into(),
+                ],
+                cx,
+            )
+        });
+        vcx.run_until_parked();
+        redraw(vcx);
+        assert_eq!(
+            selection(&stores, vcx),
+            Selection::Area(AreaItem::Note("note-1".into()))
+        );
+        let sidebar = view.read_with(vcx, |v, _| v.sidebar.clone());
+        sidebar.update_in(vcx, |s, window, cx| s.focus_search(window, cx));
+        vcx.run_until_parked();
+        let search = focused(vcx);
+        sidebar.update(vcx, |s, cx| s.pick_chat("chat-b", Pick::Only, cx));
+        redraw(vcx);
+        assert_eq!(selection(&stores, vcx), Selection::Chat("chat-b".into()));
+        assert!(
+            focused(vcx) == search,
+            "an old link's request took the keyboard from the search field"
+        );
+    }
 }
+
+#[cfg(test)]
+mod capabilities_tests;

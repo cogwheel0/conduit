@@ -552,6 +552,17 @@ void main() {
           'terminal': {'server_id': 'term-1', 'cwd': '/work'},
           'target': {'type': 'chat'},
           'future_field': {'kept': true},
+          // The same task as Open WebUI 0.14.0 reads it.
+          'triggers': [
+            {'type': 'schedule', 'rrule': _storedWeekly},
+          ],
+          'action': {
+            'type': 'prompt',
+            'target': {'type': 'chat'},
+            'machine': {'server_id': 'term-1', 'cwd': '/work'},
+            'prompt': 'A new prompt',
+            'model_id': 'gpt-4o',
+          },
         },
         'meta': {'system_prompt': 'Be brief'},
         'is_active': true,

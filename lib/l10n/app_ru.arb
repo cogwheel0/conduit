@@ -152,6 +152,10 @@
   "recordingDiscardConfirmation": "Вы действительно хотите удалить эту запись?",
   "recordingDiscardFailed": "Не удалось удалить эту запись. Повторите попытку.",
   "recordingCaptureInterrupted": "Запись прервана. Сохранённое аудио может быть неполным.",
+  "transcribeOnDeviceNeedsNewerIos": "Требуется iOS 26 или новее",
+  "transcribeOnDeviceLanguageNotSupported": "Недоступно для этого языка",
+  "transcribeOnDeviceNotAvailable": "Недоступно на этом устройстве",
+  "transcribeOnDeviceSpeechRecognitionOff": "Распознавание речи для Conduit отключено в Настройках",
   "recordingLoadFailed": "Не удалось загрузить записи. Повторить",
   "recordingSaveFailed": "Не удалось сохранить запись на этом устройстве. Не закрывайте приложение и повторите попытку.",
   "transcribeOnServer": "Распознать на сервере",
@@ -226,6 +230,7 @@
   "enterChatName": "Введите имя чата",
   "failedToRenameChat": "Не удалось переименовать чат",
   "failedToUpdateArchive": "Не удалось обновить архив",
+  "markAsRead": "Отметить как прочитанный",
   "markAsUnread": "Отметить как непрочитанный",
   "failedToMarkChatUnread": "Не удалось отметить чат как непрочитанный",
   "unarchive": "Разархивировать",
@@ -1153,6 +1158,7 @@
   "processingRecording": "Обработка...",
   "audioRecordingSaved": "Аудиозапись сохранена",
   "microphonePermissionDenied": "Доступ к микрофону запрещён",
+  "speechRecognitionPermissionDenied": "Доступ к распознаванию речи запрещён",
   "recordingFailed": "Ошибка записи",
   "removeFileConfirm": "Удалить этот файл из заметки?",
   "fileRemoved": "Файл удалён",
@@ -3534,6 +3540,21 @@
   "hermesTurnSteer": "Направить",
   "hermesTurnSendNext": "Отправить следующее",
   "hermesSteerUncertain": "Hermes не подтвердил ваше указание. Проверьте ответ, прежде чем отправлять указание снова.",
+  "hermesTurnRedirect": "Перенаправить",
+  "hermesTurnRedirectDetail": "Сменить курс текущего хода сейчас, сохранив сделанное",
+  "hermesTurnSteerDetail": "После следующего шага",
+  "hermesTurnSteerMenuHint": "Открывает меню: Направить или Перенаправить",
+  "hermesQueueEditMovesLast": "Изменённое сообщение перемещается в конец очереди.",
+  "hermesQueueEditStarted": "Это сообщение началось раньше, чем сохранилась ваша правка. Ваш текст в поле сообщения.",
+  "hermesQueueEditGone": "Этого сообщения уже не было в очереди, поэтому правка не сохранилась. Ваш текст в поле сообщения.",
+  "hermesQueueEditUnsupported": "Hermes не может изменить это сообщение, поэтому правка не сохранилась. Ваш текст в поле сообщения.",
+  "hermesQueueEditStartedCopy": "Это сообщение началось раньше, чем сохранилась ваша правка. Скопируйте свой текст отсюда.",
+  "hermesQueueEditGoneCopy": "Этого сообщения уже не было в очереди, поэтому правка не сохранилась. Скопируйте свой текст отсюда.",
+  "hermesQueueEditUnsupportedCopy": "Hermes не может изменить это сообщение, поэтому правка не сохранилась. Скопируйте свой текст отсюда.",
+  "hermesQueueEditUnknown": "Hermes не ответил, поэтому правка, возможно, не сохранилась. Сохраните ещё раз, чтобы убедиться; дважды она не применится.",
+  "hermesQueueRemoveStarted": "Это сообщение уже началось, поэтому Hermes его остановил.",
+  "hermesQueueRemoveGone": "Этого сообщения уже не было в очереди.",
+  "hermesQueueRemoveUnknown": "Hermes не ответил, поэтому сообщение, возможно, не удалено. Очередь показывает то, что есть на шлюзе.",
   "hermesTurnControlsUnsupported": "Обновите Hermes, чтобы включить безопасное управление ходами.",
   "sidebarHermesTab": "Hermes",
   "markdownShowMoreLines": "Показать ещё {count, plural, one{{count} строку} few{{count} строки} many{{count} строк} other{{count} строк}}",
@@ -3625,6 +3646,7 @@
   ,"@directMcpContentResourceHeading": {"placeholders":{"serverName":{"type":"String"},"resourceUri":{"type":"String"}}}
   ,"directMcpContentRoleUser": "Пользователь"
   ,"directMcpContentRoleAssistant": "Ассистент"
+  ,"directMcpContentRoleSystem": "Системный"
   ,"directMcpContentRequestFailed": "Не удалось загрузить этот контент MCP. Повторите попытку."
   ,"directMcpContentUnsupported": "Этот элемент двоичный или не поддерживается. Выберите текстовый промпт или текстовый ресурс."
   ,"directMcpContentChanged": "Этот элемент изменился на сервере. Обновите список и выберите его снова."
@@ -3991,6 +4013,7 @@
   "queuedDraftUploading": "Ожидание загрузки файла",
   "queuedDraftFileFailed": "Файл не загрузился. Повторите попытку или удалите его.",
   "queuedDraftsSendFailed": "Не удалось отправить сообщения из очереди. Они остаются в очереди.",
+  "queuedDraftsHeldAfterFailure": "Ответ не удался, поэтому сообщения в очереди ждут. Отправьте их, когда будете готовы.",
   "queuedDraftsSending": "Отправка сообщений из очереди…",
   "@queuedDraftsCount": {"placeholders": {"count": {"type": "int"}}},
   "calendarTitle": "Календарь",
@@ -4269,7 +4292,7 @@
   "chatCompareChooseModel": "Выберите модель",
   "chatCompareStart": "Сравнить",
   "chatCompareErrorUnavailable": "Сравнение моделей недоступно в этом чате.",
-  "chatCompareErrorModelUnavailable": "{count, plural, =1{Модель {models} недоступна на этом сервере.} other{Модели {models} недоступны на этом сервере.}}",
+  "chatCompareErrorModelUnavailable": "{count, plural, one{Модель {models} недоступна на этом сервере.} other{Модели {models} недоступны на этом сервере.}}",
   "@chatCompareErrorModelUnavailable": {
     "placeholders": {
       "models": {
@@ -4277,7 +4300,7 @@
       }
     }
   },
-  "chatCompareErrorVision": "{count, plural, =1{Модель {models} не умеет читать изображения. Удалите изображение или выберите другую модель.} other{Модели {models} не умеют читать изображения. Удалите изображение или выберите другие модели.}}",
+  "chatCompareErrorVision": "{count, plural, one{Модель {models} не умеет читать изображения. Удалите изображение или выберите другую модель.} other{Модели {models} не умеют читать изображения. Удалите изображение или выберите другие модели.}}",
   "@chatCompareErrorVision": {
     "placeholders": {
       "models": {
@@ -4285,7 +4308,7 @@
       }
     }
   },
-  "chatCompareErrorTerminal": "{count, plural, =1{Модель {models} не может использовать выбранный терминал. Отключите терминал или выберите другую модель.} other{Модели {models} не могут использовать выбранный терминал. Отключите терминал или выберите другие модели.}}",
+  "chatCompareErrorTerminal": "{count, plural, one{Модель {models} не может использовать выбранный терминал. Отключите терминал или выберите другую модель.} other{Модели {models} не могут использовать выбранный терминал. Отключите терминал или выберите другие модели.}}",
   "@chatCompareErrorTerminal": {
     "placeholders": {
       "models": {
@@ -4293,7 +4316,7 @@
       }
     }
   },
-  "chatCompareErrorInterpreter": "{count, plural, =1{Модель {models} не может запускать интерпретатор кода. Отключите его или выберите другую модель.} other{Модели {models} не могут запускать интерпретатор кода. Отключите его или выберите другие модели.}}",
+  "chatCompareErrorInterpreter": "{count, plural, one{Модель {models} не может запускать интерпретатор кода. Отключите его или выберите другую модель.} other{Модели {models} не могут запускать интерпретатор кода. Отключите его или выберите другие модели.}}",
   "@chatCompareErrorInterpreter": {
     "placeholders": {
       "models": {
@@ -4301,7 +4324,7 @@
       }
     }
   },
-  "chatCompareErrorEffortOverride": "{count, plural, =1{В этом чате сохранён уровень рассуждений, который модель {models} не может использовать. Удалите его в настройках чата или выберите другую модель.} other{В этом чате сохранён уровень рассуждений, который модели {models} не могут использовать. Удалите его в настройках чата или выберите другие модели.}}",
+  "chatCompareErrorEffortOverride": "{count, plural, one{В этом чате сохранён уровень рассуждений, который модель {models} не может использовать. Удалите его в настройках чата или выберите другую модель.} other{В этом чате сохранён уровень рассуждений, который модели {models} не могут использовать. Удалите его в настройках чата или выберите другие модели.}}",
   "@chatCompareErrorEffortOverride": {
     "placeholders": {
       "models": {
@@ -5435,6 +5458,89 @@
   "labsTitle": "Лаборатория",
   "labsArchivedChats": "Нативные архивные чаты",
   "labsFooter": "Попробуйте нативные версии некоторых экранов. Они могут измениться или исчезнуть. У сеансов Hermes свой список «Архивировано».",
+  "labsChatList": "Нативный список чатов",
+  "labsChatListFooter": "Этот список чатов новый.",
+  "labsChatPage": "Нативная страница чата",
+  "labsChatPageFooter": "Первый взгляд на нативную страницу чата: она показывает сообщения открытого чата, а для отправки и всего, что она пока не показывает, открывает обычную страницу чата. Требуется нативный список чатов.",
+  "nativeChatPageStepAside": "Открыть на обычной странице чата",
+  "nativeChatPageSelectText": "Выбрать текст",
+  "nativeChatPageFormula": "Формула",
+  "nativeChatPageDiagram": "Диаграмма",
+  "contextCompacted": "Контекст сжат",
+  "compactingContext": "Сжатие контекста…",
+  "contextCompactionFailed": "Не удалось сжать контекст",
+  "nativeChatPageSources": "{count, plural, one{{count} источник} few{{count} источника} many{{count} источников} other{{count} источника}}",
+  "nativeChatPageLoadFailed": "Не удалось загрузить этот чат.",
+  "nativeChatPageNotSent": "Не отправлено",
+  "nativeChatPageOpensStandardPage": "Открывает обычную страницу чата.",
+  "nativeChatPageEditing": "Редактирование",
+  "nativeChatPageRemoveAttachment": "Удалить",
+  "nativeChatPageAttachmentWaiting": "Ожидает загрузки",
+  "nativeChatPageAttachmentUploading": "Загрузка",
+  "nativeChatPageTrayChanged": "Вложения изменились. Проверьте их и отправьте снова.",
+  "nativeChatPagePicksNotCopied": "{count, plural, one{Не удалось прикрепить {count} выбранный файл.} few{Не удалось прикрепить {count} выбранных файла.} many{Не удалось прикрепить {count} выбранных файлов.} other{Не удалось прикрепить {count} выбранного файла.}}",
+  "nativeChatPageContextNotOffered": "Эта модель не принимает веб-страницы и знания. Удалите их и отправьте снова.",
+  "attachmentOwnerChanged": "Чат, аккаунт или модель изменились, пока вы выбирали. Ничего не прикреплено.",
+  "chatListSectionExpanded": "Развёрнуто",
+  "chatListSectionCollapsed": "Свёрнуто",
   "archivedChatsEmpty": "Нет архивных чатов",
-  "memoryServerOff": "На этом сервере память отключена."
+  "chatShowEarlier": "Показать ранние",
+  "chatShowEarlierFailed": "Не удалось загрузить предыдущие сообщения. Повторите попытку.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
+  "memoryServerOff": "На этом сервере память отключена.",
+  "ttsVoiceRequiresNetwork": "Требуется сеть",
+  "voiceCallPowerSaveBlocked": "Режим энергосбережения может блокировать распознавание речи на устройстве. Отключите энергосбережение или переключите распознавание речи на Сервер.",
+  "tailscaleTitle": "Tailscale",
+  "tailscaleSubtitle": "Подключайтесь к приватным серверам через ваш tailnet",
+  "tailscaleEnableLabel": "Встроенный Tailscale",
+  "tailscaleEnableDescription": "Подключение внутри Conduit без системного VPN-приложения Tailscale.",
+  "tailscaleStatusConnected": "Подключено",
+  "tailscaleStatusConnecting": "Подключение...",
+  "tailscaleStatusNeedsLogin": "Требуется вход",
+  "tailscaleStatusDisabled": "Выкл.",
+  "tailscaleStatusError": "Ошибка подключения",
+  "tailscaleStatusUnavailable": "Недоступно в этой сборке",
+  "tailscaleUnavailableDescription": "Встроенная библиотека Tailscale не включена в эту сборку.",
+  "tailscaleSignInButton": "Войти в Tailscale",
+  "tailscaleCopySignInUrl": "Копировать ссылку для входа",
+  "tailscaleSignInUrlCopied": "Ссылка для входа скопирована",
+  "tailscaleSignOutButton": "Выйти и сбросить узел",
+  "tailscaleSignOutConfirmMessage": "Устройство будет отключено от вашего tailnet, а сохранённые ключи Tailscale будут удалены.",
+  "tailscaleRoutingDescription": "Автоматически направляет *.ts.net, 100.64.0.0/10 и устройства tailnet через Tailscale.",
+  "tailscaleAuthSectionTitle": "Узел и аутентификация",
+  "tailscaleAuthKeyLabel": "Ключ авторизации (необязательно)",
+  "tailscaleAuthKeyHint": "tskey-auth-...",
+  "tailscaleAuthKeySaved": "Ключ авторизации сохранён в защищённом хранилище",
+  "tailscaleClearAuthKey": "Очистить ключ авторизации",
+  "tailscaleControlUrlLabel": "URL сервера управления (необязательно)",
+  "tailscaleControlUrlHint": "https://controlplane.tailscale.com",
+  "tailscaleControlUrlHelper": "Оставьте пустым для Tailscale или укажите URL вашего сервера Headscale.",
+  "tailscaleHostnameLabel": "Имя устройства",
+  "tailscaleHostnameHint": "conduit",
+  "tailscaleSaveSettings": "Сохранить настройки",
+  "tailscaleSettingsSaved": "Настройки Tailscale сохранены",
+  "tailscaleDevicesSectionTitle": "Устройства в tailnet",
+  "tailscaleDevicesEmpty": "Другие устройства в вашем tailnet пока не найдены.",
+  "tailscaleDeviceOnline": "В сети",
+  "tailscaleDeviceOffline": "Не в сети",
+  "tailscalePickDevice": "Выбрать из Tailscale",
+  "tailscalePickDeviceTitle": "Выберите устройство Tailscale",
+  "tailscaleNotConnectedPrompt": "Подключите встроенный Tailscale, чтобы просматривать устройства в tailnet.",
+  "tailscaleConfigureButton": "Настроить Tailscale",
+  "tailscaleServerRoutingLabel": "Маршрутизация Tailscale",
+  "tailscaleServerRoutingAuto": "Автоматически",
+  "tailscaleServerRoutingAlways": "Всегда",
+  "tailscaleServerRoutingNever": "Только напрямую",
+  "tailscaleTailnetLabel": "Tailnet",
+  "tailscaleIpLabel": "Tailscale IP",
+  "tailscaleAddressCopied": "Адрес скопирован",
+  "tailscalePrivacyNote": "При включении Conduit подключается к серверу управления и ретрансляторам DERP Tailscale (или к вашему серверу Headscale). Отправка телеметрии Tailscale отключена, а ключи узла хранятся в защищённом хранилище устройства.",
+  "settingsRowNotAvailable": "Недоступно в этой версии",
+  "chatShareUnavailableOnDevice": "Этот чат хранится на этом устройстве, поэтому у него нет ссылки для общего доступа.",
+  "chatShareUnavailableTemporary": "Временный чат не сохраняется, поэтому у него нет ссылки для общего доступа.",
+  "chatShareUnavailableHermes": "У чатов Hermes нет ссылок для общего доступа.",
+  "chatShareUnavailableReadOnly": "Этот чат принадлежит другому пользователю, поэтому вы не можете им поделиться.",
+  "chatContextNotTaken": "Эта модель не может использовать заметки, знания и веб-страницы. Удалите их, чтобы отправить."
 }

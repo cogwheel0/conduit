@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "1.118.0",
+  "protocolVersion": "wire-e5e4a0908a1b",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -18,7 +18,8 @@
     "terminalUpload": "/terminal-upload",
     "file": "/files/{serverId}/{fileId}",
     "tts": "/tts/{jobId}",
-    "terminal": "/terminal/{handle}"
+    "terminal": "/terminal/{handle}",
+    "recording": "/recordings/{id}"
   },
   "methods": [
     {
@@ -267,6 +268,21 @@
       "result": "AboutInfo"
     },
     {
+      "name": "settingsPages.open",
+      "params": "SettingsPageOpen",
+      "result": "SettingsPage"
+    },
+    {
+      "name": "settingsPages.act",
+      "params": "SettingsPageAct",
+      "result": "SettingsPage"
+    },
+    {
+      "name": "settingsPages.leave",
+      "params": "SettingsPageRef",
+      "result": null
+    },
+    {
       "name": "profile.get",
       "params": null,
       "result": "ProfileDto"
@@ -314,7 +330,7 @@
     {
       "name": "profile.apiKey.create",
       "params": "AccountChangeRef",
-      "result": "OkResult"
+      "result": "ApiKeyCreated"
     },
     {
       "name": "profile.apiKey.delete",
@@ -542,6 +558,11 @@
       "result": "ChatList"
     },
     {
+      "name": "chats.markAllRead",
+      "params": null,
+      "result": "ChatList"
+    },
+    {
       "name": "chats.refresh",
       "params": null,
       "result": "ChatList"
@@ -550,6 +571,11 @@
       "name": "chats.get",
       "params": "ChatRef",
       "result": "ChatResult"
+    },
+    {
+      "name": "chats.loadOlder",
+      "params": "ChatRef",
+      "result": "ChatOlderResult"
     },
     {
       "name": "chats.search",
@@ -742,6 +768,11 @@
       "result": "OkResult"
     },
     {
+      "name": "chats.open",
+      "params": null,
+      "result": "OpenChat"
+    },
+    {
       "name": "chats.saveTemporary",
       "params": "ChatRef",
       "result": "ChatForked"
@@ -760,6 +791,11 @@
       "name": "messages.answerText",
       "params": "AnswerRef",
       "result": "AnswerText"
+    },
+    {
+      "name": "messages.copyText",
+      "params": "MessageCopyRef",
+      "result": "MessageCopyText"
     },
     {
       "name": "messages.editAnswer",
@@ -867,6 +903,11 @@
       "result": "KnowledgeList"
     },
     {
+      "name": "composer.setTemporary",
+      "params": "ComposerTemporary",
+      "result": "OkResult"
+    },
+    {
       "name": "drafts.get",
       "params": "DraftRef",
       "result": "Draft"
@@ -907,6 +948,16 @@
       "result": "QueueState"
     },
     {
+      "name": "queue.restore",
+      "params": "QueueDraftRef",
+      "result": "QueueState"
+    },
+    {
+      "name": "queue.removeFile",
+      "params": "QueueFileRef",
+      "result": "QueueState"
+    },
+    {
       "name": "mentions.search",
       "params": "ComposerSearch",
       "result": "MentionList"
@@ -930,6 +981,11 @@
       "name": "files.list",
       "params": "ComposerSearch",
       "result": "ServerFileList"
+    },
+    {
+      "name": "files.releaseHeld",
+      "params": "HeldFileIds",
+      "result": "OkResult"
     },
     {
       "name": "prompts.list",
@@ -1092,6 +1148,41 @@
       "result": "WebSearchSettings"
     },
     {
+      "name": "tailscale.get",
+      "params": null,
+      "result": "TailscaleSnapshotDto"
+    },
+    {
+      "name": "tailscale.configure",
+      "params": "TailscaleConfigPatchDto",
+      "result": "TailscaleSnapshotDto"
+    },
+    {
+      "name": "tailscale.connect",
+      "params": null,
+      "result": "TailscaleSnapshotDto"
+    },
+    {
+      "name": "tailscale.disconnect",
+      "params": null,
+      "result": "TailscaleSnapshotDto"
+    },
+    {
+      "name": "tailscale.logout",
+      "params": null,
+      "result": "TailscaleSnapshotDto"
+    },
+    {
+      "name": "tailscale.refresh",
+      "params": null,
+      "result": "TailscaleSnapshotDto"
+    },
+    {
+      "name": "tailscale.webviewProxy",
+      "params": "TailscaleWebViewProxyRequest",
+      "result": "TailscaleWebViewProxyDto"
+    },
+    {
       "name": "turns.send",
       "params": "SendTurn",
       "result": "SendTurnAccepted"
@@ -1149,7 +1240,7 @@
     {
       "name": "turns.retryQueued",
       "params": "QueuedTurnRef",
-      "result": "OkResult"
+      "result": "RetryQueuedResult"
     },
     {
       "name": "turns.removeQueued",
@@ -1195,6 +1286,11 @@
       "name": "mcpApps.close",
       "params": "McpAppRef",
       "result": "OkResult"
+    },
+    {
+      "name": "embeds.document",
+      "params": "EmbedDocumentQuery",
+      "result": "EmbedDocument"
     },
     {
       "name": "speech.get",
@@ -1387,6 +1483,11 @@
       "result": "AdminGroupPermissions"
     },
     {
+      "name": "admin.groups.access",
+      "params": "AdminGroupKey",
+      "result": "AdminGroupAccess"
+    },
+    {
       "name": "admin.permissions.defaults",
       "params": "AdminDefaultPermissionsQuery",
       "result": "AdminDefaultPermissions"
@@ -1395,6 +1496,21 @@
       "name": "admin.permissions.saveDefaults",
       "params": "AdminDefaultPermissionsEdit",
       "result": "AdminDefaultPermissionsResult"
+    },
+    {
+      "name": "admin.settings.get",
+      "params": "AdminSettingsQuery",
+      "result": "AdminSettings"
+    },
+    {
+      "name": "admin.settings.save",
+      "params": "AdminSettingsEdit",
+      "result": "AdminSettingsResult"
+    },
+    {
+      "name": "admin.settings.check",
+      "params": "AdminSettingsEdit",
+      "result": "AdminSettingsResult"
     },
     {
       "name": "admin.groups.create",
@@ -1425,6 +1541,26 @@
       "name": "admin.groups.removeMembers",
       "params": "AdminGroupMemberChange",
       "result": "AdminGroupChangeResult"
+    },
+    {
+      "name": "admin.import.preview",
+      "params": "AdminImportFile",
+      "result": "AdminImportPreview"
+    },
+    {
+      "name": "admin.import.row",
+      "params": "AdminImportRowKey",
+      "result": "AdminImportRowResult"
+    },
+    {
+      "name": "admin.import.check",
+      "params": "AdminImportRowKey",
+      "result": "AdminImportRowResult"
+    },
+    {
+      "name": "admin.import.cancel",
+      "params": "AdminImportKey",
+      "result": "OkResult"
     },
     {
       "name": "automations.list",
@@ -1867,6 +2003,11 @@
       "result": "HermesSessions"
     },
     {
+      "name": "hermes.markAllRead",
+      "params": null,
+      "result": "HermesMarkedAllRead"
+    },
+    {
       "name": "hermes.sessions.continue",
       "params": "HermesContinue",
       "result": "HermesSessionDto"
@@ -1975,6 +2116,31 @@
       "name": "hermes.gatewayModel.set",
       "params": "HermesGatewayModelSet",
       "result": "HermesGatewayModelChange"
+    },
+    {
+      "name": "hermes.gatewayFallbacks.get",
+      "params": null,
+      "result": "HermesGatewayFallbacksDto"
+    },
+    {
+      "name": "hermes.gatewayFallbacks.set",
+      "params": "HermesGatewayFallbacksSet",
+      "result": "HermesGatewayFallbacksChange"
+    },
+    {
+      "name": "hermes.gatewayTasks.get",
+      "params": null,
+      "result": "HermesGatewayTasksDto"
+    },
+    {
+      "name": "hermes.gatewayTasks.set",
+      "params": "HermesGatewayTaskSet",
+      "result": "HermesGatewayTasksChange"
+    },
+    {
+      "name": "hermes.gatewayTasks.useMainForAll",
+      "params": "HermesGatewayTasksReset",
+      "result": "HermesGatewayTasksChange"
     },
     {
       "name": "hermes.jobs.runs",
@@ -2189,6 +2355,11 @@
     {
       "name": "hermes.rooms.unwatch",
       "params": "HermesRoomRef",
+      "result": "OkResult"
+    },
+    {
+      "name": "hermes.rooms.unlist",
+      "params": null,
       "result": "OkResult"
     },
     {
@@ -2494,6 +2665,11 @@
       "scoped": false
     },
     {
+      "name": "chats.openChanged",
+      "payload": "OpenChat",
+      "scoped": false
+    },
+    {
       "name": "accounts.changed",
       "payload": "AccountsChanged",
       "scoped": false
@@ -2722,6 +2898,16 @@
       "name": "composer.insertText",
       "payload": "ComposerInsertText",
       "scoped": true
+    },
+    {
+      "name": "tailscale.changed",
+      "payload": "TailscaleSnapshotDto",
+      "scoped": false
+    },
+    {
+      "name": "settingsPages.changed",
+      "payload": "SettingsPage",
+      "scoped": false
     }
   ]
 }

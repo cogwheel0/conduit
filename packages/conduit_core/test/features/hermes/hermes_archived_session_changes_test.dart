@@ -1,0 +1,108 @@
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+/// A Hermes server that lists archived sessions and keeps each change.
+final class _Server extends HermesApiService {
+  _Server(this.rows)
+    : super(
+        config: const HermesConfig(
+          enabled: true,
+          baseUrl: 'https://hermes.example',
+          apiKey: 'synthetic-key',
+          connectionId: 'conn-1',
+        ),
+      );
+
+  final Map<String, Map<String, dynamic>> rows;
+
+  @override
+  Future<List<Map<String, dynamic>>> listSessions({
+    bool excludeScheduledRuns = false,
+  }) async => [
+    for (final row in rows.values)
+      if (row['archived'] != true) row,
+  ];
+
+  @override
+  Future<List<Map<String, dynamic>>?> listArchivedSessions() async => [
+    for (final row in rows.values)
+      if (row['archived'] == true) row,
+  ];
+
+  @override
+  Future<Map<String, dynamic>?> getSession(String id) async => rows[id];
+
+  @override
+  Future<void> setSessionFlags(
+    String id, {
+    bool? pinned,
+    bool? archived,
+    bool? hidden,
+    bool? unread,
+  }) async {
+    rows[id] = {
+      ...?rows[id],
+      'pinned': ?pinned,
+      'archived': ?archived,
+      'hidden': ?hidden,
+      'unread': ?unread,
+    };
+  }
+
+  @override
+  Future<void> renameSession(String id, String title) async {
+    rows[id] = {...?rows[id], 'title': title};
+  }
+}
+
+void main() {
+  setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
+  tearDown(PreferencesStore.debugReset);
+
+  ProviderContainer container(_Server server) {
+    final container = ProviderContainer(
+      overrides: [hermesApiServiceProvider.overrideWithValue(server)],
+    );
+    addTearDown(container.dispose);
+    return container;
+  }
+
+  _Server archivedUnread() => _Server({
+    'arch-1': {
+      'id': 'arch-1',
+      'title': 'Synthetic picnic plan',
+      'archived': true,
+      'unread': true,
+    },
+  });
+
+  test('an archived session marked read reads as read in Archived', () async {
+    final c = container(archivedUnread());
+    final session = (await c.read(hermesArchivedSessionsProvider.future))
+        .single;
+
+    await c.read(hermesSessionsProvider.notifier).setUnread(session, false);
+
+    final after = await c.read(hermesArchivedSessionsProvider.future);
+    check(after.single.unread).equals(false);
+  });
+
+  test('an archived session renamed has its new title in Archived', () async {
+    final c = container(archivedUnread());
+    final session = (await c.read(hermesArchivedSessionsProvider.future))
+        .single;
+
+    await c
+        .read(hermesSessionsProvider.notifier)
+        .rename(session.id, 'Lakeside lunch');
+
+    final after = await c.read(hermesArchivedSessionsProvider.future);
+    check(after.single.title).equals('Lakeside lunch');
+  });
+}

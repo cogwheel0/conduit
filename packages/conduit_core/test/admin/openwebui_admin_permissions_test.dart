@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/admin/openwebui_admin_groups.dart';
 import 'package:conduit_core/admin/openwebui_admin_permissions.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:test/test.dart';
@@ -266,5 +267,96 @@ void main() {
     check(
       openWebUiPermissionsHidden(config: null, activeServerId: 'server-a'),
     ).isEmpty();
+  });
+  test('the server\'s features hide the switches the web hides while each is '
+      'off, and only when it says off', () {
+    // (flag) → the switches hidden while it is false
+    final rows = <String, Set<(String, String)>>{
+      'enable_web_search': {('features', 'web_search')},
+      'enable_message_rating': {('chat', 'rate_response')},
+      'enable_user_webhooks': {('features', 'webhooks')},
+      'enable_code_interpreter': {('features', 'code_interpreter')},
+      'enable_automations': {
+        ('features', 'automations'),
+        ('sharing', 'automations'),
+      },
+      'enable_calendar': {
+        ('features', 'calendar'),
+        ('sharing', 'public_calendars'),
+      },
+      'enable_tools': {
+        ('workspace', 'tools'),
+        ('workspace', 'tools_import'),
+        ('workspace', 'tools_export'),
+      },
+      'enable_notes': {
+        ('features', 'notes'),
+        ('sharing', 'notes'),
+        ('sharing', 'public_notes'),
+      },
+      'enable_folders': {('features', 'folders'), ('sharing', 'folders')},
+      'enable_api_keys': {('features', 'api_keys')},
+      // Encrypted channels need channels too.
+      'enable_channels': {
+        ('features', 'channels'),
+        ('features', 'encrypted_channels'),
+      },
+      'enable_encrypted_channels': {('features', 'encrypted_channels')},
+      'enable_image_generation': {('features', 'image_generation')},
+      'enable_video_generation': {('features', 'video_generation')},
+      'enable_memories': {('features', 'memories')},
+      'enable_subagents': {('features', 'subagents')},
+    };
+    for (final MapEntry(key: flag, value: hidden) in rows.entries) {
+      check(
+        because: flag,
+        openWebUiPermissionsHiddenByFeatures({flag: false}),
+      ).deepEquals(hidden);
+      check(
+        because: '$flag on',
+        openWebUiPermissionsHiddenByFeatures({flag: true}),
+      ).isEmpty();
+    }
+    // Not reported, or not true or false: shown.
+    check(openWebUiPermissionsHiddenByFeatures(const {})).isEmpty();
+    check(
+      openWebUiPermissionsHiddenByFeatures({'enable_notes': 'no'}),
+    ).isEmpty();
+  });
+
+  test('what a group can reach is read from its preview: each list\'s items '
+      'and the total it is out of, nothing for a list the server leaves out', () {
+    final access = OpenWebUiAdminGroupAccess.fromServer({
+      'group': {'id': 'g-lamp', 'name': 'Lamp Room'},
+      'models': {
+        'items': [
+          {'id': 'model-lark', 'name': 'Lark'},
+          {'id': 'model-wren', 'name': 'Wren'},
+        ],
+        'total': 5,
+      },
+      'knowledge': {'items': <Object?>[], 'total': 2},
+      'tools': {
+        'items': [
+          {'id': 'tool-tide', 'name': 'Tide Table'},
+          {'name': 'no id'},
+        ],
+        'total': 1,
+      },
+    });
+    check(access).isNotNull();
+    check(
+      access!.models.items.map((i) => (i.id, i.name)),
+    ).deepEquals([('model-lark', 'Lark'), ('model-wren', 'Wren')]);
+    check(access.models.total).equals(5);
+    check(access.knowledge.items).isEmpty();
+    check(access.knowledge.total).equals(2);
+    check(access.tools.items.map((i) => i.id)).deepEquals(['tool-tide']);
+    // A total below what is listed is the listed count.
+    check(access.tools.total).equals(1);
+    final bare = OpenWebUiAdminGroupAccess.fromServer({'group': {}});
+    check(bare!.models.items).isEmpty();
+    check(bare.models.total).equals(0);
+    check(OpenWebUiAdminGroupAccess.fromServer('nope')).isNull();
   });
 }

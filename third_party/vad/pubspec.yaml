@@ -14,19 +14,10 @@ platforms:
   ios:
   web:
 
-flutter:
-  plugin:
-    platforms:
-      android:
-        ffiPlugin: true
-      ios:
-        ffiPlugin: true
-      web:
-
 dependencies:
   flutter:
     sdk: flutter
-  ffi: ^2.1.4
+  flutter_onnxruntime: ^1.10.0
   record: ^7.1.1
   web: ^1.1.1
 
@@ -35,7 +26,6 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^4.0.0
   import_sorter: ^4.6.0
-  ffigen: ^19.0.0
   lints: ^4.0.0
 
 topics:

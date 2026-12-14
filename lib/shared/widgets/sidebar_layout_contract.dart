@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/theme_extensions.dart';
 import 'adaptive_toolbar_components.dart' show kConduitCupertinoToolbarHeight;
+import 'platform_ui/platform_ui.dart' show FoldableScope;
 import 'sidebar_layout_constants.dart';
 
 /// Commands exposed by the active sidebar drawer without leaking its concrete
@@ -62,7 +63,11 @@ class SidebarDrawerControllerScope extends InheritedWidget {
 bool usesPersistentTabletSidebar(BuildContext context) {
   final size = MediaQuery.maybeSizeOf(context);
   return size != null &&
-      usesPersistentTabletSidebarFor(width: size.width, height: size.height);
+      usesPersistentTabletSidebarFor(
+        width: size.width,
+        height: size.height,
+        foldablePhone: FoldableScope.isFoldablePhoneOf(context),
+      );
 }
 
 /// Whether the sidebar is fully open over the main pane, as on a phone,

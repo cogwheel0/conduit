@@ -2,7 +2,7 @@
 title: Conduit Push
 author: cogwheel0
 author_url: https://github.com/cogwheel0/conduit
-version: 1.0.0
+version: 1.0.1
 required_open_webui_version: 0.11.0
 license: GPL-3.0
 description: End-to-end encrypted push notifications for the Conduit app. Each notification is encrypted on this server to a key that only exists on the user's device.
@@ -77,6 +77,9 @@ log = logging.getLogger(__name__)
 PROTOCOL = 1
 SOURCE = "owui"
 DEFAULT_EVENTS = ("reply", "reply_failed", "channel")
+# Open WebUI 0.14.0 renamed the reply events, and hands a function the new names.
+_REPLY_FINISHED = ("chat.finished", "chat.response_completed")
+_REPLY_FAILED = ("chat.failed", "chat.response_failed")
 STALE_AFTER_S = 30 * 24 * 3600
 TEST_MAX_AGE_S = 3600
 SEND_CONCURRENCY = 16
@@ -639,7 +642,7 @@ class Event:
         if not isinstance(event, dict):
             return
         name = name or event.get("event")
-        if name not in ("chat.finished", "chat.failed", "message.created", "function.valves_updated"):
+        if name not in (*_REPLY_FINISHED, *_REPLY_FAILED, "message.created", "function.valves_updated"):
             return
         function_id = function_id or (__name__[len("function_"):] if __name__.startswith("function_") else "conduit_push")
         data = event.get("data") if isinstance(event.get("data"), dict) else {}
@@ -648,7 +651,7 @@ class Event:
         valves = self.valves
         self._bind_loop()
 
-        if name in ("chat.finished", "chat.failed"):
+        if name in (*_REPLY_FINISHED, *_REPLY_FAILED):
             self._spawn("reply", self._on_chat(function_id, name, data, _from_conduit(request), valves))
         elif name == "message.created":
             if data.get("channel_id") and _text(subject.get("id")):
@@ -712,7 +715,7 @@ class Event:
         user_id, chat_id, message_id = (_text(data.get(k)) for k in ("user_id", "chat_id", "message_id"))
         if not (user_id and chat_id and message_id):
             return
-        kind = "reply" if name == "chat.finished" else "reply_failed"
+        kind = "reply" if name in _REPLY_FINISHED else "reply_failed"
         stored = await _read_user_valves(function_id, user_id)
         targets = [
             sub

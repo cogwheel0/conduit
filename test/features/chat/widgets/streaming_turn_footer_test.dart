@@ -118,46 +118,6 @@ void main() {
     expect(find.byType(ConduitStreamingOrbit), findsOneWidget);
   });
 
-  test('the thinking label yields to anything the reply shows', () {
-    final empty = ChatMessage(
-      id: 'assistant-live',
-      role: 'assistant',
-      content: '',
-      timestamp: DateTime(2026),
-      isStreaming: true,
-    );
-    expect(
-      shouldShowThinkingLabel(message: empty, hasStreamedContent: false),
-      isTrue,
-    );
-    expect(
-      shouldShowThinkingLabel(message: empty, hasStreamedContent: true),
-      isFalse,
-    );
-    expect(
-      shouldShowThinkingLabel(
-        message: empty.copyWith(
-          statusHistory: const [
-            ChatStatusUpdate(action: 'search', description: 'Searching'),
-          ],
-        ),
-        hasStreamedContent: false,
-      ),
-      isFalse,
-    );
-    expect(
-      shouldShowThinkingLabel(
-        message: empty.copyWith(
-          statusHistory: const [
-            ChatStatusUpdate(action: 'hidden', hidden: true),
-          ],
-        ),
-        hasStreamedContent: false,
-      ),
-      isTrue,
-    );
-  });
-
   testWidgets('stays visible once streaming content arrives', (tester) async {
     final container = _buildContainer();
     addTearDown(container.dispose);

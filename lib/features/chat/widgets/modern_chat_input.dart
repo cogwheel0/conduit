@@ -22,7 +22,11 @@ import 'dart:ui' as ui;
 
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
+import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/composer/composer_commands.dart';
+import 'package:conduit_core/features/chat/composer/composer_recording_store.dart'
+    show ComposerRecordingFailure;
+import 'package:conduit_core/features/chat/composer/composer_send_recordings.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
@@ -49,7 +53,6 @@ import 'package:conduit_core/features/hermes/controllers/hermes_busy_turn_contro
 
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
-import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
@@ -120,12 +123,17 @@ import '../controllers/composer_draft_binding.dart';
 import '../controllers/composer_recording_session.dart';
 import '../providers/composer_draft_provider.dart';
 import 'composer_recordings.dart';
+import 'chat_backend_not_ready_notice.dart' show showChatContextNotTaken;
 import 'chat_draft_queue_sheet.dart';
+import 'chat_send_flight.dart';
 import 'chat_input_intents.dart';
 import 'expanded_text_editor.dart';
 import 'chat_comparison_widgets.dart';
 import 'composer_prominent_button.dart';
 import '../../../shared/widgets/chat_action_button.dart' show NativeSymbolGlyph;
+import '../views/native_chat_page_link.dart';
+import '../../../platform/conduit_platform_apis.g.dart'
+    show PlatformKeyboardAttachmentActionConfig, PlatformNativeChatDictation;
 import 'composer_overflow_items.dart';
 import 'composer_overflow_menu.dart';
 import 'mention_text_controller.dart';
@@ -133,6 +141,8 @@ import 'personal_valves_sheet.dart';
 import 'model_suggestion_overlay.dart';
 import 'prompt_suggestion_overlay.dart';
 import 'skill_suggestion_overlay.dart';
+
+part 'composer_busy_controls.dart';
 
 /// Native platform views are recomposited for every animated cursor-opacity
 /// frame. Keep the normal animated caret everywhere else, but use a discrete
@@ -225,6 +235,20 @@ List<IOSSystemContextMenuItem> buildComposerSystemContextMenuItems({
     items.add(pasteItem);
   }
   return items;
+}
+
+/// Whether the composer takes a pasted image for the selected model, read
+/// through [read]: the native chat page offers paste by it too.
+bool composerAcceptsImageInput(ComposerRead read) {
+  final model = read(selectedModelProvider);
+  if (model == null) return false;
+  if (isHermesModel(model)) {
+    // Hermes image input is opt-in. Older servers and capabilities still in
+    // flight must remain text-only rather than accepting an attachment the
+    // transport cannot faithfully deliver.
+    return read(hermesCapabilitiesProvider).asData?.value.inputImages == true;
+  }
+  return read(visionCapableModelsProvider).contains(model.id);
 }
 
 /// Whether the selected model may accept locally pasted/picked images.
@@ -474,6 +498,11 @@ class ModernChatInput extends ConsumerStatefulWidget {
   /// events meant for another composer.
   final String? composerTextInsertionTargetId;
 
+  /// The native chat page over the chat page this composer is in: the two
+  /// share its draft, and the page's plus and microphone press this
+  /// composer's.
+  final NativeChatPageLink? nativePage;
+
   const ModernChatInput({
     super.key,
     required this.onSendMessage,
@@ -494,6 +523,7 @@ class ModernChatInput extends ConsumerStatefulWidget {
     this.onWebAttachment,
     this.onPastedAttachments,
     this.composerTextInsertionTargetId,
+    this.nativePage,
   });
 
   @visibleForTesting
@@ -649,6 +679,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       'modern-chat-input-${_nextGeneratedInsertionTargetId++}';
   String get _composerTextInsertionTargetId =>
       widget.composerTextInsertionTargetId ?? _generatedInsertionTargetId;
+  late final ComposerTextInsertionNotifier _insertions;
+  late final _shownTargetId = _composerTextInsertionTargetId;
+  bool _holdsText() => _controller.text.trim().isNotEmpty;
 
   /// Preserves the text field widget across parent shell swaps.
   /// Without this, different parent ValueKeys cause Flutter to unmount and
@@ -665,8 +698,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   bool _isRecording = false;
 
   ComposerRecordingSession? _recordingSession;
-  String? _recordingTranscriptionErrorId;
-  String? _recordingCaptureErrorId;
   ComposerDraftContext? _transcribingRecordingOwner;
   bool _startingVoice = false;
   int _voiceStartGeneration = 0;
@@ -691,6 +722,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   ChatSendPlaceholderHandle? _draftSendOwner;
 
   bool _sendingDraft = false;
+  final ChatSendFlightDraft _flightDraft = ChatSendFlightDraft();
   ProviderSubscription<ComposerDraftContext>? _draftSubscription;
   StreamSubscription<String>? _voiceStreamSubscription;
   final Object _nativePasteHandlerOwner = Object();
@@ -698,6 +730,45 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   _keyboardAttachmentSubscription;
   VoiceInputService? _voiceService;
   StreamSubscription<void>? _textSub;
+
+  /// The dictation's level, while the native page draws the dictation.
+  StreamSubscription<int>? _levelSub;
+
+  /// The dictation under way: the draft it started from, the chat it
+  /// writes for, and what it last wrote, for a cancel to put back.
+  ({int run, ComposerDraftContext origin, String base, String expected})?
+  _dictationDraft;
+  int _dictationRuns = 0;
+
+  /// The dictation's write to the draft under way, and the run a Cancel
+  /// ended: it takes no more results, and its restore waits for the write.
+  Future<void>? _dictationWrite;
+  int? _dictationCancelled;
+
+  /// The run [_recordingSession] records for: until the next run's
+  /// recording has begun, it is the last run's.
+  int? _recordingSessionRun;
+
+  /// What the native page's panel was last listed for here.
+  ({bool empty, bool recording})? _nativePanelListedFor;
+
+  /// Save as Note and Compare Models follow whether words are typed and
+  /// whether dictation records: the native page's panel is listed again
+  /// when either changes, not per key.
+  void _relistNativePanel() {
+    final page = widget.nativePage;
+    if (page == null) return;
+    final now = (
+      empty: _controller.text.trim().isEmpty,
+      recording: _isRecording,
+    );
+    if (now == _nativePanelListedFor) return;
+    _nativePanelListedFor = now;
+    page.composerActions(_nativePageAttachActions(ref.read));
+  }
+
+  /// The draft's saved recordings at each native page send.
+  final _nativeSendRecordings = NativeSendRecordings();
   Timer? _contextSuggestionDebounce;
   Timer? _skillSuggestionDebounce;
   bool _isDeactivated = false;
@@ -742,6 +813,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   void initState() {
     super.initState();
     ThemedSheets.activeSheetListenable.addListener(_handleActiveSheetChanged);
+    _insertions = ref.read(composerTextInsertionProvider.notifier)
+      ..showComposer(_shownTargetId, _holdsText);
 
     // Apply any prefilled text on first frame (focus handled via inputFocusTrigger)
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -765,20 +838,38 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     // Removed ref.listen here; it must be used from build in this Riverpod version
 
+    if (widget.nativePage case final page?) {
+      page.composer = _nativeComposer;
+      _controller.addListener(_tellNativePageDraft);
+    }
+
     // Listen for text and selection changes in the composer
     _observedText = _controller.text;
     _controller.addListener(_handleComposerChanged);
     WidgetsBinding.instance.addObserver(this);
     _draftBinding = ComposerDraftBinding(
       _controller,
+      // The native chat page waits for the chat the composer holds, which
+      // a bind between two empty drafts would not tell as a text change.
+      onBound: _tellNativePageDraft,
       onFailure: (loading, retry) {
         if (!mounted || _isDeactivated) return;
         final l10n = AppLocalizations.of(context)!;
+        final message = loading
+            ? l10n.composerDraftLoadFailed
+            : l10n.composerDraftSaveFailed;
+        // Under the native page: said there, with its Retry.
+        if (widget.nativePage?.composerNotice(
+              message,
+              action: l10n.retry,
+              onAction: retry,
+            ) ??
+            false) {
+          return;
+        }
         AdaptiveSnackBar.show(
           context,
-          message: loading
-              ? l10n.composerDraftLoadFailed
-              : l10n.composerDraftSaveFailed,
+          message: message,
           type: AdaptiveSnackBarType.error,
           action: l10n.retry,
           onActionPressed: retry,
@@ -891,6 +982,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // Note: Avoid using ref in dispose as per Riverpod best practices
     // The focus state will be naturally cleared when the widget is disposed
 
+    if (widget.nativePage case final page?
+        when identical(page.composer, _nativeComposer)) {
+      page.composer = null;
+    }
+    _controller.removeListener(_tellNativePageDraft);
+    _insertions.hideComposer(_shownTargetId, _holdsText);
     unawaited(_draftBinding?.dispose());
     WidgetsBinding.instance.removeObserver(this);
     _draftSubscription?.close();
@@ -902,6 +999,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _focusNode.dispose();
     _pendingFocus = false;
     _voiceStreamSubscription?.cancel();
+    _levelSub?.cancel();
     _transcribingListenable?.removeListener(_handleTranscribingChanged);
     if (!kIsWeb && Platform.isIOS) {
       IosNativePasteService.instance.unregisterHandler(
@@ -1032,36 +1130,139 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   /// all follow it, so none of them starts a second turn mid-response.
   bool get _queuesInsteadOfSending => ref.read(chatDraftQueueOfferProvider);
 
-  /// Whether this composer sends to a Hermes Desktop Gateway.
-  bool get _isDesktopHermesComposer =>
-      isHermesDesktopComposer(ref.read, ref.read(selectedModelProvider));
+  late final _nativeComposer = _NativeComposer(this);
 
-  /// Queues what is typed, with the composer's files, and clears the composer.
-  /// A draft the queue refuses (the response just ended) leaves it untouched.
-  /// Queueing is a send, so it is felt once, as one, whichever way it came.
-  void _queueDraft() {
-    if (!widget.enabled ||
-        (_controller.text.trim().isEmpty &&
-            ref.read(attachedFilesProvider).isEmpty)) {
-      return;
-    }
-    final wireText = _outgoingText();
-    final queue = ref.read(chatDraftQueueProvider.notifier);
-    if (queue.enqueue(wireText) == null) return;
-    ConduitHaptics.mediumImpact();
-    _controller.clearMentions();
-    _controller.clear();
-    _focusNode.requestFocus();
-    // Drafts do not survive a restart, so say so once per session.
-    if (queue.takeLifetimeNotice() && mounted) {
-      AdaptiveSnackBar.show(
-        context,
-        message: AppLocalizations.of(context)!.queuedDraftsSessionNote,
-        type: AdaptiveSnackBarType.info,
-        duration: const Duration(seconds: 5),
-      );
-    }
+  /// The chat the input's draft belongs to now, as the native page names
+  /// it (null: a new chat); unknown before the first bind.
+  ({String? chatId})? get _draftChat {
+    final bound = _draftBinding?.context;
+    if (bound == null) return null;
+    return (chatId: bound.chatId.isEmpty ? null : bound.chatId);
   }
+
+  /// The native page shows the draft this input holds, whatever changed it.
+  /// Its own edits come back here as the same text, which changes nothing.
+  /// Only once the chat's saved draft has been read: the page's field takes
+  /// typing, and a refused send's text, only for a chat it holds.
+  void _tellNativePageDraft() {
+    _relistNativePanel();
+    final chat = _draftChat;
+    if (chat == null || !(_draftBinding?.settled ?? false)) return;
+    widget.nativePage?.composerDraft(
+      chat.chatId,
+      _controller.text,
+      read: !(_draftBinding?.readFailed ?? false),
+    );
+  }
+
+  /// Text typed on the native page for [chatId]: taken as typed here, so
+  /// the draft is kept as this input keeps it.
+  bool _applyNativeDraft(String? chatId, String text) {
+    final chat = _draftChat;
+    if (!mounted || chat == null || chat.chatId != chatId) return false;
+    // While the chat's saved draft is read, an edit would replace it.
+    if (_draftBinding?.isLoading ?? false) return false;
+    // Plain text would drop a picked model or skill; the page steps aside
+    // for such a draft, and an edit on its way meanwhile is not taken.
+    if (_controller.hasMentions) return false;
+    if (_controller.text != text) _controller.replacePlainText(text);
+    return true;
+  }
+
+  /// Runs [press] after the frame that shows this composer again: until
+  /// then it is under the native page's cover, unfocusable.
+  void _afterUncovered(void Function() press) {
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) => press())
+      ..scheduleFrame();
+  }
+
+  /// The plus, pressed for the native page once Flutter's page shows.
+  void _openAttachmentsForNativePage() => _afterUncovered(_openAttachmentsNow);
+
+  void _openAttachmentsNow() {
+    if (!mounted || _isDeactivated || !widget.enabled) return;
+    final l10n = AppLocalizations.of(context);
+    if (l10n == null) return;
+    final connections = _currentNativeConnections();
+    _builtNativeConnectionsOwner = connections.owner;
+    unawaited(
+      _handleOverflowButtonPressed(
+        _currentNativeKeyboardAttachmentActions(
+          l10n: l10n,
+          connections: connections,
+        ),
+      ),
+    );
+  }
+
+  /// The microphone, pressed on the native page: the page draws the
+  /// dictation, so this field is not focused.
+  void _startDictationForNativePage() {
+    if (!mounted || _isDeactivated || _isRecording || _startingVoice) return;
+    unawaited(_startVoice(focus: false));
+  }
+
+  /// The attach panel the native page shows: this composer's own list, read
+  /// through [read] (the native page's cover watches through it).
+  List<PlatformKeyboardAttachmentActionConfig>? _nativePageAttachActions(
+    ComposerRead read,
+  ) {
+    // Not ready (a chat loading): it cannot tell, which is not "nothing".
+    if (!mounted || _isDeactivated || !widget.enabled) return null;
+    final l10n = AppLocalizations.of(context);
+    if (l10n == null) return null;
+    final connections = _currentNativeConnections(read);
+    // A connection row toggles for the account its list was built for.
+    _nativeConnectionsOwner = connections.owner;
+    return [
+      for (final action in _currentNativeKeyboardAttachmentActions(
+        l10n: l10n,
+        connections: connections,
+        read: read,
+      ))
+        action.toPlatform(),
+    ];
+  }
+
+  /// The native page's Done.
+  void _stopDictationForNativePage() {
+    if (!mounted || (!_isRecording && !_startingVoice)) return;
+    unawaited(_stopVoice());
+  }
+
+  /// The native page is about to send the draft: its saved recordings are
+  /// noted, read as the composer's own send reads them.
+  void _nativeSendStarted(int send) {
+    final origin = ref.read(composerDraftContextProvider);
+    final store = origin.store;
+    if (origin.temporary || store == null) return;
+    _nativeSendRecordings.note(
+      send,
+      store.recordings
+          .watch(origin.scope, origin.chatId)
+          .first
+          .then((items) => [for (final item in items) item.id]),
+      store.recordings.discard,
+    );
+  }
+
+  /// The native page's send was taken or refused: taken, the noted
+  /// recordings go, as the composer's own send discards them.
+  Future<void> _nativeSendSettled(int send, bool accepted) async {
+    final discarded = await _nativeSendRecordings.settle(
+      send,
+      accepted: accepted,
+    );
+    if (discarded || !mounted) return;
+    _showComposerNotice(
+      AppLocalizations.of(context)!.recordingDiscardFailed,
+      type: AdaptiveSnackBarType.error,
+    );
+  }
+
+  void _setDesktopQueueActionBusy(bool busy) =>
+      setState(() => _desktopQueueActionBusy = busy);
 
   bool get _isRecoveringRecording =>
       _transcribingRecordingOwner != null &&
@@ -1086,34 +1287,34 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       return;
     }
     if (!widget.enabled) return;
-    // A queued draft may hold files still uploading, so Enter takes what
-    // Queue takes.
-    if (_queuesInsteadOfSending) {
-      _queueDraft();
-      return;
-    }
     final text = _controller.text.trim();
     final files = ref.read(attachedFilesProvider);
-    // As Send does, wait for every file: the send would leave out one still
-    // uploading.
-    if (!files.every((file) => file.status == FileUploadStatus.completed) ||
-        !draftHasSendableContent(text, files)) {
-      return;
+    // The core's busy rule. A queued draft may hold files still uploading,
+    // so Enter takes what Queue takes. Otherwise, as Send does, it waits for
+    // every file: the send would leave out one still uploading. While a
+    // reply runs the send button is Stop, and no other way to send starts a
+    // second turn over it either: every backend queues the words instead,
+    // but a Desktop Gateway, which takes a busy turn's messages itself, as
+    // the next message, as Enter sends them.
+    switch (composerBusyActions(
+      ref.read(composerBusyFactsProvider),
+      typed: text.isNotEmpty,
+      files: files.isNotEmpty,
+      uploading:
+          !files.every((file) => file.status == FileUploadStatus.completed) ||
+          !draftHasSendableContent(text, files),
+    ).returnKey) {
+      case ComposerBusyReturn.queue:
+        _queueDraft();
+        return;
+      case ComposerBusyReturn.sendNext:
+        unawaited(_sendDesktopBusyMessage(HermesBusyTurnAction.sendNext));
+        return;
+      case ComposerBusyReturn.nothing:
+        return;
+      case ComposerBusyReturn.send:
+        break;
     }
-    // While a reply runs the send button is Stop, and no other way to send
-    // starts a second turn over it either: a Hermes or Direct turn gives up
-    // its text as soon as it is handed to its run, so nothing else holds the
-    // next send back. A Desktop Gateway takes a busy turn's messages itself,
-    // as the next message, as Enter sends them.
-    final streaming = ref.read(isChatStreamingProvider);
-    if (_isDesktopHermesComposer &&
-        (streaming ||
-            ref.read(hermesDesktopTurnStateProvider).asData?.value ==
-                HermesDesktopTurnState.running)) {
-      unawaited(_sendDesktopBusyMessage(steer: false));
-      return;
-    }
-    if (streaming) return;
     // A project draft that starts with two saved models sends to both, through
     // the same committed-turn path as the Compare command. A host that cannot
     // admit a comparison sends the message the ordinary way.
@@ -1148,39 +1349,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       SystemChannels.textInput.invokeMethod('TextInput.hide');
     } catch (_) {
       // Silently handle if keyboard dismissal fails
-    }
-  }
-
-  Future<void> _sendDesktopBusyMessage({required bool steer}) async {
-    if (!widget.enabled || _isRecording || _desktopQueueActionBusy) return;
-    final text = _controller.toWireFormat().trim();
-    if (text.isEmpty) return;
-    setState(() => _desktopQueueActionBusy = true);
-    try {
-      final accepted = await ref
-          .read(hermesBusyTurnControllerProvider)
-          .submit(
-            action: steer
-                ? HermesBusyTurnAction.steer
-                : HermesBusyTurnAction.sendNext,
-            text: text,
-            localStreaming: ref.read(isChatStreamingProvider),
-          );
-      if (!mounted || !accepted) return;
-      if (_controller.toWireFormat().trim() != text) return;
-      _controller.clearMentions();
-      _controller.clear();
-      _focusNode.requestFocus();
-    } on HermesSteerUncertain {
-      // The turn may have it already: the text stays, and is not resent.
-      if (!mounted) return;
-      AdaptiveSnackBar.show(
-        context,
-        message: AppLocalizations.of(context)!.hermesSteerUncertain,
-        type: AdaptiveSnackBarType.warning,
-      );
-    } finally {
-      if (mounted) setState(() => _desktopQueueActionBusy = false);
     }
   }
 
@@ -1535,9 +1703,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   }
 
   void _appendRecordingTranscription(String content) {
-    if (_recordingTranscriptionErrorId != null) {
-      setState(() => _recordingTranscriptionErrorId = null);
-    }
     _controller.value = composerTextValueAfterTranscription(
       _controller.value,
       content,
@@ -1579,6 +1744,13 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   void _openToolSettings() {
     if (!mounted || _isDeactivated) return;
+    // Under the native page: its own sheet, for the same targets.
+    if (widget.nativePage case final page? when page.covered) {
+      if (ref.read(personalValvesCommandAvailableProvider)) {
+        page.presentToolSettings(ref.read(personalValvesTargetsProvider));
+      }
+      return;
+    }
     unawaited(showPersonalToolSettings(context, ref));
     _dismissFallbackAttachmentPanel();
   }
@@ -1686,6 +1858,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       if (!handedOver) unawaited(media.releaseSentAttachments(files));
       _sendingDraft = false;
       _draftSendOwner = null;
+      _flightDraft.settle();
     }
   }
 
@@ -1716,6 +1889,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     }
     // Edits made after this point belong to a newer draft.
     final draftGeneration = _editGeneration;
+    _flightDraft.text = _controller.text;
     // The draft is the user's until the turn is durably admitted: a refusal
     // leaves its text, mentions and attachments exactly where they are.
     final originDraft = ref.read(composerDraftContextProvider);
@@ -1772,6 +1946,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   Future<void> _openDirectMcpContent() async {
     if (!widget.enabled) return;
+    // Under the native page: its own sheet, which inserts at its caret.
+    if (widget.nativePage?.presentMcpContent() ?? false) return;
     final selection = _controller.selection;
     _dismissFallbackAttachmentPanel();
     await _hideNativeKeyboardAttachmentPanel();
@@ -3334,24 +3510,19 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     );
   }
 
-  bool get _selectedModelAcceptsImageInput {
-    final model = ref.read(selectedModelProvider);
-    if (model == null) return false;
-    if (isHermesModel(model)) {
-      // Hermes image input is opt-in. Older servers and capabilities still in
-      // flight must remain text-only rather than accepting an attachment the
-      // transport cannot faithfully deliver.
-      return ref.read(hermesCapabilitiesProvider).asData?.value.inputImages ==
-          true;
-    }
-    return ref.read(visionCapableModelsProvider).contains(model.id);
-  }
+  bool get _selectedModelAcceptsImageInput =>
+      composerAcceptsImageInput(ref.read);
 
-  ComposerOverflowAttachmentAvailability get _overflowAttachmentAvailability {
-    final model = ref.read(selectedModelProvider);
+  ComposerOverflowAttachmentAvailability get _overflowAttachmentAvailability =>
+      _attachmentAvailability(ref.read);
+
+  ComposerOverflowAttachmentAvailability _attachmentAvailability(
+    ComposerRead read,
+  ) {
+    final model = read(selectedModelProvider);
     // The kinds are conduit_core's (composer_availability.dart); this
     // composer offers those it has a picker for.
-    final kinds = composerAttachmentKinds(ref.read, model);
+    final kinds = composerAttachmentKinds(read, model);
     if (model != null && isLibreChatModel(model)) {
       return ComposerOverflowAttachmentAvailability(
         file: widget.onFileAttachment != null,
@@ -3397,12 +3568,15 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     required bool hasMessage,
     required bool draftNoteAvailable,
     required CodeInterpreterOffer? codeInterpreter,
+    ComposerRead? read,
   }) {
-    if (kIsWeb || !Platform.isIOS) {
+    // The standard page's panel is iOS's; the native page asks with [read]
+    // and exists only there.
+    if (read == null && (kIsWeb || !Platform.isIOS)) {
       return const <IosKeyboardAttachmentActionConfig>[];
     }
 
-    final selectedModel = ref.read(selectedModelProvider);
+    final selectedModel = (read ?? ref.read)(selectedModelProvider);
     final hermesMode = selectedModel != null && isHermesModel(selectedModel);
 
     final directMode =
@@ -3414,7 +3588,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     return buildIosKeyboardAttachmentActions(
       l10n: l10n,
-      attachmentAvailability: _overflowAttachmentAvailability,
+      attachmentAvailability: _attachmentAvailability(read ?? ref.read),
       hermesMode: hermesMode,
       directMode: directMode || libreChatMode,
       webSearchAvailable: webSearchAvailable,
@@ -3450,39 +3624,41 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   /// Personal connections for the native panel; none for the model families
   /// that have no Open WebUI account behind them.
-  ComposerPersonalConnections _currentNativeConnections() {
-    final selectedModel = ref.read(selectedModelProvider);
+  ComposerPersonalConnections _currentNativeConnections([ComposerRead? read]) {
+    final r = read ?? ref.read;
+    final selectedModel = r(selectedModelProvider);
     if (selectedModel != null &&
         (isHermesModel(selectedModel) ||
             isLibreChatModel(selectedModel) ||
             hasReservedDirectIdentity(selectedModel))) {
       return ComposerPersonalConnections.none;
     }
-    return readComposerPersonalConnections(ref.read);
+    return readComposerPersonalConnections(r);
   }
 
   List<IosKeyboardAttachmentActionConfig>
   _currentNativeKeyboardAttachmentActions({
     required AppLocalizations l10n,
     required ComposerPersonalConnections connections,
+    ComposerRead? read,
   }) {
-    final selectedModel = ref.read(selectedModelProvider);
+    final r = read ?? ref.read;
+    final selectedModel = r(selectedModelProvider);
     final directMode =
         selectedModel != null && hasReservedDirectIdentity(selectedModel);
     final directToolsAvailable =
         directMode &&
         directBindingSupportsLocalMcp(
-          ref.read(directModelRegistryProvider).resolve(selectedModel),
+          r(directModelRegistryProvider).resolve(selectedModel),
         );
     final tools = directMode
         ? (directToolsAvailable
-              ? ref.read(directMcpToolsProvider)
+              ? r(directMcpToolsProvider)
               : const AsyncData<List<Tool>>([]))
         : selectedModel != null && isLibreChatModel(selectedModel)
-        ? ref
-              .read(libreChatComposerOptionsProvider)
+        ? r(libreChatComposerOptionsProvider)
               .whenData((options) => libreChatComposerTools(l10n, options))
-        : ref.read(toolsListProvider);
+        : r(toolsListProvider);
     final availableTools = tools.maybeWhen<List<Tool>>(
       data: (tools) => tools,
       orElse: () => const <Tool>[],
@@ -3490,21 +3666,22 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     return _nativeKeyboardAttachmentActions(
       l10n: l10n,
-      webSearchAvailable: ref.read(webSearchAvailableProvider),
-      webSearchEnabled: ref.read(webSearchEnabledProvider),
-      imageGenerationAvailable: ref.read(imageGenerationAvailableProvider),
-      imageGenerationEnabled: ref.read(imageGenerationEnabledProvider),
+      webSearchAvailable: r(webSearchAvailableProvider),
+      webSearchEnabled: r(webSearchEnabledProvider),
+      imageGenerationAvailable: r(imageGenerationAvailableProvider),
+      imageGenerationEnabled: r(imageGenerationEnabledProvider),
       availableTools: availableTools,
-      selectedToolIds: ref.read(selectedToolIdsProvider),
+      selectedToolIds: r(selectedToolIdsProvider),
       availableFilters:
-          ref.read(selectedModelProvider)?.filters ?? const <ToggleFilter>[],
-      selectedFilterIds: ref.read(selectedFilterIdsProvider),
+          r(selectedModelProvider)?.filters ?? const <ToggleFilter>[],
+      selectedFilterIds: r(selectedFilterIdsProvider),
       connections: connections,
-      toolSettingsAvailable: ref.read(personalValvesCommandAvailableProvider),
-      compareModelsAvailable: _comparisonCommandAvailable(ref.read),
+      toolSettingsAvailable: r(personalValvesCommandAvailableProvider),
+      compareModelsAvailable: _comparisonCommandAvailable(r),
       hasMessage: _controller.text.trim().isNotEmpty,
-      draftNoteAvailable: _draftNoteActionAvailable(ref.read),
-      codeInterpreter: ref.read(codeInterpreterOfferProvider),
+      draftNoteAvailable: _draftNoteActionAvailable(r),
+      codeInterpreter: r(codeInterpreterOfferProvider),
+      read: r,
     );
   }
 
@@ -3748,6 +3925,18 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   @override
   Widget build(BuildContext context) {
+    // Under the native page this still builds on each change of state; its
+    // watches are paused, so nothing here is watched.
+    widget.nativePage?.composerDictation(
+      _isTranscribing
+          ? PlatformNativeChatDictation.transcribing
+          : _isRecording
+          ? PlatformNativeChatDictation.listening
+          : _startingVoice
+          ? PlatformNativeChatDictation.starting
+          : PlatformNativeChatDictation.idle,
+    );
+    _relistNativePanel();
     ref.listen<bool>(composerAutofocusEnabledProvider, (previous, next) {
       if ((previous ?? true) && !next) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -3848,13 +4037,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       _scheduleNativeKeyboardAttachmentSync();
     });
 
-    // Use dedicated streaming provider to avoid rebuilding on every message
-    // change. Any reply running, in a shared chat another person's too, has a
-    // message typed now queued behind it.
-    final localTurnIsGenerating = ref.watch(isChatStreamingProvider);
-    // Only a reply this account asked for is its to stop; another person's
-    // is not, and the composer offers no Stop for it.
-    final localTurnCanStop = ref.watch(isOwnChatStreamingProvider);
+    // What the open chat's answer allows (the core's busy rule): any reply
+    // running, in a shared chat another person's too, has a message typed
+    // now queued behind it, and only this account's own has Stop.
+    final busy = ref.watch(composerBusyFactsProvider);
     final stopGeneration = ref.read(stopGenerationProvider);
 
     // Watch only upload send-state booleans so metadata/progress churn does not
@@ -3876,9 +4062,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       ),
     );
     // Files alone make a message: Send stands in for the voice call.
-    final hasDraft =
-        _hasText ||
-        ref.watch(attachedFilesProvider.select((files) => files.isNotEmpty));
+    final hasFiles = ref.watch(
+      attachedFilesProvider.select((files) => files.isNotEmpty),
+    );
+    final hasDraft = _hasText || hasFiles;
 
     final webSearchEnabled = ref.watch(webSearchEnabledProvider);
     final webSearchAvailable = ref.watch(webSearchAvailableProvider);
@@ -3985,25 +4172,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final bool isHermesComposer = ref.watch(
       selectedModelProvider.select((m) => m != null && isHermesModel(m)),
     );
-    final bool isDesktopHermesComposer =
-        isHermesComposer &&
-        ref.watch(hermesConfigProvider.select((config) => config.mode)) ==
-            HermesBackendMode.desktopGateway;
-    final desktopTurnState = ref
-        .watch(hermesDesktopTurnStateProvider)
-        .asData
-        ?.value;
-    final isGenerating =
-        localTurnIsGenerating ||
-        (isDesktopHermesComposer &&
-            desktopTurnState == HermesDesktopTurnState.running);
-    final canStop =
-        localTurnCanStop ||
-        (isDesktopHermesComposer &&
-            desktopTurnState == HermesDesktopTurnState.running);
-    final desktopTurnControlsSupported =
-        !isDesktopHermesComposer ||
-        desktopTurnState != HermesDesktopTurnState.unsupportedGateway;
+    final isGenerating = busy.answering;
+    final canStop = busy.stop;
+    final desktopTurnRunning = busy.hermes == ComposerBusyHermes.steer;
     // Watching the capabilities value makes a loading -> data transition
     // rebuild the composer. Attachment access still fails closed below.
     ref.watch(hermesCapabilitiesProvider);
@@ -4270,18 +4441,20 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // While the typed message is itself being sent, the turn it starts is
     // already generating but the draft has not cleared yet; that text is not
     // a new message to queue, so Queue must not flash in for those frames.
-    final bool showQueueAction =
-        hasDraft &&
-        isGenerating &&
-        !_sendingDraft &&
-        ref.watch(chatDraftQueueOfferProvider);
+    final busyActions = composerBusyActions(
+      busy,
+      typed: _hasText,
+      files: hasFiles,
+      uploading: !allUploadsComplete,
+      sendingDraft: _sendingDraft,
+    );
     final bool showCompactComposer =
         conduitSystemControlScaleOf(context) <=
             _maxCompactComposerControlScale &&
         quickPills.isEmpty &&
         !_isMultiline &&
-        !showQueueAction &&
-        !(isDesktopHermesComposer && isGenerating && _hasText);
+        !busyActions.queue &&
+        !(busy.hermes != ComposerBusyHermes.none && _hasText);
     final bool showInlineMicAction =
         !_isRecording && !_hasText && voiceAvailable && !isGenerating;
 
@@ -4320,9 +4493,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                       sendOnEnter: sendOnEnter,
                       voiceAvailable: voiceAvailable,
                       isGenerating: isGenerating,
-                      desktopTurnRunning:
-                          isDesktopHermesComposer &&
-                          desktopTurnState == HermesDesktopTurnState.running,
+                      desktopTurnRunning: desktopTurnRunning,
                       allUploadsComplete: allUploadsComplete,
                       placeholderBase: placeholderBase,
                       placeholderFocused: placeholderFocused,
@@ -4365,71 +4536,29 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                 ),
                 const SizedBox(width: Spacing.xs),
               ],
-              if (quickPills.isNotEmpty)
-                Expanded(
-                  child: HorizontalOverflowFade(
-                    child: HorizontalScrollGestureBoundary(
-                      child: SingleChildScrollView(
-                        key: const ValueKey('composer-quick-pills'),
-                        scrollDirection: Axis.horizontal,
-                        physics: const BouncingScrollPhysics(),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: _withHorizontalSpacing(
-                            quickPills,
-                            Spacing.xxs,
+              Expanded(
+                child: _buildBusyRegion(
+                  leading: quickPills.isEmpty
+                      ? null
+                      : HorizontalOverflowFade(
+                          child: HorizontalScrollGestureBoundary(
+                            child: SingleChildScrollView(
+                              key: const ValueKey('composer-quick-pills'),
+                              scrollDirection: Axis.horizontal,
+                              physics: const BouncingScrollPhysics(),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: _withHorizontalSpacing(
+                                  quickPills,
+                                  Spacing.xxs,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                  ),
-                )
-              else
-                const Spacer(),
-              if (isDesktopHermesComposer &&
-                  desktopTurnControlsSupported &&
-                  desktopTurnState == HermesDesktopTurnState.running &&
-                  _hasText) ...[
-                _buildPillButton(
-                  icon: Icons.turn_right_rounded,
-                  label: l10n.hermesTurnSteer,
-                  isActive: true,
-                  dense: true,
-                  onTap:
-                      widget.enabled &&
-                          !_isRecording &&
-                          !_desktopQueueActionBusy
-                      ? () => unawaited(_sendDesktopBusyMessage(steer: true))
-                      : null,
+                  busy: _buildBusyControls(l10n, busyActions),
                 ),
-                const SizedBox(width: Spacing.xs),
-                _buildPillButton(
-                  icon: Icons.queue_rounded,
-                  label: l10n.hermesTurnSendNext,
-                  isActive: false,
-                  dense: true,
-                  onTap:
-                      widget.enabled &&
-                          !_isRecording &&
-                          !_desktopQueueActionBusy
-                      ? () => unawaited(_sendDesktopBusyMessage(steer: false))
-                      : null,
-                ),
-              ],
-              if (showQueueAction) ...[
-                _buildPillButton(
-                  icon: Platform.isIOS
-                      ? CupertinoIcons.list_bullet
-                      : Icons.queue_rounded,
-                  label: l10n.queueDraftAction,
-                  isActive: true,
-                  dense: true,
-                  // _queueDraft gives the one haptic, and only if it queued.
-                  haptic: false,
-                  onTap: widget.enabled && !_isRecording ? _queueDraft : null,
-                ),
-                const SizedBox(width: Spacing.xs),
-              ],
+              ),
               if (showInlineMicAction) ...[
                 const SizedBox(width: Spacing.xs),
                 _buildInlineMicAction(voiceAvailable),
@@ -4508,9 +4637,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                     sendOnEnter: sendOnEnter,
                     voiceAvailable: voiceAvailable,
                     isGenerating: isGenerating,
-                    desktopTurnRunning:
-                        isDesktopHermesComposer &&
-                        desktopTurnState == HermesDesktopTurnState.running,
+                    desktopTurnRunning: desktopTurnRunning,
                     allUploadsComplete: allUploadsComplete,
                     placeholderBase: placeholderBase,
                     placeholderFocused: placeholderFocused,
@@ -4602,13 +4729,22 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         ],
       ),
     );
+    final sideInsets = MediaQuery.paddingOf(context);
     return _wrapWithComposerLineMeasurement(
       compactControls: compactControls,
       child: _wrapWithNativePanelGapFill(
         _wrapWithFallbackAttachmentPanel(
-          composer: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [const SpeechPlaybackBar(), composer],
+          // Clear of a side safe area, as the top bar is: a notch in
+          // landscape, or the status bar strip down iPhone Duo's displays.
+          composer: Padding(
+            padding: EdgeInsets.only(
+              left: sideInsets.left,
+              right: sideInsets.right,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [const SpeechPlaybackBar(), composer],
+            ),
           ),
           localAttachmentsOnly: isHermesComposer,
           attachmentAvailability: attachmentAvailability,
@@ -4672,8 +4808,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         if (compactControls.showMic) {
           reservedWidth += controlSize + Spacing.xs;
         }
+        // The composer pads in from a side safe area below this builder.
+        final sideInsets = MediaQuery.paddingOf(context);
         final compactTextFieldWidth =
             constraints.maxWidth -
+            sideInsets.left -
+            sideInsets.right -
             (Spacing.screenPadding * 2) -
             (_composerHorizontalInset * 2) -
             reservedWidth;
@@ -4752,8 +4892,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
             owner: ref.watch(composerDraftContextProvider),
             activeId: _isRecording ? _recordingSession?.id : null,
             transcribing: _isTranscribing,
-            transcriptionErrorId: _recordingTranscriptionErrorId,
-            captureErrorId: _recordingCaptureErrorId,
             onTranscribingChanged: _recordingTranscribingChanged,
             onInsert: _appendRecordingTranscription,
           ),
@@ -4868,7 +5006,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     required EdgeInsetsGeometry contentPadding,
     required bool isActive,
   }) {
-    return GestureDetector(
+    final field = GestureDetector(
       key: _textFieldKey,
       behavior: HitTestBehavior.opaque,
       // Exclude from semantics so screen readers interact directly with the
@@ -4919,7 +5057,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                   return null;
                 }
                 if (desktopTurnRunning) {
-                  unawaited(_sendDesktopBusyMessage(steer: false));
+                  unawaited(
+                    _sendDesktopBusyMessage(HermesBusyTurnAction.sendNext),
+                  );
                 } else {
                   _sendMessage();
                 }
@@ -5102,6 +5242,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         ),
       ),
     );
+    return _flightDraft.source(_controller, field);
   }
 
   Widget _buildOverflowButton({
@@ -5541,6 +5682,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     bool haptic = true,
     Color? iconColor,
     String? semanticsHint,
+    bool menuArrow = false,
   }) {
     final bool enabled = onTap != null;
     final theme = context.conduitTheme;
@@ -5612,6 +5754,19 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
+              if (menuArrow) ...[
+                const SizedBox(width: Spacing.xxs),
+                Icon(
+                  key: key is ValueKey<String>
+                      ? ValueKey('${key.value}-menu-arrow')
+                      : null,
+                  Platform.isIOS
+                      ? CupertinoIcons.chevron_down
+                      : Icons.expand_more_rounded,
+                  size: IconSize.xs,
+                  color: textColor,
+                ),
+              ],
             ],
           ),
         ),
@@ -6095,13 +6250,21 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     }
   }
 
-  Future<void> _startVoice() async {
+  Future<void> _startVoice({bool focus = true}) async {
     if (!widget.enabled || _startingVoice) return;
     _startingVoice = true;
     final generation = ++_voiceStartGeneration;
     final origin = ref.read(composerDraftContextProvider);
     final baseSnapshot = _controller.snapshotDraft();
     final baseText = _controller.text;
+    final run = ++_dictationRuns;
+    _dictationDraft = (
+      run: run,
+      origin: origin,
+      base: baseSnapshot,
+      expected: baseSnapshot,
+    );
+    if (mounted) setState(() {});
     try {
       await _recordingSession?.close();
       final ok = await _voiceInputService.initialize();
@@ -6121,6 +6284,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         onSaveFailure: () => _showRecordingSaveFailure(recording),
       );
       _recordingSession = recording;
+      _recordingSessionRun = run;
       if (!mounted || generation != _voiceStartGeneration) {
         await recording.close();
         return;
@@ -6137,33 +6301,43 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       _transcribingListenable?.removeListener(_handleTranscribingChanged);
       _transcribingListenable = _voiceInputService.transcribing
         ..addListener(_handleTranscribingChanged);
-      setState(() {
-        _isRecording = true;
-        _recordingTranscriptionErrorId = null;
-        _recordingCaptureErrorId = null;
-      });
+      setState(() => _isRecording = true);
       _textSub?.cancel();
       _textSub = stream
-          .asyncMap<void>((text) async {
-            final updated = baseText.isEmpty
-                ? text
-                : '${baseText.trimRight()} $text';
-            final copy = MentionTextEditingController();
-            copy.restoreDraft(baseSnapshot);
-            copy.value = TextEditingValue(
-              text: updated,
-              selection: TextSelection.collapsed(offset: updated.length),
-            );
-            final nextSnapshot = copy.snapshotDraft();
-            copy.dispose();
-            if (await _draftBinding?.applyDictation(
-                  origin,
-                  expectedSnapshot,
-                  nextSnapshot,
-                ) ==
-                true) {
-              expectedSnapshot = nextSnapshot;
-            }
+          .asyncMap<void>((text) {
+            final write = () async {
+              // Cancelled: nothing said after it is kept.
+              if (_dictationCancelled == run) return;
+              final updated = baseText.isEmpty
+                  ? text
+                  : '${baseText.trimRight()} $text';
+              final copy = MentionTextEditingController();
+              copy.restoreDraft(baseSnapshot);
+              copy.value = TextEditingValue(
+                text: updated,
+                selection: TextSelection.collapsed(offset: updated.length),
+              );
+              final nextSnapshot = copy.snapshotDraft();
+              copy.dispose();
+              if (await _draftBinding?.applyDictation(
+                    origin,
+                    expectedSnapshot,
+                    nextSnapshot,
+                  ) ==
+                  true) {
+                expectedSnapshot = nextSnapshot;
+                if (_dictationDraft case final draft? when draft.run == run) {
+                  _dictationDraft = (
+                    run: run,
+                    origin: draft.origin,
+                    base: draft.base,
+                    expected: nextSnapshot,
+                  );
+                }
+              }
+            }();
+            _dictationWrite = write;
+            return write;
           })
           .listen(
             (_) {},
@@ -6176,25 +6350,30 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               await recording.stopped;
               if (!mounted) return;
               final saved = (recording.writer?.savedBytes ?? 0) > 0;
-              setState(() {
-                _isRecording = false;
-                if (saved) {
-                  if (error is NativeSttException &&
-                      error.code == 'AUDIO_PRESERVATION_FAILED') {
-                    _recordingCaptureErrorId = recording.id;
-                  } else {
-                    _recordingTranscriptionErrorId = recording.id;
-                  }
-                }
-              });
+              setState(() => _isRecording = false);
+              if (saved) {
+                origin.store?.recordings.noteFailure(
+                  recording.id,
+                  error is NativeSttException &&
+                          error.code == 'AUDIO_PRESERVATION_FAILED'
+                      ? ComposerRecordingFailure.capture
+                      : ComposerRecordingFailure.transcription,
+                );
+              }
               if (!saved) {
-                _showVoiceUnavailable(
-                  AppLocalizations.of(context)!.errorMessage,
+                unawaited(
+                  _showVoiceRefused(AppLocalizations.of(context)!.errorMessage),
                 );
               }
             },
           );
-      _ensureFocusedIfEnabled();
+      if (widget.nativePage != null) {
+        unawaited(_levelSub?.cancel());
+        _levelSub = _voiceInputService.intensityStream.listen(
+          (level) => widget.nativePage?.dictationLevel(level),
+        );
+      }
+      if (focus) _ensureFocusedIfEnabled();
       if (!origin.temporary && !_voiceInputService.recordingRecoverySupported) {
         unawaited(
           origin.store?.recordings
@@ -6208,19 +6387,86 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     } catch (_) {
       await _recordingSession?.close().catchError((Object _) {});
       if (!mounted) return;
-      _showVoiceUnavailable(
-        AppLocalizations.of(context)?.errorMessage ??
-            'Failed to start voice input',
+      unawaited(
+        _showVoiceRefused(
+          AppLocalizations.of(context)?.errorMessage ??
+              'Failed to start voice input',
+        ),
       );
       setState(() => _isRecording = false);
     } finally {
       _startingVoice = false;
+      if (mounted) setState(() {});
     }
+  }
+
+  /// The native page's Cancel: nothing of the dictation is kept. No words
+  /// come, no audio is sent to be transcribed, the draft goes back to what
+  /// it was (only while it is still what dictation last wrote) and the
+  /// recording is discarded.
+  Future<void> _cancelVoice() async {
+    if (!_isRecording && !_startingVoice) return;
+    final cancelled = _dictationDraft?.run;
+    _dictationCancelled = cancelled;
+    ++_voiceStartGeneration;
+    // Only this run's recording: one still beginning closes, empty, by
+    // itself, and the last run's stays.
+    final session = _recordingSessionRun == cancelled
+        ? _recordingSession
+        : null;
+    // Capture stops first: no audio after Cancel, and none sent to be
+    // transcribed, however long a draft save below takes.
+    try {
+      await _voiceInputService.cancelListening();
+    } finally {
+      await _textSub?.cancel();
+      _textSub = null;
+      await _levelSub?.cancel();
+      _levelSub = null;
+      await session?.close().catchError((Object _) {});
+      if (mounted) {
+        setState(() {
+          _isTranscribing = false;
+          _isRecording = false;
+        });
+      }
+    }
+    // A write already under way changes the field before its save is done:
+    // the restore compares against what dictation last wrote, once it is.
+    await _dictationWrite?.catchError((Object _) {});
+    final draft = _dictationDraft;
+    if (draft != null) {
+      await _draftBinding?.applyDictation(
+        draft.origin,
+        draft.expected,
+        draft.base,
+      );
+    }
+    if (session != null) {
+      await session.owner.store?.recordings
+          .discard(session.id)
+          .catchError((Object _) {});
+    }
+  }
+
+  /// A passing notice: on the native page while it covers this composer,
+  /// which would draw it under the page; a snack bar otherwise.
+  void _showComposerNotice(
+    String message, {
+    AdaptiveSnackBarType type = AdaptiveSnackBarType.warning,
+  }) {
+    if (!mounted) return;
+    if (widget.nativePage?.composerNotice(message) ?? false) return;
+    AdaptiveSnackBar.show(context, message: message, type: type);
   }
 
   void _showRecordingSaveFailure(ComposerRecordingSession recording) {
     if (!mounted || _isDeactivated) return;
     final l10n = AppLocalizations.of(context)!;
+    // The page has no retry for it: the standard page has, once it shows.
+    if (widget.nativePage?.composerNotice(l10n.recordingSaveFailed) ?? false) {
+      return;
+    }
     AdaptiveSnackBar.show(
       context,
       message: l10n.recordingSaveFailed,
@@ -6241,6 +6487,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     ComposerRecordingSession? recording,
   }) async {
     ++_voiceStartGeneration;
+    unawaited(_levelSub?.cancel());
+    _levelSub = null;
     final session = recording ?? _recordingSession;
     try {
       await _voiceInputService.stopListening();
@@ -6265,11 +6513,43 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   void _showVoiceUnavailable(String message) {
     if (!mounted) return;
+    if (widget.nativePage?.composerNotice(message) ?? false) return;
     AdaptiveSnackBar.show(
       context,
       message: message,
       type: AdaptiveSnackBarType.warning,
       duration: const Duration(seconds: 2),
+    );
+  }
+
+  /// Dictation could not listen: what the person turned off for the app,
+  /// with a way to its Settings, or else [otherwise].
+  Future<void> _showVoiceRefused(String otherwise) async {
+    final refusal = await _voiceInputService.refusal();
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context)!;
+    final message = switch (refusal) {
+      VoiceInputRefusal.microphone => l10n.microphonePermissionDenied,
+      VoiceInputRefusal.speechRecognition =>
+        l10n.speechRecognitionPermissionDenied,
+      null => null,
+    };
+    if (message == null) return _showVoiceUnavailable(otherwise);
+    void open() => unawaited(_voiceInputService.openSystemSettings());
+    if (widget.nativePage?.composerNotice(
+          message,
+          action: l10n.openSettings,
+          onAction: open,
+        ) ??
+        false) {
+      return;
+    }
+    AdaptiveSnackBar.show(
+      context,
+      message: message,
+      type: AdaptiveSnackBarType.warning,
+      action: l10n.openSettings,
+      onActionPressed: open,
     );
   }
 
@@ -6296,6 +6576,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     if (note == null) {
       ConduitHaptics.error();
+      if (widget.nativePage?.composerNotice(
+            AppLocalizations.of(context)!.errorMessage,
+          ) ??
+          false) {
+        return;
+      }
       AdaptiveSnackBar.show(
         context,
         message: AppLocalizations.of(context)!.errorMessage,
@@ -6355,4 +6641,46 @@ class _ContextSuggestionPlaceholder extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The composer as the native chat page reaches it.
+final class _NativeComposer implements NativeComposerPort {
+  _NativeComposer(this._input);
+
+  final _ModernChatInputState _input;
+
+  @override
+  bool applyDraft(String? chatId, String text) =>
+      _input._applyNativeDraft(chatId, text);
+
+  @override
+  void openAttachments() => _input._openAttachmentsForNativePage();
+
+  @override
+  void startDictation() => _input._startDictationForNativePage();
+
+  @override
+  void stopDictation() => _input._stopDictationForNativePage();
+
+  @override
+  Future<void> cancelDictation() => _input._cancelVoice();
+
+  @override
+  void sendStarted(int send) => _input._nativeSendStarted(send);
+
+  @override
+  void sendSettled(int send, bool accepted) =>
+      unawaited(_input._nativeSendSettled(send, accepted));
+
+  @override
+  List<PlatformKeyboardAttachmentActionConfig>? attachActions(
+    ComposerRead read,
+  ) => _input._nativePageAttachActions(read);
+
+  @override
+  void runAttachAction(String id) =>
+      _input._handleNativeKeyboardAttachmentAction(id);
+
+  @override
+  bool get holdsMentions => _input._controller.hasMentions;
 }

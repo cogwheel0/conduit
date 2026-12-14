@@ -30,4 +30,5 @@ ServerConfig _serverConfig(HermesConfig config) => ServerConfig(
   name: 'Hermes',
   url: config.baseUrl,
   allowSelfSignedCertificates: config.allowSelfSignedCertificates,
+  tailscaleRouting: config.tailscaleRouting,
 );

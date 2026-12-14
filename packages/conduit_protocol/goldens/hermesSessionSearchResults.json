@@ -5,7 +5,8 @@
       "chatId": "local:hermes_s6",
       "title": "Ferry times",
       "snippet": "the >>>ferry<<< leaves at nine",
-      "updatedAtMs": 1767225600000
+      "updatedAtMs": 1767225600000,
+      "archived": false
     }
   ],
   "offered": true

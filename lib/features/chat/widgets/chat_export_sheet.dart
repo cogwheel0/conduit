@@ -8,6 +8,9 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit/shared/widgets/utility_components.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesApiServiceProvider;
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -135,6 +138,61 @@ Future<void> showChatExportSheet(
     }
   } catch (_) {
     fail();
+  }
+}
+
+/// Exports the Hermes chat [conversation] (its session [sessionId]) as the
+/// JSON Hermes Desktop makes, every stored message of the session, and hands
+/// it to the share sheet. A Hermes chat has no Markdown transcript, so there
+/// is no choice to make. The connection is captured now: another one by the
+/// time the file is staged gets nothing.
+Future<void> exportHermesChat(
+  BuildContext context,
+  WidgetRef ref,
+  Conversation conversation, {
+  required String? sessionId,
+}) async {
+  final service = ref.read(hermesApiServiceProvider);
+  final l10n = AppLocalizations.of(context)!;
+  final files = ref.read(chatBackupFilesProvider);
+  final renderObject = context.findRenderObject();
+  final origin = renderObject is RenderBox && renderObject.hasSize
+      ? renderObject.localToGlobal(Offset.zero) & renderObject.size
+      : null;
+  final report = Navigator.of(context, rootNavigator: true).context;
+  void fail(String message) {
+    if (!report.mounted) return;
+    AdaptiveSnackBar.show(
+      report,
+      message: message,
+      type: AdaptiveSnackBarType.error,
+    );
+  }
+
+  if (service is! HermesDesktopApiService ||
+      sessionId == null ||
+      sessionId.isEmpty) {
+    fail(l10n.chatExportFailed);
+    return;
+  }
+  try {
+    final content = await service.exportSession(
+      sessionId,
+      title: conversation.title,
+    );
+    await files.deliverText(
+      chatExportFileName(conversation.title, DateTime.now(), 'json'),
+      content,
+      mimeType: 'application/json',
+      origin: origin,
+      checkpoint: () {
+        if (!identical(ref.read(hermesApiServiceProvider), service)) {
+          throw StateError('the Hermes connection changed');
+        }
+      },
+    );
+  } catch (_) {
+    fail(l10n.chatExportFailed);
   }
 }
 

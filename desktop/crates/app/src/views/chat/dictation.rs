@@ -46,8 +46,10 @@ pub fn mic_button(composer: &Entity<ChatComposer>, enabled: bool, cx: &App) -> A
     let l10n = cx.l10n().clone();
     let r = cx.conduit().roles;
     let weak = composer.downgrade();
+    // SPEC: a 32 round icon button with a 16 glyph.
     IconButton::new("dictate", IconName::Mic, l10n.start_dictation())
-        .size(30., 16.)
+        .size(32., 16.)
+        .round()
         .color(r.text_subtle)
         .disabled(!enabled)
         .shortcut(conduit_components::views::focus::hints(cx).dictate)
@@ -156,12 +158,14 @@ pub fn listening_controls(
     }
     let stop = {
         let weak = composer.downgrade();
+        // SPEC's Dictating: the mic itself, on the strong fill, stops it.
         IconButton::new(
             "stop-dictation",
-            IconName::Square,
+            IconName::Mic,
             l10n.desktop_stop_dictation(),
         )
-        .size(32., 13.)
+        .size(32., 16.)
+        .round()
         .filled(r.primary, r.primary_foreground)
         .shortcut(conduit_components::views::focus::hints(cx).dictate)
         .on_click(Rc::new(move |_, window, cx| {

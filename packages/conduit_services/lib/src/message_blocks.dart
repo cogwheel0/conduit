@@ -15,7 +15,7 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart'
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_core/services/chat_completion_transport.dart'
-    show isHeldReplyUnresolvedError;
+    show isHeldReplyUnresolvedError, isMessageNotSentError;
 import 'package:conduit_core/services/structured_output.dart'
     show OutputCompactionStage, displayedChatFiles, outputCompactions;
 import 'package:conduit_core/utils/source_reference_helper.dart';
@@ -279,6 +279,9 @@ final class MessageBlocks {
           // A polling-only server's reply Conduit stopped waiting for: the
           // core keeps its words in English; the window says it its way.
           ? 'heldReplyStillRunning'
+          // A message its send refused while preparing it.
+          : isMessageNotSentError(block.text)
+          ? 'messageNotSent'
           : switch (block.relayFailure) {
               TetherRelayFailure.interrupted => 'tetherInterrupted',
               TetherRelayFailure.unavailable => 'tetherUnavailable',
@@ -582,13 +585,15 @@ List<ChatFileDto> chatFileDtos(List<Map<String, dynamic>>? files) =>
 
 /// One file of [chatFileDtos], or null when there is nothing to load it by.
 /// A file sent to a Hermes agent, or kept on the device, is held by no
-/// server: it is its name alone, a chip with nothing to load.
+/// server, and one sent to LibreChat by a server the window does not load
+/// from: it is its name alone, a chip with nothing to load.
 ChatFileDto? chatFileDto(Map<String, dynamic> file) {
-  if (const {
-    'hermes_local',
-    'hermes_desktop_file',
-    'hermes_responses_file',
-  }.contains(file['source'])) {
+  if (file.containsKey('libreChatFileId') ||
+      const {
+        'hermes_local',
+        'hermes_desktop_file',
+        'hermes_responses_file',
+      }.contains(file['source'])) {
     final name = (file['name'] ?? file['filename'])?.toString() ?? '';
     return ChatFileDto(
       name: name.isEmpty ? 'file' : name,

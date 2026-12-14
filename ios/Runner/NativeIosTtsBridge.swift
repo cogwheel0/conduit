@@ -80,7 +80,7 @@ final class NativeIosTtsBridge: NSObject, ConduitBridge, FlutterStreamHandler, A
     static let shared = NativeIosTtsBridge()
     private static let startAcknowledgementTimeout: TimeInterval = 2
 
-    private let synthesizer = AVSpeechSynthesizer()
+    private var _synthesizer: AVSpeechSynthesizer?
     private let pendingStarts = NativeIosTtsPendingStarts()
     private var methodChannel: FlutterMethodChannel?
     /// Renders asked for and not yet answered, in the order asked; the first
@@ -90,8 +90,17 @@ final class NativeIosTtsBridge: NSObject, ConduitBridge, FlutterStreamHandler, A
 
     private override init() {
         super.init()
-        synthesizer.usesApplicationAudioSession = true
-        synthesizer.delegate = self
+    }
+
+    private func requireSynthesizer() -> AVSpeechSynthesizer {
+        if let existing = _synthesizer {
+            return existing
+        }
+        let created = AVSpeechSynthesizer()
+        created.usesApplicationAudioSession = true
+        created.delegate = self
+        _synthesizer = created
+        return created
     }
 
     deinit {}
@@ -182,6 +191,7 @@ final class NativeIosTtsBridge: NSObject, ConduitBridge, FlutterStreamHandler, A
                 }
             }
 
+            let synthesizer = requireSynthesizer()
             if synthesizer.isSpeaking || synthesizer.isPaused {
                 resolveAllPendingStarts(started: false)
                 synthesizer.stopSpeaking(at: .immediate)
@@ -219,16 +229,16 @@ final class NativeIosTtsBridge: NSObject, ConduitBridge, FlutterStreamHandler, A
                         utteranceId,
                         started: false
                       ) else { return }
-                self.synthesizer.stopSpeaking(at: .immediate)
+                self._synthesizer?.stopSpeaking(at: .immediate)
             }
             synthesizer.speak(utterance)
         case "stop":
             resolveAllPendingStarts(started: false)
-            result(synthesizer.stopSpeaking(at: .immediate))
+            result(_synthesizer?.stopSpeaking(at: .immediate) ?? false)
         case "pause":
-            result(synthesizer.pauseSpeaking(at: .word))
+            result(_synthesizer?.pauseSpeaking(at: .word) ?? false)
         case "resume":
-            result(synthesizer.continueSpeaking())
+            result(_synthesizer?.continueSpeaking() ?? false)
         default:
             result(FlutterMethodNotImplemented)
         }

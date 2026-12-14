@@ -194,6 +194,18 @@ abstract final class ConduitMethods {
   /// and never counted as archived.
   static const String chatsLoadMoreArchived = 'chats.loadMoreArchived';
 
+  /// Mark All as Read: the active chats of the account in charge read, as
+  /// Open WebUI's chat list menu does (archived chats are left, as its
+  /// server leaves them): its server's own first, then each such chat this
+  /// device holds for it, filed or not, listed or not, through its date
+  /// before the server was asked (news stored here meanwhile is not read by
+  /// this write; whether it ends read follows the server); a LibreChat
+  /// account's and on-device chats here alone. Refused with nothing marked
+  /// when the server refuses, or with no signed-in user known yet;
+  /// `retryable` when it may pass. Asked twice, both run. Offered while
+  /// `ChatList.markAllRead`. Returns the whole list again.
+  static const String chatsMarkAllRead = 'chats.markAllRead';
+
   /// Pulls the chats now and removes those deleted elsewhere, as the phone's
   /// pull to refresh does, then lists them. Unlike `chats.list` it is never
   /// skipped for a pull that ran moments before. It pulls for the account in
@@ -205,6 +217,9 @@ abstract final class ConduitMethods {
 
   /// One conversation with its transcript.
   static const String chatsGet = 'chats.get';
+
+  /// Fetches the next older page of messages for a remotely paged chat.
+  static const String chatsLoadOlder = 'chats.loadOlder';
 
   /// Full-text search over titles and message bodies.
   static const String chatsSearch = 'chats.search';
@@ -301,7 +316,9 @@ abstract final class ConduitMethods {
   static const String chatsSetArchivedVisible = 'chats.setArchivedVisible';
 
   /// Creates or updates a public share link, or reads it (and sets who
-  /// may open it); `chats.unshare` deletes it.
+  /// may open it); `chats.unshare` deletes it. Each answer is what the
+  /// chat's server holds, asked for then, and whether this account may make
+  /// a link; a chat that cannot have one says why without asking a server.
   static const String chatsShare = 'chats.share';
   static const String chatsUnshare = 'chats.unshare';
 
@@ -348,6 +365,10 @@ abstract final class ConduitMethods {
   /// stored copy is read while it shows.
   static const String chatsSetShown = 'chats.setShown';
 
+  /// The chat the app's own interface has open ([OpenChat]), on a host
+  /// inside the phone's app; `rpc.unsupported` elsewhere.
+  static const String chatsOpen = 'chats.open';
+
   /// Makes a temporary chat a normal, stored one (Save Chat); answers with
   /// its new id, and windows showing it hear `route.remap`.
   static const String chatsSaveTemporary = 'chats.saveTemporary';
@@ -366,6 +387,9 @@ abstract final class ConduitMethods {
 
   /// The words an edit of an answer starts from, as stored.
   static const String messagesAnswerText = 'messages.answerText';
+
+  /// The text Copy and Share give for a message or a grouped response.
+  static const String messagesCopyText = 'messages.copyText';
 
   /// Saves an edited answer in place, or as another version of it.
   static const String messagesEditAnswer = 'messages.editAnswer';
@@ -455,6 +479,16 @@ abstract final class ConduitMethods {
   /// Knowledge bases matching what follows a `#` in the composer.
   static const String composerKnowledge = 'composer.knowledge';
 
+  /// The temporary chat switch of the app's own composer, for the chat it
+  /// has open (`chats.open`). Refused (`rpc.unsupported`) by a host with no
+  /// such chat, such as the desktop's daemon, whose windows send
+  /// `SendTurn.temporary`; refused (`conflict`, `temporaryLocked`) while the
+  /// open chat's first message is on its way and its chat is not made yet,
+  /// and (`conflict`, `temporaryNotOffered`) where the chat page's bar shows
+  /// no switch: Save Chat, a stored or Hermes chat, or a server that keeps
+  /// every chat temporary.
+  static const String composerSetTemporary = 'composer.setTemporary';
+
   // drafts.*, queue.*, mentions.*, skills.*, context.*, files.* -- what
   // the composer holds and draws on.
 
@@ -483,6 +517,14 @@ abstract final class ConduitMethods {
   /// Lets a queue whose last batch was refused try again.
   static const String queueRetry = 'queue.retry';
 
+  /// Puts back a message `queue.remove` took out in the last five seconds,
+  /// between the neighbours it had; one with a file not uploaded then
+  /// cannot come back.
+  static const String queueRestore = 'queue.restore';
+
+  /// Takes one file out of a queued message.
+  static const String queueRemoveFile = 'queue.removeFile';
+
   /// The server's users and channels matching what follows an `@`.
   static const String mentionsSearch = 'mentions.search';
 
@@ -499,6 +541,10 @@ abstract final class ConduitMethods {
   /// The account's files already on the Open WebUI server, for the
   /// server-file picker.
   static const String filesList = 'files.list';
+
+  /// Lets go of files held on this computer for a message not sent
+  /// ([ConduitHttpRoutes.directFiles], [ConduitHttpRoutes.hermesFiles]).
+  static const String filesReleaseHeld = 'files.releaseHeld';
 
   /// The account's saved prompts, for the composer's `/` menu.
   static const String promptsList = 'prompts.list';
@@ -618,6 +664,31 @@ abstract final class ConduitMethods {
   static const String webSearchSet = 'webSearch.set';
 
   // ---------------------------------------------------------------------
+  // tailscale.* -- Conduit's embedded userspace Tailscale (`tsnet`) node.
+  // ---------------------------------------------------------------------
+
+  /// Current Tailscale configuration, status, and discovered peers.
+  static const String tailscaleGet = 'tailscale.get';
+
+  /// Updates persisted settings and restarts the node when needed.
+  static const String tailscaleConfigure = 'tailscale.configure';
+
+  /// Enables and starts the embedded Tailscale node.
+  static const String tailscaleConnect = 'tailscale.connect';
+
+  /// Stops and disables the embedded Tailscale node.
+  static const String tailscaleDisconnect = 'tailscale.disconnect';
+
+  /// Signs out of the tailnet and clears stored node identity/keys.
+  static const String tailscaleLogout = 'tailscale.logout';
+
+  /// Requests an immediate status and peer refresh from `tsnet`.
+  static const String tailscaleRefresh = 'tailscale.refresh';
+
+  /// Returns loopback proxy settings for an in-app WebView targeting a server.
+  static const String tailscaleWebviewProxy = 'tailscale.webviewProxy';
+
+  // ---------------------------------------------------------------------
   // turns.* -- sending and stopping generation.
   // ---------------------------------------------------------------------
 
@@ -677,7 +748,8 @@ abstract final class ConduitMethods {
 
   /// Sends a queued answer again now ([QueuedTurnRef]): one waiting for
   /// the connection, or one that stopped retrying. Optionally without the
-  /// reasoning effort the provider refused.
+  /// reasoning effort the provider refused, which the picker and the chat
+  /// then drop too ([RetryQueuedResult]).
   static const String turnsRetryQueued = 'turns.retryQueued';
 
   /// Removes a queued answer before it goes out: its request, and the
@@ -718,6 +790,15 @@ abstract final class ConduitMethods {
 
   /// The app's view is going: tells the app, then stops its host.
   static const String mcpAppsClose = 'mcpApps.close';
+
+  // ---------------------------------------------------------------------
+  // embeds.* -- the HTML and web pages a tool returned in an answer.
+  // ---------------------------------------------------------------------
+
+  /// The page an embed is shown as ([EmbedDocument]). Refused
+  /// `rpc.invalidParams` for an MCP App, or for an embed with nothing to
+  /// show.
+  static const String embedsDocument = 'embeds.document';
 
   // ---------------------------------------------------------------------
   // notifications.* -- what notifies, and how (the phone's Notifications
@@ -811,6 +892,28 @@ abstract final class ConduitMethods {
   static const String settingsAbout = 'settings.about';
 
   // ---------------------------------------------------------------------
+  // settingsPages.* -- Settings as the core describes it, page by page,
+  // for a client that draws rows by their kind. A phone's host serves it;
+  // `conduitd` does not (`Capabilities.notOffered`).
+  // ---------------------------------------------------------------------
+
+  /// A page as it is now, for the platform and the row kinds the client
+  /// names, and from then on `settingsPages.changed` whenever it changes.
+  /// `resource.notFound` for a page the core does not describe. Opening a
+  /// page again replaces what the session said it draws.
+  static const String settingsPagesOpen = 'settingsPages.open';
+
+  /// A row was tapped or changed. Answers with the page as it is after,
+  /// which a client that already shows it has nothing to do with. A row
+  /// the page no longer has changes nothing. `rpc.invalidParams` for a
+  /// page this session has not opened.
+  static const String settingsPagesAct = 'settingsPages.act';
+
+  /// The page is gone from the screen: no more `settingsPages.changed` for
+  /// it.
+  static const String settingsPagesLeave = 'settingsPages.leave';
+
+  // ---------------------------------------------------------------------
   // profile.* -- the Open WebUI account's profile.
   // ---------------------------------------------------------------------
 
@@ -837,11 +940,13 @@ abstract final class ConduitMethods {
   /// ([AccountSecurityDto]): no secret.
   static const String profileSecurity = 'profile.security';
 
-  /// The account's API key, to show or copy it.
+  /// The account's API key, to show or copy it, or only a hint of it from
+  /// a server that shows a key once ([ApiKeyValue]).
   static const String profileApiKeyGet = 'profile.apiKey.get';
 
-  /// A new API key, in place of any the account had. Its value is never
-  /// in the reply: `profile.security` and `profile.apiKey.get` read it back.
+  /// A new API key, in place of any the account had, with its value
+  /// ([ApiKeyCreated]): a server that shows a key once shows it nowhere
+  /// else.
   static const String profileApiKeyCreate = 'profile.apiKey.create';
 
   /// Deletes the account's API key.
@@ -972,6 +1077,7 @@ abstract final class ConduitMethods {
   static const String notesPrefix = 'notes.';
   static const String chatPromptsPrefix = 'chatPrompts.';
   static const String mcpAppsPrefix = 'mcpApps.';
+  static const String embedsPrefix = 'embeds.';
   static const String speechPrefix = 'speech.';
 
   // speech.* -- read aloud. The daemon runs the reading (the core's
@@ -1112,6 +1218,10 @@ abstract final class ConduitMethods {
   /// (the defaults and its parents) and which switches ask first.
   static const String adminGroupsPermissions = 'admin.groups.permissions';
 
+  /// The models, knowledge and tools a group's members can reach, each
+  /// with how many the server has. Read-only.
+  static const String adminGroupsAccess = 'admin.groups.access';
+
   /// The default permissions every user starts from, with a version to
   /// save against and the server's stock values.
   static const String adminPermissionsDefaults = 'admin.permissions.defaults';
@@ -1121,6 +1231,22 @@ abstract final class ConduitMethods {
   /// nothing sent if they changed since editing began.
   static const String adminPermissionsSaveDefaults =
       'admin.permissions.saveDefaults';
+
+  /// The admin settings Conduit edits, as the server holds them, with the
+  /// groups a default group can be picked from.
+  static const String adminSettingsGet = 'admin.settings.get';
+
+  /// Saves the admin settings changed, written into the server's admin
+  /// config as read just before (the server replaces it whole, the
+  /// two-step policy left out); refused with nothing sent if a changed
+  /// setting no longer holds the value seen. Told from a read after.
+  static const String adminSettingsSave = 'admin.settings.save';
+
+  /// Check Again after a save whose outcome isn't known: reads the admin
+  /// config and tells, setting by setting, whether it holds each change as
+  /// a save would send it (made, or not stored for the ones it doesn't).
+  /// Writes nothing.
+  static const String adminSettingsCheck = 'admin.settings.check';
 
   /// Deletes a group.
   static const String adminGroupsDelete = 'admin.groups.delete';
@@ -1133,6 +1259,19 @@ abstract final class ConduitMethods {
 
   /// Removes direct members from a group.
   static const String adminGroupsRemoveMembers = 'admin.groups.removeMembers';
+
+  /// Reads an import file by its path and holds its rows (passwords
+  /// included) in the daemon only, for the account's session.
+  static const String adminImportPreview = 'admin.import.preview';
+
+  /// Sends one held row (a person added, or one added to the group).
+  static const String adminImportRow = 'admin.import.row';
+
+  /// Looks up whether a row not known was made, before any retry.
+  static const String adminImportCheck = 'admin.import.check';
+
+  /// Drops the held rows.
+  static const String adminImportCancel = 'admin.import.cancel';
 
   // automations.* -- the account's Open WebUI scheduled tasks (core's
   // Automations), behind Settings' Advanced as on the phone.
@@ -1389,6 +1528,7 @@ abstract final class ConduitMethods {
   static const String directPrefix = 'direct.';
   static const String mcpPrefix = 'mcp.';
   static const String webSearchPrefix = 'webSearch.';
+  static const String tailscalePrefix = 'tailscale.';
   static const String hermesPrefix = 'hermes.';
 
   // hermes.*: the Hermes Agent connection, its sessions -- chats with
@@ -1416,6 +1556,14 @@ abstract final class ConduitMethods {
   /// Pins, archives or hides a session, or undoes it; answers with the
   /// sessions.
   static const String hermesSessionsUpdate = 'hermes.sessions.update';
+
+  /// Mark All as Read on Hermes's side: every listed session with news
+  /// (conversations and bot chats, archived ones too) marked read on the
+  /// gateway, and every room read up to what was last said. A session the
+  /// gateway refuses keeps its mark and is counted; the rest go on. Answers
+  /// with the sessions as they are after it; the rooms' list follows as
+  /// `hermes.rooms.listChanged`.
+  static const String hermesMarkAllRead = 'hermes.markAllRead';
 
   /// Continues a read-only session's chat in a session this app owns:
   /// Hermes's fork (Continue Here) or a copy; answers with the session to
@@ -1473,6 +1621,18 @@ abstract final class ConduitMethods {
   /// it (which the gateway may hold for a confirmation first).
   static const String hermesGatewayModelGet = 'hermes.gatewayModel.get';
   static const String hermesGatewayModelSet = 'hermes.gatewayModel.set';
+
+  /// The models the gateway tries when its default model fails, and a
+  /// change of that list (written whole).
+  static const String hermesGatewayFallbacksGet = 'hermes.gatewayFallbacks.get';
+  static const String hermesGatewayFallbacksSet = 'hermes.gatewayFallbacks.set';
+
+  /// The models the gateway's background tasks use, a change of one task,
+  /// and every task back on the main model.
+  static const String hermesGatewayTasksGet = 'hermes.gatewayTasks.get';
+  static const String hermesGatewayTasksSet = 'hermes.gatewayTasks.set';
+  static const String hermesGatewayTasksUseMainForAll =
+      'hermes.gatewayTasks.useMainForAll';
 
   /// The sessions a scheduled agent's runs wrote, newest first (a Desktop
   /// Gateway's).
@@ -1625,6 +1785,13 @@ abstract final class ConduitMethods {
   /// changes come as `hermes.rooms.changed`.
   static const String hermesRoomsWatch = 'hermes.rooms.watch';
   static const String hermesRoomsUnwatch = 'hermes.rooms.unwatch';
+
+  /// Stops following the list for this window: `hermes.rooms.list` reads
+  /// it again every 15 s and announces `hermes.rooms.listChanged` until
+  /// the window's session ends or it asks this. A window whose session
+  /// outlives what shows the list (the phone's native sidebar) asks it
+  /// when that goes.
+  static const String hermesRoomsUnlist = 'hermes.rooms.unlist';
 
   /// Posts a message in a room.
   static const String hermesRoomsSend = 'hermes.rooms.send';
@@ -1802,6 +1969,7 @@ abstract final class ConduitMethods {
   /// page's text or a YouTube video's transcript, for a new chat.
   static const String intentsSendLink = 'intents.sendLink';
   static const String settingsPrefix = 'settings.';
+  static const String settingsPagesPrefix = 'settingsPages.';
   static const String syncPrefix = 'sync.';
   static const String socketPrefix = 'socket.';
   static const String profilePrefix = 'profile.';
@@ -1853,6 +2021,7 @@ abstract final class ConduitMethods {
     librechatPrefix,
     intentsPrefix,
     settingsPrefix,
+    settingsPagesPrefix,
     syncPrefix,
     socketPrefix,
     profilePrefix,
@@ -1869,6 +2038,7 @@ abstract final class ConduitMethods {
     integrationsPrefix,
     chatPromptsPrefix,
     mcpAppsPrefix,
+    embedsPrefix,
     speechPrefix,
     calendarPrefix,
     automationsPrefix,
@@ -1880,86 +2050,4 @@ abstract final class ConduitMethods {
   /// Whether [method] sits in a namespace this protocol version defines.
   static bool isReserved(String method) =>
       reservedPrefixes.any(method.startsWith);
-}
-
-/// HTTP paths served next to the RPC socket, for payloads that do not belong
-/// in JSON-RPC frames.
-abstract final class ConduitHttpRoutes {
-  /// `POST` multipart; streamed straight to the attachment queue so a 2 GB
-  /// file never lands in a JSON string.
-  static const String upload = '/upload';
-
-  /// `GET /files/{serverId}/{fileId}` — proxied with the server's auth, TLS
-  /// policy, and cookie jar applied, so `<img src>` works without the
-  /// renderer ever holding a credential.
-  static String file(String serverId, String fileId) =>
-      '/files/$serverId/$fileId';
-
-  /// `GET /files/{serverId}/models/{modelId}` -- a model's profile image
-  /// ([WorkspaceImageSource.server]), asked of the server with the
-  /// account's credential: the image the model keeps, or a picture at an
-  /// address on the server itself. 404 when it has none (the window draws
-  /// the model's initial); never an address on another site.
-  static String modelImage(String serverId, String modelId) =>
-      '/files/$serverId/models/${Uri.encodeComponent(modelId)}';
-
-  /// `GET /tts/{jobId}` — audio for an `<audio>` element.
-  static String tts(String jobId) => '/tts/$jobId';
-
-  /// `POST` a recording as the body, its type as `content-type`: its
-  /// transcription as a `VoiceTranscript`, by the active server or, with
-  /// the local engine, by whisper on this computer -- which takes 16 kHz
-  /// mono WAV only. The saved language applies.
-  ///
-  /// Query: `engine` (`server` or `local`; the saved one when absent) and
-  /// `model` (a model id: its backend transcribes on the server -- an Open
-  /// WebUI server, the Voice Provider, a Hermes gateway or a LibreChat
-  /// server; the account's server when absent).
-  static const String transcribe = '/transcribe';
-
-  /// `GET /recordings/{id}?chatId=&folderId=` -- a saved recording
-  /// (`recordings.*`) as 16 kHz mono WAV, for Export and for transcribing
-  /// it on this computer.
-  ///
-  /// `GET /recordings/{id}?noteId=` -- one of a note's recordings still
-  /// waiting to go to the server (`notes.recordings`), as it was recorded
-  /// (its type as `content-type`), for playing it.
-  static String recording(String id) => '/recordings/$id';
-
-  /// `WS /terminal/{handle}` — raw byte tunnel to the Open WebUI terminal
-  /// socket with auth added.
-  static String terminal(String handle) => '/terminal/$handle';
-
-  /// `POST` with the headers `x-conduit-terminal` (a handle) and
-  /// `x-conduit-directory`: an upload into a terminal's files rather than
-  /// to Open WebUI. Same body as [upload].
-  static const String terminalUpload = '/terminal-upload';
-
-  /// `POST`, the file's bytes as the raw body: a file or image for a
-  /// message to the Hermes gateway in use, kept on this computer until that
-  /// message is sent (`turns.send` names it by the id this answers, as an
-  /// `UploadedFile`). Never sent to Open WebUI: a turn to any other model
-  /// that names it is refused. Refused (400) while the connection takes no
-  /// files (`ComposerOptions.hermesFiles`), and past the Hermes limits.
-  ///
-  /// Headers: `authorization` (the bearer token); `x-conduit-filename`,
-  /// the file's name, percent-encoded (required); `content-type`, the
-  /// file's type (optional: an image is also known by its name);
-  /// `content-length` (optional: one that declares a body past the
-  /// per-file limit is refused before the body is read; without it the body
-  /// is read until it passes that limit, then refused);
-  /// `x-conduit-hold-key`, the composer's file, and
-  /// `x-conduit-hold-sequence`, this try of it (optional: one copy is held
-  /// per key, the newest try's, and a newer try lets the older copy go
-  /// before it is counted).
-  static const String hermesFiles = '/hermes-files';
-
-  /// `GET /media/image?url=` and `GET /media/pdf?url=` -- a picture or a
-  /// PDF an answer links to on another site, fetched for the window: no
-  /// cookies or credentials, no `Referer`, never retried, and refused past
-  /// a size or a time limit, or when the bytes are not what was asked for.
-  static const String media = '/media';
-
-  /// The JSON-RPC WebSocket itself.
-  static const String rpc = '/rpc';
 }

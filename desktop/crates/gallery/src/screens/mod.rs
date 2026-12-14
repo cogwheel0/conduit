@@ -3,6 +3,7 @@
 pub mod chrome;
 pub mod main_window;
 pub mod other;
+pub mod primitives;
 
 use conduit_components::chrome::ChromeStyle;
 
@@ -36,6 +37,11 @@ pub enum Screen {
     ModelPicker,
     /// The main window off the Mac, with the app's own chrome (D13).
     Chrome(ChromeShot),
+    /// Settings › Appearance off the Mac: the window's own controls in its
+    /// headers (Windows' caption buttons, GNOME's window controls).
+    SettingsChrome(ChromeStyle),
+    /// One page of the redesign's primitives in their states.
+    Primitives(primitives::Page),
 }
 
 const fn shot(style: ChromeStyle, menu_open: bool, sidebar: bool, start: bool) -> Screen {
@@ -61,7 +67,12 @@ pub enum Frame {
     Scene { w: f32, h: f32 },
     /// A borderless, clear window the chrome draws whole: Windows rounds
     /// its corners; GNOME's frame draws its own shadow `inset` around it.
-    Chrome { inset: f32, radius: f32 },
+    Chrome {
+        inset: f32,
+        radius: f32,
+        w: f32,
+        h: f32,
+    },
 }
 
 impl Screen {
@@ -98,6 +109,13 @@ impl Screen {
             start_controls: false,
             submenu: true,
         }),
+        Screen::SettingsChrome(ChromeStyle::Windows),
+        Screen::SettingsChrome(ChromeStyle::Gnome),
+        Screen::Primitives(primitives::Page::Glass),
+        Screen::Primitives(primitives::Page::GlassOpaque),
+        Screen::Primitives(primitives::Page::DiscAndTitle),
+        Screen::Primitives(primitives::Page::Settings),
+        Screen::Primitives(primitives::Page::Sidebar),
     ];
 
     pub fn name(self) -> &'static str {
@@ -113,6 +131,8 @@ impl Screen {
             Screen::PaletteRecent => "palette-recent",
             Screen::PaletteSearch => "palette-search",
             Screen::SettingsAppearance => "settings-appearance",
+            Screen::SettingsChrome(ChromeStyle::Windows) => "settings-windows",
+            Screen::SettingsChrome(ChromeStyle::Gnome) => "settings-gnome",
             Screen::ApprovalTool => "approval-tool",
             Screen::ApprovalSelect => "approval-select",
             Screen::QuickAsk => "quick-ask",
@@ -120,6 +140,7 @@ impl Screen {
             Screen::MenuBar => "menu-bar",
             Screen::ContextMenu => "context-menu",
             Screen::ModelPicker => "model-picker",
+            Screen::Primitives(p) => p.name(),
             Screen::Chrome(s) if s.submenu => "chrome-gnome-menu-submenu",
             Screen::Chrome(s) => match (s.style, s.menu_open, s.sidebar, s.start_controls) {
                 (ChromeStyle::Windows, false, true, _) => "chrome-windows",
@@ -145,12 +166,13 @@ impl Screen {
             Screen::MainLong => 6,
             Screen::Sidebar => 7,
             Screen::PaletteRecent | Screen::PaletteSearch => 8,
-            Screen::SettingsAppearance => 9,
+            Screen::SettingsAppearance | Screen::SettingsChrome(_) => 9,
             Screen::ApprovalTool | Screen::ApprovalSelect => 10,
             Screen::QuickAsk | Screen::QuickAskEmpty => 11,
             Screen::MenuBar | Screen::ContextMenu => 12,
             Screen::ModelPicker => 13,
             Screen::Chrome(_) => 14,
+            Screen::Primitives(_) => 15,
         }
     }
 
@@ -164,10 +186,12 @@ impl Screen {
     /// the long chat, where two user messages are on screen.
     pub fn variant_keys(self) -> &'static [&'static str] {
         match self {
-            Screen::MainEmpty => &["sidebar", "accent", "density", "toolbar"],
-            Screen::MainStreaming => &["sidebar", "accent", "user", "density", "toolbar"],
+            Screen::MainEmpty => &["sidebar", "accent", "density"],
+            Screen::MainStreaming => &["sidebar", "accent", "user", "density"],
             Screen::MainLong => &["user"],
             Screen::Sidebar => &["sidebar", "accent", "density"],
+            Screen::Primitives(primitives::Page::Settings | primitives::Page::GlassOpaque) => &[],
+            Screen::Primitives(_) => &["density"],
             _ => &[],
         }
     }
@@ -181,6 +205,10 @@ impl Screen {
             Screen::Accounts | Screen::SettingsAppearance => Frame::Settings,
             Screen::QuickAsk | Screen::QuickAskEmpty => Frame::QuickAsk,
             Screen::MenuBar => Frame::Scene { w: 760., h: 460. },
+            Screen::Primitives(p) => {
+                let (w, h) = p.size();
+                Frame::Scene { w, h }
+            }
             Screen::Chrome(s) => Frame::Chrome {
                 inset: s.inset(),
                 radius: match s.style {
@@ -188,6 +216,20 @@ impl Screen {
                     ChromeStyle::Windows => 8.,
                     ChromeStyle::Gnome => 0.,
                 },
+                w: MAIN_WINDOW_SIZE.0,
+                h: MAIN_WINDOW_SIZE.1,
+            },
+            Screen::SettingsChrome(style) => Frame::Chrome {
+                inset: match style {
+                    ChromeStyle::Windows => 0.,
+                    ChromeStyle::Gnome => conduit_components::chrome::controls::SHADOW,
+                },
+                radius: match style {
+                    ChromeStyle::Windows => 8.,
+                    ChromeStyle::Gnome => 0.,
+                },
+                w: conduit_components::views::settings::SETTINGS_WINDOW_SIZE.0,
+                h: conduit_components::views::settings::SETTINGS_WINDOW_SIZE.1,
             },
             _ => Frame::Main { sidebar: material },
         }
@@ -199,10 +241,7 @@ impl Screen {
             Frame::Settings => (860., 760.),
             Frame::QuickAsk => QUICK_ASK_SIZE,
             Frame::Scene { w, h } => (w, h),
-            Frame::Chrome { inset, .. } => (
-                MAIN_WINDOW_SIZE.0 + 2. * inset,
-                MAIN_WINDOW_SIZE.1 + 2. * inset,
-            ),
+            Frame::Chrome { inset, w, h, .. } => (w + 2. * inset, h + 2. * inset),
         }
     }
 }

@@ -9,6 +9,8 @@ import 'package:conduit_core/database/chat_database_repository.dart'
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_send_route.dart'
+    show ChatSendRefusal;
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
     show resendEditedUserMessage;
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
@@ -1641,6 +1643,10 @@ void main() {
     await check(
       sendMessageWithContainer(container, 'Hi there', null),
     ).throws<LibreChatTemporaryChatException>();
+    // The core's verdict names the same refusal, so no file goes up for it.
+    check(
+      chatSendRefusalFor(container, chat: null),
+    ).equals(ChatSendRefusal.libreChatTemporaryChat);
     check(chat.starts).isEmpty();
     check(visible()).isEmpty();
 
@@ -1683,6 +1689,12 @@ void main() {
           .has((error) => error.message, 'message')
           .equals('A LibreChat model can only continue a LibreChat chat.'),
     );
+    check(
+      chatSendRefusalFor(
+        container,
+        chat: container.read(activeConversationProvider),
+      ),
+    ).equals(ChatSendRefusal.libreChatModelOtherChat);
     check(chat.starts).isEmpty();
   });
 

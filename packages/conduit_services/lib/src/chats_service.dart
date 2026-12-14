@@ -6,6 +6,7 @@ import 'package:dio/dio.dart' show DioException, DioExceptionType;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         archiveConversation,
+        archiveOpenWebUiConversation,
         copyLibreChatConversation,
         pinConversation,
         OpenWebUiAccountChangedException,
@@ -23,10 +24,17 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         editableChatAnswerText,
         addChatMessagePair,
         isReasoningEffortRejection,
+        markAllConversationsRead,
+        markAllConversationsReadOffered,
+        markAllConversationsReadRetryable,
         markConversationUnread,
+        isChatStreamingProvider,
         openWebUiChatActionAllowedProvider,
         selectChatBranch,
-        shareConversationLink;
+        shareConversationLink,
+        lookUpChatShareLink,
+        ChatShareLinkState,
+        ShareLinkUnavailable;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatCapabilitiesProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
@@ -49,6 +57,12 @@ import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
         serverWrittenRows,
         serverWrittenRowsOf;
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
+import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart'
+    show stripAssistantContentPlaceholders;
+import 'package:conduit_core/features/chat/views/transcript_actions.dart'
+    show messageCopyText;
+import 'package:conduit_core/features/chat/views/transcript_rows.dart'
+    show transcriptRowIsSkipped;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directContextLengthOverridesProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
@@ -124,6 +138,7 @@ import 'package:riverpod/riverpod.dart';
 import 'account_scope.dart';
 import 'block_parser_worker.dart';
 import 'chat_settings_service.dart';
+import 'direct_files_service.dart';
 import 'event_bus.dart';
 import 'message_blocks.dart';
 import 'queued_completions_service.dart';
@@ -132,6 +147,8 @@ import 'settled.dart';
 import 'shared_link_chats.dart';
 import 'temporary_chats.dart';
 import 'hermes_service.dart';
+
+part 'chats_service_share.dart';
 
 /// [conversation] as the windows list it, for the account whose signed-in
 /// user is [currentUserId].
@@ -206,9 +223,17 @@ abstract interface class ChatTurns {
   /// nothing it pulls lands over a change made after.
   Future<void> settled(String chatId);
 
-  /// The messages of [chatId]'s open scope, as its turns left them; null
-  /// when it has none.
+  /// The messages of [chatId]'s open scope, as its turns left them, or the
+  /// app's own when it is the chat the app has open; null when it has none.
   List<core.ChatMessage>? openMessages(String chatId);
+
+  /// [chatId] as the app has it open, transcript and all; null for any
+  /// chat the app does not have open.
+  Conversation? appConversation(String chatId);
+
+  /// Whether [chatId] is the app's open chat and a temporary one, as the
+  /// app's own page tells it: stored nowhere, with temporary chat on.
+  bool appChatTemporary(String chatId);
 
   /// The mark a restore left on Hermes chat [chatId]'s stale scope (null
   /// when it is current): a read is adopted only under the mark it began
@@ -222,6 +247,16 @@ abstract interface class ChatTurns {
     List<core.ChatMessage> messages, {
     required String connection,
     required int revision,
+  });
+
+  /// Updates [chatId]'s open scope when older pages are fetched remotely.
+  /// [wholeWindow] marks a reply that is every row the chat holds, whose
+  /// scope-only messages stay where the chat shows them.
+  void prependOpenMessages(
+    String chatId,
+    List<core.ChatMessage> messages, {
+    bool reset = false,
+    bool wholeWindow = false,
   });
 }
 
@@ -301,6 +336,9 @@ final class ChatsService {
 
   /// The turns service, once the daemon has made it.
   ChatTurns? turns;
+
+  /// Files held on this computer for a chat, let go when it is deleted.
+  DirectFilesService? directFiles;
 
   /// Each assistant message's display blocks, kept between `chats.get`s.
   final MessageBlocks blocks;
@@ -499,11 +537,14 @@ final class ChatsService {
 
   /// The list as this device has it now, asking for no pull.
   Future<ChatList> _listed() async {
-    final conversations = await readSettled(
-      _container,
-      conversationsProvider.future,
+    final results = await Future.wait<Object?>(<Future<Object?>>[
+      readSettled(_container, conversationsProvider.future),
+      _folders(),
+    ]);
+    return _project(
+      results[0]! as List<Conversation>,
+      results[1]! as List<FolderSummary>,
     );
-    return _project(conversations, await _folders());
   }
 
   /// How long a list-prompted pull suppresses the next.
@@ -619,6 +660,32 @@ final class ChatsService {
     return _listed();
   }
 
+  /// Fetches the next older page of messages for a remotely paged chat.
+  Future<ChatOlderResult> loadOlder(String id) async {
+    if (_moved(id) case final moved?) id = await moved;
+    if (hermesSessionOf(id) case final sessionId? when _hermes != null) {
+      final page = await _hermes.loadOlder(sessionId);
+      turns?.prependOpenMessages(
+        id,
+        page.messages,
+        reset: page.reset,
+        wholeWindow: !page.hasOlder,
+      );
+      // A reset replaces the window's messages: the scope's, which keep what
+      // only this chat holds (a prompt kept off a declined model switch, its
+      // note, the turn running here), not the server's rows alone.
+      final messages = page.reset
+          ? turns?.openMessages(id) ?? page.messages
+          : page.messages;
+      return ChatOlderResult(
+        messages: await _messages(messages),
+        hasOlder: page.hasOlder,
+        reset: page.reset,
+      );
+    }
+    return const ChatOlderResult();
+  }
+
   /// The account in charge now, for a request that checks it again after
   /// its wait.
   AccountScope captureAccount() => AccountScope.capture(_container);
@@ -712,15 +779,19 @@ final class ChatsService {
             messages = read;
           }
         }
+        final window = hermes.pagedWindow(sessionId);
         final title =
             await hermes.titleOf(sessionId) ??
             (messages.isEmpty ? '' : messages.first.content.split('\n').first);
         final parsedMessages = await _messages(messages);
         // A restore, undo, or gateway reconnect while title or parsing ran:
         // the transcript read above may include removed turns, so read again.
+        // So too an older page that came in meanwhile: what this answer says
+        // of older rows is the window's as it is now.
         if (hermes.forgets(sessionId) != forgotten ||
             turns?.staleHermesRevision(id) != revision ||
-            hermes.connection.gateway != connection) {
+            hermes.connection.gateway != connection ||
+            !identical(hermes.pagedWindow(sessionId), window)) {
           continue;
         }
         return ChatDetail(
@@ -734,6 +805,7 @@ final class ChatsService {
           // window and usage.
           abilities: hermes.abilities(sessionId),
           hermes: hermes.chatState(sessionId),
+          hasOlder: hermes.hasOlder(sessionId),
         );
       }
     }
@@ -794,9 +866,16 @@ final class ChatsService {
     //
     // `loadConversationProvider` is the loader that assembles a full
     // conversation from the database, with the network as a fallback.
-    Conversation? full;
+    // The chat the app has open is what the app shows: its answer still
+    // running, or a temporary chat stored nowhere.
+    final open = turns?.appConversation(id);
+    final appTemporary = turns?.appChatTemporary(id) ?? false;
+    Conversation? full = open;
     try {
-      full = await readSettled(_container, loadConversationProvider(id).future);
+      full ??= await readSettled(
+        _container,
+        loadConversationProvider(id).future,
+      );
     } on Object catch (error, stackTrace) {
       // A transcript that will not load is worth showing the envelope for
       // rather than pretending the conversation does not exist.
@@ -828,7 +907,12 @@ final class ChatsService {
       conversation: conversation,
       queued: queued,
     );
-    final abilities = await _abilities(conversation);
+    var abilities = await _abilities(conversation, temporary: appTemporary);
+    // The app's chat not stored yet has a `local:` id, as a temporary chat
+    // does; only a temporary one is saved with Save Chat.
+    if (open != null && !appTemporary) {
+      abilities = abilities.copyWith(saveTemporary: false);
+    }
     if (!account.isCurrent) return null;
     return ChatDetail(
       summary: opened,
@@ -836,6 +920,7 @@ final class ChatsService {
       systemPrompt: prompt == null || prompt.isEmpty ? null : prompt,
       readOnly: opened.readOnly,
       abilities: abilities,
+      temporary: appTemporary,
       shareId: shareId == null || shareId.isEmpty ? null : shareId,
       tasks: chatTaskDtos(conversation.metadata),
     );
@@ -1316,7 +1401,9 @@ final class ChatsService {
     } else if (_isLibreChat(id)) {
       await pinConversation(_container, _libreChatScoped(id), value);
     } else {
+      final account = AccountScope.capture(_container);
       await _onServer(id, (api) => api.pinConversation(id, value));
+      _onOpenChat(id, account, (open) => open.copyWith(pinned: value));
     }
     return _refresh();
   }
@@ -1328,7 +1415,8 @@ final class ChatsService {
   }
 
   /// Direct's local chats and LibreChat's are archived where they are kept;
-  /// the rest on the server.
+  /// the rest on the server. Each leaves the chat the app shows, by the
+  /// core's rule, once archived.
   Future<void> _archive(String id, bool value) async {
     if (_isDirectLocal(id)) {
       return mutations.archiveConversation(_container, id, value);
@@ -1336,7 +1424,18 @@ final class ChatsService {
     if (_isLibreChat(id)) {
       return archiveConversation(_container, _libreChatScoped(id), value);
     }
-    await _onServer(id, (api) => api.archiveConversation(id, value));
+    // The chat the app shows leaves the screen by the core's rule, as the
+    // sidebar's archive leaves it; brought back, it stays, unarchived.
+    final account = AccountScope.capture(_container);
+    await archiveOpenWebUiConversation(
+      _container,
+      id,
+      value,
+      () => _onServer(id, (api) => api.archiveConversation(id, value)),
+    );
+    if (!value) {
+      _onOpenChat(id, account, (open) => open.copyWith(archived: false));
+    }
   }
 
   /// Makes [change], a pin or archive of Open WebUI chat [id] that this
@@ -1409,6 +1508,7 @@ final class ChatsService {
     // Never on the server: forgetting it here is the whole delete.
     if (_temporary.contains(id)) {
       _temporary.delete(id);
+      await directFiles?.releaseChat(id);
       _events?.emit(ConduitEventSpecs.chatsChanged, ChatsChanged(chatId: id));
       return _refresh();
     }
@@ -1418,14 +1518,17 @@ final class ChatsService {
 
   /// Deletes through the core, with [id] scoped to LibreChat when this
   /// account would take it for one (a copy not listed yet).
-  Future<void> _deleteConversation(String id) {
-    if (_isDirectLocal(id)) return mutations.deleteConversation(_container, id);
-    if (_isLibreChat(id)) {
-      return mutations.deleteConversation(_container, _libreChatScoped(id));
+  Future<void> _deleteConversation(String id) async {
+    if (_isDirectLocal(id)) {
+      await mutations.deleteConversation(_container, id);
+    } else if (_isLibreChat(id)) {
+      await mutations.deleteConversation(_container, _libreChatScoped(id));
+    } else {
+      // Refused while signed out, as the other Open WebUI writes here are.
+      final _ = _api;
+      await mutations.deleteConversation(_container, id);
     }
-    // Refused while signed out, as the other Open WebUI writes here are.
-    final _ = _api;
-    return mutations.deleteConversation(_container, id);
+    await directFiles?.releaseChat(id);
   }
 
   /// Many conversations at once, one server call each -- Open
@@ -1854,7 +1957,13 @@ final class ChatsService {
     final account = AccountScope.capture(_container);
     if (_moved(chatId) case final moved?) chatId = await moved;
     if (_isLibreChat(chatId)) {
-      _refuseWhileAnswering(chatId);
+      if (_answersNow(await _loadFor(account, chatId))) {
+        throw const RpcError(
+          code: ConduitErrorCodes.conflict,
+          args: <String, String>{'reason': 'responseRunning'},
+          debugMessage: 'that chat is still answering',
+        );
+      }
       try {
         final copy = await copyLibreChatConversation(_container, chatId);
         // The copy is the asking account's: another in charge since hears
@@ -1877,7 +1986,7 @@ final class ChatsService {
       copyId = await cloneChatOnServer(
         _container,
         conversation: conversation,
-        answering: () => turns?.isRunning(chatId) ?? false,
+        answering: () => _answersNow(conversation),
       );
     } on ChatBranchException catch (error) {
       throw branchError(error);
@@ -2043,6 +2152,78 @@ final class ChatsService {
     } on ChatBranchException catch (error) {
       throw branchError(error);
     }
+  }
+
+  /// What Copy and Share give for a message, a version shown in an
+  /// answer's place, or a grouped response's answers in order: the core's
+  /// [messageCopyText] over the transcript [get] answers with, so a page
+  /// copies what it was given to draw.
+  Future<MessageCopyText> copyText(MessageCopyRef request) async {
+    final ids = request.messageIds;
+    final version = request.version;
+    if (ids.isEmpty || (version != null && (ids.length > 1 || version < 0))) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage:
+            'messages.copyText needs a message id, and a version only of '
+            'one answer',
+      );
+    }
+    final chat = await get(request.chatId);
+    if (chat == null) {
+      throw const RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: 'no chat under that id',
+      );
+    }
+    final shown = <String, ChatMessageDto>{
+      for (final message in chat.messages)
+        if (!message.hidden) message.id: message,
+    };
+    final messages = <ChatMessageDto>[
+      for (final id in ids)
+        shown[id] ??
+            (throw const RpcError(
+              code: ConduitErrorCodes.notFound,
+              debugMessage: 'no shown message under that id',
+            )),
+    ];
+    if (messages case [final message] when message.role == 'user') {
+      if (version != null) {
+        throw const RpcError(
+          code: ConduitErrorCodes.invalidParams,
+          debugMessage: 'a question has no versions to copy',
+        );
+      }
+      return MessageCopyText(
+        text: messageCopyText([message.content], question: true),
+      );
+    }
+    if (messages case [final message]) {
+      final String content;
+      if (version == null) {
+        content = message.content;
+      } else if (version < message.versions.length) {
+        content = message.versions[version].content;
+      } else {
+        throw const RpcError(
+          code: ConduitErrorCodes.notFound,
+          debugMessage: 'that answer has no such version',
+        );
+      }
+      return MessageCopyText(
+        text: messageCopyText([stripAssistantContentPlaceholders(content)]),
+      );
+    }
+    if (messages.any((message) => message.role != 'assistant')) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: 'a grouped response holds answers only',
+      );
+    }
+    return MessageCopyText(
+      text: messageCopyText([for (final message in messages) message.content]),
+    );
   }
 
   /// Save, or Save as Copy, on an answer edited in place: the core's
@@ -2459,6 +2640,25 @@ final class ChatsService {
     return list();
   }
 
+  /// Mark All as Read for the account in charge
+  /// ([markAllConversationsRead]): an Open WebUI server's own first, so a
+  /// refused one marks nothing here. A failure that may pass if asked again
+  /// (the server not reached, too slow, or failing) says so, for Try Again.
+  /// Asked twice, both run: each write only raises a read.
+  Future<ChatList> markAllRead() async {
+    try {
+      await markAllConversationsRead(_container);
+    } on Object catch (error) {
+      throw RpcError(
+        code: ConduitErrorCodes.serverError,
+        retryable: markAllConversationsReadRetryable(error),
+        debugMessage: 'the chats could not be marked read: $error',
+      );
+    }
+    _announceChange(const ChatsChanged());
+    return list();
+  }
+
   /// The chat [ShownChat.view] of window [window] shows on screen now, or
   /// none: the core reads each change of its stored copy while it shows
   /// ([ShownChats]).
@@ -2718,26 +2918,74 @@ final class ChatsService {
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
+    final account = AccountScope.capture(_container);
     await _api.moveConversationToFolder(request.chatId, request.folderId);
+    _onOpenChat(
+      request.chatId,
+      account,
+      (open) => open.copyWith(folderId: request.folderId),
+    );
     await _afterEnvelopeChange(request.chatId);
     return _refresh();
   }
 
   /// The chat's link: made, or updated to the chat as it is now
-  /// ([ShareChat.publish]), or only read; and who may open it, set when
-  /// [ShareChat.audience] says (the core's access grants for the chat).
+  /// ([ShareChat.publish]), or only read as its server holds it; who may
+  /// open it, set when [ShareChat.audience] says (the core's access grants
+  /// for the chat); and whether this account may make one. A chat that
+  /// cannot have a link here says why, and nothing more is done for it. A
+  /// publish this account may not make is refused (`unauthorized`), and one
+  /// that waited while another account took over is dropped
+  /// (`auth.sessionExpired`, `reason: account`).
   Future<ChatShare> share(ShareChat request) async {
     if (_moved(request.id) case final moved?) {
       request = request.copyWith(id: await moved);
     }
     final id = request.id;
+    // The link is made, and its audience set, with whichever client is in
+    // charge when each runs: both are for the account that asked.
+    final account = AccountScope.capture(_container);
+    // The server is asked for the link only when nothing is published: a
+    // LibreChat look-up records what it finds, and a publish would then
+    // update a link made elsewhere that the person never saw.
+    final state = await _shareState(id, askServer: !request.publish);
+    account.require('sharing the chat');
+    if (state.unavailable case final why?) {
+      final unavailable = _shareUnavailable(why);
+      if (request.publish || request.audience != null) {
+        throw RpcError(
+          code: ConduitErrorCodes.unsupported,
+          args: <String, String>{'reason': unavailable.name},
+          debugMessage: 'that chat has no link to share',
+        );
+      }
+      return ChatShare(chatId: id, unavailable: unavailable);
+    }
+    if (request.audience != null && !state.audienceOffered) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'who may open that chat\'s link cannot be chosen',
+      );
+    }
+    if (request.publish && !state.canPublish) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unauthorized,
+        debugMessage: 'this account may not make a link to that chat',
+      );
+    }
     String? shareId;
     String? url;
+    var confirmed = state.confirmed;
     if (request.publish) {
       try {
-        final link = await shareConversationLink(_container, id);
+        final link = await shareConversationLink(
+          _container,
+          id,
+          unconfirmedShareId: request.unconfirmedShareId,
+        );
         shareId = link.shareId;
         url = link.url;
+        confirmed = true;
       } on Object catch (error) {
         throw RpcError(
           code: ConduitErrorCodes.serverError,
@@ -2746,18 +2994,19 @@ final class ChatsService {
       }
       await _afterEnvelopeChange(id);
       await _refresh();
-    } else {
-      final conversation = await _load(id);
-      shareId = conversation.shareId;
-      if (shareId != null && shareId.isEmpty) shareId = null;
-      url = shareId == null ? null : _shareUrl(shareId);
+      account.require('reading who may open the link');
+    } else if (state.shareId.isNotEmpty) {
+      shareId = state.shareId;
+      url = _shareUrl(shareId);
     }
     ShareAudience? audience;
-    final access = ResourceAccessController.open(
-      _container,
-      kind: ResourceKind.chat,
-      resourceId: id,
-    );
+    final access = state.audienceOffered
+        ? ResourceAccessController.open(
+            _container,
+            kind: ResourceKind.chat,
+            resourceId: id,
+          )
+        : null;
     if (access != null) {
       try {
         var snapshot = await access.load();
@@ -2789,6 +3038,9 @@ final class ChatsService {
       shareId: shareId,
       url: url,
       audience: audience,
+      confirmed: confirmed,
+      canPublish: state.canPublish,
+      audienceOffered: state.audienceOffered,
     );
   }
 
@@ -2902,7 +3154,20 @@ final class ChatsService {
     }
     await _afterEnvelopeChange(id);
     await _refresh();
-    return ChatShare(chatId: id);
+    // What the sheet offers next. A chat this device cannot read (one from
+    // the shared links' list) is answered with its link gone alone.
+    ChatShareLinkState? state;
+    try {
+      state = await _shareState(id, askServer: false);
+    } on Object {
+      state = null;
+    }
+    return ChatShare(
+      chatId: id,
+      confirmed: true,
+      canPublish: state?.canPublish ?? false,
+      audienceOffered: state?.audienceOffered ?? false,
+    );
   }
 
   ApiService get _api {
@@ -2939,7 +3204,17 @@ final class ChatsService {
     archivedVisible: _conversations.archivedChatsVisible(),
     folders: folders,
     foldersEnabled: _foldersAvailable(),
+    markAllRead: _markAllReadOffered(),
   );
+
+  /// The core's own answer; a container that cannot say offers nothing.
+  bool _markAllReadOffered() {
+    try {
+      return markAllConversationsReadOffered(_container);
+    } on Object {
+      return false;
+    }
+  }
 
   /// The core's own answer (an Open WebUI account, with the feature on);
   /// a container that cannot say leaves the sidebar offering folders.
@@ -3108,6 +3383,7 @@ final class ChatsService {
       errorCode: message.error == null ? null : ConduitErrorCodes.serverError,
       contextSummary: message.contextSummary,
       serverRows: serverRowDtos(serverWrittenRows(message)),
+      hidden: transcriptRowIsSkipped(message),
       versions: <ChatMessageVersionDto>[
         for (final (index, version) in message.versions.indexed)
           ChatMessageVersionDto(

@@ -11,6 +11,7 @@ import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart'
     show LibreChatAuthService, LibreChatSignedIn;
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -98,6 +99,27 @@ void main() {
       expect(bench.preferred(), PreferredBackend.libreChat);
     },
   );
+
+  test('signing in again keeps how the saved server is reached', () async {
+    final avery = await bench.saveLibreChatAccount(
+      routing: ServerTailscaleRouting.always,
+    );
+
+    final again = await bench.service.signIn(
+      LibreChatSignIn(
+        url: bench.fake.baseUrl,
+        email: _avery,
+        password: 'pw-avery',
+      ),
+    );
+
+    expect(again.outcome, LibreChatSignInOutcome.signedIn);
+    expect(again.accountId, avery);
+    expect(
+      (await bench.registry()).byId(avery)!.server.tailscaleRouting,
+      ServerTailscaleRouting.always,
+    );
+  });
 
   test('a code the server takes signs in although a wrong one was tried '
       'meanwhile', () async {
@@ -482,8 +504,13 @@ final class _Bench {
   Future<String?> activeLibreChat() async => (await registry()).activeId;
 
   /// Saves avery's LibreChat account (signed in, not in charge); its id.
-  Future<String> saveLibreChatAccount() async {
-    const server = LibreChatServer(baseUrl: 'https://chat.example.com');
+  Future<String> saveLibreChatAccount({
+    ServerTailscaleRouting routing = ServerTailscaleRouting.auto,
+  }) async {
+    final server = LibreChatServer(
+      baseUrl: 'https://chat.example.com',
+      tailscaleRouting: routing,
+    );
     final auth = LibreChatAuthService(server, adapter: fake);
     addTearDown(auth.close);
     final signedIn = await auth.signIn(

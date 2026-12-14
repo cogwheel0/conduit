@@ -1,6 +1,7 @@
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 
 /// Why a connection form cannot be tested or saved yet.
 enum HermesConnectionValidationIssue { invalidUrl, credentialsReentryRequired }
@@ -23,6 +24,7 @@ final class HermesConnectionForm {
     this.desktopAuthKind = HermesDesktopAuthKind.legacyToken,
     this.desktopProfile = 'default',
     this.allowSelfSignedCertificates = false,
+    this.tailscaleRouting = ServerTailscaleRouting.auto,
     this.plainHttpConsentOrigin,
     this.apiKey = '',
     this.apiKeyDirty = false,
@@ -48,6 +50,7 @@ final class HermesConnectionForm {
   final HermesDesktopAuthKind desktopAuthKind;
   final String desktopProfile;
   final bool allowSelfSignedCertificates;
+  final ServerTailscaleRouting tailscaleRouting;
 
   /// The origin the user agreed, in this form, to send credentials to
   /// without encryption; null keeps the saved agreement.
@@ -120,6 +123,7 @@ HermesConnectionDraft buildHermesConnectionDraft(
       desktopAuthKind: form.desktopAuthKind,
       desktopProfile: form.desktopProfile,
       allowSelfSignedCertificates: form.allowSelfSignedCertificates,
+      tailscaleRouting: form.tailscaleRouting,
       plainHttpConsentOrigin:
           form.plainHttpConsentOrigin ?? saved.plainHttpConsentOrigin,
       apiKey: originChanged || form.apiKeyDirty

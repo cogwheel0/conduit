@@ -52,6 +52,16 @@ type StackSafe<T> = T;
 const DRAG_THRESHOLD: f64 = 2.;
 const DEFAULT_TOOLTIP_SHOW_DELAY: Duration = Duration::from_millis(500);
 const HOVERABLE_TOOLTIP_HIDE_DELAY: Duration = Duration::from_millis(500);
+/// Conduit patch 11: how soon after the pointer leaves a shown tooltip's
+/// element another element's tooltip shows at once, without its delay.
+const TOOLTIP_NEIGHBOUR_GRACE: Duration = Duration::from_millis(300);
+
+thread_local! {
+    /// Conduit patch 11: when the pointer last left an element whose tooltip
+    /// was showing.
+    static TOOLTIP_LEFT_AT: std::cell::Cell<Option<std::time::Instant>> =
+        const { std::cell::Cell::new(None) };
+}
 
 /// The styling information for a given group.
 pub struct GroupStyle {
@@ -837,6 +847,15 @@ pub trait InteractiveElement: Sized {
         self
     }
 
+    /// Read this element's accessibility nodes before those of its earlier
+    /// siblings, as if it were drawn first, without changing paint,
+    /// hit-testing or Tab order (Conduit patch 12): for a toolbar drawn
+    /// over the content it heads.
+    fn a11y_read_first(mut self) -> Self {
+        self.interactivity().a11y_read_first = true;
+        self
+    }
+
     /// Designate this div as a "tab group". Tab groups have their own location in the tab-index order,
     /// but for children of the tab group, the tab index is reset to 0. This can be useful for swapping
     /// the order of tab stops within the group, without having to renumber all the tab stops in the whole
@@ -1386,6 +1405,15 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     /// `live`; UIA's LiveRegionChanged, AT-SPI's announcement).
     fn aria_live(mut self, live: accesskit::Live) -> Self {
         self.interactivity().aria.live = Some(live);
+        self
+    }
+
+    /// Mark this element as a modal dialog (Conduit patch 13): while it is
+    /// in the tree, assistive technology keeps its cursor inside it
+    /// (AccessKit's `modal`; macOS's `AXModal`). Leave it off once the
+    /// dialog is closing, so nothing stays trapped behind a fading layer.
+    fn aria_modal(mut self) -> Self {
+        self.interactivity().aria.modal = true;
         self
     }
 
@@ -1968,6 +1996,10 @@ impl Element for Div {
             .filter(|role| *role != accesskit::Role::GenericContainer)
     }
 
+    fn a11y_read_first(&self) -> bool {
+        self.interactivity.a11y_read_first
+    }
+
     fn write_a11y_info(&self, node: &mut accesskit::Node) {
         self.interactivity.write_a11y_info(node);
     }
@@ -2184,6 +2216,7 @@ pub(crate) struct AriaProperties {
     pub(crate) row_count: Option<usize>,
     pub(crate) column_count: Option<usize>,
     pub(crate) live: Option<accesskit::Live>,
+    pub(crate) modal: bool,
 }
 
 /// The interactivity struct. Powers all of the general-purpose
@@ -2248,6 +2281,7 @@ pub struct Interactivity {
     pub(crate) hitbox_behavior: HitboxBehavior,
     pub(crate) tab_index: Option<isize>,
     pub(crate) tab_group: bool,
+    pub(crate) a11y_read_first: bool,
     pub(crate) tab_stop: bool,
 
     pub(crate) a11y_action_listeners:
@@ -3668,6 +3702,9 @@ impl Interactivity {
         if let Some(live) = self.aria.live {
             node.set_live(live);
         }
+        if self.aria.modal {
+            node.set_modal();
+        }
         if !self.click_listeners.is_empty() {
             node.add_action(accesskit::Action::Click);
         }
@@ -3743,6 +3780,9 @@ pub(crate) enum ActiveTooltip {
         tooltip: AnyTooltip,
         _task: Task<()>,
     },
+    /// The element was pressed while hovered (its menu may be open over it):
+    /// no tooltip until the pointer leaves it.
+    Suppressed,
 }
 
 pub(crate) fn clear_active_tooltip(
@@ -3754,6 +3794,7 @@ pub(crate) fn clear_active_tooltip(
         Some(ActiveTooltip::WaitingForShow { .. }) => {}
         Some(ActiveTooltip::Visible { .. }) => window.refresh(),
         Some(ActiveTooltip::WaitingForHide { .. }) => window.refresh(),
+        Some(ActiveTooltip::Suppressed) => {}
     }
 }
 
@@ -3766,6 +3807,7 @@ pub(crate) fn clear_active_tooltip_if_not_hoverable(
         Some(ActiveTooltip::WaitingForShow { .. }) => false,
         Some(ActiveTooltip::Visible { is_hoverable, .. }) => !is_hoverable,
         Some(ActiveTooltip::WaitingForHide { .. }) => false,
+        Some(ActiveTooltip::Suppressed) => false,
     };
     if should_clear {
         active_tooltip.borrow_mut().take();
@@ -3780,6 +3822,7 @@ pub(crate) fn set_tooltip_on_window(
     let tooltip = match active_tooltip.borrow().as_ref() {
         None => return None,
         Some(ActiveTooltip::WaitingForShow { .. }) => return None,
+        Some(ActiveTooltip::Suppressed) => return None,
         Some(ActiveTooltip::Visible { tooltip, .. }) => tooltip.clone(),
         Some(ActiveTooltip::WaitingForHide { tooltip, .. }) => tooltip.clone(),
     };
@@ -3822,10 +3865,32 @@ pub(crate) fn register_tooltip_mouse_handlers(
 
     window.on_mouse_event({
         let active_tooltip = active_tooltip.clone();
-        move |_: &MouseDownEvent, _phase, window: &mut Window, _cx| {
-            if !tooltip_id.is_some_and(|tooltip_id| tooltip_id.is_hovered(window)) {
-                clear_active_tooltip_if_not_hoverable(&active_tooltip, window);
+        let check_is_hovered = check_is_hovered.clone();
+        move |_: &MouseDownEvent, phase, window: &mut Window, _cx| {
+            if tooltip_id.is_some_and(|tooltip_id| tooltip_id.is_hovered(window)) {
+                return;
             }
+            // Conduit patch 10: a press on the element itself keeps its tooltip
+            // away until the pointer leaves (a menu it opens is under the
+            // pointer), as AppKit's tooltips do.
+            if phase.bubble() && check_is_hovered(window) {
+                let is_hoverable = matches!(
+                    active_tooltip.borrow().as_ref(),
+                    Some(ActiveTooltip::Visible { is_hoverable: true, .. })
+                );
+                if !is_hoverable {
+                    let was_visible = matches!(
+                        active_tooltip.borrow().as_ref(),
+                        Some(ActiveTooltip::Visible { .. } | ActiveTooltip::WaitingForHide { .. })
+                    );
+                    active_tooltip.borrow_mut().replace(ActiveTooltip::Suppressed);
+                    if was_visible {
+                        window.refresh();
+                    }
+                }
+                return;
+            }
+            clear_active_tooltip_if_not_hoverable(&active_tooltip, window);
         }
     });
 
@@ -3926,12 +3991,22 @@ fn handle_tooltip_mouse_move(
                 Action::CancelShow
             }
         }
+        // Conduit patch 10: pressed; shown again only after the pointer left.
+        Some(ActiveTooltip::Suppressed) => {
+            if check_is_hovered(window) {
+                Action::None
+            } else {
+                Action::CancelShow
+            }
+        }
         Some(ActiveTooltip::Visible { is_hoverable, .. }) => {
             if phase.capture()
                 && !check_is_hovered(window)
                 && (!*is_hoverable
                     || !tooltip_id.is_some_and(|tooltip_id| tooltip_id.is_hovered(window)))
             {
+                // Conduit patch 11: a neighbour hovered next shows at once.
+                TOOLTIP_LEFT_AT.with(|t| t.set(Some(std::time::Instant::now())));
                 Action::CheckVisible
             } else {
                 Action::None
@@ -3954,6 +4029,21 @@ fn handle_tooltip_mouse_move(
         Action::CancelShow => {
             // Cancel waiting to show tooltip when it is no longer hovered.
             active_tooltip.borrow_mut().take();
+        }
+        // Conduit patch 11: just after another tooltip showed, at once.
+        Action::ScheduleShow
+            if TOOLTIP_LEFT_AT
+                .with(|t| t.get())
+                .is_some_and(|at| at.elapsed() <= TOOLTIP_NEIGHBOUR_GRACE) =>
+        {
+            show_tooltip(
+                active_tooltip,
+                build_tooltip,
+                check_is_hovered_during_prepaint,
+                None,
+                window,
+                cx,
+            );
         }
         Action::ScheduleShow => {
             let delayed_show_task = window.spawn(cx, {
@@ -4073,7 +4163,9 @@ fn handle_tooltip_check_visible_and_update(
                 Action::None
             }
         }
-        None | Some(ActiveTooltip::WaitingForShow { .. }) => Action::None,
+        None | Some(ActiveTooltip::WaitingForShow { .. } | ActiveTooltip::Suppressed) => {
+            Action::None
+        }
     };
 
     match action {
@@ -4187,6 +4279,10 @@ where
 
     fn a11y_role(&self) -> Option<accesskit::Role> {
         self.element.a11y_role()
+    }
+
+    fn a11y_read_first(&self) -> bool {
+        self.element.a11y_read_first()
     }
 
     fn write_a11y_info(&self, node: &mut accesskit::Node) {

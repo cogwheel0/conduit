@@ -56,6 +56,9 @@ const CONTAINER_STOPS: &[&str] = &[
     "Cell",
     "ListItem",
     "Article",
+    // The sidebar's edge, resized from the keyboard: a stop right after
+    // the sidebar, before the page.
+    "Splitter",
 ];
 
 /// One stop of a Tab walk: the node VoiceOver hears as focused, or None
@@ -122,6 +125,9 @@ fn backsteps(stops: &[Stop], region: Option<Bounds<Pixels>>) -> Vec<String> {
         .flatten()
         .filter_map(|n| n.bounds.map(|b| (n, b)))
         .filter(|(_, b)| inside(b))
+        // The sidebar's edge is the frame's, on the page's leading border:
+        // Tab reaches it between the sidebar and the page.
+        .filter(|(n, _)| n.role != "Splitter")
         .collect();
     placed
         .windows(2)

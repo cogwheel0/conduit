@@ -19,9 +19,9 @@ use conduit_components::chrome::{
 };
 use conduit_components::views::composer::{Composer, ComposerToggle};
 use conduit_components::views::focus::ShortcutHints;
-use conduit_components::views::kit::IconButton;
 use conduit_components::views::message::{AssistantMessageView, UserMessageView};
 use conduit_components::views::model::{SidebarModel, UserMessage};
+use conduit_components::views::primitives::GlassButton;
 use conduit_components::views::shell::{ChatColumn, ChatToolbar, MainWindowFrame};
 use conduit_components::views::sidebar::Sidebar;
 use gpui_kit::prelude::*;
@@ -451,11 +451,11 @@ impl Render for ChromeScreen {
             } else {
                 "Show Sidebar".into()
             };
-            toolbar = toolbar.leading(
-                IconButton::new("toggle-sidebar-content", IconName::PanelLeft, label)
-                    .size(30., 16.)
-                    .round(),
-            );
+            toolbar = toolbar.leading(GlassButton::new(
+                "toggle-sidebar-content",
+                IconName::PanelLeft,
+                label,
+            ));
             if !shown {
                 toolbar = toolbar.leading_reveal(rooms.start + 8., 1.);
             }
@@ -469,11 +469,12 @@ impl Render for ChromeScreen {
         );
         let mut frame = MainWindowFrame::new(
             div()
+                .relative()
                 .size_full()
                 .flex()
                 .flex_col()
-                .child(toolbar)
-                .child(column),
+                .child(column)
+                .child(toolbar),
         )
         .sidebar_reveal(if shown { 1. } else { 0. });
         if shown {

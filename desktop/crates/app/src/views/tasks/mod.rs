@@ -922,7 +922,7 @@ impl TasksPane {
                         .text_size(px(t.metrics.small))
                         .line_height(relative(1.35))
                         .text_color(r.text_subtle)
-                        .child(SharedString::from(l.desktop_scheduled_tasks_description())),
+                        .child(crate::l10n::scheduled_tasks_description(&l)),
                 )
                 .into_any_element();
         };
@@ -1193,7 +1193,7 @@ impl TasksPane {
                 setting_row(l.desktop_tasks_last_run(), None, value(last), cx).into_any_element(),
             ])
             .collect(),
-            Some(l.scheduled_task_timezone_note().into()),
+            Some(l.scheduled_task_timezone_note_here().into()),
             cx,
         )
         .into_any_element()

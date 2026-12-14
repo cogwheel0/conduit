@@ -89,6 +89,7 @@ ServerConfig directTlsServerConfig(DirectConnectionProfile profile) =>
       mtlsPrivateKeyPem: profile.mtlsPrivateKeyPem,
       mtlsPrivateKeyLabel: profile.mtlsPrivateKeyLabel,
       mtlsPrivateKeyPassword: profile.mtlsPrivateKeyPassword,
+      tailscaleRouting: profile.tailscaleRouting,
     );
 
 /// A credential- and trust-policy-scoped native connection pool.
@@ -300,6 +301,7 @@ String _profileTransportSignature(DirectConnectionProfile profile) {
     'privateKey': profile.mtlsPrivateKeyPem,
     'privateKeyLabel': profile.mtlsPrivateKeyLabel,
     'privateKeyPassword': profile.mtlsPrivateKeyPassword,
+    'tailscaleRouting': profile.tailscaleRouting.storageValue,
   });
   // Keep credentials out of long-lived map keys while retaining a stable,
   // effectively collision-resistant identity for every transport setting.

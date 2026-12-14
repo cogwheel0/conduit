@@ -46,9 +46,13 @@ pub fn resolve_fonts(cx: &gpui_kit::App) {
     #[cfg(target_os = "windows")]
     let system = FontSystem::Windows;
     #[cfg(not(target_os = "windows"))]
-    let system = FontSystem::Linux {
-        sans: fontconfig_family("sans-serif"),
-        mono: fontconfig_family("monospace"),
+    let system = {
+        let (sans, mono) = std::thread::scope(|scope| {
+            let sans_task = scope.spawn(|| fontconfig_family("sans-serif"));
+            let mono = fontconfig_family("monospace");
+            (sans_task.join().ok().flatten(), mono)
+        });
+        FontSystem::Linux { sans, mono }
     };
     resolve_fonts(system, &installed);
 }

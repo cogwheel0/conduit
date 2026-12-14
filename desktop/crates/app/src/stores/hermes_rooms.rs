@@ -148,8 +148,26 @@ pub struct HermesRoomsStore {
     /// The last send identity given out.
     last_token: u64,
     revision: u64,
-    fetches: Vec<Task<()>>,
+    bots_fetch: Option<Task<()>>,
+    rooms_fetch: Option<Task<()>>,
+    /// The last read of each list failed (an error, or rooms the daemon
+    /// says it could not read): it is read again when the network comes
+    /// back ([`HermesRoomsStore::read_failed_again`]).
+    bots_failed: bool,
+    rooms_failed: bool,
+    /// A read of each list is out.
+    bots_out: bool,
+    rooms_out: bool,
+    /// Rooms Mark All as Read is marking: they show as read whatever a list
+    /// read meanwhile says, until it answers.
+    read_held: std::collections::HashSet<String>,
+    /// The Mark All as Read that took [`Self::read_held`], and the last
+    /// one's number: only it releases the hold.
+    read_hold: Option<u64>,
+    read_holds: u64,
     watch: Option<Task<()>>,
+    /// The open room's watch is out.
+    watch_out: bool,
 }
 
 impl HermesRoomsStore {
@@ -379,11 +397,14 @@ impl HermesRoomsStore {
         self.generation += 1;
         self.bots = None;
         self.rooms = None;
+        self.read_held.clear();
+        self.read_hold = None;
         self.avatars.clear();
         self.bot_sessions.clear();
         self.opening_bot = None;
-        self.fetches.clear();
+        self.forget_list_reads();
         self.watch = None;
+        self.watch_out = false;
         if let Some(room) = &mut self.room {
             room.view = None;
             room.failed = false;
@@ -555,8 +576,50 @@ impl HermesRoomsStore {
         self.changed(cx);
     }
 
+    /// Mark All as Read began: every room's dot goes at once and stays gone
+    /// through a list read meanwhile, until [`Self::release_read_hold`] with
+    /// the number this answers.
+    pub fn hold_read(&mut self, cx: &mut Context<Self>) -> u64 {
+        self.read_holds += 1;
+        self.read_hold = Some(self.read_holds);
+        self.read_held = self
+            .room_list()
+            .iter()
+            .filter(|r| r.unread)
+            .map(|r| r.id.clone())
+            .collect();
+        if let Some(mut rooms) = self.rooms.take() {
+            self.held_read(&mut rooms);
+            self.rooms = Some(rooms);
+        }
+        self.changed(cx);
+        self.read_holds
+    }
+
+    /// Mark All as Read `hold` ended, answered or refused: the list is read
+    /// again and shown as the daemon keeps it (news said meanwhile shows as
+    /// new). Another one's hold, or one dropped with its connection, is
+    /// left alone.
+    pub fn release_read_hold(&mut self, hold: u64, cx: &mut Context<Self>) {
+        if self.read_hold != Some(hold) {
+            return;
+        }
+        self.read_hold = None;
+        self.read_held.clear();
+        self.read_rooms(cx);
+    }
+
+    fn held_read(&self, rooms: &mut HermesRooms) {
+        for room in &mut rooms.rooms {
+            if self.read_held.contains(&room.id) {
+                room.unread = false;
+            }
+        }
+    }
+
     /// The list as an action answered it.
-    pub fn adopt_rooms(&mut self, rooms: HermesRooms, cx: &mut Context<Self>) {
+    pub fn adopt_rooms(&mut self, mut rooms: HermesRooms, cx: &mut Context<Self>) {
+        self.held_read(&mut rooms);
         self.rooms = Some(rooms);
         self.changed(cx);
     }
@@ -572,9 +635,20 @@ impl HermesRoomsStore {
         } else {
             self.bots = None;
             self.rooms = None;
-            self.fetches.clear();
+            self.forget_list_reads();
             self.changed(cx);
         }
+    }
+
+    /// Drops the list reads out (their answers with them) and what of the
+    /// lists failed. The open room's watch is not the lists'.
+    fn forget_list_reads(&mut self) {
+        self.bots_fetch = None;
+        self.rooms_fetch = None;
+        self.bots_failed = false;
+        self.rooms_failed = false;
+        self.bots_out = false;
+        self.rooms_out = false;
     }
 
     /// Another account (or none): everything goes.
@@ -584,6 +658,30 @@ impl HermesRoomsStore {
 
     /// Lists the bots and the rooms again (while the area is shown).
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.read_bots(cx);
+        self.read_rooms(cx);
+    }
+
+    /// The network came back, or the machine woke: the lists and the open
+    /// room whose last read failed are read once more. What did not fail,
+    /// or is still being read, is left alone.
+    pub fn read_failed_again(&mut self, cx: &mut Context<Self>) {
+        if self.bots_failed && !self.bots_out {
+            self.read_bots(cx);
+        }
+        if self.rooms_failed && !self.rooms_out {
+            self.read_rooms(cx);
+        }
+        let room_failed = self
+            .room
+            .as_ref()
+            .is_some_and(|r| r.failed || r.view.as_ref().is_some_and(|v| v.read_failed));
+        if room_failed && !self.watch_out {
+            self.watch_open(cx);
+        }
+    }
+
+    fn read_bots(&mut self, cx: &mut Context<Self>) {
         if !self.wanted {
             return;
         }
@@ -592,11 +690,14 @@ impl HermesRoomsStore {
         };
         let generation = self.generation;
         let bots = rpc.call::<methods::HermesBotsList>(&NoParams);
-        let rooms = rpc.call::<methods::HermesRoomsList>(&NoParams);
-        self.fetches = vec![
+        self.bots_failed = false;
+        self.bots_out = true;
+        self.bots_fetch = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = bots.await;
                 let _ = this.update(cx, |s, cx| {
+                    // The read kept is the only one that can answer.
+                    s.bots_out = false;
                     if s.generation != generation {
                         return;
                     }
@@ -609,22 +710,49 @@ impl HermesRoomsStore {
                             });
                             s.bots = Some(bots);
                         }
-                        Err(e) => log::warn!("hermes.bots.list: {e}"),
+                        Err(e) => {
+                            log::warn!("hermes.bots.list: {e}");
+                            s.bots_failed = true;
+                        }
                     }
                     s.changed(cx);
                 });
             }),
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        );
+    }
+
+    fn read_rooms(&mut self, cx: &mut Context<Self>) {
+        if !self.wanted {
+            return;
+        }
+        let Some(rpc) = self.rpc.clone() else {
+            return;
+        };
+        let generation = self.generation;
+        let rooms = rpc.call::<methods::HermesRoomsList>(&NoParams);
+        self.rooms_failed = false;
+        self.rooms_out = true;
+        self.rooms_fetch = Some(cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = rooms.await;
                 let _ = this.update(cx, |s, cx| {
+                    // The read kept is the only one that can answer.
+                    s.rooms_out = false;
                     if s.generation != generation {
                         return;
                     }
                     match result {
                         Ok(rooms) if !s.belongs(rooms.connection.as_deref(), cx) => return,
-                        Ok(rooms) => s.rooms = Some(rooms),
+                        Ok(mut rooms) => {
+                            // Out of reach, the daemon answers with the
+                            // list it had, marked failed.
+                            s.rooms_failed = rooms.failed;
+                            s.held_read(&mut rooms);
+                            s.rooms = Some(rooms);
+                        }
                         Err(e) => {
                             log::warn!("hermes.rooms.list: {e}");
+                            s.rooms_failed = true;
                             if let Some(rooms) = &mut s.rooms {
                                 rooms.failed = true;
                             }
@@ -632,8 +760,8 @@ impl HermesRoomsStore {
                     }
                     s.changed(cx);
                 });
-            }),
-        ];
+            },
+        ));
     }
 
     /// Shows room `room_id` (None: no room): watches it, and stops watching
@@ -651,6 +779,7 @@ impl HermesRoomsStore {
             }));
         }
         self.watch = None;
+        self.watch_out = false;
         self.room = room_id.map(|id| OpenRoom {
             room_id: id.to_string(),
             view: None,
@@ -672,10 +801,13 @@ impl HermesRoomsStore {
             room_id: room_id.clone(),
             connection: self.connection.clone(),
         });
+        self.watch_out = true;
         self.watch = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
+                    // The watch kept is the only one that can answer.
+                    s.watch_out = false;
                     // Asked under the last account or connection.
                     if s.generation != generation {
                         return;
@@ -744,7 +876,10 @@ impl HermesRoomsStore {
             }
             Event::HermesRoomsListChanged(rooms) => {
                 if self.wanted && self.belongs(rooms.connection.as_deref(), cx) {
-                    self.rooms = Some(rooms.clone());
+                    self.rooms_failed = rooms.failed;
+                    let mut rooms = rooms.clone();
+                    self.held_read(&mut rooms);
+                    self.rooms = Some(rooms);
                     self.changed(cx);
                 }
             }
@@ -879,367 +1014,4 @@ pub fn wire(stores: &Stores, cx: &mut App) {
 }
 
 #[cfg(test)]
-mod tests {
-    use gpui_kit::{AppContext as _, TestAppContext};
-    use serde_json::json;
-
-    use super::*;
-    use crate::stores::Stores;
-    use crate::stores::rpc::fake::FakeDaemon;
-
-    fn view(room_id: &str, name: &str, items: usize) -> HermesRoomView {
-        let items: Vec<_> = (1..=items)
-            .map(|seq| json!({"kind": "message", "key": format!("message:{seq}"), "seq": seq, "text": "hello"}))
-            .collect();
-        serde_json::from_value(json!({
-            "roomId": room_id, "loaded": true,
-            "room": {"id": room_id, "name": name},
-            "items": items,
-        }))
-        .unwrap()
-    }
-
-    #[gpui_kit::test]
-    fn the_shown_room_is_watched_and_its_changes_kept(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::HermesBotsList>(
-            serde_json::from_value::<HermesBots>(json!({
-                "available": true,
-                "bots": [{"name": "fern", "title": "Fern", "sessionId": "bc-1"}],
-            }))
-            .unwrap(),
-        );
-        daemon.returns::<methods::HermesRoomsList>(
-            serde_json::from_value::<HermesRooms>(json!({
-                "available": true, "canCreate": true,
-                "rooms": [{"id": "r1", "name": "Greenhouse crew"}],
-            }))
-            .unwrap(),
-        );
-        daemon.returns::<methods::HermesRoomsWatch>(view("r1", "Greenhouse crew", 0));
-        let store = cx.new(|_| HermesRoomsStore::new(daemon.rpc()));
-        store.update(cx, |s, cx| {
-            s.set_wanted(true, cx);
-            s.show(Some("r1"), cx);
-        });
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| {
-            assert_eq!(s.bot_list().len(), 1);
-            assert_eq!(s.bot_of_session("bc-1").unwrap().title, "Fern");
-            assert!(s.can_create());
-            assert_eq!(
-                s.view("r1").unwrap().room.as_ref().unwrap().name,
-                "Greenhouse crew"
-            );
-        });
-        // A change for the shown room is kept; one for another is not.
-        store.update(cx, |s, cx| {
-            s.on_event(&Event::HermesRoomsChanged(view("r1", "Seed swap", 1)), cx);
-            s.on_event(&Event::HermesRoomsChanged(view("r2", "Other", 3)), cx);
-        });
-        store.read_with(cx, |s, _| {
-            assert_eq!(s.view("r1").unwrap().items.len(), 1);
-            assert_eq!(s.room("r1").unwrap().name, "Seed swap");
-        });
-        // Nothing shown: the room is no longer watched.
-        store.update(cx, |s, cx| s.show(None, cx));
-        assert_eq!(daemon.calls::<methods::HermesRoomsUnwatch>().len(), 1);
-        store.update(cx, |s, cx| s.reset(cx));
-        store.read_with(cx, |s, _| assert!(s.bots.is_none() && s.rooms.is_none()));
-    }
-
-    fn view_on(room_id: &str, name: &str, items: usize, connection: &str) -> HermesRoomView {
-        HermesRoomView {
-            connection: Some(connection.into()),
-            ..view(room_id, name, items)
-        }
-    }
-
-    fn changed_to(connection: &str) -> Event {
-        Event::HermesChanged(conduit_protocol::HermesChanged {
-            connection: Some(connection.into()),
-        })
-    }
-
-    fn lists(daemon: &FakeDaemon) {
-        daemon.returns::<methods::HermesBotsList>(HermesBots::default());
-        daemon.returns::<methods::HermesRoomsList>(HermesRooms::default());
-    }
-
-    #[gpui_kit::test]
-    fn a_connection_edit_drops_the_open_room_and_watches_it_on_the_next(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        lists(&daemon);
-        daemon.once::<methods::HermesRoomsWatch>(Ok(view_on("r1", "Greenhouse crew", 3, "c1")));
-        let store = cx.new(|_| HermesRoomsStore::new(daemon.rpc()));
-        store.update(cx, |s, cx| {
-            s.set_wanted(true, cx);
-            s.show(Some("r1"), cx);
-        });
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| assert_eq!(s.view("r1").unwrap().items.len(), 3));
-
-        // The edit: what the last connection showed goes at once (no Send
-        // against the next one on the last one's transcript), and the room
-        // is watched again, asked under the next connection.
-        let hold = daemon.hold::<methods::HermesRoomsWatch>();
-        daemon.returns::<methods::HermesRoomsWatch>(view_on("r1", "Greenhouse crew", 0, "c2"));
-        store.update(cx, |s, cx| s.on_event(&changed_to("c2"), cx));
-        store.read_with(cx, |s, _| assert!(s.view("r1").is_none()));
-        let watches = daemon.calls::<methods::HermesRoomsWatch>();
-        assert_eq!(watches.len(), 2);
-        assert_eq!(watches[1]["connection"], "c2");
-        drop(hold);
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| {
-            let view = s.view("r1").unwrap();
-            assert_eq!(view.connection.as_deref(), Some("c2"));
-            assert!(view.items.is_empty());
-        });
-
-        // Requests go out under the connection in use.
-        store.update(cx, |s, cx| s.show(None, cx));
-        assert_eq!(
-            daemon.calls::<methods::HermesRoomsUnwatch>()[0]["connection"],
-            "c2"
-        );
-    }
-
-    #[gpui_kit::test]
-    fn a_watch_answered_after_an_account_change_is_not_shown(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        lists(&daemon);
-        daemon.once::<methods::HermesRoomsWatch>(Ok(view_on("r1", "Last account", 2, "c1")));
-        daemon.returns::<methods::HermesRoomsWatch>(view_on("r1", "This account", 0, "c1"));
-        let first = daemon.hold_one::<methods::HermesRoomsWatch>(0);
-        let store = cx.new(|_| HermesRoomsStore::new(daemon.rpc()));
-        store.update(cx, |s, cx| s.show(Some("r1"), cx));
-        cx.run_until_parked();
-        store.update(cx, |s, cx| s.reset(cx));
-        cx.run_until_parked();
-        drop(first);
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| {
-            assert_eq!(
-                s.view("r1").unwrap().room.as_ref().unwrap().name,
-                "This account"
-            )
-        });
-    }
-
-    #[gpui_kit::test]
-    fn a_bot_chat_opened_before_an_account_change_is_not_opened_after(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        let store = cx.new(|_| HermesRoomsStore::new(daemon.rpc()));
-        let before = store
-            .update(cx, |s, cx| s.begin_opening_bot("fern", cx))
-            .unwrap();
-        store.update(cx, |s, cx| s.reset(cx));
-        let after = store
-            .update(cx, |s, cx| s.begin_opening_bot("fern", cx))
-            .unwrap();
-        // The first open's answer neither records its session nor clears the
-        // second open's spinner.
-        let took = store.update(cx, |s, cx| s.finish_opening_bot(before, Some("bc-old"), cx));
-        assert!(!took);
-        store.read_with(cx, |s, _| {
-            assert_eq!(s.opening_bot.as_deref(), Some("fern"));
-            assert!(s.bot_of_session("bc-old").is_none());
-        });
-        assert!(store.update(cx, |s, cx| s.finish_opening_bot(after, Some("bc-new"), cx)));
-        store.read_with(cx, |s, _| {
-            assert!(s.opening_bot.is_none());
-            assert_eq!(
-                s.bot_sessions.get("bc-new").map(String::as_str),
-                Some("fern")
-            );
-        });
-    }
-
-    fn bots_on(connection: &str) -> HermesBots {
-        serde_json::from_value(json!({
-            "available": true, "connection": connection,
-            "bots": [{"name": "fern", "title": "Fern", "sessionId": "bc-1"}],
-        }))
-        .unwrap()
-    }
-
-    fn rooms_on(connection: &str, name: &str) -> HermesRooms {
-        serde_json::from_value(json!({
-            "available": true, "canCreate": true, "connection": connection,
-            "rooms": [{"id": "r1", "name": name}],
-        }))
-        .unwrap()
-    }
-
-    /// The connection is lost (`connected`: a reconnect, else an event gap)
-    /// while room r1 and the bots read on c1 show; the next list, read on
-    /// c2, comes before the room's own watch.
-    fn connection_lost(cx: &mut TestAppContext, connected: bool) {
-        use crate::stores::connection::ConnectionEvent;
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::HermesBotsList>(bots_on("c1"));
-        daemon.returns::<methods::HermesRoomsList>(rooms_on("c1", "Greenhouse crew"));
-        daemon.returns::<methods::HermesRoomsWatch>(view_on("r1", "Greenhouse crew", 3, "c1"));
-        let temp = crate::temp_dir_for_test();
-        let scratch = temp.path().to_path_buf();
-        let stores = cx.update(|cx| {
-            crate::views::test_globals(cx);
-            let stores = Stores::for_test(daemon.rpc(), &scratch, cx);
-            wire(&stores, cx);
-            stores
-        });
-        let store = stores.hermes_rooms.clone();
-        store.update(cx, |s, cx| {
-            s.set_wanted(true, cx);
-            s.show(Some("r1"), cx);
-        });
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| {
-            assert_eq!(s.view("r1").unwrap().items.len(), 3);
-            assert_eq!(s.bot_list().len(), 1);
-        });
-
-        // The replacement reads are slow; c2's list event comes first.
-        let watches = daemon.hold::<methods::HermesRoomsWatch>();
-        let bots = daemon.hold::<methods::HermesBotsList>();
-        let lists = daemon.hold::<methods::HermesRoomsList>();
-        daemon.returns::<methods::HermesRoomsWatch>(view_on("r1", "Seed swap", 0, "c2"));
-        daemon.returns::<methods::HermesBotsList>(bots_on("c2"));
-        daemon.returns::<methods::HermesRoomsList>(rooms_on("c2", "Seed swap"));
-        stores.connection.update(cx, |_, cx| {
-            if connected {
-                cx.emit(ConnectionEvent::Connected {
-                    handshake: Box::new(conduit_daemon::rpc::Handshake::from_value(json!({}))),
-                    request: serde_json::from_value(json!({
-                        "protocolVersion": "1", "clientName": "test", "clientVersion": "1",
-                        "windowKind": "main", "locale": "en"
-                    }))
-                    .unwrap(),
-                })
-            } else {
-                cx.emit(ConnectionEvent::Gap)
-            }
-        });
-        let gone = |s: &HermesRoomsStore| {
-            s.view("r1").is_none()
-                && s.bots.is_none()
-                && s.room("r1").is_none_or(|r| r.name != "Greenhouse crew")
-        };
-        store.read_with(cx, |s, _| {
-            assert!(gone(s), "c1's room and bots stay actionable")
-        });
-        store.update(cx, |s, cx| {
-            s.on_event(
-                &Event::HermesRoomsListChanged(rooms_on("c2", "Seed swap")),
-                cx,
-            );
-            s.on_event(&changed_to("c2"), cx);
-        });
-        store.read_with(cx, |s, _| {
-            assert!(gone(s), "c1's room shows under c2");
-            assert_eq!(s.connection().as_deref(), Some("c2"));
-        });
-        drop((watches, bots, lists));
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| {
-            assert_eq!(s.view("r1").unwrap().connection.as_deref(), Some("c2"));
-            assert_eq!(s.bots.as_ref().unwrap().connection.as_deref(), Some("c2"));
-        });
-        // The requests went out after the loss under no stale name.
-        let last = daemon.calls::<methods::HermesRoomsWatch>();
-        assert_ne!(last.last().unwrap()["connection"], "c1");
-    }
-
-    #[gpui_kit::test]
-    fn a_reconnect_drops_everything_the_last_connection_showed(cx: &mut TestAppContext) {
-        connection_lost(cx, true);
-    }
-
-    #[gpui_kit::test]
-    fn an_event_gap_drops_everything_the_last_connection_showed(cx: &mut TestAppContext) {
-        connection_lost(cx, false);
-    }
-
-    #[gpui_kit::test]
-    fn a_connection_edit_drops_the_last_connections_lists(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::HermesBotsList>(bots_on("c1"));
-        daemon.returns::<methods::HermesRoomsList>(rooms_on("c1", "Greenhouse crew"));
-        let store = cx.new(|_| HermesRoomsStore::new(daemon.rpc()));
-        store.update(cx, |s, cx| s.set_wanted(true, cx));
-        cx.run_until_parked();
-        let _held = (
-            daemon.hold::<methods::HermesBotsList>(),
-            daemon.hold::<methods::HermesRoomsList>(),
-        );
-        store.update(cx, |s, cx| s.on_event(&changed_to("c2"), cx));
-        store.read_with(cx, |s, _| {
-            assert!(s.bots.is_none() && s.rooms.is_none() && !s.can_create());
-        });
-    }
-
-    #[gpui_kit::test]
-    fn an_answer_read_on_a_newer_connection_wins_over_the_one_named_before(
-        cx: &mut TestAppContext,
-    ) {
-        let daemon = FakeDaemon::new();
-        // Two reads in flight; the connection changes between their answers
-        // and nothing else says so (no hermes.changed).
-        daemon.once::<methods::HermesBotsList>(Ok(bots_on("c1")));
-        daemon.once::<methods::HermesRoomsList>(Ok(rooms_on("c2", "Seed swap")));
-        daemon.returns::<methods::HermesBotsList>(bots_on("c2"));
-        daemon.returns::<methods::HermesRoomsList>(rooms_on("c2", "Seed swap"));
-        let rooms = daemon.hold_one::<methods::HermesRoomsList>(0);
-        let store = cx.new(|_| HermesRoomsStore::new(daemon.rpc()));
-        store.update(cx, |s, cx| s.set_wanted(true, cx));
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| assert_eq!(s.connection().as_deref(), Some("c1")));
-        drop(rooms);
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| {
-            assert_eq!(
-                s.connection().as_deref(),
-                Some("c2"),
-                "the newer answer was dropped"
-            );
-            assert_eq!(s.room("r1").unwrap().name, "Seed swap");
-            assert_eq!(s.bots.as_ref().unwrap().connection.as_deref(), Some("c2"));
-        });
-    }
-
-    #[gpui_kit::test]
-    fn a_room_saved_before_an_account_change_is_not_listed_after(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::HermesBotsList>(bots_on("c1"));
-        daemon.returns::<methods::HermesRoomsList>(rooms_on("c1", "Greenhouse crew"));
-        let store = cx.new(|_| HermesRoomsStore::new(daemon.rpc()));
-        store.update(cx, |s, cx| s.set_wanted(true, cx));
-        cx.run_until_parked();
-        // A rename asked under the last account answers after the next
-        // account's list is in.
-        let asked = store.read_with(cx, |s, _| s.generation());
-        store.update(cx, |s, cx| s.reset(cx));
-        cx.run_until_parked();
-        let renamed: HermesRoomDto =
-            serde_json::from_value(json!({"id": "r9", "name": "Last account's room"})).unwrap();
-        store.update(cx, |s, cx| s.patch_listed(renamed, asked, cx));
-        store.read_with(cx, |s, _| assert!(s.listed_room("r9").is_none()));
-    }
-
-    #[gpui_kit::test]
-    fn an_old_sends_answer_never_settles_a_newer_one(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        let store = cx.new(|_| HermesRoomsStore::new(daemon.rpc()));
-        store.update(cx, |s, cx| {
-            let key = s.room_key("r1");
-            let first = s.begin_send(&key, "plant the beans", 0).unwrap();
-            s.finish_send(&key, first, SendOutcome::Refused, cx);
-            let second = s.begin_send(&key, "water the peas", 0).unwrap();
-            // The first send answers again, late (another pane's).
-            s.finish_send(&key, first, SendOutcome::Refused, cx);
-            assert_eq!(s.unresolved(&key).map(|u| u.token), Some(second));
-            assert!(s.begin_send(&key, "pick the beans", 0).is_none());
-        });
-    }
-}
+mod tests;

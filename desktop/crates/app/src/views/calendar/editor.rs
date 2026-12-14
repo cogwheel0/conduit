@@ -896,6 +896,11 @@ impl EventEditor {
 }
 
 impl SheetBody for EventEditor {
+    fn choose(&mut self, choice: &SettingsChoice, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = window;
+        self.on_choice(choice, cx);
+    }
+
     fn busy(&self, _: &App) -> bool {
         self.saving
     }
@@ -1052,7 +1057,7 @@ impl Render for EventEditor {
                 ));
             } else if fields.repeat != "none" {
                 when_group = when_group.child(forms::group_footer(
-                    l.calendar_recurrence_timezone_note(),
+                    l.calendar_recurrence_timezone_note_here(),
                     cx,
                 ));
             }
@@ -1189,7 +1194,6 @@ impl Render for EventEditor {
                     cx.stop_propagation();
                 }
             }))
-            .on_action(cx.listener(|this, a: &SettingsChoice, _, cx| this.on_choice(a, cx)))
             .children(body)
     }
 }

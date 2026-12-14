@@ -57,14 +57,19 @@ fn the_sidebar_and_palette_are_voiceover_operable() {
         )
     };
 
-    // The sidebar: search, header and footer controls, folders and rows.
+    // The sidebar: the list (its destination rows are its first rows; no
+    // New Chat row), the top row's search button and account monogram,
+    // the bottom bar's compose button, folders and rows. Settings… and
+    // Sync Now are the account menu's items now (`account_menu` tests),
+    // and Hide Sidebar is the header's (R2).
     for (role, label) in [
-        ("TextInput", "Search chats"),
+        ("Tree", "Chats"),
+        ("Button", "Search chats"),
         ("Button", "New Chat"),
-        ("Button", "Hide Sidebar"),
-        ("Button", "Settings"),
-        ("Button", "Sync Now"),
-        ("Button", "Avery Example"),
+        // The monogram opens the account menu: a pop-up button (AppKit's
+        // AXPopUpButton, which VoiceOver says opens a menu), named for the
+        // account.
+        ("ComboBox", "Avery Example"),
         ("TreeItem", "Garden"),
         ("TreeItem", "Sourdough starter schedule"),
     ] {
@@ -153,6 +158,15 @@ fn the_sidebar_and_palette_are_voiceover_operable() {
     ] {
         missing("palette", "ListBoxOption", label);
     }
+    // A command's shortcut is its keyboard shortcut, as its key-caps show
+    // it.
+    assert!(
+        s["palette"]
+            .iter()
+            .any(|c| c.starts_with("shortcut:ListBoxOption:New Chat:") && c.ends_with('N')),
+        "New Chat's shortcut is not spoken: {:#?}",
+        s["palette"]
+    );
 
     // A query lists the matching chats.
     missing(

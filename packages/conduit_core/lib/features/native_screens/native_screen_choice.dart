@@ -24,8 +24,20 @@ const NativeScreenEntry archivedChatsScreen = NativeScreenEntry(
   'archived_chats',
 );
 
+/// The sidebar's chat list, which shows natively in a drawer of its own
+/// on an iPhone, and otherwise in Flutter's sidebar.
+const NativeScreenEntry chatListScreen = NativeScreenEntry('chat_list');
+
+/// The chat page, which shows natively over the app on an iPhone where the
+/// chat list is native too, and otherwise as Flutter's page.
+const NativeScreenEntry chatPageScreen = NativeScreenEntry('chat_page');
+
 /// The screens that may be native.
-const List<NativeScreenEntry> nativeScreenEntries = [archivedChatsScreen];
+const List<NativeScreenEntry> nativeScreenEntries = [
+  archivedChatsScreen,
+  chatListScreen,
+  chatPageScreen,
+];
 
 /// Whether native screens are offered here: on an iPhone, in a build with
 /// them. An iPad, the iPhone app on a Mac and Android keep Flutter's.

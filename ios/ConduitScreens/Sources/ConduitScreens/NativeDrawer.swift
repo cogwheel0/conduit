@@ -2,7 +2,10 @@ import Foundation
 
 /// The native drawer's movement as numbers: where it is (0 closed, 1 open),
 /// where a drag puts it, and where a release settles it. It moves as the
-/// Flutter drawer does (`responsive_drawer_layout.dart`), which it replaces.
+/// sliding Flutter sidebar does (`responsive_drawer_layout.dart` with
+/// `roundPushedContent`), whichever layout Flutter's sidebar is set to: the
+/// page is pushed aside with the panel, its corners round, a veil and an
+/// edge come up on it, and nothing dims it.
 public struct DrawerMotion: Equatable, Sendable {
   /// Faster than this, in points a second, a release goes the way it moves.
   public static let flingVelocity = 300.0
@@ -39,6 +42,32 @@ public struct DrawerMotion: Equatable, Sendable {
     return Self.clamped(1 - offset / width * (rightToLeft ? 1 : -1))
   }
 
+  /// How far the page beside the panel is pushed toward the trailing edge
+  /// (the leading one right to left) at `progress`: by the panel's width.
+  public func pageOffset(at progress: Double) -> Double {
+    progress * width * (rightToLeft ? -1 : 1)
+  }
+
+  /// How far the veil over the pushed page comes up, and the grey it is:
+  /// this far from the page's colour toward its text's
+  /// (`_kPushedContentVeilOpacity`, `_kPushedContentVeilTone`).
+  public static let pageVeilOpacity = 0.5
+  public static let pageVeilTone = 0.16
+  /// The hairline round the pushed page, in its text's colour
+  /// (`_kPushedContentEdgeOpacity`, `_kPushedContentEdgeWidth`).
+  public static let pageEdgeOpacity = 0.12
+  public static let pageEdgeWidth = 1.0
+
+  /// The pushed page's frame at `progress`, its corners reaching
+  /// `cornerRadius` (the screen's, as Flutter reports it) when open.
+  public static func pageFrame(at progress: Double, cornerRadius: Double) -> DrawerPageFrame {
+    let progress = clamped(progress)
+    return DrawerPageFrame(
+      cornerRadius: cornerRadius * progress,
+      veilAlpha: pageVeilOpacity * progress,
+      edgeAlpha: pageEdgeOpacity * progress)
+  }
+
   /// A sideways movement on screen, in points toward open.
   public func towardOpen(_ dx: Double) -> Double {
     rightToLeft ? -dx : dx
@@ -67,6 +96,51 @@ public struct DrawerMotion: Equatable, Sendable {
   }
 }
 
+/// How the page beside the open drawer looks at one point of the movement.
+public struct DrawerPageFrame: Equatable, Sendable {
+  public var cornerRadius: Double
+  public var veilAlpha: Double
+  public var edgeAlpha: Double
+
+  public init(cornerRadius: Double, veilAlpha: Double, edgeAlpha: Double) {
+    self.cornerRadius = cornerRadius
+    self.veilAlpha = veilAlpha
+    self.edgeAlpha = edgeAlpha
+  }
+}
+
+/// When the drawer plays its light tap: as the sliding Flutter sidebar's
+/// settle haptic, once it lands within a point of the end it heads for
+/// (before the spring comes to rest), and only when that end is not the
+/// one it last rested at.
+public struct DrawerSettleFeedback: Equatable, Sendable {
+  /// Within this many points of its end, the drawer counts as there
+  /// (`_kSettleLandingDistance`).
+  public static let landingDistance = 1.0
+
+  private var restedOpen = false
+  private var heading: Bool?
+
+  public init() {}
+
+  /// A settle toward open (or closed) began.
+  public mutating func settling(open: Bool) {
+    heading = open == restedOpen ? nil : open
+  }
+
+  /// A finger caught it: the release settles it again.
+  public mutating func interrupted() { heading = nil }
+
+  /// It moved to `distanceToTarget` points from where it heads; true when
+  /// that is the moment to tap.
+  public mutating func moved(distanceToTarget: Double) -> Bool {
+    guard let heading, distanceToTarget <= Self.landingDistance else { return false }
+    self.heading = nil
+    restedOpen = heading
+    return true
+  }
+}
+
 public struct DrawerSettle: Equatable, Sendable {
   public var open: Bool
   public var springVelocity: Double
@@ -77,23 +151,11 @@ public struct DrawerSettle: Equatable, Sendable {
   }
 }
 
-/// The drawer's presentation as UIKit runs it, in the order things happen:
-/// Flutter may close the drawer before UIKit has finished presenting it, and
-/// a drawer is dismissed only once it has been presented.
+/// The drawer's life as a child of the window's root: a close asked for
+/// stands, and Flutter hears once that it has gone.
 public struct DrawerPresentation: Equatable, Sendable {
-  /// What to do once UIKit has presented the drawer.
-  public enum Step: Equatable, Sendable {
-    /// Slide in, for the button.
-    case open
-    /// Nothing: a drag moves it, or a close asked for is under way.
-    case stay
-    /// It came to rest closed before it was presented: dismiss it now.
-    case dismiss
-  }
-
-  private var presented = false
   private var closeAsked = false
-  private var closedEarly = false
+  private var left = false
 
   public init() {}
 
@@ -110,19 +172,69 @@ public struct DrawerPresentation: Equatable, Sendable {
     closeAsked && settle.open ? DrawerSettle(open: false, springVelocity: 0) : settle
   }
 
-  /// UIKit presented it; `opening` when the button asked for it.
-  public mutating func didPresent(opening: Bool) -> Step {
-    presented = true
-    if closedEarly { return .dismiss }
-    return opening && !closeAsked ? .open : .stay
+  /// It came to rest closed, or went with its window: whether it leaves
+  /// now. True once.
+  public mutating func leave() -> Bool {
+    guard !left else { return false }
+    left = true
+    return true
   }
+}
 
-  /// It came to rest closed. Whether to dismiss it now; if not, `didPresent`
-  /// says so once it has been presented.
-  public mutating func didClose() -> Bool {
-    if presented { return true }
-    closedEarly = true
-    return false
+/// What Flutter shows under the drawer, as it tells it when the drawer
+/// opens and again whenever that changes while it is up.
+public struct DrawerShown: Equatable, Sendable {
+  /// The chat Flutter has open, as `chats.list` names it.
+  public var chatId: String?
+  /// The folder whose page Flutter shows.
+  public var folderId: String?
+  /// The destination page Flutter shows, one of `destinations`.
+  public var destination: String?
+  /// The destinations the sidebar offers besides its chats, in its order:
+  /// `hermes`, `notes`, `terminal`, `channels`, by the core's tab rule.
+  public var destinations: [String]
+  /// The histories the sidebar has, in its order: `chats` and `hermes`,
+  /// either alone (`hermes` alone while Hermes is the only backend). Empty
+  /// from a Flutter that does not say.
+  public var histories: [String]
+  /// The Hermes room Flutter shows.
+  public var roomId: String?
+  /// The history the sliding sidebar shows, `chats` or `hermes`
+  /// (`sidebarSelectedHistoryTabProvider`): the switcher's choice.
+  public var history: String
+  /// The sidebar profile button's image as its native glass button draws
+  /// it (PNG, a 44 pt canvas); nil while it loads.
+  public var profileImage: Data?
+  /// The pushed page's look: the radius its corners reach when open, its
+  /// colour, and its text's colour (ARGB), as the sliding sidebar draws it.
+  public var pageCornerRadius: Double
+  public var pageColor: UInt32
+  public var pageTextColor: UInt32
+
+  public init(
+    chatId: String? = nil,
+    folderId: String? = nil,
+    destination: String? = nil,
+    destinations: [String] = [],
+    histories: [String] = [],
+    roomId: String? = nil,
+    history: String = "chats",
+    profileImage: Data? = nil,
+    pageCornerRadius: Double = 36,
+    pageColor: UInt32 = 0xFFFF_FFFF,
+    pageTextColor: UInt32 = 0xFF00_0000
+  ) {
+    self.chatId = chatId
+    self.folderId = folderId
+    self.destination = destination
+    self.destinations = destinations
+    self.histories = histories
+    self.roomId = roomId
+    self.history = history
+    self.profileImage = profileImage
+    self.pageCornerRadius = pageCornerRadius
+    self.pageColor = pageColor
+    self.pageTextColor = pageTextColor
   }
 }
 
@@ -135,6 +247,20 @@ public enum DrawerHandOff: Equatable, Sendable {
   case openFolder(String)
   /// `hermes`, `notes`, `terminal` or `channels`.
   case openDestination(String)
+  /// The app's share sheet for the chat with this id.
+  case shareChat(String)
+  /// The Hermes session with this id, as `hermes.sessions` gives it.
+  case openHermesSession(String)
+  /// A new chat with Hermes, as the Hermes history's New Chat starts one.
+  case newHermesChat
+  /// The Scheduled Agents sheet, once the drawer has gone.
+  case openScheduledAgents
+  /// The Bot Chat of the bot with this profile name.
+  case openHermesBot(String)
+  /// The Hermes room with this id.
+  case openHermesRoom(String)
+  /// The sheet that makes a room, once the drawer has gone.
+  case newHermesRoom
 }
 
 /// How the app took a hand-off.

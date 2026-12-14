@@ -49,27 +49,35 @@ abstract final class PlatformUiCapabilities {
 
   static Future<void> _initializePlatformEnvironment() async {
     if (!isIOS && !isAndroid) return;
-    if (isIOS) {
+    Future<bool> readIsIOSAppOnMac() async {
+      if (!isIOS) return false;
       try {
-        _isIOSAppOnMac =
-            await _platformEnvironmentChannel.invokeMethod<bool>(
+        return await _platformEnvironmentChannel.invokeMethod<bool>(
               'isIOSAppOnMac',
             ) ??
             false;
       } catch (_) {
-        _isIOSAppOnMac = false;
+        return false;
       }
     }
-    try {
-      final radius = await _platformEnvironmentChannel.invokeMethod<double>(
-        'displayCornerRadius',
-      );
-      _displayCornerRadius = radius != null && radius.isFinite && radius >= 0
-          ? radius
-          : null;
-    } catch (_) {
-      _displayCornerRadius = null;
+
+    Future<double?> readDisplayCornerRadius() async {
+      try {
+        final radius = await _platformEnvironmentChannel.invokeMethod<double>(
+          'displayCornerRadius',
+        );
+        return radius != null && radius.isFinite && radius >= 0 ? radius : null;
+      } catch (_) {
+        return null;
+      }
     }
+
+    final (iosAppOnMac, cornerRadius) = await (
+      readIsIOSAppOnMac(),
+      readDisplayCornerRadius(),
+    ).wait;
+    _isIOSAppOnMac = iosAppOnMac;
+    _displayCornerRadius = cornerRadius;
   }
 
   static int get iOSMajorVersion {

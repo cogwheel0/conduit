@@ -11,11 +11,13 @@ import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.da
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_connection_coordinator.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/ports/browser_auth_port.dart';
 import 'package:conduit_core/ports/external_url_port.dart';
 import 'package:clock/clock.dart';
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:synchronized/synchronized.dart';
 import 'package:test/test.dart';
@@ -55,6 +57,22 @@ void main() {
       ).equals('work');
       check(hermesProfileAfterRefresh(const [], 'gone')).equals('gone');
     });
+  });
+
+  // A draft that only changes the route reaches the same gateway, so its
+  // tokens still belong there, but the client in use goes the old way.
+  test('a client serves a draft only over the same route', () {
+    const saved = HermesConfig(
+      baseUrl: 'https://gateway.example',
+      mode: HermesBackendMode.desktopGateway,
+    );
+    final rerouted = saved.copyWith(
+      tailscaleRouting: ServerTailscaleRouting.always,
+    );
+
+    check(hermesDesktopClientServes(saved, saved)).isTrue();
+    check(hermesDesktopClientServes(saved, rerouted)).isFalse();
+    check(hermesDesktopConnectionMatches(saved, rerouted)).isTrue();
   });
 
   test(
@@ -270,6 +288,50 @@ void main() {
       check(page.status).equals(HttpStatus.badRequest);
       check(page.body).contains('could not be verified');
       check(gateway.exchangedCodes).isEmpty();
+    });
+
+    test('times out and cancels a stalled browser sheet sign-in', () {
+      fakeAsync((async) {
+        final stalledSheet = _StalledSheet();
+        final fakeServer = _FakeLoopbackServer();
+        final rest = _TokenRest();
+        final service = HermesDesktopApiService(
+          config: const HermesConfig(
+            enabled: true,
+            baseUrl: 'https://hermes.example',
+            mode: HermesBackendMode.desktopGateway,
+            desktopAuthKind: HermesDesktopAuthKind.nativePkce,
+          ),
+          dio: Dio()..httpClientAdapter = rest,
+          browserAuth: stalledSheet,
+          bindLoopbackServer: () async => fakeServer,
+        );
+
+        Object? caught;
+        service.signInNative().then<void>(
+          (_) {},
+          onError: (Object error, StackTrace _) => caught = error,
+        );
+        async.flushMicrotasks();
+        async.elapse(Duration.zero);
+        check(stalledSheet.opened).isTrue();
+
+        // Still waiting just before the default 5-minute deadline.
+        async.elapse(const Duration(minutes: 4, seconds: 59));
+        check(caught).isNull();
+        check(stalledSheet.cancelled).isFalse();
+
+        // Crossing the deadline cancels the sheet, closes loopback, and fails.
+        async.elapse(const Duration(seconds: 1));
+        async.flushMicrotasks();
+        check(stalledSheet.cancelled).isTrue();
+        check(fakeServer.closed).isTrue();
+        check(caught).isA<TimeoutException>();
+        check(rest.paths).not((it) => it.contains('/auth/native/token'));
+
+        service.close();
+        async.flushMicrotasks();
+      });
     });
   });
 
@@ -958,6 +1020,68 @@ final class _Sheet implements BrowserAuthPort {
 
   @override
   Future<void> cancel() async {}
+}
+
+final class _StalledSheet implements BrowserAuthPort {
+  final _pending = Completer<BrowserAuthResult>();
+  var opened = false;
+  var cancelled = false;
+
+  @override
+  bool get isSupported => true;
+
+  @override
+  Future<BrowserAuthResult> authorize(
+    Uri url, {
+    required Uri redirectUri,
+    bool preferEphemeral = false,
+  }) {
+    opened = true;
+    return _pending.future;
+  }
+
+  @override
+  Future<void> cancel() async {
+    cancelled = true;
+    if (!_pending.isCompleted) {
+      _pending.complete(const BrowserAuthResult.cancelled());
+    }
+  }
+}
+
+final class _FakeLoopbackServer extends Stream<HttpRequest>
+    implements HttpServer {
+  // An async onCancel keeps cancel() inside the test's FakeAsync zone instead
+  // of returning the SDK's root-zone Future._nullFuture singleton.
+  final _requests = StreamController<HttpRequest>(onCancel: () async {});
+  var closed = false;
+
+  @override
+  int get port => 43210;
+
+  @override
+  StreamSubscription<HttpRequest> listen(
+    void Function(HttpRequest event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => _requests.stream.listen(
+    onData,
+    onError: onError,
+    onDone: onDone,
+    cancelOnError: cancelOnError,
+  );
+
+  @override
+  Future<void> close({bool force = false}) async {
+    closed = true;
+    if (!_requests.isClosed) {
+      unawaited(_requests.close());
+    }
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// A gateway that requires sign-in: answers the token refresh with

@@ -44,6 +44,7 @@ abstract class DirectConnectionSummary with _$DirectConnectionSummary {
     /// For servers without model discovery.
     @Default(<String>[]) List<String> manualModelIds,
     @Default(false) bool allowSelfSignedCertificates,
+    @Default('auto') String tailscaleRouting,
     @Default(false) bool openRouter,
     @Default(false) bool ollamaCloud,
 
@@ -134,6 +135,7 @@ abstract class DirectConnectionEdit with _$DirectConnectionEdit {
     Map<String, String>? customHeaders,
     @Default(<String>[]) List<String> manualModelIds,
     @Default(false) bool allowSelfSignedCertificates,
+    @Default('auto') String tailscaleRouting,
     @Default(<String>[]) List<String> tags,
 
     /// Mutual TLS: a PEM client certificate chain and its private key, with

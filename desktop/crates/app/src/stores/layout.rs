@@ -63,6 +63,29 @@ impl LayoutStore {
         }
     }
 
+    /// The sidebar's width, as its edge is dragged or stepped (within its
+    /// range; the window caps what shows, not what is kept).
+    pub fn set_sidebar_width(&mut self, width: f32, cx: &mut Context<Self>) {
+        let width = width.clamp(prefs::SIDEBAR_MIN_WIDTH, prefs::SIDEBAR_MAX_WIDTH);
+        if self
+            .state
+            .sidebar_width
+            .is_none_or(|kept| (kept - width).abs() >= 0.5)
+        {
+            self.state.sidebar_width = Some(width);
+            self.save_soon(cx);
+            cx.notify();
+        }
+    }
+
+    /// Double-click on the sidebar's edge: back to the density's default.
+    pub fn reset_sidebar_width(&mut self, cx: &mut Context<Self>) {
+        if self.state.sidebar_width.take().is_some() {
+            self.save_soon(cx);
+            cx.notify();
+        }
+    }
+
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         self.state.sidebar_visible = !self.state.sidebar_visible;
         self.save_soon(cx);
@@ -100,6 +123,7 @@ impl LayoutStore {
             sidebar_visible: self.state.sidebar_visible,
             side_pane_open: self.state.side_pane_open,
             side_pane_width: self.state.side_pane_width,
+            sidebar_width: self.state.sidebar_width,
             last_main: self.state.last_main,
         }
         .sanitized();
@@ -135,5 +159,46 @@ impl LayoutStore {
         } else {
             WindowBounds::Windowed(rect)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{AppContext as _, TestAppContext};
+
+    use super::*;
+
+    /// The sidebar's kept width: a drag keeps it (within its range), Hide
+    /// and Show Sidebar leave it, a window moved or resized keeps it, a
+    /// reset forgets it, and the file holds it across launches.
+    #[gpui_kit::test]
+    fn the_sidebar_width_is_kept_across_hide_show_resize_and_launches(cx: &mut TestAppContext) {
+        let temp = crate::temp_dir_for_test();
+        let path = temp.path().join("window-state.json");
+        let store = cx.new(|_| LayoutStore::load(path.clone()));
+        store.update(cx, |s, cx| {
+            s.set_sidebar_width(900., cx);
+            assert_eq!(s.state.sidebar_width, Some(prefs::SIDEBAR_MAX_WIDTH));
+            s.set_sidebar_width(320., cx);
+            s.toggle_sidebar(cx);
+            s.toggle_sidebar(cx);
+            s.set_bounds(
+                WindowBounds::Windowed(Bounds::new(
+                    point(px(40.), px(60.)),
+                    size(px(900.), px(700.)),
+                )),
+                cx,
+            );
+            assert_eq!(s.state.sidebar_width, Some(320.));
+            s.save_now();
+        });
+        assert_eq!(
+            LayoutStore::load(path.clone()).state.sidebar_width,
+            Some(320.)
+        );
+        store.update(cx, |s, cx| {
+            s.reset_sidebar_width(cx);
+            assert_eq!(s.state.sidebar_width, None);
+        });
     }
 }

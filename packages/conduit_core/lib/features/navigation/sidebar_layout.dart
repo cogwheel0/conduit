@@ -26,10 +26,50 @@ const double sidebarTabletResizeStep = 20.0;
 /// By the shortest side, so an iPad pins it in both orientations, a phone
 /// in landscape keeps the drawer, and an iPad Split View or Slide Over
 /// window narrower than the breakpoint falls back to the drawer.
+///
+/// A [foldablePhone] pins it only on its inner display in landscape, half
+/// open like a book included; held upright, the inner display keeps the
+/// drawer, which opens beside the content at a sidebar's width.
 bool usesPersistentTabletSidebarFor({
   required double width,
   required double height,
-}) => math.min(width, height) >= persistentSidebarBreakpoint;
+  bool foldablePhone = false,
+}) =>
+    math.min(width, height) >= persistentSidebarBreakpoint &&
+    !(foldablePhone && height > width);
+
+/// Where a pinned sidebar and the content meet across a fold that runs from
+/// the top of the window to the bottom, as on a device half open like a
+/// book.
+///
+/// They meet on the fold's centre line, so the divider lies on the crease,
+/// and each keeps its content out of its half of the fold: the sidebar's
+/// content is [sidebarWidth] wide, its surface reaches [paneWidth], and the
+/// content keeps [contentInset] clear beside it.
+typedef SidebarFoldSplit = ({
+  double sidebarWidth,
+  double paneWidth,
+  double contentInset,
+});
+
+/// The split for a fold from [foldStart] to [foldEnd], measured from the
+/// sidebar's edge of a window [viewportWidth] wide, or null when the fold
+/// leaves no room on one of its sides.
+SidebarFoldSplit? sidebarFoldSplitFor({
+  required double viewportWidth,
+  required double foldStart,
+  required double foldEnd,
+}) {
+  if (foldStart <= 0 || foldEnd >= viewportWidth || foldEnd < foldStart) {
+    return null;
+  }
+  final half = (foldEnd - foldStart) / 2;
+  return (
+    sidebarWidth: foldStart,
+    paneWidth: foldStart + half,
+    contentInset: half,
+  );
+}
 
 /// The widths a pinned sidebar may take.
 final class SidebarTabletWidthRange {

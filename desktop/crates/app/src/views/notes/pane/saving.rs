@@ -1,0 +1,393 @@
+//! NotePane's saving: edits, saves, retries, leaving and quitting, moved out of pane.rs whole.
+
+use super::*;
+
+impl NotePane {
+    /// An edit: Edited now, saved after a pause.
+    pub(super) fn edited(&mut self, cx: &mut Context<Self>) {
+        if self.load != Load::Ready || self.refused.is_some() {
+            return;
+        }
+        if !self.dirty(cx) {
+            if self.save == SaveState::Edited {
+                self.save = SaveState::Saved;
+                cx.notify();
+            }
+            return;
+        }
+        if self.save != SaveState::Saving {
+            self.save = SaveState::Edited;
+        }
+        self._debounce = Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                cx.background_executor().timer(SAVE_DELAY).await;
+                let _ = this.update(cx, |this, cx| {
+                    this._debounce = None;
+                    this.save_now(cx);
+                });
+            }),
+        );
+        cx.notify();
+    }
+
+    /// Saves now what differs from the server's copy.
+    pub fn save_now(&mut self, cx: &mut Context<Self>) {
+        self._debounce = None;
+        // This save is the retry any failed one waited for.
+        self.retrying = false;
+        if self.hold {
+            return;
+        }
+        // Opened under another account than the one active now: its text is
+        // held, not sent, so it never reaches the other account (which may
+        // hold the same note, shared with it). A list being read again names
+        // nobody: no change.
+        let active = self.stores.accounts.read(cx).active().map(|a| a.id.clone());
+        if self.opened_under.is_some() && active.is_some() && active != self.opened_under {
+            self.held_for_account = true;
+        }
+        // Held for its account: nothing is sent until that account is back
+        // (those waiting for a save are not kept waiting for it).
+        if self.held_for_account {
+            self.settle(cx);
+            return;
+        }
+        if self.load != Load::Ready
+            || self.refused.is_some()
+            || !self.detail.as_ref().is_some_and(|d| d.summary.can_edit)
+        {
+            self.settle(cx);
+            return;
+        }
+        if self.saving_rev.is_some() {
+            self.save_again = true;
+            return;
+        }
+        if !self.dirty(cx) {
+            if self.save != SaveState::Saved {
+                self.save = SaveState::Saved;
+                cx.notify();
+            }
+            self.settle(cx);
+            return;
+        }
+        let ops = self.editor.read(cx).ops();
+        let title = self.resolved_title(cx);
+        let revision = self.editor.read(cx).revision();
+        self.saving_rev = Some((revision, title.clone()));
+        self.save = SaveState::Saving;
+        cx.notify();
+        let call = self.rpc.call::<methods::NotesSave>(&NoteSave {
+            id: Some(self.id.clone()),
+            title: title.clone(),
+            ops: Some(ops.clone()),
+            markdown: None,
+            page_id: Some(self.page_id.clone()),
+            base_ops: Some(self.base_ops.clone()),
+            account_id: self.opened_under.clone(),
+        });
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |this, cx| this.saved(result, ops, title, revision, cx));
+        })
+        .detach();
+    }
+
+    pub(super) fn saved(
+        &mut self,
+        result: Result<NoteDetail, RpcError>,
+        ops: Vec<Value>,
+        title: String,
+        revision: u64,
+        cx: &mut Context<Self>,
+    ) {
+        self.saving_rev = None;
+        self.last_own_save = Some(Instant::now());
+        match result {
+            Ok(detail) => {
+                self.saves_landed += 1;
+                if detail.recovered_from.is_some() {
+                    self.recovered = true;
+                }
+                self.follow_id(&detail.summary.id, cx);
+                self.saved_ops = ops;
+                self.saved_title = title;
+                self.base_ops = detail.ops.clone();
+                // Files the stored page gained meanwhile (a recording
+                // attached) show as cards, as the phone's editor puts them
+                // in: those the save kept that it did not send.
+                let sent: Vec<String> = Doc::from_ops(&self.saved_ops)
+                    .blocks
+                    .iter()
+                    .filter_map(|b| b.file_link().map(|f| f.id))
+                    .collect();
+                let stored = Doc::from_ops(&detail.ops);
+                let gained: Vec<FileLink> = stored
+                    .blocks
+                    .iter()
+                    .filter_map(|b| b.file_link())
+                    .filter(|f| !sent.contains(&f.id))
+                    .collect();
+                self.detail = Some(detail);
+                self.playable_changed(cx);
+                self.save = SaveState::Saved;
+                if !gained.is_empty() {
+                    self.editor.update(cx, |e, cx| e.append_cards(&gained, cx));
+                }
+                let _ = revision;
+                if self.dirty(cx) {
+                    self.save = SaveState::Edited;
+                    self.save_again = true;
+                }
+            }
+            Err(e) if is_refusal(&e, "readOnly") => {
+                self.refused = Some(Refusal::ReadOnly);
+                self.refusal_offered = false;
+                self.editor.update(cx, |e, cx| e.set_read_only(true, cx));
+                self.save = SaveState::Failed;
+                self.save_again = false;
+            }
+            Err(e) if is_reason(&e, "account") => {
+                // Opened under an account no longer active: the text never
+                // goes to the next one. It stays here, unsaved, until its own
+                // account is back ([`Self::held_for_account`]). A refusal
+                // answered once that account is back already (sent while the
+                // other was active) is tried again, as a failed save is.
+                log::warn!("notes.save: {e}");
+                self.save = SaveState::Failed;
+                self.save_again = false;
+                let active = self.stores.accounts.read(cx).active().map(|a| a.id.clone());
+                if active.is_some() && active == self.opened_under {
+                    self.retry_later(cx);
+                } else {
+                    self.held_for_account = true;
+                }
+            }
+            Err(e) if is_refusal(&e, "page") => {
+                self.refused = Some(Refusal::PageMissing);
+                self.refusal_offered = false;
+                self.editor.update(cx, |e, cx| e.set_read_only(true, cx));
+                self.save = SaveState::Failed;
+                self.save_again = false;
+            }
+            Err(e) => {
+                log::warn!("notes.save: {e}");
+                self.save = SaveState::Failed;
+                self.retry_later(cx);
+            }
+        }
+        cx.notify();
+        if std::mem::take(&mut self.save_again) {
+            self.save_now(cx);
+        } else {
+            self.settle(cx);
+        }
+    }
+
+    /// A failed save is tried again after a while (or on the next edit);
+    /// soon while Quit waits on it, within Quit's wait.
+    pub(super) fn retry_later(&mut self, cx: &mut Context<Self>) {
+        let delay = if self.quit_waiters.is_empty() {
+            RETRY_DELAY
+        } else {
+            QUIT_RETRY_DELAY
+        };
+        self.retry_after(delay, cx);
+    }
+
+    /// [`Self::retry_later`], after `delay`. Quit waits for the retry (its
+    /// text is not saved yet).
+    pub(super) fn retry_after(&mut self, delay: Duration, cx: &mut Context<Self>) {
+        self.retrying = true;
+        self._debounce = Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                cx.background_executor().timer(delay).await;
+                let _ = this.update(cx, |this, cx| {
+                    this._debounce = None;
+                    this.save_now(cx);
+                });
+            }),
+        );
+    }
+
+    /// Nothing is saving: those waiting for it hear so.
+    pub(super) fn settle(&mut self, cx: &mut Context<Self>) {
+        if self.saving_rev.is_some() {
+            return;
+        }
+        for waiter in self.waiters.drain(..) {
+            let _ = waiter.send(());
+        }
+        // A failed save still to be tried again keeps Quit waiting too
+        // (within its wait).
+        if !self.audio_pending() && !self.retrying {
+            for waiter in self.quit_waiters.drain(..) {
+                let _ = waiter.send(());
+            }
+        }
+        cx.emit(PaneEvent::Settled);
+    }
+
+    /// Resolves once the dictation run has ended (at once with none).
+    pub(super) fn run_ended(&mut self) -> futures::channel::oneshot::Receiver<()> {
+        let (tx, rx) = futures::channel::oneshot::channel();
+        if self.run.is_some() {
+            self.run_waiters.push(tx);
+        } else {
+            let _ = tx.send(());
+        }
+        rx
+    }
+
+    /// The dictation run is over: no later words land in the text, and those
+    /// waiting for its end hear so.
+    pub(super) fn end_run(&mut self) {
+        self.run = None;
+        for waiter in self.run_waiters.drain(..) {
+            let _ = waiter.send(());
+        }
+    }
+
+    /// A recording or dictation still to come in, or a recording on its way
+    /// to conduitd.
+    pub(super) fn audio_pending(&self) -> bool {
+        self.recorder.is_some() || self.run.is_some() || self.recordings_out > 0
+    }
+
+    /// Quit: the note is left (a recording and dictation end), what is
+    /// unsaved is saved, and the future resolves once that has landed and
+    /// the recording's audio or the dictation's last words are in.
+    pub fn finish_for_quit(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> impl std::future::Future<Output = ()> + use<> {
+        let (tx, rx) = futures::channel::oneshot::channel();
+        self.quit_waiters.push(tx);
+        self.leave(cx);
+        async move {
+            let _ = rx.await;
+        }
+    }
+
+    /// Saves now; resolves once the save has landed (or there was nothing
+    /// to save).
+    pub fn flush(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> impl std::future::Future<Output = ()> + use<> {
+        let (tx, rx) = futures::channel::oneshot::channel();
+        self.waiters.push(tx);
+        self.save_now(cx);
+        async move {
+            let _ = rx.await;
+        }
+    }
+
+    /// The note is left (another note or area shown): dictation and a
+    /// recording end, and what is unsaved is saved.
+    /// Shown again after it was left (its save still out): no longer
+    /// leaving.
+    pub fn shown_again(&mut self, cx: &mut Context<Self>) {
+        self.leaving = false;
+        cx.notify();
+    }
+
+    pub fn leave(&mut self, cx: &mut Context<Self>) {
+        self.leaving = true;
+        // A pane whose save is still out stays alive a while after it is
+        // left: its recording stops now, not when the pane goes.
+        self.stop_audio(cx);
+        if self.dictation.read(cx).is_active() {
+            self.dictation.update(cx, |d, cx| d.stop(cx));
+        }
+        if let Some(recorder) = &self.recorder {
+            recorder.update(cx, |r, cx| r.stop(cx));
+        }
+        self.save_now(cx);
+    }
+
+    /// The player lets go of its recording: playing stops, and a download
+    /// still out is dropped with it (its answer finds no recording held).
+    pub(super) fn stop_audio(&mut self, cx: &mut Context<Self>) {
+        if self.audio.read(cx).current_key().is_some() {
+            self.audio.update(cx, |a, cx| a.stop(cx));
+        }
+    }
+
+    /// The user deleted this note here: what was not saved yet goes with
+    /// it (it is not kept as a new note, as a note deleted elsewhere is).
+    pub fn forget_edits(&mut self, cx: &mut Context<Self>) {
+        self._debounce = None;
+        self.retrying = false;
+        self.hold = true;
+        self.refused = None;
+        self.saved_ops = self.editor.read(cx).ops();
+        self.saved_title = self.resolved_title(cx);
+        self.save = SaveState::Saved;
+        self.settle(cx);
+    }
+
+    /// Save as My Own Note: the refused text becomes a note of its own,
+    /// which opens.
+    pub fn save_as_own_note(&mut self, cx: &mut Context<Self>) {
+        // Made only under the account the note was opened under.
+        if !self.account_active(cx) {
+            return;
+        }
+        let ops = self.editor.read(cx).ops();
+        let title = self.resolved_title(cx);
+        let call = self.rpc.call::<methods::NotesSave>(&NoteSave {
+            id: None,
+            title,
+            ops: Some(ops),
+            markdown: None,
+            page_id: None,
+            base_ops: None,
+            account_id: self.opened_under.clone(),
+        });
+        let stores = self.stores.clone();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |this, cx| match result {
+                Ok(detail) => {
+                    // The draft is kept: nothing is left to save here.
+                    this.refused = None;
+                    this.saved_ops = this.editor.read(cx).ops();
+                    this.settle(cx);
+                    let id = detail.summary.id;
+                    stores.navigation.update(cx, |n, cx| {
+                        n.open_item(crate::stores::navigation::AreaItem::Note(id), cx)
+                    });
+                }
+                // Refused as another account's (conduitd switched before this
+                // window heard): the draft stays held, offered again under
+                // its own account.
+                Err(e) if is_reason(&e, "account") => {
+                    log::warn!("notes.save (own note): {e}");
+                    this.refusal_offered = false;
+                }
+                Err(e) => {
+                    log::warn!("notes.save (own note): {e}");
+                    let text = cx.l10n().error_message();
+                    stores
+                        .toasts
+                        .update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Discard Changes: the refused text goes; the note shows as stored.
+    pub fn discard_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refused = None;
+        self.save = SaveState::Saved;
+        let page = self.page_id.clone();
+        self.set_load(Load::Loading, cx);
+        self.open_page(Some(page), window, cx);
+        self.settle(cx);
+        cx.notify();
+    }
+
+    // ── Pages ───────────────────────────────────────────────────────────
+}

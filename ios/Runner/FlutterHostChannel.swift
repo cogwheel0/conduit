@@ -77,6 +77,19 @@ extension FlutterHostChannel where Message == String {
   }
 }
 
+extension FlutterHostChannel where Message == Data {
+  /// `conduit/protocol/bytes`: byte frames, on the binary codec.
+  static func bytes(_ messenger: FlutterBinaryMessenger) -> FlutterHostChannel<Data> {
+    FlutterHostChannel(
+      name: "conduit/protocol/bytes",
+      messenger: messenger,
+      codec: FlutterBinaryCodec.sharedInstance(),
+      encode: { $0 },
+      decode: { $0 as? Data }
+    )
+  }
+}
+
 extension JSONValue {
   /// What the standard codec carries: nil, NSNumber, String, arrays and maps.
   fileprivate var standardCodecValue: Any {

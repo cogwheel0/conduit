@@ -40,7 +40,7 @@ const FALLBACK: [u32; 6] = [0x8b5cf6, 0x0ea5e9, 0xf97316, 0x10b981, 0xec4899, 0x
 pub fn parse_color(hex: &str) -> Hsla {
     let value = hex
         .strip_prefix('#')
-        .filter(|h| h.len() == 6)
+        .filter(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()))
         .and_then(|h| u32::from_str_radix(h, 16).ok())
         .unwrap_or(0x8b5cf6);
     gpui_kit::rgb(value).into()
@@ -346,5 +346,60 @@ mod tests {
         assert_eq!(classic_shape("blobatar:v1:droplet"), "drop");
         assert_eq!(classic_shape("blobatar:v1:mystery"), "squircle");
         assert_eq!(classic_shape("cloud"), "cloud");
+    }
+
+    /// The core's shared cases (`hermes_bot_faces.json`, the core's
+    /// `hermesBotFace`, `hermesBotFaceColor`, `hermesBotFaceIsDark` and
+    /// `hermesRoomMemberFaceColor`).
+    #[test]
+    fn the_core_shared_face_cases() {
+        use crate::shared_cases::{cases, cases_at, same, str_at, verdict};
+
+        let rgb =
+            |hex: &str| -> Hsla { gpui_kit::rgb(u32::from_str_radix(hex, 16).unwrap()).into() };
+        let results = cases("hermes_bot_faces.json")
+            .iter()
+            .map(|case| {
+                let f = case.take(&["shape", "color", "face", "rgb", "dark"]);
+                let shape = str_at(f, "shape").unwrap();
+                let color = parse_color(str_at(f, "color").unwrap());
+                // The shape [`paint_face`] draws: its six, else the circle.
+                let drawn = match classic_shape(shape) {
+                    s @ ("squircle" | "pill" | "triangle" | "hexagon" | "cloud" | "drop") => s,
+                    _ => "circle",
+                };
+                let got = (drawn, color, luminance(color) < 0.22);
+                let want = (
+                    str_at(f, "face").unwrap(),
+                    rgb(str_at(f, "rgb").unwrap()),
+                    f["dark"].as_bool().unwrap(),
+                );
+                (case.name.clone(), same(got, want))
+            })
+            .collect();
+        verdict("hermes_bot_faces.json", results, &[]);
+
+        let store = HermesRoomsStore::default();
+        let results = cases_at("hermes_bot_faces.json", "members")
+            .iter()
+            .map(|case| {
+                let f = case.take(&["profile", "rgb"]);
+                let member = HermesRoomMemberDto {
+                    member_id: "m".into(),
+                    profile: str_at(f, "profile").unwrap().into(),
+                    handle: String::new(),
+                    name: String::new(),
+                };
+                let face = member_face(&member, &store);
+                (
+                    case.name.clone(),
+                    same(
+                        (face.shape.as_str(), face.color),
+                        ("squircle", rgb(str_at(f, "rgb").unwrap())),
+                    ),
+                )
+            })
+            .collect();
+        verdict("hermes_bot_faces.json (members)", results, &[]);
     }
 }

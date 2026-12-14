@@ -16,6 +16,17 @@ class VoiceTranscriptEvent {
   final bool isFinal;
 }
 
+/// Thrown when Android's on-device speech recognizer fails while Power saving
+/// mode is active, so the voice-call UI can explain the likely cause.
+final class VoiceInputPowerSaveException implements Exception {
+  const VoiceInputPowerSaveException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Base class for all text-to-speech events.
 sealed class TtsEvent {
   const TtsEvent();

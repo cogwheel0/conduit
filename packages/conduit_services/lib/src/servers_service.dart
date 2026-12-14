@@ -6,6 +6,7 @@ import 'package:conduit_core/auth/proxy_renewal.dart';
 import 'package:conduit_core/auth/proxy_session.dart'
     show mergeCapturedProxyCookiesIntoHeaders;
 import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
@@ -116,6 +117,9 @@ final class ServersService {
         name: name,
         url: url,
         allowSelfSignedCertificates: draft.allowSelfSignedCertificates,
+        tailscaleRouting: ServerTailscaleRouting.fromStorage(
+          draft.tailscaleRouting,
+        ),
         customHeaders: draft.customHeaders ?? existing.customHeaders,
         mtlsCertificateChainPem: draft.clearMutualTls
             ? null
@@ -277,6 +281,7 @@ final class ServersService {
     label: endpoint.label,
     inUse: inUse,
     allowSelfSignedCertificates: endpoint.allowSelfSignedCertificates,
+    tailscaleRouting: endpoint.tailscaleRouting.storageValue,
     customHeaderNames: [
       for (final name in endpoint.customHeaders.keys)
         if (!isCapturedSessionHeader(name)) name,
@@ -326,7 +331,10 @@ final class ServersService {
     // to: resolved first (the probe carries no header), so a saved address
     // reached again by its host alone keeps its values.
     if (formatted != null && !core.hasExplicitHttpScheme(form.url)) {
-      formatted = await core.upgradeSchemeLessServerUrl(formatted);
+      formatted = await core.upgradeSchemeLessServerUrl(
+        formatted,
+        routing: ServerTailscaleRouting.fromStorage(form.tailscaleRouting),
+      );
     }
     final draft = _draftFor(saved, resolvedUrl: formatted);
     draft
@@ -336,7 +344,10 @@ final class ServersService {
       // otherwise, and send those values over plain http).
       ..url = formatted ?? form.url
       ..label = form.label
-      ..allowSelfSigned = form.allowSelfSignedCertificates;
+      ..allowSelfSigned = form.allowSelfSignedCertificates
+      ..tailscaleRouting = ServerTailscaleRouting.fromStorage(
+        form.tailscaleRouting,
+      );
 
     // Headers in the form's order, each against those before it.
     final kept = draft.headers;
@@ -964,6 +975,7 @@ final class ServersService {
     isActive: activeId == null ? config.isActive : config.id == activeId,
     lastConnectedMs: config.lastConnected?.millisecondsSinceEpoch,
     allowSelfSignedCertificates: config.allowSelfSignedCertificates,
+    tailscaleRouting: config.tailscaleRouting.storageValue,
     hasMutualTlsCredentials: config.hasMutualTlsCredentials,
     mtlsCertificateLabel: config.mtlsCertificateLabel,
     mtlsPrivateKeyLabel: config.mtlsPrivateKeyLabel,

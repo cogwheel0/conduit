@@ -6,6 +6,11 @@ import 'dart:io';
 
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/providers/app_providers.dart'
+    show
+        activeChatIdsProvider,
+        activeConversationProvider,
+        loadConversationProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -253,6 +258,84 @@ void main() {
     expect(owui.chats.stored[copy.chatId]?['title'], 'Clone of Glaze test');
     final detail = await chats.get(copy.chatId);
     expect(detail?.summary.title, 'Clone of Glaze test');
+  });
+
+  test('Duplicate is refused while the chat answers, as the app reports '
+      'it', () async {
+    await signIn();
+    await answeredChat();
+    // An answer the app runs, or one the server says runs elsewhere: the
+    // turns here never see it.
+    runtime.container.read(activeChatIdsProvider.notifier).setActive(chatId);
+    final before = owui.chats.stored.length;
+
+    await expectLater(
+      chats.clone(chatId),
+      throwsA(
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+            .having((e) => e.args['reason'], 'reason', 'responseRunning'),
+      ),
+    );
+    expect(owui.chats.stored.length, before);
+  });
+
+  test('a move of the open chat reaches the chat the app shows', () async {
+    await signIn();
+    await answeredChat();
+    final open = await runtime.container.read(
+      loadConversationProvider(chatId).future,
+    );
+    runtime.container.read(activeConversationProvider.notifier).set(open);
+
+    await chats.move(const MoveChat(chatId: chatId, folderId: 'folder-kiln'));
+
+    expect(owui.chats.stored[chatId]?['folder_id'], 'folder-kiln');
+    expect(
+      runtime.container.read(activeConversationProvider)?.folderId,
+      'folder-kiln',
+    );
+  });
+
+  test('a pin of the open chat reaches the chat the app shows, and the '
+      'chat as it is read', () async {
+    await signIn();
+    await answeredChat();
+    final open = await runtime.container.read(
+      loadConversationProvider(chatId).future,
+    );
+    runtime.container.read(activeConversationProvider.notifier).set(open);
+
+    await chats.setPinned(chatId, value: true);
+
+    expect(owui.chats.stored[chatId]?['pinned'], isTrue);
+    expect(runtime.container.read(activeConversationProvider)?.pinned, isTrue);
+    expect((await chats.get(chatId))?.summary.pinned, isTrue);
+  });
+
+  test('an unarchive of the open chat reaches the chat the app shows, and '
+      'the chat as it is read', () async {
+    await signIn();
+    await answeredChat(pull: false);
+    owui.chats.stored[chatId]!['archived'] = true;
+    await runtime.container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(chatId);
+    final open = await runtime.container.read(
+      loadConversationProvider(chatId).future,
+    );
+    runtime.container
+        .read(activeConversationProvider.notifier)
+        .set(open.copyWith(archived: true));
+
+    await chats.setArchived(chatId, value: false);
+
+    expect(owui.chats.stored[chatId]?['archived'], isFalse);
+    expect(
+      runtime.container.read(activeConversationProvider)?.archived,
+      isFalse,
+    );
+    expect((await chats.get(chatId))?.summary.archived, isFalse);
   });
 
   test('an edit whose chat is read after the account changed is refused, '

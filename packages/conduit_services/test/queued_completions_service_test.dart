@@ -1,13 +1,21 @@
 @TestOn('vm')
 library;
 
+import 'dart:convert';
+
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/models/model.dart' as core;
+import 'package:conduit_core/models/openwebui_chat_settings.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/queued_completions_service.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -22,6 +30,28 @@ final class _Online extends Notifier<bool> {
 
 final _online = NotifierProvider<_Online, bool>(_Online.new);
 
+const _refusing = core.Model(
+  id: 'refusing-model',
+  name: 'Refusing',
+  capabilities: <String, dynamic>{'reasoning_effort': false},
+);
+
+/// Advertises no reasoning effort: it is sent only the picker's.
+const _plain = core.Model(id: 'plain-model', name: 'Plain');
+
+/// Advertises reasoning effort: it is sent the chat's over the picker's.
+const _reasoner = core.Model(id: 'gpt-5', name: 'GPT-5');
+
+final class _Listed extends Models {
+  @override
+  Future<List<core.Model>> build() async => const [_refusing, _plain, _reasoner];
+}
+
+final class _NoneSelected extends SelectedModel {
+  @override
+  core.Model? build() => null;
+}
+
 /// Answers waiting in the outbox, as the daemon shows them: what each
 /// shows on `chats.get`, and when a chat's queued answers change.
 void main() {
@@ -33,10 +63,16 @@ void main() {
 
   setUp(() {
     db = AppDatabase(NativeDatabase.memory());
+    PreferencesStore.debugReset();
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
     container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWith((ref) => db),
         isOnlineProvider.overrideWith((ref) => ref.watch(_online)),
+        modelsProvider.overrideWith(_Listed.new),
+        selectedModelProvider.overrideWith(_NoneSelected.new),
+        // Signed out: no model holds a pick of its own.
+        apiServiceProvider.overrideWithValue(null),
       ],
     );
     events = EventBus();
@@ -50,6 +86,7 @@ void main() {
     queued.dispose();
     container.dispose();
     await db.close();
+    PreferencesStore.debugReset();
   });
 
   Future<int> enqueue(OutboxKind kind, {Map<String, dynamic>? payload}) =>
@@ -149,4 +186,68 @@ void main() {
     await settle();
     expect(queued.isQueued('c1', 'a1'), isFalse);
   });
+
+  // Issue #779's recovery, as the phone's answer offers it: the error names
+  // the parameter, and the request was sent an effort the model takes,
+  // frozen in it or saved on the chat since.
+  for (final (name, model, frozenChat, frozenPick, savedNow, offered)
+      in <(String, core.Model, String?, String?, String?, bool)>[
+        ('a model that refuses it', _refusing, 'high', 'high', null, false),
+        ('a plain model, sent only the chat\'s', _plain, 'high', null, null,
+            false),
+        ('a plain model, sent its pick', _plain, null, 'high', null, true),
+        ('an advertising model', _reasoner, 'high', null, null, true),
+        ('a chat that saved one since', _reasoner, null, null, 'high', true),
+        ('nothing frozen or saved', _reasoner, null, null, null, false),
+      ]) {
+    test('Retry Without Reasoning Effort for $name: $offered', () async {
+      await container.read(modelsProvider.future);
+      await db.into(db.chats).insert(
+        ChatsCompanion.insert(
+          id: 'c1',
+          title: 'Ferns',
+          createdAt: 1,
+          updatedAt: 1,
+          bodySynced: const Value(true),
+          rawExtra: Value(
+            jsonEncode(<String, dynamic>{
+              'params': <String, dynamic>{'reasoning_effort': ?savedNow},
+            }),
+          ),
+        ),
+      );
+      await db.into(db.messages).insert(
+        MessagesCompanion.insert(
+          id: 'a1',
+          chatId: 'c1',
+          role: 'assistant',
+          content: '',
+          model: Value(model.id),
+          createdAt: 1,
+          orderIndex: 1,
+          payload: '{}',
+        ),
+      );
+      final seq = await enqueue(
+        OutboxKind.requestCompletion,
+        payload: RequestCompletionPayload(
+          assistantMessageId: 'a1',
+          model: model.id,
+          chatSettings: OpenWebUiChatSettingsSnapshot(
+            params: <String, dynamic>{'reasoning_effort': ?frozenChat},
+            reasoningEffort: frozenPick,
+          ),
+        ).toJson(),
+      );
+      await db.outboxDao.markParked(
+        seq,
+        error: 'Upstream rejected reasoning_effort',
+      );
+      await settle();
+
+      final shown = await queued.forChat('c1');
+      expect(shown['a1']?.failed, isTrue);
+      expect(shown['a1']?.reasoningEffortRejected, offered);
+    });
+  }
 }

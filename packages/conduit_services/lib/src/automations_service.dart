@@ -143,6 +143,7 @@ final class AutomationsService {
     // soon.
     await _settle(const Duration(seconds: 2));
     final terminals = await _terminalsSoon();
+    await _hearAgentOf(task, terminals, owner);
     _stillCurrent(owner);
     return _detailOf(task, terminals: terminals);
   }
@@ -157,6 +158,148 @@ final class AutomationsService {
     } on Object {
       return null;
     }
+  }
+
+  /// The coding agents tasks run, by id, as their terminals list them for
+  /// tasks: the editor's own source, so a task's page, the list and the
+  /// editor name an agent as the editor's picker does (`Codex · gpt-5.1`,
+  /// where an Open WebUI 0.13.4 id holds only `gpt-5-1`). One account's
+  /// only: another's starts empty.
+  _HeardAgents? _heardAgents;
+
+  /// How many failed lookups (a timeout, an unreachable terminal, a
+  /// refused request) an agent's id gets before the list stops asking for
+  /// it, for one account: its id-built name stands then.
+  static const _agentLookupTries = 3;
+
+  /// What has been heard for [owner], emptied when [owner] is another
+  /// account than the one heard for; null once [owner] is not signed in.
+  _HeardAgents? _heardFor(AutomationsOwner owner) {
+    if (!_notifier.isCurrentOwner(owner)) return null;
+    final held = _heardAgents;
+    if (held != null && _notifier.isCurrentOwner(held.owner)) return held;
+    return _heardAgents = _HeardAgents(owner);
+  }
+
+  /// What has been heard for the account signed in now.
+  _HeardAgents? _heardNow() {
+    final owner = _notifier.captureOwner();
+    return owner == null ? null : _heardFor(owner);
+  }
+
+  /// Keeps [agents] for [owner]. Whichever lookup learned a name (the
+  /// list's, a task's page, the editor), the windows read the list again
+  /// to show it; one that changed nothing sends nothing, so that reading
+  /// never loops.
+  void _heard(AutomationsOwner owner, Iterable<Model>? agents) {
+    final heard = _heardFor(owner);
+    if (heard == null) return;
+    var changed = false;
+    for (final agent in agents ?? const <Model>[]) {
+      if (isTerminalAgentModel(agent) && heard.agents[agent.id] != agent) {
+        heard.agents[agent.id] = agent;
+        changed = true;
+      }
+    }
+    if (changed) _events?.emit(ConduitEventSpecs.automationsChanged, null);
+  }
+
+  /// [modelId]'s name, as its terminal lists the agent; until it has, as
+  /// its id names it.
+  String? _agentName(String modelId) {
+    final id = modelId.trim();
+    return _heardNow()?.agents[id]?.name ?? terminalAgentDisplayName(id);
+  }
+
+  TerminalAgentDto? _agentOf(String modelId, {String? terminalName}) {
+    final id = modelId.trim();
+    final listed = _heardNow()?.agents[id];
+    return terminalAgentDto(
+      id,
+      terminalName: terminalName,
+      model: listed == null ? null : terminalAgentModelName(listed),
+    );
+  }
+
+  /// Asks [task]'s terminal, for [owner] (captured before any wait), for
+  /// the agents it lists for tasks, as the editor does, a few seconds at
+  /// most. The request goes to [owner]'s own server with [owner]'s
+  /// credentials, and none goes once another account is signed in.
+  Future<_Lookup> _hearAgentOf(
+    Automation task,
+    List<TerminalServerInfo>? terminals,
+    AutomationsOwner owner,
+  ) async {
+    final id = task.modelId.trim();
+    final heard = _heardFor(owner);
+    if (heard == null || !isTerminalAgentModelId(id)) return _Lookup.skipped;
+    if (heard.agents.containsKey(id)) return _Lookup.heard;
+    final draft = AutomationDraft.edit(task);
+    final query = automationAgentQueryFor(
+      draft,
+      terminals,
+      cwd: draft.terminalCwd?.trim(),
+    );
+    if (query == null || !_container.read(automationAgentsSupportedProvider)) {
+      return _Lookup.skipped;
+    }
+    try {
+      final agents = await _notifier
+          .terminalAgents(
+            owner: owner,
+            terminalId: query.terminalId,
+            terminalName: query.terminalName,
+            cwd: query.cwd,
+            automationId: query.automationId,
+          )
+          .timeout(const Duration(seconds: 5));
+      _heard(owner, agents);
+      return (_heardFor(owner)?.agents.containsKey(id) ?? false)
+          ? _Lookup.heard
+          : _Lookup.notListed;
+    } on AutomationsOwnerChangedException {
+      return _Lookup.skipped;
+    } on Object {
+      return _Lookup.failed;
+    }
+  }
+
+  /// The list's agents not heard yet, asked of their terminals for the
+  /// account the list is for (captured now, before any wait); the windows
+  /// read the list again when any arrives. An agent its terminal answered
+  /// for is not asked again; one whose lookup failed is, by a later list,
+  /// up to [_agentLookupTries] failures.
+  void _hearListedAgents(List<Automation> tasks) {
+    final owner = _notifier.captureOwner();
+    if (owner == null) return;
+    final heard = _heardFor(owner);
+    if (heard == null) return;
+    // One lookup per agent for this read, however many tasks run it.
+    final asking = <Automation>[];
+    for (final task in tasks) {
+      final id = task.modelId.trim();
+      if (!heard.askable(id, _agentLookupTries)) continue;
+      heard.asking.add(id);
+      asking.add(task);
+    }
+    if (asking.isEmpty) return;
+    unawaited(() async {
+      final terminals = await _terminalsSoon();
+      for (final task in asking) {
+        final id = task.modelId.trim();
+        final result = await _hearAgentOf(task, terminals, owner);
+        heard.asking.remove(id);
+        switch (result) {
+          case _Lookup.notListed:
+            heard.settled.add(id);
+          case _Lookup.failed:
+            heard.failures[id] = (heard.failures[id] ?? 0) + 1;
+          case _Lookup.heard:
+          case _Lookup.skipped:
+            break;
+        }
+      }
+    }());
   }
 
   Future<AutomationRuns> runs(AutomationRunsQuery query) async {
@@ -369,6 +512,7 @@ final class AutomationsService {
     // editor answers only while it is still open for the account that
     // opened it, with that account's lists.
     _heldAfterWait(token, editor);
+    _heard(editor.owner, editor._agentsValue?.asData?.value);
     final now = editor.optionsFor(draft);
     return AutomationEditor(
       token: token,
@@ -377,7 +521,7 @@ final class AutomationsService {
       models: _modelOptions(now.models),
       terminals: _terminalOptions(now.terminals),
       agentsUnknown: now.agentsUnknown,
-      agentName: terminalAgentDisplayName(draft.modelId.trim()),
+      agentName: _agentName(draft.modelId),
       channels: now.channels == null
           ? null
           : [
@@ -662,6 +806,7 @@ final class AutomationsService {
 
   AutomationList _listOf(AsyncValue<AutomationsData> state) {
     final data = state.asData?.value;
+    if (data != null) _hearListedAgents(data.items);
     if (data == null) {
       final error = state.error;
       return AutomationList(
@@ -691,7 +836,7 @@ final class AutomationsService {
     nextRunAt: _ms(task.nextRunNs),
     lastRunAt: _ms(task.lastRun?.createdAtNs ?? task.lastRunAtNs),
     lastRunFailed: task.lastRun?.succeeded == false,
-    agent: terminalAgentDto(task.modelId.trim()),
+    agent: _agentOf(task.modelId),
   );
 
   AutomationDetail _detailOf(
@@ -719,11 +864,11 @@ final class AutomationsService {
               ?.where((m) => m.id == task.modelId)
               .map((m) => m.name)
               .firstOrNull ??
-          terminalAgentDisplayName(task.modelId.trim()),
+          _agentName(task.modelId),
       terminalId: opened.terminalId,
       terminalName: terminalName,
       workingDirectory: opened.terminalCwd,
-      agent: terminalAgentDto(task.modelId.trim(), terminalName: terminalName),
+      agent: _agentOf(task.modelId, terminalName: terminalName),
       target: task.target.isChannel ? 'channel' : 'chat',
       channelId: channelId,
       channelName: channels
@@ -876,19 +1021,19 @@ final class _TaskEditor {
   Future<void> _ask(AutomationAgentQuery query, int ticket) async {
     final automations = _container.read(automationsProvider.notifier);
     if (!automations.isCurrentOwner(owner)) return;
-    final api = _container.read(apiServiceProvider);
     AsyncValue<List<Model>?> answer;
     var failed = false;
-    if (!_container.read(automationAgentsSupportedProvider) || api == null) {
+    if (!_container.read(automationAgentsSupportedProvider)) {
       answer = const AsyncData<List<Model>?>(<Model>[]);
     } else {
       try {
+        // The editor's own account's server and credentials only.
         answer = AsyncData<List<Model>?>(
-          await api.getTerminalAgentModels(
+          await automations.terminalAgents(
+            owner: owner,
             terminalId: query.terminalId,
             terminalName: query.terminalName,
             cwd: query.cwd,
-            forAutomation: true,
             automationId: query.automationId,
           ),
         );
@@ -1014,4 +1159,34 @@ final class _TaskEditor {
             ? shown != AutomationsService._fieldsOf(opened)
             : draft.isChanged,
       );
+}
+
+/// What a lookup of a task's agent came to.
+enum _Lookup { heard, notListed, failed, skipped }
+
+/// The agents heard for one account, and where each id's lookup stands.
+final class _HeardAgents {
+  _HeardAgents(this.owner);
+
+  final AutomationsOwner owner;
+
+  /// By id, as their terminals list them.
+  final Map<String, Model> agents = <String, Model>{};
+
+  /// Ids a terminal answered for without listing them: not asked again.
+  final Set<String> settled = <String>{};
+
+  /// Failed lookups, by id.
+  final Map<String, int> failures = <String, int>{};
+
+  /// Ids a lookup is out for now.
+  final Set<String> asking = <String>{};
+
+  /// Whether [id] is an agent's that a list may ask its terminal for now.
+  bool askable(String id, int tries) =>
+      isTerminalAgentModelId(id) &&
+      !agents.containsKey(id) &&
+      !settled.contains(id) &&
+      !asking.contains(id) &&
+      (failures[id] ?? 0) < tries;
 }

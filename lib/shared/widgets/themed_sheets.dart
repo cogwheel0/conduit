@@ -51,7 +51,22 @@ class ThemedSheets {
   /// native controls.
   static bool isCoveredBySheet(BuildContext context) {
     final own = _SheetScope.tokenOf(context);
-    if (own == null) return _openSheets.isNotEmpty;
+    if (own == null) {
+      if (_openSheets.isEmpty) return false;
+      // The top route of the root navigator is above every sheet already
+      // shown: a page pushed over a sheet. Only a sheet still on its way,
+      // hidden for ahead of its route, covers it.
+      final route = ModalRoute.of(context);
+      if (route != null &&
+          route.isCurrent &&
+          identical(
+            route.navigator,
+            Navigator.maybeOf(context, rootNavigator: true),
+          )) {
+        return _openSheets.any((sheet) => !sheet.shown);
+      }
+      return true;
+    }
     final index = _openSheets.indexOf(own);
     if (index < 0) return false;
     // Root-navigator routes draw above nested ones, whenever they opened.
@@ -178,13 +193,16 @@ class ThemedSheets {
       side: outline,
     );
 
-    if (MediaQuery.disableAnimationsOf(context)) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    // The package's sheet routes span the whole window, across a fold too.
+    if (reduceMotion || _splitByFold(context)) {
       return _showTracked<T>(
         context: context,
         useRootNavigator: true,
         canPresent: canPresent,
         present: (coverage) => showModalBottomSheet<T>(
           context: context,
+          anchorPoint: popupAnchorOf(context),
           useRootNavigator: true,
           isScrollControlled: true,
           backgroundColor: backgroundColor,
@@ -192,7 +210,7 @@ class ThemedSheets {
           barrierLabel: barrierLabel,
           shape: platform == TargetPlatform.iOS ? glassShape : plainShape,
           clipBehavior: Clip.antiAlias,
-          sheetAnimationStyle: AnimationStyle.noAnimation,
+          sheetAnimationStyle: reduceMotion ? AnimationStyle.noAnimation : null,
           builder: (sheetContext) {
             final child = _SheetCoverageBoundary(
               coverage: coverage,
@@ -245,6 +263,21 @@ class ThemedSheets {
     );
   }
 
+  /// Whether a fold splits the window of the root navigator, where
+  /// [showAdaptive] opens its sheet.
+  static bool _splitByFold(BuildContext context) {
+    final mediaQuery = Navigator.of(
+      context,
+      rootNavigator: true,
+    ).context.getInheritedWidgetOfExactType<MediaQuery>()?.data;
+    if (mediaQuery == null) return false;
+    return DisplayFeatureSubScreen.subScreensInBounds(
+          Offset.zero & mediaQuery.size,
+          DisplayFeatureSubScreen.avoidBounds(mediaQuery),
+        ).length >
+        1;
+  }
+
   static Future<T?> showCustom<T>({
     required BuildContext context,
     required WidgetBuilder builder,
@@ -274,6 +307,7 @@ class ThemedSheets {
         if (PlatformUiCapabilities.usesNativeIOS26) {
           return CNBottomSheet.show<T>(
             context: context,
+            anchorPoint: popupAnchorOf(context),
             isScrollControlled: isScrollControlled,
             useSafeArea: useSafeArea,
             enableDrag: enableDrag,
@@ -291,6 +325,7 @@ class ThemedSheets {
         }
         return showModalBottomSheet<T>(
           context: context,
+          anchorPoint: popupAnchorOf(context),
           isScrollControlled: isScrollControlled,
           useSafeArea: useSafeArea,
           enableDrag: enableDrag,
@@ -347,6 +382,7 @@ class ThemedSheets {
         if (PlatformUiCapabilities.usesNativeIOS26) {
           return CNBottomSheet.show<T>(
             context: arguments.context,
+            anchorPoint: popupAnchorOf(arguments.context),
             useRootNavigator: arguments.useRootNavigator,
             isScrollControlled: arguments.isScrollControlled,
             isDismissible: arguments.isDismissible,
@@ -362,6 +398,7 @@ class ThemedSheets {
         }
         return showModalBottomSheet<T>(
           context: arguments.context,
+          anchorPoint: popupAnchorOf(arguments.context),
           useRootNavigator: arguments.useRootNavigator,
           isScrollControlled: arguments.isScrollControlled,
           isDismissible: arguments.isDismissible,
@@ -476,6 +513,10 @@ class _SheetCoverageToken {
   final VoidCallback _onClose;
   bool _closed = false;
 
+  /// Whether the sheet's route has been built: before, it is about to
+  /// cover whatever is on top.
+  bool shown = false;
+
   void close() {
     if (_closed) return;
     _closed = true;
@@ -494,6 +535,12 @@ class _SheetCoverageBoundary extends StatefulWidget {
 }
 
 class _SheetCoverageBoundaryState extends State<_SheetCoverageBoundary> {
+  @override
+  void initState() {
+    super.initState();
+    widget.coverage.shown = true;
+  }
+
   @override
   void dispose() {
     // Restoring covered platform views rebuilds their widgets. Disposal runs
@@ -626,6 +673,7 @@ class ConduitModalSheetHeader extends StatelessWidget {
     required this.title,
     required this.titleStyle,
     required this.onClose,
+    this.trailing,
     this.closeTooltip,
     this.onVerticalDragEnd,
   });
@@ -634,6 +682,7 @@ class ConduitModalSheetHeader extends StatelessWidget {
   final String title;
   final TextStyle titleStyle;
   final VoidCallback onClose;
+  final Widget? trailing;
   final String? closeTooltip;
   final GestureDragEndCallback? onVerticalDragEnd;
 
@@ -662,6 +711,10 @@ class ConduitModalSheetHeader extends StatelessWidget {
                     style: titleStyle,
                   ),
                 ),
+                if (trailing != null) ...[
+                  trailing!,
+                  const SizedBox(width: Spacing.xs),
+                ],
                 SheetCloseButton(
                   onPressed: onClose,
                   color: theme.textSecondary,

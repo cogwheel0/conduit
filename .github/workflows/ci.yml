@@ -15,88 +15,6 @@ permissions:
 # Flutter is the latest stable release (no version pin), so CI keeps up with
 # what developers install. pubspec.yaml's `environment` sets the floor.
 jobs:
-  computer-viewer:
-    name: Computer viewer
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: tool/computer_viewer
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: tool/computer_viewer/package-lock.json
-      - run: npm ci
-      - run: npm test
-      - run: npm run build
-      - name: Verify the shipped viewer bundle
-        run: git diff --exit-code -- ../../assets/computer
-
-  # The gate that matters most during the extraction: the mobile app must stay
-  # exactly as it was while code moves out from under it.
-  mobile:
-    name: Mobile app (analyze + test)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      # Building needs only the path dependencies under third_party/;
-      # openwebui-src/ and hermes-src/ are reference sources, a few hundred
-      # MB that no step reads. They fetch while Flutter installs.
-      - parallel:
-          - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-            with:
-              channel: 'stable'
-              cache: true
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
-      # One `pub get` at the workspace root resolves every member.
-      - run: flutter pub get
-      # Before anything runs the build hooks: package:sqlite3's hook
-      # downloads its library, and a bad download fails the step that
-      # happened to run the hooks first (see the action).
-      - uses: ./.github/actions/sqlite3-library
-      # Every workspace member with codegen, not only this job's own: a
-      # package is analyzed against the generated code of what it imports.
-      # Each member keeps its own build cache, and the app never waited on
-      # the packages' output, so the app and the packages generate side by
-      # side.
-      - parallel:
-          - name: Generate code (app)
-            run: dart run build_runner build
-          - name: Generate code (packages)
-            shell: bash
-            run: |
-              for dir in packages/* apps/*; do
-                if [ -f "$dir/pubspec.yaml" ] && grep -q '^  build_runner:' "$dir/pubspec.yaml"; then
-                  echo "::group::build_runner in $dir"
-                  (cd "$dir" && dart run build_runner build)
-                  echo "::endgroup::"
-                fi
-              done
-      - name: Enforce platform UI seam
-        run: dart tool/platform_ui_lint.dart --base-ref "${{ github.event.pull_request.base.sha || github.event.before }}"
-      # Analysis and the Dart tests each need only the generated code, so
-      # they run side by side; the job fails once both finish if either
-      # failed. The analyzer skips the test runner's temporary
-      # test/.shards_*/ entrypoints, as it does every dot-directory.
-      - parallel:
-          # Errors fail the job; warnings and infos do not yet. The app
-          # carries riverpod_lint findings from before this workflow existed
-          # (main has the same ones), which want their own clean-up. The
-          # packages below are clean and stay held to --fatal-infos.
-          - run: flutter analyze --no-fatal-warnings --no-fatal-infos
-          # Compiling and loading each test file separately was most of this
-          # step; the runner groups the files into a few entrypoints.
-          - run: dart run tool/run_test_shards.dart
-            timeout-minutes: 30
-
   # What a pull request changes, for the jobs below that run only when it
   # changes what they check. Pushes to main run them all. A required job
   # must skip (which passes) rather than be filtered out with `paths:`
@@ -111,13 +29,22 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
     outputs:
+      computer_viewer: ${{ steps.diff.outputs.computer_viewer }}
+      mobile: ${{ steps.diff.outputs.mobile }}
+      packages: ${{ steps.diff.outputs.packages }}
       android: ${{ steps.diff.outputs.android }}
       daemon: ${{ steps.diff.outputs.daemon }}
+      daemon_platform: ${{ steps.diff.outputs.daemon_platform }}
+      web_safety: ${{ steps.diff.outputs.web_safety }}
+      localization: ${{ steps.diff.outputs.localization }}
+      server_plugins: ${{ steps.diff.outputs.server_plugins }}
+      relay: ${{ steps.diff.outputs.relay }}
       swift: ${{ steps.diff.outputs.swift }}
       protocol_swift: ${{ steps.diff.outputs.protocol_swift }}
       theme_swift: ${{ steps.diff.outputs.theme_swift }}
       strings_swift: ${{ steps.diff.outputs.strings_swift }}
       screens_swift: ${{ steps.diff.outputs.screens_swift }}
+      tailscale_native: ${{ steps.diff.outputs.tailscale_native }}
       macos: ${{ steps.diff.outputs.macos }}
       full: ${{ steps.diff.outputs.full }}
     steps:
@@ -147,16 +74,124 @@ jobs:
           if [ "$into_main" = true ] || [ "$FULL" = true ]; then macos=true; fi
           # As tool/check_changed.dart names the jobs a branch needs.
           {
-            echo "android=$(touches android pigeons third_party pubspec.yaml pubspec.lock)"
-            echo "daemon=$(touches apps/daemon packages third_party pubspec.yaml pubspec.lock)"
+            echo "computer_viewer=$(touches tool/computer_viewer assets/computer)"
+            echo "mobile=$(touches lib ':(exclude)lib/l10n/desktop' test tool assets pigeons packages third_party .gitmodules pubspec.yaml pubspec.lock analysis_options.yaml build.yaml l10n.yaml .github/actions/sqlite3-library)"
+            echo "packages=$(touches packages apps/daemon third_party .gitmodules pubspec.yaml pubspec.lock tool/run_test_shards.dart assets/model_logos assets/release_notes desktop/crates/components/assets/themes/palettes.json ios/ConduitTheme/Sources/ConduitTheme/Generated.swift push/test-vectors .github/actions/sqlite3-library)"
+            echo "android=$(touches android native/tailscale pigeons third_party .gitmodules pubspec.yaml pubspec.lock push/test-vectors)"
+            echo "daemon=$(touches apps/daemon packages/conduit_core/lib packages/conduit_core/pubspec.yaml packages/conduit_core/build.yaml packages/conduit_services/lib packages/conduit_services/pubspec.yaml packages/conduit_protocol/lib packages/conduit_protocol/pubspec.yaml packages/conduit_protocol/build.yaml packages/conduit_markdown/lib packages/conduit_markdown/pubspec.yaml packages/conduit_ddgs/lib packages/conduit_ddgs/pubspec.yaml third_party .gitmodules pubspec.yaml pubspec.lock .github/actions/sqlite3-library)"
+            echo "daemon_platform=$(touches apps/daemon third_party .gitmodules pubspec.yaml pubspec.lock .github/actions/sqlite3-library)"
+            echo "web_safety=$(touches packages lib ':(exclude)lib/l10n' ios/Runner third_party .gitmodules pubspec.yaml pubspec.lock tool/check_package_boundaries.dart)"
+            echo "localization=$(touches lib/l10n ios/ConduitStrings packages/conduit_core/lib/l10n tool/verify_arb_descriptions.dart tool/validate_arb_locales.dart tool/generate_ios_strings.dart tool/generate_core_strings.dart tool/src/arb_messages.dart l10n.yaml)"
+            echo "server_plugins=$(touches server-plugins push assets/server_plugins)"
+            echo "relay=$(touches relay push)"
             echo "swift=$(touches ios/ConduitPushCore push)"
             echo "protocol_swift=$(touches ios/ConduitProtocol packages/conduit_protocol)"
             echo "theme_swift=$(touches ios/ConduitTheme packages/conduit_theme)"
-            echo "strings_swift=$(touches ios/ConduitStrings tool/generate_ios_strings.dart)"
-            echo "screens_swift=$(touches ios/ConduitScreens ios/ConduitProtocol ios/ConduitStrings ios/ConduitTheme packages/conduit_protocol)"
+            echo "strings_swift=$(touches ios/ConduitStrings tool/generate_ios_strings.dart tool/src/arb_messages.dart)"
+            echo "screens_swift=$(touches ios/ConduitScreens ios/ConduitProtocol ios/ConduitStrings ios/ConduitTheme packages/conduit_protocol packages/conduit_core/test/fixtures/settings_symbols.json)"
+            echo "tailscale_native=$(touches native/tailscale)"
             echo "macos=$macos"
             echo "full=$FULL"
           } >> "$GITHUB_OUTPUT"
+
+  computer-viewer:
+    name: Computer viewer
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.computer_viewer != 'false' || needs.changes.outputs.full == 'true') }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tool/computer_viewer
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: tool/computer_viewer/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Verify the shipped viewer bundle
+        run: git diff --exit-code -- ../../assets/computer
+
+  # The gate that matters most during the extraction: the mobile app must stay
+  # exactly as it was while code moves out from under it.
+  mobile:
+    name: Mobile app (analyze + test)
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.mobile != 'false' || needs.changes.outputs.full == 'true') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+      # Building needs only the path dependencies under third_party/;
+      # openwebui-src/ and hermes-src/ are reference sources, a few hundred
+      # MB that no step reads. They fetch while Flutter installs.
+      - parallel:
+          - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+            with:
+              channel: 'stable'
+              cache: true
+          - name: Fetch third_party submodules
+            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      # One `pub get` at the workspace root resolves every member.
+      - run: flutter pub get
+      # Before anything runs the build hooks: package:sqlite3's hook
+      # downloads its library, and a bad download fails the step that
+      # happened to run the hooks first (see the action).
+      - uses: ./.github/actions/sqlite3-library
+      # Every workspace member with codegen, not only this job's own: a
+      # package is analyzed against the generated code of what it imports.
+      # Each member keeps its own build cache, and the app never waited on
+      # the packages' output, so the app and the packages generate side by
+      # side.
+      - parallel:
+          - name: Generate code (app)
+            run: dart run build_runner build
+          - name: Generate code (conduit_core)
+            working-directory: packages/conduit_core
+            run: dart run build_runner build
+          - name: Generate code (conduit_protocol)
+            working-directory: packages/conduit_protocol
+            run: dart run build_runner build
+      # Analysis + seam lint run sequentially in one branch beside the sharded
+      # Dart tests (concurrency=3) so the 4-vCPU runner does not thrash across
+      # three heavy processes at once; both still finish well before tests end.
+      # The analyzer skips the test runner's temporary test/.shards_*/
+      # entrypoints, as it does every dot-directory.
+      - parallel:
+          - name: Enforce platform UI seam and analyze app
+            shell: bash
+            run: |
+              dart tool/platform_ui_lint.dart --base-ref "${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}"
+              # Errors fail the job; warnings and infos do not yet. The app
+              # carries riverpod_lint findings from before this workflow existed
+              # (main has the same ones), which want their own clean-up. The
+              # packages below are clean and stay held to --fatal-infos.
+              flutter analyze --no-fatal-warnings --no-fatal-infos
+          # Compiling and loading each test file separately was most of this
+          # step; the runner groups the files into a few entrypoints.
+          - run: dart tool/run_test_shards.dart --concurrency=3 ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-app.json' || '' }}
+            timeout-minutes: 30
+      # On pushes to main, each test's name and outcome, and nothing else,
+      # for tool/known_failures.dart. Neither step can fail the job.
+      - name: Record test results
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        continue-on-error: true
+        run: dart tool/known_failures.dart record "$RUNNER_TEMP/test-results.json" .="$RUNNER_TEMP/results-app.json"
+      - if: ${{ !cancelled() && github.event_name == 'push' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-mobile
+          path: ${{ runner.temp }}/test-results.json
+          if-no-files-found: ignore
+          retention-days: 30
 
   # The Android build gets a runner of its own: sharing one with the
   # analyzer and the Dart tests slowed all three, and it would also share
@@ -184,6 +219,10 @@ jobs:
           - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6
             with:
               cache-provider: basic
+          - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+            with:
+              go-version-file: native/tailscale/go.mod
+              cache-dependency-path: native/tailscale/go.sum
       # Gradle's build cache lets the builds below (--build-cache) reuse the
       # plugin and Kotlin compiles, R8 and lint from main. The basic provider
       # never replaces a saved entry, so the copy it restores would stay as
@@ -208,23 +247,19 @@ jobs:
       - parallel:
           - name: Generate code (app)
             run: dart run build_runner build
-          - name: Generate code (packages)
-            shell: bash
-            run: |
-              for dir in packages/* apps/*; do
-                if [ -f "$dir/pubspec.yaml" ] && grep -q '^  build_runner:' "$dir/pubspec.yaml"; then
-                  echo "::group::build_runner in $dir"
-                  (cd "$dir" && dart run build_runner build)
-                  echo "::endgroup::"
-                fi
-              done
+          - name: Generate code (conduit_core)
+            working-directory: packages/conduit_core
+            run: dart run build_runner build
+          - name: Generate code (conduit_protocol)
+            working-directory: packages/conduit_protocol
+            run: dart run build_runner build
       # --config-only writes the git-ignored Gradle wrapper without building
       # an APK the unit tests never use.
       - name: Android native tests
         run: |
           flutter build apk --config-only
           cd android
-          ./gradlew --build-cache :app:testDebugUnitTest -Ptarget-platform=android-arm64
+          ./gradlew --build-cache --parallel :app:testDebugUnitTest -Ptarget-platform=android-arm64
       # The foss build (F-Droid, IzzyOnDroid) must compile without, and
       # never pull in, Firebase or Google Play services. Its release APK, the
       # one those stores ship, is built too, so R8 shrinks it with
@@ -232,14 +267,14 @@ jobs:
       - name: Android foss build
         run: |
           cd android
-          ./gradlew --build-cache :app:testDebugUnitTest -Ptarget-platform=android-arm64 -PconduitPushVariant=foss
           ./gradlew -q :app:dependencies --configuration releaseRuntimeClasspath \
             -PconduitPushVariant=foss > "$RUNNER_TEMP/foss-dependencies.txt"
           if grep -E 'com\.google\.(firebase|android\.gms|mlkit)' "$RUNNER_TEMP/foss-dependencies.txt"; then
             echo "::error::The foss build depends on Firebase, Play services or ML Kit"
             exit 1
           fi
-          ./gradlew --build-cache :app:assembleRelease -Ptarget-platform=android-arm64 -PconduitPushVariant=foss
+          ./gradlew --build-cache --parallel :app:testDebugUnitTest :app:assembleRelease \
+            -Ptarget-platform=android-arm64 -PconduitPushVariant=foss
       - if: github.event_name == 'push' && steps.build-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -252,6 +287,8 @@ jobs:
   # others.
   packages:
     name: Dart packages
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.packages != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -271,39 +308,36 @@ jobs:
       # Every package with codegen, not only the one being checked: a package
       # is analyzed against the generated code of what it imports. No package
       # imports the app, so the app's codegen is left to the mobile job.
-      - name: Generate code
-        shell: bash
-        run: |
-          for dir in packages/* apps/*; do
-            if [ -f "$dir/pubspec.yaml" ] && grep -q '^  build_runner:' "$dir/pubspec.yaml"; then
-              echo "::group::build_runner in $dir"
-              (cd "$dir" && dart run build_runner build)
-              echo "::endgroup::"
-            fi
-          done
-        id: codegen
+      - parallel:
+          - name: Generate code (conduit_core)
+            working-directory: packages/conduit_core
+            run: dart run build_runner build
+          - name: Generate code (conduit_protocol)
+            working-directory: packages/conduit_protocol
+            run: dart run build_runner build
+      - id: codegen
+        run: ':'
       # The tests run in the background while the analyzer goes through the
       # packages one at a time: analyzers started together race to build
       # the analyzer plugin they share under ~/.dartServer, and crash.
       - name: Test conduit_core
-        working-directory: packages/conduit_core
-        run: dart test
+        run: dart tool/run_test_shards.dart --package=packages/conduit_core -j 4 ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-conduit_core.json' || '' }}
         background: true
       - name: Test conduit_ddgs
         working-directory: packages/conduit_ddgs
-        run: dart test
+        run: dart test ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-conduit_ddgs.json' || '' }}
         background: true
       - name: Test conduit_markdown
         working-directory: packages/conduit_markdown
-        run: dart test
+        run: dart test ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-conduit_markdown.json' || '' }}
         background: true
       - name: Test conduit_protocol
         working-directory: packages/conduit_protocol
-        run: dart test
+        run: dart test ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-conduit_protocol.json' || '' }}
         background: true
       - name: Test conduit_theme
         working-directory: packages/conduit_theme
-        run: dart test
+        run: dart test ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-conduit_theme.json' || '' }}
         background: true
       # Every package is analyzed even when an earlier one fails, as long as
       # the code generated.
@@ -347,22 +381,42 @@ jobs:
       # The protocol's services, in the same sequence for the same reason.
       - name: Test conduit_services
         if: ${{ !cancelled() && steps.codegen.outcome == 'success' }}
-        working-directory: packages/conduit_services
-        run: dart test
+        run: dart tool/run_test_shards.dart --package=packages/conduit_services --shards=4 -j 4 ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-conduit_services.json' || '' }}
       - name: Test conduitd
         if: ${{ !cancelled() && steps.codegen.outcome == 'success' }}
-        working-directory: apps/daemon
-        run: dart test
+        run: dart tool/run_test_shards.dart --package=apps/daemon --shards=4 -j 4 ${{ github.event_name == 'push' && '--file-reporter=json:$RUNNER_TEMP/results-conduitd.json' || '' }}
+      # On pushes to main, each test's name and outcome, and nothing else,
+      # for tool/known_failures.dart. Neither step can fail the job.
+      - name: Record test results
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        continue-on-error: true
+        run: |
+          dart tool/known_failures.dart record "$RUNNER_TEMP/test-results.json" \
+            packages/conduit_core="$RUNNER_TEMP/results-conduit_core.json" \
+            packages/conduit_ddgs="$RUNNER_TEMP/results-conduit_ddgs.json" \
+            packages/conduit_markdown="$RUNNER_TEMP/results-conduit_markdown.json" \
+            packages/conduit_protocol="$RUNNER_TEMP/results-conduit_protocol.json" \
+            packages/conduit_theme="$RUNNER_TEMP/results-conduit_theme.json" \
+            packages/conduit_services="$RUNNER_TEMP/results-conduit_services.json" \
+            apps/daemon="$RUNNER_TEMP/results-conduitd.json"
+      - if: ${{ !cancelled() && github.event_name == 'push' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-packages
+          path: ${{ runner.temp }}/test-results.json
+          if-no-files-found: ignore
+          retention-days: 30
 
   # The desktop sidecar ships as a native binary built per platform
-  # (`dart build cli`; it does not cross-compile). macOS is the first
-  # desktop platform, so its build is checked end to end: the bundle
-  # builds, and the binary starts, answers a handshake, and exits 0 both
-  # when its stdin closes and on `system.shutdown`.
+  # (`dart build cli`; it does not cross-compile). On PRs, Linux checks every
+  # pure-Dart library dependency change, while macOS and Windows run when
+  # `apps/daemon/`, `third_party/`, or pubspecs change (and on every push to
+  # main or `full-ci` PR).
   daemon-macos:
     name: Desktop daemon (macOS build + smoke)
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || (needs.changes.outputs.daemon != 'false' && needs.changes.outputs.macos != 'false')) }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || (needs.changes.outputs.daemon_platform != 'false' && needs.changes.outputs.macos != 'false')) }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -382,16 +436,13 @@ jobs:
       - uses: ./.github/actions/sqlite3-library
       # The daemon compiles against the core's and the protocol's generated
       # code; the app's is not needed.
-      - name: Generate code
-        shell: bash
-        run: |
-          for dir in packages/* apps/*; do
-            if [ -f "$dir/pubspec.yaml" ] && grep -q '^  build_runner:' "$dir/pubspec.yaml"; then
-              echo "::group::build_runner in $dir"
-              (cd "$dir" && dart run build_runner build)
-              echo "::endgroup::"
-            fi
-          done
+      - parallel:
+          - name: Generate code (conduit_core)
+            working-directory: packages/conduit_core
+            run: dart run build_runner build
+          - name: Generate code (conduit_protocol)
+            working-directory: packages/conduit_protocol
+            run: dart run build_runner build
       - name: Build conduitd
         working-directory: apps/daemon
         run: dart build cli
@@ -402,22 +453,11 @@ jobs:
           binary=$(ls build/cli/*/bundle/bin/conduitd)
           dart run tool/smoke.dart "$binary"
 
-  # The same build and smoke test on Windows and Linux, where Conduit
-  # Desktop is coming (phase 1). Not required yet: their first runs may need
-  # triage.
-  daemon-other-os:
-    name: Desktop daemon (${{ matrix.name }} build + smoke)
+  daemon-linux:
+    name: Desktop daemon (Linux build + smoke)
     needs: changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.daemon != 'false') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Windows
-            os: windows-latest
-          - name: Linux
-            os: ubuntu-24.04
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -435,20 +475,61 @@ jobs:
       - uses: ./.github/actions/sqlite3-library
       # The daemon compiles against the core's and the protocol's generated
       # code; the app's is not needed.
-      - name: Generate code
-        shell: bash
-        run: |
-          for dir in packages/* apps/*; do
-            if [ -f "$dir/pubspec.yaml" ] && grep -q '^  build_runner:' "$dir/pubspec.yaml"; then
-              echo "::group::build_runner in $dir"
-              (cd "$dir" && dart run build_runner build)
-              echo "::endgroup::"
-            fi
-          done
+      - parallel:
+          - name: Generate code (conduit_core)
+            working-directory: packages/conduit_core
+            run: dart run build_runner build
+          - name: Generate code (conduit_protocol)
+            working-directory: packages/conduit_protocol
+            run: dart run build_runner build
       - name: Build conduitd
         working-directory: apps/daemon
         run: dart build cli
-      # conduitd.exe on Windows.
+      - name: Smoke-test conduitd
+        working-directory: apps/daemon
+        shell: bash
+        run: |
+          binary=$(ls build/cli/*/bundle/bin/conduitd)
+          dart run tool/smoke.dart "$binary"
+
+  daemon-windows:
+    name: Desktop daemon (Windows build + smoke)
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.daemon_platform != 'false') }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      # The Flutter action unpacks the SDK with `unzip` from Git Bash when its
+      # cache misses. The hosted Windows image does not always have one on
+      # PATH (seen 2026-12-11: "unzip: command not found", exit 127).
+      - name: Make sure unzip is on PATH for the Flutter action
+        shell: bash
+        run: command -v unzip || choco install unzip -y --no-progress
+      # Only the third_party/ submodules, as in the mobile job.
+      - parallel:
+          - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+            with:
+              channel: 'stable'
+              cache: true
+          - name: Fetch third_party submodules
+            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      - run: flutter pub get
+      # Before anything runs the build hooks, as in the mobile job.
+      - uses: ./.github/actions/sqlite3-library
+      # The daemon compiles against the core's and the protocol's generated
+      # code; the app's is not needed.
+      - parallel:
+          - name: Generate code (conduit_core)
+            working-directory: packages/conduit_core
+            run: dart run build_runner build
+          - name: Generate code (conduit_protocol)
+            working-directory: packages/conduit_protocol
+            run: dart run build_runner build
+      - name: Build conduitd
+        working-directory: apps/daemon
+        run: dart build cli
       - name: Smoke-test conduitd
         working-directory: apps/daemon
         shell: bash
@@ -461,6 +542,8 @@ jobs:
   # expensive to discover late.
   web-safety:
     name: Web-safe packages
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.web_safety != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -475,10 +558,8 @@ jobs:
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - run: flutter pub get
-      # Before anything runs the build hooks, as in the mobile job.
-      - uses: ./.github/actions/sqlite3-library
       - name: Check package boundaries
-        run: dart run tool/check_package_boundaries.dart
+        run: dart tool/check_package_boundaries.dart
       # conduit_markdown is meant for a web renderer too: compile it and
       # actually run it, rather than trusting the grep.
       - name: Compile markdown package to JS
@@ -490,37 +571,66 @@ jobs:
 
   localization:
     name: Localization
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.localization != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      # Only the third_party/ submodules, as in the mobile job.
-      - parallel:
-          - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-            with:
-              channel: 'stable'
-              cache: true
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
-      - run: flutter pub get
-      # Before anything runs the build hooks, as in the mobile job.
-      - uses: ./.github/actions/sqlite3-library
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: 'stable'
+          cache: true
+      # These scripts import only dart:convert and dart:io, so they need no
+      # pub get, submodules or build hooks.
       - name: Verify ARB descriptions
-        run: dart run tool/verify_arb_descriptions.dart
+        run: dart tool/verify_arb_descriptions.dart
       - name: Validate ARB locales and placeholders
-        run: dart run tool/validate_arb_locales.dart
+        run: dart tool/validate_arb_locales.dart
       - name: Fail if the iOS strings drifted from the ARBs
         run: |
-          dart run tool/generate_ios_strings.dart --check || {
+          dart tool/generate_ios_strings.dart --check || {
             echo "::error::ios/ConduitStrings is stale or a listed key is missing: run 'dart run tool/generate_ios_strings.dart' and commit what it writes."
             exit 1
           }
+      - name: Fail if the core's strings drifted from the ARBs
+        run: |
+          dart tool/generate_core_strings.dart --check || {
+            echo "::error::packages/conduit_core/lib/l10n/core_strings.dart is stale or a listed key is missing: run 'dart run tool/generate_core_strings.dart' and commit what it writes."
+            exit 1
+          }
+
+  # Checks that read the whole tree, so they run on every pull request
+  # whatever it changed. They need the workspace's packages and no codegen.
+  source-rules:
+    name: Source rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: 'stable'
+          cache: true
+      # pub get resolves path dependencies under these two submodules.
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      - run: flutter pub get
+      - name: Enforce the file length cap
+        run: dart tool/file_length_check.dart --base-ref "${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}"
+      - name: Enforce native screen styling
+        if: ${{ !cancelled() }}
+        run: dart tool/native_styling_lint.dart --base-ref "${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}"
 
   # The Python half of push notifications: the shared Web Push library, the
   # Open WebUI function and the Hermes plugin. Uses the runner's Python.
   server-plugins:
     name: Push server plugins
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.server_plugins != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -544,6 +654,8 @@ jobs:
   # and FCM. Uses the runner's rustup; its tests read push/test-vectors/.
   relay:
     name: Push relay
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.relay != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     # The tests wait on events and a paused clock, with no per-test
     # timeouts, so a broken relay can hang one: fail the job instead.
@@ -564,77 +676,61 @@ jobs:
         working-directory: relay
         run: cargo test --locked
 
-  # The iOS half of push notifications: Web Push decryption, the cp/1 payload
-  # and the shared stores the app and its Notification Service Extension use,
-  # checked against push/test-vectors. CryptoKit is Apple-only, hence macOS.
-  swift-push:
-    name: Push Swift core
+  # The Swift packages share one macOS runner so pull requests that touch
+  # several of them do not claim up to five scarce macOS runner slots at once.
+  # Only the packages whose inputs changed run on a pull request; pushes to
+  # main and `full-ci` pull requests run all five.
+  swift:
+    name: iOS Swift packages
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || (needs.changes.outputs.swift != 'false' && needs.changes.outputs.macos != 'false')) }}
+    if: >-
+      ${{ !cancelled() && (
+        github.event_name != 'pull_request' ||
+        needs.changes.outputs.full == 'true' ||
+        (needs.changes.outputs.macos != 'false' && (
+          needs.changes.outputs.swift != 'false' ||
+          needs.changes.outputs.protocol_swift != 'false' ||
+          needs.changes.outputs.theme_swift != 'false' ||
+          needs.changes.outputs.strings_swift != 'false' ||
+          needs.changes.outputs.screens_swift != 'false'
+        ))
+      ) }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Test
+      - name: Push Swift core
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.swift != 'false') }}
         run: swift test --package-path ios/ConduitPushCore
-
-  # The protocol's Swift types (generated by
-  # packages/conduit_protocol/tool/generate_swift.dart) and the RPC client,
-  # checked against the protocol's goldens.
-  swift-protocol:
-    name: Protocol Swift
-    needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || (needs.changes.outputs.protocol_swift != 'false' && needs.changes.outputs.macos != 'false')) }}
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Test
+      - name: Protocol Swift
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.protocol_swift != 'false') }}
         run: swift test --package-path ios/ConduitProtocol
-
-  # The palettes for native screens (generated by
-  # packages/conduit_theme/bin/export_theme_swift.dart). The Dart packages
-  # job fails when Generated.swift is stale (conduit_theme's
-  # theme_swift_test.dart).
-  swift-theme:
-    name: Theme Swift
-    needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || (needs.changes.outputs.theme_swift != 'false' && needs.changes.outputs.macos != 'false')) }}
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Test
+      - name: Theme Swift
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.theme_swift != 'false') }}
         run: swift test --package-path ios/ConduitTheme
-
-  # The strings native iPhone screens use (generated by
-  # tool/generate_ios_strings.dart from the ARBs), checked with Foundation's
-  # own lookup.
-  swift-strings:
-    name: iOS strings Swift
-    needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || (needs.changes.outputs.strings_swift != 'false' && needs.changes.outputs.macos != 'false')) }}
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Test
+      - name: iOS strings Swift
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.strings_swift != 'false') }}
         run: swift test --package-path ios/ConduitStrings
+      - name: Screens Swift
+        if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.screens_swift != 'false') }}
+        run: swift test --package-path ios/ConduitScreens
 
-  # The native iPhone screens' models (ios/ConduitScreens), against a fake
-  # host, over the three packages above.
-  swift-screens:
-    name: Screens Swift
+  tailscale-native:
+    name: Tailscale native engine (Go tests)
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || (needs.changes.outputs.screens_swift != 'false' && needs.changes.outputs.macos != 'false')) }}
-    runs-on: macos-latest
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.tailscale_native != 'false' || needs.changes.outputs.full == 'true') }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Test
-        run: swift test --package-path ios/ConduitScreens
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
+      - name: Run Go unit tests
+        working-directory: native/tailscale
+        run: go test -v ./...
+      - name: Check the Go licence notices match go.mod
+        run: native/tailscale/notices.sh --check

@@ -713,6 +713,16 @@ void main() {
           'model_id': 'claude',
           'rrule': 'RRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=0',
           'target': {'type': 'chat'},
+          // The same task as Open WebUI 0.14.0 reads it.
+          'triggers': [
+            {'type': 'schedule', 'rrule': 'RRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=0'},
+          ],
+          'action': {
+            'type': 'prompt',
+            'prompt': 'Summarize the news',
+            'model_id': 'claude',
+            'target': {'type': 'chat'},
+          },
         },
         'is_active': true,
       });

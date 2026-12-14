@@ -1,0 +1,105 @@
+{
+  "about": "Shared cases for what an answer's error banner says (the core's assistantErrorWording) and for the content check that names its footer button Retry (assistantContentLooksLikeError). An error gives its content (null for none) and relay (a failed Tether relay: interrupted, unavailable or busy). Expected wording is an app string key from lib/l10n/app_en.arb, or serverText (show the error's content as it is) or generic (the banner's fixed English sentence, which has no string key). A Hermes failure Hermes classified shows its card instead of the banner (hermesErrorSurfaceOf), which these cases do not cover. Every text is invented, apart from the app's own stored error sentences.",
+  "cases": [
+    {
+      "name": "Direct: a model that refuses tool definitions",
+      "error": { "content": "HTTP 400: this model does not support tools" },
+      "expected": "directModelToolsUnsupported"
+    },
+    {
+      "name": "Direct: a tools refusal needs a rejected request",
+      "error": { "content": "this model does not support tools" },
+      "expected": "serverText"
+    },
+    {
+      "name": "Direct: a provider that refuses too many images",
+      "error": { "content": "HTTP 400: too many images in this request" },
+      "expected": "directModelTooManyImages"
+    },
+    {
+      "name": "Apple: a refusal for too many images, as a Direct binding",
+      "error": { "content": "HTTP 413: at most 4 images" },
+      "expected": "directModelTooManyImages"
+    },
+    {
+      "name": "Direct: a model that kept calling tools",
+      "error": { "content": "The model kept calling tools without giving an answer." },
+      "expected": "directToolLoopNoAnswer"
+    },
+    {
+      "name": "Open WebUI: a held reply the server is still writing",
+      "error": { "content": "The server is still working on this reply. Open this chat again later to see it." },
+      "expected": "heldReplyStillRunning"
+    },
+    {
+      "name": "any backend: a message its send refused while preparing it",
+      "error": { "content": "Your message wasn't sent. Try again." },
+      "expected": "channelSendError"
+    },
+    {
+      "name": "Open WebUI: a Tether relay that broke",
+      "error": { "content": "relay closed", "relay": "interrupted" },
+      "expected": "tetherRelayInterrupted"
+    },
+    {
+      "name": "Open WebUI: a Tether device that is offline",
+      "error": { "relay": "unavailable" },
+      "expected": "tetherRelayUnavailable"
+    },
+    {
+      "name": "Open WebUI: a busy Tether device",
+      "error": { "content": "429", "relay": "busy" },
+      "expected": "tetherRelayBusy"
+    },
+    {
+      "name": "Open WebUI: a held regeneration while a reply still runs",
+      "error": { "content": "A reply is still running. Stop it, then try again." },
+      "expected": "chatDataControlsResponseRunning"
+    },
+    {
+      "name": "kept odd case: a relay failure is said over the reply-still-running sentence",
+      "error": { "content": "A reply is still running. Stop it, then try again.", "relay": "busy" },
+      "expected": "tetherRelayBusy"
+    },
+    {
+      "name": "kept odd case: a Direct tools refusal is said over a relay failure",
+      "error": { "content": "HTTP 400: model does not support tools", "relay": "interrupted" },
+      "expected": "directModelToolsUnsupported"
+    },
+    {
+      "name": "LibreChat: the server's own words",
+      "error": { "content": "Rate limit reached. Try again in a minute." },
+      "expected": "serverText"
+    },
+    {
+      "name": "Hermes: an unclassified failure shows its words",
+      "error": { "content": "Gateway closed the stream." },
+      "expected": "serverText"
+    },
+    {
+      "name": "kept odd case: whitespace content is shown as it is, not as the generic sentence",
+      "error": { "content": "   " },
+      "expected": "serverText"
+    },
+    {
+      "name": "an empty error says an error occurred",
+      "error": { "content": "" },
+      "expected": "generic"
+    },
+    {
+      "name": "an error without content says an error occurred",
+      "error": {},
+      "expected": "generic"
+    }
+  ],
+  "looksLikeError": [
+    { "name": "a warning sign", "content": "⚠️ Something went wrong", "expected": true },
+    { "name": "the word Error", "content": "Error: upstream failed", "expected": true },
+    { "name": "a timeout", "content": "The request hit a timeout.", "expected": true },
+    { "name": "retry options", "content": "See retry options below.", "expected": true },
+    { "name": "an ordinary answer", "content": "Here is your recipe.", "expected": false },
+    { "name": "kept odd case: lowercase error does not count", "content": "an error in the data", "expected": false },
+    { "name": "kept odd case: Timeout with a capital does not count", "content": "Timeout", "expected": false },
+    { "name": "kept odd case: any answer that mentions Error counts", "content": "Error correction codes add redundancy.", "expected": true }
+  ]
+}

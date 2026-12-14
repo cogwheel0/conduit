@@ -20,7 +20,7 @@
 //!   each can be transcribed on the server or on this Mac, exported, or
 //!   discarded. A temporary chat keeps none.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -32,6 +32,8 @@ use conduit_protocol::{
 };
 use futures::StreamExt as _;
 use gpui_kit::{App, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
+
+mod failures;
 
 use super::connection::ConnectionStore;
 use super::rpc::Rpc;
@@ -52,6 +54,7 @@ impl Target {
         RecordingTarget {
             chat_id: self.chat_id.clone(),
             folder_id: self.folder_id.clone(),
+            open_chat: false,
         }
     }
 
@@ -178,6 +181,10 @@ pub struct DictationStore {
     generation: u64,
     /// The draft's saved recordings, oldest first.
     pub recordings: Vec<RecordingDto>,
+    /// The recording whose failure the daemon keeps that [`Self::notice`]
+    /// says, and those the user dismissed ([`failures`]).
+    daemon_failure: Option<String>,
+    dismissed_failures: HashSet<String>,
     /// The recording being transcribed or exported.
     pub busy: Option<String>,
     /// Recordings a message took with it ([`Self::sent`]), by hold, with
@@ -218,6 +225,8 @@ impl DictationStore {
             active: None,
             generation: 0,
             recordings: vec![],
+            daemon_failure: None,
+            dismissed_failures: HashSet::new(),
             busy: None,
             held: vec![],
             next_held: 0,
@@ -328,7 +337,7 @@ impl DictationStore {
                         return;
                     }
                     match result {
-                        Ok(list) => s.recordings = list.recordings,
+                        Ok(list) => s.adopt_recordings(list.recordings),
                         Err(e) => log::warn!("recordings.list: {e}"),
                     }
                     cx.notify();
@@ -393,6 +402,9 @@ impl DictationStore {
     }
 
     pub fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
+        if let Some(Notice::TranscriptionFailed(Some(id))) = &self.notice {
+            self.dismissed_failures.insert(id.clone());
+        }
         self.notice = None;
         cx.notify();
     }
@@ -895,6 +907,8 @@ impl DictationStore {
         }
         self.busy = Some(id.to_string());
         self.notice = None;
+        // What is said of this transcription is the window's own.
+        self.daemon_failure = None;
         cx.notify();
         let id = id.to_string();
         let status = self.rpc.call::<methods::DictationStatus>(&DictationTarget {
@@ -908,6 +922,8 @@ impl DictationStore {
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let status = status.await.unwrap_or_default();
                 let whisper = status.engine == "local" && status.local_ready;
+                // This Mac's recognizer, which the daemon hears nothing of.
+                let here = on_this_mac && !whisper;
                 let result: Result<String, String> = if !on_this_mac || whisper {
                     rpc.call::<methods::RecordingsTranscribe>(&RecordingTranscribe {
                         id: reference.id.clone(),
@@ -915,6 +931,7 @@ impl DictationStore {
                         folder_id: reference.folder_id.clone(),
                         engine: if on_this_mac { "local" } else { "server" }.into(),
                         model_id: model,
+                        open_chat: false,
                     })
                     .await
                     .map(|t| t.text)
@@ -926,6 +943,9 @@ impl DictationStore {
                     s.busy = None;
                     match result {
                         Ok(text) if !text.trim().is_empty() => {
+                            if here {
+                                s.transcribed_here(&id);
+                            }
                             cx.emit(DictationEvent::Transcribed(text.trim().to_string()));
                         }
                         Ok(_) => {
@@ -934,6 +954,8 @@ impl DictationStore {
                         }
                         Err(e) => {
                             log::warn!("transcribing a recording: {e}");
+                            // A new failure, whatever was dismissed before.
+                            s.dismissed_failures.remove(&id);
                             s.notice = Some(Notice::TranscriptionFailed(Some(id)));
                         }
                     }
@@ -998,13 +1020,14 @@ impl DictationStore {
                 }
                 match result {
                     Ok(list) => {
-                        s.recordings = list.recordings;
+                        // Before the list is read: it may say what is left.
                         if matches!(
                             s.notice,
                             Some(Notice::TranscriptionFailed(_)) | Some(Notice::DiscardFailed)
                         ) {
                             s.notice = None;
                         }
+                        s.adopt_recordings(list.recordings);
                     }
                     Err(e) => {
                         log::warn!("recordings.discard: {e}");
@@ -1032,6 +1055,7 @@ fn reference(target: &Target, id: &str) -> RecordingRef {
         id: id.to_string(),
         chat_id: target.chat_id.clone(),
         folder_id: target.folder_id.clone(),
+        open_chat: false,
     }
 }
 
@@ -1214,6 +1238,8 @@ mod tests {
                 created_at: 0,
                 byte_count: 96_000,
                 duration_ms: 3_000,
+                failure: None,
+                failure_noted: None,
             }),
             Duration::from_secs(3)
         );
@@ -1269,16 +1295,18 @@ mod tests {
     use conduit_protocol::{DictationStatus, RecordingList};
     use gpui_kit::{AppContext as _, TestAppContext};
 
-    fn recording(id: &str) -> RecordingDto {
+    pub(super) fn recording(id: &str) -> RecordingDto {
         RecordingDto {
             id: id.into(),
             created_at: 0,
             byte_count: 64_000,
             duration_ms: 2_000,
+            failure: None,
+            failure_noted: None,
         }
     }
 
-    fn chat(id: &str) -> Target {
+    pub(super) fn chat(id: &str) -> Target {
         Target {
             chat_id: Some(id.into()),
             folder_id: None,

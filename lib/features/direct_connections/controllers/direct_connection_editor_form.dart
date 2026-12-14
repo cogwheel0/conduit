@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
 
@@ -47,6 +48,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
   DirectOpenAiApiMode _openAiApiMode = DirectOpenAiApiMode.chatCompletions;
   bool _openAiApiModePicked = false;
   DirectAuthenticationMode _authentication = DirectAuthenticationMode.bearer;
+  ServerTailscaleRouting _tailscaleRouting = ServerTailscaleRouting.auto;
   bool _enabled = true;
   bool _apiKeyDirty = false;
   bool _showApiKey = false;
@@ -65,6 +67,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
   String get providerPreset => _providerPreset;
   DirectOpenAiApiMode get openAiApiMode => _openAiApiMode;
   DirectAuthenticationMode get authentication => _authentication;
+  ServerTailscaleRouting get tailscaleRouting => _tailscaleRouting;
   bool get enabled => _enabled;
   bool get apiKeyDirty => _apiKeyDirty;
   bool get showApiKey => _showApiKey;
@@ -132,6 +135,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
       _authentication =
           authentication ?? directAuthenticationForProfile(profile);
       _savedAuthentication = _authentication;
+      _tailscaleRouting = profile.tailscaleRouting;
       _enabled = profile.enabled;
     });
   }
@@ -152,6 +156,12 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
   void setEnabled(bool value) {
     if (enabled == value) return;
     _enabled = value;
+    _draftChanged();
+  }
+
+  void setTailscaleRouting(ServerTailscaleRouting value) {
+    if (_tailscaleRouting == value) return;
+    _tailscaleRouting = value;
     _draftChanged();
   }
 
@@ -283,6 +293,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier {
     tags: tags.text,
     models: models.text,
     customHeaders: customHeaders,
+    tailscaleRouting: tailscaleRouting,
   );
 
   void confirmOriginSecrets() {

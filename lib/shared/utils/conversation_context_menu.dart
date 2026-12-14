@@ -20,6 +20,8 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     as chat;
 import 'package:conduit_core/features/chat/providers/conversation_title_generation.dart';
+import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
+    show ChatPageMoreItem;
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
     show ChatBranchException, ChatBranchFailure;
 import 'package:conduit_core/providers/answering_chats.dart'
@@ -40,6 +42,9 @@ class ConduitContextMenuAction {
   final VoidCallback? onBeforeClose;
   final bool destructive;
 
+  /// Which of a chat's menu items this is, where it is one.
+  final ChatPageMoreItem? item;
+
   const ConduitContextMenuAction({
     required this.cupertinoIcon,
     this.sfSymbol,
@@ -48,6 +53,7 @@ class ConduitContextMenuAction {
     required this.onSelected,
     this.onBeforeClose,
     this.destructive = false,
+    this.item,
   });
 }
 
@@ -442,6 +448,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       sfSymbol: isPinned ? 'pin.slash' : 'pin.fill',
       materialIcon: isPinned ? Icons.push_pin_outlined : Icons.push_pin_rounded,
       label: isPinned ? l10n.unpin : l10n.pin,
+      item: isPinned ? ChatPageMoreItem.unpin : ChatPageMoreItem.pin,
       onBeforeClose: () => ConduitHaptics.lightImpact(),
       onSelected: togglePin,
     ),
@@ -454,6 +461,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
           ? Icons.unarchive_rounded
           : Icons.archive_rounded,
       label: isArchived ? l10n.unarchive : l10n.archive,
+      item: isArchived ? ChatPageMoreItem.unarchive : ChatPageMoreItem.archive,
       onBeforeClose: () => ConduitHaptics.lightImpact(),
       onSelected: toggleArchive,
     ),
@@ -463,6 +471,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
         sfSymbol: 'square.and.arrow.up',
         materialIcon: Icons.ios_share_rounded,
         label: l10n.shareChat,
+        item: ChatPageMoreItem.share,
         onBeforeClose: () => ConduitHaptics.selectionClick(),
         onSelected: shareConversation,
       ),
@@ -471,6 +480,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       sfSymbol: 'pencil',
       materialIcon: Icons.edit_rounded,
       label: l10n.rename,
+      item: ChatPageMoreItem.rename,
       onBeforeClose: () => ConduitHaptics.selectionClick(),
       onSelected: rename,
     ),
@@ -480,6 +490,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
         sfSymbol: 'sparkles',
         materialIcon: Icons.auto_awesome_rounded,
         label: l10n.generateTitle,
+        item: ChatPageMoreItem.generateTitle,
         onBeforeClose: () => ConduitHaptics.selectionClick(),
         onSelected: generateTitle,
       ),
@@ -498,6 +509,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
         sfSymbol: 'plus.square.on.square',
         materialIcon: Icons.copy_all_rounded,
         label: l10n.libreChatDuplicateChat,
+        item: ChatPageMoreItem.duplicate,
         onBeforeClose: () => ConduitHaptics.selectionClick(),
         onSelected: duplicateConversation,
       ),
@@ -507,6 +519,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
         sfSymbol: 'folder',
         materialIcon: Icons.drive_file_move_outline,
         label: l10n.move,
+        item: ChatPageMoreItem.move,
         onBeforeClose: () => ConduitHaptics.selectionClick(),
         onSelected: moveConversation,
       ),
@@ -515,6 +528,7 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
       sfSymbol: 'trash',
       materialIcon: Icons.delete_rounded,
       label: l10n.delete,
+      item: ChatPageMoreItem.delete,
       destructive: true,
       onBeforeClose: () => ConduitHaptics.mediumImpact(),
       onSelected: deleteConversation,

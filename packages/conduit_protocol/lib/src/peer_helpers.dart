@@ -4,7 +4,7 @@ import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 
 import 'events.dart';
 import 'rpc_error.dart';
-import 'specs.dart';
+import 'spec_types.dart';
 
 /// Decodes a method's parameter map into its DTO.
 typedef ParamsDecoder<P> = P Function(Map<String, dynamic> json);

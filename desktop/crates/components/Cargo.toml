@@ -32,7 +32,7 @@ objc2-app-kit = { workspace = true, features = ["NSAccessibilityConstants"] }
 # work area (frame.rs): its display's work area.
 [target.'cfg(target_os = "windows")'.dependencies]
 raw-window-handle.workspace = true
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 # TestAppContext, for the focus-reveal tests (tests/focus_reveal.rs).

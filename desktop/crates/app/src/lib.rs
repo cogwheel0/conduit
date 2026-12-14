@@ -42,6 +42,8 @@ pub mod prefs;
 #[cfg(all(target_os = "macos", feature = "harness"))]
 pub mod rooms_fixture;
 pub mod scripted;
+#[cfg(test)]
+mod shared_cases;
 pub mod shell;
 #[cfg(target_os = "macos")]
 pub mod smoke;
@@ -813,7 +815,6 @@ pub fn run() {
             conduit_components::announce::install_live_regions(cx);
             shell::system_look::resolve_fonts(cx);
         }
-        conduit_components::views::markdown::preload_grammars(&["python", "rust", "bash"]);
 
         let system_dark = matches!(
             cx.window_appearance(),
@@ -873,7 +874,7 @@ pub fn run() {
                 },
                 #[cfg(not(target_os = "linux"))]
                 key_file: None,
-                key_in_background: cfg!(target_os = "linux"),
+                key_in_background: true,
                 locale: locale::bcp47(settings.read(cx).locale()),
                 client_version: VERSION.into(),
             },
@@ -949,6 +950,13 @@ pub fn run() {
             .detach();
             monitor
         };
+        // Wake from sleep: NSWorkspace on the Mac, the power broadcast on
+        // Windows, logind on Linux (GPUI's own observers).
+        {
+            let connection = connection.clone();
+            cx.on_system_wake(move |cx| connection.update(cx, |c, cx| c.woke(cx)))
+                .detach();
+        }
 
         cx.set_global(AppState {
             paths: app_paths.clone(),
@@ -978,7 +986,6 @@ pub fn run() {
         // Shortcuts, Siri and Spotlight: requests that came with the launch
         // and those that follow.
         intents::install(cx);
-        updates::install(cx);
         // The setup window and the main window follow the session.
         windows::install(cx);
         // Settings › Keyboard records chords before bindings see them.
@@ -1003,6 +1010,8 @@ pub fn run() {
                 );
                 layout.read(cx).save_now();
                 settings.read(cx).save();
+                // A section closed or a filter ticked a moment ago.
+                state.stores.sections.read(cx).save_now();
                 let stopped = connection.update(cx, |c, _| c.shutdown());
                 #[cfg(not(target_os = "macos"))]
                 if let Some(report) = &smoke_on_quit {
@@ -1024,6 +1033,41 @@ pub fn run() {
         } else {
             windows::show_front(cx);
         }
+
+        // Load the platform updater (Sparkle / WinSparkle) after the first
+        // frame has painted rather than inside `cx.defer` (which runs before
+        // the initial frame draws), and build the three commonest tree-sitter
+        // highlighters on a background worker before installing them into the
+        // UI thread's cache.
+        cx.spawn(async move |cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(100))
+                .await;
+            cx.update(|cx| {
+                updates::install(cx);
+                if updates::available(cx) {
+                    menus::set_menus(cx);
+                }
+            });
+        })
+        .detach();
+        cx.spawn(async move |cx| {
+            let preloaded = cx
+                .background_executor()
+                .spawn(async {
+                    ["python", "rust", "bash"]
+                        .into_iter()
+                        .filter_map(conduit_components::views::markdown::prepare_grammar)
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            cx.update(|_| {
+                for grammar in preloaded {
+                    conduit_components::views::markdown::install_preloaded_grammar(grammar);
+                }
+            });
+        })
+        .detach();
 
         #[cfg(target_os = "macos")]
         if let Some(dir) = shots {
@@ -1094,6 +1138,11 @@ fn install_menu_observers(cx: &mut App) {
         state.stores.session.clone(),
         state.stores.speech.clone(),
     );
+    let (sections, app_settings, hermes_admin) = (
+        state.stores.sections.clone(),
+        state.stores.app_settings.clone(),
+        state.stores.hermes_admin.clone(),
+    );
     cx.observe(&settings, |_, cx| menus::refresh_menus(cx))
         .detach();
     cx.observe(&accounts, |_, cx| menus::refresh_menus(cx))
@@ -1106,6 +1155,13 @@ fn install_menu_observers(cx: &mut App) {
         .detach();
     // The Go menu's sections follow the account's capabilities and route.
     cx.observe(&session, |_, cx| menus::refresh_menus(cx))
+        .detach();
+    // View's Hermes list filters follow what they tick.
+    cx.observe(&sections, |_, cx| menus::refresh_menus(cx))
+        .detach();
+    cx.observe(&app_settings, |_, cx| menus::refresh_menus(cx))
+        .detach();
+    cx.observe(&hermes_admin, |_, cx| menus::refresh_menus(cx))
         .detach();
     // Chat › Stop Speaking follows whether anything is read: not every word.
     let mut reading = false;
@@ -1120,7 +1176,7 @@ fn install_menu_observers(cx: &mut App) {
 }
 
 /// Close Window (⌘W, Ctrl+W) for `w`, when nothing in it took the key.
-fn close_window(w: AnyWindowHandle, cx: &mut App) {
+pub(crate) fn close_window(w: AnyWindowHandle, cx: &mut App) {
     // A window with Add Account's sheet down: ⌘W cancels the sheet.
     if let Some((handle, view)) = cx
         .try_global::<AppState>()
@@ -1146,16 +1202,83 @@ fn close_window(w: AnyWindowHandle, cx: &mut App) {
     if main == Some(w) {
         desktop::main_window_leaving(cx);
     }
-    // The Admin Panel's rows and details go with its window, not at the next
-    // open (remove_window runs no should-close handler).
+    // The Admin Panel closes by its own rule (remove_window runs no
+    // should-close handler).
     if cx
         .try_global::<AppState>()
         .and_then(|s| s.admin_window.as_ref())
         .is_some_and(|(h, _)| *h == w)
     {
-        cx.global_mut::<AppState>().admin_window = None;
+        close_admin(|_| {}, cx);
+        return;
     }
+    // Settings runs its should-close cleanup too (remove_window runs none).
+    views::settings::window_chrome::closing_window(w, cx);
     let _ = w.update(cx, |_, window, _| window.remove_window());
+}
+
+/// Quit: Settings' sheets and the pre-quit saves first, then the Admin
+/// Panel by its rule. Once the panel has closed, Quit starts over, so what
+/// changed while its question waited (a sheet opened, a note typed) is
+/// asked about and saved too; it can't come back to the panel, which is
+/// gone. A No to any later question keeps the app, without the panel.
+pub(crate) fn quit_app(cx: &mut App) {
+    if admin_asking(cx) {
+        crate::shell::sheet::beep(cx);
+        return;
+    }
+    crate::views::sheet::quit_with(
+        cx,
+        std::rc::Rc::new(|cx: &mut App| {
+            if !close_admin(|cx| cx.defer(quit_app), cx) {
+                cx.quit();
+            }
+        }),
+    );
+}
+
+/// The Admin Panel has a question up: Quit and Close Window ask nothing
+/// more and close nothing meanwhile.
+fn admin_asking(cx: &mut App) -> bool {
+    cx.try_global::<AppState>()
+        .and_then(|s| s.admin_window.as_ref().map(|(h, _)| *h))
+        .is_some_and(|handle| crate::shell::sheet::question_up(handle, cx))
+}
+
+/// Closes the Admin Panel, however asked, by its rule
+/// ([`views::admin::AdminWindow::close`]): its rows and details go with it,
+/// and `then` runs once it has gone. False with no Admin Panel open.
+///
+/// The attempt waits for the update under way to finish: a key (⌘Q in the
+/// panel) runs inside the panel's own update, where it can't be updated
+/// again. Once that has finished, a window that can't be updated is gone:
+/// it is forgotten and `then` runs. While the panel asks, nothing closes.
+fn close_admin(then: impl FnOnce(&mut App) + 'static, cx: &mut App) -> bool {
+    let Some((handle, view)) = cx
+        .try_global::<AppState>()
+        .and_then(|s| s.admin_window.clone())
+    else {
+        return false;
+    };
+    cx.defer(move |cx| {
+        if admin_asking(cx) {
+            crate::shell::sheet::beep(cx);
+            return;
+        }
+        let mut closed = Some(Box::new(move |cx: &mut App| {
+            cx.global_mut::<AppState>().admin_window = None;
+            then(cx);
+        }) as Box<dyn FnOnce(&mut App)>);
+        let _ = handle.update(cx, |_, window, cx| {
+            if let Some(closed) = closed.take() {
+                view.update(cx, |v, cx| v.close(closed, window, cx));
+            }
+        });
+        if let Some(closed) = closed {
+            closed(cx);
+        }
+    });
+    true
 }
 
 /// Runs `f` on the window in front once it is free: a key's binding, and a
@@ -1172,7 +1295,9 @@ fn with_active_window(cx: &mut App, f: impl FnOnce(&mut gpui_kit::Window) + 'sta
 
 fn register_actions(cx: &mut App) {
     views::chat::remote_image::register(cx);
-    cx.on_action(|_: &Quit, cx| crate::views::sheet::quit(cx));
+    views::panes::workspace::register(cx);
+    // Once the key's own update has finished (see `close_admin`).
+    cx.on_action(|_: &Quit, cx| cx.defer(quit_app));
     cx.on_action(|_: &About, cx| open_settings(Some(Tab::About), cx));
     cx.on_action(|_: &Hide, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
@@ -1206,7 +1331,12 @@ fn register_actions(cx: &mut App) {
     cx.on_action(|_: &OpenSettings, cx| open_settings(None, cx));
     cx.on_action(|_: &actions::OpenAdminPanel, cx| open_admin(cx));
     cx.on_action(|_: &ShowShortcuts, cx| open_settings(Some(Tab::Keyboard), cx));
-    // New Chat and ⌘K from another window (Settings): the main window's.
+    // The account menu's Sync Now, wherever the keyboard is.
+    cx.on_action(|_: &actions::SyncNow, cx| {
+        with_main_view(cx, |view, _, cx| view.stores.sync_now(cx));
+    });
+    // New Chat and ⌘K from another window (Settings), or from the main
+    // window with focus on nothing it draws: the main window's.
     cx.on_action(|_: &NewChat, cx| {
         open_main_window(cx);
         with_main_view(cx, |view, window, cx| view.new_chat(false, window, cx));
@@ -1223,14 +1353,14 @@ fn register_actions(cx: &mut App) {
     // focus (the path from the root then misses its handlers).
     cx.on_action(|a: &views::sidebar::ChatMenu, cx| {
         let (id, command) = (a.chat_id.clone(), a.command.clone());
-        with_main_view(cx, |view, window, cx| {
+        with_main_view(cx, move |view, window, cx| {
             view.sidebar
                 .update(cx, |s, cx| s.run(&id, command, window, cx))
         });
     });
     cx.on_action(|a: &views::hermes_sessions::HermesMenu, cx| {
         let (id, command) = (a.session_id.clone(), a.command);
-        with_main_view(cx, |view, window, cx| {
+        with_main_view(cx, move |view, window, cx| {
             view.run_hermes(&id, command, window, cx)
         });
     });
@@ -1238,7 +1368,7 @@ fn register_actions(cx: &mut App) {
     // menus, wherever the focus is.
     cx.on_action(|a: &views::notes::NoteMenu, cx| {
         let (id, command) = (a.note_id.clone(), a.command);
-        with_main_view(cx, |view, window, cx| {
+        with_main_view(cx, move |view, window, cx| {
             let stores = view.stores.clone();
             views::notes::run(&stores, &id, command, window, cx)
         });
@@ -1254,7 +1384,7 @@ fn register_actions(cx: &mut App) {
     });
     cx.on_action(|a: &views::notes::pane::PaneCommand, cx| {
         let (id, command) = (a.note_id.clone(), a.command.clone());
-        with_main_view(cx, |view, window, cx| {
+        with_main_view(cx, move |view, window, cx| {
             let pane = view.area_pane.read(cx).notes.read(cx).note_pane().cloned();
             if let Some(pane) = pane
                 && pane.read(cx).shows(&id)
@@ -1265,21 +1395,21 @@ fn register_actions(cx: &mut App) {
     });
     cx.on_action(|a: &views::sidebar::FolderMenu, cx| {
         let (id, command) = (a.folder_id.clone(), a.command.clone());
-        with_main_view(cx, |view, window, cx| {
+        with_main_view(cx, move |view, window, cx| {
             view.sidebar
                 .update(cx, |s, cx| s.run_folder(&id, command, window, cx))
         });
     });
     cx.on_action(|a: &views::sidebar::ActOnSelected, cx| {
         let action = a.action;
-        with_main_view(cx, |view, window, cx| {
+        with_main_view(cx, move |view, window, cx| {
             view.sidebar
                 .update(cx, |s, cx| s.bulk(action, None, window, cx))
         });
     });
     cx.on_action(|a: &views::sidebar::MoveSelected, cx| {
         let folder = a.folder_id.clone();
-        with_main_view(cx, |view, window, cx| {
+        with_main_view(cx, move |view, window, cx| {
             view.sidebar.update(cx, |s, cx| {
                 s.bulk(conduit_protocol::BulkChatAction::Move, folder, window, cx)
             })
@@ -1327,10 +1457,38 @@ fn register_actions(cx: &mut App) {
 }
 
 pub(crate) fn main_window_alive(cx: &mut App) -> bool {
-    let Some(handle) = cx.try_global::<AppState>().and_then(|s| s.main_window) else {
-        return false;
-    };
-    handle.update(cx, |_, _, _| ()).is_ok()
+    cx.try_global::<AppState>()
+        .and_then(|s| s.main_window)
+        .is_some_and(|handle| window_open(handle, cx))
+}
+
+/// Whether `handle`'s window is open. Not by updating it: a window can't be
+/// updated while its own update is under way (a key, a click, an action
+/// sent from inside it), and would read as closed.
+pub(crate) fn window_open(handle: AnyWindowHandle, cx: &App) -> bool {
+    cx.windows().contains(&handle)
+}
+
+/// Runs `f` on `handle`'s window now, or, inside that window's own update,
+/// once the update has finished. Nothing runs for a window that has closed.
+pub(crate) fn update_window_soon(
+    handle: AnyWindowHandle,
+    cx: &mut App,
+    f: impl FnOnce(&mut gpui_kit::Window, &mut App) + 'static,
+) {
+    let mut f = Some(f);
+    let _ = handle.update(cx, |_, window, cx| {
+        if let Some(f) = f.take() {
+            f(window, cx);
+        }
+    });
+    if let Some(f) = f
+        && window_open(handle, cx)
+    {
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| f(window, cx));
+        });
+    }
 }
 
 /// Opens (or raises) the window the app fronts with: the main window while
@@ -1344,7 +1502,7 @@ pub fn open_main_window(cx: &mut App) {
 pub(crate) fn open_main(cx: &mut App) {
     if main_window_alive(cx) {
         if let Some(h) = cx.global::<AppState>().main_window {
-            let _ = h.update(cx, |_, window, cx| {
+            update_window_soon(h, cx, |window, cx| {
                 conduit_components::chrome::activate(window, cx)
             });
         }
@@ -1390,10 +1548,12 @@ pub(crate) fn open_main(cx: &mut App) {
     }
 }
 
-/// Runs `f` on the main window's view, with its window.
+/// Runs `f` on the main window's view, with its window: now, or, from
+/// inside the main window's own update, once that has finished
+/// ([`update_window_soon`]).
 pub(crate) fn with_main_view(
     cx: &mut App,
-    f: impl FnOnce(&mut MainWindow, &mut gpui_kit::Window, &mut gpui_kit::Context<MainWindow>),
+    f: impl FnOnce(&mut MainWindow, &mut gpui_kit::Window, &mut gpui_kit::Context<MainWindow>) + 'static,
 ) {
     let Some(state) = cx.try_global::<AppState>() else {
         return;
@@ -1401,7 +1561,7 @@ pub(crate) fn with_main_view(
     let (Some(handle), Some(view)) = (state.main_window, state.main_view.clone()) else {
         return;
     };
-    let _ = handle.update(cx, |_, window, cx| {
+    update_window_soon(handle, cx, move |window, cx| {
         conduit_components::chrome::activate(window, cx);
         view.update(cx, |v, cx| f(v, window, cx));
     });
@@ -1538,9 +1698,13 @@ pub fn open_admin(cx: &mut App) {
         Ok((handle, view)) => {
             cx.global_mut::<AppState>().admin_window = Some((handle, view));
             let _ = handle.update(cx, |_, window, cx| {
+                // Its close button: asked by the panel's rule, which closes
+                // it itself when it may.
                 window.on_window_should_close(cx, |_, cx| {
-                    cx.global_mut::<AppState>().admin_window = None;
-                    true
+                    cx.defer(|cx| {
+                        close_admin(|_| {}, cx);
+                    });
+                    false
                 });
             });
         }
@@ -1566,10 +1730,7 @@ pub fn open_settings(tab: Option<Tab>, cx: &mut App) {
     let (settings, stores) = (state.settings.clone(), state.stores.clone());
     let title = cx.l10n().desktop_settings_title();
     let bounds = Bounds::centered(None, size(px(SETTINGS_SIZE.0), px(SETTINGS_SIZE.1)), cx);
-    let mut options = cw::window_options(&title, bounds, true, true);
-    if let Some(titlebar) = options.titlebar.as_mut() {
-        titlebar.appears_transparent = cw::OS_TITLE_BAR_TRANSPARENT;
-    }
+    let options = crate::views::settings::window_chrome::options(&title, bounds);
     let tab = tab.unwrap_or(Tab::FIRST);
     match cw::open_window_clear_root(options, cx, |window, cx| {
         cx.new(|cx| SettingsView::new(settings, stores, tab, window, cx))
@@ -1581,9 +1742,7 @@ pub fn open_settings(tab: Option<Tab>, cx: &mut App) {
             // this lets it go).
             let _ = handle.update(cx, |_, window, cx| {
                 window.on_window_should_close(cx, |_, cx| {
-                    let settings = cx.global::<AppState>().settings.clone();
-                    settings.update(cx, |s, cx| s.stop_recording(cx));
-                    cx.global_mut::<AppState>().settings_window = None;
+                    views::settings::window_chrome::closing(cx);
                     true
                 });
             });

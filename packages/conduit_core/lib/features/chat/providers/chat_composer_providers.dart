@@ -62,6 +62,20 @@ class ComposerTextInsertionNotifier extends Notifier<ComposerTextInsertion?> {
       state = null;
     }
   }
+
+  final _holdsText = <String, bool Function()>{};
+
+  /// The composer shown for [targetId] says whether it holds text, until
+  /// [hideComposer] with the same [holdsText] or a newer composer.
+  void showComposer(String targetId, bool Function() holdsText) =>
+      _holdsText[targetId] = holdsText;
+
+  void hideComposer(String targetId, bool Function() holdsText) {
+    if (_holdsText[targetId] == holdsText) _holdsText.remove(targetId);
+  }
+
+  /// Whether the composer shown for [targetId] holds text: false when none is.
+  bool holdsText(String targetId) => _holdsText[targetId]?.call() ?? false;
 }
 
 // Trigger to request focus on the chat input (increment to signal)

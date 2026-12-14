@@ -25,8 +25,8 @@
 use std::collections::{BTreeSet, HashMap};
 
 use conduit_protocol::{
-    Capabilities, ChannelSummary, Event, HermesSessionDto, HermesSessions, NoParams, NoteQuery,
-    NoteSummary, TerminalScope, TerminalServerDto, events, methods,
+    Capabilities, ChannelSummary, Event, HermesMarkedAllRead, HermesSessionDto, HermesSessions,
+    NoParams, NoteQuery, NoteSummary, RpcError, TerminalScope, TerminalServerDto, events, methods,
 };
 use gpui_kit::{App, AsyncApp, Context, Task, WeakEntity};
 
@@ -79,6 +79,16 @@ pub fn is_hermes_chat(chat_id: &str) -> bool {
 /// The areas whose lists come from the daemon.
 const LISTED: [Area; 4] = [Area::Notes, Area::Channels, Area::Hermes, Area::Terminal];
 
+/// Mark All as Read on Hermes's side while it runs.
+struct HermesMarkAll {
+    /// The sessions unread when it began: they show as read until it
+    /// answers.
+    held: std::collections::HashSet<String>,
+    /// The sessions marked unread here when it began (their dot shows while
+    /// open): kept for those it could not mark.
+    unread_here: std::collections::HashSet<String>,
+}
+
 #[derive(Default)]
 pub struct AreasStore {
     rpc: Option<Rpc>,
@@ -97,10 +107,16 @@ pub struct AreasStore {
     /// Hermes sessions marked unread here: their dot shows even while they
     /// are open, until they are opened again.
     hermes_unread_here: std::collections::HashSet<String>,
+    /// Mark All as Read on Hermes's side while it runs (one at a time).
+    hermes_mark_all: Option<HermesMarkAll>,
     pub terminals: Option<Vec<TerminalServerDto>>,
     /// The areas whose list could not be read (and none is held): the
     /// sidebar offers Try Again instead of a loading line.
     pub failed: BTreeSet<Area>,
+    /// When Hermes's conversations read last answered
+    /// ([`super::answered_now`]), and whether with the list (what says the
+    /// gateway answers now).
+    pub hermes_answers: (u64, bool),
     /// The server chats send as `terminal_id` (`terminal.select`).
     pub terminal_selected: Option<String>,
     /// The areas whose lists are kept: those shown, and the terminals the
@@ -112,6 +128,10 @@ pub struct AreasStore {
     generation: u64,
     fetches: HashMap<Area, Task<()>>,
     hidden_fetch: Option<Task<()>>,
+    /// A Hidden Chats read is out (a failed one is not asked twice).
+    hidden_out: bool,
+    /// A `hermes.sessions` read is out.
+    hermes_out: bool,
 }
 
 impl AreasStore {
@@ -167,10 +187,104 @@ impl AreasStore {
     }
 
     /// The Hermes list as an action on a session answered it.
-    pub fn adopt_hermes(&mut self, sessions: HermesSessions, cx: &mut Context<Self>) {
+    pub fn adopt_hermes(&mut self, mut sessions: HermesSessions, cx: &mut Context<Self>) {
+        self.hold_marking(&mut sessions);
         self.hermes = Some(sessions);
         self.failed.remove(&Area::Hermes);
         self.changed(cx);
+    }
+
+    fn hold_marking(&self, sessions: &mut HermesSessions) {
+        let Some(mark) = &self.hermes_mark_all else {
+            return;
+        };
+        for session in sessions
+            .sessions
+            .iter_mut()
+            .chain(sessions.archived.iter_mut())
+        {
+            if mark.held.contains(&session.id) && session.unread == Some(true) {
+                session.unread = Some(false);
+            }
+        }
+    }
+
+    /// Whether Mark All as Read on Hermes's side is out.
+    pub fn marking_all_hermes(&self) -> bool {
+        self.hermes_mark_all.is_some()
+    }
+
+    /// Mark All as Read on Hermes's side (`hermes.markAllRead`), one at a
+    /// time (none while one is out). Every listed session's dot goes at once
+    /// and stays gone through a list read meanwhile; the answer is the list
+    /// then, where one the gateway would not mark has its dot again, and
+    /// its mark of unread made here when it had one. Refused, every mark of
+    /// unread made here comes back and the list is read again.
+    pub fn mark_all_hermes_read(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Result<HermesMarkedAllRead, RpcError>>> {
+        if self.hermes_mark_all.is_some() {
+            return None;
+        }
+        let rpc = self.rpc.clone()?;
+        self.hermes_mark_all = Some(HermesMarkAll {
+            held: self
+                .hermes
+                .iter()
+                .flat_map(|h| h.sessions.iter().chain(h.archived.iter()))
+                .filter(|s| s.unread == Some(true))
+                .map(|s| s.id.clone())
+                .collect(),
+            unread_here: std::mem::take(&mut self.hermes_unread_here),
+        });
+        if let Some(mut sessions) = self.hermes.take() {
+            self.hold_marking(&mut sessions);
+            self.hermes = Some(sessions);
+        }
+        self.changed(cx);
+        let generation = self.generation;
+        let call = rpc.call::<methods::HermesMarkAllRead>(&NoParams);
+        Some(
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let result = call.await;
+                this.update(cx, |s, cx| {
+                    if s.generation != generation {
+                        return;
+                    }
+                    let Some(mark) = s.hermes_mark_all.take() else {
+                        return;
+                    };
+                    match &result {
+                        Ok(marked) => {
+                            let still: Vec<&str> = marked
+                                .sessions
+                                .sessions
+                                .iter()
+                                .chain(marked.sessions.archived.iter())
+                                .filter(|s| s.unread == Some(true))
+                                .map(|s| s.id.as_str())
+                                .collect();
+                            for id in mark
+                                .unread_here
+                                .iter()
+                                .filter(|id| still.contains(&id.as_str()))
+                            {
+                                s.hermes_unread_here.insert(id.clone());
+                            }
+                            s.adopt_hermes(marked.sessions.clone(), cx);
+                        }
+                        Err(e) => {
+                            log::warn!("hermes.markAllRead: {e}");
+                            s.hermes_unread_here.extend(mark.unread_here);
+                            s.refresh(Area::Hermes, cx);
+                        }
+                    }
+                })
+                .ok();
+                result
+            }),
+        )
     }
 
     /// Reads Hermes's Hidden Chats again (`hermes.hidden.list`).
@@ -180,10 +294,13 @@ impl AreasStore {
         };
         let generation = self.generation;
         let call = rpc.call::<methods::HermesHiddenList>(&NoParams);
+        self.hidden_out = true;
         self.hidden_fetch = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
                 this.update(cx, |s, cx| {
+                    // The read kept is the only one that can answer.
+                    s.hidden_out = false;
                     if s.generation != generation {
                         return;
                     }
@@ -240,6 +357,7 @@ impl AreasStore {
             }
             Area::Hermes => {
                 self.hermes = None;
+                self.hermes_out = false;
                 self.hermes_hidden = None;
                 self.hermes_hidden_known.clear();
                 self.hermes_unread_here.clear();
@@ -256,6 +374,7 @@ impl AreasStore {
     /// Another account (or none): every list goes.
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
+        self.hermes_mark_all = None;
         self.fetches.clear();
         self.wanted.clear();
         for area in LISTED {
@@ -271,8 +390,33 @@ impl AreasStore {
         }
     }
 
+    /// The network came back, or the machine woke: the lists whose last
+    /// read failed are read once more (Hidden Chats with them). A list
+    /// that did not fail, or whose read is still out, is left alone.
+    pub fn read_failed_again(&mut self, cx: &mut Context<Self>) {
+        let mut failed = self.failed.clone();
+        // The Archived row's own failure comes in a list that was read.
+        if self.hermes.as_ref().is_some_and(|h| h.archived_failed) && !self.hermes_out {
+            failed.insert(Area::Hermes);
+        }
+        for area in failed {
+            self.read_list(area, cx);
+        }
+        if matches!(self.hermes_hidden, Some(Err(_))) && !self.hidden_out {
+            self.refresh_hermes_hidden(cx);
+        }
+    }
+
     /// Lists `area` again, if it is shown.
     pub fn refresh(&mut self, area: Area, cx: &mut Context<Self>) {
+        // Hidden Chats, while its pane has been read, follows Hermes.
+        if area == Area::Hermes && self.wanted.contains(&area) && self.hermes_hidden.is_some() {
+            self.refresh_hermes_hidden(cx);
+        }
+        self.read_list(area, cx);
+    }
+
+    fn read_list(&mut self, area: Area, cx: &mut Context<Self>) {
         if !self.wanted.contains(&area) {
             return;
         }
@@ -326,17 +470,20 @@ impl AreasStore {
                 })
             }
             Area::Hermes => {
-                // Hidden Chats, while its pane has been read, follows too.
-                if self.hermes_hidden.is_some() {
-                    self.refresh_hermes_hidden(cx);
-                }
                 let call = rpc.call::<methods::HermesSessions>(&NoParams);
+                self.hermes_out = true;
                 cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                     let result = call.await;
                     this.update(cx, |s, cx| {
+                        // The read kept is the only one that can answer.
+                        s.hermes_out = false;
                         if s.generation == generation {
+                            s.hermes_answers = (super::answered_now(), result.is_ok());
                             match result {
-                                Ok(sessions) => s.hermes = Some(sessions),
+                                Ok(mut sessions) => {
+                                    s.hold_marking(&mut sessions);
+                                    s.hermes = Some(sessions);
+                                }
                                 Err(e) => {
                                     log::warn!("hermes.sessions: {e}");
                                     s.failed.insert(Area::Hermes);
@@ -386,6 +533,8 @@ impl AreasStore {
         // A list read asked before this answer is older: it must not put
         // the last pick back.
         self.fetches.remove(&Area::Terminal);
+        // The list is read, whichever call brought it.
+        self.failed.remove(&Area::Terminal);
         self.terminals = Some(servers.servers);
         self.terminal_selected = servers.selected_id;
         self.changed(cx);
@@ -481,7 +630,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{AppContext as _, TestAppContext};
+    use gpui_kit::{AppContext as _, Entity, TestAppContext};
 
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
@@ -798,5 +947,482 @@ mod tests {
                 "a list read asked before the pick undid it"
             )
         });
+        // A read that failed, then a pick's answer with the list: the list
+        // is read after all (the Terminal page must not say otherwise).
+        store.update(cx, |s, _| {
+            s.failed.insert(Area::Terminal);
+        });
+        store.update(cx, |s, cx| s.set_terminals(servers("lab"), cx));
+        store.read_with(cx, |s, _| {
+            assert!(
+                !s.failed.contains(&Area::Terminal),
+                "a list answered by a pick still reads as failed"
+            )
+        });
+    }
+
+    use crate::stores::event_tests::{offline_then_online, over_network, unreachable};
+
+    fn sessions(titles: &[&str]) -> HermesSessions {
+        HermesSessions {
+            sessions: titles
+                .iter()
+                .enumerate()
+                .map(|(i, title)| {
+                    serde_json::from_value(serde_json::json!({
+                        "id": format!("s{i}"),
+                        "chatId": format!("local:hermes_s{i}"),
+                        "title": title,
+                    }))
+                    .unwrap()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    fn unread_list(unread: [bool; 2]) -> HermesSessions {
+        let mut list = sessions(&["Kite repairs", "Tide tables"]);
+        for (session, unread) in list.sessions.iter_mut().zip(unread) {
+            session.unread = Some(unread);
+        }
+        list
+    }
+
+    fn dots(store: &Entity<AreasStore>, cx: &mut TestAppContext) -> Vec<Option<bool>> {
+        store.read_with(cx, |a, _| {
+            a.hermes
+                .iter()
+                .flat_map(|h| h.sessions.iter())
+                .map(|s| s.unread)
+                .collect()
+        })
+    }
+
+    /// Mark All as Read: the dots go at once, a list read while the daemon
+    /// marks them does not bring them back, and the answer is the list then
+    /// (a session the gateway would not mark keeps its dot).
+    #[gpui_kit::test]
+    fn mark_all_hermes_read_clears_the_dots_at_once_and_keeps_them_cleared(
+        cx: &mut TestAppContext,
+    ) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::HermesMarkAllRead>(HermesMarkedAllRead {
+            sessions: unread_list([false, true]),
+            not_marked: 1,
+        });
+        let store = cx.new(|_| AreasStore::new(daemon.rpc()));
+        store.update(cx, |a, cx| a.adopt_hermes(unread_list([true, true]), cx));
+        let held = daemon.hold::<methods::HermesMarkAllRead>();
+        let task = store
+            .update(cx, |a, cx| a.mark_all_hermes_read(cx))
+            .expect("a call");
+        cx.run_until_parked();
+        assert_eq!(dots(&store, cx), [Some(false), Some(false)], "at once");
+
+        store.update(cx, |a, cx| a.adopt_hermes(unread_list([true, true]), cx));
+        assert_eq!(
+            dots(&store, cx),
+            [Some(false), Some(false)],
+            "a read meanwhile"
+        );
+
+        held.release();
+        let marked = cx.foreground_executor().block_test(task).expect("answered");
+        assert_eq!(marked.not_marked, 1);
+        assert_eq!(dots(&store, cx), [Some(false), Some(true)], "the answer");
+        assert_eq!(daemon.calls::<methods::HermesMarkAllRead>().len(), 1);
+    }
+
+    /// A session marked unread here (its dot shows while it is open) that
+    /// the gateway would not mark read keeps that mark after Mark All as
+    /// Read, and so does every one when the whole call is refused.
+    #[gpui_kit::test]
+    fn a_session_marked_unread_here_and_refused_keeps_its_dot_while_open(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::HermesMarkAllRead>(Ok(HermesMarkedAllRead {
+            sessions: unread_list([false, true]),
+            not_marked: 1,
+        }));
+        daemon.once::<methods::HermesMarkAllRead>(Err(unreachable()));
+        daemon.returns::<methods::HermesSessions>(unread_list([true, true]));
+        let store = cx.new(|_| AreasStore::new(daemon.rpc()));
+        store.update(cx, |a, cx| {
+            a.adopt_hermes(unread_list([true, true]), cx);
+            a.hermes_marked_unread_here("s0", true);
+            a.hermes_marked_unread_here("s1", true);
+        });
+        for refused in ["s1 refused", "the call refused"] {
+            let task = store
+                .update(cx, |a, cx| a.mark_all_hermes_read(cx))
+                .expect("a call");
+            cx.run_until_parked();
+            let _ = cx.foreground_executor().block_test(task);
+            cx.run_until_parked();
+            store.read_with(cx, |a, _| {
+                assert!(a.hermes_unread_while_open("s1"), "{refused}: s1");
+            });
+        }
+        store.read_with(cx, |a, _| {
+            assert!(!a.hermes_unread_while_open("s0"), "s0 was marked read");
+        });
+    }
+
+    /// One Mark All as Read at a time: a second press while one is out
+    /// sends nothing, and the first one's holds stand until it answers.
+    #[gpui_kit::test]
+    fn a_second_mark_all_while_one_is_out_sends_nothing(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::HermesMarkAllRead>(HermesMarkedAllRead {
+            sessions: unread_list([false, false]),
+            not_marked: 0,
+        });
+        let store = cx.new(|_| AreasStore::new(daemon.rpc()));
+        store.update(cx, |a, cx| a.adopt_hermes(unread_list([true, false]), cx));
+        let held = daemon.hold::<methods::HermesMarkAllRead>();
+        let first = store
+            .update(cx, |a, cx| a.mark_all_hermes_read(cx))
+            .expect("a call");
+        store.update(cx, |a, cx| a.adopt_hermes(unread_list([true, true]), cx));
+        let second = store.update(cx, |a, cx| a.mark_all_hermes_read(cx));
+        assert!(second.is_none(), "a second call");
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesMarkAllRead>().len(), 1);
+        assert_eq!(dots(&store, cx)[0], Some(false), "the first one's hold");
+        held.release();
+        let _ = cx.foreground_executor().block_test(first);
+        assert_eq!(dots(&store, cx), [Some(false), Some(false)]);
+    }
+
+    /// The Hermes list could not be read (the gateway was out of reach):
+    /// when the network comes back it is read once more and shows its rows.
+    /// A list that did not fail is not read again, and an online report
+    /// with no offline before it reads nothing.
+    #[gpui_kit::test]
+    fn a_failed_list_is_read_again_once_when_the_network_returns(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::HermesSessions>(Err(unreachable()));
+        daemon.returns::<methods::HermesSessions>(sessions(&["Kite repairs"]));
+        daemon.returns::<methods::NotesList>(conduit_protocol::NoteList {
+            notes: vec![note("n1", false)],
+        });
+        let (stores, _scratch) = over_network(&daemon, cx);
+        stores.connection.update(cx, |c, cx| c.set_online(true, cx));
+        stores
+            .areas
+            .update(cx, |a, cx| a.set_wanted(&[Area::Hermes, Area::Notes], cx));
+        cx.run_until_parked();
+        stores.areas.read_with(cx, |a, _| {
+            assert!(a.failed.contains(&Area::Hermes));
+            assert!(a.hermes.is_none());
+        });
+
+        offline_then_online(&stores, cx);
+        assert_eq!(
+            daemon.calls::<methods::HermesSessions>().len(),
+            2,
+            "the failed Hermes list was not read again when the network came back"
+        );
+        stores.areas.read_with(cx, |a, _| {
+            assert!(a.failed.is_empty());
+            let titles: Vec<&str> = a
+                .hermes
+                .iter()
+                .flat_map(|h| h.sessions.iter())
+                .map(|s| s.title.as_str())
+                .collect();
+            assert_eq!(titles, ["Kite repairs"]);
+        });
+        assert_eq!(
+            daemon.calls::<methods::NotesList>().len(),
+            1,
+            "a list that had not failed was read again"
+        );
+
+        // Online again with no offline between: nothing is read.
+        stores.connection.update(cx, |c, cx| c.set_online(true, cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesSessions>().len(), 2);
+    }
+
+    /// Sync Now with Hermes alone, its gateway out of reach at first (SB7):
+    /// the press reads Hermes's list again and it shows its rows. Every list
+    /// shown is read once per press, failed or not.
+    #[gpui_kit::test]
+    fn sync_now_reads_every_shown_list_hermess_too(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::HermesSessions>(Err(unreachable()));
+        daemon.returns::<methods::HermesSessions>(sessions(&["Kite repairs"]));
+        daemon.returns::<methods::NotesList>(conduit_protocol::NoteList {
+            notes: vec![note("n1", false)],
+        });
+        let (stores, _scratch) = over_network(&daemon, cx);
+        stores
+            .areas
+            .update(cx, |a, cx| a.set_wanted(&[Area::Hermes, Area::Notes], cx));
+        cx.run_until_parked();
+        assert!(
+            stores
+                .areas
+                .read_with(cx, |a, _| a.failed.contains(&Area::Hermes))
+        );
+
+        cx.update(|cx| stores.sync_now(cx));
+        cx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::HermesSessions>().len(),
+            2,
+            "Sync Now did not read Hermes's list again"
+        );
+        stores.areas.read_with(cx, |a, _| {
+            assert!(a.failed.is_empty(), "Hermes's list still reads as failed");
+            assert_eq!(a.hermes.as_ref().map(|h| h.sessions.len()), Some(1));
+        });
+        assert_eq!(
+            daemon.calls::<methods::NotesList>().len(),
+            2,
+            "Notes was not read again"
+        );
+    }
+
+    /// One read per list per return of the network: a read that fails
+    /// again says so and waits; a read already out is not asked twice.
+    #[gpui_kit::test]
+    fn the_network_returning_asks_once_and_never_beside_a_read_out(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::ChannelsList>(Err(unreachable()));
+        daemon.once::<methods::ChannelsList>(Err(unreachable()));
+        daemon.returns::<methods::ChannelsList>(conduit_protocol::ChannelList::default());
+        let (stores, _scratch) = over_network(&daemon, cx);
+        stores
+            .areas
+            .update(cx, |a, cx| a.set_wanted(&[Area::Channels], cx));
+        cx.run_until_parked();
+
+        offline_then_online(&stores, cx);
+        assert_eq!(daemon.calls::<methods::ChannelsList>().len(), 2);
+        stores.areas.read_with(cx, |a, _| {
+            assert!(
+                a.failed.contains(&Area::Channels),
+                "a read that failed again must say so"
+            )
+        });
+
+        // Try Again is out when the network returns: no second read.
+        let held = daemon.hold::<methods::ChannelsList>();
+        stores
+            .areas
+            .update(cx, |a, cx| a.refresh(Area::Channels, cx));
+        cx.run_until_parked();
+        offline_then_online(&stores, cx);
+        assert_eq!(
+            daemon.calls::<methods::ChannelsList>().len(),
+            3,
+            "a read already out was asked again"
+        );
+        drop(held);
+        cx.run_until_parked();
+        stores.areas.read_with(cx, |a, _| {
+            assert!(a.failed.is_empty());
+            assert!(a.channels.is_some());
+        });
+    }
+
+    /// Another account between the failure and the network's return: the
+    /// last account's failed list is not read into the new one; only what
+    /// the new account itself failed to read is.
+    #[gpui_kit::test]
+    fn another_account_before_the_network_returns_reads_only_its_own(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::HermesSessions>(Err(unreachable()));
+        daemon.returns::<methods::HermesSessions>(sessions(&["Orchard log"]));
+        daemon.once::<methods::NotesList>(Err(unreachable()));
+        daemon.returns::<methods::NotesList>(conduit_protocol::NoteList {
+            notes: vec![note("n1", false)],
+        });
+        let (stores, _scratch) = over_network(&daemon, cx);
+        stores
+            .areas
+            .update(cx, |a, cx| a.set_wanted(&[Area::Hermes], cx));
+        cx.run_until_parked();
+        // Another account, without Hermes; its notes fail too.
+        stores.areas.update(cx, |a, cx| {
+            a.reset(cx);
+            a.set_wanted(&[Area::Notes], cx);
+        });
+        cx.run_until_parked();
+
+        offline_then_online(&stores, cx);
+        assert_eq!(
+            daemon.calls::<methods::HermesSessions>().len(),
+            1,
+            "the last account's Hermes list was read again"
+        );
+        assert_eq!(daemon.calls::<methods::NotesList>().len(), 2);
+        stores.areas.read_with(cx, |a, _| {
+            assert!(a.hermes.is_none());
+            assert_eq!(a.notes.as_ref().map(Vec::len), Some(1));
+        });
+    }
+
+    /// Hidden Chats that failed are read again with the network; the
+    /// Hermes list, which did not fail, is not.
+    #[gpui_kit::test]
+    fn failed_hidden_chats_are_read_again_when_the_network_returns(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::HermesSessions>(sessions(&["Kite repairs"]));
+        daemon.once::<methods::HermesHiddenList>(Err(unreachable()));
+        daemon.returns::<methods::HermesHiddenList>(sessions(&["Quiet notes"]));
+        let (stores, _scratch) = over_network(&daemon, cx);
+        stores.areas.update(cx, |a, cx| {
+            a.set_wanted(&[Area::Hermes], cx);
+            a.refresh_hermes_hidden(cx);
+        });
+        cx.run_until_parked();
+        stores
+            .areas
+            .read_with(cx, |a, _| assert!(matches!(a.hermes_hidden, Some(Err(_)))));
+
+        offline_then_online(&stores, cx);
+        stores.areas.read_with(cx, |a, _| {
+            let hidden: Vec<&str> = match &a.hermes_hidden {
+                Some(Ok(list)) => list.iter().map(|s| s.title.as_str()).collect(),
+                other => panic!("Hidden Chats were not read again: {other:?}"),
+            };
+            assert_eq!(hidden, ["Quiet notes"]);
+        });
+        assert_eq!(daemon.calls::<methods::HermesSessions>().len(), 1);
+    }
+
+    /// The machine woke (and the network monitor said nothing): what
+    /// failed is read again then too. Woken while known to be offline,
+    /// nothing is read; the network's return reads it.
+    #[gpui_kit::test]
+    fn waking_reads_a_failed_list_again_unless_offline(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::HermesSessions>(Err(unreachable()));
+        daemon.once::<methods::HermesSessions>(Err(unreachable()));
+        daemon.returns::<methods::HermesSessions>(sessions(&["Kite repairs"]));
+        let (stores, _scratch) = over_network(&daemon, cx);
+        stores.connection.update(cx, |c, cx| c.set_online(true, cx));
+        stores
+            .areas
+            .update(cx, |a, cx| a.set_wanted(&[Area::Hermes], cx));
+        cx.run_until_parked();
+
+        stores.connection.update(cx, |c, cx| c.woke(cx));
+        cx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::HermesSessions>().len(),
+            2,
+            "the failed list was not read again after wake"
+        );
+        stores
+            .areas
+            .read_with(cx, |a, _| assert!(a.failed.contains(&Area::Hermes)));
+
+        stores
+            .connection
+            .update(cx, |c, cx| c.set_online(false, cx));
+        cx.run_until_parked();
+        stores.connection.update(cx, |c, cx| c.woke(cx));
+        cx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::HermesSessions>().len(),
+            2,
+            "a wake while offline read the list"
+        );
+
+        stores.connection.update(cx, |c, cx| c.set_online(true, cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesSessions>().len(), 3);
+        stores
+            .areas
+            .read_with(cx, |a, _| assert!(a.hermes.is_some()));
+    }
+
+    /// The Hermes list failed and Hidden Chats were read: on the network's
+    /// return only the Hermes list is read. Both failed: each is read once.
+    /// Hidden Chats still being read: not asked again.
+    #[gpui_kit::test]
+    fn hermes_and_hidden_chats_are_read_again_each_on_its_own(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::HermesSessions>(Err(unreachable()));
+        daemon.returns::<methods::HermesSessions>(sessions(&["Kite repairs"]));
+        daemon.returns::<methods::HermesHiddenList>(sessions(&["Quiet notes"]));
+        let (stores, _scratch) = over_network(&daemon, cx);
+        stores
+            .areas
+            .update(cx, |a, cx| a.set_wanted(&[Area::Hermes], cx));
+        cx.run_until_parked();
+        stores.areas.update(cx, |a, cx| a.refresh_hermes_hidden(cx));
+        cx.run_until_parked();
+        offline_then_online(&stores, cx);
+        assert_eq!(daemon.calls::<methods::HermesSessions>().len(), 2);
+        assert_eq!(
+            daemon.calls::<methods::HermesHiddenList>().len(),
+            1,
+            "Hidden Chats, which had been read, were read again"
+        );
+
+        // Both fail: each is read once.
+        daemon.once::<methods::HermesSessions>(Err(unreachable()));
+        daemon.once::<methods::HermesHiddenList>(Err(unreachable()));
+        stores.areas.update(cx, |a, cx| a.refresh(Area::Hermes, cx));
+        cx.run_until_parked();
+        stores.areas.read_with(cx, |a, _| {
+            assert!(a.failed.contains(&Area::Hermes));
+            assert!(matches!(a.hermes_hidden, Some(Err(_))));
+        });
+        offline_then_online(&stores, cx);
+        assert_eq!(daemon.calls::<methods::HermesSessions>().len(), 4);
+        assert_eq!(daemon.calls::<methods::HermesHiddenList>().len(), 3);
+
+        // Hidden Chats failed again, and a read of them is out when the
+        // network comes back: it is not asked twice.
+        daemon.once::<methods::HermesHiddenList>(Err(unreachable()));
+        stores.areas.update(cx, |a, cx| a.refresh_hermes_hidden(cx));
+        cx.run_until_parked();
+        let held = daemon.hold::<methods::HermesHiddenList>();
+        stores.areas.update(cx, |a, cx| a.refresh_hermes_hidden(cx));
+        cx.run_until_parked();
+        offline_then_online(&stores, cx);
+        assert_eq!(
+            daemon.calls::<methods::HermesHiddenList>().len(),
+            5,
+            "Hidden Chats being read were asked again"
+        );
+        drop(held);
+        cx.run_until_parked();
+    }
+
+    /// The conversations were read but the Archived row could not be (the
+    /// daemon says so in the list): the list is read again on the
+    /// network's return.
+    #[gpui_kit::test]
+    fn a_list_whose_archived_row_failed_is_read_again(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::HermesSessions>(Ok(HermesSessions {
+            archived_failed: true,
+            ..sessions(&["Kite repairs"])
+        }));
+        daemon.returns::<methods::HermesSessions>(sessions(&["Kite repairs"]));
+        let (stores, _scratch) = over_network(&daemon, cx);
+        stores
+            .areas
+            .update(cx, |a, cx| a.set_wanted(&[Area::Hermes], cx));
+        cx.run_until_parked();
+        offline_then_online(&stores, cx);
+        assert_eq!(
+            daemon.calls::<methods::HermesSessions>().len(),
+            2,
+            "a list whose Archived row failed was not read again"
+        );
+        stores.areas.read_with(cx, |a, _| {
+            assert!(!a.hermes.as_ref().unwrap().archived_failed)
+        });
+        stores.connection.update(cx, |c, cx| c.woke(cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesSessions>().len(), 2);
     }
 }

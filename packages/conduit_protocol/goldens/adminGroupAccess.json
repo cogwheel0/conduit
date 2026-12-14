@@ -1,0 +1,21 @@
+{
+  "accountId": "account-1",
+  "groupId": "group-2",
+  "models": {
+    "items": [
+      {
+        "id": "model-3",
+        "name": "Lantern 8B"
+      }
+    ],
+    "total": 12
+  },
+  "knowledge": {
+    "items": [],
+    "total": 0
+  },
+  "tools": {
+    "items": [],
+    "total": 3
+  }
+}

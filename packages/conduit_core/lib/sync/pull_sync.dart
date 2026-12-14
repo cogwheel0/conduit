@@ -982,7 +982,8 @@ class PullSync {
         ? Map<String, dynamic>.from(rawMeta)
         : Map<String, dynamic>.from(previous);
     meta.remove('_conduit_tasks');
-    final tasks = resp['tasks'];
+    // Open WebUI 0.14.0 stores the checklist as `todos`.
+    final tasks = resp['todos'] ?? resp['tasks'];
     final fetchedAt = _taskVersionsAtFetch[resp];
     final hasNewerTaskEvent =
         fetchedAt != null && fetchedAt != _db.chatsDao.taskEventVersion(id);

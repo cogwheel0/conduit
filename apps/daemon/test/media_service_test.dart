@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduitd/conduitd.dart';
 import 'package:test/test.dart';
@@ -747,6 +749,90 @@ void main() {
       addTearDown(media.close);
       final got = await media.fetch(
         'http://${lan.address}:${lanSite.port}/tide.png',
+        MediaKind.image,
+      );
+      expect(got.bytes, _png);
+    });
+  });
+
+  group('through inbuilt Tailscale', () {
+    late TailscaleRouter tailscale;
+
+    setUp(() {
+      // The test site stands in for the node's loopback proxy.
+      tailscale = TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(enabled: true),
+          status: TailscaleStatus(
+            state: TailscaleConnectionState.connected,
+            magicDnsSuffix: 'tail1234.ts.net',
+            proxyPort: site.port,
+            proxyUsername: 'u-session',
+            proxyPassword: 'p-secret',
+            peers: const [
+              TailscalePeer(
+                id: 'peer-1',
+                hostName: 'homelab',
+                dnsName: 'homelab.tail1234.ts.net',
+                tailscaleIps: ['100.64.1.20'],
+              ),
+            ],
+          ),
+        );
+      pages['/tide.png'] = (r) => serve(r, _png, 'image/png');
+    });
+
+    test('a picture on a device of the tailnet comes through the node', () async {
+      final media = MediaService(tailscale: tailscale);
+      addTearDown(media.close);
+      for (final url in [
+        'http://homelab.tail1234.ts.net/tide.png',
+        'http://100.64.1.20/tide.png',
+      ]) {
+        final got = await media.fetch(url, MediaKind.image);
+        expect(got.bytes, _png, reason: url);
+      }
+      expect(
+        seen.map((h) => h.value(HttpHeaders.proxyAuthorizationHeader)),
+        everyElement(
+          'Basic ${base64.encode(utf8.encode('u-session:p-secret'))}',
+        ),
+      );
+    });
+
+    test('any other address keeps its checks: the node is never asked to '
+        'reach it', () async {
+      final media = MediaService(
+        tailscale: tailscale,
+        lookup: (host) async => [InternetAddress.loopbackIPv4],
+      );
+      addTearDown(media.close);
+      // A short name, and the tailnet's suffix with no device by that name.
+      for (final url in [
+        'http://homelab/tide.png',
+        'http://nas.tail1234.ts.net/tide.png',
+      ]) {
+        await expectLater(
+          media.fetch(url, MediaKind.image),
+          throwsA(_failure(MediaFailure.refused)),
+          reason: url,
+        );
+      }
+      expect(seen, isEmpty);
+    });
+
+    test('the account\'s own server takes the route the app reaches it by',
+        () async {
+      tailscale.setServerOverrides([
+        (url: 'http://ai.internal.lan', routing: ServerTailscaleRouting.always),
+      ]);
+      final media = MediaService(
+        tailscale: tailscale,
+        ownServer: () async => Uri.parse('http://ai.internal.lan/'),
+      );
+      addTearDown(media.close);
+      final got = await media.fetch(
+        'http://ai.internal.lan/tide.png',
         MediaKind.image,
       );
       expect(got.bytes, _png);

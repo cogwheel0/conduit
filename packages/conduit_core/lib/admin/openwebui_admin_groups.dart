@@ -90,6 +90,17 @@ final class OpenWebUiAdminGroup {
     );
   }
 
+  /// The models the group's members start new chats with, in order: the
+  /// ids `data.config.default_models` holds, trimmed and each once in its
+  /// first place, as the server reads them (empty: the server's own).
+  List<String> get defaultModels => switch (data['config']) {
+    {'default_models': final List<Object?> ids} => {
+      for (final id in ids)
+        if (id is String && id.trim().isNotEmpty) id.trim(),
+    }.toList(),
+    _ => const <String>[],
+  };
+
   @override
   String toString() => 'OpenWebUiAdminGroup(<redacted>)';
 }
@@ -181,3 +192,67 @@ int _int(Object? value) => switch (value) {
   final num v => v.toInt(),
   _ => 0,
 };
+
+/// One model, knowledge base or tool a group can reach.
+final class OpenWebUiAccessItem {
+  const OpenWebUiAccessItem({required this.id, required this.name});
+
+  final String id;
+  final String name;
+
+  @override
+  String toString() => 'OpenWebUiAccessItem(<redacted>)';
+}
+
+/// What a group can reach of one kind, and how many there are in all.
+final class OpenWebUiAccessList {
+  const OpenWebUiAccessList({this.items = const [], this.total = 0});
+
+  final List<OpenWebUiAccessItem> items;
+  final int total;
+
+  /// A list as the preview answers it; nothing for one it leaves out. A
+  /// total below what is listed is the listed count.
+  static OpenWebUiAccessList fromServer(Object? json) {
+    if (json is! Map) return const OpenWebUiAccessList();
+    final raw = json['items'];
+    final items = [
+      if (raw is List)
+        for (final i in raw)
+          if (i is Map && i['id'] is String && (i['id'] as String).isNotEmpty)
+            OpenWebUiAccessItem(id: i['id'] as String, name: _text(i['name'])),
+    ];
+    final total = _int(json['total']);
+    return OpenWebUiAccessList(
+      items: List.unmodifiable(items),
+      total: total < items.length ? items.length : total,
+    );
+  }
+}
+
+/// What a group's members can reach, from its preview: the models,
+/// knowledge bases and tools (Open WebUI's access grants, defaults and
+/// ancestors included).
+final class OpenWebUiAdminGroupAccess {
+  const OpenWebUiAdminGroupAccess({
+    required this.models,
+    required this.knowledge,
+    required this.tools,
+  });
+
+  final OpenWebUiAccessList models;
+  final OpenWebUiAccessList knowledge;
+  final OpenWebUiAccessList tools;
+
+  static OpenWebUiAdminGroupAccess? fromServer(Object? json) {
+    if (json is! Map) return null;
+    return OpenWebUiAdminGroupAccess(
+      models: OpenWebUiAccessList.fromServer(json['models']),
+      knowledge: OpenWebUiAccessList.fromServer(json['knowledge']),
+      tools: OpenWebUiAccessList.fromServer(json['tools']),
+    );
+  }
+
+  @override
+  String toString() => 'OpenWebUiAdminGroupAccess(<redacted>)';
+}

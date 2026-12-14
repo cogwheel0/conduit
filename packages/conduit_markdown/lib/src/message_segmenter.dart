@@ -10,6 +10,7 @@ import 'markdown_preprocessor.dart';
 import 'math_spans.dart';
 import 'message_blocks.dart';
 import 'semantic_details.dart';
+import 'streaming_markdown_completion.dart';
 import 'tool_results.dart';
 
 final _detailsOpenPattern = RegExp(r'<details\b', caseSensitive: false);
@@ -50,12 +51,16 @@ String stripTrailingIncompleteToolCallDetails(String input) {
 
 /// Prepares assistant content for display the way the mobile renderer does
 /// before it parses markdown: [ConduitMarkdownPreprocessor.normalize], plus,
-/// while [streaming], [stripTrailingIncompleteToolCallDetails].
+/// while [streaming], [stripTrailingIncompleteToolCallDetails] and
+/// [completeStreamingMarkdown].
 String prepareAssistantMarkdown(String content, {required bool streaming}) {
   final normalized = ConduitMarkdownPreprocessor.normalize(content);
-  return streaming
-      ? stripTrailingIncompleteToolCallDetails(normalized)
-      : normalized;
+  if (!streaming) return normalized;
+  final stripped = stripTrailingIncompleteToolCallDetails(normalized);
+  // A stripped tool call means the prose before it was already finished; do
+  // not rewrite it, which also keeps incremental checkpoints in parity.
+  if (stripped != normalized) return stripped;
+  return completeStreamingMarkdown(stripped);
 }
 
 /// Splits an assistant message into ordered [MessageBlock]s: answer text,

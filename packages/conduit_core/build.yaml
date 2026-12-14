@@ -9,6 +9,16 @@
 # anything inspecting a payload before encoding would notice.
 targets:
   $default:
+    sources:
+      - lib/**
+      - $package$
+      - pubspec.yaml
     builders:
       json_serializable:
         options: {}
+      drift_dev:
+        generate_for:
+          - lib/database/**
+      drift_dev:preparing_builder:
+        generate_for:
+          - lib/database/**

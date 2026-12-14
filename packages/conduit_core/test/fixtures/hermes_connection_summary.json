@@ -1,0 +1,15 @@
+{
+  "about": "What a saved Hermes connection's one-line summary is made of: its kind (mode 'desktop' is the Desktop Gateway, else the API server), its host (lowercased, empty when the address has none), and whether its credentials travel unencrypted. Read by hermes_sidebar_rules_test.dart; native lists run the same cases, taking plainHttp from the host's answer.",
+  "cases": [
+    {"name": "a Desktop Gateway over HTTPS", "baseUrl": "https://hermes.example", "mode": "desktop", "desktopGateway": true, "host": "hermes.example", "plainHttp": false},
+    {"name": "an API server over plain HTTP", "baseUrl": "http://agent.example:8642", "mode": "responses", "desktopGateway": false, "host": "agent.example", "plainHttp": true},
+    {"name": "a LAN address over plain HTTP", "baseUrl": "http://192.168.1.20:9119", "mode": "desktop", "desktopGateway": true, "host": "192.168.1.20", "plainHttp": true},
+    {"name": "this device over plain HTTP", "baseUrl": "http://127.0.0.1:8642", "mode": "responses", "desktopGateway": false, "host": "127.0.0.1", "plainHttp": false},
+    {"name": "localhost by name", "baseUrl": "http://localhost:8642/v1", "mode": "responses", "desktopGateway": false, "host": "localhost", "plainHttp": false},
+    {"name": "IPv6 loopback, brackets dropped", "baseUrl": "http://[::1]:8642", "mode": "responses", "desktopGateway": false, "host": "::1", "plainHttp": false},
+    {"name": "capitals, a port and a path", "baseUrl": "https://Gate.Example:9119/v1", "mode": "desktop", "desktopGateway": true, "host": "gate.example", "plainHttp": false},
+    {"name": "a user in the address", "baseUrl": "https://ada:secret@gate.example/path", "mode": "desktop", "desktopGateway": true, "host": "gate.example", "plainHttp": false},
+    {"name": "no scheme", "baseUrl": "agent.example:8642", "mode": "responses", "desktopGateway": false, "host": "", "plainHttp": false},
+    {"name": "no address", "baseUrl": "", "mode": "responses", "desktopGateway": false, "host": "", "plainHttp": false}
+  ]
+}

@@ -181,9 +181,12 @@ final class AccessService {
       if (grant.principalId.isEmpty || grant.principalId == '*') continue;
       final type = _principalType(grant.principalType);
       if (held.contains('${type.name}:${grant.principalId}')) continue;
-      final allowed = type == WorkspacePrincipalType.group
-          ? sharing.allowGroupGrants
-          : sharing.allowUserGrants;
+      final allowed = switch (type) {
+        WorkspacePrincipalType.user => sharing.allowUserGrants,
+        WorkspacePrincipalType.group => sharing.allowGroupGrants,
+        // A team's grant is kept, never added: no window offers one.
+        WorkspacePrincipalType.team => false,
+      };
       if (!allowed) {
         refuse('${type.name}Grants', 'this account may not add ${type.name}s');
       }
@@ -474,9 +477,8 @@ final class AccessService {
     return api;
   }
 
-  static WorkspacePrincipalType _principalType(String type) => type == 'group'
-      ? WorkspacePrincipalType.group
-      : WorkspacePrincipalType.user;
+  static WorkspacePrincipalType _principalType(String type) =>
+      WorkspacePrincipalType.named(type);
 
   static Future<T> _guard<T>(Future<T> Function() action) async {
     try {

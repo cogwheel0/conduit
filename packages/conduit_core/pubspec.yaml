@@ -47,6 +47,8 @@ dependencies:
   # portability; the HTTP client itself follows in a later tranche.
   dio: ^5.9.0
   drift: ^2.34.2
+  # Embedded Tailscale userspace engine (libconduit_tailscale) through dart:ffi.
+  ffi: ^2.2.0
   freezed_annotation: ^3.0.0
   html_unescape: ^2.0.0
   json_annotation: ^4.12.0

@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:analyzer/dart/analysis/features.dart';
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/token.dart';
 
 /// A Dart type as written: `List<ChatSummary>?`.
 final class TypeRef {
@@ -191,6 +192,11 @@ final class ProtocolSource {
   final Map<String, List<NamedConst>> namedConsts =
       <String, List<NamedConst>>{};
 
+  /// What every static function with a one-expression `String` body
+  /// returns, by `Class.function`, with its arguments as `{0}`, `{1}`: the
+  /// HTTP routes that take an id.
+  final Map<String, String> stringBuilders = <String, String>{};
+
   final List<MethodSpecDef> methods = <MethodSpecDef>[];
   final List<EventSpecDef> events = <EventSpecDef>[];
 
@@ -311,6 +317,7 @@ final class ProtocolSource {
       _ => const <ClassMember>[],
     };
     for (final member in members) {
+      if (member is MethodDeclaration) _readStringBuilder(name, member);
       if (member is! FieldDeclaration || !member.isStatic) continue;
       if (!member.fields.isConst) continue;
       for (final variable in member.fields.variables) {
@@ -410,6 +417,40 @@ final class ProtocolSource {
     );
     dtos.add(dto);
     declarations.add(dto);
+  }
+
+  void _readStringBuilder(String owner, MethodDeclaration node) {
+    final body = node.body;
+    final returns = node.returnType;
+    if (!node.isStatic ||
+        returns is! NamedType ||
+        returns.name.lexeme != 'String') {
+      return;
+    }
+    // The expression alone where the body is one, so `=>` and `;` are no
+    // part of it; a block whole, so no route is left out.
+    final AstNode source = body is ExpressionFunctionBody
+        ? body.expression
+        : body;
+    final parameters = <String>[
+      for (final parameter
+          in node.parameters?.parameters ?? <FormalParameter>[])
+        parameter.name!.lexeme,
+    ];
+    // By token, so an argument is replaced where it is used and never where
+    // a path happens to spell the same word.
+    final template = <String>[];
+    final last = source.endToken;
+    for (Token? token = source.beginToken; token != null;) {
+      final index = token.type == TokenType.IDENTIFIER
+          ? parameters.indexOf(token.lexeme)
+          : -1;
+      final member = token.previous?.type == TokenType.PERIOD;
+      template.add(index < 0 || member ? token.lexeme : '{$index}');
+      if (identical(token, last)) break;
+      token = token.next;
+    }
+    stringBuilders['$owner.${node.name.lexeme}'] = template.join(' ');
   }
 
   void _readSpecs() {

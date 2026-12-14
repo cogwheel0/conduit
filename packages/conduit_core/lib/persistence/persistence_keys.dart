@@ -97,6 +97,7 @@ final class PreferenceKeys {
       'server_version_warning_dismissed_v1';
   static const String ttsVoice = 'tts_voice';
   static const String ttsVoiceName = 'tts_voice_name';
+
   /// The device engine's rate saved before [ttsSpeed] replaced it; read once
   /// to carry an older install's pace over.
   static const String ttsSpeechRate = 'tts_speech_rate';
@@ -114,6 +115,12 @@ final class PreferenceKeys {
   static const String advancedFeaturesEnabled = 'advanced_features_enabled_v1';
   static const String pinnedModels = 'pinned_models';
 
+  // Embedded Tailscale (non-secret preferences; auth key & tsnet keys live in
+  // SecureKeyValueStore).
+  static const String tailscaleEnabled = 'tailscale_enabled_v1';
+  static const String tailscaleControlUrl = 'tailscale_control_url_v1';
+  static const String tailscaleHostname = 'tailscale_hostname_v1';
+
   // Notifications. The first three mirror Open WebUI's user-settings fields and
   // are synced to the server; the rest are Conduit-only client preferences.
   static const String notificationsEnabled = 'notifications_enabled';
@@ -124,12 +131,15 @@ final class PreferenceKeys {
   static const String notificationChatEnabled = 'notification_chat_enabled';
   static const String notificationChannelEnabled =
       'notification_channel_enabled';
+
   /// Device-wide, not per account: scheduled tasks come from Hermes.
   static const String notificationScheduledEnabled =
       'notification_scheduled_enabled';
+
   /// Device-wide: reminders of the Open WebUI calendar events.
   static const String notificationCalendarEnabled =
       'notification_calendar_enabled';
+
   /// Device-wide: the calendar reminders handed to the OS, per account, so
   /// one that already fired is not posted again.
   static const String calendarRemindersDelivered =
@@ -269,6 +279,10 @@ final class PreferenceKeys {
   static const String sidebarTabletWidth = 'sidebar_tablet_width_v1';
   static const String serverFeatureAvailability =
       'server_feature_availability_v1';
+
+  /// One-time gate for the SharedPreferences → Hive migration so returning
+  /// launches do not have to open Hive just to confirm migration version.
+  static const String persistenceMigrationV1 = 'persistence_migration_v1';
 
   /// One-time gate for the Hive `preferences_v1` → shared_preferences migration
   /// (PR-1 of the Hive removal). Set last, after every key is copied.

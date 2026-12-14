@@ -50,7 +50,9 @@ final class LibreChatSyncEngine {
     RequestCompletionRunner? completion,
     Future<void> Function()? testGate,
     this.reconcileInterval = const Duration(minutes: 15),
-  }) : locks = locks ?? ChatLocks(),
+    void Function(String chatId)? onPurged,
+  }) : _onPurged = onPurged,
+       locks = locks ?? ChatLocks(),
        _clock = clock ?? SystemSyncClock(),
        _isOnline = isOnline ?? _alwaysOnline,
        _isGenerating = isGenerating ?? _neverGenerating,
@@ -74,6 +76,10 @@ final class LibreChatSyncEngine {
   final Duration reconcileInterval;
   final SyncClock _clock;
   final bool Function() _isOnline;
+
+  /// Told of each conversation removed here because its server no longer
+  /// has it.
+  final void Function(String chatId)? _onPurged;
   final bool Function(String conversationId) _isGenerating;
 
   /// Keeps [db] open until the returned release is called; null when it
@@ -560,6 +566,7 @@ final class LibreChatSyncEngine {
           return;
         }
         await db.chatsDao.purgeReconciledChat(id);
+        _onPurged?.call(id);
       });
     }
     for (final entry in local) {

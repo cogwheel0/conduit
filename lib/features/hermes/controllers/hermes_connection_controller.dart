@@ -8,6 +8,7 @@ import 'package:conduit_core/features/hermes/models/hermes_connection_contract.d
 import 'package:conduit_core/features/hermes/models/hermes_connection_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 
 export 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
 export 'package:conduit_core/features/hermes/models/hermes_connection_form.dart'
@@ -133,6 +134,7 @@ final class HermesConnectionController extends ChangeNotifier {
        _desktopAuthKind = initialConfig.desktopAuthKind,
        _desktopProfile = initialConfig.desktopProfile,
        _allowSelfSignedCertificates = initialConfig.allowSelfSignedCertificates,
+       _tailscaleRouting = initialConfig.tailscaleRouting,
        _plainHttpConsentOrigin = initialConfig.plainHttpConsentOrigin,
        _initialAccessHeaders = Map.of(initialConfig.accessHeaders),
        _accessHeaders = Map.of(initialConfig.accessHeaders);
@@ -153,6 +155,7 @@ final class HermesConnectionController extends ChangeNotifier {
   HermesDesktopAuthKind _desktopAuthKind;
   String _desktopProfile;
   bool _allowSelfSignedCertificates;
+  ServerTailscaleRouting _tailscaleRouting;
 
   /// The origin the user agreed to send credentials to unencrypted.
   String? _plainHttpConsentOrigin;
@@ -181,6 +184,7 @@ final class HermesConnectionController extends ChangeNotifier {
   HermesDesktopAuthKind get desktopAuthKind => _desktopAuthKind;
   String get desktopProfile => _desktopProfile;
   bool get allowSelfSignedCertificates => _allowSelfSignedCertificates;
+  ServerTailscaleRouting get tailscaleRouting => _tailscaleRouting;
   Map<String, String> get accessHeaders => Map.unmodifiable(_accessHeaders);
 
   void reportFailure(String message) {
@@ -220,6 +224,7 @@ final class HermesConnectionController extends ChangeNotifier {
     desktopAuthKind: _desktopAuthKind,
     desktopProfile: _desktopProfile,
     allowSelfSignedCertificates: _allowSelfSignedCertificates,
+    tailscaleRouting: _tailscaleRouting,
     plainHttpConsentOrigin: _plainHttpConsentOrigin,
     apiKey: apiKey.text,
     apiKeyDirty: apiKeyDirty,
@@ -283,6 +288,12 @@ final class HermesConnectionController extends ChangeNotifier {
   void setAllowSelfSignedCertificates(bool value) {
     if (_allowSelfSignedCertificates == value) return;
     _allowSelfSignedCertificates = value;
+    _markDraftChanged();
+  }
+
+  void setTailscaleRouting(ServerTailscaleRouting value) {
+    if (_tailscaleRouting == value) return;
+    _tailscaleRouting = value;
     _markDraftChanged();
   }
 

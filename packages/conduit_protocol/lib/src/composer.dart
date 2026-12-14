@@ -22,6 +22,16 @@ abstract class ToolSummary with _$ToolSummary {
       _$ToolSummaryFromJson(json);
 }
 
+/// Params for `composer.setTemporary`: the app composer's temporary chat
+/// switch turned [on] or off.
+@freezed
+abstract class ComposerTemporary with _$ComposerTemporary {
+  const factory ComposerTemporary({required bool on}) = _ComposerTemporary;
+
+  factory ComposerTemporary.fromJson(Map<String, dynamic> json) =>
+      _$ComposerTemporaryFromJson(json);
+}
+
 /// What the composer may offer for the next turn.
 ///
 /// Decided by the daemon from the server's permissions and the selected
@@ -66,8 +76,10 @@ abstract class ComposerOptions with _$ComposerOptions {
     /// that is not Hermes, LibreChat or an on-device Direct one.
     @Default(false) bool skills,
 
-    /// `#` lists context (notes, knowledge bases and their files): not for
-    /// a Hermes or LibreChat model, which cannot resolve Open WebUI ids.
+    /// `#` lists context (notes, knowledge bases and their files): where an
+    /// Open WebUI account is signed in and the send takes context (the
+    /// core's `chatSendTakesContext`): not for a Hermes or LibreChat model,
+    /// nor a Direct (or Apple) model on this computer.
     @Default(false) bool context,
 
     /// `#` includes notes: the account's notes feature is on.
@@ -97,6 +109,17 @@ abstract class ComposerOptions with _$ComposerOptions {
     /// null while the gateway has not said (not reached yet, or a model
     /// whose options do not wait for it): ask again.
     bool? hermesFiles,
+
+    /// Where files attached now go for the next message, as the core decides
+    /// it for this chat and model (`attachmentRouteForChat`): the composer
+    /// sends a file where this says, or holds it, or refuses it with the
+    /// reason given, and keeps no rule of its own. Null while not known.
+    AttachmentRouteDto? attachmentRoute,
+
+    /// What one message to the model may carry, with
+    /// [AttachmentRouteDto.destination] `device` (a Direct or Apple model):
+    /// the core's `directAttachmentLimits`.
+    DirectAttachmentLimitsDto? directLimits,
 
     /// Image extensions (with the dot, lower case) the composer turns into a
     /// JPEG before uploading, as mobile does: HEIC, RAW and BMP (the core's
@@ -220,6 +243,46 @@ abstract class KnowledgeList with _$KnowledgeList {
 /// every kind but MCP content; a Direct model takes files, images and, with
 /// an enabled MCP server, MCP content; Hermes takes files, and images when
 /// the server reads them; LibreChat files and images.
+/// Where a message's files go (the core's `AttachmentRoute`).
+///
+/// [destination]: `openWebUi` (uploaded to the signed-in server, `/upload`),
+/// `hermes` (held for the Hermes gateway, `/hermes-files`), `device` (held on
+/// this computer and carried by the model's own request, `/direct-files`),
+/// `libreChat` (the LibreChat account's server), `pending` (keep the bytes,
+/// send nowhere yet) or `refused`. [refusal] (`hermesNotItsOwnChat`,
+/// `hermesTakesNoFiles`) or [sendRefusal] (the core's `ChatSendRefusal`,
+/// when the message itself would be refused) says why.
+@freezed
+abstract class AttachmentRouteDto with _$AttachmentRouteDto {
+  const factory AttachmentRouteDto({
+    required String destination,
+    String? refusal,
+    String? sendRefusal,
+  }) = _AttachmentRouteDto;
+
+  factory AttachmentRouteDto.fromJson(Map<String, dynamic> json) =>
+      _$AttachmentRouteDtoFromJson(json);
+}
+
+/// What one message to a Direct (or Apple) model may carry (the core's
+/// `DirectAttachmentLimits`). [documentExtensions] are without the dot.
+@freezed
+abstract class DirectAttachmentLimitsDto with _$DirectAttachmentLimitsDto {
+  const factory DirectAttachmentLimitsDto({
+    required bool images,
+    required bool pdf,
+    required int maxImages,
+    required int maxDocuments,
+    required int maxDocumentBytes,
+    required int maxPdfBytesTotal,
+    required int maxImageBytesTotal,
+    @Default(<String>[]) List<String> documentExtensions,
+  }) = _DirectAttachmentLimitsDto;
+
+  factory DirectAttachmentLimitsDto.fromJson(Map<String, dynamic> json) =>
+      _$DirectAttachmentLimitsDtoFromJson(json);
+}
+
 @freezed
 abstract class AttachmentAvailability with _$AttachmentAvailability {
   const factory AttachmentAvailability({

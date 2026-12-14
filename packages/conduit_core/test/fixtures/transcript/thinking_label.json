@@ -1,0 +1,14 @@
+{
+  "about": "Shared cases for when a running answer's footer says Thinking… (the core's assistantShowsThinkingLabel): only while the answer has nothing else on screen. A message gives its content, statusHistory (each line's hidden flag), fileCount and codeExecutionCount. hasStreamedContent says text has streamed in that the message does not hold yet. The rule applies only while the footer shows (a running turn not waiting in the offline queue), the same on every backend. Every text is invented.",
+  "cases": [
+    { "name": "nothing yet", "message": { "content": "" }, "hasStreamedContent": false, "expected": true },
+    { "name": "streamed text not yet in the message", "message": { "content": "" }, "hasStreamedContent": true, "expected": false },
+    { "name": "text in the message", "message": { "content": "Sure," }, "hasStreamedContent": false, "expected": false },
+    { "name": "whitespace is nothing", "message": { "content": " \n" }, "hasStreamedContent": false, "expected": true },
+    { "name": "Open WebUI or Hermes: a visible status line", "message": { "content": "", "statusHistory": [{ "hidden": false }] }, "hasStreamedContent": false, "expected": false },
+    { "name": "a status line without a hidden flag is visible", "message": { "content": "", "statusHistory": [{}] }, "hasStreamedContent": false, "expected": false },
+    { "name": "only hidden status lines", "message": { "content": "", "statusHistory": [{ "hidden": true }, { "hidden": true }] }, "hasStreamedContent": false, "expected": true },
+    { "name": "a generated file", "message": { "content": "", "fileCount": 1 }, "hasStreamedContent": false, "expected": false },
+    { "name": "Open WebUI: a code run", "message": { "content": "", "codeExecutionCount": 1 }, "hasStreamedContent": false, "expected": false }
+  ]
+}

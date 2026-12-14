@@ -1,3 +1,7 @@
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
+    show composerDraftContextProvider;
+import 'package:conduit_core/features/web_embed/web_embed_document.dart'
+    show WebEmbedNetwork;
 import 'package:conduit_core/ports/paths_port.dart';
 import 'package:conduit_protocol/conduit_protocol.dart' show HostNamespace;
 import 'package:riverpod/misc.dart' show Override;
@@ -26,6 +30,7 @@ import 'direct_service.dart';
 import 'drafts_service.dart';
 import 'event_bus.dart';
 import 'files_service.dart';
+import 'direct_files_service.dart';
 import 'hermes_files_service.dart';
 import 'folder_settings_service.dart';
 import 'handoff_service.dart';
@@ -34,6 +39,7 @@ import 'hermes_cards_service.dart';
 import 'hermes_rooms_service.dart';
 import 'hermes_service.dart';
 import 'integrations_service.dart';
+import 'librechat_files_service.dart';
 import 'librechat_service.dart';
 import 'local_transcriber.dart';
 import 'mcp_apps_service.dart';
@@ -53,6 +59,8 @@ import 'servers_service.dart';
 import 'settings_service.dart';
 import 'speech_service.dart';
 import 'system_service.dart';
+import 'settings_pages_service.dart';
+import 'tailscale_service.dart';
 import 'time_zone_sync.dart';
 import 'temporary_chats.dart';
 import 'terminals_service.dart';
@@ -74,6 +82,8 @@ final class ProtocolHostPorts {
     this.localTranscriber,
     this.chatScopeOverrides,
     this.sharesAppContainer = false,
+    this.offersSettingsPages = false,
+    this.embedNetwork = WebEmbedNetwork.blocked,
   });
 
   /// The ports the windows answer; the container must hold the overrides
@@ -104,11 +114,26 @@ final class ProtocolHostPorts {
   /// answer `rpc.unsupported`. The host applies no [WindowPorts.overrides]
   /// to that container either.
   final bool sharesAppContainer;
+
+  /// The host serves `settingsPages.*`, whose text the core words in the
+  /// app's language: the container must know that language
+  /// (`coreStringsLocaleProvider`), and follow it when it changes. Without
+  /// it the namespace answers `rpc.unsupported`.
+  final bool offersSettingsPages;
+
+  /// Whether the page `embeds.document` gives may reach the network: the
+  /// phones allow it, as their own embeds do; the Mac's pages block it.
+  final WebEmbedNetwork embedNetwork;
 }
 
 /// What a host that shares an app's container does not serve: the app does
 /// these itself ([ProtocolHostPorts.sharesAppContainer]).
-const List<HostNamespace> sharedContainerNotOffered = HostNamespace.values;
+const List<HostNamespace> sharedContainerNotOffered = <HostNamespace>[
+  HostNamespace.speech,
+  HostNamespace.calls,
+  HostNamespace.apple,
+  HostNamespace.location,
+];
 
 /// The protocol's services over one container: built, wired to each other
 /// and to the host's ports, and stopped in the order they depend on.
@@ -174,6 +199,17 @@ final class ProtocolServices {
     );
     _files = FilesService(container);
     _hermesFiles = HermesFilesService(container);
+    // The model is the turns service's to find; it is asked only once a
+    // file arrives, after both are built.
+    _directFiles = DirectFilesService(
+      container,
+      resolveModel: (id) => turns.modelForTurn(id),
+      readChat: (id) => turns.readChat(id),
+    );
+    _libreChatFiles = LibreChatFilesService(
+      container,
+      resolveModel: (id) => turns.modelForTurn(id),
+    );
     _uiRequests = UiRequestsService(events);
     // The core's own prompts, raised from any chat's turn, reach the windows
     // through the same broker.
@@ -187,16 +223,19 @@ final class ProtocolServices {
       hermes: hermes,
       files: files,
       hermesFiles: hermesFiles,
+      directFiles: directFiles,
       chatPrompts: chatPrompts,
       queued: queuedCompletions,
       blockParser: _blockParser,
       scopeOverrides: ports.chatScopeOverrides,
+      followsAppChat: shared,
     );
     // A Hermes model switch is asked as the question of the chat holding
     // its session.
     ports.window.uiRequests.hermesChatOf = turns.hermesChatOf;
     // The list's unread dots and a chat's abilities read the turns.
     chats.turns = turns;
+    chats.directFiles = directFiles;
     // Changing the address in use asks first while one of them answers.
     servers.replies = turns;
     // A Hermes chat's agent cards: its work, its context, its questions.
@@ -217,7 +256,12 @@ final class ProtocolServices {
     );
     ports.window.handoff.attach(handoff);
     _drafts = DraftsService(container, temporary: temporary);
-    _mcpApps = McpAppsService(container, events, uiRequests: uiRequests);
+    _mcpApps = McpAppsService(
+      container,
+      events,
+      uiRequests: uiRequests,
+      embedNetwork: ports.embedNetwork,
+    );
     _accounts = AccountsService(
       container,
       events: events,
@@ -225,11 +269,15 @@ final class ProtocolServices {
       sharesAppContainer: shared,
     );
     _models = ModelsService(container, events: events);
-    _composer = ComposerService(container);
+    _composer = ComposerService(container, readChat: turns.readChat);
     _prompts = PromptsService(container);
     _direct = DirectService(container);
     _mcp = McpService(container);
     _webSearch = WebSearchService(container);
+    _tailscale = TailscaleService(container, events: events);
+    if (ports.offersSettingsPages) {
+      _settingsPages = SettingsPagesService(container, events: events);
+    }
     _notes = NotesService(container, events: events, paths: ports.paths);
     _channels = ChannelsService(
       container,
@@ -250,7 +298,14 @@ final class ProtocolServices {
       local: ports.localTranscriber,
     );
     _dictation = DictationService(container, voice: voice);
-    _recordings = RecordingsService(drafts: drafts, dictation: dictation);
+    _recordings = RecordingsService(
+      drafts: drafts,
+      dictation: dictation,
+      // The app's composer's own draft, folder and all.
+      appDraft: shared
+          ? () => container.read(composerDraftContextProvider)
+          : null,
+    );
     _coreSettings = CoreSettingsService(container, events: events);
     _profile = ProfileService(container, accounts: accounts, auth: _auth);
     _admin = AdminService(container);
@@ -275,6 +330,7 @@ final class ProtocolServices {
     _chatSettings = ChatSettingsService(
       container,
       scopeOf: (chatId) => turns.scopeOf(chatId),
+      openChat: turns.openChat,
     );
     chats.chatSettings = chatSettings;
     _valves = ValvesService(container);
@@ -309,7 +365,10 @@ final class ProtocolServices {
     _capabilities = CapabilitiesService(
       container,
       events: events,
-      notOffered: shared ? sharedContainerNotOffered : const <HostNamespace>[],
+      notOffered: <HostNamespace>[
+        if (shared) ...sharedContainerNotOffered,
+        if (!ports.offersSettingsPages) HostNamespace.settingsPages,
+      ],
       // Not from inside the constructor: a host that refuses the first
       // answer must find the watcher already held, so [dispose] stops it.
       onChange: (capabilities) {
@@ -348,6 +407,10 @@ final class ProtocolServices {
   /// (`POST /hermes-files`).
   HermesFilesService? _hermesFiles;
   HermesFilesService get hermesFiles => _hermesFiles!;
+  DirectFilesService? _directFiles;
+  DirectFilesService get directFiles => _directFiles!;
+  LibreChatFilesService? _libreChatFiles;
+  LibreChatFilesService get libreChatFiles => _libreChatFiles!;
   UiRequestsService? _uiRequests;
   UiRequestsService get uiRequests => _uiRequests!;
   ChatPromptsService? _chatPrompts;
@@ -376,6 +439,9 @@ final class ProtocolServices {
   McpService get mcp => _mcp!;
   WebSearchService? _webSearch;
   WebSearchService get webSearch => _webSearch!;
+  TailscaleService? _tailscale;
+  TailscaleService get tailscale => _tailscale!;
+  SettingsPagesService? _settingsPages;
   NotesService? _notes;
   NotesService get notes => _notes!;
   ChannelsService? _channels;
@@ -454,6 +520,7 @@ final class ProtocolServices {
     settings: _settings,
     chats: _chats,
     turns: _turns,
+    libreChatFiles: _libreChatFiles,
     models: _models,
     uiRequests: _uiRequests,
     chatPrompts: _chatPrompts,
@@ -464,6 +531,8 @@ final class ProtocolServices {
     direct: _direct,
     mcp: _mcp,
     webSearch: _webSearch,
+    tailscale: _tailscale,
+    settingsPages: _settingsPages,
     notes: _notes,
     channels: _channels,
     workspace: _workspace,
@@ -565,6 +634,7 @@ final class ProtocolServices {
     _notifications?.dispose();
     await _turns?.dispose();
     await _hermesFiles?.dispose();
+    await _directFiles?.dispose();
     _queuedCompletions?.dispose();
     _mcpApps?.dispose();
     _hermesCards?.dispose();
@@ -590,6 +660,8 @@ final class ProtocolServices {
     _automations?.dispose();
     _timeZone?.dispose();
     _capabilities?.dispose();
+    _tailscale?.close();
+    _settingsPages?.close();
     // What windows still open were recording is kept for the next launch,
     // as their closing would have kept it: they no longer reach the
     // recordings service.

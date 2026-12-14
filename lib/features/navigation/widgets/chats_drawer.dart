@@ -49,6 +49,7 @@ import 'package:conduit_core/features/navigation/models/sidebar_sections.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
     show archivedChatsScreen, nativeScreenChosenProvider;
 
+import '../../../platform/native_drawer.dart' show NativeDrawer;
 import '../../../platform/native_screen_launch.dart' show openSwitchableScreen;
 
 /// Chevron / expand icon for section headers — matches folder row disclosure.
@@ -59,6 +60,18 @@ IconData sidebarSectionDisclosureIcon(bool isExpanded) {
         : CupertinoIcons.chevron_right;
   }
   return isExpanded ? Icons.expand_more : Icons.chevron_right_rounded;
+}
+
+/// Shows the folder page of [folderId], as the sidebar's folder row does;
+/// false when it is already shown.
+bool showSidebarFolderPage(WidgetRef ref, String folderId) {
+  if (NavigationService.currentFolderId == folderId) return false;
+  ref.read(pendingFolderIdProvider.notifier).clear();
+  NavigationService.router.goNamed(
+    RouteNames.folder,
+    pathParameters: {'id': folderId},
+  );
+  return true;
 }
 
 class ChatsDrawer extends ConsumerStatefulWidget {
@@ -103,6 +116,22 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     _listController.addListener(_onListScrolled);
     _sidebarSearchController = ref.read(sidebarSearchFieldControllerProvider);
     _sidebarSearchController.addListener(_onSearchChanged);
+    NativeDrawer.instance.archivedShowing.addListener(_drawerArchivedChanged);
+  }
+
+  /// The native drawer's archived chats went: the list they paged into
+  /// takes this drawer's own choice again.
+  void _drawerArchivedChanged() {
+    if (!mounted ||
+        NativeDrawer.instance.archivedShowing.value ||
+        _archivedScreenRequested ||
+        _query.isNotEmpty) {
+      return;
+    }
+    final notifier = ref.read(conversationsProvider.notifier);
+    final visible = _archivedShownHere(watch: false);
+    if (notifier.archivedChatsVisible() == visible) return;
+    unawaited(notifier.setArchivedChatsVisible(visible));
   }
 
   Future<void> _refreshChats() async {
@@ -159,8 +188,12 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
       // The native Archived screen pages archived chats into this shared
       // list, and what it hands back is looked up there once it has gone:
       // the list is the screen's until its request has finished, which
-      // puts the drawer's own choice back.
-      if (_archivedScreenRequested) return;
+      // puts the drawer's own choice back. So it is the native drawer's
+      // while it shows them.
+      if (_archivedScreenRequested ||
+          NativeDrawer.instance.archivedShowing.value) {
+        return;
+      }
       final notifier = ref.read(conversationsProvider.notifier);
       if (notifier.archivedChatsVisible() == visible) return;
       unawaited(notifier.setArchivedChatsVisible(visible));
@@ -467,6 +500,9 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
     _refreshDoneHideTimer?.cancel();
     _listController.removeListener(_onListScrolled);
     _sidebarSearchController.removeListener(_onSearchChanged);
+    NativeDrawer.instance.archivedShowing.removeListener(
+      _drawerArchivedChanged,
+    );
     _listController.dispose();
     super.dispose();
   }
@@ -506,16 +542,8 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
   }
 
   void _openFolderPage(String folderId) {
-    if (NavigationService.currentFolderId == folderId) {
-      return;
-    }
-
+    if (!showSidebarFolderPage(ref, folderId)) return;
     ConduitHaptics.selectionClick();
-    ref.read(pendingFolderIdProvider.notifier).clear();
-    NavigationService.router.goNamed(
-      RouteNames.folder,
-      pathParameters: {'id': folderId},
-    );
 
     if (mounted) {
       closeSidebarDrawerIfOverlay(context);
@@ -1716,10 +1744,15 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
   /// Whether the archived chats are listed under their row: as the person
   /// left the row, or, where they open as a native screen, only when that
   /// screen could not show.
-  bool _archivedShownHere() =>
-      ref.watch(nativeScreenChosenProvider(archivedChatsScreen))
-      ? _archivedExpandedInstead
-      : ref.watch(showArchivedProvider);
+  bool _archivedShownHere({bool watch = true}) {
+    final screenChosen = nativeScreenChosenProvider(archivedChatsScreen);
+    if (watch ? ref.watch(screenChosen) : ref.read(screenChosen)) {
+      return _archivedExpandedInstead;
+    }
+    return watch
+        ? ref.watch(showArchivedProvider)
+        : ref.read(showArchivedProvider);
+  }
 
   /// Opens the native Archived chats screen, which pages archived chats into
   /// the list the drawer shares with it; once it has gone and what it handed

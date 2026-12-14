@@ -38,6 +38,8 @@ use crate::stores::navigation::Selection;
 use crate::stores::shell::{HotkeyState, LoginState, NotificationAccess};
 use crate::views::quick_ask::QuickAskView;
 
+mod screen_dump;
+
 fn selection(cx: &mut App) -> Selection {
     cx.global::<AppState>()
         .stores
@@ -940,13 +942,11 @@ pub(super) fn complete_lines(text: &str) -> Vec<&str> {
 /// Writes `bytes` to `path` whole: to a file beside it, renamed over it, so
 /// a driver reading it meanwhile reads the last complete version, never a
 /// half-written one (and a failed write leaves that one in place).
-pub(super) fn write_whole(path: &Path, bytes: &[u8]) {
+pub(super) fn write_whole(path: &Path, bytes: &[u8]) -> bool {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(".writing");
     let staged = path.with_file_name(name);
-    if std::fs::write(&staged, bytes).is_ok() {
-        std::fs::rename(&staged, path).ok();
-    }
+    std::fs::write(&staged, bytes).is_ok() && std::fs::rename(&staged, path).is_ok()
 }
 
 /// One line of `<file>.cmd`:
@@ -954,11 +954,17 @@ pub(super) fn write_whole(path: &Path, bytes: &[u8]) {
 ///   (its action, as the menu item dispatches it);
 /// * `press <title>`: clicks the button with that title in a window AppKit
 ///   shows outside GPUI (Sparkle's: Install Update, Install and Relaunch,
-///   OK), as a person would; run by [`super::panels`], not here.
+///   OK), as a person would; run by [`super::panels`], not here;
+/// * `screen-dump <path>`: the front window, for `tool/screen_check.dart`
+///   ([`screen_dump`]).
 fn probe_command(line: &str, cx: &mut AsyncApp) {
     if line == "check-for-updates" {
         log::info!("probe: {line}");
         cx.update(|cx| cx.dispatch_action(&crate::actions::CheckForUpdates));
+    } else if let Some(path) = line.strip_prefix("screen-dump ") {
+        let path = PathBuf::from(path.trim());
+        cx.spawn(async move |cx| screen_dump::write(path, cx).await)
+            .detach();
     } else if !line.is_empty() && !line.starts_with("press ") {
         log::warn!("probe: unknown command '{line}'");
     }

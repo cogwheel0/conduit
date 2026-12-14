@@ -110,10 +110,20 @@ final class AccountScope {
   /// its session ended, another account or server address in charge -- and
   /// the answer is [isSameAccount] then. Never waits for a request begun
   /// with no user.
-  Future<bool> sameAccountOnceKnown() async {
+  ///
+  /// [stop] ends the wait early (its caller has stopped): the watches close
+  /// and the answer is false.
+  Future<bool> sameAccountOnceKnown({Future<void>? stop}) async {
     if (_user == null) return isCurrent;
     if (_signingIn()) {
       final changed = Completer<void>();
+      var stopped = false;
+      unawaited(
+        stop?.then((_) {
+          stopped = true;
+          if (!changed.isCompleted) changed.complete();
+        }),
+      );
       void check(Object? _, Object? _) {
         // Read first: reading can notify this listener again.
         if (_signingIn() || changed.isCompleted) return;
@@ -144,6 +154,7 @@ final class AccountScope {
           subscription.close();
         }
       }
+      if (stopped) return false;
     }
     return isSameAccount;
   }

@@ -45,11 +45,15 @@ void main() {
   late _Api api;
   late Object epoch;
   late Completer<void> modelsListed;
+  late Completer<void> terminalsListed;
+  late Completer<void> terminalsAsked;
 
   setUp(() {
     api = _Api();
     epoch = Object();
     modelsListed = Completer<void>()..complete();
+    terminalsListed = Completer<void>()..complete();
+    terminalsAsked = Completer<void>();
   });
   tearDown(() => api.dispose());
 
@@ -72,7 +76,11 @@ void main() {
         modelsProvider.overrideWith(() => _Models(() => modelsListed.future)),
         channelsListProvider.overrideWith(_Channels.new),
         foldersProvider.overrideWith(_Folders.new),
-        automationTerminalsProvider.overrideWith((ref) async => _benches),
+        automationTerminalsProvider.overrideWith((ref) async {
+          if (!terminalsAsked.isCompleted) terminalsAsked.complete();
+          await terminalsListed.future;
+          return _benches;
+        }),
       ],
       retry: (_, _) => null,
     );
@@ -84,6 +92,7 @@ void main() {
   /// in its zone (a future completed outside it would never be heard).
   void answeredInThisZone() {
     modelsListed = Completer<void>()..complete();
+    terminalsListed = Completer<void>()..complete();
     api.agentsListed = Completer<void>()..complete();
   }
 
@@ -184,6 +193,139 @@ void main() {
       time.elapse(Duration.zero);
       final after = _settled(time, service.terminals(at('/work/a')));
       expect(after.models!.where((m) => m.agent).single.id, newest);
+    });
+  });
+
+  test("a task's coding agent is named as its terminal lists it, on its "
+      'page, in its editor and in the list', () async {
+    final c = container();
+    await c.read(activeServerProvider.future);
+    final service = AutomationsService(c);
+    addTearDown(service.dispose);
+    // Open WebUI 0.13.4: the id holds only a slug of the agent's model.
+    api.withTerminal = true;
+    api.slugged = true;
+    final page = await service.get(const AutomationRef(id: 't1'));
+    expect(page.modelName, 'Codex · gpt-5.1');
+    expect(page.agent?.model, 'gpt-5.1');
+    final open = await service.editor(const AutomationEditorOpen(id: 't1'));
+    expect(open.agentName, 'Codex · gpt-5.1');
+    final list = await service.list(const AutomationQuery());
+    expect(list.items.single.agent?.model, 'gpt-5.1');
+  });
+
+  test("a task's agent lookup waiting when another account signs in asks "
+      "nothing of that account's server", () {
+    fakeAsync((time) {
+      answeredInThisZone();
+      final c = container();
+      _settled(time, c.read(activeServerProvider.future));
+      final service = AutomationsService(c);
+      addTearDown(service.dispose);
+      api.withTerminal = true;
+      api.slugged = true;
+      // Ava's task page waits for the terminals before it names the agent.
+      terminalsListed = Completer<void>();
+      c.invalidate(automationTerminalsProvider);
+      terminalsAsked = Completer<void>();
+      final page = _Outcome(service.get(const AutomationRef(id: 't1')));
+      time.elapse(Duration.zero);
+      expect(terminalsAsked.isCompleted, isTrue);
+      // Another account signs in, on a server of its own, meanwhile.
+      final ava = api;
+      final next = _Api();
+      addTearDown(ava.dispose);
+      api = next;
+      signInAnother(c);
+      c.read(apiServiceProvider);
+      _settled(time, c.pump());
+      terminalsListed.complete();
+      time.elapse(Duration.zero);
+      expect(page.done, isTrue);
+      expect(
+        next.agentCalls,
+        0,
+        reason: "Ava's terminal and task asked of the next server",
+      );
+      expect(page.reason, 'accountChanged');
+    });
+  });
+
+  test("a list's agent lookup that failed is asked again by a later list, "
+      'and the agent then goes by its listed name', () {
+    fakeAsync((time) {
+      answeredInThisZone();
+      final c = container();
+      _settled(time, c.read(activeServerProvider.future));
+      final service = AutomationsService(c);
+      addTearDown(service.dispose);
+      api.slugged = true;
+      // The terminal cannot be reached the first time it is asked.
+      api.agentFailures = 1;
+      String? listedModel() => _settled(
+        time,
+        service.list(const AutomationQuery()),
+      ).items.first.agent?.model;
+
+      expect(listedModel(), 'gpt-5-1');
+      time.elapse(Duration.zero);
+      expect(api.agentCalls, 1);
+      // A later list asks again; its answer names the agent.
+      listedModel();
+      time.elapse(Duration.zero);
+      expect(api.agentCalls, 2);
+      expect(listedModel(), 'gpt-5.1');
+    });
+  });
+
+  test("one list read asks once for an agent its tasks share, and counts "
+      'one failure', () {
+    fakeAsync((time) {
+      answeredInThisZone();
+      final c = container();
+      _settled(time, c.read(activeServerProvider.future));
+      final service = AutomationsService(c);
+      addTearDown(service.dispose);
+      api.slugged = true;
+      api.listed = 3;
+      // The terminal stays out of reach.
+      api.agentFailures = 1 << 20;
+      for (var read = 1; read <= 4; read++) {
+        _settled(time, service.list(const AutomationQuery()));
+        time.elapse(Duration.zero);
+        // One question per read, until three failures settle it.
+        expect(api.agentCalls, read < 4 ? read : 3, reason: 'read $read');
+      }
+    });
+  });
+
+  test("an agent's name a task's page learns is announced, so the list "
+      'names it too', () {
+    fakeAsync((time) {
+      answeredInThisZone();
+      final c = container();
+      _settled(time, c.read(activeServerProvider.future));
+      final events = EventBus();
+      final service = AutomationsService(c, events: events);
+      addTearDown(service.dispose);
+      var changed = 0;
+      events.tap((event, _, _) {
+        if (event == ConduitEvents.automationsChanged) changed++;
+      });
+      api.slugged = true;
+      // The list's lookup fails; the task's page, asked later, is answered.
+      api.agentFailures = 1;
+      _settled(time, service.list(const AutomationQuery()));
+      time.elapse(Duration.zero);
+      expect(api.agentCalls, 1);
+      final before = changed;
+      final page = _Outcome(service.get(const AutomationRef(id: 't1')));
+      time.elapse(const Duration(seconds: 5));
+      expect(page.done, isTrue);
+      expect(api.agentCalls, 2);
+      expect(changed - before, 1, reason: 'the open list was not told');
+      final list = _settled(time, service.list(const AutomationQuery()));
+      expect(list.items.single.agent?.model, 'gpt-5.1');
     });
   });
 
@@ -496,7 +638,6 @@ final _benches = <TerminalServerInfo>[
     ),
 ];
 
-
 /// The account's server, answered from memory.
 final class _Api extends ApiService {
   _Api() : super(serverConfig: _server, workerManager: WorkerManager());
@@ -519,8 +660,15 @@ final class _Api extends ApiService {
   /// How many questions fail before the terminal answers again.
   var agentFailures = 0;
 
+  /// How many tasks the list holds, all alike but for their ids.
+  var listed = 1;
+
   /// Each answer names its question by number (`call-<n>`).
   var numbered = false;
+
+  /// Open WebUI 0.13.4's agent: its id holds a slug of the model
+  /// (`gpt-5-1-…`), the terminal lists the model itself (`gpt-5.1`).
+  var slugged = false;
 
   @override
   Future<List<core.Model>> getTerminalAgentModels({
@@ -536,6 +684,15 @@ final class _Api extends ApiService {
     if (!agentsAsked.isCompleted) agentsAsked.complete();
     await (agentHolds[n]?.future ?? agentsListed.future);
     if (n < agentFailures) throw StateError('the terminal is out of reach');
+    if (slugged) {
+      return <core.Model>[
+        core.Model(
+          id: 'agent:$terminalId:codex:gpt-5-1-e7ee8b01',
+          name: 'Codex · gpt-5.1',
+          metadata: const <String, dynamic>{'agentModel': 'gpt-5.1'},
+        ),
+      ];
+    }
     final model = numbered ? 'call-$n' : 'gpt-test';
     return <core.Model>[
       core.Model(id: 'agent:$terminalId:codex:$model', name: 'Codex · $model'),
@@ -555,6 +712,17 @@ final class _Api extends ApiService {
         'server_id': 'north',
         'cwd': '/srv/north-repo',
       },
+    },
+    isActive: true,
+  );
+
+  static final _slugged = Automation(
+    id: 't1',
+    userId: 'user-1',
+    name: 'Nightly lint',
+    data: <String, dynamic>{
+      ..._onTerminal.data,
+      'model_id': 'agent:north:codex:gpt-5-1-e7ee8b01',
     },
     isActive: true,
   );
@@ -579,7 +747,22 @@ final class _Api extends ApiService {
     String? folderId,
     int page = 1,
     required ApiAuthSnapshot authSnapshot,
-  }) async => const AutomationPage(items: [_task], total: 1);
+  }) async {
+    final task = slugged ? _slugged : _task;
+    return AutomationPage(
+      items: [
+        for (var i = 1; i <= listed; i++)
+          Automation(
+            id: 't$i',
+            userId: task.userId,
+            name: task.name,
+            data: task.data,
+            isActive: task.isActive,
+          ),
+      ],
+      total: listed,
+    );
+  }
 
   @override
   Future<Automation> getAutomation(
@@ -587,7 +770,7 @@ final class _Api extends ApiService {
     required ApiAuthSnapshot authSnapshot,
   }) async {
     if (!asked.isCompleted) asked.complete();
-    return withTerminal ? _onTerminal : _task;
+    return slugged ? _slugged : (withTerminal ? _onTerminal : _task);
   }
 
   @override

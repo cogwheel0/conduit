@@ -8,9 +8,7 @@
 
 use std::path::PathBuf;
 
-use conduit_components::theme::{
-    self, AccentPolicy, ConduitTheme, DesignPrefs, ToolbarLayout, UserMessageStyle,
-};
+use conduit_components::theme::{self, AccentPolicy, ConduitTheme, DesignPrefs, UserMessageStyle};
 use gpui_kit::{App, Context, EventEmitter, Hsla};
 
 use crate::keymap::{KeyStroke, Keymap, ShortcutAction};
@@ -68,15 +66,13 @@ pub enum RecordMessage {
 impl EventEmitter<SettingsEvent> for SettingsStore {}
 
 /// The app's settled design: monochrome accent, your messages in
-/// bubbles, the chat title in the toolbar with the model picker in the
-/// composer. Sidebar backdrop and density are settings.
+/// bubbles. Sidebar backdrop and density are settings.
 pub fn design_prefs(appearance: &Appearance) -> DesignPrefs {
     DesignPrefs {
         sidebar: appearance.sidebar.into(),
         accent: AccentPolicy::Mono,
         user_message: UserMessageStyle::Bubble,
         density: appearance.density.into(),
-        toolbar: ToolbarLayout::Pill,
     }
 }
 
@@ -104,6 +100,8 @@ fn app_preferences_of(
         drawer_show_pinned: None,
         drawer_show_folders: None,
         drawer_show_recent: None,
+        hermes_show_bots: None,
+        hermes_show_rooms: None,
     }
 }
 
@@ -569,11 +567,10 @@ mod tests {
                 SidebarStyle::Surface
             };
             assert_eq!(t.prefs.sidebar, sidebar);
-            assert_eq!(t.prefs.density, Density::Compact);
+            assert_eq!(t.prefs.density, Density::Standard);
             assert_eq!(t.prefs.user_message, UserMessageStyle::Bubble);
-            assert_eq!(t.prefs.toolbar, ToolbarLayout::Pill);
             assert_eq!(t.prefs.accent, AccentPolicy::Mono);
-            assert_eq!(t.metrics.body, 14.);
+            assert_eq!(t.metrics.body, 15.);
             assert_eq!(Theme::global(cx).mode, KitMode::Light);
             assert_eq!(cx.global::<L10n>().locale(), "de");
         });
@@ -586,7 +583,7 @@ mod tests {
                     a.mode = ThemeMode::Dark;
                     a.sidebar = SidebarChoice::Surface;
                     a.density = DensityChoice::Comfortable;
-                    a.text_size = Some(17.);
+                    a.text_size = Some(18.);
                 },
                 cx,
             )
@@ -597,11 +594,11 @@ mod tests {
             assert!(t.dark);
             assert_eq!(t.prefs.sidebar, SidebarStyle::Surface);
             assert_eq!(t.roles.sidebar, t.colors.sidebar_background);
-            assert_eq!(t.metrics.row_height, 32.);
-            assert_eq!(t.metrics.body, 17.);
+            assert_eq!(t.metrics.row_height, 44.);
+            assert_eq!(t.metrics.body, 18.);
             let kit = Theme::global(cx);
             assert_eq!(kit.mode, KitMode::Dark);
-            assert_eq!(kit.font_size, gpui_kit::px(17.));
+            assert_eq!(kit.font_size, gpui_kit::px(18.));
             assert_eq!(kit.background, t.surfaces.panel);
         });
         // And it was saved.

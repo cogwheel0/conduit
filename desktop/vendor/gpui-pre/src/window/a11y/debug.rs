@@ -264,6 +264,18 @@ fn node_to_json(
     }
 
     // Boolean / enum states.
+    // Conduit patch: whether the node is disabled or hidden, for the screen
+    // check's dump.
+    if node.is_disabled() {
+        aria.insert("disabled".into(), json!(true));
+    }
+    if node.is_hidden() {
+        aria.insert("hidden".into(), json!(true));
+    }
+    // Conduit patch 13: a modal dialog.
+    if node.is_modal() {
+        aria.insert("modal".into(), json!(true));
+    }
     if let Some(v) = node.is_selected() {
         aria.insert("selected".into(), json!(v));
     }

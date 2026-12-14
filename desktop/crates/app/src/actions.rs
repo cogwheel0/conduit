@@ -88,6 +88,12 @@ actions!(conduit, [FindInChat, FindNext, FindPrevious]);
 
 // File › New Temporary Chat (⇧⌘N, as Safari's New Private Window).
 actions!(conduit, [NewTemporaryChat]);
+// The chat header's More › Temporary Chat in a new chat: this new chat's
+// temporary switch (the composer's clock), never another chat.
+actions!(conduit, [ToggleTemporaryChat]);
+
+// The chat's Computer, from its header button or, folded, from More.
+actions!(conduit, [OpenComputer]);
 
 // Tab and Shift-Tab in the chat pane: the messages' order, rows off screen
 // included (`Transcript::tab`); elsewhere the window's own.
@@ -204,6 +210,9 @@ pub struct HermesSwitchConnection {
 
 // Settings › Hermes, from the Hermes switcher's menu.
 actions!(conduit, [OpenHermesSettings]);
+
+// Sync Now, from the account menu: every list read again.
+actions!(conduit, [SyncNow]);
 
 /// A Settings pop-up button's menu item: `value` picked in the pop-up
 /// named `menu` (Settings routes it to the pane that drew the pop-up).

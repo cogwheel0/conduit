@@ -11,13 +11,12 @@
 //! setting shows and when it can change is
 //! [`crate::stores::hermes_agent_settings`]'s.
 
+use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::IconName;
-use conduit_components::views::kit::{
-    Button, IconButton, Switch, bare_input, field_frame, setting_row,
-};
+use conduit_components::views::kit::{Button, IconButton, Switch, bare_input, field_frame};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::HermesSettingValueDto;
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -32,7 +31,7 @@ use crate::stores::hermes_agent_settings::{
     self as agent, AgentSettings, Field, Notice, Section, keys,
 };
 
-use super::controls::{Choice, buttons, popup, value};
+use super::controls::{Choice, popup, value};
 
 /// The `SettingsChoice` menus of the settings' pop-ups: `hermes-setting:<key>`.
 pub const MENU_PREFIX: &str = "hermes-setting:";
@@ -289,6 +288,10 @@ impl AgentFields {
 /// them as it draws.
 pub fn tab_shown(stores: &Stores, cx: &mut App) {
     stores.hermes_admin.update(cx, |a, cx| {
+        // A connection list that failed is asked again on showing the tab.
+        if a.connections.is_none() && a.connections_failed() {
+            a.refresh_connections(cx);
+        }
         if a.agent.section.is_some() {
             a.refresh_agent_settings(cx);
         }
@@ -336,8 +339,14 @@ pub fn sections(
                     l.desktop_hermes_settings_chat(),
                     None,
                     vec![
-                        setting_row(l.desktop_hermes_settings_read_failed(), None, again, cx)
-                            .into_any_element(),
+                        settings_row(
+                            None,
+                            l.desktop_hermes_settings_read_failed(),
+                            None,
+                            again,
+                            cx,
+                        )
+                        .into_any_element(),
                     ],
                     cx,
                 )
@@ -380,6 +389,7 @@ fn ready(
         chat.push(choice_row(
             &drawn,
             s,
+            editable(stores, &f.key, cx),
             f,
             l.desktop_hermes_personality(),
             Some(l.desktop_hermes_personality_help()),
@@ -405,6 +415,7 @@ fn ready(
         chat.push(choice_row(
             &drawn,
             s,
+            editable(stores, &f.key, cx),
             f,
             l.desktop_hermes_time_zone(),
             None,
@@ -442,6 +453,7 @@ fn ready(
         chat.push(choice_row(
             &drawn,
             s,
+            editable(stores, &f.key, cx),
             f,
             l.desktop_hermes_image_input(),
             None,
@@ -462,6 +474,7 @@ fn ready(
         safety.push(choice_row(
             &drawn,
             s,
+            editable(stores, &f.key, cx),
             f,
             l.desktop_hermes_approval_mode(),
             Some(l.desktop_hermes_approval_mode_help()),
@@ -479,6 +492,7 @@ fn ready(
         );
         safety.push(number_row(
             s,
+            editable(stores, &f.key, cx),
             f,
             l.desktop_hermes_approval_timeout(),
             Some(l.desktop_hermes_approval_timeout_help()),
@@ -533,6 +547,7 @@ fn ready(
         let unit = unit_of(&l.desktop_hermes_days_value(n), n);
         archiving.push(number_row(
             s,
+            editable(stores, &f.key, cx),
             f,
             l.desktop_hermes_auto_archive_after(),
             None,
@@ -543,6 +558,7 @@ fn ready(
         ));
     }
 
+    let fallbacks = super::hermes_fallbacks::fallback_section(stores, &drawn, l, cx);
     vec![
         settings_section(
             l.desktop_hermes_settings_model(),
@@ -551,13 +567,18 @@ fn ready(
             cx,
         )
         .into_any_element(),
+    ]
+    .into_iter()
+    .chain(fallbacks)
+    .chain([
         settings_section(l.desktop_hermes_settings_chat(), applies.clone(), chat, cx)
             .into_any_element(),
         settings_section(l.desktop_hermes_settings_safety(), applies, safety, cx)
             .into_any_element(),
         settings_section(l.desktop_hermes_settings_archiving(), None, archiving, cx)
             .into_any_element(),
-    ]
+    ])
+    .collect()
 }
 
 /// The Model section's rows: the default model, then its context length,
@@ -578,6 +599,7 @@ fn model_rows(
     let offered = model.verified_option().cloned();
     let mut rows = vec![];
     rows.extend(super::hermes_model::default_model_row(stores, drawn, l, cx));
+    rows.extend(super::hermes_tasks::stale_tasks_row(stores, drawn, l, cx));
     if let Some(f) = s.field(keys::CONTEXT_LENGTH) {
         let input = fields.read(cx).context.clone();
         let title = l.desktop_hermes_context_length();
@@ -590,6 +612,7 @@ fn model_rows(
         };
         rows.push(number_row(
             s,
+            editable(stores, &f.key, cx),
             f,
             title,
             Some(help),
@@ -616,6 +639,7 @@ fn model_rows(
         rows.push(choice_row(
             drawn,
             s,
+            editable(stores, &f.key, cx),
             &shown,
             l.desktop_reasoning_effort(),
             Some(l.desktop_hermes_reasoning_default_help()),
@@ -641,6 +665,7 @@ fn model_rows(
         rows.push(choice_row(
             drawn,
             s,
+            editable(stores, &f.key, cx),
             &shown,
             l.desktop_hermes_speed(),
             Some(l.desktop_hermes_speed_help()),
@@ -650,7 +675,16 @@ fn model_rows(
             cx,
         ));
     }
+    rows.extend(super::hermes_tasks::tasks_row(stores, drawn, l, cx));
     rows
+}
+
+/// Whether `key`'s control is enabled: what its send asks
+/// ([`HermesAdminStore::can_change_agent_setting`]).
+///
+/// [`HermesAdminStore::can_change_agent_setting`]: crate::stores::hermes_admin::HermesAdminStore::can_change_agent_setting
+fn editable(stores: &Stores, key: &str, cx: &App) -> bool {
+    stores.hermes_admin.read(cx).can_change_agent_setting(key)
 }
 
 /// Whether the default model takes a reasoning effort: yes unless the
@@ -666,7 +700,7 @@ pub fn offers_fast(model: Option<&conduit_protocol::HermesGatewayModelOptionDto>
 }
 
 /// A reasoning effort's name.
-fn effort_label(effort: &str, l: &L10n) -> String {
+pub(super) fn effort_label(effort: &str, l: &L10n) -> String {
     match effort {
         "none" => l.reasoning_effort_none(),
         "minimal" => l.reasoning_effort_minimal(),
@@ -719,6 +753,7 @@ fn note(text: String, cx: &App) -> AnyElement {
 fn choice_row(
     drawn: &Opened,
     s: &AgentSettings,
+    editable: bool,
     f: &Field,
     title: String,
     help: Option<String>,
@@ -736,11 +771,12 @@ fn choice_row(
         &title,
         choices,
         &selected,
-        !s.can_change(&f.key),
+        !editable,
         window,
         cx,
     );
-    setting_row(
+    settings_row(
+        None,
         title.clone(),
         subtitle(s, &f.key, &title, help, l),
         control,
@@ -793,7 +829,8 @@ fn toggle_row(
     } else {
         switch.into_any_element()
     };
-    setting_row(
+    settings_row(
+        None,
         title.clone(),
         subtitle(s, &f.key, &title, help, l),
         control,
@@ -805,6 +842,7 @@ fn toggle_row(
 #[allow(clippy::too_many_arguments)]
 fn number_row(
     s: &AgentSettings,
+    editable: bool,
     f: &Field,
     title: String,
     help: Option<String>,
@@ -814,7 +852,6 @@ fn number_row(
     cx: &mut App,
 ) -> AnyElement {
     let t = cx.conduit().clone();
-    let editable = s.can_change(&f.key);
     let shown_unreadable = f.value.unreadable.then(|| value(UNREADABLE, cx));
     let field = div()
         .id(SharedString::from(format!("hermes-setting-{}", f.key)))
@@ -834,7 +871,8 @@ fn number_row(
                 .text_color(t.roles.text_subtle)
                 .child(SharedString::from(unit)),
         );
-    setting_row(
+    settings_row(
+        None,
         title.clone(),
         subtitle(s, &f.key, &title, help, l),
         field,
@@ -857,7 +895,8 @@ fn command_rows(
     let editable = s.can_change(&f.key);
     let list = f.value.items.clone().unwrap_or_default();
     let mut rows = vec![
-        setting_row(
+        settings_row(
+            None,
             title.clone(),
             subtitle(
                 s,
@@ -933,6 +972,7 @@ fn command_rows(
     };
     rows.push(
         div()
+            .debug_selector(|| "hermes-command-add-row".into())
             .px(px(12.))
             .py(px(8.))
             .flex()
@@ -940,6 +980,7 @@ fn command_rows(
             .gap(px(8.))
             .child(
                 field_frame(false, t.metrics.control_height, cx)
+                    .debug_selector(|| "hermes-command-field".into())
                     .flex_1()
                     .when(!editable, |d| d.opacity(0.45))
                     .child(
@@ -947,7 +988,7 @@ fn command_rows(
                             .disabled(!editable),
                     ),
             )
-            .child(buttons(vec![add.into_any_element()]))
+            .child(add)
             .into_any_element(),
     );
     rows
@@ -1486,6 +1527,65 @@ mod tests {
             sent[0]["value"]["items"],
             serde_json::json!(["ls", "git status"])
         );
+    }
+
+    /// The pane's sections drawn `width` wide.
+    struct Drawn {
+        stores: Stores,
+        fields: Entity<AgentFields>,
+        width: f32,
+    }
+
+    impl Render for Drawn {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let l = cx.l10n().clone();
+            div().w(px(self.width)).flex().flex_col().children(sections(
+                &self.stores,
+                &self.fields,
+                &l,
+                window,
+                cx,
+            ))
+        }
+    }
+
+    /// The field a command is typed into takes the add row's width beside
+    /// its button, at a narrow and a wide pane.
+    #[gpui_kit::test]
+    fn the_command_field_takes_the_rows_width(cx: &mut TestAppContext) {
+        let (daemon, stores) = setup(cx);
+        daemon.returns::<methods::HermesGatewaySettingsGet>(with_commands(&["ls"]));
+        stores
+            .hermes_admin
+            .update(cx, |a, cx| a.refresh_agent_settings(cx));
+        cx.run_until_parked();
+        for width in [480., 650.] {
+            let stores_ = stores.clone();
+            let (_, vcx) = cx.add_window_view(|window, cx| {
+                let fields = cx.new(|cx| AgentFields::new(stores_.clone(), window, cx));
+                Drawn {
+                    stores: stores_,
+                    fields,
+                    width,
+                }
+            });
+            vcx.run_until_parked();
+            let row = vcx
+                .debug_bounds("hermes-command-add-row")
+                .expect("add row drawn");
+            let field = vcx
+                .debug_bounds("hermes-command-field")
+                .expect("field drawn");
+            // Inside the row's padding (12 each side) and gap (8), the field
+            // gets what the button leaves, at least half the row.
+            let inner = row.size.width - px(32.);
+            assert!(
+                field.size.width >= inner / 2.,
+                "at {width}: field {:?} of row {:?}",
+                field.size.width,
+                row.size.width
+            );
+        }
     }
 
     /// The connection in use as `list` names it, on another profile.

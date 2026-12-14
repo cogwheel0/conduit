@@ -236,7 +236,7 @@ pub fn clarify_form(
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .child(icon(IconName::Check, 13., r.success))
+                    .child(icon(IconName::Check, 13., r.text_subtle))
                     .child(
                         div()
                             .text_size(px(m.small))
@@ -520,7 +520,7 @@ pub fn cost_chips(cost: &HermesCost, l10n: &L10n, cx: &App) -> AnyElement {
                         None => spend,
                     };
                     let (color, fill) = if cost.over_limit {
-                        (r.warning, with_alpha(r.warning, 0.14))
+                        (r.text, with_alpha(r.text, 0.08))
                     } else {
                         (r.text_subtle, neutral)
                     };
@@ -533,12 +533,12 @@ pub fn cost_chips(cost: &HermesCost, l10n: &L10n, cx: &App) -> AnyElement {
                     .flex()
                     .items_start()
                     .gap(px(6.))
-                    .child(icon(IconName::TriangleAlert, 13., r.warning))
+                    .child(icon(IconName::TriangleAlert, 13., r.text))
                     .child(
                         div()
                             .text_size(px(m.small))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(r.warning)
+                            .text_color(r.text)
                             .child(SharedString::from(l10n.hermes_approval_over_limit())),
                     ),
             )

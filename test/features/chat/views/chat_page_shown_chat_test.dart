@@ -11,8 +11,9 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
-import 'package:conduit_core/conduit_core.dart'
-    show AppLifecyclePhase, CoverableAppLifecycle;
+import 'package:conduit/platform/native_screens.dart'
+    show nativeScreenPushedProvider;
+import 'package:conduit_core/conduit_core.dart' show AppLifecyclePhase;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -167,7 +168,7 @@ class _Rig {
     this.tester,
     this.container,
     this.lifecycle,
-    this.appLifecycle,
+    this.pushed,
     this.navigator,
     this._app,
   );
@@ -175,11 +176,10 @@ class _Rig {
   final WidgetTester tester;
   final ProviderContainer container;
 
-  /// The host's: Flutter's view.
   final FakeAppLifecycle lifecycle;
 
-  /// The app's, over [lifecycle], as `main.dart` wires them.
-  final CoverableAppLifecycle appLifecycle;
+  /// Whether a native screen is pushed over the app.
+  final ValueNotifier<bool> pushed;
   final GlobalKey<NavigatorState> navigator;
   final Widget Function(Widget home) _app;
 
@@ -225,12 +225,12 @@ void main() {
 
     final lifecycle = FakeAppLifecycle();
     addTearDown(lifecycle.dispose);
-    final appLifecycle = CoverableAppLifecycle(lifecycle);
-    addTearDown(appLifecycle.dispose);
+    final pushed = ValueNotifier<bool>(false);
+    addTearDown(pushed.dispose);
     final container = ProviderContainer(
       overrides: [
-        appLifecycleProvider.overrideWithValue(appLifecycle),
-        viewLifecycleProvider.overrideWithValue(lifecycle),
+        appLifecycleProvider.overrideWithValue(lifecycle),
+        nativeScreenPushedProvider.overrideWithValue(pushed),
         apiServiceProvider.overrideWithValue(
           ApiService(
             serverConfig: const ServerConfig(
@@ -290,7 +290,7 @@ void main() {
     );
     await tester.pumpWidget(app(ChatPage(key: UniqueKey())));
     await tester.pumpAndSettle();
-    return _Rig(tester, container, lifecycle, appLifecycle, navigator, app);
+    return _Rig(tester, container, lifecycle, pushed, navigator, app);
   }
 
   testWidgets('the chat on screen shows only while the app is in the '
@@ -311,22 +311,24 @@ void main() {
     expect(rig.shown, [id]);
   });
 
-  testWidgets('a native screen over the chat page shows no chat, though the '
-      'app stays in front', (tester) async {
+  testWidgets('a native screen pushed over the chat page shows no chat, '
+      'though the app stays in front', (tester) async {
     final rig = await mount(tester);
     final chat = _chat('chat-tides');
     final id = conversationScopedId(chat);
     await rig.open(chat);
 
-    rig.appLifecycle.cover();
-    await rig.goTo(AppLifecyclePhase.inactive);
-    await rig.goTo(AppLifecyclePhase.paused);
-    expect(rig.appLifecycle.current, AppLifecyclePhase.resumed);
+    rig.pushed.value = true;
+    await tester.pumpAndSettle();
     expect(rig.shown, isEmpty);
 
-    await rig.goTo(AppLifecyclePhase.inactive);
+    // The app goes to the background and back under the screen.
+    await rig.goTo(AppLifecyclePhase.paused);
     await rig.goTo(AppLifecyclePhase.resumed);
-    rig.appLifecycle.uncover();
+    expect(rig.shown, isEmpty);
+
+    rig.pushed.value = false;
+    await tester.pumpAndSettle();
     expect(rig.shown, [id]);
   });
 

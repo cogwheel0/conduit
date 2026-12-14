@@ -163,7 +163,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
 
   /// As for [durableSend].
   List<FileUploadState>? attachmentStates,
-}) async {
+}) => _whileNewChatSettingsTaken(ref, () async {
   final activeAtSendStart = ref.read(activeConversationProvider);
   // The files' states the Hermes check reads are the ones the send takes.
   final sentStates =
@@ -642,7 +642,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   } finally {
     await databaseLease?.release();
   }
-}
+});
 
 Map<String, dynamic> _durableComparisonAssistantPayload({
   required ComparisonSlotSnapshot slot,

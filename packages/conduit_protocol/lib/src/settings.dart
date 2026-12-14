@@ -41,6 +41,12 @@ abstract class AppPreferences with _$AppPreferences {
     @Default(true) bool drawerShowPinned,
     @Default(true) bool drawerShowFolders,
     @Default(true) bool drawerShowRecent,
+
+    /// The phone sidebar's Hermes Bots and Rooms sections are open (core's
+    /// `hermesShowBots` and `hermesShowRooms`), shared by its Flutter and
+    /// native lists. The desktop's sidebar does not read them.
+    @Default(true) bool hermesShowBots,
+    @Default(true) bool hermesShowRooms,
   }) = _AppPreferences;
 
   factory AppPreferences.fromJson(Map<String, dynamic> json) =>
@@ -68,6 +74,8 @@ abstract class AppPreferencesPatch with _$AppPreferencesPatch {
     bool? drawerShowPinned,
     bool? drawerShowFolders,
     bool? drawerShowRecent,
+    bool? hermesShowBots,
+    bool? hermesShowRooms,
   }) = _AppPreferencesPatch;
 
   factory AppPreferencesPatch.fromJson(Map<String, dynamic> json) =>

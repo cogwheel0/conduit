@@ -124,25 +124,49 @@ int? hermesTranscriptUserRowIndex({
         hermesStoredPromptWithoutReferences(content.text) == text;
   }
 
-  // By place, while every earlier turn matches its place too: a prompt on
-  // screen that never reached Hermes, or a stored turn the chat does not
-  // show, shifts every later place.
-  var aligned = ordinal < userRows.length;
-  for (var place = 0; aligned && place <= ordinal; place++) {
-    aligned = samePlace(userMessages[place], userRows[place]);
+  // Anchor ordinal matching from the nearest earlier user message whose
+  // durable row_id is present in [userRows], so turns sent after a tail open
+  // align against the tail instead of index 0.
+  var startMessagePos = 0;
+  var startRowPos = 0;
+  for (var pos = ordinal - 1; pos >= 0; pos--) {
+    final rowId = hermesChatMessageRowId(messages[userMessages[pos]]);
+    if (rowId == null) continue;
+    final rowPos = userRows.indexWhere(
+      (row) => hermesTranscriptRowId(transcript[row]) == rowId,
+    );
+    if (rowPos >= 0) {
+      startMessagePos = pos + 1;
+      startRowPos = rowPos + 1;
+      break;
+    }
+  }
+
+  // By place from the anchor, while every earlier turn since the anchor
+  // matches its place too: a prompt on screen that never reached Hermes, or a
+  // stored turn the chat does not show, shifts every later place.
+  final steps = ordinal - startMessagePos;
+  final targetRowPos = startRowPos + steps;
+  var aligned = targetRowPos < userRows.length;
+  for (var step = 0; aligned && step <= steps; step++) {
+    aligned = samePlace(
+      userMessages[startMessagePos + step],
+      userRows[startRowPos + step],
+    );
   }
   if (aligned) {
-    if (wanted.isNotEmpty) return userRows[ordinal];
+    if (wanted.isNotEmpty) return userRows[targetRowPos];
     // A turn with no text (an image alone) has nothing that tells it apart
     // from another app's image turn at the same place: only the text turn
     // after it, matching its own place, confirms the place.
-    final next = ordinal + 1;
+    final nextMsg = ordinal + 1;
+    final nextRow = targetRowPos + 1;
     final confirmed =
-        next < userMessages.length &&
-        next < userRows.length &&
-        typed(userMessages[next]).isNotEmpty &&
-        samePlace(userMessages[next], userRows[next]);
-    return confirmed ? userRows[ordinal] : null;
+        nextMsg < userMessages.length &&
+        nextRow < userRows.length &&
+        typed(userMessages[nextMsg]).isNotEmpty &&
+        samePlace(userMessages[nextMsg], userRows[nextRow]);
+    return confirmed ? userRows[targetRowPos] : null;
   }
 
   // Places drifted: only an exact text match counts, by occurrence. When the

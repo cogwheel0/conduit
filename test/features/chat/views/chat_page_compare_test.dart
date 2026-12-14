@@ -34,6 +34,13 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.d
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
@@ -64,6 +71,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/native_database.dart';
+
+part 'chat_page_compare_context.dart';
 
 /// "Compare models" through the page that really admits the turn: a refusal
 /// is explained and the composer keeps what the user wrote.
@@ -765,6 +774,48 @@ void main() {
     expect(hermes.turns, 0);
     expect(composerText(tester), 'compare this');
     expect(container.read(attachedFilesProvider), [same(image)]);
+  });
+
+  // LibreChat cannot use Open WebUI's notes: the core refuses the send before
+  // anything is written. The page said nothing, so Send looked dead.
+  testPage('a LibreChat send with a note says why it is not sent, keeping both', (
+    tester,
+  ) async {
+    final libreChat = libreChatCatalog(
+      startupConfig: const <String, dynamic>{},
+      endpoints: const <String, dynamic>{
+        'Sample': <String, dynamic>{'order': 0},
+      },
+      models: const <String, List<String>>{
+        'Sample': <String>['sample-model'],
+      },
+    ).single;
+    // Signed in to LibreChat: the send gets as far as its context.
+    final session = LibreChatSessionHandle(
+      session: const LibreChatSession(
+        accessToken: 'synthetic-access',
+        user: LibreChatUser(id: 'lc-user'),
+      ),
+      store: InMemoryLibreChatSessionStore(),
+      renew: (current) async => current,
+    );
+    addTearDown(session.dispose);
+    final container = await compareOnPage(
+      tester,
+      db: AppDatabase(NativeDatabase.memory()),
+      ordinarySend: true,
+      newChat: true,
+      model: libreChat,
+      overrides: [
+        contextAttachmentsProvider.overrideWith(_PondNote.new),
+        libreChatSessionHandleProvider.overrideWithValue(session),
+      ],
+    );
+
+    expect(find.text(l10n.chatContextNotTaken), findsOneWidget);
+    expect(composerText(tester), 'compare this');
+    expect(container.read(contextAttachmentsProvider), hasLength(1));
+    expect(container.read(chatMessagesProvider), isEmpty);
   });
 
   testPage('a stored Direct send clears composer text on turn 2 and retires '

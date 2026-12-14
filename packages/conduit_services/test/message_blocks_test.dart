@@ -747,10 +747,10 @@ void main() {
       expect(described?.name, 'report.pdf');
     });
 
-    // A file sent to Hermes went to the agent, not to a server Conduit can
-    // load it from: the window draws it as a chip with its name, never an
-    // image to fetch.
-    test('a file sent to Hermes is a chip with its name', () {
+    // A file sent to Hermes went to the agent, and one sent to LibreChat to
+    // a server the window does not load from: the window draws each as a
+    // chip with its name, never an image to fetch, nor drops it.
+    test('a file sent to Hermes or LibreChat is a chip with its name', () {
       expect(
         chatFileDtos(<Map<String, dynamic>>[
           <String, dynamic>{
@@ -770,11 +770,29 @@ void main() {
             'source': 'hermes_responses_file',
             'name': 'ferry.pdf',
           },
+          // As the core describes a LibreChat upload, sent or read back.
+          <String, dynamic>{
+            'type': 'file',
+            'url': '/uploads/u-kit/harbour-notes.txt',
+            'name': 'harbour-notes.txt',
+            'size': 40,
+            'content_type': 'text/plain',
+            'libreChatFileId': 'lc-file-1',
+          },
+          <String, dynamic>{
+            'type': 'image',
+            'url': '/images/u-kit/heron.png',
+            'name': 'heron.png',
+            'content_type': 'image/png',
+            'libreChatFileId': 'lc-file-2',
+          },
         ]),
         const <ChatFileDto>[
           ChatFileDto(name: 'tides.txt', contentType: 'text/plain'),
           ChatFileDto(name: 'upload_ab12.png', contentType: 'image/png'),
           ChatFileDto(name: 'ferry.pdf'),
+          ChatFileDto(name: 'harbour-notes.txt', contentType: 'text/plain'),
+          ChatFileDto(name: 'heron.png', contentType: 'image/png'),
         ],
       );
     });

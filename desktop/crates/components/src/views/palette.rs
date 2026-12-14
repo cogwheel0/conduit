@@ -14,8 +14,16 @@ use gpui_kit::{
 
 use crate::assets::{IconName, icon};
 use crate::strings::ActiveStrings as _;
+use crate::theme::HAIRLINE;
 use crate::theme::{ActiveConduitTheme, ConduitTheme, with_alpha};
-use crate::views::kit::{ESC_KEYCAP, keycap, overlay_shadow, shortcut};
+use crate::views::kit::{ESC_KEYCAP, keycap};
+use crate::views::primitives::key_caps;
+use crate::views::shortcut_field::chord_caps;
+
+/// SPEC "Palette (⌘K)": its width, the input's height and a row's.
+pub const PALETTE_WIDTH: f32 = 560.;
+pub const PALETTE_INPUT: f32 = 48.;
+pub const PALETTE_ROW: f32 = 34.;
 
 /// One palette row.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,6 +38,11 @@ pub struct PaletteItem {
     pub snippet_matches: Vec<Range<usize>>,
     /// Time for chats, a shortcut for commands.
     pub trailing: Option<SharedString>,
+    /// `trailing` as VoiceOver says it, in the row's name (a date spelled
+    /// out); `trailing` itself when unset.
+    pub trailing_spoken: Option<SharedString>,
+    /// A command's shortcut, drawn as key-caps.
+    pub keys: Option<SharedString>,
 }
 
 impl PaletteItem {
@@ -46,7 +59,17 @@ impl PaletteItem {
             snippet: None,
             snippet_matches: vec![],
             trailing: None,
+            trailing_spoken: None,
+            keys: None,
         }
+    }
+    pub fn keys(mut self, keys: impl Into<SharedString>) -> Self {
+        self.keys = Some(keys.into());
+        self
+    }
+    pub fn trailing_spoken(mut self, t: impl Into<SharedString>) -> Self {
+        self.trailing_spoken = Some(t.into());
+        self
     }
     pub fn trailing(mut self, t: impl Into<SharedString>) -> Self {
         self.trailing = Some(t.into());
@@ -192,23 +215,26 @@ impl Render for CommandPalette {
                     .child(empty.clone()),
             );
         }
-        for section in &self.sections {
+        for (n, section) in self.sections.iter().enumerate() {
             list = list.child(
                 div()
+                    .id(("palette-section", n))
+                    .role(Role::Heading)
+                    .aria_label(section.label.clone())
                     .px(px(10.))
-                    .pt(px(10.))
-                    .pb(px(4.))
-                    .text_size(px(m.caption))
+                    .pt(px(8.))
+                    .pb(px(2.))
+                    .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(r.text_subtle)
+                    .text_color(crate::views::overlays::overlay_caption(&t))
                     .child(section.label.clone()),
             );
             for item in &section.items {
                 let selected = index == self.selected;
                 let row_h = if item.snippet.is_some() {
-                    m.row_height + 26.
+                    PALETTE_ROW + 16.
                 } else {
-                    m.row_height + 8.
+                    PALETTE_ROW
                 };
                 let title = StyledText::new(item.title.clone()).with_highlights(
                     item.title_matches
@@ -216,10 +242,14 @@ impl Render for CommandPalette {
                         .map(|rg| (rg.clone(), mark))
                         .collect::<Vec<_>>(),
                 );
-                let label = match &item.snippet {
-                    Some(s) => format!("{}, {s}", item.title),
-                    None => item.title.to_string(),
-                };
+                // What the row shows: its title, its date, the snippet.
+                let mut label = item.title.to_string();
+                if let Some(meta) = item.trailing_spoken.as_ref().or(item.trailing.as_ref()) {
+                    label.push_str(&format!(", {meta}"));
+                }
+                if let Some(snippet) = &item.snippet {
+                    label.push_str(&format!(", {snippet}"));
+                }
                 let (choose, hover) = (self.on_choose.clone(), self.on_hover.clone());
                 let row = index;
                 list = list.child(
@@ -230,18 +260,19 @@ impl Render for CommandPalette {
                         .aria_selected(selected)
                         .aria_position_in_set(index + 1)
                         .aria_size_of_set(total)
-                        .when_some(item.trailing.clone(), |d, tr| d.aria_description(tr))
+                        // A command's shortcut, as its key-caps show it.
+                        .when_some(item.keys.clone(), |d, keys| d.aria_keyshortcuts(keys))
                         .h(px(row_h))
                         .px(px(10.))
                         .flex()
                         .items_center()
                         .gap(px(10.))
-                        .rounded(px(7.))
+                        .rounded(px(8.))
                         .when(selected, |d| d.bg(r.selected))
                         .cursor_pointer()
                         .child(icon(
                             item.icon,
-                            16.,
+                            15.,
                             if selected {
                                 r.selected_icon
                             } else {
@@ -258,7 +289,7 @@ impl Render for CommandPalette {
                                 .child(
                                     div()
                                         .truncate()
-                                        .text_size(px(m.control + 1.))
+                                        .text_size(px(13.))
                                         .text_color(r.text)
                                         .child(title),
                                 )
@@ -267,7 +298,11 @@ impl Render for CommandPalette {
                                         div()
                                             .truncate()
                                             .text_size(px(m.small))
-                                            .text_color(r.text_subtle)
+                                            .text_color(if selected {
+                                                r.selected_text_subtle
+                                            } else {
+                                                r.text_subtle
+                                            })
                                             .child(
                                                 StyledText::new(s).with_highlights(
                                                     item.snippet_matches
@@ -279,8 +314,23 @@ impl Render for CommandPalette {
                                     )
                                 }),
                         )
+                        // Meta in the tertiary tone; a command's keys as
+                        // key-caps.
                         .when_some(item.trailing.clone(), |d, tr| {
-                            d.child(shortcut(tr, r.text_subtle, m.small))
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .text_size(px(11.))
+                                    .text_color(if selected {
+                                        r.selected_text_subtle
+                                    } else {
+                                        crate::views::overlays::overlay_caption(&t)
+                                    })
+                                    .child(tr),
+                            )
+                        })
+                        .when_some(item.keys.clone(), |d, keys| {
+                            d.child(key_caps(chord_caps(&keys), &t))
                         })
                         .on_hover(move |on, window, cx| {
                             if *on && let Some(h) = &hover {
@@ -296,94 +346,82 @@ impl Render for CommandPalette {
                 index += 1;
             }
         }
-        let hint = |keys: &'static str, label: SharedString| {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(5.))
-                .child(keycap(keys, &t))
-                .child(label)
-        };
+        let results = self
+            .results_label
+            .clone()
+            .unwrap_or_else(|| format!("{total} results").into());
         div()
             .id("command-palette")
             .role(Role::Dialog)
+            .aria_modal()
             .aria_label(st.palette.clone())
-            .w(px(640.))
+            // The count VoiceOver hears (no hint bar in the redesign).
+            .aria_description(results)
+            .w(px(PALETTE_WIDTH))
             .flex()
             .flex_col()
-            .rounded(t.overlay_radius())
-            .border_1()
-            .border_color(r.border_strong)
-            .bg(r.overlay)
-            .shadow(overlay_shadow(&t))
+            .rounded(px(12.))
+            .border(px(HAIRLINE))
+            .border_color(r.border)
+            .bg(r.content)
+            .shadow(palette_shadow(&t))
             .overflow_hidden()
             .child(
                 div()
-                    .h(px(52.))
+                    .h(px(PALETTE_INPUT))
                     .px(px(16.))
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .border_b_1()
+                    .border_b(px(HAIRLINE))
                     .border_color(r.border)
-                    .child(icon(IconName::Search, 18., r.text_subtle))
+                    .child(icon(IconName::Search, 17., r.text_subtle))
                     .child(
-                        div().flex_1().text_size(px(m.body + 3.)).child(
+                        div().flex_1().text_size(px(16.)).child(
                             Input::new(&self.query)
                                 .appearance(false)
                                 .bordered(false)
                                 .px_0()
                                 .h(px(32.))
-                                .text_size(px(m.body + 3.))
+                                .text_size(px(16.))
                                 .aria_label(st.palette_placeholder.clone())
                                 .accessibility_id("palette-query"),
                         ),
-                    ),
+                    )
+                    .child(keycap(ESC_KEYCAP, &t)),
             )
-            .child(list)
-            .child(
-                div()
-                    .h(px(36.))
-                    .px(px(16.))
-                    .flex()
-                    .items_center()
-                    .gap(px(16.))
-                    .border_t_1()
-                    .border_color(r.border)
-                    .text_size(px(m.caption))
-                    .text_color(r.text_subtle)
-                    .child(hint("\u{2191}\u{2193}", st.palette_navigate.clone()))
-                    .child(hint("\u{21a9}", st.palette_open.clone()))
-                    .when(self.background_hint, |d| {
-                        d.child(hint(
-                            "\u{2318}\u{21a9}",
-                            st.palette_open_in_background.clone(),
-                        ))
-                    })
-                    // Esc closes it, taught with the others (in words: the
-                    // ⎋ glyph read as refresh in the field's corner).
-                    .child(hint(ESC_KEYCAP, st.close.clone()))
-                    .child(div().flex_1())
-                    .child(
-                        self.results_label
-                            .clone()
-                            .unwrap_or_else(|| format!("{total} results").into()),
-                    ),
-            )
+            .child(list.pt(px(6.)))
     }
+}
+
+/// SPEC's palette shadows: 0/16/40 over 0/1/3.
+fn palette_shadow(t: &ConduitTheme) -> Vec<gpui_kit::BoxShadow> {
+    let shadow = |y: f32, blur: f32, color| gpui_kit::BoxShadow {
+        color,
+        offset: gpui_kit::point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(0.),
+        inset: false,
+    };
+    vec![
+        shadow(16., 40., crate::theme::shadow_overlay_tone(t.dark)),
+        shadow(1., 3., crate::theme::shadow_tone(t.dark)),
+    ]
 }
 
 /// Centres `panel` near the top of the window over a scrim.
 pub fn palette_overlay(panel: impl IntoElement, cx: &App) -> gpui_kit::Div {
-    let r = cx.conduit().roles;
+    let t = cx.conduit();
+    // SPEC: black at 18% in light, 45% in dark (the survey's).
+    let scrim = with_alpha(gpui_kit::black(), if t.dark { 0.45 } else { 0.18 });
     div()
         .absolute()
         .inset_0()
-        .bg(r.scrim)
+        .bg(scrim)
         .flex()
         .flex_col()
         .items_center()
-        .pt(px(96.))
+        .pt(px(120.))
         .child(panel)
 }
 

@@ -6,12 +6,8 @@
 //! gives focus back to where it was. Rows: recent chats or search hits, then
 //! the commands that match (see [`crate::stores::palette`]).
 //!
-//! It fades in over 120 ms, dropping 6 pt into place, and out over an even
-//! 90 ms, scrim and panel together, the panel a step ahead so no faint
-//! panel outlasts the scrim (`motion::specs::PALETTE_*`). So it is drawn for
-//! a moment after it closes: then it takes no clicks or keys, and its rows
-//! stay as they were.
-//! Focus moves at once both ways, so typing never waits for the fade.
+//! It appears and leaves at once, with no fade: it is opened hundreds of
+//! times a day, mostly from the keyboard (MOTION.md).
 //!
 //! [`PaletteStore`]: crate::stores::palette::PaletteStore
 
@@ -19,7 +15,6 @@ use std::rc::Rc;
 
 use chrono::Local;
 use conduit_components::assets::IconName;
-use conduit_components::motion::{self, specs};
 use conduit_components::views::palette::{
     CommandPalette, PaletteItem, PaletteSection, RowHandler, palette_overlay,
 };
@@ -27,7 +22,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Context, Entity, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, SharedString,
-    Subscription, Window, div, px,
+    Subscription, Window, div,
 };
 
 use super::dates;
@@ -43,6 +38,10 @@ use crate::stores::palette::{CommandItem, PaletteCommand, PaletteEntry, RECENT_C
 
 /// The palette's commands, labelled, with the chords that are bound.
 pub fn commands(l: &L10n, keymap: Option<&Keymap>) -> Vec<CommandItem> {
+    // No live keymap read yet: the defaults, so a bound command always
+    // shows its chord.
+    let fallback = Keymap::default();
+    let keymap = Some(keymap.unwrap_or(&fallback));
     PaletteCommand::ALL
         .into_iter()
         .map(|command| CommandItem {
@@ -179,7 +178,16 @@ impl PaletteView {
             .update(cx, |p, cx| p.move_selection(down, count, cx));
         let index = self.stores.palette.read(cx).index;
         let label = match self.entries.get(index) {
-            Some(PaletteEntry::Chat { title, .. }) => chat_title(title, cx.l10n()),
+            // As the row's name says it: the title and its date.
+            Some(PaletteEntry::Chat {
+                title,
+                updated_at_ms,
+                ..
+            }) => {
+                let l = cx.l10n();
+                let spoken = dates::stamp(*updated_at_ms, &Local::now(), l).1;
+                format!("{}, {spoken}", chat_title(title, l))
+            }
             Some(PaletteEntry::Command(c)) => c.label.clone(),
             None => return,
         };
@@ -258,9 +266,11 @@ impl PaletteView {
                     updated_at_ms,
                 } => {
                     let title = chat_title(title, &l);
+                    let (date, spoken) = dates::stamp(*updated_at_ms, &now, &l);
                     let mut item =
                         PaletteItem::new(format!("chat-{chat_id}"), IconName::MessageSquare, title)
-                            .trailing(dates::stamp(*updated_at_ms, &now, &l).0)
+                            .trailing(date)
+                            .trailing_spoken(spoken)
                             .matching(&query);
                     if let Some(s) = snippet {
                         let (text, ranges) = parse_snippet(s);
@@ -277,7 +287,7 @@ impl PaletteView {
                     )
                     .matching(&query);
                     if let Some(s) = &c.shortcut {
-                        item = item.trailing(s.clone());
+                        item = item.keys(s.clone());
                     }
                     cmds.push(item);
                 }
@@ -328,45 +338,19 @@ impl PaletteView {
 }
 
 impl Render for PaletteView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let open = self.is_open(cx);
-        let shown = motion::appear(
-            "palette",
-            open,
-            specs::PALETTE_IN,
-            specs::PALETTE_OUT,
-            window,
-            cx,
-        );
-        if !shown.visible {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Opened and closed hundreds of times a day, mostly from the
+        // keyboard: it appears and leaves at once (MOTION.md).
+        if !self.is_open(cx) {
             return div().absolute().into_any_element();
-        }
-        if !open {
-            // Fading out: drawn as it was, taking nothing. The panel's dark
-            // text outlasts the pale scrim at the same opacity, so it fades
-            // on the square of the same curve (its opacity times the
-            // overlay's) and is gone a frame before the scrim's last trace.
-            let panel = div()
-                .relative()
-                .top(px(shown.offset(-6.)))
-                .opacity(shown.opacity)
-                .child(self.palette.clone());
-            return palette_overlay(panel, cx)
-                .opacity(shown.opacity)
-                // Over the sidebar too: its list's faded ends would show
-                // through the scrim as stripes.
-                .child(conduit_components::views::overlays::overlay_marker())
-                .into_any_element();
         }
         self.sync_component(cx);
         let panel = div()
             .id("palette-panel")
             .relative()
-            .top(px(shown.offset(-6.)))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(self.palette.clone());
         palette_overlay(panel, cx)
-            .opacity(shown.opacity)
             // Over the sidebar too: its list's faded ends would show
             // through the scrim as stripes.
             .child(conduit_components::views::overlays::overlay_marker())
@@ -461,7 +445,8 @@ mod tests {
                 .map(ToString::to_string)
                 .collect()
         });
-        assert_eq!(said, ["New Chat, 2 of 2".to_string()]);
+        let date = dates::stamp(0, &Local::now(), &L10n::new("en")).1;
+        assert_eq!(said, [format!("New Chat, {date}, 2 of 2")]);
     }
 
     #[test]
@@ -496,6 +481,172 @@ mod tests {
             ShortcutAction::FocusModelPicker.is_live()
         );
         assert_eq!(cmds.len(), PaletteCommand::ALL.len());
+        // No live keymap read yet (no app state): the default chords still
+        // show, so every command with a binding shows it.
+        let none = commands(&l, None);
+        for c in [
+            PaletteCommand::NewChat,
+            PaletteCommand::OpenSettings,
+            PaletteCommand::ShowShortcuts,
+        ] {
+            let item = none.iter().find(|i| i.command == c).unwrap();
+            assert!(item.shortcut.is_some(), "{c:?} shows no chord");
+        }
+    }
+
+    /// VoiceOver hears a row as it shows: a chat's title with its date
+    /// (in the name, which is read with hints off too), a command with its
+    /// shortcut, and the two sections' headings; arrowing onto a chat says
+    /// its date as well.
+    #[gpui_kit::test]
+    fn the_palettes_rows_say_their_date_shortcut_and_section(cx: &mut gpui_kit::TestAppContext) {
+        use conduit_components::announce::AnnouncementLog;
+        use serde_json::Value;
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            AnnouncementLog::install(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        daemon.returns::<conduit_protocol::methods::ChatsList>(
+            serde_json::from_value(serde_json::json!({
+                "chats": [{"id": "c1", "title": "Tide tables", "updatedAtMs": 0}],
+                "folders": [],
+            }))
+            .unwrap(),
+        );
+        stores.chat_list.update(cx, |c, cx| c.refresh(cx));
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| PaletteView::new(s, window, cx));
+        vcx.run_until_parked();
+        view.update_in(vcx, |v, window, cx| v.open(window, cx));
+        vcx.run_until_parked();
+        view.update(vcx, |v, cx| {
+            v.step(true, cx);
+            v.step(false, cx);
+        });
+        let date = dates::stamp(0, &Local::now(), &L10n::new("en")).1;
+        vcx.update(|window, _| {
+            window.simulate_a11y_activation();
+            window.refresh();
+        });
+        vcx.run_until_parked();
+        let json = vcx
+            .update(|window, _| window.debug_a11y_tree_json())
+            .expect("no tree");
+        let tree: Value = serde_json::from_str(&json).unwrap();
+        let nodes: Vec<(String, String, String)> = tree["nodes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .map(|n| {
+                let a = &n["aria"];
+                let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
+                (s("role"), s("label"), s("keyboard_shortcut"))
+            })
+            .collect();
+        let has = |role: &str, label: &str| nodes.iter().any(|n| n.0 == role && n.1 == label);
+        assert!(
+            has("ListBoxOption", &format!("Tide tables, {date}")),
+            "{nodes:?}"
+        );
+        assert!(
+            nodes
+                .iter()
+                .any(|n| n.0 == "ListBoxOption" && n.1 == "New Chat" && !n.2.is_empty()),
+            "{nodes:?}"
+        );
+        assert!(
+            has("Heading", "Recent Chats") && has("Heading", "Commands"),
+            "{nodes:?}"
+        );
+        let said: Vec<String> = vcx.update(|_, cx| {
+            AnnouncementLog::texts(cx)
+                .iter()
+                .map(ToString::to_string)
+                .collect()
+        });
+        assert!(
+            said.last()
+                .is_some_and(|t| t.starts_with(&format!("Tide tables, {date}, 1 of "))),
+            "{said:?}"
+        );
+    }
+
+    /// The palette is modal to VoiceOver while it is open (its cursor
+    /// stays inside), and no modal dialog stays in the tree once it closes.
+    #[gpui_kit::test]
+    fn the_palette_is_modal_only_while_open(cx: &mut gpui_kit::TestAppContext) {
+        use serde_json::Value;
+        let daemon = crate::stores::rpc::fake::FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| PaletteView::new(s, window, cx));
+        vcx.update(|window, _| window.simulate_a11y_activation());
+        let dialogs = |vcx: &mut gpui_kit::VisualTestContext| -> Vec<bool> {
+            vcx.update(|window, _| window.refresh());
+            vcx.run_until_parked();
+            let json = vcx
+                .update(|window, _| window.debug_a11y_tree_json())
+                .expect("no tree");
+            let tree: Value = serde_json::from_str(&json).unwrap();
+            tree["nodes"]
+                .as_object()
+                .unwrap()
+                .values()
+                .filter(|n| n["aria"]["role"] == "Dialog")
+                .map(|n| n["aria"]["modal"] == true)
+                .collect()
+        };
+        view.update_in(vcx, |v, window, cx| v.open(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(dialogs(vcx), [true], "the open palette is not modal");
+        // Every way to act or leave (the field, each row) is inside it.
+        let json = vcx
+            .update(|window, _| window.debug_a11y_tree_json())
+            .expect("no tree");
+        let tree: Value = serde_json::from_str(&json).unwrap();
+        let nodes = tree["nodes"].as_object().unwrap();
+        let (modal, _) = nodes
+            .iter()
+            .find(|(_, n)| n["aria"]["modal"] == true)
+            .unwrap();
+        let mut inside = std::collections::HashSet::new();
+        let mut next = vec![modal.clone()];
+        while let Some(id) = next.pop() {
+            for c in nodes[&id]["children"].as_array().into_iter().flatten() {
+                let c = c.as_str().unwrap().to_string();
+                inside.insert(c.clone());
+                next.push(c);
+            }
+        }
+        let outside: Vec<&Value> = nodes
+            .iter()
+            .filter(|(k, n)| {
+                ["TextInput", "ListBoxOption", "Button"]
+                    .contains(&n["aria"]["role"].as_str().unwrap_or(""))
+                    && !inside.contains(*k)
+            })
+            .map(|(_, n)| &n["aria"])
+            .collect();
+        assert!(
+            outside.is_empty(),
+            "outside the palette's modal dialog: {outside:?}"
+        );
+        view.update_in(vcx, |v, window, cx| v.close(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(
+            dialogs(vcx),
+            Vec::<bool>::new(),
+            "a dialog stayed after it closed"
+        );
     }
 
     #[gpui_kit::test]

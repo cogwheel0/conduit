@@ -19,6 +19,7 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -1439,6 +1440,14 @@ void main() {
           desktopProfile: 'work',
         ),
       ),
+      // And across a change of route to the same gateway.
+      (
+        'a route change',
+        (controller) => controller.saveConnection(
+          baseUrl: 'https://alpha.example',
+          tailscaleRouting: ServerTailscaleRouting.always,
+        ),
+      ),
     ]) {
       test('a token rotation landing after $change is kept', () async {
         _seedConnections([
@@ -1577,6 +1586,37 @@ void main() {
         await client.onCredentialsChanged!(_nativeCredentials('refresh-1'));
 
         check(await storedRefreshToken()).equals('refresh-1');
+      });
+
+      test('is replaced when only the route changes', () async {
+        final before = live();
+        await controller.saveConnection(
+          baseUrl: 'https://alpha.example',
+          tailscaleRouting: ServerTailscaleRouting.always,
+        );
+
+        final after = live();
+        check(identical(after, before)).isFalse();
+        check(
+          after.config.tailscaleRouting,
+        ).equals(ServerTailscaleRouting.always);
+      });
+
+      test('keeps the route across token writes and turning Hermes off and '
+          'on', () async {
+        await controller.saveConnection(
+          baseUrl: 'https://alpha.example',
+          tailscaleRouting: ServerTailscaleRouting.never,
+        );
+        await controller.credentialsWriterFor(
+          container.read(hermesConfigProvider),
+        )(_nativeCredentials('refresh-1'));
+        await controller.setEnabled(false);
+        await controller.setEnabled(true);
+
+        check(
+          container.read(hermesConfigProvider).tailscaleRouting,
+        ).equals(ServerTailscaleRouting.never);
       });
     });
 
@@ -1786,6 +1826,84 @@ void main() {
       check(config.apiKey).equals('first-key');
       check(await secrets.read(key: 'hermes_api_key_v1:$secondId'))
           .equals('second-key');
+    });
+
+    test('a saved draft keeps the route it chose', () async {
+      _seedConnections([
+        _profile(_a, 'Alpha', 'https://alpha.example'),
+      ], active: _a);
+      final container = await _ready(
+        _Secrets({'hermes_api_key_v1:$_a': 'alpha-key'}),
+      );
+      addTearDown(container.dispose);
+      final gateway = container.read(hermesConnectionGatewayProvider);
+      ServerTailscaleRouting routeOf(String id) => container
+          .read(hermesConnectionsProvider)
+          .singleWhere((profile) => profile.id == id)
+          .tailscaleRouting;
+
+      await gateway.persist(
+        HermesConnectionDraft(
+          config: container
+              .read(hermesConfigProvider)
+              .copyWith(tailscaleRouting: ServerTailscaleRouting.never),
+          apiKeyChanged: false,
+          sessionKeyChanged: false,
+        ),
+      );
+      check(routeOf(_a)).equals(ServerTailscaleRouting.never);
+
+      // A new connection beside the active one.
+      final created = await gateway.persist(
+        const HermesConnectionDraft(
+          config: HermesConfig(
+            baseUrl: 'https://beta.example',
+            apiKey: 'beta-key',
+            tailscaleRouting: ServerTailscaleRouting.always,
+          ),
+          apiKeyChanged: true,
+          sessionKeyChanged: true,
+          desktopCredentialsChanged: true,
+        ),
+      );
+      check(routeOf(created!)).equals(ServerTailscaleRouting.always);
+    });
+
+    test('an onboarding that fails puts the route back', () async {
+      _seedConnections([
+        _profile(
+          _a,
+          'Alpha',
+          'https://alpha.example',
+        ).copyWith(tailscaleRouting: ServerTailscaleRouting.never),
+      ], active: _a);
+      // The session key onboarding makes for the API server cannot be saved.
+      final secrets = _Secrets({'hermes_api_key_v1:$_a': 'alpha-key'})
+        ..failWritePrefixes.add('hermes_session_key_v1');
+      final container = await _ready(secrets);
+      addTearDown(container.dispose);
+
+      await check(
+        container
+            .read(hermesConnectionGatewayProvider)
+            .commitOnboarding(
+              HermesConnectionDraft(
+                config: container
+                    .read(hermesConfigProvider)
+                    .copyWith(tailscaleRouting: ServerTailscaleRouting.always),
+                apiKeyChanged: false,
+                sessionKeyChanged: false,
+              ),
+              isCurrent: () => true,
+            ),
+      ).throws<HermesConnectionCommitException>();
+
+      check(
+        container.read(hermesConfigProvider).tailscaleRouting,
+      ).equals(ServerTailscaleRouting.never);
+      check(
+        container.read(hermesConnectionsProvider).single.tailscaleRouting,
+      ).equals(ServerTailscaleRouting.never);
     });
 
     test('a save without an active connection respects the limit', () async {
@@ -1999,6 +2117,90 @@ void main() {
     },
   );
 
+  // Over another route the live client cannot answer for the draft, so the
+  // probe's client takes turns with the live one's renewal rather than
+  // spend the refresh token it is spending.
+  test('a test over a new route waits for the renewal in use', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final sent = <String>[];
+    final renewing = Completer<void>();
+    final release = Completer<void>();
+    server.listen((request) async {
+      request.response.headers.contentType = ContentType.json;
+      switch (request.uri.path) {
+        case '/api/status':
+          request.response.write('{"auth_required":true}');
+        case '/auth/native/refresh':
+          final body = jsonDecode(await utf8.decodeStream(request)) as Map;
+          final refreshToken = body['refresh_token'] as String;
+          if (sent.contains(refreshToken)) {
+            sent.add(refreshToken);
+            request.response.statusCode = HttpStatus.unauthorized;
+            break;
+          }
+          sent.add(refreshToken);
+          renewing.complete();
+          await release.future;
+          request.response.write(
+            jsonEncode({
+              'access_token': 'access-$refreshToken-next',
+              'refresh_token': '$refreshToken-next',
+              'expires_at': DateTime.utc(2100).millisecondsSinceEpoch ~/ 1000,
+            }),
+          );
+        default:
+          request.response.statusCode = HttpStatus.notFound;
+      }
+      await request.response.close();
+    });
+    _seedConnections([
+      _profile(_a, 'Alpha', 'http://127.0.0.1:${server.port}').copyWith(
+        mode: HermesBackendMode.desktopGateway,
+        desktopAuthKind: HermesDesktopAuthKind.nativePkce,
+      ),
+    ], active: _a);
+    final secrets = _Secrets({
+      'hermes_desktop_credentials_v1:$_a': jsonEncode(
+        HermesDesktopCredentials(
+          nativeTokens: HermesDesktopTokenSet(
+            accessToken: 'access-refresh-0',
+            refreshToken: 'refresh-0',
+            expiresAt: DateTime.utc(2020),
+          ),
+        ).toJson(),
+      ),
+    });
+    final config = _TokenTurnsWatched();
+    final container = await _ready(secrets, config: () => config);
+    addTearDown(container.dispose);
+    final live =
+        container.read(hermesApiServiceProvider)! as HermesDesktopApiService;
+    final liveHealth = live.health();
+    await renewing.future;
+
+    final probeAsked = config.watch = Completer<void>();
+    final probing = container
+        .read(hermesConnectionGatewayProvider)
+        .probe(
+          container
+              .read(hermesConfigProvider)
+              .copyWith(tailscaleRouting: ServerTailscaleRouting.always),
+        );
+    // The live renewal holds the token until the probe asks for it.
+    await probeAsked.future;
+    release.complete();
+    await Future.wait([liveHealth, probing]);
+
+    check(sent).deepEquals(['refresh-0']);
+    final stored = HermesDesktopCredentials.fromJson(
+      jsonDecode(
+        (await secrets.read(key: 'hermes_desktop_credentials_v1:$_a'))!,
+      ),
+    );
+    check(stored.nativeTokens?.refreshToken).equals('refresh-0-next');
+  });
+
   test('maps a session identity back to its saved connection', () async {
     _seedConnections([
       _profile(_a, 'Alpha', 'https://alpha.example'),
@@ -2122,14 +2324,48 @@ bool _sessionBindingTrusted(String connectionIdentity) =>
       connectionIdentity: connectionIdentity,
     );
 
+/// The config controller, noting the first read of stored tokens or turn
+/// at renewing asked for once [watch] is set.
+final class _TokenTurnsWatched extends HermesConfigController {
+  Completer<void>? watch;
+
+  void _asked() {
+    final watching = watch;
+    if (watching != null && !watching.isCompleted) watching.complete();
+  }
+
+  @override
+  ({
+    HermesDesktopCredentialsWriter write,
+    HermesDesktopTokensReader read,
+    HermesDesktopTokenGuard guard,
+  })
+  tokenAccessFor(HermesConfig connection, {bool live = false}) {
+    final access = super.tokenAccessFor(connection, live: live);
+    return (
+      write: access.write,
+      read: () {
+        _asked();
+        return access.read();
+      },
+      guard: <T>(Future<T> Function() action) {
+        _asked();
+        return access.guard(action);
+      },
+    );
+  }
+}
+
 Future<ProviderContainer> _ready(
   SecureKeyValueStore secrets, {
   CookieJarPort cookies = const NullCookieJarPort(),
   HermesDashboardSignOut? signOut,
   AppDatabase? database,
+  HermesConfigController Function()? config,
 }) async {
   final container = ProviderContainer(
     overrides: [
+      if (config != null) hermesConfigProvider.overrideWith(config),
       secureStorageProvider.overrideWithValue(secrets),
       cookieJarProvider.overrideWithValue(cookies),
       if (signOut != null)

@@ -202,7 +202,8 @@ final class FakeLibreChatChat {
     request.headers.forEach((name, values) => headers[name] = values.join(','));
     Object? data;
     if (body.isNotEmpty) {
-      final text = utf8.decode(body);
+      // A picture's bytes in a form: read as text, as a route matches it.
+      final text = utf8.decode(body, allowMalformed: true);
       data = request.headers.contentType?.mimeType == 'application/json'
           ? jsonDecode(text)
           : text;

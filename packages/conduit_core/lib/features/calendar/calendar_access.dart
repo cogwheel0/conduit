@@ -26,9 +26,10 @@ final class CalendarAccess {
 
   /// Whether the account may write to [calendar]: it owns it, is an admin, or
   /// holds a `write` grant as itself, as the public (`user` `*`), or through a
-  /// group. The scheduled-tasks calendar is never writable.
+  /// group. The scheduled-tasks calendar is never writable, and neither is
+  /// one subscribed to from a link, its owner's included.
   bool canWrite(CalendarModel calendar) {
-    if (calendar.isVirtual) return false;
+    if (calendar.isVirtual || calendar.isSubscription) return false;
     if (calendar.userId == userId || isAdmin) return true;
     for (final grant in calendar.accessGrants) {
       if (grant['permission'] != 'write') continue;
@@ -50,8 +51,9 @@ final class CalendarAccess {
   /// Whether choosing [calendar] as the default is allowed. The server sets
   /// the default among the caller's own calendars only, and clears the current
   /// default before it looks, so a shared or virtual calendar must never be
-  /// submitted.
-  bool canMakeDefault(CalendarModel calendar) => owns(calendar);
+  /// submitted. New events go to the default, so a subscribed one is refused.
+  bool canMakeDefault(CalendarModel calendar) =>
+      owns(calendar) && !calendar.isSubscription;
 
   /// The account's own default calendar. A shared calendar can carry
   /// `is_default` too, but that is its owner's default, not this account's.

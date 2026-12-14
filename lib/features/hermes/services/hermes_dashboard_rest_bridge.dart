@@ -3,6 +3,7 @@ import 'dart:collection';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_rest_session.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
@@ -125,6 +126,9 @@ final class _HeadlessDashboardPage implements HermesDashboardPage {
         useShouldInterceptRequest: headers.isNotEmpty,
         useShouldOverrideUrlLoading: true,
       ),
+      // Android routes every web view through inbuilt Tailscale's proxy,
+      // this hidden one included.
+      onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
       // The main frame never leaves the dashboard's exact origin, and a
       // redirect within it keeps the access headers, which a plain redirect
       // would drop and the gateway would then refuse.

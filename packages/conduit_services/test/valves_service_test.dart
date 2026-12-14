@@ -2,9 +2,17 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/model.dart' as core;
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:dio/dio.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
@@ -45,6 +53,80 @@ void main() {
     );
   });
 
+  test('a form read for one account is not saved into the next one', () async {
+    const server = ServerConfig(
+      id: 'test',
+      name: 'Test',
+      url: 'http://localhost:0',
+    );
+    var user = 'user-a';
+    final posted = <Object?>[];
+    final api = ApiService(
+      serverConfig: server,
+      workerManager: WorkerManager(),
+      authToken: null,
+    );
+    api.dio.interceptors.clear();
+    api.dio.httpClientAdapter = _Server((request) {
+      if (request.path.endsWith('/spec')) {
+        return const {
+          'properties': {
+            'greeting': {'type': 'string'},
+          },
+        };
+      }
+      if (request.method == 'GET') return const {'greeting': 'hello'};
+      posted.add(request.data);
+      return request.data;
+    });
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        activeServerProvider.overrideWith((ref) => server),
+        authTokenProvider3.overrideWith((ref) => 'token-$user'),
+        currentUserProvider2.overrideWith(
+          (ref) => User(
+            id: user,
+            username: user,
+            email: '$user@example.com',
+            role: 'user',
+          ),
+        ),
+        openWebUiAuthSessionEpochProvider.overrideWith((ref) => Object()),
+        userPermissionsProvider.overrideWith(
+          (ref) => const <String, dynamic>{},
+        ),
+      ],
+      retry: (_, _) => null,
+    );
+    addTearDown(container.dispose);
+    await container.read(activeServerProvider.future);
+    final service = ValvesService(container);
+    const form = ValvesRef(kind: ValveTargetKind.tool, id: 'shared_tool');
+    const save = ValvesSave(
+      kind: ValveTargetKind.tool,
+      id: 'shared_tool',
+      values: [ValveEdit(key: 'greeting', isDefault: false, text: 'ahoy')],
+    );
+    expect((await service.get(form)).phase, ValvesPhase.ready);
+
+    // Another account with the same tool is in use before Save arrives.
+    user = 'user-b';
+    container
+      ..invalidate(authTokenProvider3)
+      ..invalidate(currentUserProvider2)
+      ..invalidate(openWebUiAuthSessionEpochProvider);
+    expect((await service.save(save)).phase, ValvesPhase.ownerChanged);
+    expect(posted, isEmpty);
+
+    // Read again for the account in use, the form is its own to save.
+    expect((await service.get(form)).phase, ValvesPhase.ready);
+    expect((await service.save(save)).phase, ValvesPhase.ready);
+    expect(posted, [
+      {'greeting': 'ahoy'},
+    ]);
+  });
+
   test('a switch reads true and false, in any case and spacing', () {
     expect(ValvesService.typed(toggle, ' TRUE ', false), isTrue);
     expect(ValvesService.typed(toggle, 'false', true), isFalse);
@@ -71,4 +153,26 @@ final class _Models extends Models {
       core.Model(id: 'private-pipe', name: 'Private pipe'),
     ];
   }
+}
+
+class _Server implements HttpClientAdapter {
+  _Server(this.answer);
+
+  final Object? Function(RequestOptions request) answer;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => ResponseBody(
+    Stream.value(Uint8List.fromList(utf8.encode(jsonEncode(answer(options))))),
+    200,
+    headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+    },
+  );
+
+  @override
+  void close({bool force = false}) {}
 }

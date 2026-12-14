@@ -61,6 +61,7 @@ pub enum ServerFormEvent {
 /// the editor of a saved server's address ([`crate::views::settings::server_sheet`]).
 pub struct AdvancedFields {
     pub self_signed: bool,
+    pub tailscale_routing: String,
     pub certificate: Option<PemFile>,
     pub private_key: Option<PemFile>,
     pub key_password: Entity<InputState>,
@@ -75,6 +76,7 @@ impl AdvancedFields {
         let l10n = cx.l10n().clone();
         Self {
             self_signed: false,
+            tailscale_routing: "auto".into(),
             certificate: None,
             private_key: None,
             key_password: forms::input(l10n.desktop_optional(), true, window, cx),
@@ -92,6 +94,7 @@ impl AdvancedFields {
         self.certificate = None;
         self.private_key = None;
         self.self_signed = false;
+        self.tailscale_routing = "auto".into();
         self.header_error = None;
         self.header_error_row = None;
     }
@@ -237,7 +240,24 @@ pub fn advanced_section<V: HasAdvanced>(
             },
         )
     };
+    let ts_routing = {
+        let this = this.clone();
+        Rc::new(move |mode: String, _: &mut Window, cx: &mut App| {
+            let _ = this.update(cx, |s, cx| {
+                s.advanced_mut().tailscale_routing = mode;
+                s.advanced_changed();
+                cx.notify();
+            });
+        })
+    };
     let mut rows: Vec<AnyElement> = vec![
+        crate::views::settings::tailscale::server_routing_row(
+            "server-tailscale-routing",
+            &fields.tailscale_routing,
+            locked,
+            ts_routing,
+            cx,
+        ),
         setting_row(
             l10n.desktop_allow_unverified_certificate(),
             Some(l10n.desktop_self_signed_help().into()),
@@ -383,6 +403,7 @@ impl ServerForm {
         let subscriptions = vec![
             cx.subscribe_in(&url, window, submit_on_enter),
             cx.subscribe_in(&name, window, submit_on_enter),
+            cx.observe(&stores.tailscale, |_, _, cx| cx.notify()),
         ];
         Self {
             stores,
@@ -473,6 +494,7 @@ impl ServerForm {
             },
             url,
             allow_self_signed_certificates: adv.self_signed,
+            tailscale_routing: adv.tailscale_routing.clone(),
             mtls_certificate_chain_pem: adv.certificate.as_ref().map(|f| f.pem.clone()),
             mtls_certificate_label: adv.certificate.as_ref().map(|f| f.label.clone()),
             mtls_private_key_pem: adv.private_key.as_ref().map(|f| f.pem.clone()),
@@ -760,6 +782,17 @@ impl Render for ServerForm {
                     )
                     .into_any_element(),
                 ],
+                cx,
+            ))
+            .children(crate::views::settings::tailscale::peer_picker_bar(
+                &self.stores,
+                {
+                    let url = self.url.clone();
+                    Rc::new(move |picked, window, cx| {
+                        url.update(cx, |i, cx| i.set_value(picked, window, cx));
+                    })
+                },
+                window,
                 cx,
             ))
             .child(

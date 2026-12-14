@@ -121,6 +121,7 @@ final class WorkspacePrincipalLookup {
     return switch (type) {
       WorkspacePrincipalType.user => _users[id],
       WorkspacePrincipalType.group => _groups?[id] ?? _rememberedGroups[id],
+      WorkspacePrincipalType.team => null,
     };
   }
 
@@ -151,6 +152,9 @@ final class WorkspacePrincipalLookup {
         return _pendingGroups != null
             ? WorkspacePrincipalResolution.pending
             : WorkspacePrincipalResolution.unknown;
+      // Nothing here reads the server's teams.
+      case WorkspacePrincipalType.team:
+        return WorkspacePrincipalResolution.unresolvable;
     }
   }
 
@@ -167,6 +171,8 @@ final class WorkspacePrincipalLookup {
           // A group seen in a picker is known; the full list is still asked
           // for if another group is missing.
           _rememberedGroups[preview.id] = preview;
+        case WorkspacePrincipalType.team:
+          break;
       }
     }
   }
@@ -188,6 +194,8 @@ final class WorkspacePrincipalLookup {
           if (_groups == null && !_rememberedGroups.containsKey(principal.id)) {
             needsGroups = true;
           }
+        case WorkspacePrincipalType.team:
+          break;
       }
     }
     await Future.wait([

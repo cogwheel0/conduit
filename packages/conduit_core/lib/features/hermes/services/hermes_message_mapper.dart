@@ -13,6 +13,7 @@ import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
         hermesStoredPromptWithoutReferences,
         hermesTranscriptRowId,
         hermesUserTurnNeverSent,
+        kHermesModelSwitchKeptKey,
         kHermesRowIdMeta;
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
@@ -38,6 +39,12 @@ const int kHermesMaxHistoryImageUrlCharacters =
 const String kHermesRestoredDesktopRunningMetadataKey =
     'restoredDesktopRunning';
 const String _hermesRestoredDesktopPlaceholder = 'placeholder';
+
+/// Durable integer row id Hermes assigned to [message], or null when absent.
+int? hermesChatMessageRowId(ChatMessage message) {
+  final value = message.metadata?[kHermesRowIdMeta];
+  return value is int && value > 0 ? value : null;
+}
 
 final Expando<bool> _trustedLocalDocumentDescriptors = Expando<bool>();
 
@@ -1065,6 +1072,117 @@ List<ChatMessage> keepShownHermesMessageIds(
   return keepHermesMessageIds(read, stored);
 }
 
+/// [read], the transcript of a reset page, named as [shown] names the turns it
+/// holds ([keepShownHermesMessageIds]), with what only this device has kept
+/// where [shown] has it: a decision the server still waits on, a running
+/// reply's placeholder, a prompt never sent with its note, and the last turn
+/// sent from here that the page cannot hold whole. Each sits before the
+/// first message after it that the read names, so a reset leaves the chat in
+/// the order it shows. A finished turn is the page's own: the page is what
+/// the server holds, and a local copy of it would show its answer twice.
+List<ChatMessage> mergeHermesTranscriptResetPage(
+  List<ChatMessage> read,
+  List<ChatMessage> shown,
+) {
+  var named = keepShownHermesMessageIds(read, shown);
+  // The last turn sent from here is still this device's when the server
+  // holds no row for its prompt, and while its answer streams: a page read
+  // mid-turn holds at most the steps written so far, never the answer the
+  // stream is writing, and the stream keeps writing to this device's copy.
+  // A prompt kept off a declined model switch reached no server, so it
+  // starts no turn.
+  var inFlightFrom = -1;
+  final lastSent = shown.lastIndexWhere(
+    (message) => message.role == 'user',
+  );
+  if (lastSent >= 0 && !hermesUserTurnNeverSent(shown, lastSent)) {
+    final prompt = shown[lastSent];
+    final streaming = shown
+        .skip(lastSent + 1)
+        .any((next) => next.role == 'assistant' && next.isStreaming);
+    if (hermesChatMessageRowId(prompt) == null) {
+      inFlightFrom = lastSent;
+    } else if (streaming) {
+      inFlightFrom = lastSent;
+      // Every row the server wrote after this prompt is this turn's, whether
+      // or not the page still holds the prompt: row ids only grow, so a page
+      // that starts past the prompt still says which rows came after it.
+      final promptRow = hermesChatMessageRowId(prompt)!;
+      final position = named.indexWhere((message) => message.id == prompt.id);
+      named = <ChatMessage>[
+        for (final (index, message) in named.indexed)
+          if (!((position >= 0 && index > position) ||
+              (hermesChatMessageRowId(message) ?? 0) > promptRow))
+            message,
+      ];
+    }
+  }
+  return _withLocalOnly(
+    named,
+    shown,
+    (index, message) =>
+        message.metadata?['restoredDesktopDecision'] == true ||
+        message.metadata?[kHermesModelSwitchKeptKey] == true ||
+        (message.role == 'user' && hermesUserTurnNeverSent(shown, index)) ||
+        isRestoredHermesDesktopRunningPlaceholder(message) ||
+        (inFlightFrom >= 0 && index >= inFlightFrom),
+  );
+}
+
+/// [read], a page of the transcript read again while the chat shows [shown],
+/// with the prompts it holds that never reached Hermes kept where [shown] has
+/// them: a prompt kept off a declined model switch, and its note. No read of
+/// the server can hold them, so a refresh that takes the page alone would
+/// drop words the user typed.
+List<ChatMessage> keepUnsentHermesPrompts(
+  List<ChatMessage> read,
+  List<ChatMessage> shown,
+) => _withLocalOnly(
+  keepShownHermesMessageIds(read, shown),
+  shown,
+  (index, message) =>
+      message.metadata?[kHermesModelSwitchKeptKey] == true ||
+      (message.role == 'user' && hermesUserTurnNeverSent(shown, index)),
+);
+
+/// [named], a read named as [shown] names it, with the messages [keep] holds
+/// that the read does not, each before the first message after it that the
+/// read names (and at the end where it names none after).
+List<ChatMessage> _withLocalOnly(
+  List<ChatMessage> named,
+  List<ChatMessage> shown,
+  bool Function(int index, ChatMessage message) keep,
+) {
+  final positions = <String, int>{
+    for (final (index, message) in named.indexed) message.id: index,
+  };
+  final kept = <int, List<ChatMessage>>{};
+  final tail = <ChatMessage>[];
+  for (final (index, message) in shown.indexed) {
+    if (positions.containsKey(message.id) || !keep(index, message)) continue;
+    int? before;
+    for (var next = index + 1; next < shown.length; next++) {
+      final position = positions[shown[next].id];
+      if (position != null) {
+        before = position;
+        break;
+      }
+    }
+    if (before == null) {
+      tail.add(message);
+    } else {
+      (kept[before] ??= <ChatMessage>[]).add(message);
+    }
+  }
+  return <ChatMessage>[
+    for (var index = 0; index < named.length; index++) ...[
+      ...?kept[index],
+      named[index],
+    ],
+    ...tail,
+  ];
+}
+
 /// [read] with the names its messages already have: [known]'s (the
 /// chat scope's, or the last read), then [earlier]'s (the read before)
 /// for what [known] does not name. Each read of a transcript names its
@@ -1089,6 +1207,36 @@ List<ChatMessage> keepHermesMessageIds(
 }) {
   final out = List<ChatMessage>.of(read);
   final named = <int>{};
+  // A row's own id names the same message in every read of it, so those are
+  // kept before turns are lined up: a read of a paged transcript holds rows
+  // the earlier reads never had, which no turn can line up.
+  void keepRows(List<ChatMessage>? source) {
+    if (source == null || source.isEmpty) return;
+    final byRowId = <int, ChatMessage>{};
+    for (final message in source) {
+      final rowId = hermesChatMessageRowId(message);
+      if (rowId != null) byRowId[rowId] = message;
+    }
+    if (byRowId.isEmpty) return;
+    final taken = <String>{for (final m in out) m.id};
+    for (var i = 0; i < out.length; i++) {
+      if (named.contains(i)) continue;
+      final rowId = hermesChatMessageRowId(out[i]);
+      final known = rowId == null ? null : byRowId[rowId];
+      if (known == null || out[i].role != known.role) continue;
+      if (out[i].id != known.id && !taken.contains(known.id)) {
+        out[i] = out[i].copyWith(id: known.id);
+        taken.add(known.id);
+      }
+      // The question keeps what it was sent with: Hermes's record keeps no
+      // file's own name or picture, and this row is the message either way.
+      if (out[i].role == 'user') {
+        out[i] = _hermesQuestionAsSent(out[i], known);
+      }
+      named.add(i);
+    }
+  }
+
   void keep(List<ChatMessage>? source) {
     if (source == null || source.isEmpty) return;
     final taken = <String>{for (final m in out) m.id};
@@ -1098,6 +1246,12 @@ List<ChatMessage> keepHermesMessageIds(
       final (askedHere, rowsHere) = ours[k];
       final (askedThere, rowsThere) = theirs[k];
       if ((askedHere == null) != (askedThere == null)) break;
+      // Two rows that know their durable id are the same message only when
+      // it is the same id: the same words in another row are another turn.
+      if (askedHere != null &&
+          _hermesAnotherRow(out[askedHere], source[askedThere!])) {
+        break;
+      }
       if (askedHere != null &&
           !_hermesSameQuestion(out[askedHere], source[askedThere!])) {
         break;
@@ -1112,6 +1266,7 @@ List<ChatMessage> keepHermesMessageIds(
       ];
       for (final (here, there, strict) in pairs) {
         if (named.contains(here)) continue;
+        if (_hermesAnotherRow(out[here], source[there])) continue;
         final name = source[there].id;
         if (out[here].id != name) {
           if (taken.contains(name) || out[here].role != source[there].role) {
@@ -1131,9 +1286,19 @@ List<ChatMessage> keepHermesMessageIds(
     }
   }
 
+  keepRows(known);
   keep(known);
+  keepRows(earlier);
   keep(earlier);
   return out;
+}
+
+/// Whether [a] and [b] both know the row they are (a durable id from a read)
+/// and those rows differ.
+bool _hermesAnotherRow(ChatMessage a, ChatMessage b) {
+  final here = hermesChatMessageRowId(a);
+  final there = hermesChatMessageRowId(b);
+  return here != null && there != null && here != there;
 }
 
 /// What a Desktop Gateway turn sent with files and no words is submitted

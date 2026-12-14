@@ -1,0 +1,35 @@
+{
+  "about": "Shared cases for a chat's share sheet rows (the core's chatShareSheetRows), from what chats.share answers: `unavailable` the chat cannot have a link here, `linked` it has one, `canPublish` this account may make or update one, `audienceOffered` who may open it can be chosen. Flutter's share sheet and the native iPhone page both draw them. Absent inputs are false. Rows are listed in order.",
+  "cases": [
+    {
+      "name": "a chat that cannot have a link has no rows",
+      "inputs": { "unavailable": true },
+      "expected": []
+    },
+    {
+      "name": "a chat without a link offers to make one",
+      "inputs": { "canPublish": true, "audienceOffered": true },
+      "expected": ["copyLink", "shareLink"]
+    },
+    {
+      "name": "an Open WebUI link offers to update it, who may open it, and to delete it",
+      "inputs": { "linked": true, "canPublish": true, "audienceOffered": true },
+      "expected": ["updateAndCopyLink", "shareLink", "audience", "deleteLink"]
+    },
+    {
+      "name": "a LibreChat link has no audience to choose",
+      "inputs": { "linked": true, "canPublish": true },
+      "expected": ["updateAndCopyLink", "shareLink", "deleteLink"]
+    },
+    {
+      "name": "an account that may not publish copies the link there is as it is",
+      "inputs": { "linked": true, "audienceOffered": true },
+      "expected": ["copyLinkAsIs", "shareLinkAsIs", "audience", "deleteLink"]
+    },
+    {
+      "name": "an account that may not publish, without a link, has nothing to offer",
+      "inputs": { "audienceOffered": true },
+      "expected": []
+    }
+  ]
+}

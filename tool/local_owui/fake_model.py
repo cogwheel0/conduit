@@ -361,6 +361,23 @@ def text_of(message):
     return ''
 
 
+def images_of(messages):
+    """The SHA-256 of each picture sent inline in the last user message, so a
+    test can tell which file reached the model without logging its bytes."""
+    users = [m for m in messages if m.get('role') == 'user']
+    content = users[-1].get('content') if users else None
+    digests = []
+    for part in content if isinstance(content, list) else []:
+        url = ((part or {}).get('image_url') or {}).get('url') or ''
+        if url.startswith('data:') and ',' in url:
+            try:
+                raw = base64.b64decode(url.split(',', 1)[1])
+            except ValueError:
+                continue
+            digests.append(hashlib.sha256(raw).hexdigest())
+    return digests
+
+
 def answer_for(text):
     """The reasoning (or None) and the answer for a plain prompt."""
     t = text.lower()
@@ -1031,7 +1048,8 @@ class Handler(BaseHTTPRequestHandler):
             params = {k: body[k] for k in LOGGED_PARAMS if k in body}
             entry = {'model': body.get('model'), 'roles': [m.get('role') for m in messages],
                      'tools': tool_names, 'stream': stream, 'system': system,
-                     'user': users[-1] if users else '', 'params': params}
+                     'user': users[-1] if users else '', 'params': params,
+                     'images': images_of(messages)}
             # How it was sent: custom headers, the key's header, api-version.
             entry.update(fake_direct.request_facts(self))
             with open(self.log_path, 'a') as log:

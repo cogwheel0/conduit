@@ -13,6 +13,8 @@ use std::collections::HashMap;
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Bounds, Global, Pixels, Window, WindowId, canvas};
 
+use crate::theme::ConduitTheme;
+
 /// More than any frame draws; a window nobody reads stops growing here.
 const MOST: usize = 8;
 
@@ -47,4 +49,12 @@ pub fn take_overlays(window: &Window, cx: &mut App) -> Vec<Bounds<Pixels>> {
         .0
         .remove(&id)
         .unwrap_or_default()
+}
+
+/// Small text on an overlay (the palette's and the model picker's 11 pt
+/// labels and meta).
+pub fn overlay_caption(t: &ConduitTheme) -> gpui_kit::Hsla {
+    // Secondary, not tertiary: small text needs 4.5:1 on the page, and
+    // the tertiary tone reaches only about 3.6–3.8 in the light palettes.
+    t.roles.text_subtle
 }

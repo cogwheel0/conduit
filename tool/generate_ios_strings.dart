@@ -11,13 +11,19 @@
 // which carry the plurals and placeholders the Swift tests check.
 //
 // The ICU subset it turns into Apple's formats (what a `.stringsdict` would
-// carry, as Swift values): plain text, `{name}` placeholders typed String or
-// int (untyped ones are strings), and `plural` with CLDR categories, `=0` and
-// `#`. Anything else in a listed key (`select`,
-// `=1`, a double or a date placeholder, a nested plural) stops the run with
-// the key's name, rather than ship a string that reads differently on iOS.
-import 'dart:convert';
+// carry, as Swift values) is the one tool/src/arb_messages.dart reads.
+// Anything else in a listed key stops the run with the key's name, rather
+// than ship a string that reads differently on iOS.
 import 'dart:io';
+
+import 'src/arb_messages.dart';
+
+export 'src/arb_messages.dart' show StringsException, parseKeyList;
+
+const ArbTarget _ios = ArbTarget(
+  tool: 'tool/generate_ios_strings.dart',
+  name: 'iOS',
+);
 
 /// What a run reads: ARB files by locale (`en`, `zh_Hant`), the listed keys,
 /// and where the output goes.
@@ -44,46 +50,23 @@ class StringsInput {
   final List<String> imports;
 }
 
-/// A listed key the generator cannot write, or a missing one.
-class StringsException implements Exception {
-  StringsException(this.message);
-  final String message;
-  @override
-  String toString() => message;
-}
-
 /// Generated file contents by path, relative to the output's root: the Swift
 /// file named [swiftFile].
 Map<String, String> generateStrings(
   StringsInput input, {
   required String swiftFile,
 }) {
-  final en = input.arbs['en'];
-  if (en == null) throw StringsException('No app_en.arb: it is the template.');
-  if (input.keys.isEmpty) throw StringsException('No keys are listed.');
-  final duplicate = _firstDuplicate(input.keys);
-  if (duplicate != null) {
-    throw StringsException('"$duplicate" is listed twice.');
-  }
-
-  final locales = input.arbs.keys.toList()
-    ..sort((a, b) => a == 'en' ? -1 : (b == 'en' ? 1 : a.compareTo(b)));
-  final missing = <String>[];
-  for (final key in input.keys) {
-    for (final locale in locales) {
-      if (input.arbs[locale]![key] is! String) missing.add('$key ($locale)');
-    }
-  }
-  if (missing.isNotEmpty) {
-    throw StringsException(
-      'Listed keys missing from the ARB files: ${missing.join(', ')}. '
-      'Rename or remove them in ios/ConduitStrings/keys.txt as well, then '
-      'run `dart run tool/generate_ios_strings.dart`.',
-    );
-  }
+  checkListedKeys(
+    input.arbs,
+    input.keys,
+    keysFile: 'ios/ConduitStrings/keys.txt',
+    target: _ios,
+  );
+  final en = input.arbs['en']!;
+  final locales = orderedLocales(input.arbs.keys);
 
   final entries = [
-    for (final key in input.keys) _Entry.read(key, en, input.typeName),
+    for (final key in input.keys) MessageEntry.read(key, en, _ios),
   ];
   _checkNames(entries, input.typeName);
 
@@ -101,7 +84,12 @@ Map<String, String> generateStrings(
     }
     final table = StringBuffer('(.$rule, [\n');
     for (final entry in entries) {
-      final nodes = _parse(arb[entry.key]! as String, entry.key, locale);
+      final nodes = parseMessage(
+        arb[entry.key]! as String,
+        entry.key,
+        locale,
+        _ios,
+      );
       entry.validate(nodes, locale);
       table.writeln(
         '        ${_swiftString(entry.key)}: '
@@ -133,16 +121,16 @@ const Map<String, String> _pluralRules = {
 
 /// One locale's message as a `StringTableEntry`: text as written, a format,
 /// or a format with plural variables, as a `.stringsdict` entry has them.
-String _swiftEntry(List<_Node> nodes, _Entry entry, String locale) {
-  if (!_hasPlural(nodes)) {
+String _swiftEntry(List<MessageNode> nodes, MessageEntry entry, String locale) {
+  if (!hasPlural(nodes)) {
     return entry.args.isEmpty
         ? '.text(${_swiftString(_plainText(nodes))})'
         : '.format(${_swiftString(_format(nodes, entry, locale, inPlural: null))})';
   }
   final variables = [
-    for (final plural in nodes.whereType<_Plural>())
+    for (final plural in nodes.whereType<MessagePlural>())
       '.init(name: ${_swiftString(_variable(plural, nodes))}, '
-          'argument: ${entry.position(plural.name)}, cases: [${[for (final category in _categories)
+          'argument: ${entry.position(plural.name)}, cases: [${[for (final category in pluralCategories)
             if (plural.cases[category] case final body?) '.$category: '
                   '${_swiftString(_format(body, entry, locale, inPlural: plural))}'].join(', ')}])',
   ];
@@ -157,312 +145,35 @@ String appleLocalization(String arbLocale) => switch (arbLocale) {
   _ => arbLocale.replaceAll('_', '-'),
 };
 
-/// The keys in a keys file: one per line, `#` starts a comment.
-List<String> parseKeyList(String text) => [
-  for (final line in const LineSplitter().convert(text))
-    if (line.split('#').first.trim() case final key when key.isNotEmpty) key,
-];
-
-String? _firstDuplicate(List<String> keys) {
-  final seen = <String>{};
-  for (final key in keys) {
-    if (!seen.add(key)) return key;
-  }
-  return null;
-}
-
-// ICU subset ------------------------------------------------------------------
-
-sealed class _Node {}
-
-class _Text extends _Node {
-  _Text(this.text);
-  final String text;
-}
-
-class _Ref extends _Node {
-  _Ref(this.name);
-  final String name;
-}
-
-/// `#` inside a plural: the plural's number.
-class _Hash extends _Node {}
-
-class _Plural extends _Node {
-  _Plural(this.name, this.cases);
-  final String name;
-
-  /// Apple's category (`zero`, `one`, …, `other`) → its message.
-  final Map<String, List<_Node>> cases;
-}
-
-const List<String> _categories = ['zero', 'one', 'two', 'few', 'many', 'other'];
-
-List<_Node> _parse(String message, String key, String locale) {
-  final parser = _Parser(message, key, locale);
-  final nodes = parser.message(inPlural: false);
-  if (parser.index != message.length) parser.fail('unmatched "}"');
-  return nodes;
-}
-
-class _Parser {
-  _Parser(this.source, this.key, this.locale);
-  final String source;
-  final String key;
-  final String locale;
-  int index = 0;
-
-  Never fail(String why) => throw StringsException(
-    '$key ($locale): $why, at ${index + 1} in "$source". '
-    'tool/generate_ios_strings.dart cannot write it for iOS.',
-  );
-
-  List<_Node> message({required bool inPlural}) {
-    final nodes = <_Node>[];
-    final text = StringBuffer();
-    void flush() {
-      if (text.isEmpty) return;
-      nodes.add(_Text(text.toString()));
-      text.clear();
-    }
-
-    while (index < source.length) {
-      final char = source[index];
-      if (char == '}') break;
-      if (char == '{') {
-        flush();
-        nodes.add(_argument());
-      } else if (char == '#' && inPlural) {
-        flush();
-        nodes.add(_Hash());
-        index++;
-      } else {
-        text.write(char);
-        index++;
-      }
-    }
-    flush();
-    return nodes;
-  }
-
-  _Node _argument() {
-    index++; // {
-    final name = _word();
-    if (name.isEmpty) fail('an argument without a name');
-    _space();
-    if (_peek('}')) {
-      index++;
-      return _Ref(name);
-    }
-    _expect(',');
-    _space();
-    final kind = _word();
-    if (kind != 'plural') {
-      fail('"$kind" arguments are not supported (only plain and plural)');
-    }
-    _space();
-    _expect(',');
-    final cases = <String, List<_Node>>{};
-    while (true) {
-      _space();
-      if (_peek('}')) break;
-      final selector = _selector();
-      final category = switch (selector) {
-        '=0' => 'zero',
-        _ when _categories.contains(selector) => selector,
-        _ => fail(
-          'plural case "$selector" has no iOS equivalent (use a CLDR '
-          'category, or =0)',
-        ),
-      };
-      if (cases.containsKey(category)) {
-        fail(
-          'plural cases "$selector" and "$category" both map to "$category"',
-        );
-      }
-      _space();
-      _expect('{');
-      final body = message(inPlural: true);
-      if (body.any((node) => node is _Plural)) fail('a plural inside a plural');
-      cases[category] = body;
-      _expect('}');
-    }
-    index++; // }
-    if (!cases.containsKey('other')) fail('a plural without "other"');
-    return _Plural(name, cases);
-  }
-
-  String _selector() {
-    final start = index;
-    while (index < source.length && !' \t\n{}'.contains(source[index])) {
-      index++;
-    }
-    if (start == index) fail('a plural case without a name');
-    return source.substring(start, index);
-  }
-
-  String _word() {
-    final start = index;
-    while (index < source.length &&
-        RegExp(r'[A-Za-z0-9_]').hasMatch(source[index])) {
-      index++;
-    }
-    return source.substring(start, index);
-  }
-
-  void _space() {
-    while (index < source.length && ' \t\n'.contains(source[index])) {
-      index++;
-    }
-  }
-
-  bool _peek(String char) => index < source.length && source[index] == char;
-
-  void _expect(String char) {
-    if (!_peek(char)) fail('expected "$char"');
-    index++;
-  }
-}
-
-bool _hasPlural(List<_Node> nodes) => nodes.any((node) => node is _Plural);
-
-Iterable<String> _names(List<_Node> nodes) sync* {
-  for (final node in nodes) {
-    switch (node) {
-      case _Ref(:final name):
-        yield name;
-      case _Plural(:final name, :final cases):
-        yield name;
-        for (final body in cases.values) {
-          yield* _names(body);
-        }
-      case _Text() || _Hash():
-        break;
-    }
-  }
-}
-
-// One listed key ---------------------------------------------------------------
-
-enum _ArgType { string, int }
-
-class _Arg {
-  _Arg(this.name, this.type);
-  final String name;
-  final _ArgType type;
-}
-
-class _Entry {
-  _Entry(this.key, this.english, this.description, this.args);
-
-  final String key;
-  final String english;
-  final String description;
-
-  /// In the order the template declares them, then the order they appear:
-  /// argument N is `%N$…` in every locale.
-  final List<_Arg> args;
-
-  static _Entry read(String key, Map<String, Object?> en, String typeName) {
-    final english = en[key]! as String;
-    final meta = en['@$key'];
-    final description = meta is Map ? meta['description'] : null;
-    if (description is! String || description.trim().isEmpty) {
-      throw StringsException('$key (en): no @$key description.');
-    }
-    final nodes = _parse(english, key, 'en');
-    final pluralNames = {
-      for (final node in nodes)
-        if (node is _Plural) node.name,
-    };
-    final declared = <String, String?>{};
-    final placeholders = (meta! as Map)['placeholders'];
-    if (placeholders is Map) {
-      for (final MapEntry(key: name, value: spec) in placeholders.entries) {
-        declared[name as String] = spec is Map ? spec['type'] as String? : null;
-        if (spec is Map && spec['format'] != null) {
-          throw StringsException(
-            '$key: placeholder "$name" has a format '
-            '("${spec['format']}"), which tool/generate_ios_strings.dart '
-            'does not write for iOS.',
-          );
-        }
-      }
-    }
-    final order = [...declared.keys];
-    for (final name in _names(nodes)) {
-      if (!order.contains(name)) order.add(name);
-    }
-    final args = [
-      for (final name in order)
-        _Arg(name, switch (declared[name]) {
-          'int' => _ArgType.int,
-          null when pluralNames.contains(name) => _ArgType.int,
-          null || 'String' || 'Object' => _ArgType.string,
-          final other => throw StringsException(
-            '$key: placeholder "$name" is typed $other, which '
-            'tool/generate_ios_strings.dart does not write for iOS '
-            '(String and int only).',
-          ),
-        }),
-    ];
-    for (final name in pluralNames) {
-      if (args.firstWhere((arg) => arg.name == name).type != _ArgType.int) {
-        throw StringsException('$key: plural "$name" is not an int.');
-      }
-    }
-    return _Entry(key, english, description.trim(), args);
-  }
-
-  /// Every name a locale's message uses is one the template has.
-  void validate(List<_Node> nodes, String locale) {
-    for (final name in _names(nodes)) {
-      if (!args.any((arg) => arg.name == name)) {
-        throw StringsException(
-          '$key ($locale): uses "{$name}", which app_en.arb does not.',
-        );
-      }
-    }
-    for (final plural in nodes.whereType<_Plural>()) {
-      if (args[position(plural.name) - 1].type != _ArgType.int) {
-        throw StringsException(
-          '$key ($locale): plural "${plural.name}" is not an int.',
-        );
-      }
-    }
-  }
-
-  int position(String name) => args.indexWhere((arg) => arg.name == name) + 1;
-
-  String specifier(String name) {
-    final arg = args[position(name) - 1];
-    return '%${position(name)}\$${arg.type == _ArgType.int ? 'ld' : '@'}';
-  }
-}
-
 // Apple formats ----------------------------------------------------------------
 
-String _plainText(List<_Node> nodes) =>
-    nodes.map((node) => (node as _Text).text).join();
+/// Argument N is `%N$…` in every locale.
+String _specifier(MessageEntry entry, String name) {
+  final arg = entry.args[entry.position(name) - 1];
+  return '%${entry.position(name)}\$${arg.type == ArgType.int ? 'ld' : '@'}';
+}
+
+String _plainText(List<MessageNode> nodes) =>
+    nodes.map((node) => (node as MessageText).text).join();
 
 /// A format string: `%` doubled, placeholders positional. Inside a plural's
 /// case, `#` is that plural's number.
 String _format(
-  List<_Node> nodes,
-  _Entry entry,
+  List<MessageNode> nodes,
+  MessageEntry entry,
   String locale, {
-  required _Plural? inPlural,
+  required MessagePlural? inPlural,
 }) {
   final out = StringBuffer();
   for (final node in nodes) {
     switch (node) {
-      case _Text(:final text):
+      case MessageText(:final text):
         out.write(text.replaceAll('%', '%%'));
-      case _Ref(:final name):
-        out.write(entry.specifier(name));
-      case _Hash():
-        out.write(entry.specifier(inPlural!.name));
-      case _Plural(:final name):
+      case MessageRef(:final name):
+        out.write(_specifier(entry, name));
+      case MessageHash():
+        out.write(_specifier(entry, inPlural!.name));
+      case MessagePlural(:final name):
         out.write('%${entry.position(name)}\$#@${_variable(node, nodes)}@');
     }
   }
@@ -472,8 +183,8 @@ String _format(
 /// The variable for a plural: its argument's name and its place
 /// among the message's plurals, so no two plurals of a message share one
 /// (`n` twice and `n1` once give `n_1`, `n_2` and `n1_3`).
-String _variable(_Plural plural, List<_Node> siblings) =>
-    '${plural.name}_${siblings.whereType<_Plural>().toList().indexOf(plural) + 1}';
+String _variable(MessagePlural plural, List<MessageNode> siblings) =>
+    '${plural.name}_${siblings.whereType<MessagePlural>().toList().indexOf(plural) + 1}';
 
 // Swift ------------------------------------------------------------------------
 
@@ -547,7 +258,7 @@ const Set<String> _reserved = {
   'system',
 };
 
-void _checkNames(List<_Entry> entries, String typeName) {
+void _checkNames(List<MessageEntry> entries, String typeName) {
   for (final entry in entries) {
     if (!RegExp(r'^[a-z][A-Za-z0-9_]*$').hasMatch(entry.key)) {
       throw StringsException(
@@ -601,7 +312,7 @@ String _swiftString(String text) {
 }
 
 String _swift(
-  List<_Entry> entries,
+  List<MessageEntry> entries,
   List<String> locales,
   Map<String, String> tables,
   StringsInput input,
@@ -681,11 +392,11 @@ String _swift(
     final params = [
       for (final (i, arg) in entry.args.indexed)
         '${_swiftLabel(arg.name)} a${i + 1}: '
-            '${arg.type == _ArgType.int ? 'Int' : 'String'}',
+            '${arg.type == ArgType.int ? 'Int' : 'String'}',
     ].join(', ');
     final values = [
       for (final (i, arg) in entry.args.indexed)
-        arg.type == _ArgType.int ? 'a${i + 1}' : 'a${i + 1} as NSString',
+        arg.type == ArgType.int ? 'a${i + 1}' : 'a${i + 1} as NSString',
     ].join(', ');
     out
       ..writeln('  ${access}func $name($params) -> String {')
@@ -719,17 +430,9 @@ class _Target {
   String get swiftFile => '$typeName.generated.swift';
 
   Map<String, String> generate(String root) {
-    final arbs = <String, Map<String, Object?>>{};
-    for (final entity in Directory('$root/$arbDir').listSync()) {
-      final name = entity.uri.pathSegments.last;
-      final match = RegExp(r'^app_(.+)\.arb$').firstMatch(name);
-      if (entity is! File || match == null) continue;
-      arbs[match[1]!] =
-          jsonDecode(entity.readAsStringSync()) as Map<String, Object?>;
-    }
     final generated = generateStrings(
       StringsInput(
-        arbs: arbs,
+        arbs: readArbDirectory('$root/$arbDir'),
         keys: parseKeyList(File('$root/$keysFile').readAsStringSync()),
         typeName: typeName,
         access: access,

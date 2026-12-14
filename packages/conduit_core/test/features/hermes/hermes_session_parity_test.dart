@@ -448,6 +448,33 @@ void main() {
     });
   });
 
+  group('a reply another client runs', () {
+    /// Ordering: the chat is read while another client's reply runs (Hermes
+    /// says the session is running), then the reply's words arrive, then
+    /// its end. The chat shows the reply as running until it is read again.
+    test('has the chat read again when it ends, though its words came '
+        'first', () async {
+      final gateway = _Gateway()..running = true;
+      final service = _service(gateway);
+      final changes = <String>[];
+      service.transcriptChanges.listen(changes.add);
+      await service.getSessionMessagesPage('stored-1');
+      check(service.turnStateFor('stored-1'))
+          .equals(HermesDesktopTurnState.running);
+
+      gateway
+        ..send(gateway.numbered('message.start', {}))
+        ..send(gateway.numbered('message.delta', {'text': 'Tide '}))
+        ..send(gateway.numbered('message.complete', {'text': 'Tide tables.'}))
+        ..send(gateway.numbered('session.info', {'running': false}));
+      await pumpEventQueue();
+
+      check(service.turnStateFor('stored-1'))
+          .equals(HermesDesktopTurnState.idle);
+      check(changes).contains('stored-1');
+    });
+  });
+
   group('a socket that drops mid-turn', () {
     /// Starts a turn, has it write "Tide " and drops the socket; the
     /// reconnect finds the turn over.

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/network/io/vetted_connector.dart';
 
 /// What `GET /media/{kind}` fetches.
@@ -71,6 +72,11 @@ final class MediaFetchException implements Exception {
 ///   host their own sites. The account's own server ([ownServer], its exact
 ///   origin) is the one exception: the app reaches it anyway, often on
 ///   this Mac, and its files go through `/files` with the credential.
+///   With inbuilt Tailscale on, the own server takes the route the app
+///   reaches it by, and another site goes through the node only as a
+///   device of the tailnet, named by its MagicDNS name or a Tailscale
+///   address ([TailscaleRouter.peerRoute]): the node resolves those to
+///   that device itself, so nothing else is reached through it.
 /// * **Once.** A failure is answered as it is, never tried again here; the
 ///   window offers Try Again.
 /// * **Typed.** An image must be an image and a PDF a PDF, by the type the
@@ -79,6 +85,7 @@ final class MediaFetchException implements Exception {
 final class MediaService {
   MediaService({
     this.ownServer,
+    TailscaleRouter? tailscale,
     HostLookup? lookup,
     this.timeout = const Duration(seconds: 20),
     this.connectTimeout = const Duration(seconds: 10),
@@ -86,6 +93,7 @@ final class MediaService {
     this.maxPdfBytes = 30 * 1024 * 1024,
     Timer Function(Duration, void Function())? deadline,
   }) : _deadline = deadline ?? Timer.new,
+       _tailscale = tailscale ?? TailscaleRouter.instance,
        _sites = VettedConnector(
          allowed: isLanOrPublicHostAddress,
          lookup: lookup,
@@ -101,23 +109,49 @@ final class MediaService {
   /// the fetch, so none is reused for another (the account's server and
   /// other sites never share one), and every connection it opens is given
   /// up once [stopped] says the fetch is over (a lookup that answers after
-  /// the time limit connects nothing).
-  HttpClient _clientFor(bool Function() stopped) {
+  /// the time limit connects nothing). [own] is the account's server once
+  /// it is known.
+  HttpClient _clientFor(bool Function() stopped, Uri? Function() own) {
     final client = HttpClient()
       ..connectionTimeout = connectTimeout
       ..userAgent = userAgent
       ..autoUncompress = true
-      // Straight to the vetted address: a proxy would connect elsewhere.
-      ..findProxy = ((_) => 'DIRECT')
-      ..connectionFactory = (uri, proxyHost, proxyPort) =>
-          _connect(uri, stopped);
+      // Straight to the vetted address, or to the node: another proxy
+      // would connect elsewhere.
+      ..findProxy = ((uri) =>
+          _nodeRouteFor(uri, own())?.findProxyDirective ?? 'DIRECT')
+      ..connectionFactory = (uri, proxyHost, proxyPort) => proxyHost == null
+          ? _connect(uri, stopped)
+          : _connectToNode(proxyHost, proxyPort!, stopped);
     _open.add(client);
     return client;
+  }
+
+  /// The node's proxy for [uri], or null to go direct.
+  TailscaleProxyRoute? _nodeRouteFor(Uri uri, Uri? own) {
+    if (own != null && sameOrigin(uri, own)) {
+      final route = _tailscale.decide(uri);
+      return route is TailscaleProxyRoute ? route : null;
+    }
+    return _tailscale.peerRoute(uri);
+  }
+
+  /// The node's loopback proxy, as [_nodeRouteFor] named it; the node
+  /// reaches the site.
+  Future<ConnectionTask<Socket>> _connectToNode(
+    String host,
+    int port,
+    bool Function() stopped,
+  ) async {
+    if (stopped()) throw const SocketException('Connection stopped');
+    return Socket.startConnect(host, port);
   }
 
   /// The active account's server, or null without one: its origin is
   /// reached as the app reaches it.
   final Future<Uri?> Function()? ownServer;
+
+  final TailscaleRouter _tailscale;
 
   /// Starts a fetch's time limit (a [Timer]; a test fires its own).
   final Timer Function(Duration, void Function()) _deadline;
@@ -178,9 +212,10 @@ final class MediaService {
     });
     Future<T> inTime<T>(Future<T> work) =>
         Future.any<T>(<Future<T>>[work, expired.future]);
-    final client = _clientFor(() => expired.isCompleted);
+    Uri? own;
+    final client = _clientFor(() => expired.isCompleted, () => own);
     try {
-      final own = await inTime(ownServer?.call() ?? Future<Uri?>.value());
+      own = await inTime(ownServer?.call() ?? Future<Uri?>.value());
       var url = start;
       for (var redirects = 0; ; redirects++) {
         final opening = client.getUrl(url);

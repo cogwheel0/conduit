@@ -30,6 +30,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
@@ -38,6 +39,8 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
@@ -286,7 +289,30 @@ final class _MutationApi extends ApiService {
 
   @override
   Future<void> markConversationUnread(String id) async {
+    // As the real client's closed Dio: refused before anything is sent.
+    if (isDisposed) throw StateError('client closed');
     unreadCalls.add(id);
+    serverWrites.add('unread $id');
+    await _admit();
+  }
+
+  /// The read-state writes as they reached the server, in order.
+  final List<String> serverWrites = <String>[];
+
+  /// Holds Mark All as Read at the server until completed.
+  Completer<void>? markAllGate;
+
+  /// Completes when Mark All as Read reaches the server.
+  final Completer<void> markAllArrived = Completer<void>();
+
+  int markAllReadCalls = 0;
+
+  @override
+  Future<void> markAllConversationsRead() async {
+    markAllReadCalls++;
+    serverWrites.add('mark all');
+    if (!markAllArrived.isCompleted) markAllArrived.complete();
+    await markAllGate?.future;
     await _admit();
   }
 
@@ -1895,6 +1921,204 @@ void main() {
         throwsStateError,
       );
       expect(api.unreadCalls, isEmpty);
+    });
+  });
+
+  group('markAllConversationsRead', () {
+    Future<int?> storedReadAt(AppDatabase db, String id) async =>
+        (await db.chatsDao.getChat(id))!.lastReadAt;
+
+    final signedIn = currentUserProvider2.overrideWithValue(
+      const User(
+        id: 'me',
+        username: 'me',
+        email: 'me@example.test',
+        role: 'user',
+      ),
+    );
+
+    test('with no signed-in user known yet, nothing is sent and nothing is '
+        'marked', () async {
+      final api = _MutationApi();
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+      );
+      await seedServer('dated', title: 'Dated', updatedAt: 100);
+
+      await check(markAllConversationsRead(container)).throws<StateError>();
+      check(api.markAllReadCalls).equals(0);
+      check(await storedReadAt(serverDb, 'dated')).isNull();
+    });
+
+    test("with LibreChat in charge, its chats here alone, and nothing sent "
+        'to Open WebUI', () async {
+      final api = _MutationApi();
+      final libreChat = AppDatabase(NativeDatabase.memory());
+      addTearDown(libreChat.close);
+      await libreChat.chatsDao.upsertServerChat(
+        rows: _rows('lc', title: 'LibreChat', updatedAt: 80),
+      );
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+        extraOverrides: [
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.libreChat,
+          ),
+          libreChatDatabaseProvider.overrideWithValue(libreChat),
+        ],
+      );
+      await seedServer('dated', title: 'Dated', updatedAt: 100);
+
+      await markAllConversationsRead(container);
+
+      check(api.markAllReadCalls).equals(0);
+      check(await storedReadAt(libreChat, 'lc')).equals(80);
+      check(await storedReadAt(serverDb, 'dated')).isNull();
+    });
+    test("reads the account's active chats after the server has, as the "
+        'server reads them', () async {
+      final api = _MutationApi();
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+        extraOverrides: [signedIn],
+      );
+      await seedServer('dated', title: 'Dated', updatedAt: 100);
+      await seedServer('old', title: 'Old', updatedAt: 90, archived: true);
+      await seedDirect('device', title: 'On this device');
+
+      await markAllConversationsRead(container);
+
+      check(api.markAllReadCalls).equals(1);
+      check(await storedReadAt(serverDb, 'dated')).equals(100);
+      // Open WebUI's own leaves archived chats as they were.
+      check(await storedReadAt(serverDb, 'old')).isNull();
+      // Only the account in charge: the on-device chats are another store.
+      check(await storedReadAt(directDb, 'device')).isNull();
+    });
+
+    test('a Mark as Unread pressed while it is out reaches the server after '
+        'it, so the server keeps it unread', () async {
+      final api = _MutationApi()..markAllGate = Completer<void>();
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+        extraOverrides: [signedIn],
+      );
+      await seedServer('dated', title: 'Dated', updatedAt: 100);
+      await listShows(container, (l) => l.any((c) => c.id == 'dated'));
+
+      final all = markAllConversationsRead(container);
+      await api.markAllArrived.future;
+      final unread = markConversationUnread(
+        container,
+        _openWebUiScoped('dated'),
+      );
+      await pumpEventQueue();
+      // Behind the bulk read, still out.
+      check(api.serverWrites).deepEquals(['mark all']);
+
+      api.markAllGate!.complete();
+      await all;
+      await unread;
+      check(api.serverWrites).deepEquals(['mark all', 'unread dated']);
+    });
+
+    test("the account's client replaced while it is out: a Mark as Unread "
+        'sent on the new one still reaches the server after it', () async {
+      final before = _MutationApi()..markAllGate = Completer<void>();
+      final after = _MutationApi();
+      // The same account (one database), its client rebuilt between the
+      // two presses, as a renewed token rebuilds it.
+      final first = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(before),
+        extraOverrides: [signedIn],
+      );
+      final second = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(after),
+        extraOverrides: [signedIn],
+      );
+      await seedServer('dated', title: 'Dated', updatedAt: 100);
+      await listShows(second, (l) => l.any((c) => c.id == 'dated'));
+
+      final all = markAllConversationsRead(first);
+      await before.markAllArrived.future;
+      final unread = markConversationUnread(
+        second,
+        _openWebUiScoped('dated'),
+      );
+      await pumpEventQueue();
+      check(after.serverWrites, because: 'behind the bulk read').isEmpty();
+
+      before.markAllGate!.complete();
+      await all;
+      await unread;
+      check(after.serverWrites).deepEquals(['unread dated']);
+    });
+
+    test("the account's client retired while a Mark as Unread waits: it "
+        'is sent on the client the account has when its turn comes', () async {
+      final before = _MutationApi()..markAllGate = Completer<void>();
+      final after = _MutationApi();
+      // As the app's provider: a renewed token builds another client and
+      // closes the old one to new requests.
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWith((ref) {
+          final api = ref.watch(apiAuthTokenMirrorProvider) == 'renewed'
+              ? after
+              : before;
+          ref.onDispose(api.dispose);
+          return api;
+        }),
+        extraOverrides: [signedIn],
+      );
+      await seedServer('dated', title: 'Dated', updatedAt: 100);
+      await listShows(container, (l) => l.any((c) => c.id == 'dated'));
+
+      final all = markAllConversationsRead(container);
+      await before.markAllArrived.future;
+      final unread = markConversationUnread(
+        container,
+        _openWebUiScoped('dated'),
+      );
+      await pumpEventQueue();
+      container.read(apiAuthTokenMirrorProvider.notifier).set('renewed');
+      check(container.read(apiServiceProvider)).identicalTo(after);
+      check(before.isDisposed).isTrue();
+
+      before.markAllGate!.complete();
+      await all;
+      await unread;
+      check(before.serverWrites).deepEquals(['mark all']);
+      check(after.serverWrites).deepEquals(['unread dated']);
+    });
+
+    test('a refused one marks nothing here', () async {
+      final api = _MutationApi()..failure = StateError('refused');
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(api),
+        extraOverrides: [signedIn],
+      );
+      await seedServer('dated', title: 'Dated', updatedAt: 100);
+
+      await check(markAllConversationsRead(container)).throws<StateError>();
+      check(await storedReadAt(serverDb, 'dated')).isNull();
+    });
+
+    test('on-device chats, with no server, are read here', () async {
+      final container = containerWith(pulls: <String>[]);
+      await seedDirect('device', title: 'On this device', updatedAt: 120);
+
+      check(markAllConversationsReadOffered(container)).isTrue();
+      await markAllConversationsRead(container);
+
+      check(await storedReadAt(directDb, 'device')).equals(120);
     });
   });
 

@@ -26,8 +26,10 @@ use std::sync::{Arc, Mutex};
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::IconName;
+use conduit_components::theme::Metrics;
 use conduit_components::views::kit::{Button, IconButton, bare_input};
-use conduit_components::views::shell::{ChatToolbar, TitlePill};
+use conduit_components::views::primitives::{GlassButton, GlassPair, PairItem, TitleBlock};
+use conduit_components::views::shell::{MainHeader, header};
 use conduit_protocol::{
     ChatView, ComposerMentionDto, Event, NoteSave, NoticeLevel, events, methods,
 };
@@ -58,7 +60,7 @@ use crate::stores::layout::LayoutStore;
 use crate::stores::navigation::Selection;
 use crate::stores::router::RouterEvent;
 use crate::views::approvals::ApprovalsView;
-use crate::views::chat::composer::{ChatComposer, ChatComposerEvent};
+use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, send_blocked_why};
 use crate::views::chat::last_code_block;
 use crate::views::chat::queue::{
     HermesQueueEditing, QueueEditing, hermes_queue_panel, queue_panel,
@@ -167,9 +169,20 @@ pub struct ChatPane {
     /// The composer dock's focus scope (not a stop): "below the
     /// transcript", for Tab ([`Transcript::tab`]).
     dock_focus: gpui_kit::FocusHandle,
+    /// Where the keyboard goes when the message box gives way while it has
+    /// it: the main window's own focus ([`Self::set_home`]), else the dock.
+    home: Option<gpui_kit::FocusHandle>,
+    /// A command asked for the message box (New Chat, New Chat in Folder,
+    /// Focus Message Field…) while the navigation showed this selection:
+    /// honoured at the next draw, for the chat the pane has followed to by
+    /// then, if it is still the one shown and its message box is drawn.
+    keyboard_asked: Option<Selection>,
     /// The toolbar's title as last drawn (with its chat), and the one it
     /// is crossfading from (a chat named after its first answer).
     title_shown: Option<(String, String)>,
+    /// The header's controls folded into More this frame (from this
+    /// frame's width; More lists them).
+    folded: Vec<HeaderItem>,
     title_change: Option<(String, std::time::Instant)>,
     /// A queued message being edited in place.
     queue_edit: Option<QueueEditing>,
@@ -192,6 +205,8 @@ pub struct ChatPane {
     /// Chat › Context & Usage… or Compact Chat was last offered (the menus
     /// refresh when it changes).
     context_offered: std::cell::Cell<bool>,
+    /// Whether the detail offered Export for another user's chat.
+    export_offered: std::cell::Cell<bool>,
     /// A command kept in the draft until the chat's details are read
     /// (`/rollback`), with the window it was given in: run once they are,
     /// unless the draft changed meanwhile.
@@ -210,15 +225,30 @@ pub struct ChatPane {
     live_anchor: Option<gpui_kit::Point<gpui_kit::Pixels>>,
     live_down_since: Option<std::time::Instant>,
     _live_wait: Option<gpui_kit::Task<()>>,
+    /// Whether the last frame drew the Live Updates popover.
+    live_drawn: bool,
     _subscriptions: Vec<Subscription>,
 }
 
+pub mod more_items;
+pub mod send_refusal;
+
 /// What [`ChatPane::settings_offer`] holds.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SettingsOffer {
-    pub chat_settings: bool,
+    /// Chat Settings: the editor, the applied summary, or nothing.
+    pub chat_settings: conduit_protocol::ChatSettingsEntry,
     /// Offered with Settings › Chat › Advanced on, as on the phone.
     pub tool_targets: Vec<conduit_protocol::ValveTarget>,
+}
+
+impl Default for SettingsOffer {
+    fn default() -> Self {
+        Self {
+            chat_settings: conduit_protocol::ChatSettingsEntry::None,
+            tool_targets: vec![],
+        }
+    }
 }
 
 /// What the offer depends on: asked again when it changes.
@@ -269,9 +299,11 @@ impl Handoff {
     }
 }
 
-/// `/upload` through the daemon's HTTP client, on its tokio runtime, or
-/// `/hermes-files` for a file a message takes to the Hermes gateway
-/// ([`UploadTo`]): never to Open WebUI.
+/// `/upload` through the daemon's HTTP client, on its tokio runtime;
+/// `/hermes-files` for a file a message takes to the Hermes gateway,
+/// `/direct-files` for one a Direct model's own request carries, or
+/// `/librechat-files` for one a LibreChat model's message names
+/// ([`UploadTo`]): none of those ever goes to Open WebUI.
 pub fn daemon_uploader() -> Uploader {
     Arc::new(|req: UploadRequest| -> UploadFuture {
         let (tx, rx) = futures::channel::oneshot::channel();
@@ -304,6 +336,38 @@ pub fn daemon_uploader() -> Uploader {
                             body,
                             Some(progress),
                             req.hold.as_ref().map(|(key, try_)| (key.as_str(), *try_)),
+                        )
+                        .await
+                    }
+                    UploadTo::Device => {
+                        let Some(target) = req.direct.as_ref() else {
+                            let _ = tx.send(Err(UploadError::manual("no model to hold it for")));
+                            return;
+                        };
+                        http.direct_file(
+                            &req.name,
+                            req.content_type.as_deref(),
+                            body,
+                            Some(progress),
+                            &target.model,
+                            target.chat.as_deref(),
+                            &target.tray,
+                            req.hold.as_ref().map(|(key, try_)| (key.as_str(), *try_)),
+                        )
+                        .await
+                    }
+                    UploadTo::LibreChat => {
+                        let Some(model) = req.model.as_deref() else {
+                            let _ = tx.send(Err(UploadError::manual("no model to send it for")));
+                            return;
+                        };
+                        http.librechat_file(
+                            &req.name,
+                            req.content_type.as_deref(),
+                            body,
+                            Some(progress),
+                            model,
+                            req.attempt,
                         )
                         .await
                     }
@@ -585,24 +649,24 @@ impl ChatPane {
             }),
             // Toasts dock above the composer.
             cx.observe(&stores.toasts, |_, _, cx| cx.notify()),
-            cx.subscribe(&composer_store, |this, _, event, cx| {
+            cx.subscribe(&composer_store, |this, store, event, cx| {
                 let l10n = cx.l10n().clone();
-                let text = match event {
-                    ComposerEvent::AttachmentFailed { name } => {
-                        l10n.desktop_attachment_failed(name)
-                    }
-                    ComposerEvent::HermesFilesRefused => l10n.desktop_hermes_files_unavailable(),
-                    ComposerEvent::HermesFilesOnlyInHermesChats => {
-                        l10n.desktop_hermes_files_only_in_hermes_chats()
-                    }
-                    ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
-                    ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
-                    // The composer shows its drafts itself.
-                    ComposerEvent::DraftSwitched
-                    | ComposerEvent::DraftLoaded { .. }
-                    | ComposerEvent::DraftReadEnded => return,
+                // One notice per file, and per kind: the newest replaces the
+                // last, and a file's goes with its chip.
+                let about = super::chat::composer::composer_notice_about(store.entity_id(), event);
+                if let ComposerEvent::FileGone { .. } | ComposerEvent::ContextBack = event {
+                    this.stores
+                        .toasts
+                        .update(cx, |t, cx| t.dismiss_about(&about, cx));
+                    return;
+                }
+                // The composer shows its drafts itself.
+                let Some(text) = super::chat::composer::composer_notice(&l10n, event) else {
+                    return;
                 };
-                this.toast(NoticeLevel::Warning, text, cx);
+                this.stores.toasts.update(cx, |t, cx| {
+                    t.show_about(NoticeLevel::Warning, about, text, cx)
+                });
             }),
         ];
         let account = stores.accounts.read(cx).scope_key();
@@ -632,7 +696,10 @@ impl ChatPane {
             find_input,
             find_open: false,
             dock_focus: cx.focus_handle(),
+            home: None,
+            keyboard_asked: None,
             title_shown: None,
+            folded: vec![],
             title_change: None,
             queue_edit: None,
             hermes_queue_edits: Default::default(),
@@ -641,6 +708,7 @@ impl ChatPane {
             temporary_hand_chosen: false,
             settings_offer: SettingsOffer::default(),
             context_offered: std::cell::Cell::new(false),
+            export_offered: std::cell::Cell::new(false),
             held_command: None,
             settings_key: None,
             _offer: None,
@@ -651,6 +719,7 @@ impl ChatPane {
             live_anchor: None,
             live_down_since: None,
             _live_wait: None,
+            live_drawn: false,
             _subscriptions: subscriptions,
         };
         // The composer follows the models on offer and the network.
@@ -666,7 +735,9 @@ impl ChatPane {
                 vec![],
             )
         });
-        this.composer_store.update(cx, |c, cx| c.refresh_models(cx));
+        if this.stores.connection.read(cx).is_connected() {
+            this.composer_store.update(cx, |c, cx| c.refresh_models(cx));
+        }
         this.sync_selection(cx);
         this.sync_offline(cx);
         this
@@ -847,6 +918,50 @@ impl ChatPane {
     }
 
     /// A temporary chat with messages is open: Save Chat applies.
+    /// The header's folded controls as More's entries, in fold order, each
+    /// doing what its button did (labels as the buttons read them now).
+    pub fn folded_menu_items(&self, cx: &App) -> Vec<(String, Box<dyn gpui_kit::Action>)> {
+        let open = cx
+            .try_global::<crate::AppState>()
+            .is_some_and(|s| s.layout.read(cx).state.side_pane_open);
+        folded_entries(&self.folded, open, cx.l10n())
+    }
+
+    /// The chat's Computer, as its header button opens it.
+    pub fn open_computer(&mut self, cx: &mut Context<Self>) {
+        if let Some(offer) = self.computer.clone().filter(|c| c.available()) {
+            crate::views::terminal::computer::open(
+                self.stores.clone(),
+                offer.chat_id.clone(),
+                offer.status.clone(),
+                cx,
+            );
+        }
+    }
+
+    /// What floats over the transcript's top, which its content clears: the
+    /// header and, while Find is open, the Find bar under it. The one
+    /// source for the transcript's top inset (and so for every reveal).
+    fn apply_top_inset(&self, cx: &mut Context<Self>) {
+        let header = header::height_for(&cx.conduit().metrics);
+        let inset = transcript_top_inset(header, self.find_open);
+        if let Some(chat) = &self.chat {
+            chat.transcript
+                .update(cx, |t, cx| t.set_top_inset(inset, cx));
+        }
+    }
+
+    /// This new chat's temporary switch, as the composer's clock flips it:
+    /// the choice is recorded (it outlasts "temporary by default") and the
+    /// same new chat stays, in its folder, with its settings.
+    pub fn toggle_temporary(&mut self, cx: &mut Context<Self>) {
+        self.composer.update(cx, |c, cx| {
+            c.temporary = !c.temporary;
+            cx.emit(ChatComposerEvent::Temporary(c.temporary));
+            cx.notify();
+        });
+    }
+
     pub fn can_save_temporary(&self, cx: &App) -> bool {
         self.chat.as_ref().is_some_and(|c| {
             let s = c.store.read(cx);
@@ -918,6 +1033,16 @@ impl ChatPane {
 
     /// Follows the navigation store's selection.
     fn sync_selection(&mut self, cx: &mut Context<Self>) {
+        // A request for the message box is for the arrival it was made for:
+        // once the navigation shows something else, it goes.
+        let shown = self.stores.navigation.read(cx).selection();
+        if self
+            .keyboard_asked
+            .as_ref()
+            .is_some_and(|asked| asked != shown)
+        {
+            self.keyboard_asked = None;
+        }
         self.follow_selection(cx);
         self.report_shown(cx);
     }
@@ -1034,7 +1159,7 @@ impl ChatPane {
         } else {
             l10n.hermes_read_only_session_notice_from(&hermes.owner)
         };
-        let explanation = l10n.hermes_continue_choice_explanation();
+        let explanation = l10n.hermes_continue_choice_explanation_here();
         let busy = self.hermes_continuing;
         let button = |id: &'static str, label: String, copy: bool| {
             let pane = cx.entity().downgrade();
@@ -1121,46 +1246,30 @@ impl ChatPane {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let l10n = cx.l10n().clone();
-        let r = t.roles;
-        let notice = l10n.read_only_shared_chat();
-        let mut row = div()
-            .id("shared-link-notice")
-            .role(Role::Group)
-            .aria_label(SharedString::from(notice.clone()))
-            .w_full()
-            .px(px(14.))
-            .py(px(10.))
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .child(conduit_components::assets::icon(
-                IconName::Eye,
-                15.,
-                r.text_subtle,
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(t.metrics.small))
-                    .text_color(r.text_subtle)
-                    .child(SharedString::from(notice)),
-            );
-        if shared.can_clone {
+        // SPEC's Read-only Notice in the composer's place, with Clone Chat
+        // as its action when the link allows a copy.
+        let clone = shared.can_clone.then(|| {
             let pane = cx.entity().downgrade();
-            row = row.child(
-                conduit_components::views::kit::Button::new(
-                    "shared-link-clone",
-                    l10n.desktop_clone_chat(),
-                )
-                .primary()
-                .disabled(self.cloning_shared)
-                .on_click(Rc::new(move |_, _, cx| {
-                    let _ = pane.update(cx, |p, cx| p.clone_shared(cx));
-                })),
-            );
-        }
-        row.into_any_element()
+            conduit_components::views::kit::Button::new(
+                "shared-link-clone",
+                l10n.desktop_clone_chat(),
+            )
+            .primary()
+            .radius(14.)
+            .disabled(self.cloning_shared)
+            .on_click(Rc::new(move |_, _, cx| {
+                let _ = pane.update(cx, |p, cx| p.clone_shared(cx));
+            }))
+            .into_any_element()
+        });
+        conduit_components::views::composer::composer_notice(
+            "shared-link-notice",
+            IconName::Lock,
+            l10n.read_only_shared_chat(),
+            clone,
+            t,
+        )
+        .into_any_element()
     }
 
     /// Clone Chat on the open shared chat: the copy opens. One request at
@@ -1265,7 +1374,7 @@ impl ChatPane {
     /// The chat shown goes: Chat › Context & Usage… with it, and the next
     /// chat's detail offers it again (or not).
     fn forget_context_offer(&mut self, cx: &mut Context<Self>) {
-        if self.context_offered.replace(false) {
+        if self.context_offered.replace(false) | self.export_offered.replace(false) {
             cx.defer(crate::menus::refresh_menus);
         }
     }
@@ -1434,7 +1543,11 @@ impl ChatPane {
                     .detail
                     .as_ref()
                     .is_some_and(|d| d.abilities.hermes_context || d.abilities.compact);
-                if this.context_offered.replace(context) != context {
+                // Chat › Export Chat for another user's chat, too.
+                let export = this.read_only_export(cx).is_some();
+                if this.context_offered.replace(context) != context
+                    || this.export_offered.replace(export) != export
+                {
                     cx.defer(crate::menus::refresh_menus);
                 }
                 let streaming = store.read(cx).is_streaming();
@@ -1479,15 +1592,35 @@ impl ChatPane {
                         } => {}
                         // The side pane's (the main window binds it).
                         ChatStoreEvent::ArtifactCompleted { .. } => {}
-                        ChatStoreEvent::Failed { action, reason, .. } => {
+                        ChatStoreEvent::Failed {
+                            action,
+                            reason,
+                            args,
+                            ..
+                        } => {
                             // Not read again: a held command stays in the draft.
                             if *action == ChatAction::Load {
                                 this.held_command = None;
                             }
-                            let text = failure_text(*action, reason.as_deref(), &l10n);
+                            let text = if *action == ChatAction::Send {
+                                let models = this.composer_store.read(cx).models.clone();
+                                send_refusal::send_failure_text(args, models.as_ref(), &l10n)
+                            } else {
+                                failure_text(*action, reason.as_deref(), &l10n)
+                            };
                             this.toast(NoticeLevel::Warning, text, cx);
                         }
-                        ChatStoreEvent::Missing => cx.notify(),
+                        // Gone (deleted elsewhere): the files its message
+                        // held go with it, and what was said of them.
+                        ChatStoreEvent::Missing => {
+                            let gone = store_for_finish.read(cx).chat_id().to_string();
+                            this.composer_store.update(cx, |c, cx| {
+                                if c.chat_id().as_deref() == Some(gone.as_str()) {
+                                    c.discard_message(cx);
+                                }
+                            });
+                            cx.notify();
+                        }
                         // For the app's view in the transcript; the transcript
                         // scrolls for a version shown itself.
                         ChatStoreEvent::McpApp(_) | ChatStoreEvent::VersionShown => {}
@@ -1617,7 +1750,7 @@ impl ChatPane {
                     chat.store.update(cx, |s, cx| s.on_event(event, cx));
                 }
             }
-            ConnectionEvent::LocalDataReset { .. } => {}
+            ConnectionEvent::LocalDataReset { .. } | ConnectionEvent::Reachable => {}
         }
     }
 
@@ -1658,6 +1791,29 @@ impl ChatPane {
             return;
         }
         self.send_text_as_typed(text, mentions, window, cx);
+    }
+
+    /// A message not sent because a file is shown failed
+    /// ([`ComposerStore::take_turn`]): its text and recordings stay in the
+    /// composer, and the notice says why. Whatever sent it (the composer, a
+    /// suggested follow-up, a held command), nothing goes without the file.
+    fn keep_for_failed_files(
+        &mut self,
+        text: &str,
+        mentions: &[ComposerMentionDto],
+        recordings: Option<u64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // A comparison refused beside a held file says so itself.
+        if !self.composer_store.read(cx).refused_for_comparison() {
+            let why = send_blocked_why(cx.l10n(), self.composer_store.read(cx));
+            self.toast(NoticeLevel::Warning, why, cx);
+        }
+        self.composer.update(cx, |c, cx| {
+            c.recordings_kept(recordings, cx);
+            c.restore_with(text, mentions, window, cx)
+        });
     }
 
     /// [`Self::send_text`] with no Hermes command read in `text`: the words
@@ -1702,9 +1858,13 @@ impl ChatPane {
             .one_shot()
             .with_mentions(mentions.clone())
             .with_recordings(held);
-        let options = self
+        let Some(options) = self
             .composer_store
-            .update(cx, |c, cx| c.take_turn(mentions, cx));
+            .update(cx, |c, cx| c.take_turn(mentions.clone(), cx))
+        else {
+            self.keep_for_failed_files(&text, &mentions, used.recordings, window, cx);
+            return;
+        };
         let pending = PendingMessage {
             files,
             ..PendingMessage::new(text.clone())
@@ -1722,10 +1882,25 @@ impl ChatPane {
             chat.transcript.update(cx, |t, cx| t.scroll_to_end(cx));
             let composer = self.composer.downgrade();
             let models = self.composer_store.downgrade();
-            cx.spawn_in(window, async move |_, cx| {
-                if task.await.is_err() {
-                    let _ = composer
-                        .update_in(cx, |c, window, cx| c.give_back(&text, used, window, cx));
+            cx.spawn_in(window, async move |this, cx| {
+                if let Err(e) = task.await {
+                    // One notice: on the file's chip, else the send's own.
+                    let marked = composer
+                        .update_in(cx, |c, window, cx| {
+                            c.send_failed(&text, used, &e, window, cx)
+                        })
+                        .unwrap_or(false);
+                    if !marked && e.args.contains_key("fileId") {
+                        let _ = this.update(cx, |p, cx| {
+                            let models = p.composer_store.read(cx).models.clone();
+                            let text = send_refusal::send_failure_text(
+                                &e.args,
+                                models.as_ref(),
+                                cx.l10n(),
+                            );
+                            p.toast(NoticeLevel::Warning, text, cx);
+                        });
+                    }
                 } else {
                     let _ = composer.update(cx, |c, cx| c.recordings_taken(held, cx));
                 }
@@ -1829,10 +2004,19 @@ impl ChatPane {
                     }
                     Err(e) => {
                         log::warn!("turns.send (new chat): {e}");
-                        this.composer
-                            .update(cx, |c, cx| c.give_back(&text, used, window, cx));
-                        let msg = cx.l10n().desktop_action_failed();
-                        this.toast(NoticeLevel::Warning, msg, cx);
+                        // A file the daemon refused says so on its own chip.
+                        if !this
+                            .composer
+                            .update(cx, |c, cx| c.send_failed(&text, used, &e, window, cx))
+                        {
+                            let models = this.composer_store.read(cx).models.clone();
+                            let msg = send_refusal::send_failure_text(
+                                &e.args,
+                                models.as_ref(),
+                                cx.l10n(),
+                            );
+                            this.toast(NoticeLevel::Warning, msg, cx);
+                        }
                     }
                 }
                 this.composer_store.update(cx, |m, cx| m.refresh_models(cx));
@@ -1868,10 +2052,14 @@ impl ChatPane {
             .one_shot()
             .with_mentions(mentions.clone())
             .with_recordings(held);
-        let add = self
+        let Some(options) = self
             .composer_store
-            .update(cx, |c, cx| c.take_turn(mentions, cx))
-            .into_queued(text.clone(), chat_id);
+            .update(cx, |c, cx| c.take_turn(mentions.clone(), cx))
+        else {
+            self.keep_for_failed_files(&text, &mentions, used.recordings, window, cx);
+            return;
+        };
+        let add = options.into_queued(text.clone(), chat_id);
         let task = chat.store.update(cx, |s, cx| s.queue_add(add, cx));
         cx.spawn_in(window, async move |this, cx| {
             let queued = task.await;
@@ -2753,6 +2941,39 @@ impl ChatPane {
                 .is_some()
     }
 
+    /// What the pane draws where the message box goes. `render` draws by
+    /// it, and focus goes into the message box only when it is drawn.
+    fn composer_place(&self, cx: &App) -> ComposerPlace {
+        if let Some(chat) = &self.chat {
+            let s = chat.store.read(cx);
+            if s.hermes_read_only() {
+                return ComposerPlace::HermesNotice;
+            }
+            if s.shared_link().is_some() {
+                return ComposerPlace::SharedLinkNotice;
+            }
+            if s.read_only() {
+                return ComposerPlace::ReadOnlyNotice;
+            }
+        }
+        if self.call_here(cx) && !self.stores.call.read(cx).collapsed {
+            return ComposerPlace::CallStrip;
+        }
+        ComposerPlace::Composer
+    }
+
+    /// The window's own focus, under its handlers: the keyboard's place
+    /// when the message box gives way while it has it.
+    pub fn set_home(&mut self, home: gpui_kit::FocusHandle) {
+        self.home = Some(home);
+    }
+
+    /// The message box is drawn now (not a notice or the open call's strip
+    /// in its place): focus put in it reaches what the window draws.
+    pub fn composer_drawn(&self, cx: &App) -> bool {
+        self.composer_place(cx) == ComposerPlace::Composer
+    }
+
     /// The pane shows a composer: a new chat, or a chat that takes
     /// messages (a temporary or Hermes chat too). Another user's chat, or a
     /// Hermes session another Hermes app owns, shows a notice instead.
@@ -3032,8 +3253,17 @@ impl ChatPane {
 
     // ── Shortcuts ───────────────────────────────────────────────────────
 
+    /// The message box takes the keyboard, if it is drawn: focus on an
+    /// input that isn't drawn would send keys and actions past the
+    /// window's handlers.
     pub fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.composer.update(cx, |c, cx| c.focus_input(window, cx));
+        if self.composer_drawn(cx) {
+            self.composer.update(cx, |c, cx| c.focus_input(window, cx));
+        }
+        // The pane may not have followed the selection yet (New Chat from
+        // a read-only chat): asked again once it has.
+        self.keyboard_asked = Some(self.stores.navigation.read(cx).selection().clone());
+        cx.notify();
     }
 
     /// What is handed to the new chat just selected (a share's words and
@@ -3336,6 +3566,7 @@ impl ChatPane {
                 draft
             },
             account_defaults: false,
+            open_chat: false,
         });
         let targets = rpc.call::<methods::ValvesTargets>(&conduit_protocol::ValveTargetsQuery {
             model_id: key.model_id.clone(),
@@ -3356,8 +3587,8 @@ impl ChatPane {
                 }
                 let offer = SettingsOffer {
                     chat_settings: settings
-                        .map(|s| s.entry != conduit_protocol::ChatSettingsEntry::None)
-                        .unwrap_or(false),
+                        .map(|s| s.entry)
+                        .unwrap_or(conduit_protocol::ChatSettingsEntry::None),
                     tool_targets: targets
                         .ok()
                         .filter(|t| t.advanced)
@@ -3379,8 +3610,12 @@ impl ChatPane {
     /// for: not a new chat whose first message is on its way (its settings
     /// went with it, and the chat it makes is not open yet).
     pub fn can_open_chat_settings(&self, cx: &App) -> bool {
-        self.settings_offer.chat_settings
-            && !(self.first_send_pending(cx) && self.open_chat_id(cx).is_none())
+        self.more_items(cx).iter().any(|i| {
+            matches!(
+                i,
+                more_items::MoreItem::ChatSettings | more_items::MoreItem::ChatSettingsApplied
+            )
+        }) && !(self.first_send_pending(cx) && self.open_chat_id(cx).is_none())
     }
 
     /// Chat › Chat Settings… (⌘I): the open chat's settings, or the new
@@ -3438,10 +3673,18 @@ impl ChatPane {
     }
 
     /// The More menu's items for the open chat itself, before Delete…:
-    /// Chat Settings…, Tool Settings… and Show Branches…
+    /// Chat Settings…, Tool Settings… and Show Branches… None for another
+    /// user's chat, which is only read: its More is Export alone.
     pub fn more_menu_items(&self, cx: &App) -> Vec<(String, Box<dyn gpui_kit::Action>)> {
         let l10n = cx.l10n();
         let mut items: Vec<(String, Box<dyn gpui_kit::Action>)> = vec![];
+        if self
+            .chat
+            .as_ref()
+            .is_some_and(|c| c.store.read(cx).read_only())
+        {
+            return items;
+        }
         if self.can_open_chat_settings(cx) {
             items.push((
                 l10n.desktop_chat_settings_menu(),
@@ -3454,12 +3697,14 @@ impl ChatPane {
                 Box::new(crate::actions::ToolSettings),
             ));
         }
-        // Branches are an Open WebUI chat's; a Hermes chat branches from a
-        // reply (Branch from Here).
-        if self
-            .chat
-            .as_ref()
-            .is_some_and(|c| c.store.read(cx).hermes().is_none())
+        // Branches are an Open WebUI chat's, where its detail allows them
+        // (the Chat menu's rule; not another user's); a Hermes chat
+        // branches from a reply (Branch from Here).
+        if self.branches(cx)
+            && self
+                .chat
+                .as_ref()
+                .is_some_and(|c| c.store.read(cx).hermes().is_none())
         {
             items.push((
                 l10n.desktop_menu_show_branches(),
@@ -3605,15 +3850,49 @@ impl ChatPane {
         true
     }
 
+    /// The open chat when it is another user's whose detail offers Export
+    /// (the core's rule), listed in the sidebar or not (its shared folder
+    /// closed): More and Chat › Export Chat offer it from the detail.
+    pub fn read_only_export(&self, cx: &App) -> Option<String> {
+        let store = self.chat.as_ref()?.store.read(cx);
+        let export = store.detail.as_ref()?.summary.menu.export;
+        (store.read_only() && export).then(|| store.chat_id().to_string())
+    }
+
+    /// More's Export items for another user's chat that has no sidebar row
+    /// to build More's menu from, as that row's menu offers them.
+    fn unlisted_export_items(&self, cx: &App) -> Vec<(String, Box<dyn gpui_kit::Action>)> {
+        let Some(chat_id) = self.read_only_export(cx) else {
+            return vec![];
+        };
+        let l = cx.l10n();
+        // Aimed at the chat, as the row's menu is: it exports this chat
+        // whatever the sidebar is choosing.
+        let item = |label: String, format| -> (String, Box<dyn gpui_kit::Action>) {
+            (
+                format!("{label}…"),
+                Box::new(crate::views::sidebar::ChatMenu {
+                    chat_id: chat_id.clone(),
+                    command: crate::views::sidebar::ChatCommand::Export(format),
+                }),
+            )
+        };
+        vec![
+            item(
+                l.chat_export_json(),
+                conduit_protocol::ChatExportFormat::Json,
+            ),
+            item(
+                l.chat_export_markdown(),
+                conduit_protocol::ChatExportFormat::Markdown,
+            ),
+        ]
+    }
+
     /// The open chat is a Hermes session whose context window can be read.
     pub fn hermes_context(&self, cx: &App) -> bool {
-        self.chat.as_ref().is_some_and(|chat| {
-            chat.store
-                .read(cx)
-                .detail
-                .as_ref()
-                .is_some_and(|d| d.abilities.hermes_context)
-        })
+        self.more_items(cx)
+            .contains(&more_items::MoreItem::HermesContext)
     }
 
     /// Chat › Context & Usage…: the open Hermes chat's context window,
@@ -3802,6 +4081,9 @@ impl ChatPane {
             return;
         };
         self.find_open = true;
+        // The bar's room first: a kept match is revealed below it, not
+        // below the header alone.
+        self.apply_top_inset(cx);
         self.find_input.update(cx, |s, cx| {
             s.focus(window, cx);
             s.select_all(window, cx);
@@ -3821,6 +4103,7 @@ impl ChatPane {
             return;
         }
         self.find_open = false;
+        self.apply_top_inset(cx);
         if let Some(chat) = &self.chat {
             chat.transcript.update(cx, |t, cx| t.set_find(None, cx));
         }
@@ -3925,7 +4208,7 @@ impl ChatPane {
             }))
             .flex_none()
             .w_full()
-            .h(px(40.))
+            .h(px(FIND_BAR_HEIGHT))
             .px(px(14.))
             .flex()
             .items_center()
@@ -3994,20 +4277,10 @@ impl ChatPane {
             .into_any_element()
     }
 
+    /// What an empty chat says: the phone's quiet "Start Chatting" (its
+    /// own string for the empty chat page), not a greeting by name.
     fn greeting(&self, cx: &App) -> String {
-        let l10n = cx.l10n().clone();
-        let name = self
-            .stores
-            .accounts
-            .read(cx)
-            .active()
-            .and_then(|a| a.user.as_ref())
-            .and_then(|u| u.name.clone())
-            .and_then(|n| n.split_whitespace().next().map(str::to_string));
-        match name {
-            Some(n) => l10n.greeting_title(&crate::views::privacy::name(&n, cx)),
-            None => l10n.desktop_new_conversation(),
-        }
+        cx.l10n().finish_direct_setup()
     }
 
     /// The approval card's dock: always drawn, since the card opens and
@@ -4047,21 +4320,16 @@ impl ChatPane {
                 .justify_center()
                 .gap(px(10.))
                 .px(px(32.))
+                .pb(px(EMPTY_LIFT))
                 .opacity(greeting)
-                .child(
-                    div()
-                        .text_size(px(28.))
-                        .font_weight(gpui_kit::FontWeight::BOLD)
-                        .text_color(r.text)
-                        .child(SharedString::from(h.greeting.clone())),
-                )
+                .child(empty_chat_words(h.greeting.clone(), t))
                 .when(h.temporary, |d| {
                     d.child(
                         div()
                             .max_w(px(420.))
                             .text_center()
                             .text_size(px(t.metrics.control))
-                            .text_color(r.text_subtle)
+                            .text_color(r.text_faint)
                             .child(SharedString::from(l10n.desktop_temporary_hint())),
                     )
                 })
@@ -4318,6 +4586,12 @@ pub fn register_actions(cx: &mut App) {
         }
     });
     cx.on_action(|_: &CopyLastResponse, cx| with_pane(cx, |p, _, cx| p.copy_last_response(cx)));
+    cx.on_action(|_: &crate::actions::OpenComputer, cx| {
+        with_pane(cx, |p, _, cx| p.open_computer(cx))
+    });
+    cx.on_action(|_: &crate::actions::ToggleTemporaryChat, cx| {
+        with_pane(cx, |p, _, cx| p.toggle_temporary(cx))
+    });
     cx.on_action(|_: &CopyLastCodeBlock, cx| with_pane(cx, |p, _, cx| p.copy_last_code_block(cx)));
     cx.on_action(|_: &crate::actions::CopySelection, cx| {
         with_pane(cx, |p, _, cx| p.copy_selection(cx))
@@ -4335,6 +4609,20 @@ pub fn register_actions(cx: &mut App) {
             })
         })
     });
+}
+
+/// What a chat pane draws where the message box goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ComposerPlace {
+    Composer,
+    /// The open voice call's strip, in this chat.
+    CallStrip,
+    /// A Hermes session another Hermes app owns.
+    HermesNotice,
+    /// A chat opened from a shared link.
+    SharedLinkNotice,
+    /// Another user's chat.
+    ReadOnlyNotice,
 }
 
 impl Render for ChatPane {
@@ -4370,21 +4658,29 @@ impl Render for ChatPane {
             .chat
             .as_ref()
             .and_then(|c| c.store.read(cx).shared_link().cloned());
-        // The phone's header: a capsule with the chat's title over the
-        // model, which opens the model picker.
+        // The header (SPEC "Header"): the title block (title over model)
+        // beside the sidebar's glass toggle, the glass pair at the trailing
+        // edge, floating over the transcript. The title block opens the
+        // model picker, as the pill did.
         let model_name = self.composer.read(cx).model_name(cx);
         let picker_open = self.composer.read(cx).picker_open();
         let pill_title = self
             .chat
             .as_ref()
             .map(|_| SharedString::from(title.clone()));
-        let pill_label = l10n.desktop_model_chip(&model_name);
+        let shown_title = pill_title
+            .clone()
+            .unwrap_or_else(|| SharedString::from(l10n.new_chat()));
+        let keys = conduit_components::views::focus::hints(cx);
         let composer = self.composer.downgrade();
         let previous = self.title_crossfade(pill_title.as_ref(), window, cx);
-        let pill = match hermes.as_ref().and_then(|h| h.bot.clone()) {
+        // Another user's chat, shared through a folder: read, never answered.
+        // So is a Hermes session another Hermes app owns, until continued.
+        let locked = read_only || hermes_read_only;
+        let title_block = match hermes.as_ref().and_then(|h| h.bot.clone()) {
             // A Bot Chat runs as its bot, on the bot's own model: the
-            // header names the bot, with its face (it bobs while it
-            // answers), as the phone's does.
+            // block names the bot under the title, with its face (it bobs
+            // while it answers), and has no picker.
             Some(bot) => {
                 let streaming = self
                     .chat
@@ -4399,159 +4695,177 @@ impl Render for ChatPane {
                         cx,
                     );
                 }
-                TitlePill::new(bot.title.clone(), bot.title.clone()).face(
-                    crate::views::hermes_faces::face(
+                TitleBlock::new("bot-title", shown_title.clone(), bot.title.clone())
+                    .pickable(false)
+                    .previous(previous)
+                    .leading(crate::views::hermes_faces::face(
                         "bot-title-face",
                         &face,
                         22.,
                         streaming,
                         cx.reduce_motion(),
-                    ),
-                )
+                    ))
             }
-            None => TitlePill::new(model_name.clone(), pill_label)
-                .title(pill_title)
-                .previous(previous)
-                .open(picker_open)
-                .on_click(Rc::new(move |_, window, cx| {
-                    let _ = composer.update(cx, |c, cx| c.toggle_picker(window, cx));
-                })),
+            None => {
+                let model_line: SharedString = if locked {
+                    format!("{} \u{b7} {model_name}", l10n.read_only()).into()
+                } else {
+                    model_name.clone().into()
+                };
+                TitleBlock::new("model-picker", shown_title.clone(), model_line)
+                    .label(title_block_label(
+                        &shown_title,
+                        &l10n.desktop_model_chip(&model_name),
+                        locked.then(|| l10n.read_only()).as_deref(),
+                    ))
+                    .read_only(locked)
+                    .shortcut(keys.model_picker.clone())
+                    .previous(previous)
+                    .open(picker_open)
+                    .on_click(Rc::new(move |_, window, cx| {
+                        let _ = composer.update(cx, |c, cx| c.toggle_picker(window, cx));
+                    }))
+            }
         };
+        // The sidebar's toggle leads the header whether or not the sidebar
+        // shows (`v3-chat-light`, `v3-sidebar-hidden-light`). With the
+        // sidebar hidden the header starts after the traffic lights; while
+        // the sidebar slides, the room follows it (the toggle moves with
+        // the sidebar as one).
         let sidebar_visible = self.layout.read(cx).state.sidebar_visible;
-        let mut toolbar = ChatToolbar::new(title, SharedString::default())
-            .temporary(temporary)
-            .bare()
-            .pill(pill);
-        // Another user's chat, shared through a folder: read, never answered.
-        // So is a Hermes session another Hermes app owns, until continued.
-        if read_only || hermes_read_only {
-            toolbar = toolbar.note(l10n.read_only());
-        }
-        // With the sidebar hidden the toolbar starts under the traffic
-        // lights, so it makes room for them, and offers the sidebar back
-        // (View › Show Sidebar and ⌃⌘S do too) and New Chat, which the
-        // sidebar's header has otherwise: one New Chat button on screen.
-        // While the sidebar slides, the room follows it; the button comes
-        // in over the last stretch, once the sidebar's own toggle has gone
-        // under the traffic lights (never two on screen at once).
-        let keys = conduit_components::views::focus::hints(cx);
         let reveal = SidebarReveal::of(sidebar_visible, cx);
-        let shown = ((0.3 - reveal) / 0.25).clamp(0., 1.);
-        // GNOME's content header bar leads with the toggle whether or not
-        // the sidebar shows.
+        let covered =
+            (reveal < 1.).then(|| crate::views::main_window::SidebarWidth::of(cx) * reveal);
+        let inset = match covered {
+            Some(covered) => {
+                header::leading_inset(conduit_components::window::leading_room(cx), covered)
+            }
+            None => header::EDGE,
+        };
+        let mut toolbar = MainHeader::new(
+            "chat-toolbar",
+            conduit_components::strings::ActiveStrings::strings(&**cx)
+                .chat_toolbar
+                .clone(),
+        )
+        .floating(true)
+        .leading(
+            GlassButton::new(
+                "show-sidebar",
+                IconName::PanelLeft,
+                if sidebar_visible {
+                    l10n.desktop_menu_hide_sidebar()
+                } else {
+                    l10n.desktop_menu_show_sidebar()
+                },
+            )
+            .shortcut(keys.toggle_sidebar.clone())
+            .on_click(Rc::new(|_, window, cx| {
+                window.dispatch_action(Box::new(ToggleSidebar), cx)
+            })),
+        )
+        .title(title_block);
+        if let Some(covered) = covered {
+            toolbar = toolbar.sidebar_cover(covered);
+        }
         let gnome = conduit_components::chrome::style(cx)
             == Some(conduit_components::chrome::ChromeStyle::Gnome);
-        if reveal < 1. || gnome {
-            if reveal < 1. {
-                let covered = t.metrics.sidebar_width * reveal;
-                let inset = (conduit_components::window::leading_room(cx) + 8. - covered).max(10.);
-                toolbar = toolbar.leading_reveal(inset, if gnome { 1. } else { shown });
-            }
-            toolbar = toolbar.leading(
-                IconButton::new(
-                    "show-sidebar",
-                    IconName::PanelLeft,
-                    if sidebar_visible {
-                        l10n.desktop_menu_hide_sidebar()
-                    } else {
-                        l10n.desktop_menu_show_sidebar()
-                    },
-                )
-                .size(30., 16.)
-                .round()
-                .shortcut(keys.toggle_sidebar.clone())
-                .on_click(Rc::new(|_, window, cx| {
-                    window.dispatch_action(Box::new(ToggleSidebar), cx)
-                })),
-            );
-        }
-        // New Chat joins the toolbar the same way, once the sidebar's own
-        // New Chat has slid away.
-        if !sidebar_visible && shown > 0. {
-            toolbar = toolbar.trailing(
-                div().opacity(shown).child(
-                    IconButton::new("toolbar-new-chat", IconName::SquarePen, l10n.new_chat())
-                        .size(30., 16.)
-                        .round()
-                        .shortcut(keys.new_chat.clone())
-                        .on_click(Rc::new(|_, window, cx| {
-                            window.dispatch_action(Box::new(crate::actions::NewChat), cx)
-                        })),
-                ),
-            );
-        }
         // Live Updates, while the realtime socket is down (never in a
         // Hermes chat, which does not use it).
         let health = self.stores.app_settings.read(cx).health.clone();
         let live_down =
             hermes.is_none() && health.as_ref().is_some_and(|h| h.available && !h.connected);
         let live_shown = self.track_live(live_down, cx);
-        if live_shown {
-            let pane = cx.entity().downgrade();
-            toolbar = toolbar.trailing(
-                div()
-                    .flex()
-                    .child(
-                        IconButton::new(
-                            "live-connection",
-                            IconName::CloudOff,
-                            l10n.live_connection_details(),
-                        )
-                        .size(30., 16.)
-                        .round()
-                        .color(r.danger)
-                        .tooltip(l10n.live_connection_details_title())
-                        .active(self.live_anchor.is_some())
-                        .on_click(Rc::new(move |e, _, cx| {
-                            let at = e.position();
-                            let _ = pane.update(cx, |p, cx| p.toggle_live(at, cx));
-                        })),
-                    )
-                    // Heard as it appears: the connection went down.
-                    .child(conduit_components::announce::live_text(
-                        "live-connection-down",
-                        Some(l10n.live_connection_details_message().into()),
-                        conduit_components::announce::Priority::Medium,
-                    )),
-            );
-        }
         let live_popover = self.live_popover(live_shown, health.as_ref(), cx);
+        self.live_drawn = live_popover.is_some();
         let saveable = self.can_save_temporary(cx);
-        match &self.chat {
-            // A temporary chat (as opened, or as the server says it is):
-            // Save Chat in place of More, as on the phone.
-            Some(chat)
-                if {
-                    let s = chat.store.read(cx);
-                    s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary)
-                } =>
-            {
-                let pane = cx.entity().downgrade();
-                toolbar = toolbar.trailing(
-                    IconButton::new("save-chat", IconName::Save, l10n.save_chat())
-                        .size(30., 16.)
-                        .round()
-                        .disabled(!saveable)
-                        .on_click(Rc::new(move |_, window, cx| {
-                            let _ = pane.update(cx, |p, cx| p.save_temporary(window, cx));
-                        })),
-                );
-            }
-            // The chat's commands, as the sidebar's context menu has them;
-            // Computer before them when the chat's terminal has one.
-            Some(chat) if !read_only => {
-                let chat_id = chat.store.read(cx).chat_id().to_string();
-                if self
-                    .computer
+        let saving_waits = !saveable
+            && self
+                .chat
+                .as_ref()
+                .is_some_and(|c| c.store.read(cx).is_streaming());
+        let chat_id = self
+            .chat
+            .as_ref()
+            .map(|c| c.store.read(cx).chat_id().to_string());
+        let state = HeaderState {
+            chat_open: self.chat.is_some(),
+            // A temporary chat (as opened, or as the server says it is).
+            temporary: self.chat.as_ref().is_some_and(|chat| {
+                let s = chat.store.read(cx);
+                s.temporary || s.detail.as_ref().is_some_and(|d| d.temporary)
+            }),
+            read_only,
+            exports: read_only && self.read_only_export(cx).is_some(),
+            live_down: live_shown,
+            computer: chat_id.as_ref().is_some_and(|id| {
+                self.computer
                     .as_ref()
-                    .is_some_and(|c| c.available() && c.chat_id == chat_id)
-                {
+                    .is_some_and(|c| c.available() && &c.chat_id == id)
+            }),
+            side_pane: crate::views::side_pane::OFFERED,
+        };
+        let new_chat = || {
+            PairItem::new("new-chat-toolbar", IconName::SquarePen, l10n.new_chat())
+                .shortcut(keys.new_chat.clone())
+                .on_click(Rc::new(|_, window, cx| {
+                    window.dispatch_action(Box::new(crate::actions::NewChat), cx)
+                }))
+        };
+        // GNOME's chat menu is ⋮, beside its window controls.
+        let more_glyph = if gnome {
+            IconName::EllipsisVertical
+        } else {
+            IconName::Ellipsis
+        };
+        // Narrow, Computer and then the side pane fold into More (the
+        // pair's, or one added where the header has none), from this frame's
+        // width alone.
+        let plan = fold_header(
+            header_items(&state),
+            crate::views::main_window::PaneWidth::of(window, cx),
+            inset,
+            header::end_room(covered.is_none(), cx),
+            &t.metrics,
+        );
+        self.folded = plan.folded.clone();
+        let folded_entries = Rc::new(self.folded_menu_items(cx));
+        for item in plan.shown {
+            toolbar = match item {
+                HeaderItem::LiveConnection => {
+                    let pane = cx.entity().downgrade();
+                    toolbar.trailing(
+                        div()
+                            .flex()
+                            .child(
+                                GlassButton::new(
+                                    "live-connection",
+                                    IconName::CloudOff,
+                                    l10n.live_connection_details(),
+                                )
+                                .tint(r.danger)
+                                .tooltip(l10n.live_connection_details_title())
+                                .toggled(self.live_anchor.is_some())
+                                .on_click(Rc::new(
+                                    move |e, _, cx| {
+                                        let at = e.position();
+                                        let _ = pane.update(cx, |p, cx| p.toggle_live(at, cx));
+                                    },
+                                )),
+                            )
+                            // Heard as it appears: the connection went down.
+                            .child(conduit_components::announce::live_text(
+                                "live-connection-down",
+                                Some(l10n.live_connection_details_message().into()),
+                                conduit_components::announce::Priority::Medium,
+                            )),
+                    )
+                }
+                HeaderItem::Computer => {
                     let offer = self.computer.clone();
                     let stores = self.stores.clone();
-                    toolbar = toolbar.trailing(
-                        IconButton::new("chat-computer", IconName::Monitor, l10n.computer_title())
-                            .size(30., 16.)
-                            .round()
+                    toolbar.trailing(
+                        GlassButton::new("chat-computer", IconName::Monitor, l10n.computer_title())
                             .on_click(Rc::new(move |_, _, cx| {
                                 if let Some(offer) = &offer {
                                     crate::views::terminal::computer::open(
@@ -4562,100 +4876,160 @@ impl Render for ChatPane {
                                     );
                                 }
                             })),
-                    );
+                    )
                 }
-                toolbar = toolbar.trailing(
-                    IconButton::new(
-                        "chat-more",
-                        // GNOME's chat menu is ⋮, beside its window controls.
-                        if gnome {
-                            IconName::EllipsisVertical
-                        } else {
-                            IconName::Ellipsis
-                        },
-                        l10n.more(),
+                HeaderItem::SidePane => {
+                    let open = cx
+                        .try_global::<crate::AppState>()
+                        .is_some_and(|s| s.layout.read(cx).state.side_pane_open);
+                    toolbar.trailing(
+                        GlassButton::new(
+                            "toggle-side-pane",
+                            IconName::PanelRight,
+                            if open {
+                                l10n.desktop_menu_hide_side_pane()
+                            } else {
+                                l10n.desktop_menu_show_side_pane()
+                            },
+                        )
+                        .toggled(open)
+                        .on_click(Rc::new(|_, window, cx| {
+                            window.dispatch_action(Box::new(crate::actions::ToggleSidePane), cx)
+                        })),
                     )
-                    .size(30., 16.)
-                    .round()
-                    .on_click(Rc::new(move |e, window, cx| {
-                        let position = e.position();
-                        let id = chat_id.clone();
-                        show_chat_menu(id, position, window, cx);
-                    })),
-                );
-            }
-            Some(_) => {}
-            // A new chat: the phone's temporary-chat switch in place of
-            // More. The phone's dashed circle reads as nothing at 16 pt on
-            // a Mac; a clock with a dashed rim (Lucide clock-fading) keeps
-            // the dashes and says "for a while".
-            None => {
-                let composer = self.composer.downgrade();
-                toolbar = toolbar.trailing(
-                    IconButton::new(
-                        "temporary-chat",
-                        IconName::ClockFading,
-                        l10n.temporary_chat(),
-                    )
-                    .size(30., 16.)
-                    .round()
-                    .shortcut(keys.temporary_chat.clone())
-                    .active(temporary)
-                    .on_click(Rc::new(move |_, _, cx| {
-                        let _ = composer.update(cx, |c, cx| {
-                            c.temporary = !c.temporary;
-                            cx.emit(ChatComposerEvent::Temporary(c.temporary));
-                            cx.notify();
-                        });
-                    })),
-                );
-            }
+                }
+                HeaderItem::NewChat => toolbar.trailing(
+                    GlassButton::new("new-chat-toolbar", IconName::SquarePen, l10n.new_chat())
+                        .shortcut(keys.new_chat.clone())
+                        .on_click(Rc::new(|_, window, cx| {
+                            window.dispatch_action(Box::new(crate::actions::NewChat), cx)
+                        })),
+                ),
+                // The chat's commands, as the sidebar's context menu has
+                // them.
+                HeaderItem::Pair(PairSecond::More) => {
+                    let id = chat_id.clone().unwrap_or_default();
+                    toolbar.trailing(GlassPair::new(
+                        "chat-pair",
+                        new_chat(),
+                        PairItem::new("chat-more", more_glyph, l10n.more())
+                            .opens_menu()
+                            .on_click(Rc::new(move |e, window, cx| {
+                                show_chat_menu(id.clone(), e.position(), window, cx);
+                            })),
+                    ))
+                }
+                // Save Chat in place of More, as on the phone.
+                HeaderItem::Pair(PairSecond::SaveChat) => {
+                    let pane = cx.entity().downgrade();
+                    toolbar.trailing(GlassPair::new(
+                        "chat-pair",
+                        new_chat(),
+                        PairItem::new("save-chat", IconName::Save, l10n.save_chat())
+                            // Off while the answer is written: the tooltip
+                            // says so.
+                            .tooltip(if saving_waits {
+                                l10n.desktop_already_generating()
+                            } else {
+                                l10n.save_chat()
+                            })
+                            .disabled(!saveable)
+                            .on_click(Rc::new(move |_, window, cx| {
+                                let _ = pane.update(cx, |p, cx| p.save_temporary(window, cx));
+                            })),
+                    ))
+                }
+                // A new chat's More: the phone's temporary-chat switch, as a
+                // checked item (on: back to a kept chat).
+                HeaderItem::Pair(PairSecond::NewChatMenu) => {
+                    let label = l10n.temporary_chat();
+                    toolbar.trailing(GlassPair::new(
+                        "chat-pair",
+                        new_chat(),
+                        PairItem::new("chat-more", more_glyph, l10n.more())
+                            .opens_menu()
+                            .on_click({
+                                let folded = folded_entries.clone();
+                                Rc::new(move |e, window, cx| {
+                                    let menu = gpui_kit::component::native_menu::NativeMenu::new()
+                                        .menu_with_check(
+                                            label.clone(),
+                                            temporary,
+                                            Box::new(crate::actions::ToggleTemporaryChat),
+                                        );
+                                    with_entries(menu, &folded).show(e.position(), window, cx);
+                                })
+                            }),
+                    ))
+                }
+            };
         }
-        // The side pane's button, last (the Mac only, for now).
-        if crate::views::side_pane::OFFERED {
-            let open = cx
-                .try_global::<crate::AppState>()
-                .is_some_and(|s| s.layout.read(cx).state.side_pane_open);
+        // A header with no More (a temporary chat's, another user's) gets
+        // one for what folded.
+        if plan.add_more {
+            let folded = folded_entries.clone();
             toolbar = toolbar.trailing(
-                IconButton::new(
-                    "toggle-side-pane",
-                    IconName::PanelRight,
-                    if open {
-                        l10n.desktop_menu_hide_side_pane()
-                    } else {
-                        l10n.desktop_menu_show_side_pane()
+                GlassButton::new("header-more", more_glyph, l10n.more()).on_click(Rc::new(
+                    move |e, window, cx| {
+                        with_entries(gpui_kit::component::native_menu::NativeMenu::new(), &folded)
+                            .show(e.position(), window, cx);
                     },
-                )
-                .size(30., 16.)
-                .round()
-                .active(open)
-                .on_click(Rc::new(|_, window, cx| {
-                    window.dispatch_action(Box::new(crate::actions::ToggleSidePane), cx)
-                })),
+                )),
             );
         }
-        // The picker hangs under the title capsule.
+        // The picker hangs from the title block's leading edge, 7 below it,
+        // and grows from that corner (SPEC "Model Picker").
+        let (picker_x, picker_y) = header::picker_origin(inset, &t.metrics, t.prefs.density);
+        // Inside the pane as it is this frame (the side pane beside it, the
+        // sidebar hidden or not), whenever it opens or the pane resizes.
+        let picker_x = picker_left(
+            picker_x,
+            crate::views::main_window::PaneWidth::of(window, cx),
+            crate::views::chat::composer::PICKER_WIDTH,
+        );
         let picker = self
             .composer
             .update(cx, |c, cx| c.picker_view(&t, window, cx))
             .map(|p| {
                 div()
                     .absolute()
-                    .top(px(conduit_components::window::TOOLBAR_HEIGHT - 2.))
-                    .left_0()
-                    .right_0()
-                    .flex()
-                    .justify_center()
+                    .top(px(picker_y))
+                    .left(px(picker_x))
                     .child(p)
                     .into_any_element()
             });
+        // The transcript runs under the header: its first row starts below
+        // the header's row, and keyboard focus is brought clear of it.
+        let header_height = header::height_for(&t.metrics);
+        self.apply_top_inset(cx);
         let docked = self.docked(window, cx);
         let column = crate::views::chat::column_width(cx);
         let toasts = crate::views::toasts::toast_dock(&self.stores.toasts, window, cx)
             .map(IntoElement::into_any_element);
         // The voice call in this chat, open: its strip where the composer is.
-        let mut call_strip = (self.call_here(cx) && !self.stores.call.read(cx).collapsed)
+        let place = self.composer_place(cx);
+        // The message box gave way (a call opened, the chat's details came
+        // back read-only) while it had the keyboard: off the drawn tree,
+        // keys and commands would start past the window's handlers. The
+        // keyboard goes, in this same frame, to a handle this frame draws
+        // (no later frame is promised: a refresh inside a draw does nothing).
+        if place != ComposerPlace::Composer && self.composer.read(cx).has_keyboard(window, cx) {
+            let home = self.home.clone().unwrap_or_else(|| self.dock_focus.clone());
+            window.focus(&home, cx);
+        }
+        if let Some(asked) = self.keyboard_asked.take()
+            && place == ComposerPlace::Composer
+            && *self.stores.navigation.read(cx).selection() == asked
+            && !self.composer.read(cx).has_keyboard(window, cx)
+        {
+            self.composer.update(cx, |c, cx| c.focus_input(window, cx));
+        }
+        let mut call_strip = (place == ComposerPlace::CallStrip)
             .then(|| crate::views::chat::call::strip(&self.stores.call, cx));
+        let room_probe = self
+            .chat
+            .as_ref()
+            .map(|c| composer_room_probe(&c.transcript, cx));
         let body: AnyElement = match &self.chat {
             // The phone's new chat: the greeting in the middle of the page,
             // the composer at the bottom where every chat has it.
@@ -4674,21 +5048,16 @@ impl Render for ChatPane {
                         .justify_center()
                         .gap(px(10.))
                         .px(px(32.))
-                        .child(conduit_components::views::kit::heading(
-                            "greeting",
-                            self.greeting(cx),
-                            1,
-                            28.,
-                            gpui_kit::FontWeight::BOLD,
-                            r.text,
-                        ))
+                        // At the optical centre: a little above the middle.
+                        .pb(px(EMPTY_LIFT))
+                        .child(empty_chat_words(self.greeting(cx), &t))
                         .when(temporary, |d| {
                             d.child(
                                 div()
                                     .max_w(px(420.))
                                     .text_center()
                                     .text_size(px(t.metrics.control))
-                                    .text_color(r.text_subtle)
+                                    .text_color(r.text_faint)
                                     .child(SharedString::from(l10n.desktop_temporary_hint())),
                             )
                         }),
@@ -4723,33 +5092,45 @@ impl Render for ChatPane {
                 } else {
                     self.handed_over(chat.transcript.clone().into_any_element(), &t, window, cx)
                 })
-                .child(div().track_focus(&self.dock_focus).child(composer_dock(
-                    toasts,
-                    docked,
-                    if let Some(hermes) = hermes.as_ref().filter(|h| h.read_only) {
-                        self.hermes_read_only_notice(hermes, &t, cx)
-                    } else if let Some(shared) = shared_link.as_ref() {
-                        self.shared_link_notice(shared, &t, cx)
-                    } else if read_only {
-                        div()
-                            .id("read-only-notice")
-                            .role(Role::Status)
-                            .aria_label(SharedString::from(l10n.read_only_shared_chat()))
-                            .w_full()
-                            .py(px(10.))
-                            .flex()
-                            .justify_center()
-                            .text_size(px(t.metrics.small))
-                            .text_color(r.text_subtle)
-                            .child(SharedString::from(l10n.read_only_shared_chat()))
-                            .into_any_element()
-                    } else {
-                        call_strip
-                            .take()
-                            .unwrap_or_else(|| self.composer.clone().into_any_element())
-                    },
-                    column,
-                )))
+                // SPEC: the composer floats 16 over the pane's bottom and the
+                // transcript runs (and fades) under it: its height, with
+                // whatever docks on it, is the transcript's bottom inset.
+                .child(
+                    div()
+                        .track_focus(&self.dock_focus)
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .children(room_probe)
+                        .child(composer_dock(
+                            toasts,
+                            docked,
+                            if let (ComposerPlace::HermesNotice, Some(hermes)) =
+                                (place, hermes.as_ref())
+                            {
+                                self.hermes_read_only_notice(hermes, &t, cx)
+                            } else if let (ComposerPlace::SharedLinkNotice, Some(shared)) =
+                                (place, shared_link.as_ref())
+                            {
+                                self.shared_link_notice(shared, &t, cx)
+                            } else if place == ComposerPlace::ReadOnlyNotice {
+                                conduit_components::views::composer::composer_notice(
+                                    "read-only-notice",
+                                    IconName::Lock,
+                                    l10n.read_only_shared_chat(),
+                                    None,
+                                    &t,
+                                )
+                                .into_any_element()
+                            } else {
+                                call_strip
+                                    .take()
+                                    .unwrap_or_else(|| self.composer.clone().into_any_element())
+                            },
+                            column,
+                        )),
+                )
                 .into_any_element(),
         };
         let find_bar = match &self.chat {
@@ -4774,12 +5155,240 @@ impl Render for ChatPane {
             .size_full()
             .flex()
             .flex_col()
-            .child(toolbar)
-            .children(find_bar)
             .child(body)
+            // Over the transcript (drawn after it, so it takes its own
+            // clicks and paints over what scrolls under it), but first in
+            // Tab order after the sidebar and first in reading order: the
+            // header, then the find bar under it (see `MainWindowFrame`'s
+            // tab groups).
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .tab_group()
+                    .tab_index(HEADER_TAB_GROUP)
+                    .a11y_read_first()
+                    .child(toolbar)
+                    .children(find_bar.map(|bar| {
+                        div()
+                            .absolute()
+                            .top(px(header_height))
+                            .left_0()
+                            .right_0()
+                            .bg(r.content)
+                            .child(bar)
+                    })),
+            )
             .children(picker)
             .children(live_popover)
     }
+}
+
+/// What VoiceOver reads for the chat's title block: the title, then the
+/// model it picks ("Model: …"); "Read-only" between them for a chat that
+/// cannot be answered, as the model line shows it.
+fn title_block_label(title: &str, model: &str, read_only: Option<&str>) -> String {
+    match read_only {
+        Some(read_only) => format!("{title}, {read_only}, {model}"),
+        None => format!("{title}, {model}"),
+    }
+}
+
+/// The model picker's leading edge: hung from the title block (`origin`)
+/// where it fits, else moved in so it ends 8 inside the pane (`pane` wide,
+/// 0 before the pane is laid out), never past its leading edge.
+fn picker_left(origin: f32, pane: f32, picker: f32) -> f32 {
+    const MARGIN: f32 = 8.;
+    if pane <= 0. {
+        return origin;
+    }
+    origin.min(pane - picker - MARGIN).max(MARGIN)
+}
+
+/// The transcript's top inset under a header `header` tall: the header's
+/// height less 4 (the first row's own room above its text) while Find is
+/// closed; the Find bar's bottom while it is open, so a revealed match
+/// clears the bar entirely.
+fn transcript_top_inset(header: f32, find_open: bool) -> f32 {
+    if find_open {
+        header + FIND_BAR_HEIGHT
+    } else {
+        header - 4.
+    }
+}
+
+/// The Find bar's height, under the header.
+const FIND_BAR_HEIGHT: f32 = 40.;
+
+/// The chat pane's header (and its find bar) in Tab order: after the
+/// sidebar's group, before the transcript and composer.
+use conduit_components::views::shell::HEADER_TAB_GROUP;
+
+/// What the chat header's trailing edge shows, given its chat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct HeaderState {
+    /// A chat is open (not a new chat).
+    chat_open: bool,
+    /// The open chat is temporary (as opened, or as the server says).
+    temporary: bool,
+    /// Another user's chat: none of its own commands.
+    read_only: bool,
+    /// The core lets this account export the chat (another user's too).
+    exports: bool,
+    /// Live Updates is down long enough to say so.
+    live_down: bool,
+    /// The chat's terminal offers its Computer.
+    computer: bool,
+    /// The side pane can be shown (the Mac).
+    side_pane: bool,
+}
+
+/// The second button of the header's glass pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PairSecond {
+    /// The chat's menu.
+    More,
+    /// A temporary chat's Save Chat, in More's place (as on the phone).
+    SaveChat,
+    /// A new chat's More: Temporary Chat.
+    NewChatMenu,
+}
+
+/// One control at the header's trailing edge, leading to trailing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HeaderItem {
+    LiveConnection,
+    Computer,
+    SidePane,
+    /// New Chat alone (another user's chat with nothing to export: no
+    /// menu).
+    NewChat,
+    /// The glass pair: New Chat and the second button.
+    Pair(PairSecond),
+}
+
+/// What a chat header shows and folds this frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct HeaderPlan {
+    shown: Vec<HeaderItem>,
+    /// Into More, in fold order.
+    folded: Vec<HeaderItem>,
+    /// A More button joins the header (it has none of its own).
+    add_more: bool,
+}
+
+/// `items` (from [`header_items`]) in a pane `pane` wide whose header leads
+/// at `inset` and keeps `end` at its trailing edge: Computer, then the side
+/// pane, fold into More once the title block is at its least. A pure
+/// function of this frame's width.
+fn fold_header(items: Vec<HeaderItem>, pane: f32, inset: f32, end: f32, m: &Metrics) -> HeaderPlan {
+    let glass = m.glass_button;
+    let pair = 2. * glass - 4.;
+    let foldable = |i: &HeaderItem| matches!(i, HeaderItem::Computer | HeaderItem::SidePane);
+    let width = |i: &HeaderItem| match i {
+        HeaderItem::Pair(_) => pair,
+        _ => glass,
+    };
+    let fixed: Vec<f32> = items.iter().filter(|i| !foldable(i)).map(width).collect();
+    let fixed_w =
+        fixed.iter().sum::<f32>() + header::TRAILING_GAP * fixed.len().saturating_sub(1) as f32;
+    // Fold order: Computer, then the side pane.
+    let mut order: Vec<HeaderItem> = items.iter().copied().filter(foldable).collect();
+    order.sort_by_key(|i| usize::from(*i == HeaderItem::SidePane));
+    let widths: Vec<f32> = order.iter().map(width).collect();
+    let has_more = items.iter().any(|i| {
+        matches!(
+            i,
+            HeaderItem::Pair(PairSecond::More) | HeaderItem::Pair(PairSecond::NewChatMenu)
+        )
+    });
+    let k = header::fold_count(
+        pane,
+        inset,
+        end,
+        m,
+        fixed_w,
+        &widths,
+        if has_more { 0. } else { glass },
+    );
+    let folded: Vec<HeaderItem> = order[..k].to_vec();
+    HeaderPlan {
+        shown: items.into_iter().filter(|i| !folded.contains(i)).collect(),
+        add_more: k > 0 && !has_more,
+        folded,
+    }
+}
+
+/// `menu` with `entries` added (after a separator when it has items).
+/// `folded` header controls as More's entries, in fold order, each doing
+/// what its button did (`side_pane_open`: the side pane's label now).
+fn folded_entries(
+    folded: &[HeaderItem],
+    side_pane_open: bool,
+    l10n: &crate::l10n::L10n,
+) -> Vec<(String, Box<dyn gpui_kit::Action>)> {
+    folded
+        .iter()
+        .filter_map(|item| match item {
+            HeaderItem::Computer => Some((
+                l10n.computer_title(),
+                Box::new(crate::actions::OpenComputer) as Box<dyn gpui_kit::Action>,
+            )),
+            HeaderItem::SidePane => Some((
+                if side_pane_open {
+                    l10n.desktop_menu_hide_side_pane()
+                } else {
+                    l10n.desktop_menu_show_side_pane()
+                },
+                Box::new(crate::actions::ToggleSidePane) as Box<dyn gpui_kit::Action>,
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+fn with_entries(
+    menu: gpui_kit::component::native_menu::NativeMenu,
+    entries: &[(String, Box<dyn gpui_kit::Action>)],
+) -> gpui_kit::component::native_menu::NativeMenu {
+    if entries.is_empty() {
+        return menu;
+    }
+    let menu = if menu.is_empty() {
+        menu
+    } else {
+        menu.separator()
+    };
+    entries.iter().fold(menu, |m, (label, action)| {
+        m.menu(label.clone(), action.boxed_clone())
+    })
+}
+
+/// The header's trailing controls for `s` (`v3-chat-light`): the
+/// situational buttons, then the glass pair 14 from the edge.
+fn header_items(s: &HeaderState) -> Vec<HeaderItem> {
+    let mut items = vec![];
+    if s.live_down {
+        items.push(HeaderItem::LiveConnection);
+    }
+    if s.chat_open && !s.read_only && s.computer {
+        items.push(HeaderItem::Computer);
+    }
+    if s.side_pane {
+        items.push(HeaderItem::SidePane);
+    }
+    items.push(if !s.chat_open {
+        HeaderItem::Pair(PairSecond::NewChatMenu)
+    } else if s.temporary {
+        HeaderItem::Pair(PairSecond::SaveChat)
+    } else if s.read_only && !s.exports {
+        HeaderItem::NewChat
+    } else {
+        HeaderItem::Pair(PairSecond::More)
+    });
+    items
 }
 
 impl ChatPane {
@@ -4823,6 +5432,17 @@ impl ChatPane {
             None => Some(at),
         };
         cx.notify();
+    }
+
+    /// Closes the Live Updates popover, if the last frame drew it; says
+    /// whether it did. Focus stays where it is.
+    pub fn close_live(&mut self, cx: &mut Context<Self>) -> bool {
+        if !std::mem::take(&mut self.live_drawn) {
+            return false;
+        }
+        self.live_anchor = None;
+        cx.notify();
+        true
     }
 
     /// The Live Updates popover, under its toolbar item, while open.
@@ -4942,6 +5562,241 @@ fn retitled(was: &Option<(String, String)>, now: &Option<(String, String)>) -> O
 }
 
 #[cfg(test)]
+mod header_tests {
+    use super::{
+        HeaderItem, HeaderState, PairSecond, header_items, picker_left, title_block_label,
+        transcript_top_inset,
+    };
+
+    /// The transcript's content clears what floats over it: the header
+    /// (less the first row's own 4 pt of room) with Find closed, the Find
+    /// bar's bottom (52 + 40 = 92 at Standard) with it open.
+    #[test]
+    fn the_transcript_clears_the_find_bars_bottom() {
+        assert_eq!(transcript_top_inset(52., false), 48.);
+        assert_eq!(transcript_top_inset(52., true), 92.);
+        assert_eq!(transcript_top_inset(56., true), 96.);
+    }
+
+    /// The model picker hangs from the title block where the pane has room,
+    /// and moves in to stay inside it where it has not (a 420 pt pane
+    /// beside the side pane, the sidebar hidden).
+    #[test]
+    fn the_model_picker_stays_inside_the_chat_pane() {
+        assert_eq!(picker_left(126., 1000., 320.), 126.);
+        assert_eq!(picker_left(126., 420., 320.), 420. - 320. - 8.);
+        // Narrower than the picker: from the pane's leading edge.
+        assert_eq!(picker_left(54., 240., 320.), 8.);
+        // Not laid out yet: as hung.
+        assert_eq!(picker_left(54., 0., 320.), 54.);
+    }
+
+    /// At the narrowest pane (444) on each platform's chrome, both
+    /// densities: Computer, then the side pane, fold into More where the
+    /// header has no room for them; Live Updates and the pair never do;
+    /// what stays fits beside the title block at its least.
+    #[test]
+    fn a_narrow_chat_header_folds_computer_then_the_side_pane_into_more() {
+        use conduit_components::chrome::{ButtonLayout, ChromeStyle, Rooms};
+        use conduit_components::theme::{Density, Metrics};
+        use conduit_components::views::shell::header;
+        let busy = HeaderState {
+            live_down: true,
+            computer: true,
+            side_pane: true,
+            ..plain()
+        };
+        let rooms =
+            |style: ChromeStyle, buttons: &ButtonLayout| Rooms::of(style, buttons, true, true).end;
+        for (platform, end) in [
+            ("Mac", header::EDGE),
+            (
+                "Windows",
+                header::EDGE + rooms(ChromeStyle::Windows, &ButtonLayout::windows()),
+            ),
+            (
+                "GNOME",
+                header::EDGE + rooms(ChromeStyle::Gnome, &ButtonLayout::gnome()),
+            ),
+        ] {
+            for density in [Density::Standard, Density::Comfortable] {
+                let m = Metrics::for_density(density);
+                let plan = super::fold_header(header_items(&busy), 444., header::EDGE, end, &m);
+                let what = format!("{platform} {density:?}");
+                // Fold order, and never the warning or the pair.
+                let order = [HeaderItem::Computer, HeaderItem::SidePane];
+                assert_eq!(plan.folded, order[..plan.folded.len()].to_vec(), "{what}");
+                // More offers what folded, as the buttons read, in that order.
+                let l10n = crate::l10n::L10n::new("en");
+                let entries: Vec<String> = super::folded_entries(&plan.folded, false, &l10n)
+                    .into_iter()
+                    .map(|(label, _)| label)
+                    .collect();
+                let labels = [l10n.computer_title(), l10n.desktop_menu_show_side_pane()];
+                assert_eq!(entries, labels[..plan.folded.len()].to_vec(), "{what}");
+                assert!(plan.shown.contains(&HeaderItem::LiveConnection), "{what}");
+                assert!(
+                    plan.shown.contains(&HeaderItem::Pair(PairSecond::More)),
+                    "{what}"
+                );
+                assert!(!plan.add_more, "{what}: the pair has More");
+                // What stays fits beside the title at its least.
+                let room = 444.
+                    - header::EDGE
+                    - end
+                    - (m.glass_button + header::TITLE_GAP)
+                    - header::TITLE_MIN
+                    - header::TITLE_GAP;
+                let widths: Vec<f32> = plan
+                    .shown
+                    .iter()
+                    .map(|i| match i {
+                        HeaderItem::Pair(_) => 2. * m.glass_button - 4.,
+                        _ => m.glass_button,
+                    })
+                    .collect();
+                let used =
+                    widths.iter().sum::<f32>() + header::TRAILING_GAP * (widths.len() - 1) as f32;
+                assert!(used <= room + 0.5, "{what}: {used} in {room}");
+            }
+        }
+        // Windows' caption buttons leave no room: both fold there.
+        let m = Metrics::for_density(Density::Standard);
+        let windows = header::EDGE + rooms(ChromeStyle::Windows, &ButtonLayout::windows());
+        let plan = super::fold_header(header_items(&busy), 444., header::EDGE, windows, &m);
+        assert_eq!(
+            plan.folded,
+            vec![HeaderItem::Computer, HeaderItem::SidePane]
+        );
+        // The same header wide again: nothing stays folded.
+        let plan = super::fold_header(header_items(&busy), 1000., header::EDGE, windows, &m);
+        assert!(plan.folded.is_empty());
+        // A temporary chat's header has no More: folding adds one.
+        let temporary = HeaderState {
+            temporary: true,
+            ..busy
+        };
+        let plan = super::fold_header(header_items(&temporary), 444., header::EDGE, windows, &m);
+        assert!(plan.add_more && !plan.folded.is_empty());
+    }
+
+    /// More's menu comes from the sidebar's row when the chat (or Hermes
+    /// session) has one; without one (opened by id before the list is read,
+    /// after a failed or reset read, another user's chat), the header shows
+    /// its own menu of its folded controls and the chat's commands, so no
+    /// action vanishes.
+    #[test]
+    fn more_falls_back_to_the_headers_own_menu_without_a_sidebar_row() {
+        use super::{MoreMenu, more_menu_route};
+        assert_eq!(more_menu_route(false, true), MoreMenu::Sidebar);
+        assert_eq!(more_menu_route(true, true), MoreMenu::Hermes);
+        assert_eq!(more_menu_route(false, false), MoreMenu::Own);
+        assert_eq!(more_menu_route(true, false), MoreMenu::Own);
+    }
+
+    /// A read-only chat's title block says so, as its model line shows.
+    #[test]
+    fn the_title_block_names_a_read_only_chat_as_such() {
+        assert_eq!(
+            title_block_label("Trip plan", "Model: Kestrel 8B", Some("Read-only")),
+            "Trip plan, Read-only, Model: Kestrel 8B"
+        );
+        assert_eq!(
+            title_block_label("Trip plan", "Model: Kestrel 8B", None),
+            "Trip plan, Model: Kestrel 8B"
+        );
+    }
+
+    fn plain() -> HeaderState {
+        HeaderState {
+            chat_open: true,
+            temporary: false,
+            read_only: false,
+            exports: false,
+            live_down: false,
+            computer: false,
+            side_pane: false,
+        }
+    }
+
+    /// The header's trailing edge (`v3-chat-light`): the glass pair, New
+    /// Chat and More, in every state but another user's chat (no menu to
+    /// offer: New Chat alone). Nothing the old toolbar had is lost: Save
+    /// Chat takes More's place in a temporary chat (as on the phone); a new
+    /// chat's More holds Temporary Chat; Live Updates, Computer and the side
+    /// pane come before the pair while they apply.
+    #[test]
+    fn every_chat_state_keeps_its_header_actions() {
+        assert_eq!(
+            header_items(&plain()),
+            vec![HeaderItem::Pair(PairSecond::More)]
+        );
+        let temporary = HeaderState {
+            temporary: true,
+            ..plain()
+        };
+        assert_eq!(
+            header_items(&temporary),
+            vec![HeaderItem::Pair(PairSecond::SaveChat)]
+        );
+        let new_chat = HeaderState {
+            chat_open: false,
+            ..plain()
+        };
+        assert_eq!(
+            header_items(&new_chat),
+            vec![HeaderItem::Pair(PairSecond::NewChatMenu)]
+        );
+        // Another user's chat with nothing to export: New Chat alone.
+        let shared = HeaderState {
+            read_only: true,
+            ..plain()
+        };
+        assert_eq!(header_items(&shared), vec![HeaderItem::NewChat]);
+        // Another user's chat the core lets this account export: More, for
+        // Export alone (never its Computer).
+        let exportable = HeaderState {
+            read_only: true,
+            exports: true,
+            computer: true,
+            ..plain()
+        };
+        assert_eq!(
+            header_items(&exportable),
+            vec![HeaderItem::Pair(PairSecond::More)]
+        );
+        let busy = HeaderState {
+            live_down: true,
+            computer: true,
+            side_pane: true,
+            ..plain()
+        };
+        assert_eq!(
+            header_items(&busy),
+            vec![
+                HeaderItem::LiveConnection,
+                HeaderItem::Computer,
+                HeaderItem::SidePane,
+                HeaderItem::Pair(PairSecond::More),
+            ]
+        );
+        // Computer is an open chat's own: never in a new or shared one.
+        for state in [
+            HeaderState {
+                computer: true,
+                ..new_chat
+            },
+            HeaderState {
+                computer: true,
+                ..shared
+            },
+        ] {
+            assert!(!header_items(&state).contains(&HeaderItem::Computer));
+        }
+    }
+}
+
+#[cfg(test)]
 mod title_tests {
     use super::retitled;
 
@@ -5006,6 +5861,56 @@ struct Waiting {
 
 /// The composer's place at the bottom of the chat column, with toasts and
 /// a card (an approval) docked above it.
+/// Measures the floating composer (and what docks on it) as laid out and
+/// gives its height to the transcript, which keeps its end that far up;
+/// a change asks for the next frame, which redraws the transcript.
+fn composer_room_probe(transcript: &gpui_kit::Entity<Transcript>, cx: &App) -> AnyElement {
+    let room = transcript.read(cx).composer_room();
+    let transcript = transcript.downgrade();
+    gpui_kit::canvas(
+        move |bounds, window, cx| {
+            let height = f32::from(bounds.size.height);
+            if (room.get() - height).abs() > 0.5 {
+                room.set(height);
+                let _ = transcript.update(cx, |_, cx| cx.notify());
+                // Measured in prepaint: a notify now schedules nothing, so
+                // ask for the frame that draws the transcript with it.
+                window.request_animation_frame();
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
+/// How far above the middle of the empty chat its words sit (its optical
+/// centre, as `v3-new-chat-light` places them).
+const EMPTY_LIFT: f32 = 24.;
+
+/// An empty chat's words (SPEC: "Start Chatting" at body size in the
+/// tertiary tone), a heading for VoiceOver as the greeting was.
+fn empty_chat_words(text: String, t: &conduit_components::theme::ConduitTheme) -> AnyElement {
+    conduit_components::views::kit::heading(
+        "greeting",
+        text,
+        1,
+        t.metrics.body,
+        gpui_kit::FontWeight::NORMAL,
+        t.roles.text_faint,
+    )
+    .debug_selector(|| "empty-chat".into())
+    .text_center()
+    .into_any_element()
+}
+
+/// How much wider than the transcript's column the composer capsule is
+/// (SPEC: 728 against 720).
+const COMPOSER_OVERHANG: f32 = 8.;
+
 fn composer_dock(
     toasts: Option<AnyElement>,
     docked: Option<AnyElement>,
@@ -5023,7 +5928,9 @@ fn composer_dock(
         .child(
             div()
                 .w_full()
-                .max_w(px(column + 40.))
+                // SPEC: the capsule is 728 wide (the 760 composer column
+                // less 16 a side), centred; 8 wider than the transcript.
+                .max_w(px(column + COMPOSER_OVERHANG))
                 .flex()
                 .flex_col()
                 // The card brings its own gap (it opens and closes with it),
@@ -5082,18 +5989,65 @@ fn show_chat_menu(
         return;
     };
     let sidebar = view.read(cx).sidebar.clone();
-    let leading = view.read(cx).chat_pane.read(cx).more_menu_items(cx);
-    // A Hermes session's chat: its session's commands.
-    if let Some(session) = crate::stores::navigation::hermes_session_of(&chat_id) {
-        let session = session.to_string();
-        sidebar.update(cx, |s, cx| {
-            s.hermes_context_menu(&session, leading, position, window, cx)
-        });
-        return;
+    // What the header folded (from its narrow width), then the chat's own
+    // commands.
+    let pane = view.read(cx).chat_pane.clone();
+    let mut leading = pane.read(cx).folded_menu_items(cx);
+    leading.extend(pane.read(cx).more_menu_items(cx));
+    let hermes = crate::stores::navigation::hermes_session_of(&chat_id).map(str::to_string);
+    let stores = view.read(cx).stores.clone();
+    let listed = match &hermes {
+        Some(session) => stores.areas.read(cx).hermes_session(session).is_some(),
+        None => stores.chat_list.read(cx).find(&chat_id).is_some(),
+    };
+    match more_menu_route(hermes.is_some(), listed) {
+        // A Hermes session's chat: its session's commands.
+        MoreMenu::Hermes => sidebar.update(cx, |s, cx| {
+            s.hermes_context_menu(
+                hermes.as_deref().unwrap_or_default(),
+                leading,
+                position,
+                window,
+                cx,
+            )
+        }),
+        MoreMenu::Sidebar => sidebar.update(cx, |s, cx| {
+            s.context_menu_with(&chat_id, leading, position, window, cx)
+        }),
+        // No row to build from: the header's own entries, and Export for
+        // another user's chat (from its detail).
+        MoreMenu::Own => {
+            leading.extend(pane.read(cx).unlisted_export_items(cx));
+            if !leading.is_empty() {
+                with_entries(
+                    gpui_kit::component::native_menu::NativeMenu::new(),
+                    &leading,
+                )
+                .show(position, window, cx);
+            }
+        }
     }
-    sidebar.update(cx, |s, cx| {
-        s.context_menu_with(&chat_id, leading, position, window, cx)
-    });
+}
+
+/// Where More's menu comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MoreMenu {
+    /// The sidebar's menu for the chat's row, with the header's entries.
+    Sidebar,
+    /// The sidebar's menu for the Hermes session, with the header's entries.
+    Hermes,
+    /// The header's own entries alone: the sidebar has no row to build from.
+    Own,
+}
+
+/// More's menu for a chat that is a Hermes session or not, `listed` in the
+/// sidebar or not.
+fn more_menu_route(hermes_session: bool, listed: bool) -> MoreMenu {
+    match (hermes_session, listed) {
+        (_, false) => MoreMenu::Own,
+        (true, true) => MoreMenu::Hermes,
+        (false, true) => MoreMenu::Sidebar,
+    }
 }
 
 #[cfg(test)]
@@ -5131,7 +6085,88 @@ mod tests {
         assert_eq!(at(60, true).1, at(60, false).1);
     }
 
+    /// The composer's measured height reaches the transcript on the frame
+    /// after it changes, with no other event: measuring it in prepaint
+    /// asks for that frame (a notify there alone waits for some other
+    /// redraw).
+    mod composer_room {
+        use std::rc::Rc;
+
+        use conduit_components::theme::{ConduitTheme, DesignPrefs, install};
+        use gpui_kit::prelude::*;
+        use gpui_kit::{Entity, TestAppContext, div, point, px, size};
+
+        use crate::l10n::L10n;
+        use crate::stores::chat::{ChatStore, Subscribe};
+        use crate::stores::rpc::fake::FakeDaemon;
+        use crate::views::chat::rows::{RowHost, RowSink};
+        use crate::views::chat::transcript::Transcript;
+
+        struct Dock(Entity<Transcript>, f32);
+
+        impl Render for Dock {
+            fn render(
+                &mut self,
+                _: &mut gpui_kit::Window,
+                cx: &mut gpui_kit::Context<Self>,
+            ) -> impl IntoElement {
+                div()
+                    .relative()
+                    .w(px(300.))
+                    .h(px(self.1))
+                    .child(super::super::composer_room_probe(&self.0, cx))
+            }
+        }
+
+        #[gpui_kit::test]
+        fn a_change_in_the_composers_height_asks_for_the_next_frame(cx: &mut TestAppContext) {
+            cx.update(|cx| {
+                gpui_kit::init(cx);
+                install(
+                    ConduitTheme::new("conduit", false, DesignPrefs::default(), gpui_kit::black()),
+                    cx,
+                );
+                cx.set_global(L10n::new("en"));
+                cx.set_global(conduit_components::Strings::default());
+            });
+            let daemon = FakeDaemon::new();
+            let subscribe: Subscribe = Rc::new(|_, _| {});
+            let rpc = daemon.rpc();
+            let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+            let host = RowHost {
+                store: store.downgrade(),
+                pane: RowSink::None,
+                server_id: None,
+                composer: None,
+            };
+            let transcript = cx.new(|cx| Transcript::new(store.clone(), host, cx));
+            let cx = cx.add_empty_window();
+            let draw = |height: f32, cx: &mut gpui_kit::VisualTestContext| {
+                let dock = Dock(transcript.clone(), height);
+                cx.draw(
+                    point(px(0.), px(0.)),
+                    size(px(300.), px(400.)),
+                    move |_, cx| cx.new(|_| dock).into_any_element(),
+                );
+                cx.update(|window, cx| window.simulate_next_frame(cx))
+            };
+            let room = |cx: &mut gpui_kit::VisualTestContext| {
+                transcript.read_with(cx, |t, _| t.composer_room().get())
+            };
+
+            assert!(draw(60., cx) > 0, "no frame asked for the first height");
+            assert_eq!(room(cx), 60.);
+            assert_eq!(draw(60., cx), 0, "a frame asked with nothing changed");
+            // The composer grows a line.
+            assert!(draw(80., cx) > 0, "no frame asked when it grew");
+            assert_eq!(room(cx), 80.);
+        }
+    }
+
     mod pane {
+        mod live_escape;
+        mod picker;
+        mod reading_order;
         use conduit_protocol::methods;
         use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
@@ -5147,6 +6182,11 @@ mod tests {
             cx: &mut TestAppContext,
         ) -> (FakeDaemon, Stores, Entity<ChatPane>, &mut VisualTestContext) {
             let daemon = FakeDaemon::new();
+            // The core's verdict for the bench's model: its files go to
+            // Open WebUI.
+            daemon.on::<methods::ComposerOptions>(|_| {
+                Ok(serde_json::json!({"attachmentRoute": {"destination": "openWebUi"}}))
+            });
             // Each chat's list answers with a model to name.
             daemon.returns::<methods::ModelsList>(conduit_protocol::ModelList {
                 models: vec![conduit_protocol::ModelSummary {
@@ -6509,6 +7549,33 @@ mod tests {
             assert!(saves[0].get("ops").is_none(), "{:?}", saves[0]);
         }
 
+        /// Review (4873416462): a fresh request's content replaces the
+        /// composition, and the daemon lets go of the files it held for the
+        /// one it replaced.
+        #[gpui_kit::test]
+        fn a_fresh_composition_lets_go_of_the_files_held_for_the_last(cx: &mut TestAppContext) {
+            let (daemon, _stores, pane, vcx) = bench(cx);
+            pane.update_in(vcx, |p, window, cx| {
+                p.composer_store.update(cx, |s, _| {
+                    s.attachments
+                        .push(crate::stores::composer::Attachment::held_for_test(
+                            7,
+                            "Tide table.txt",
+                            "direct-local:held-7",
+                        ));
+                });
+                p.composer
+                    .update(cx, |c, cx| c.start_fresh("Fresh words", window, cx));
+            });
+            vcx.run_until_parked();
+            let released: Vec<_> = daemon
+                .calls::<methods::FilesReleaseHeld>()
+                .iter()
+                .map(|c| c["ids"].clone())
+                .collect();
+            assert_eq!(released, [serde_json::json!(["direct-local:held-7"])]);
+        }
+
         #[gpui_kit::test]
         fn words_from_the_core_land_only_in_the_composition_given_them(cx: &mut TestAppContext) {
             let (_daemon, _stores, pane, vcx) = bench(cx);
@@ -6945,302 +8012,58 @@ mod tests {
             assert_eq!(daemon.calls::<methods::PromptsRender>().len(), renders);
         }
 
-        #[gpui_kit::test]
-        fn a_failed_first_send_keeps_its_files(cx: &mut TestAppContext) {
-            let (daemon, _stores, pane, vcx) = bench(cx);
-            daemon.on::<methods::TurnsSend>(|_| {
-                Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
-            });
-            pane.update_in(vcx, |p, window, cx| {
-                p.composer_store
-                    .update(cx, |c, _| c.attachments.push(uploaded("plan.pdf")));
-                p.send_text("Read this".into(), vec![], window, cx);
-            });
-            assert!(
-                attachment_names(&pane, vcx).is_empty(),
-                "taken for the send"
-            );
-            vcx.run_until_parked();
-            assert_eq!(attachment_names(&pane, vcx), vec!["plan.pdf".to_string()]);
-        }
+        mod compare_refusals;
+        mod files;
+        mod settings;
 
+        /// The header's More › Temporary Chat in a new chat (it replaced the
+        /// toolbar's clock): it flips this chat's temporary state whatever
+        /// "temporary by default" says, and keeps the chat, its folder and
+        /// its draft; it never opens another chat.
         #[gpui_kit::test]
-        fn the_settings_offer_is_asked_again_after_a_failure_and_per_account(
-            cx: &mut TestAppContext,
-        ) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            daemon.returns::<methods::ModelsList>(
-                serde_json::from_value(serde_json::json!({
-                    "models": [{"id": "m", "name": "M"}], "selectedId": "m"
-                }))
-                .unwrap(),
-            );
-            daemon.returns::<methods::ComposerOptions>(Default::default());
-            daemon.once::<methods::ChatSettingsGet>(Err(conduit_daemon::protocol::error(
-                "rpc.daemonUnavailable",
-                "reconnecting",
-            )));
-            daemon.returns::<methods::ChatSettingsGet>(
-                serde_json::from_value(serde_json::json!({
-                    "entry": "editor",
-                    "systemPrompt": {"key": "system", "kind": "text"}
-                }))
-                .unwrap(),
-            );
-            daemon.returns::<methods::ValvesTargets>(Default::default());
-            pane.update(vcx, |p, cx| {
-                p.composer_store.update(cx, |c, cx| c.refresh_models(cx))
-            });
-            vcx.run_until_parked();
-            assert!(!pane.read_with(vcx, |p, _| p.settings_offer.chat_settings));
-            // The composer changes again (a reconnect lists the models): the
-            // failed question is asked again.
-            pane.update(vcx, |p, cx| {
-                p.composer_store.update(cx, |_, cx| cx.notify())
-            });
-            vcx.run_until_parked();
-            assert!(pane.read_with(vcx, |p, _| p.settings_offer.chat_settings));
-            let asked = daemon.calls::<methods::ChatSettingsGet>().len();
-            // Another account with the same model id: asked again, for it.
-            switch_account(&stores, vcx);
-            vcx.run_until_parked();
-            assert!(daemon.calls::<methods::ChatSettingsGet>().len() > asked);
-        }
-
-        #[gpui_kit::test]
-        fn a_first_send_made_after_moving_on_takes_its_settings_with_it(cx: &mut TestAppContext) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            daemon.returns::<methods::TurnsSend>(
-                serde_json::from_value(serde_json::json!({
-                    "chatId": "c1", "userMessageId": "m1", "assistantMessageId": "a1"
-                }))
-                .unwrap(),
-            );
-            let held = daemon.hold::<methods::TurnsSend>();
-            pane.update_in(vcx, |p, window, cx| {
-                p.composer_store.update(cx, |c, cx| {
-                    c.set_draft_params(serde_json::json!({"temperature": 0.3}), cx)
-                });
-                p.send_text("Plan the trip".into(), vec![], window, cx);
-            });
-            // The user goes to a temporary chat before the chat is made.
-            stores.navigation.update(vcx, |n, cx| n.new_chat(true, cx));
-            vcx.run_until_parked();
-            drop(held);
-            vcx.run_until_parked();
-            assert!(
-                pane.read_with(vcx, |p, cx| p
-                    .composer_store
-                    .read(cx)
-                    .draft_params
-                    .is_null()),
-                "the next new chat takes the made one's settings"
-            );
-        }
-
-        #[gpui_kit::test]
-        fn a_temporary_chats_settings_saved_after_it_was_made_reach_no_next_chat(
-            cx: &mut TestAppContext,
-        ) {
-            use crate::views::chat_settings::ChatSettingsSheet;
-            let (daemon, stores, pane, vcx) = bench(cx);
-            daemon.returns::<methods::ModelsList>(
-                serde_json::from_value(serde_json::json!({
-                    "models": [{"id": "m", "name": "M"}], "selectedId": "m"
-                }))
-                .unwrap(),
-            );
-            daemon.returns::<methods::ComposerOptions>(Default::default());
-            daemon.returns::<methods::ValvesTargets>(Default::default());
-            let state: conduit_protocol::ChatSettingsState =
-                serde_json::from_value(serde_json::json!({
-                    "entry": "editor", "advanced": true,
-                    "canEditSystemPrompt": true, "canEditParameters": true,
-                    "systemPrompt": {"key": "system", "kind": "text", "mode": "inherit"},
-                    "parameters": [{"key": "temperature", "kind": "decimal", "mode": "custom",
-                                    "text": "0.3", "min": 0.0, "max": 2.0}],
-                    "saved": true, "params": {"top_k": 5}
-                }))
-                .unwrap();
-            daemon.returns::<methods::ChatSettingsGet>(state.clone());
-            daemon.returns::<methods::ChatSettingsCheck>(state.clone());
-            daemon.returns::<methods::ChatSettingsSave>(state);
-            daemon.returns::<methods::TurnsSend>(
-                serde_json::from_value(serde_json::json!({
-                    "chatId": "local:t1", "userMessageId": "m1", "assistantMessageId": "a1"
-                }))
-                .unwrap(),
-            );
-            pane.update(vcx, |p, cx| {
-                p.composer_store.update(cx, |c, cx| c.refresh_models(cx))
-            });
-            stores.navigation.update(vcx, |n, cx| n.new_chat(true, cx));
-            vcx.run_until_parked();
-            pane.update_in(vcx, |p, window, cx| p.open_chat_settings(window, cx));
-            vcx.run_until_parked();
-            let sheet = vcx
-                .update(|_, cx| crate::views::sheet::current::<ChatSettingsSheet>(cx))
-                .expect("Chat Settings opens on a temporary new chat");
-            vcx.update(|window, cx| sheet.update(cx, |s, cx| s.inherit("temperature", window, cx)));
-            vcx.executor()
-                .advance_clock(std::time::Duration::from_millis(200));
-            vcx.run_until_parked();
-            // Its first message goes and the temporary chat is made.
-            let held = daemon.hold::<methods::TurnsSend>();
-            pane.update_in(vcx, |p, window, cx| {
-                p.send_text("Plan the trip".into(), vec![], window, cx)
-            });
-            drop(held);
-            vcx.run_until_parked();
-            // Saved now, then another temporary new chat.
-            vcx.update(|window, cx| sheet.update(cx, |s, cx| s.save(window, cx)));
-            vcx.run_until_parked();
-            vcx.update(|_, cx| crate::views::sheet::dismiss(cx));
-            stores.navigation.update(vcx, |n, cx| n.new_chat(true, cx));
-            vcx.run_until_parked();
-            assert!(
-                pane.read_with(vcx, |p, cx| p
-                    .composer_store
-                    .read(cx)
-                    .draft_params
-                    .is_null()),
-                "the made chat's settings went out with the next new chat"
-            );
-        }
-
-        #[gpui_kit::test]
-        fn chat_settings_saved_after_the_chat_was_made_land_on_no_other_draft(
-            cx: &mut TestAppContext,
-        ) {
-            use crate::views::chat_settings::ChatSettingsSheet;
-            let (daemon, stores, pane, vcx) = bench(cx);
-            daemon.returns::<methods::ModelsList>(
-                serde_json::from_value(serde_json::json!({
-                    "models": [{"id": "m", "name": "M"}], "selectedId": "m"
-                }))
-                .unwrap(),
-            );
-            daemon.returns::<methods::ComposerOptions>(Default::default());
-            daemon.returns::<methods::ValvesTargets>(Default::default());
-            let state: conduit_protocol::ChatSettingsState =
-                serde_json::from_value(serde_json::json!({
-                    "entry": "editor", "advanced": true,
-                    "canEditSystemPrompt": true, "canEditParameters": true,
-                    "systemPrompt": {"key": "system", "kind": "text", "mode": "inherit"},
-                    "parameters": [{"key": "temperature", "kind": "decimal", "mode": "custom",
-                                    "text": "0.3", "min": 0.0, "max": 2.0}],
-                    "saved": true, "params": {"top_k": 5}
-                }))
-                .unwrap();
-            daemon.returns::<methods::ChatSettingsGet>(state.clone());
-            daemon.returns::<methods::ChatSettingsCheck>(state.clone());
-            daemon.returns::<methods::ChatSettingsSave>(state);
-            daemon.returns::<methods::TurnsSend>(
-                serde_json::from_value(serde_json::json!({
-                    "chatId": "c1", "userMessageId": "m1", "assistantMessageId": "a1"
-                }))
-                .unwrap(),
-            );
-            pane.update(vcx, |p, cx| {
-                p.composer_store.update(cx, |c, cx| c.refresh_models(cx))
-            });
-            vcx.run_until_parked();
-            let open_sheet = |vcx: &mut VisualTestContext| {
-                pane.update_in(vcx, |p, window, cx| p.open_chat_settings(window, cx));
-                vcx.run_until_parked();
-                vcx.update(|_, cx| crate::views::sheet::current::<ChatSettingsSheet>(cx))
-            };
-            // Chat Settings on the new chat, with an edit to save.
-            let sheet = open_sheet(vcx).expect("Chat Settings opens on a new chat");
-            vcx.update(|window, cx| sheet.update(cx, |s, cx| s.inherit("temperature", window, cx)));
-            vcx.executor()
-                .advance_clock(std::time::Duration::from_millis(200));
-            vcx.run_until_parked();
-            // The first message goes and its chat is made and opened.
-            let held = daemon.hold::<methods::TurnsSend>();
-            pane.update_in(vcx, |p, window, cx| {
-                p.send_text("Plan the trip".into(), vec![], window, cx)
-            });
-            drop(held);
-            vcx.run_until_parked();
-            // Saved now: the draft it was opened for is gone.
-            vcx.update(|window, cx| sheet.update(cx, |s, cx| s.save(window, cx)));
-            vcx.run_until_parked();
-            vcx.update(|_, cx| crate::views::sheet::dismiss(cx));
-            stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
-            vcx.run_until_parked();
-            assert!(
-                pane.read_with(vcx, |p, cx| p
-                    .composer_store
-                    .read(cx)
-                    .draft_params
-                    .is_null()),
-                "the settings went out with the next, unrelated new chat"
-            );
-            // While a first send is starting, Chat Settings does not open on
-            // its draft.
-            let held = daemon.hold::<methods::TurnsSend>();
-            pane.update_in(vcx, |p, window, cx| {
-                p.send_text("Pack the bags".into(), vec![], window, cx)
-            });
-            assert!(
-                open_sheet(vcx).is_none(),
-                "opened while the first send was starting"
-            );
-            drop(held);
-            vcx.run_until_parked();
-        }
-
-        #[gpui_kit::test]
-        fn a_temporary_new_chat_in_a_folder_is_sent_to_the_folder(cx: &mut TestAppContext) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            daemon.returns::<methods::FoldersDraftModel>(
-                serde_json::from_value(
-                    serde_json::json!({"folderId": "f1", "modelIds": ["trip-model"]}),
-                )
-                .unwrap(),
-            );
-            daemon.returns::<methods::ModelsList>(conduit_protocol::ModelList {
-                models: vec![
-                    serde_json::from_value(serde_json::json!({"id": "base", "name": "Base"}))
-                        .unwrap(),
-                    serde_json::from_value(
-                        serde_json::json!({"id": "trip-model", "name": "Trip Model"}),
-                    )
+        fn more_temporary_chat_toggles_this_new_chat_with_either_default(cx: &mut TestAppContext) {
+            for default in [false, true] {
+                let mut cx = cx.clone();
+                let (daemon, stores, pane, vcx) = bench(&mut cx);
+                daemon.returns::<methods::TurnsSend>(
+                    serde_json::from_value(serde_json::json!({
+                        "chatId": "c1", "userMessageId": "m1", "assistantMessageId": "a1"
+                    }))
                     .unwrap(),
-                ],
-                selected_id: Some("base".into()),
-                ..Default::default()
-            });
-            daemon.returns::<methods::TurnsSend>(
-                serde_json::from_value(serde_json::json!({
-                    "chatId": "c1", "userMessageId": "m1", "assistantMessageId": "a1"
-                }))
-                .unwrap(),
-            );
-            pane.update(vcx, |p, cx| {
-                p.composer_store.update(cx, |c, cx| {
-                    c.prefs.temporary_by_default = true;
-                    c.refresh_models(cx);
-                })
-            });
-            stores
-                .navigation
-                .update(vcx, |n, cx| n.new_chat_in_folder("f1".into(), cx));
-            vcx.run_until_parked();
-            assert!(pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary));
-            pane.update_in(vcx, |p, window, cx| {
-                p.send_text("Plan the trip".into(), vec![], window, cx)
-            });
-            vcx.run_until_parked();
-            let sent = daemon.calls::<methods::TurnsSend>();
-            assert_eq!(sent.len(), 1);
-            assert_eq!(sent[0]["temporary"], true);
-            assert_eq!(
-                sent[0]["folderId"], "f1",
-                "the folder's prompt and knowledge were left out"
-            );
-            assert_eq!(sent[0]["model"], "trip-model", "not the folder's model");
+                );
+                pane.update(vcx, |p, cx| {
+                    p.composer_store.update(cx, |c, cx| {
+                        c.prefs.temporary_by_default = default;
+                        c.refresh_models(cx);
+                    })
+                });
+                stores
+                    .navigation
+                    .update(vcx, |n, cx| n.new_chat_in_folder("f1".into(), cx));
+                vcx.run_until_parked();
+                assert_eq!(
+                    pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary),
+                    default
+                );
+                pane.update(vcx, |p, cx| p.toggle_temporary(cx));
+                vcx.run_until_parked();
+                assert_eq!(
+                    pane.read_with(vcx, |p, cx| p.composer.read(cx).temporary),
+                    !default,
+                    "default {default}: the item did not flip this chat"
+                );
+                pane.update_in(vcx, |p, window, cx| {
+                    p.send_text("Plan the trip".into(), vec![], window, cx)
+                });
+                vcx.run_until_parked();
+                let sent = daemon.calls::<methods::TurnsSend>();
+                assert_eq!(sent.len(), 1, "default {default}");
+                assert_eq!(sent[0]["temporary"], !default, "default {default}");
+                assert_eq!(
+                    sent[0]["folderId"], "f1",
+                    "default {default}: the item left the folder's new chat"
+                );
+            }
         }
 
         /// The composer's Temporary switch on a folder's new chat keeps the
@@ -7498,6 +8321,166 @@ mod tests {
             assert_eq!(composer_text(&pane, vcx), "");
         }
 
+        /// The rule's inputs come from what the chat's detail and its
+        /// session say: a temporary chat has none of its own items; a
+        /// Hermes chat lists its session's commands as the session list has
+        /// it (pinned and unread here), its Context & Usage and its export.
+        #[gpui_kit::test]
+        fn the_open_chats_more_items_follow_its_detail(cx: &mut TestAppContext) {
+            use super::super::more_items::MoreItem;
+            let (daemon, stores, pane, vcx) = bench(cx);
+            let mut temporary = chat_a(serde_json::json!([]));
+            let mut hermes = chat_a(serde_json::json!([]));
+            if let Some(d) = temporary.chat.as_mut() {
+                d.temporary = true;
+            }
+            if let Some(d) = hermes.chat.as_mut() {
+                d.hermes = Some(
+                    serde_json::from_value(serde_json::json!({
+                        "sessionId": "s1", "readOnly": false, "owner": ""
+                    }))
+                    .unwrap(),
+                );
+                d.abilities.hermes_context = true;
+                d.abilities.export = true;
+            }
+            stores.areas.update(vcx, |a, cx| {
+                a.adopt_hermes(
+                    serde_json::from_value(serde_json::json!({
+                        "sessions": [{"id": "s1", "chatId": "local:hermes_s1",
+                            "title": "Pond plants", "pinned": true, "archived": false,
+                            "hidden": false, "running": false, "unread": true}],
+                        "archived": []
+                    }))
+                    .unwrap(),
+                    cx,
+                )
+            });
+            for (chat, want) in [
+                (temporary, vec![]),
+                (
+                    hermes,
+                    vec![
+                        MoreItem::Unpin,
+                        MoreItem::Archive,
+                        MoreItem::MarkRead,
+                        MoreItem::Rename,
+                        MoreItem::HermesContext,
+                        MoreItem::Export,
+                        MoreItem::Delete,
+                    ],
+                ),
+            ] {
+                daemon.returns::<methods::ChatsGet>(chat);
+                stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+                vcx.run_until_parked();
+                assert_eq!(pane.read_with(vcx, |p, cx| p.more_items(cx)), want);
+                stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+                vcx.run_until_parked();
+            }
+        }
+
+        /// More offers Show Branches… only where the chat's versions can be
+        /// shown (the Chat menu's rule): not in another user's chat, whose
+        /// More is opened for its Export.
+        #[gpui_kit::test]
+        fn show_branches_is_offered_only_where_the_chat_branches(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            let offers = |pane: &Entity<ChatPane>, vcx: &mut VisualTestContext| {
+                pane.read_with(vcx, |p, cx| {
+                    use crate::l10n::ActiveL10n as _;
+                    let label = cx.l10n().desktop_menu_show_branches();
+                    p.more_menu_items(cx).iter().any(|(l, _)| *l == label)
+                })
+            };
+            for branch in [false, true] {
+                let mut chat = chat_a(serde_json::json!([]));
+                if let Some(d) = chat.chat.as_mut() {
+                    d.abilities.branch = branch;
+                }
+                daemon.returns::<methods::ChatsGet>(chat);
+                stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+                vcx.run_until_parked();
+                assert_eq!(offers(&pane, vcx), branch, "branch {branch}");
+                stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
+                vcx.run_until_parked();
+            }
+        }
+
+        /// Another user's chat whose sidebar row is not listed (its shared
+        /// folder is closed, or it was opened before the list was read)
+        /// still has More, whose own menu offers Export in both formats:
+        /// the chat's detail says it may be exported.
+        #[gpui_kit::test]
+        fn export_is_offered_without_the_chats_row(cx: &mut TestAppContext) {
+            use crate::views::sidebar::{ChatCommand, ChatMenu};
+            use conduit_protocol::ChatExportFormat;
+            let (daemon, stores, pane, vcx) = bench(cx);
+            let mut chat = chat_a(serde_json::json!([]));
+            if let Some(d) = chat.chat.as_mut() {
+                d.summary.read_only = true;
+                d.summary.menu.export = true;
+            }
+            daemon.returns::<methods::ChatsGet>(chat);
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+            let listed = stores
+                .chat_list
+                .read_with(vcx, |l, _| l.find("chat-a").is_some());
+            assert!(!listed, "the chat has a row in this test");
+            assert_eq!(
+                pane.read_with(vcx, |p, cx| p.read_only_export(cx)),
+                Some("chat-a".to_string()),
+                "Export was not offered"
+            );
+            // Each item is aimed at the chat itself.
+            let items: Vec<ChatMenu> = pane.read_with(vcx, |p, cx| {
+                p.unlisted_export_items(cx)
+                    .iter()
+                    .filter_map(|(_, a)| a.as_any().downcast_ref::<ChatMenu>())
+                    .cloned()
+                    .collect()
+            });
+            let export = |format| ChatMenu {
+                chat_id: "chat-a".into(),
+                command: ChatCommand::Export(format),
+            };
+            assert_eq!(
+                items,
+                [
+                    export(ChatExportFormat::Json),
+                    export(ChatExportFormat::Markdown)
+                ],
+                "More's own menu has no Export"
+            );
+        }
+
+        /// Another user's chat has none of the chat's own commands in More
+        /// (they would fail on it), whatever the pane was offered: an offer
+        /// still held from the chat open before, or one for its own model.
+        #[gpui_kit::test]
+        fn a_read_only_chat_has_none_of_its_own_commands_in_more(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            let mut chat = chat_a(serde_json::json!([]));
+            if let Some(d) = chat.chat.as_mut() {
+                d.summary.read_only = true;
+                d.read_only = true;
+            }
+            daemon.returns::<methods::ChatsGet>(chat);
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+            pane.update(vcx, |p, _| {
+                p.settings_offer.chat_settings = conduit_protocol::ChatSettingsEntry::Editor
+            });
+            let labels = pane.read_with(vcx, |p, cx| {
+                p.more_menu_items(cx)
+                    .into_iter()
+                    .map(|(label, _)| label)
+                    .collect::<Vec<_>>()
+            });
+            assert_eq!(labels, Vec::<String>::new());
+        }
+
         /// Generate Message Pair takes the text at once: a chat opened
         /// meanwhile keeps its own words, and a refused pair gives the text
         /// back to the draft it came from.
@@ -7583,6 +8566,75 @@ mod tests {
         }
 
         /// `chat-a` holding `messages` (JSON), as the daemon answers it.
+        /// Find reopened on a kept query reveals its match below the Find
+        /// bar, not below the header alone: the bar's inset is in place
+        /// before the match is revealed. (A unique question near the top of
+        /// a long chat; Find closed; scrolled to the end; Find reopened.)
+        #[gpui_kit::test]
+        fn find_reopened_on_a_kept_query_reveals_below_the_bar(cx: &mut TestAppContext) {
+            let (daemon, stores, pane, vcx) = bench(cx);
+            vcx.simulate_resize(gpui_kit::size(gpui_kit::px(1000.), gpui_kit::px(600.)));
+            vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+            let mut messages = vec![];
+            for i in 0..40 {
+                messages.push(serde_json::json!({"id": format!("u{i}"), "role": "user",
+                    "content": format!("Question {i}?"), "timestampMs": 2 * i + 1}));
+                messages.push(
+                    serde_json::json!({"id": format!("a{i}"), "role": "assistant",
+                    "content": format!("Answer {i} of many, long enough to take a line."),
+                    "timestampMs": 2 * i + 2, "model": "k"}),
+                );
+            }
+            daemon.returns::<methods::ChatsGet>(chat_a(serde_json::Value::Array(messages)));
+            stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+            vcx.run_until_parked();
+            let redraw = |vcx: &mut VisualTestContext| {
+                for _ in 0..3 {
+                    vcx.update(|window, _| window.refresh());
+                    vcx.run_until_parked();
+                }
+            };
+            redraw(vcx);
+            let transcript =
+                pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().transcript.clone());
+            let list = transcript.read_with(vcx, |t, _| t.list_state().clone());
+            pane.update_in(vcx, |p, window, cx| {
+                p.open_find(window, cx);
+                p.find_input
+                    .update(cx, |s, cx| s.set_value("Question 3?", window, cx));
+            });
+            redraw(vcx);
+            pane.update_in(vcx, |p, window, cx| p.close_find(window, cx));
+            redraw(vcx);
+            let end = transcript.read_with(vcx, |t, _| t.list_state().item_count());
+            list.scroll_to(gpui_kit::ListOffset {
+                item_ix: end,
+                offset_in_item: gpui_kit::px(0.),
+            });
+            redraw(vcx);
+            pane.update_in(vcx, |p, window, cx| p.open_find(window, cx));
+            redraw(vcx);
+            let inset = transcript.read_with(vcx, |t, _| t.top_inset());
+            // Row 6 is "Question 3?"; `bounds_for_item` leaves the list's
+            // top padding (the inset) out.
+            let status = transcript.read_with(vcx, |t, _| t.find_status());
+            let Some(row) = list.bounds_for_item(6) else {
+                panic!(
+                    "the match's row is not in view: scrolled to {:?}, find {status:?}, {end} rows",
+                    list.logical_scroll_top()
+                );
+            };
+            let top = f32::from(row.top()) + inset;
+            let header = conduit_components::views::shell::header::height_for(
+                &vcx.update(|_, cx| conduit_components::ActiveConduitTheme::conduit(&*cx).metrics),
+            );
+            assert!(
+                top >= header + super::super::FIND_BAR_HEIGHT - 0.5,
+                "the match's row at {top}, under the Find bar (it ends at {})",
+                header + super::super::FIND_BAR_HEIGHT
+            );
+        }
+
         fn chat_a(messages: serde_json::Value) -> conduit_protocol::ChatResult {
             serde_json::from_value(serde_json::json!({"chat": {
                 "summary": {"id": "chat-a", "title": "Seed order", "updatedAtMs": 1,
@@ -7660,6 +8712,7 @@ mod tests {
                             )
                         }],
                         tasks: None,
+                        change: None,
                     }),
                     cx,
                 );

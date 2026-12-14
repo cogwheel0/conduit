@@ -10,10 +10,12 @@ import 'channels.dart';
 import 'chat_settings.dart';
 import 'chats.dart';
 import 'composer.dart';
+import 'files.dart';
 import 'computer.dart';
 import 'data.dart';
 import 'dictation.dart';
 import 'direct.dart';
+import 'embeds.dart';
 import 'events.dart';
 import 'handoff.dart';
 import 'handshake.dart';
@@ -29,6 +31,7 @@ import 'mcp_apps.dart';
 import 'memories.dart';
 import 'messages.dart';
 import 'methods.dart';
+import 'spec_types.dart';
 import 'models.dart';
 import 'notes.dart';
 import 'notifications.dart';
@@ -39,7 +42,9 @@ import 'queue.dart';
 import 'recordings.dart';
 import 'servers.dart';
 import 'settings.dart';
+import 'settings_pages.dart';
 import 'system.dart';
+import 'tailscale.dart';
 import 'terminal.dart';
 import 'turns.dart';
 import 'valves.dart';
@@ -51,66 +56,6 @@ import 'voice.dart';
 import 'web_search.dart';
 import 'webhooks.dart';
 import 'workspace.dart';
-
-/// Decodes a JSON object into a DTO: a `fromJson` factory.
-typedef JsonObjectDecoder<T> = T Function(Map<String, dynamic> json);
-
-/// What one RPC method takes and answers with.
-///
-/// [P] and [R] are the DTOs; `void` means the method takes no params (any
-/// `params` it is sent are ignored) or answers with nothing. The daemon
-/// registers its handlers from these, and `tool/generate_rust.dart` reads
-/// them to type the Rust client, so the two cannot disagree about a method.
-final class ConduitMethodSpec<P, R> {
-  const ConduitMethodSpec(this.name, {this.params, this.result});
-
-  /// One of [ConduitMethods].
-  final String name;
-
-  /// Decodes the params; null when the method takes none.
-  final JsonObjectDecoder<P>? params;
-
-  /// Decodes the result; null when the method answers with nothing.
-  final JsonObjectDecoder<R>? result;
-
-  /// The params DTO's name, or null for none.
-  String? get paramsType => params == null ? null : '$P';
-
-  /// The result DTO's name, or null for none.
-  String? get resultType => result == null ? null : '$R';
-
-  @override
-  String toString() =>
-      'ConduitMethodSpec($name, ${paramsType ?? 'none'} -> '
-      '${resultType ?? 'none'})';
-}
-
-/// What one event carries.
-///
-/// [T] is the payload DTO; `void` means the event has no payload (it is
-/// sent as `{}`), and the window refetches whatever it names.
-final class ConduitEventSpec<T> {
-  const ConduitEventSpec(this.name, {this.payload, required this.scoped});
-
-  /// One of [ConduitEvents].
-  final String name;
-
-  /// Decodes the payload; null when the event has none.
-  final JsonObjectDecoder<T>? payload;
-
-  /// Whether the event is published with an [EventEnvelope.scope]: such an
-  /// event reaches only the windows subscribed to that scope. An unscoped
-  /// one reaches every window whose event filter lets it through.
-  final bool scoped;
-
-  /// The payload DTO's name, or null for none.
-  String? get payloadType => payload == null ? null : '$T';
-
-  @override
-  String toString() =>
-      'ConduitEventSpec($name, ${payloadType ?? 'none'}, '
-      '${scoped ? 'scoped' : 'unscoped'})';
-}
 
 /// Every RPC method, with its params and result.
 ///
@@ -378,6 +323,25 @@ abstract final class ConduitMethodSpecs {
     result: AboutInfo.fromJson,
   );
 
+  // settingsPages.*
+
+  static const settingsPagesOpen =
+      ConduitMethodSpec<SettingsPageOpen, SettingsPage>(
+        ConduitMethods.settingsPagesOpen,
+        params: SettingsPageOpen.fromJson,
+        result: SettingsPage.fromJson,
+      );
+  static const settingsPagesAct =
+      ConduitMethodSpec<SettingsPageAct, SettingsPage>(
+        ConduitMethods.settingsPagesAct,
+        params: SettingsPageAct.fromJson,
+        result: SettingsPage.fromJson,
+      );
+  static const settingsPagesLeave = ConduitMethodSpec<SettingsPageRef, void>(
+    ConduitMethods.settingsPagesLeave,
+    params: SettingsPageRef.fromJson,
+  );
+
   // profile.*
 
   static const profileGet = ConduitMethodSpec<void, ProfileDto>(
@@ -427,10 +391,10 @@ abstract final class ConduitMethodSpecs {
     result: ApiKeyValue.fromJson,
   );
   static const profileApiKeyCreate =
-      ConduitMethodSpec<AccountChangeRef, OkResult>(
+      ConduitMethodSpec<AccountChangeRef, ApiKeyCreated>(
         ConduitMethods.profileApiKeyCreate,
         params: AccountChangeRef.fromJson,
-        result: OkResult.fromJson,
+        result: ApiKeyCreated.fromJson,
       );
   static const profileApiKeyDelete =
       ConduitMethodSpec<AccountChangeRef, OkResult>(
@@ -679,6 +643,10 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.chatsLoadMoreArchived,
     result: ChatList.fromJson,
   );
+  static const chatsMarkAllRead = ConduitMethodSpec<void, ChatList>(
+    ConduitMethods.chatsMarkAllRead,
+    result: ChatList.fromJson,
+  );
   static const chatsRefresh = ConduitMethodSpec<void, ChatList>(
     ConduitMethods.chatsRefresh,
     result: ChatList.fromJson,
@@ -687,6 +655,11 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.chatsGet,
     params: ChatRef.fromJson,
     result: ChatResult.fromJson,
+  );
+  static const chatsLoadOlder = ConduitMethodSpec<ChatRef, ChatOlderResult>(
+    ConduitMethods.chatsLoadOlder,
+    params: ChatRef.fromJson,
+    result: ChatOlderResult.fromJson,
   );
   static const chatsSearch =
       ConduitMethodSpec<ChatSearchQuery, ChatSearchResults>(
@@ -886,6 +859,10 @@ abstract final class ConduitMethodSpecs {
     params: ShownChat.fromJson,
     result: OkResult.fromJson,
   );
+  static const chatsOpen = ConduitMethodSpec<void, OpenChat>(
+    ConduitMethods.chatsOpen,
+    result: OpenChat.fromJson,
+  );
   static const chatsSaveTemporary = ConduitMethodSpec<ChatRef, ChatForked>(
     ConduitMethods.chatsSaveTemporary,
     params: ChatRef.fromJson,
@@ -905,6 +882,12 @@ abstract final class ConduitMethodSpecs {
     params: AnswerRef.fromJson,
     result: AnswerText.fromJson,
   );
+  static const messagesCopyText =
+      ConduitMethodSpec<MessageCopyRef, MessageCopyText>(
+        ConduitMethods.messagesCopyText,
+        params: MessageCopyRef.fromJson,
+        result: MessageCopyText.fromJson,
+      );
   static const messagesEditAnswer = ConduitMethodSpec<EditAnswer, ChatResult>(
     ConduitMethods.messagesEditAnswer,
     params: EditAnswer.fromJson,
@@ -1029,6 +1012,12 @@ abstract final class ConduitMethodSpecs {
         params: KnowledgeQuery.fromJson,
         result: KnowledgeList.fromJson,
       );
+  static const composerSetTemporary =
+      ConduitMethodSpec<ComposerTemporary, OkResult>(
+        ConduitMethods.composerSetTemporary,
+        params: ComposerTemporary.fromJson,
+        result: OkResult.fromJson,
+      );
   // drafts.*, queue.*, mentions.*, skills.*, context.*, files.*
 
   static const draftsGet = ConduitMethodSpec<DraftRef, Draft>(
@@ -1072,6 +1061,16 @@ abstract final class ConduitMethodSpecs {
     params: ChatRef.fromJson,
     result: QueueState.fromJson,
   );
+  static const queueRestore = ConduitMethodSpec<QueueDraftRef, QueueState>(
+    ConduitMethods.queueRestore,
+    params: QueueDraftRef.fromJson,
+    result: QueueState.fromJson,
+  );
+  static const queueRemoveFile = ConduitMethodSpec<QueueFileRef, QueueState>(
+    ConduitMethods.queueRemoveFile,
+    params: QueueFileRef.fromJson,
+    result: QueueState.fromJson,
+  );
   static const mentionsSearch = ConduitMethodSpec<ComposerSearch, MentionList>(
     ConduitMethods.mentionsSearch,
     params: ComposerSearch.fromJson,
@@ -1097,6 +1096,11 @@ abstract final class ConduitMethodSpecs {
     ConduitMethods.filesList,
     params: ComposerSearch.fromJson,
     result: ServerFileList.fromJson,
+  );
+  static const filesReleaseHeld = ConduitMethodSpec<HeldFileIds, OkResult>(
+    ConduitMethods.filesReleaseHeld,
+    params: HeldFileIds.fromJson,
+    result: OkResult.fromJson,
   );
 
   static const promptsList = ConduitMethodSpec<void, PromptList>(
@@ -1280,6 +1284,45 @@ abstract final class ConduitMethodSpecs {
         result: WebSearchSettings.fromJson,
       );
 
+  // tailscale.*
+
+  static const tailscaleGet = ConduitMethodSpec<void, TailscaleSnapshotDto>(
+    ConduitMethods.tailscaleGet,
+    result: TailscaleSnapshotDto.fromJson,
+  );
+  static const tailscaleConfigure =
+      ConduitMethodSpec<TailscaleConfigPatchDto, TailscaleSnapshotDto>(
+        ConduitMethods.tailscaleConfigure,
+        params: TailscaleConfigPatchDto.fromJson,
+        result: TailscaleSnapshotDto.fromJson,
+      );
+  static const tailscaleConnect =
+      ConduitMethodSpec<void, TailscaleSnapshotDto>(
+        ConduitMethods.tailscaleConnect,
+        result: TailscaleSnapshotDto.fromJson,
+      );
+  static const tailscaleDisconnect =
+      ConduitMethodSpec<void, TailscaleSnapshotDto>(
+        ConduitMethods.tailscaleDisconnect,
+        result: TailscaleSnapshotDto.fromJson,
+      );
+  static const tailscaleLogout =
+      ConduitMethodSpec<void, TailscaleSnapshotDto>(
+        ConduitMethods.tailscaleLogout,
+        result: TailscaleSnapshotDto.fromJson,
+      );
+  static const tailscaleRefresh =
+      ConduitMethodSpec<void, TailscaleSnapshotDto>(
+        ConduitMethods.tailscaleRefresh,
+        result: TailscaleSnapshotDto.fromJson,
+      );
+  static const tailscaleWebviewProxy =
+      ConduitMethodSpec<TailscaleWebViewProxyRequest, TailscaleWebViewProxyDto>(
+        ConduitMethods.tailscaleWebviewProxy,
+        params: TailscaleWebViewProxyRequest.fromJson,
+        result: TailscaleWebViewProxyDto.fromJson,
+      );
+
   // turns.*
 
   static const turnsSend = ConduitMethodSpec<SendTurn, SendTurnAccepted>(
@@ -1343,11 +1386,12 @@ abstract final class ConduitMethodSpecs {
         params: HandoffAnswer.fromJson,
         result: HandoffAnswered.fromJson,
       );
-  static const turnsRetryQueued = ConduitMethodSpec<QueuedTurnRef, OkResult>(
-    ConduitMethods.turnsRetryQueued,
-    params: QueuedTurnRef.fromJson,
-    result: OkResult.fromJson,
-  );
+  static const turnsRetryQueued =
+      ConduitMethodSpec<QueuedTurnRef, RetryQueuedResult>(
+        ConduitMethods.turnsRetryQueued,
+        params: QueuedTurnRef.fromJson,
+        result: RetryQueuedResult.fromJson,
+      );
   static const turnsRemoveQueued = ConduitMethodSpec<QueuedTurnRef, OkResult>(
     ConduitMethods.turnsRemoveQueued,
     params: QueuedTurnRef.fromJson,
@@ -1403,6 +1447,15 @@ abstract final class ConduitMethodSpecs {
     params: McpAppRef.fromJson,
     result: OkResult.fromJson,
   );
+
+  // embeds.*
+
+  static const embedsDocument =
+      ConduitMethodSpec<EmbedDocumentQuery, EmbedDocument>(
+        ConduitMethods.embedsDocument,
+        params: EmbedDocumentQuery.fromJson,
+        result: EmbedDocument.fromJson,
+      );
 
   // speech.*
 
@@ -1632,6 +1685,12 @@ abstract final class ConduitMethodSpecs {
         params: AdminGroupKey.fromJson,
         result: AdminGroupPermissions.fromJson,
       );
+  static const adminGroupsAccess =
+      ConduitMethodSpec<AdminGroupKey, AdminGroupAccess>(
+        ConduitMethods.adminGroupsAccess,
+        params: AdminGroupKey.fromJson,
+        result: AdminGroupAccess.fromJson,
+      );
   static const adminPermissionsDefaults =
       ConduitMethodSpec<AdminDefaultPermissionsQuery, AdminDefaultPermissions>(
         ConduitMethods.adminPermissionsDefaults,
@@ -1646,6 +1705,24 @@ abstract final class ConduitMethodSpecs {
         ConduitMethods.adminPermissionsSaveDefaults,
         params: AdminDefaultPermissionsEdit.fromJson,
         result: AdminDefaultPermissionsResult.fromJson,
+      );
+  static const adminSettingsGet =
+      ConduitMethodSpec<AdminSettingsQuery, AdminSettings>(
+        ConduitMethods.adminSettingsGet,
+        params: AdminSettingsQuery.fromJson,
+        result: AdminSettings.fromJson,
+      );
+  static const adminSettingsSave =
+      ConduitMethodSpec<AdminSettingsEdit, AdminSettingsResult>(
+        ConduitMethods.adminSettingsSave,
+        params: AdminSettingsEdit.fromJson,
+        result: AdminSettingsResult.fromJson,
+      );
+  static const adminSettingsCheck =
+      ConduitMethodSpec<AdminSettingsEdit, AdminSettingsResult>(
+        ConduitMethods.adminSettingsCheck,
+        params: AdminSettingsEdit.fromJson,
+        result: AdminSettingsResult.fromJson,
       );
   static const adminGroupsCreate =
       ConduitMethodSpec<AdminGroupNew, AdminGroupChangeResult>(
@@ -1677,6 +1754,29 @@ abstract final class ConduitMethodSpecs {
         params: AdminGroupMemberChange.fromJson,
         result: AdminGroupChangeResult.fromJson,
       );
+  static const adminImportPreview =
+      ConduitMethodSpec<AdminImportFile, AdminImportPreview>(
+        ConduitMethods.adminImportPreview,
+        params: AdminImportFile.fromJson,
+        result: AdminImportPreview.fromJson,
+      );
+  static const adminImportRow =
+      ConduitMethodSpec<AdminImportRowKey, AdminImportRowResult>(
+        ConduitMethods.adminImportRow,
+        params: AdminImportRowKey.fromJson,
+        result: AdminImportRowResult.fromJson,
+      );
+  static const adminImportCheck =
+      ConduitMethodSpec<AdminImportRowKey, AdminImportRowResult>(
+        ConduitMethods.adminImportCheck,
+        params: AdminImportRowKey.fromJson,
+        result: AdminImportRowResult.fromJson,
+      );
+  static const adminImportCancel = ConduitMethodSpec<AdminImportKey, OkResult>(
+    ConduitMethods.adminImportCancel,
+    params: AdminImportKey.fromJson,
+    result: OkResult.fromJson,
+  );
   static const adminGroupsRemoveMembers =
       ConduitMethodSpec<AdminGroupMemberChange, AdminGroupChangeResult>(
         ConduitMethods.adminGroupsRemoveMembers,
@@ -2161,6 +2261,11 @@ abstract final class ConduitMethodSpecs {
         params: HermesSessionUpdate.fromJson,
         result: HermesSessions.fromJson,
       );
+  static const hermesMarkAllRead =
+      ConduitMethodSpec<void, HermesMarkedAllRead>(
+        ConduitMethods.hermesMarkAllRead,
+        result: HermesMarkedAllRead.fromJson,
+      );
   static const hermesSessionsContinue =
       ConduitMethodSpec<HermesContinue, HermesSessionDto>(
         ConduitMethods.hermesSessionsContinue,
@@ -2279,6 +2384,37 @@ abstract final class ConduitMethodSpecs {
         ConduitMethods.hermesGatewayModelSet,
         params: HermesGatewayModelSet.fromJson,
         result: HermesGatewayModelChange.fromJson,
+      );
+  static const hermesGatewayFallbacksGet =
+      ConduitMethodSpec<void, HermesGatewayFallbacksDto>(
+        ConduitMethods.hermesGatewayFallbacksGet,
+        result: HermesGatewayFallbacksDto.fromJson,
+      );
+  static const hermesGatewayFallbacksSet =
+      ConduitMethodSpec<
+        HermesGatewayFallbacksSet,
+        HermesGatewayFallbacksChange
+      >(
+        ConduitMethods.hermesGatewayFallbacksSet,
+        params: HermesGatewayFallbacksSet.fromJson,
+        result: HermesGatewayFallbacksChange.fromJson,
+      );
+  static const hermesGatewayTasksGet =
+      ConduitMethodSpec<void, HermesGatewayTasksDto>(
+        ConduitMethods.hermesGatewayTasksGet,
+        result: HermesGatewayTasksDto.fromJson,
+      );
+  static const hermesGatewayTasksSet =
+      ConduitMethodSpec<HermesGatewayTaskSet, HermesGatewayTasksChange>(
+        ConduitMethods.hermesGatewayTasksSet,
+        params: HermesGatewayTaskSet.fromJson,
+        result: HermesGatewayTasksChange.fromJson,
+      );
+  static const hermesGatewayTasksUseMainForAll =
+      ConduitMethodSpec<HermesGatewayTasksReset, HermesGatewayTasksChange>(
+        ConduitMethods.hermesGatewayTasksUseMainForAll,
+        params: HermesGatewayTasksReset.fromJson,
+        result: HermesGatewayTasksChange.fromJson,
       );
   static const hermesJobsRuns = ConduitMethodSpec<HermesJobRef, HermesSessions>(
     ConduitMethods.hermesJobsRuns,
@@ -2537,6 +2673,10 @@ abstract final class ConduitMethodSpecs {
   static const hermesRoomsUnwatch = ConduitMethodSpec<HermesRoomRef, OkResult>(
     ConduitMethods.hermesRoomsUnwatch,
     params: HermesRoomRef.fromJson,
+    result: OkResult.fromJson,
+  );
+  static const hermesRoomsUnlist = ConduitMethodSpec<void, OkResult>(
+    ConduitMethods.hermesRoomsUnlist,
     result: OkResult.fromJson,
   );
   static const hermesRoomsSend =
@@ -2909,6 +3049,9 @@ abstract final class ConduitMethodSpecs {
         settingsQuickPills,
         settingsVoiceProviders,
         settingsAbout,
+        settingsPagesOpen,
+        settingsPagesAct,
+        settingsPagesLeave,
         profileGet,
         profileUpdate,
         profileSetImage,
@@ -2964,8 +3107,10 @@ abstract final class ConduitMethodSpecs {
         chatsList,
         chatsLoadMore,
         chatsLoadMoreArchived,
+        chatsMarkAllRead,
         chatsRefresh,
         chatsGet,
+        chatsLoadOlder,
         chatsSearch,
         chatsMove,
         chatsFolder,
@@ -3004,10 +3149,12 @@ abstract final class ConduitMethodSpecs {
         chatsCompact,
         chatsMarkUnread,
         chatsSetShown,
+        chatsOpen,
         chatsSaveTemporary,
         chatsRunCode,
         messagesDelete,
         messagesAnswerText,
+        messagesCopyText,
         messagesEditAnswer,
         messagesAddPair,
         modelsList,
@@ -3029,6 +3176,7 @@ abstract final class ConduitMethodSpecs {
         accessPrincipals,
         composerOptions,
         composerKnowledge,
+        composerSetTemporary,
         draftsGet,
         draftsSave,
         queueGet,
@@ -3037,11 +3185,14 @@ abstract final class ConduitMethodSpecs {
         queueRemove,
         queueSendNow,
         queueRetry,
+        queueRestore,
+        queueRemoveFile,
         mentionsSearch,
         skillsSearch,
         contextSearch,
         contextFetchUrl,
         filesList,
+        filesReleaseHeld,
         promptsList,
         promptsRender,
         directList,
@@ -3074,6 +3225,13 @@ abstract final class ConduitMethodSpecs {
         mcpReadResource,
         webSearchGet,
         webSearchSet,
+        tailscaleGet,
+        tailscaleConfigure,
+        tailscaleConnect,
+        tailscaleDisconnect,
+        tailscaleLogout,
+        tailscaleRefresh,
+        tailscaleWebviewProxy,
         turnsSend,
         turnsStop,
         turnsRegenerate,
@@ -3095,6 +3253,7 @@ abstract final class ConduitMethodSpecs {
         mcpAppsMessage,
         mcpAppsContext,
         mcpAppsClose,
+        embedsDocument,
         speechGet,
         speechToggle,
         speechPause,
@@ -3133,14 +3292,22 @@ abstract final class ConduitMethodSpecs {
         adminGroupsList,
         adminGroupsGet,
         adminGroupsPermissions,
+        adminGroupsAccess,
         adminPermissionsDefaults,
         adminPermissionsSaveDefaults,
+        adminSettingsGet,
+        adminSettingsSave,
+        adminSettingsCheck,
         adminGroupsCreate,
         adminGroupsUpdate,
         adminGroupsDelete,
         adminGroupsMembers,
         adminGroupsAddMembers,
         adminGroupsRemoveMembers,
+        adminImportPreview,
+        adminImportRow,
+        adminImportCheck,
+        adminImportCancel,
         automationsList,
         automationsLoadMore,
         automationsGet,
@@ -3229,6 +3396,7 @@ abstract final class ConduitMethodSpecs {
         hermesDeleteSession,
         hermesForkSession,
         hermesSessionsUpdate,
+        hermesMarkAllRead,
         hermesSessionsContinue,
         hermesHiddenList,
         hermesHistoryBranch,
@@ -3251,6 +3419,11 @@ abstract final class ConduitMethodSpecs {
         hermesGatewaySettingsSet,
         hermesGatewayModelGet,
         hermesGatewayModelSet,
+        hermesGatewayFallbacksGet,
+        hermesGatewayFallbacksSet,
+        hermesGatewayTasksGet,
+        hermesGatewayTasksSet,
+        hermesGatewayTasksUseMainForAll,
         hermesJobsRuns,
         hermesJobsStop,
         hermesJobsDelivery,
@@ -3294,6 +3467,7 @@ abstract final class ConduitMethodSpecs {
         hermesRoomsCreate,
         hermesRoomsWatch,
         hermesRoomsUnwatch,
+        hermesRoomsUnlist,
         hermesRoomsSend,
         hermesRoomsStop,
         hermesRoomsContinue,
@@ -3398,6 +3572,11 @@ abstract final class ConduitEventSpecs {
   static const chatsChanged = ConduitEventSpec<ChatsChanged>(
     ConduitEvents.chatsChanged,
     payload: ChatsChanged.fromJson,
+    scoped: false,
+  );
+  static const chatsOpenChanged = ConduitEventSpec<OpenChat>(
+    ConduitEvents.chatsOpenChanged,
+    payload: OpenChat.fromJson,
     scoped: false,
   );
   static const accountsChanged = ConduitEventSpec<AccountsChanged>(
@@ -3633,6 +3812,16 @@ abstract final class ConduitEventSpecs {
     payload: HermesRooms.fromJson,
     scoped: false,
   );
+  static const tailscaleChanged = ConduitEventSpec<TailscaleSnapshotDto>(
+    ConduitEvents.tailscaleChanged,
+    payload: TailscaleSnapshotDto.fromJson,
+    scoped: false,
+  );
+  static const settingsPagesChanged = ConduitEventSpec<SettingsPage>(
+    ConduitEvents.settingsPagesChanged,
+    payload: SettingsPage.fromJson,
+    scoped: false,
+  );
 
   /// Every event, once.
   static const List<ConduitEventSpec<Object?>> all =
@@ -3644,6 +3833,7 @@ abstract final class ConduitEventSpecs {
         turnFailed,
         turnFinished,
         chatsChanged,
+        chatsOpenChanged,
         accountsChanged,
         serversChanged,
         notesChanged,
@@ -3690,6 +3880,8 @@ abstract final class ConduitEventSpecs {
         appleCommand,
         locationCommand,
         composerInsertText,
+        tailscaleChanged,
+        settingsPagesChanged,
       ];
 
   static final Map<String, ConduitEventSpec<Object?>> _byName =

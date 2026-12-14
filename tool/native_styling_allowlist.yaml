@@ -1,0 +1,55 @@
+# Raw colours and fonts in ios/ConduitScreens/Sources, from before
+# tool/native_styling_lint.dart held the screens to roles. Only shrinks.
+version: 1
+exceptions:
+  - path: ios/ConduitScreens/Sources/ConduitScreens/ArchivedChatsView.swift
+    match: 'systemFont(ofSize: 17, weight: .semibold)'
+    count: 1
+  - path: ios/ConduitScreens/Sources/ConduitScreens/ChatComposerAttach.swift
+    match: 'UIColor(white: 0.1, alpha: 0.75)'
+    count: 1
+  - path: ios/ConduitScreens/Sources/ConduitScreens/ChatComposerAttach.swift
+    match: 'UIColor(white: 0.1, alpha: 0.85)'
+    count: 1
+  - path: ios/ConduitScreens/Sources/ConduitScreens/ChatComposerAttach.swift
+    match: 'monospacedDigitSystemFont(ofSize: 10, weight: .semibold)'
+    count: 1
+  - path: ios/ConduitScreens/Sources/ConduitScreens/ChatComposerAttach.swift
+    match: 'systemFont(ofSize: caption, weight: .medium)'
+    count: 1
+  - path: ios/ConduitScreens/Sources/ConduitScreens/ChatListScreen.swift
+    match: 'font(15, .regular, .subheadline)'
+    count: 2
+  - path: ios/ConduitScreens/Sources/ConduitScreens/ChatListScreen.swift
+    match: 'font(15, .semibold, .subheadline)'
+    count: 1
+  - path: ios/ConduitScreens/Sources/ConduitScreens/ChatListScreen.swift
+    match: 'systemFont(ofSize: 10, weight: .semibold)'
+    count: 1
+  - path: ios/ConduitScreens/Sources/ConduitScreens/ChatListScreen.swift
+    match: 'systemFont(ofSize: SidebarMetrics.folderSymbol)'
+    count: 1
+  - path: ios/ConduitScreens/Sources/ConduitScreens/HermesSessionsScreen.swift
+    match: 'color(0, alpha: 0x99 / 255)'
+    count: 1
+  - path: ios/ConduitScreens/Sources/ConduitScreens/HermesSessionsScreen.swift
+    match: 'color(0, alpha: 0xd9 / 255)'
+    count: 1
+  - path: ios/ConduitScreens/Sources/ConduitScreens/HermesSessionsScreen.swift
+    match: 'color(0xe8dcc3, alpha: 1)'
+    count: 1
+  - path: ios/ConduitScreens/Sources/ConduitScreens/HermesSessionsScreen.swift
+    match: 'color(0xffffff, alpha: 0xd9 / 255)'
+    count: 1
+  - path: ios/ConduitScreens/Sources/ConduitScreens/HermesSessionsScreen.swift
+    match: 'font(13, .semibold, .subheadline)'
+    count: 1
+  - path: ios/ConduitScreens/Sources/ConduitScreens/HermesSessionsScreen.swift
+    match: 'font(15, .regular, .subheadline)'
+    count: 3
+  - path: ios/ConduitScreens/Sources/ConduitScreens/TranscriptMeasureScreen.swift
+    match: 'monospacedSystemFont(ofSize: 10, weight: .regular)'
+    count: 1
+  - path: ios/ConduitScreens/Sources/ConduitScreens/TranscriptMeasureScreen.swift
+    match: 'monospacedSystemFont(ofSize: 13, weight: .regular)'
+    count: 1

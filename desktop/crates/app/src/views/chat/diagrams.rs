@@ -1117,8 +1117,7 @@ pub fn diagram_block(
             .role(Role::Button)
             .aria_label(SharedString::from(label.clone()))
             .when(active, |d| d.aria_selected(true))
-            .h(px(22.))
-            .w(px(26.))
+            .size(px(24.))
             .flex()
             .items_center()
             .justify_center()
@@ -1127,27 +1126,26 @@ pub fn diagram_block(
             .when(active, move |d| d.bg(hover))
             .hover(move |s| s.bg(hover))
             .active(move |s| s.bg(pressed))
-            .child(icon(glyph, 13., header_fg))
+            .child(icon(glyph, 14., header_fg))
             .tip(SharedString::from(label), None)
     };
     let toggle_key = show_key.clone();
     let copy_code = code.to_string();
     let preview_code = code.to_string();
     let preview_message = message.to_string();
+    // The code card's head (SPEC): its kind in 11 tertiary, 24 buttons.
     let header = div()
-        .h(px(32.))
-        .pl(px(12.))
+        .pt(px(6.))
         .pr(px(6.))
+        .pl(px(12.))
         .flex()
         .items_center()
         .gap(px(2.))
-        .border_b_1()
-        .border_color(with_alpha(r.border, 0.8))
         .child(
             div()
                 .flex_1()
-                .text_size(px(small))
-                .text_color(header_fg)
+                .text_size(px(11.))
+                .text_color(r.text_faint)
                 .child(SharedString::from(language_name(lang))),
         )
         .when(!failed, |d| {
@@ -1298,9 +1296,9 @@ pub fn diagram_block(
         .my(px(4.))
         .flex()
         .flex_col()
-        .rounded(t.card_radius())
-        .border_1()
-        .border_color(r.border)
+        // The code card's frame (SPEC): its fill, radius 10, no border.
+        .rounded(px(t.radii().code))
+        .bg(t.colors.card)
         .overflow_hidden()
         .child(header)
         .children(note)

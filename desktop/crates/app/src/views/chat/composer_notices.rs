@@ -1,0 +1,96 @@
+//! What the composer says about a file or the next message's files, and
+//! what each notice is about, so a newer one replaces it.
+
+use crate::stores::composer::{ComposerEvent, ComposerStore};
+
+/// What a composer notice is about: one file's chip (its id in the
+/// composer `store`), else the notice's kind. A newer notice about the same
+/// replaces the last, and one about a file goes with its chip
+/// ([`ComposerEvent::FileGone`]).
+pub(crate) fn composer_notice_about(store: gpui_kit::EntityId, event: &ComposerEvent) -> String {
+    let kind = match event {
+        ComposerEvent::AttachmentFailed { id: Some(id), .. }
+        | ComposerEvent::LeftOutForAnotherModel { id, .. }
+        | ComposerEvent::DirectFileRefused { id, .. }
+        | ComposerEvent::FileGone { id } => return format!("attachment:{store}:{id}"),
+        ComposerEvent::AttachmentFailed { id: None, name } => {
+            return format!("server-file:{store}:{name}");
+        }
+        ComposerEvent::VerdictUnavailable => "verdict",
+        ComposerEvent::HermesFilesRefused => "hermes-files",
+        ComposerEvent::HermesFilesOnlyInHermesChats => "hermes-chats",
+        ComposerEvent::FilesRefusedForMessage => "refused-message",
+        ComposerEvent::HeldFilesNotCompared => "not-compared",
+        ComposerEvent::ContextLeftOut { .. } | ComposerEvent::ContextBack => "context-left-out",
+        ComposerEvent::ModelNotSelected(_) => "model",
+        ComposerEvent::ControlNotSaved(_) => "control",
+        ComposerEvent::DraftSwitched
+        | ComposerEvent::DraftLoaded { .. }
+        | ComposerEvent::DraftReadEnded => "draft",
+    };
+    format!("composer:{store}:{kind}")
+}
+
+/// The sentence a composer notice shows, or None for an event the
+/// composer shows itself (its drafts).
+pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -> Option<String> {
+    let count = |limit: &Option<u64>| limit.unwrap_or(0) as i64;
+    Some(match event {
+        ComposerEvent::AttachmentFailed { name, .. } => l10n.desktop_attachment_failed(name),
+        ComposerEvent::LeftOutForAnotherModel { name, .. } => {
+            l10n.desktop_attachment_left_out(name)
+        }
+        ComposerEvent::VerdictUnavailable => l10n.desktop_files_verdict_unavailable(),
+        ComposerEvent::HermesFilesRefused => l10n.desktop_hermes_files_unavailable(),
+        ComposerEvent::HermesFilesOnlyInHermesChats => {
+            l10n.desktop_hermes_files_only_in_hermes_chats()
+        }
+        ComposerEvent::FilesRefusedForMessage => l10n.desktop_files_refused_for_message(),
+        ComposerEvent::HeldFilesNotCompared => l10n.desktop_held_files_not_compared(),
+        ComposerEvent::ContextLeftOut { names } => l10n.desktop_context_left_out(&names.join(", ")),
+        // The core's reason (`DirectAttachmentRefusal`) and the limit it met.
+        ComposerEvent::DirectFileRefused {
+            name,
+            reason,
+            limit,
+            ..
+        } => match reason.as_str() {
+            "unsupportedDocument" => l10n.desktop_direct_file_unsupported(name),
+            "tooManyDocuments" => l10n.desktop_direct_file_too_many_documents(count(limit)),
+            "documentTooLarge" => l10n.desktop_direct_file_document_too_large(name),
+            "pdfsTooLarge" => l10n.desktop_direct_file_pdfs_too_large(),
+            "noImages" => l10n.desktop_direct_file_no_images(),
+            "tooManyImages" => l10n.desktop_direct_file_too_many_images(count(limit)),
+            "imagesTooLarge" => l10n.desktop_direct_file_images_too_large(),
+            _ => l10n.desktop_attachment_failed(name),
+        },
+        ComposerEvent::ModelNotSelected(_) => l10n.desktop_model_not_selected(),
+        ComposerEvent::ControlNotSaved(_) => l10n.desktop_model_control_not_saved(),
+        ComposerEvent::DraftSwitched
+        | ComposerEvent::DraftLoaded { .. }
+        | ComposerEvent::DraftReadEnded
+        | ComposerEvent::FileGone { .. }
+        | ComposerEvent::ContextBack => return None,
+    })
+}
+
+/// Why Send waits though there is something to send
+/// ([`ComposerStore::send_blocked`]): a file shown failed, else context the
+/// message's model takes none of.
+pub(crate) fn send_blocked_why(l10n: &crate::l10n::L10n, store: &ComposerStore) -> String {
+    if blocked_by_context(store) {
+        l10n.desktop_send_blocked_by_context()
+    } else {
+        l10n.desktop_send_blocked_by_failed_attachment()
+    }
+}
+
+/// What [`send_blocked_why`] is about when the context is why: it goes as
+/// [`ComposerEvent::ContextBack`] takes the context's notice away.
+pub(crate) fn send_blocked_about(id: gpui_kit::EntityId, store: &ComposerStore) -> Option<String> {
+    blocked_by_context(store).then(|| composer_notice_about(id, &ComposerEvent::ContextBack))
+}
+
+fn blocked_by_context(store: &ComposerStore) -> bool {
+    store.context_left_out() && !store.attachments.iter().any(|a| a.failed())
+}

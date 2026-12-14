@@ -19,6 +19,8 @@ dev_dependencies:
   # tool/generate_rust.dart reads the DTOs' source.
   analyzer: ^13.3.0
   build_runner: ^2.15.1
+  # tool/src/protocol_version.dart hashes the wire schema.
+  crypto: ^3.0.6
   freezed: ^4.0.1
   json_serializable: ^6.11.1
   lints: ^6.0.0

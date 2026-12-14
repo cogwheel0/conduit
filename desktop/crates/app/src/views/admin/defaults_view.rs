@@ -108,10 +108,11 @@ impl AdminWindow {
     ) {
         let call = cx.background_spawn(call);
         self.users.busy_elsewhere = true;
+        self.settings.busy_elsewhere = true;
         self._change = Some(cx.spawn_in(window, async move |this, cx| {
             let result = call.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if this.fresh.change_ended(Section::Groups, this.section) {
+                if this.ended_in(Section::Groups) {
                     let shown = this.section;
                     this.refresh_section(shown, cx);
                 }
@@ -216,6 +217,13 @@ pub(super) fn defaults_row(
         .py(px(5.))
         .rounded(t.row_radius())
         .when(shown, |d| d.bg(fill))
+        .when(shown && key, |d| {
+            d.relative()
+                .child(conduit_components::views::focus::key_selection_ring(
+                    f32::from(t.row_radius()),
+                    t,
+                ))
+        })
         .when(!shown, |d| d.hover(|s| s.bg(t.roles.hover)))
         .cursor_pointer()
         .text_size(px(t.metrics.control))

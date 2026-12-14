@@ -416,21 +416,59 @@ void main() {
       ),
       const QueuedCompletionDto(offline: true),
     );
+  });
+
+  test('a refused queued answer shows the server\'s words alone', () {
     expect(
       queuedCompletionDto(
         const QueuedCompletionDisplay(
           assistantMessageId: 'a',
           phase: QueuedCompletionPhase.failed,
           isOffline: false,
-          lastError: 'Unsupported parameter: reasoning_effort',
-          frozenReasoningEffort: 'high',
+          lastError:
+              'SyncTerminalException(400): Chat completion failed (400): '
+              'Unsupported parameter: reasoning_effort',
         ),
-      ),
-      const QueuedCompletionDto(
-        failed: true,
-        error: 'Unsupported parameter: reasoning_effort',
-        reasoningEffortRejected: true,
-      ),
+      ).error,
+      'Unsupported parameter: reasoning_effort',
+    );
+    expect(
+      queuedCompletionDto(
+        const QueuedCompletionDisplay(
+          assistantMessageId: 'a',
+          phase: QueuedCompletionPhase.failed,
+          isOffline: false,
+          lastError: 'SyncTerminalException(null): The model is unavailable',
+        ),
+      ).error,
+      'The model is unavailable',
+    );
+    // A refusal with no words leaves nothing to show.
+    expect(
+      queuedCompletionDto(
+        const QueuedCompletionDisplay(
+          assistantMessageId: 'a',
+          phase: QueuedCompletionPhase.failed,
+          isOffline: false,
+          lastError:
+              'SyncTerminalException(400): Chat completion failed (400): ',
+        ),
+      ).error,
+      isNull,
+    );
+    // A server whose refusal is the word the outbox uses for itself.
+    expect(
+      queuedCompletionDto(
+        const QueuedCompletionDisplay(
+          assistantMessageId: 'a',
+          phase: QueuedCompletionPhase.failed,
+          isOffline: false,
+          lastError:
+              'SyncTerminalException(503): Chat completion failed (503): '
+              'offline',
+        ),
+      ).error,
+      'offline',
     );
   });
 }

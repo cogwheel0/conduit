@@ -508,6 +508,35 @@ void main() {
       },
     );
 
+    test('a cancel sends nothing to the server, the speech in progress '
+        'included, and gives no text', () async {
+      final texts = <String>[];
+      var done = false;
+      (await service.startListening()).listen(
+        texts.add,
+        onDone: () => done = true,
+      );
+      await pumpEventQueue();
+      recorder.audio.add(Uint8List.fromList([1, 2, 3, 4]));
+      await vad.heardAudio;
+      // Speech still going: a stop would hand it over and transcribe it.
+      vad.speaking = speech.toList();
+
+      await service.cancelListening();
+
+      verifyNever(
+        () => api.transcribeSpeech(
+          audioBytes: any(named: 'audioBytes'),
+          fileName: any(named: 'fileName'),
+          mimeType: any(named: 'mimeType'),
+          language: any(named: 'language'),
+        ),
+      );
+      check(service.transcribing.value).isFalse();
+      check(texts).isEmpty();
+      check(done).isTrue();
+    });
+
     test('keeps the transcript of the pause that ended speech', () async {
       final texts = <String>[];
       var done = false;

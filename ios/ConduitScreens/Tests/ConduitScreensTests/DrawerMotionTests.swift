@@ -58,36 +58,74 @@ final class DrawerMotionTests: XCTestCase {
   }
 }
 
-final class DrawerPresentationTests: XCTestCase {
-  func testTheButtonSlidesItInOncePresented() {
-    var presentation = DrawerPresentation()
-    XCTAssertEqual(presentation.didPresent(opening: true), .open)
-    // Presented for a drag, it follows the drag instead.
-    var dragged = DrawerPresentation()
-    XCTAssertEqual(dragged.didPresent(opening: false), .stay)
+extension DrawerMotionTests {
+  func testThePageIsPushedAsideWithThePanel() {
+    // As the sliding Flutter sidebar pushes its page: by the panel's width,
+    // toward the trailing edge, the leading one right to left.
+    XCTAssertEqual(DrawerMotion(width: 300, rightToLeft: false).pageOffset(at: 0.5), 150)
+    XCTAssertEqual(DrawerMotion(width: 300, rightToLeft: true).pageOffset(at: 0.5), -150)
+    XCTAssertEqual(DrawerMotion(width: 300, rightToLeft: false).pageOffset(at: 0), 0)
   }
 
-  func testACloseAskedBeforeItWasPresentedIsNotUndone() {
+  func testThePagesCornersVeilAndEdgeComeUpWithTheDrawer() {
+    // `_kPushedContent…` in responsive_drawer_layout.dart: the screen's
+    // corner radius, a veil to half, a hairline edge to 12 %.
+    XCTAssertEqual(
+      DrawerMotion.pageFrame(at: 1, cornerRadius: 55),
+      DrawerPageFrame(cornerRadius: 55, veilAlpha: 0.5, edgeAlpha: 0.12))
+    XCTAssertEqual(
+      DrawerMotion.pageFrame(at: 0.5, cornerRadius: 40),
+      DrawerPageFrame(cornerRadius: 20, veilAlpha: 0.25, edgeAlpha: 0.06))
+    XCTAssertEqual(
+      DrawerMotion.pageFrame(at: 0, cornerRadius: 40),
+      DrawerPageFrame(cornerRadius: 0, veilAlpha: 0, edgeAlpha: 0))
+  }
+}
+
+final class DrawerSettleFeedbackTests: XCTestCase {
+  func testATapMarksComingToRestOnTheOtherSideOnce() {
+    var feedback = DrawerSettleFeedback()
+    feedback.settling(open: true)
+    // Within a point of where it heads: the tap comes then, not at rest.
+    XCTAssertFalse(feedback.moved(distanceToTarget: 12))
+    XCTAssertTrue(feedback.moved(distanceToTarget: 0.8))
+    XCTAssertFalse(feedback.moved(distanceToTarget: 0), "once")
+    feedback.settling(open: false)
+    XCTAssertTrue(feedback.moved(distanceToTarget: 0))
+  }
+
+  func testNoTapWhenItSettlesWhereItAlreadyRested() {
+    var feedback = DrawerSettleFeedback()
+    // A drag that went nowhere settles closed, where it began.
+    feedback.settling(open: false)
+    XCTAssertFalse(feedback.moved(distanceToTarget: 0))
+    // Caught on its way out by a finger: no tap until it settles again.
+    feedback.settling(open: true)
+    feedback.interrupted()
+    XCTAssertFalse(feedback.moved(distanceToTarget: 0))
+    feedback.settling(open: true)
+    XCTAssertTrue(feedback.moved(distanceToTarget: 0.5))
+  }
+}
+
+final class DrawerPresentationTests: XCTestCase {
+  func testACloseAskedBeforeItOpensIsNotUndone() {
     var presentation = DrawerPresentation()
+    XCTAssertTrue(presentation.mayOpen)
     presentation.askClose()
     XCTAssertFalse(presentation.mayOpen)
-    XCTAssertEqual(presentation.didPresent(opening: true), .stay)
   }
 
-  func testADrawerThatCameToRestClosedBeforeItWasPresentedGoesOnceItIs() {
+  // It comes to rest closed, or goes with its window, or both: Flutter
+  // hears it has gone once.
+  func testItLeavesOnceHoweverItEnds() {
     var presentation = DrawerPresentation()
-    presentation.askClose()
-    XCTAssertFalse(presentation.didClose(), "not presented yet: nothing to dismiss")
-    XCTAssertEqual(presentation.didPresent(opening: true), .dismiss)
-    // Presented first, it goes at once.
-    var presented = DrawerPresentation()
-    _ = presented.didPresent(opening: false)
-    XCTAssertTrue(presented.didClose())
+    XCTAssertTrue(presentation.leave())
+    XCTAssertFalse(presentation.leave())
   }
 
   func testAFingerThatCatchesAnAskedCloseStillLetsItComeToRestClosed() {
     var presentation = DrawerPresentation()
-    _ = presentation.didPresent(opening: true)
     let toOpen = DrawerSettle(open: true, springVelocity: 3)
     XCTAssertEqual(presentation.release(toOpen), toOpen, "no close asked: the finger decides")
     // A route change, a committed hand-off or Close asked it to go.

@@ -142,6 +142,7 @@ class ThemedDialogs {
     // Android — fully themed Material dialog.
     final result = await showDialog<bool>(
       context: context,
+      anchorPoint: popupAnchorOf(context),
       barrierDismissible: barrierDismissible,
       builder: (ctx) {
         final theme = ctx.conduitTheme;
@@ -228,6 +229,7 @@ class ThemedDialogs {
   }) {
     return showDialog<T>(
       context: context,
+      anchorPoint: popupAnchorOf(context),
       barrierDismissible: barrierDismissible,
       builder: builder,
     );
@@ -321,6 +323,7 @@ class ThemedDialogs {
     // is tied to the dialog widget tree (survives dismiss animation).
     final result = await showDialog<String>(
       context: context,
+      anchorPoint: popupAnchorOf(context),
       barrierDismissible: barrierDismissible,
       builder: (ctx) => _TextInputDialogContent(
         title: title,

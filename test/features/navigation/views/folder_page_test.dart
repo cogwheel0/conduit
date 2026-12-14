@@ -41,6 +41,12 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
+import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
@@ -81,6 +87,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../support/native_platform_views.dart';
+
+part 'folder_page_project_api.dart';
 
 void main() {
   test('pasted attachments acknowledge before terminal uploads', () async {
@@ -1145,6 +1153,76 @@ void main() {
       FlutterError.onError = originalFlutterErrorOnError;
     },
   );
+
+  // LibreChat cannot use Open WebUI's notes: the core refuses the send before
+  // anything is written. The folder's composer said nothing, so Send looked
+  // dead.
+  testWidgets('a LibreChat send with a note says why it is not sent', (
+    tester,
+  ) async {
+    final originalErrorWidgetBuilder = ErrorWidget.builder;
+    final originalFlutterErrorOnError = FlutterError.onError;
+    final libreChat = libreChatCatalog(
+      startupConfig: const <String, dynamic>{},
+      endpoints: const <String, dynamic>{
+        'Sample': <String, dynamic>{'order': 0},
+      },
+      models: const <String, List<String>>{
+        'Sample': <String>['sample-model'],
+      },
+    ).single;
+    final session = LibreChatSessionHandle(
+      session: const LibreChatSession(
+        accessToken: 'synthetic-access',
+        user: LibreChatUser(id: 'lc-user'),
+      ),
+      store: InMemoryLibreChatSessionStore(),
+      renew: (current) async => current,
+    );
+    addTearDown(session.dispose);
+    final container = _createContainer(
+      folders: const [Folder(id: 'work', name: 'Work')],
+      selectedModel: libreChat,
+      extraOverrides: [
+        libreChatSessionHandleProvider.overrideWithValue(session),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(_buildHarnessFromContainer(container));
+    await tester.pumpAndSettle();
+    container
+        .read(contextAttachmentsProvider.notifier)
+        .add(
+          const ChatContextAttachment(
+            id: 'note-pond',
+            type: ChatContextAttachmentType.note,
+            displayName: 'Pond survey',
+          ),
+        );
+    await tester.pump();
+
+    final composer = tester.widget<ModernChatInput>(
+      find.byType(ModernChatInput),
+    );
+    final sentFiles = container
+        .read(mediaUploadControllerProvider)
+        .captureSentAttachments();
+    final committed = await tester.runAsync(
+      () => composer.onSendDraft!('Folder note draft', sentFiles, (_) {}),
+    );
+    await tester.pumpAndSettle();
+
+    expect(committed, isNull);
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    expect(find.text(l10n.chatContextNotTaken), findsOneWidget);
+    expect(container.read(contextAttachmentsProvider), hasLength(1));
+    // Refused before the folder gives way to a new chat (4887237298).
+    expect(find.byType(ModernChatInput), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    ErrorWidget.builder = originalErrorWidgetBuilder;
+    FlutterError.onError = originalFlutterErrorOnError;
+  });
 
   for (final foldersOn in [true, false]) {
   testWidgets('folder conversation rows reuse the shared chat context menu, '
@@ -3290,129 +3368,6 @@ class _QuietAdapter implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
-}
-
-/// A real [ApiService], so the account the editor captures is a real one, with
-/// the folder read answered locally and nothing else leaving the test.
-class _ProjectApi extends ApiService {
-  _ProjectApi(this.detail, this.fileStatus)
-    : super(
-        serverConfig: const ServerConfig(
-          id: 'srv',
-          name: 'Server',
-          url: 'https://srv.example.test',
-        ),
-        workerManager: WorkerManager(),
-        authToken: 'test-token',
-      ) {
-    dio.httpClientAdapter = _QuietAdapter();
-  }
-
-  final Map<String, dynamic>? detail;
-
-  /// The status the server answers a file lookup with; 200 unless listed.
-  final Map<String, int> fileStatus;
-  final fileLookups = <String>[];
-  int updateCalls = 0;
-
-  /// Every knowledge base the server lists, in its order. A query keeps those
-  /// whose name contains it, and pages are [knowledgePageSize] long.
-  List<WorkspaceKnowledgeSummary> knowledge = const [];
-  int knowledgePageSize = 2;
-  final knowledgeRequests =
-      <({String? query, String? view, String? source, int page})>[];
-
-  /// Requests, keyed `query|page`, answered only once their completer
-  /// completes; the answer is computed then, from [knowledge] as it is by
-  /// that time.
-  final knowledgeHolds = <String, Completer<void>>{};
-
-  /// Requests, keyed `query|page`, that fail once.
-  final knowledgeFailures = <String>{};
-
-  @override
-  Future<WorkspacePagedResponse<WorkspaceKnowledgeSummary>>
-  getWorkspaceKnowledge({
-    String? query,
-    String? viewOption,
-    String? source,
-    int page = 1,
-  }) async {
-    knowledgeRequests.add((
-      query: query,
-      view: viewOption,
-      source: source,
-      page: page,
-    ));
-    final key = '${query ?? ''}|$page';
-    await knowledgeHolds[key]?.future;
-    if (knowledgeFailures.remove(key)) throw StateError('knowledge $key');
-    final needle = (query ?? '').trim().toLowerCase();
-    final matching = [
-      for (final item in knowledge)
-        if (needle.isEmpty || item.name.toLowerCase().contains(needle)) item,
-    ];
-    return WorkspacePagedResponse(
-      items: matching
-          .skip((page - 1) * knowledgePageSize)
-          .take(knowledgePageSize)
-          .toList(),
-      total: matching.length,
-    );
-  }
-
-  @override
-  Future<Map<String, dynamic>> getFileInfo(
-    String fileId, {
-    ApiAuthSnapshot? authSnapshot,
-    CancelToken? cancelToken,
-  }) async {
-    fileLookups.add(fileId);
-    final status = fileStatus[fileId] ?? 200;
-    if (status == 200) return <String, dynamic>{'id': fileId};
-    final request = RequestOptions(path: '/api/v1/files/$fileId');
-    throw DioException(
-      requestOptions: request,
-      response: Response<Object?>(
-        requestOptions: request,
-        statusCode: status,
-        data: <String, dynamic>{'detail': 'File not found'},
-      ),
-    );
-  }
-
-  @override
-  Future<Map<String, dynamic>?> getFolderById(
-    String id, {
-    ApiAuthSnapshot? authSnapshot,
-  }) async => detail;
-
-  /// When set, the settings are answered only once this completes, and
-  /// [settingsEntered] marks the wait: an admission suspended mid-flight.
-  Completer<void>? holdSettings;
-  final settingsEntered = Completer<void>();
-
-  /// Admitting a turn reads the account's settings from the server.
-  @override
-  Future<Map<String, dynamic>> getUserSettings({Object? authSnapshot}) async {
-    final hold = holdSettings;
-    if (hold != null) {
-      if (!settingsEntered.isCompleted) settingsEntered.complete();
-      await hold.future;
-    }
-    return const <String, dynamic>{};
-  }
-
-  @override
-  Future<Map<String, dynamic>?> updateFolder(
-    String id, {
-    String? name,
-    Map<String, dynamic>? data,
-    Map<String, dynamic>? meta,
-  }) async {
-    updateCalls++;
-    return null;
-  }
 }
 
 class _FakeFolderApiService extends Fake implements ApiService {

@@ -193,6 +193,11 @@ pub enum ConnectionEvent {
     Gap,
     /// A daemon event, decoded.
     Daemon(Box<Event>),
+    /// The network came back (the system's monitor said offline, then
+    /// online), or the machine woke while not known to be offline: every
+    /// list whose last read failed is read once more
+    /// ([`super::Stores::read_failed_again`]). Nothing else is.
+    Reachable,
 }
 
 /// The events this window services itself, whatever the stores ask for.
@@ -461,8 +466,8 @@ impl ConnectionStore {
 
     /// A view test's connection, read as a daemon still starting rather
     /// than one that failed for want of a master key: a routed window
-    /// shows its main frame.
-    #[cfg(test)]
+    /// shows its main frame (the harness's main-window fixture too).
+    #[cfg(any(test, feature = "harness"))]
     pub fn set_starting_for_test(&mut self) {
         self.startup_error = None;
     }
@@ -638,11 +643,25 @@ impl ConnectionStore {
         if self.online == Some(online) {
             return;
         }
+        let back = online && self.online == Some(false);
         self.online = Some(online);
         if matches!(self.rpc, ConnectionState::Connected(_)) {
             self.push_network(online, cx);
         }
+        if back {
+            cx.emit(ConnectionEvent::Reachable);
+        }
         cx.notify();
+    }
+
+    /// The machine woke from sleep. The network monitor may say nothing
+    /// (the same network as before): unless it already says offline, what
+    /// failed to load is read again now.
+    pub fn woke(&mut self, cx: &mut Context<Self>) {
+        log::info!("system woke (online={:?})", self.online);
+        if self.online != Some(false) {
+            cx.emit(ConnectionEvent::Reachable);
+        }
     }
 
     fn push_network(&self, online: bool, cx: &mut Context<Self>) {

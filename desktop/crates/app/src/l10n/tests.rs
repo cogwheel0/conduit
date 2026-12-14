@@ -1,40 +1,56 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use super::*;
 
 /// Accessor names the app's sources call (`l10n.<name>(` or
 /// `l10n().<name>(`), with the key each one reads.
-fn used_keys() -> Vec<(&'static str, &'static str)> {
-    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                walk(&path, out);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                out.push(path);
+fn used_keys() -> &'static [(&'static str, &'static str)] {
+    static USED: OnceLock<Vec<(&'static str, &'static str)>> = OnceLock::new();
+    USED.get_or_init(|| {
+        fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
             }
         }
-    }
-    let mut files = vec![];
-    walk(
-        &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src"),
-        &mut files,
-    );
-    let mut used = BTreeSet::new();
-    for file in files {
-        let text = std::fs::read_to_string(&file).unwrap();
-        for (i, name) in ACCESSORS.iter().enumerate() {
-            let a = format!("l10n.{name}(");
-            let b = format!("l10n().{name}(");
-            // The components' strings, through `l: &L10n`.
-            let c = format!("(l.{name}(");
-            if text.contains(&a) || text.contains(&b) || text.contains(&c) {
-                used.insert((KEYS[i], *name));
+        let mut files = vec![];
+        walk(
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut files,
+        );
+        let by_accessor: HashMap<&'static str, usize> = ACCESSORS
+            .iter()
+            .enumerate()
+            .map(|(i, &name)| (name, i))
+            .collect();
+        // The components' strings go through `l: &L10n` (`(l.<name>(`).
+        const PREFIXES: &[&str] = &["l10n.", "l10n().", "(l."];
+        let mut used = BTreeSet::new();
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap();
+            for prefix in PREFIXES {
+                let mut rest = text.as_str();
+                while let Some(pos) = rest.find(prefix) {
+                    rest = &rest[pos + prefix.len()..];
+                    let end = rest
+                        .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+                        .unwrap_or(rest.len());
+                    if rest.as_bytes().get(end) == Some(&b'(')
+                        && let Some(&i) = by_accessor.get(&rest[..end])
+                    {
+                        used.insert((KEYS[i], ACCESSORS[i]));
+                    }
+                }
             }
         }
-    }
-    used.into_iter().collect()
+        used.into_iter().collect()
+    })
 }
 
 #[test]

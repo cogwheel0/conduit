@@ -1,0 +1,14 @@
+{
+  "outcome": "made",
+  "current": {
+    "available": true,
+    "tasks": [
+      {
+        "task": "vision",
+        "plugin": false,
+        "route": {},
+        "onMainRoute": true
+      }
+    ]
+  }
+}

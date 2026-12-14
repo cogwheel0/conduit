@@ -24,7 +24,7 @@
 //! branch overview asks for it.
 
 use std::cell::Cell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -44,7 +44,7 @@ use super::rpc::Rpc;
 use super::session::Route;
 use super::toasts::Retry;
 use crate::views::sidebar_model::{
-    SidebarSections, build_sidebar, folder_path_to, more_archived, with_folder_contents,
+    SidebarSections, build_sidebar, more_archived, with_folder_contents,
 };
 
 /// How long sidebar search waits after the last keystroke.
@@ -64,17 +64,7 @@ fn merged_search(
     hermes: &Option<Result<HermesSessionSearchResults, RpcError>>,
 ) -> Option<Result<ChatSearchResults, RpcError>> {
     let hits: Vec<ChatSearchHit> = match hermes {
-        Some(Ok(found)) if found.offered => found
-            .hits
-            .iter()
-            .map(|hit| ChatSearchHit {
-                chat_id: hit.chat_id.clone(),
-                title: hit.title.clone(),
-                snippet: hit.snippet.clone(),
-                updated_at_ms: hit.updated_at_ms.unwrap_or(0),
-                summary: None,
-            })
-            .collect(),
+        Some(Ok(found)) if found.offered => hermes_hits(found),
         _ => vec![],
     };
     match account.as_ref()? {
@@ -90,6 +80,38 @@ fn merged_search(
         Err(_) if hermes.is_none() => None,
         Err(e) => Some(Err(e.clone())),
     }
+}
+
+/// The Hermes sessions found, as chats to open (`local:hermes_<session>`).
+fn hermes_hits(found: &HermesSessionSearchResults) -> Vec<ChatSearchHit> {
+    found
+        .hits
+        .iter()
+        .map(|hit| ChatSearchHit {
+            chat_id: hit.chat_id.clone(),
+            title: hit.title.clone(),
+            snippet: hit.snippet.clone(),
+            updated_at_ms: hit.updated_at_ms.unwrap_or(0),
+            summary: None,
+        })
+        .collect()
+}
+
+/// One history's own part of a search, with Hermes beside the account
+/// ([`ChatListStore::side_search`]): each side says what is true of its
+/// own search, whatever the other's did.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SideSearch {
+    /// Its part has not answered yet.
+    Waiting,
+    /// Its part failed (for Hermes: also no search offered).
+    Failed,
+    /// Its hits; `complete` is false while the account's index is still
+    /// being built (Hermes's answer is whole).
+    Found {
+        hits: Vec<ChatSearchHit>,
+        complete: bool,
+    },
 }
 
 /// A chat's read as the app quits ([`ChatListStore::mark_left_on_quit`]).
@@ -114,6 +136,8 @@ pub enum ChatAction {
     DeleteFolder,
     /// Mark as Unread (or read, `false`).
     MarkUnread(bool),
+    /// Mark All as Read.
+    MarkAllRead,
     GenerateTitle,
     Export,
     /// Tagging a chat, or taking a tag off.
@@ -194,6 +218,15 @@ pub struct ChatListStore {
     /// any view, keeps the dot until they are shown again
     /// ([`Self::mark_read`]).
     pub marked_unread_here: std::collections::HashSet<String>,
+    /// When each of [`Self::marked_unread_here`] was marked, by
+    /// [`Self::unread_marks`]: Mark All as Read ends only the marks from
+    /// before it was pressed.
+    unread_marked_at: HashMap<String, u64>,
+    /// Counts the marks of unread made here ([`Self::note_marked_unread_here`]).
+    unread_marks: u64,
+    /// A Mark All as Read is out for this list: it is not offered again
+    /// until it is answered.
+    marking_all: bool,
     /// [`Self::note_answered`].
     answered_here: std::collections::HashSet<String>,
     /// Reads on leaving still on their way for chats answered here, by each
@@ -248,6 +281,12 @@ pub struct ChatListStore {
     /// The models pinned in the picker, in its order.
     pub pinned_models: Vec<ModelSummary>,
     _pinned_models: Option<Task<()>>,
+    /// The last pinned-models read failed (what shows is kept): it is read
+    /// again when the network comes back.
+    pinned_failed: bool,
+    /// The generation of the `chats.list` read out, if any: while it is the
+    /// current one, a failed list is not asked twice.
+    list_out: Option<u64>,
 }
 
 impl EventEmitter<ChatListEvent> for ChatListStore {}
@@ -256,6 +295,9 @@ impl ChatListStore {
     pub fn new(rpc: Rpc) -> Self {
         Self {
             marked_unread_here: Default::default(),
+            unread_marked_at: Default::default(),
+            unread_marks: 0,
+            marking_all: false,
             answered_here: Default::default(),
             answered_reads: Default::default(),
             reads_sent: 0,
@@ -287,6 +329,20 @@ impl ChatListStore {
             folder_fetches: HashMap::new(),
             pinned_models: vec![],
             _pinned_models: None,
+            pinned_failed: false,
+            list_out: None,
+        }
+    }
+
+    /// The network came back, or the machine woke: the list and the pinned
+    /// models are read once more if their last read failed (and none is
+    /// out).
+    pub fn read_failed_again(&mut self, cx: &mut Context<Self>) {
+        if self.load_error.is_some() && self.list_out != Some(self.generation) {
+            self.refresh(cx);
+        }
+        if self.pinned_failed {
+            self.refresh_pinned_models(cx);
         }
     }
 
@@ -298,6 +354,7 @@ impl ChatListStore {
             temporary: false,
         });
         let account = self.account;
+        self.pinned_failed = false;
         self._pinned_models = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
@@ -313,12 +370,20 @@ impl ChatListStore {
                                 s.changed(cx);
                             }
                         }
-                        Err(e) => log::warn!("models.list (pinned): {e}"),
+                        Err(e) => {
+                            log::warn!("models.list (pinned): {e}");
+                            s.pinned_failed = true;
+                        }
                     }
                 })
                 .ok();
             },
         ));
+    }
+
+    /// Changes with each [`Self::reset`]: the list now is another one.
+    pub fn account(&self) -> u64 {
+        self.account
     }
 
     /// Changes whenever anything the sidebar draws from changes.
@@ -337,6 +402,8 @@ impl ChatListStore {
         self.answered_here.clear();
         self.answered_reads.clear();
         self.marked_unread_here.clear();
+        self.unread_marked_at.clear();
+        self.marking_all = false;
         self._sync = None;
         self.generation += 1;
         self.search_generation += 1;
@@ -360,6 +427,8 @@ impl ChatListStore {
         self._search = None;
         self.pinned_models.clear();
         self._pinned_models = None;
+        self.pinned_failed = false;
+        self.list_out = None;
         self.changed(cx);
     }
 
@@ -371,6 +440,7 @@ impl ChatListStore {
         // No page starts under it: a page would drop this answer, and one
         // that then failed would leave the list as it was before both.
         let out = ChangeOut::begin(&self.changes_out);
+        self.list_out = Some(generation);
         self._fetch = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
@@ -382,6 +452,7 @@ impl ChatListStore {
                     if s.generation != generation {
                         return;
                     }
+                    s.list_out = None;
                     match result {
                         Ok(list) => s.adopt(list, cx),
                         Err(e) => {
@@ -600,21 +671,6 @@ impl ChatListStore {
         self.changed(cx);
     }
 
-    /// Opens the folders around `chat_id`, so the open chat shows as open.
-    /// Returns whether anything was opened.
-    pub fn reveal_chat(&mut self, chat_id: &str, cx: &mut Context<Self>) -> bool {
-        let Some(sections) = self.sections(chrono::Local::now()) else {
-            return false;
-        };
-        match folder_path_to(chat_id, &sections.folders) {
-            Some(path) if !path.iter().all(|id| self.is_expanded(id)) => {
-                self.reveal_folders(&path, cx);
-                true
-            }
-            _ => false,
-        }
-    }
-
     fn fetch_folder(&mut self, folder_id: String, cx: &mut Context<Self>) {
         let call = self.rpc.call::<methods::ChatsFolder>(&FolderRef {
             folder_id: folder_id.clone(),
@@ -634,7 +690,15 @@ impl ChatListStore {
                         s.folder_contents.insert(folder_id, contents.chats);
                         s.changed(cx);
                     }
-                    Err(e) => log::debug!("chats.folder {folder_id}: {e}"),
+                    Err(e) => {
+                        log::debug!("chats.folder {folder_id}: {e}");
+                        // An earlier "no chats" may no longer hold; its
+                        // chats, if it had some, stay readable.
+                        if s.folder_contents.get(&folder_id).is_some_and(Vec::is_empty) {
+                            s.folder_contents.remove(&folder_id);
+                            s.changed(cx);
+                        }
+                    }
                 }
             })
             .ok();
@@ -647,11 +711,73 @@ impl ChatListStore {
         self.folder_contents.contains_key(folder_id)
     }
 
+    /// `chats.folder`'s answers for the open folders, as they came.
+    pub fn folder_contents(&self) -> &HashMap<String, Vec<ChatSummary>> {
+        &self.folder_contents
+    }
+
     /// The list with the open folders' contents merged in.
     pub fn merged(&self) -> Option<ChatList> {
         self.list
             .as_ref()
             .map(|l| with_folder_contents(l, &self.folder_contents))
+    }
+
+    /// The search's part for one history (`hermes`: Hermes's sessions,
+    /// else the account's chats), as that part answered.
+    pub fn side_search(&self, hermes: bool) -> SideSearch {
+        if hermes {
+            match &self.search_hermes {
+                None => SideSearch::Waiting,
+                Some(Ok(found)) if found.offered => SideSearch::Found {
+                    hits: hermes_hits(found),
+                    complete: true,
+                },
+                Some(_) => SideSearch::Failed,
+            }
+        } else {
+            match &self.search_account {
+                None => SideSearch::Waiting,
+                Some(Ok(results)) => SideSearch::Found {
+                    hits: results.hits.clone(),
+                    complete: results.complete,
+                },
+                Some(Err(_)) => SideSearch::Failed,
+            }
+        }
+    }
+
+    /// Every chat the list's rows are drawn from, as [`Self::merged`] puts
+    /// them together (the page, what open folders hold beyond it; archived
+    /// chats while they show), without copying the list: what the rows
+    /// mark, read where nothing is drawn (the history switcher's dot).
+    pub fn row_chats(&self) -> impl Iterator<Item = &ChatSummary> {
+        let list = self.list.as_ref();
+        let archived = list.is_some_and(|l| l.archived_visible);
+        // The page's copy of a chat wins over an open folder's, as in
+        // [`with_folder_contents`]: the folder adds the chats past the page.
+        let on_page: std::collections::HashSet<&str> = list
+            .iter()
+            .flat_map(|l| l.chats.iter().map(|c| c.id.as_str()))
+            .collect();
+        list.into_iter()
+            .flat_map(|l| l.chats.iter())
+            .chain(
+                self.folder_contents
+                    .iter()
+                    .flat_map(move |(folder, chats)| {
+                        let on_page = on_page.clone();
+                        chats.iter().filter(move |c| {
+                            !c.archived
+                                && !c.pinned
+                                && c.folder_id.as_deref() == Some(folder.as_str())
+                                && !on_page.contains(c.id.as_str())
+                        })
+                    }),
+            )
+            // A pinned chat is listed whatever the page and drawn under
+            // Pinned, archived or not ([`build_sidebar`]).
+            .filter(move |c| archived || !c.archived || c.pinned)
     }
 
     /// The list sorted into sections, as of `now`.
@@ -786,6 +912,7 @@ impl ChatListStore {
             let hermes = rpc.call::<methods::HermesSessionsSearch>(&HermesSessionSearch {
                 query: query.clone(),
                 limit: HERMES_SEARCH_LIMIT,
+                match_titles: false,
             });
             let account = {
                 let (this, query) = (this.clone(), query.clone());
@@ -1164,12 +1291,15 @@ impl ChatListStore {
     }
 
     /// `chats.share`: makes or updates the link (`publish`), or reads it,
-    /// and sets who may open it when `audience` is given.
+    /// and sets who may open it when `audience` is given. A publish after a
+    /// read the server did not confirm sends that read's share id
+    /// (`unconfirmed_share_id`). Share Chat says why one failed, in place.
     pub fn share(
         &mut self,
         id: &str,
         publish: bool,
         audience: Option<conduit_protocol::ShareAudience>,
+        unconfirmed_share_id: Option<String>,
         cx: &mut Context<Self>,
     ) -> Task<Result<ChatShare, RpcError>> {
         let call = self
@@ -1178,21 +1308,9 @@ impl ChatListStore {
                 id: id.into(),
                 publish,
                 audience,
+                unconfirmed_share_id,
             });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            if let Err(error) = &result {
-                this.update(cx, |_, cx| {
-                    cx.emit(ChatListEvent::Failed {
-                        action: ChatAction::Share,
-                        error: error.clone(),
-                        retry: None,
-                    })
-                })
-                .ok();
-            }
-            result
-        })
+        cx.spawn(async move |_, _| call.await)
     }
 
     /// `id`'s answer is running in a window. The list holds its dot back
@@ -1280,10 +1398,12 @@ impl ChatListStore {
         Box::pin(async move { call.await.map(|_| ()) })
     }
 
-    /// `chats.unshare`: deletes the chat's link.
+    /// `chats.unshare`: deletes the chat's link; a failure is said as the
+    /// list's other changes are (`report`), or by the caller.
     pub fn unshare(
         &mut self,
         id: &str,
+        report: bool,
         cx: &mut Context<Self>,
     ) -> Task<Result<ChatShare, RpcError>> {
         let call = self
@@ -1291,7 +1411,7 @@ impl ChatListStore {
             .call::<methods::ChatsUnshare>(&ChatRef { id: id.into() });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
-            if let Err(error) = &result {
+            if report && let Err(error) = &result {
                 this.update(cx, |_, cx| {
                     cx.emit(ChatListEvent::Failed {
                         action: ChatAction::Share,
@@ -1309,6 +1429,135 @@ impl ChatListStore {
     /// (`unread` false), which also ends a hold on the chat for the server's
     /// text not stored yet: the reads made on opening or leaving a chat
     /// leave that hold.
+    /// Chat `id` was marked unread while it shows here: it keeps its dot
+    /// until it is read here again.
+    pub fn note_marked_unread_here(&mut self, id: &str) {
+        self.unread_marks += 1;
+        self.marked_unread_here.insert(id.to_string());
+        self.unread_marked_at
+            .insert(id.to_string(), self.unread_marks);
+    }
+
+    /// Whether Mark All as Read is offered: the account can
+    /// (`ChatList::mark_all_read`), a row it reads is unread
+    /// ([`Self::read_by_mark_all`]), and none is out. `reads_on_device`:
+    /// no account is in charge, so it reads the chats kept on this device.
+    pub fn offers_mark_all_read(&self, reads_on_device: bool) -> bool {
+        !self.marking_all
+            && self.list.as_ref().is_some_and(|l| l.mark_all_read)
+            && self
+                .row_chats()
+                .any(|c| c.unread && Self::read_by_mark_all(c, reads_on_device))
+    }
+
+    /// Chat `id` as the account's search last found it, when the hit
+    /// carried the chat's summary.
+    fn searched_summary(&self, id: &str) -> Option<&ChatSummary> {
+        self.search_account
+            .as_ref()?
+            .as_ref()
+            .ok()?
+            .hits
+            .iter()
+            .find(|h| h.chat_id == id)?
+            .summary
+            .as_ref()
+    }
+
+    /// Whether Mark All as Read reads `chat`: the account's own and not
+    /// archived, as Open WebUI's own command reads; a chat kept on this
+    /// device only while no account is in charge (`reads_on_device`), the
+    /// command then reading that store alone.
+    fn read_by_mark_all(chat: &ChatSummary, reads_on_device: bool) -> bool {
+        !chat.archived && !chat.read_only && (reads_on_device || !chat.on_device)
+    }
+
+    /// Mark All as Read (`chats.markAllRead`), for this list only: the list
+    /// it answers with is shown, and the marks of unread made here before
+    /// it was pressed end (one made since stays). Answered after another
+    /// account came into use, it changes nothing here. A refused one says
+    /// so as the list's other changes do; its Try Again is the same command
+    /// again, clean-up and all.
+    pub fn mark_all_read(&mut self, reads_on_device: bool, cx: &mut Context<Self>) {
+        if self.marking_all {
+            return;
+        }
+        self.marking_all = true;
+        let (account, pressed) = (self.account, self.unread_marks);
+        let call = self.rpc.call::<methods::ChatsMarkAllRead>(&NoParams);
+        self.generation += 1;
+        let generation = self.generation;
+        let out = ChangeOut::begin(&self.changes_out);
+        cx.notify();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| {
+                drop(out);
+                // Another account since: nothing of this one's to show.
+                if s.account != account {
+                    return;
+                }
+                s.marking_all = false;
+                match result {
+                    Ok(list) => {
+                        // A mark ends only for a chat known to be one the
+                        // command read (the account's own, not archived):
+                        // by the answered list, the copy here, or a search
+                        // hit. One whose state isn't known keeps its mark.
+                        let read: HashSet<String> = s
+                            .marked_unread_here
+                            .iter()
+                            .filter(|id| {
+                                list.chats
+                                    .iter()
+                                    .find(|c| &c.id == *id)
+                                    .or_else(|| s.find(id))
+                                    .or_else(|| s.searched_summary(id))
+                                    .is_some_and(|c| Self::read_by_mark_all(c, reads_on_device))
+                            })
+                            .cloned()
+                            .collect();
+                        if s.generation == generation {
+                            s.adopt(list, cx);
+                        }
+                        s.end_unread_marks_before(pressed, &read);
+                    }
+                    Err(error) => {
+                        log::warn!("{}: {error}", methods::ChatsMarkAllRead::NAME);
+                        let retry = error.retryable.then(|| {
+                            let store = cx.weak_entity();
+                            Retry::new(move |cx: &mut App| {
+                                let _ = store.update(cx, |s, cx| {
+                                    if s.account == account {
+                                        s.mark_all_read(reads_on_device, cx);
+                                    }
+                                });
+                            })
+                        });
+                        cx.emit(ChatListEvent::Failed {
+                            action: ChatAction::MarkAllRead,
+                            error,
+                            retry,
+                        });
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Ends the marks of unread made here up to `pressed`
+    /// ([`Self::unread_marks`]; a mark with no count is older than any) of
+    /// the chats in `read`, the ones the command read.
+    fn end_unread_marks_before(&mut self, pressed: u64, read: &HashSet<String>) {
+        let marked_at = &self.unread_marked_at;
+        self.marked_unread_here
+            .retain(|id| !read.contains(id) || marked_at.get(id).is_some_and(|at| *at > pressed));
+        let kept = &self.marked_unread_here;
+        self.unread_marked_at.retain(|id, _| kept.contains(id));
+    }
+
     pub fn mark_unread(
         &mut self,
         id: &str,
@@ -1349,6 +1598,7 @@ impl ChatListStore {
     /// on the server, and a mark of unread made here before ends. Nothing
     /// is asked of the daemon for a chat that has no dot.
     pub fn mark_read(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.unread_marked_at.remove(id);
         self.marked_unread_here.remove(id);
         if self.find(id).is_some_and(|c| c.unread) {
             self.set_unread(id, false, false, cx).detach();
@@ -1654,12 +1904,14 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use conduit_protocol::{BulkChatsResult, ChatSearchHit, FolderContents, FolderSummary};
+    use conduit_protocol::{BulkChatsResult, ChatSearchHit, FolderSummary};
     use gpui_kit::{Entity, TestAppContext};
     use serde_json::json;
 
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
+
+    mod folders;
 
     fn chat(id: &str, folder: Option<&str>) -> ChatSummary {
         ChatSummary {
@@ -1687,6 +1939,7 @@ mod tests {
             has_more: false,
             archived_count: 0,
             archived_visible: false,
+            mark_all_read: false,
             folders,
             folders_enabled: true,
         }
@@ -1718,63 +1971,6 @@ mod tests {
             .detach();
         });
         seen
-    }
-
-    #[gpui_kit::test]
-    fn folders_open_as_the_account_left_them_and_load_past_the_page(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ChatsList>(list(
-            vec![chat("a", Some("work"))],
-            vec![folder("work", true), folder("home", false)],
-        ));
-        daemon.on::<methods::ChatsFolder>(|p| {
-            let id = p["folderId"].as_str().unwrap().to_string();
-            Ok(serde_json::to_value(FolderContents {
-                folder: folder(&id, true),
-                chats: vec![chat("a", Some(&id)), chat(&format!("{id}-2"), Some(&id))],
-            })
-            .unwrap())
-        });
-        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
-        store.update(cx, |s, cx| s.refresh(cx));
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| {
-            assert!(s.is_expanded("work"));
-            assert!(!s.is_expanded("home"));
-            let ids: Vec<String> = s
-                .merged()
-                .unwrap()
-                .chats
-                .into_iter()
-                .map(|c| c.id)
-                .collect();
-            assert_eq!(ids, ["a", "work-2"]);
-        });
-        assert_eq!(
-            daemon.calls::<methods::ChatsFolder>(),
-            vec![json!({"folderId": "work"})]
-        );
-
-        // Seeded once: a later list does not reopen what the user closed.
-        store.update(cx, |s, cx| s.toggle_folder("work", cx));
-        store.update(cx, |s, cx| s.refresh(cx));
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| {
-            assert!(!s.is_expanded("work"));
-            assert_eq!(s.merged().unwrap().chats.len(), 1);
-        });
-
-        store.update(cx, |s, cx| s.toggle_folder("home", cx));
-        cx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::ChatsFolder>().len(), 2);
-        store.read_with(cx, |s, _| assert!(s.is_expanded("home")));
-
-        // Another account starts over.
-        store.update(cx, |s, cx| s.reset(cx));
-        store.read_with(cx, |s, _| {
-            assert!(s.list.is_none());
-            assert!(!s.is_expanded("home"));
-        });
     }
 
     /// The sidebar's pinned models are the picker's pinned ones, in its
@@ -2383,6 +2579,7 @@ mod tests {
         let shown = |chats: Vec<ChatSummary>, visible: bool| ChatList {
             archived_count: 3,
             archived_visible: visible,
+            mark_all_read: false,
             ..list(chats, vec![])
         };
         let daemon = FakeDaemon::new();
@@ -2543,6 +2740,7 @@ mod tests {
             has_more: true,
             archived_count: 3,
             archived_visible: visible,
+            mark_all_read: false,
             ..list(chats, vec![])
         };
         let daemon = FakeDaemon::new();
@@ -2680,45 +2878,363 @@ mod tests {
         unanswered.release();
     }
 
+    /// The account's list for the Mark All as Read tests: "a" and "b",
+    /// each `unread`, with the account able to.
+    fn mark_all_list(unread: bool) -> ChatList {
+        let dotted = |id: &str| ChatSummary {
+            unread,
+            ..chat(id, None)
+        };
+        ChatList {
+            mark_all_read: true,
+            ..list(vec![dotted("a"), dotted("b")], vec![])
+        }
+    }
+
+    /// Mark All as Read is offered while the account can and some row is
+    /// unread, and not again while one is out; it asks once, and its
+    /// answer clears every dot, and the marks of unread made here before
+    /// it.
     #[gpui_kit::test]
-    fn a_refused_folder_delete_leaves_it_open(cx: &mut TestAppContext) {
+    fn mark_all_as_read_asks_once_and_clears_every_mark(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ChatsList>(list(vec![], vec![folder("f1", true)]));
-        daemon.on::<methods::ChatsFolder>(|_| Ok(json!({"chats": []})));
-        daemon.once::<methods::FoldersDelete>(Err(conduit_daemon::protocol::error(
-            "rpc.internal",
-            "no",
-        )));
+        daemon.returns::<methods::ChatsList>(mark_all_list(true));
+        daemon.returns::<methods::ChatsMarkAllRead>(mark_all_list(false));
         let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
         store.update(cx, |s, cx| s.refresh(cx));
         cx.run_until_parked();
-        assert!(store.read_with(cx, |s, _| s.expanded().contains("f1")));
-        let task = store.update(cx, |s, cx| s.delete_folder("f1", cx));
-        cx.run_until_parked();
-        assert!(cx.foreground_executor().block_test(task).is_err());
-        assert!(store.read_with(cx, |s, _| s.expanded().contains("f1")));
+        store.update(cx, |s, _| {
+            s.note_marked_unread_here("a");
+            assert!(s.offers_mark_all_read(false));
+        });
 
-        // Refused after another account's list came: that list is left alone.
-        let held = daemon.hold::<methods::FoldersDelete>();
-        daemon.once::<methods::FoldersDelete>(Err(conduit_daemon::protocol::error(
-            "rpc.internal",
-            "no",
-        )));
-        let task = store.update(cx, |s, cx| s.delete_folder("f1", cx));
+        let held = daemon.hold::<methods::ChatsMarkAllRead>();
+        store.update(cx, |s, cx| {
+            s.mark_all_read(false, cx);
+            assert!(!s.offers_mark_all_read(false), "one is out");
+            s.mark_all_read(false, cx);
+        });
+        cx.run_until_parked();
+        held.release();
+        cx.run_until_parked();
+
+        assert_eq!(daemon.calls::<methods::ChatsMarkAllRead>().len(), 1);
+        store.read_with(cx, |s, _| {
+            assert!(!s.row_chats().any(|c| c.unread));
+            assert!(s.marked_unread_here.is_empty());
+            assert!(!s.offers_mark_all_read(false), "nothing unread");
+        });
+        // An account that cannot: not offered, whatever is unread.
+        daemon.returns::<methods::ChatsList>(ChatList {
+            mark_all_read: false,
+            ..mark_all_list(true)
+        });
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert!(!s.offers_mark_all_read(false)));
+    }
+
+    /// Mark All as Read ends only the marks of chats it reads: an archived
+    /// chat's mark, or another person's chat's, stays, and leaving it sends
+    /// no read (Capy 4860150258).
+    #[gpui_kit::test]
+    fn mark_all_as_read_keeps_the_marks_of_chats_it_leaves(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let archived = ChatSummary {
+            unread: true,
+            archived: true,
+            ..chat("old", None)
+        };
+        let theirs = ChatSummary {
+            unread: true,
+            read_only: true,
+            ..chat("theirs", None)
+        };
+        let listed = |unread: bool| ChatList {
+            mark_all_read: true,
+            archived_visible: true,
+            ..list(
+                vec![
+                    ChatSummary {
+                        unread,
+                        ..chat("a", None)
+                    },
+                    archived.clone(),
+                    theirs.clone(),
+                ],
+                vec![],
+            )
+        };
+        daemon.returns::<methods::ChatsList>(listed(true));
+        daemon.returns::<methods::ChatsMarkAllRead>(listed(false));
+        daemon.returns::<methods::ChatsMarkUnread>(listed(false));
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, _| {
+            for id in ["a", "old", "theirs"] {
+                s.note_marked_unread_here(id);
+            }
+        });
+
+        store.update(cx, |s, cx| s.mark_all_read(false, cx));
+        cx.run_until_parked();
+
+        store.read_with(cx, |s, _| {
+            assert!(!s.marked_unread_here.contains("a"));
+            assert!(s.marked_unread_here.contains("old"));
+            assert!(s.marked_unread_here.contains("theirs"));
+        });
+        store.update(cx, |s, cx| s.mark_left("old", cx));
+        cx.run_until_parked();
+        assert!(daemon.calls::<methods::ChatsMarkUnread>().is_empty());
+    }
+
+    /// An archived chat opened from search while the archived chats are
+    /// not read in, and marked unread: the command's answer doesn't hold
+    /// it, so it isn't known to be one the command read, and its mark stays
+    /// (Capy 4861236514). Leaving it sends no read.
+    #[gpui_kit::test]
+    fn mark_all_as_read_keeps_the_mark_of_a_chat_from_search(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let listed = ChatList {
+            mark_all_read: true,
+            ..list(
+                vec![ChatSummary {
+                    unread: true,
+                    ..chat("a", None)
+                }],
+                vec![],
+            )
+        };
+        daemon.returns::<methods::ChatsList>(listed.clone());
+        daemon.returns::<methods::ChatsMarkAllRead>(listed);
+        daemon.returns::<methods::ChatsMarkUnread>(list(vec![], vec![]));
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        let archived = ChatSummary {
+            unread: true,
+            archived: true,
+            ..chat("old", None)
+        };
+        store.update(cx, |s, _| {
+            s.search_account = Some(Ok(ChatSearchResults {
+                hits: vec![ChatSearchHit {
+                    chat_id: "old".into(),
+                    title: archived.title.clone(),
+                    snippet: None,
+                    updated_at_ms: archived.updated_at_ms,
+                    summary: Some(archived.clone()),
+                }],
+                ..Default::default()
+            }));
+            s.note_marked_unread_here("old");
+        });
+
+        store.update(cx, |s, cx| s.mark_all_read(false, cx));
+        cx.run_until_parked();
+
+        store.read_with(cx, |s, _| assert!(s.marked_unread_here.contains("old")));
+        store.update(cx, |s, cx| s.mark_left("old", cx));
+        cx.run_until_parked();
+        assert!(daemon.calls::<methods::ChatsMarkUnread>().is_empty());
+    }
+
+    /// With an account in charge, Mark All as Read reads the account's chats
+    /// only: an unread chat kept on this device alone doesn't make it
+    /// offered, and its mark stays after it. With Direct only, it reads the
+    /// chats on this device (CodeRabbit 4861355360).
+    #[gpui_kit::test]
+    fn mark_all_as_read_reads_on_device_chats_only_without_an_account(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let on_device = ChatSummary {
+            unread: true,
+            on_device: true,
+            ..chat("here", None)
+        };
+        let listed = ChatList {
+            mark_all_read: true,
+            ..list(vec![chat("a", None), on_device], vec![])
+        };
+        daemon.returns::<methods::ChatsList>(listed.clone());
+        daemon.returns::<methods::ChatsMarkAllRead>(listed);
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+
+        store.read_with(cx, |s, _| {
+            assert!(!s.offers_mark_all_read(false), "an account in charge");
+            assert!(s.offers_mark_all_read(true), "Direct only");
+        });
+        store.update(cx, |s, cx| {
+            s.note_marked_unread_here("here");
+            s.mark_all_read(false, cx);
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert!(s.marked_unread_here.contains("here")));
+        store.update(cx, |s, cx| s.mark_all_read(true, cx));
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert!(!s.marked_unread_here.contains("here")));
+    }
+
+    /// Mark All as Read is offered only for an unread chat it reads: not an
+    /// archived one (read in under Archived or All Chats), nor another
+    /// person's (Greptile 4860223076).
+    #[gpui_kit::test]
+    fn mark_all_as_read_is_offered_only_for_chats_it_reads(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        let offered = |chats: Vec<ChatSummary>, archived_visible: bool, cx: &mut TestAppContext| {
+            daemon.returns::<methods::ChatsList>(ChatList {
+                mark_all_read: true,
+                archived_visible,
+                ..list(chats, vec![])
+            });
+            store.update(cx, |s, cx| s.refresh(cx));
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| s.offers_mark_all_read(false))
+        };
+        let unread = |id: &str| ChatSummary {
+            unread: true,
+            ..chat(id, None)
+        };
+        let archived = ChatSummary {
+            archived: true,
+            ..unread("old")
+        };
+        let theirs = ChatSummary {
+            read_only: true,
+            ..unread("theirs")
+        };
+        // Active Chats: the archived ones not read in.
+        assert!(!offered(vec![chat("a", None), theirs.clone()], false, cx));
+        assert!(offered(vec![unread("a")], false, cx));
+        // Archived or All Chats: read in.
+        assert!(!offered(vec![chat("a", None), archived.clone()], true, cx));
+        assert!(offered(vec![unread("a"), archived], true, cx));
+    }
+
+    /// A Mark All as Read answered after another account came into use
+    /// changes nothing of that account's: a mark of unread made there
+    /// meanwhile keeps its dot (Capy 4857556280).
+    #[gpui_kit::test]
+    fn a_late_mark_all_as_read_leaves_the_next_accounts_marks(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(mark_all_list(true));
+        daemon.returns::<methods::ChatsMarkAllRead>(mark_all_list(false));
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+
+        let held = daemon.hold::<methods::ChatsMarkAllRead>();
+        store.update(cx, |s, cx| s.mark_all_read(false, cx));
+        cx.run_until_parked();
         store.update(cx, |s, cx| {
             s.reset(cx);
             s.refresh(cx);
         });
         cx.run_until_parked();
-        store.update(cx, |s, cx| s.toggle_folder("f1", cx));
-        let open_after_reset = store.read_with(cx, |s, _| s.expanded().contains("f1"));
+        store.update(cx, |s, _| s.note_marked_unread_here("b"));
         held.release();
         cx.run_until_parked();
-        assert!(cx.foreground_executor().block_test(task).is_err());
-        assert_eq!(
-            store.read_with(cx, |s, _| s.expanded().contains("f1")),
-            open_after_reset
+
+        store.read_with(cx, |s, _| {
+            assert!(s.marked_unread_here.contains("b"));
+            assert!(s.row_chats().any(|c| c.unread), "the next account's list");
+        });
+
+        // Refused after the switch: no notice of it on the next account.
+        let seen = events(&store, cx);
+        daemon.once::<methods::ChatsMarkAllRead>(Err({
+            use conduit_daemon::protocol::RpcErrorExt as _;
+            conduit_daemon::protocol::error("rpc.timeout", "slow").retryable()
+        }));
+        let held = daemon.hold::<methods::ChatsMarkAllRead>();
+        store.update(cx, |s, cx| s.mark_all_read(false, cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.reset(cx);
+            s.refresh(cx);
+        });
+        cx.run_until_parked();
+        held.release();
+        cx.run_until_parked();
+        assert!(
+            !seen
+                .borrow()
+                .iter()
+                .any(|e| matches!(e, ChatListEvent::Failed { .. })),
+            "{:?}",
+            seen.borrow()
         );
+    }
+
+    /// A chat marked unread here after Mark All as Read was pressed keeps
+    /// its mark when the command ends: only marks from before it end
+    /// (CodeRabbit 4857675265).
+    #[gpui_kit::test]
+    fn mark_all_as_read_ends_only_marks_from_before_it(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(mark_all_list(true));
+        daemon.returns::<methods::ChatsMarkAllRead>(mark_all_list(false));
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, _| s.note_marked_unread_here("a"));
+
+        let held = daemon.hold::<methods::ChatsMarkAllRead>();
+        store.update(cx, |s, cx| s.mark_all_read(false, cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            // "a" read, then marked unread again, and "b" marked, meanwhile.
+            s.mark_read("a", cx);
+            s.note_marked_unread_here("a");
+            s.note_marked_unread_here("b");
+        });
+        held.release();
+        cx.run_until_parked();
+
+        store.read_with(cx, |s, _| {
+            assert!(s.marked_unread_here.contains("a"));
+            assert!(s.marked_unread_here.contains("b"));
+        });
+    }
+
+    /// A Mark All as Read refused for a reason that may pass offers Try
+    /// Again, which is the command again: its answer ends the marks made
+    /// before the first press too (CodeRabbit 4857675235).
+    #[gpui_kit::test]
+    fn try_again_on_mark_all_as_read_ends_the_marks_too(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsList>(mark_all_list(true));
+        daemon.once::<methods::ChatsMarkAllRead>(Err({
+            use conduit_daemon::protocol::RpcErrorExt as _;
+            conduit_daemon::protocol::error("rpc.timeout", "slow").retryable()
+        }));
+        daemon.returns::<methods::ChatsMarkAllRead>(mark_all_list(false));
+        let store = cx.new(|_| ChatListStore::new(daemon.rpc()));
+        let seen = events(&store, cx);
+        store.update(cx, |s, cx| s.refresh(cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| {
+            s.note_marked_unread_here("a");
+            s.mark_all_read(false, cx);
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| assert!(s.marked_unread_here.contains("a")));
+        let retry = match seen.borrow().as_slice() {
+            [ChatListEvent::Failed { retry: Some(r), .. }] => r.clone(),
+            other => panic!("{other:?}"),
+        };
+        cx.update(|cx| (retry.0)(cx));
+        cx.run_until_parked();
+
+        assert_eq!(daemon.calls::<methods::ChatsMarkAllRead>().len(), 2);
+        store.read_with(cx, |s, _| {
+            assert!(s.marked_unread_here.is_empty());
+            assert!(!s.row_chats().any(|c| c.unread));
+        });
     }
 
     #[gpui_kit::test]
@@ -2861,5 +3377,58 @@ mod tests {
                 refresh: false
             }
         );
+    }
+
+    /// The chats and the pinned models could not be read: when the network
+    /// comes back each is read once more and shows. Again with no offline
+    /// between reads nothing.
+    #[gpui_kit::test]
+    fn a_failed_chat_list_is_read_again_when_the_network_returns(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::{account, list as accounts};
+        use crate::stores::event_tests::{offline_then_online, over_network, unreachable};
+        use crate::stores::session::tests::{auth, handshake, request};
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::AccountsList>(accounts(vec![account("a", "Avery", true, true)]));
+        daemon
+            .returns::<methods::AuthStatus>(auth(conduit_protocol::AuthPhase::Authenticated, true));
+        daemon.on::<methods::SystemHandshake>(|_| Ok(json!({"needsOnboarding": false})));
+        daemon.returns::<methods::SystemCapabilities>(conduit_protocol::Capabilities::default());
+        daemon.once::<methods::ChatsList>(Err(unreachable()));
+        daemon.returns::<methods::ChatsList>(list(vec![chat("c1", None)], vec![]));
+        daemon.once::<methods::ModelsList>(Err(unreachable()));
+        daemon.on::<methods::ModelsList>(|_| {
+            Ok(json!({"models": [{"id": "heron", "name": "heron", "pinned": true}]}))
+        });
+        let (stores, _scratch) = over_network(&daemon, cx);
+        stores
+            .session
+            .update(cx, |s, cx| s.on_connected(&handshake(None), request(), cx));
+        cx.run_until_parked();
+        stores
+            .session
+            .read_with(cx, |s, cx| assert_eq!(s.route(cx), Route::Main));
+        stores.chat_list.update(cx, |c, cx| {
+            c.refresh(cx);
+            c.refresh_pinned_models(cx);
+        });
+        cx.run_until_parked();
+        stores.chat_list.read_with(cx, |c, _| {
+            assert!(c.load_error.is_some());
+            assert!(c.pinned_models.is_empty());
+        });
+
+        offline_then_online(&stores, cx);
+        assert_eq!(daemon.calls::<methods::ChatsList>().len(), 2);
+        assert_eq!(daemon.calls::<methods::ModelsList>().len(), 2);
+        stores.chat_list.read_with(cx, |c, _| {
+            assert!(c.load_error.is_none());
+            assert_eq!(c.list.as_ref().map(|l| l.chats.len()), Some(1));
+            let pinned: Vec<&str> = c.pinned_models.iter().map(|m| m.id.as_str()).collect();
+            assert_eq!(pinned, ["heron"]);
+        });
+
+        stores.connection.update(cx, |c, cx| c.set_online(true, cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ChatsList>().len(), 2);
     }
 }

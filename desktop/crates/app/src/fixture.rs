@@ -17,6 +17,8 @@
 //! Nothing here touches the user's data: no daemon starts (the connection
 //! has no master key), and preferences live in a temporary folder.
 
+mod hermes_menu;
+
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -115,6 +117,7 @@ pub fn synthetic(n: usize) -> ChatList {
         has_more: false,
         archived_count: archived,
         archived_visible: false,
+        mark_all_read: false,
         folders,
         folders_enabled: true,
     }
@@ -138,6 +141,13 @@ struct CannedDaemon {
     list: ChatList,
     /// How many items each other area lists (the perf pass's sections).
     areas: usize,
+    /// `settings --worst`: twenty accounts with very long names, addresses
+    /// and servers, one of them signed out.
+    worst: bool,
+    /// `settings`: Advanced on, so every gated Settings page shows.
+    advanced: bool,
+    /// `hermes`: (alone, a long connection name).
+    hermes: Option<(bool, bool)>,
 }
 
 /// Every area on, every workspace section managed: the perf pass's
@@ -269,6 +279,13 @@ impl Daemon for CannedDaemon {
             "composer.options" => Ok(
                 json!({"webSearch": true, "imageGeneration": false, "tools": [], "mcpTools": []}),
             ),
+            other if self.hermes.is_some() && hermes_answer(other, self.hermes).is_some() => {
+                Ok(hermes_answer(other, self.hermes).unwrap_or_default())
+            }
+            "accounts.list" if self.worst => Ok(worst_accounts()),
+            "settings.get" if self.advanced => Ok(json!({"advancedFeaturesEnabled": true})),
+            "direct.reload" | "direct.list" if self.worst => Ok(worst_direct()),
+            "hermes.connections.list" if self.worst => Ok(worst_hermes()),
             "accounts.list" => Ok(json!({
                 "accounts": [{
                     "id": "acct-1",
@@ -288,6 +305,181 @@ impl Daemon for CannedDaemon {
         };
         Box::pin(async move { answer })
     }
+}
+
+/// The `hermes` fixture's gateway: one Desktop Gateway connection, its
+/// sessions (one pinned, four archived), three bots, two rooms, its
+/// catalog and four MCP servers. Synthetic throughout.
+#[cfg(test)]
+mod mode_tests {
+    use super::Mode;
+
+    /// A shots folder named like a modifier is a folder, not the modifier.
+    #[test]
+    fn modifiers_are_read_from_options_only() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            Mode::from_args(&args(&["app", "--fixture", "hermes", "--shots", "--alone"])),
+            Some(Mode::Hermes {
+                shots: "--alone".into(),
+                alone: false,
+                long: false
+            })
+        );
+        assert_eq!(
+            Mode::from_args(&args(&[
+                "app",
+                "--fixture",
+                "hermes",
+                "--alone",
+                "--long",
+                "--shots",
+                "out"
+            ])),
+            Some(Mode::Hermes {
+                shots: "out".into(),
+                alone: true,
+                long: true
+            })
+        );
+    }
+}
+
+fn hermes_answer(method: &str, setup: Option<(bool, bool)>) -> Option<Value> {
+    let (alone, long) = setup?;
+    let now = Local::now().timestamp_millis();
+    let hour = 3_600_000_i64;
+    // The gateway keeps read state: one session has news.
+    let session = |id: &str, title: &str, ago: i64, pinned: bool| {
+        json!({"id": id, "chatId": format!("local:hermes_{id}"), "title": title,
+               "updatedAtMs": now - ago, "pinned": pinned, "unread": id == "s2"})
+    };
+    Some(match method {
+        "accounts.list" if alone => {
+            json!({"accounts": [], "activeAccountId": null, "addingAccount": false})
+        }
+        "hermes.connections.list" => json!({
+            "enabled": true, "activeId": "h1", "connection": "f1x7:h1",
+            "connections": [{
+                "id": "h1",
+                "name": if long {
+                    "Harbour Hermes on the north pier gateway for the tide watch volunteers"
+                } else {
+                    "Harbour Hermes"
+                },
+                "baseUrl": "https://hermes.example.test", "mode": "desktop",
+                "desktopAuthKind": "sessionToken", "active": true,
+            }],
+        }),
+        "hermes.status" => json!({
+            "configured": true, "reachable": true, "connection": "f1x7:h1",
+            "capabilities": {"skills": true, "toolsets": true, "jobs": true, "sessions": true},
+        }),
+        "hermes.sessions" => json!({
+            "sessions": [
+                session("p1", "Harbour walk checklist", 40 * 24 * hour, true),
+                session("s1", "When is low tide?", hour / 6, false),
+                session("s2", "Tide report \u{b7} Dec 09 02:00", 2 * hour, false),
+                session("s3", "Name one harbour bird", 26 * hour, false),
+                session("s4", "Plan a short harbour walk", 4 * 24 * hour, false),
+            ],
+            "archived": (0..4).map(|i| json!({"id": format!("a{i}"), "chatId": format!("local:hermes_a{i}"),
+                "title": format!("Old tide note {i}"), "archived": true})).collect::<Vec<_>>(),
+        }),
+        "hermes.bots.list" => json!({"available": true, "connection": "f1x7:h1", "bots": [
+            {"name": "heron", "title": "Heron"},
+            {"name": "moss", "title": "Moss"},
+            {"name": "pip", "title": "Pip"},
+        ]}),
+        "hermes.rooms.list" => {
+            json!({"available": true, "canCreate": true, "connection": "f1x7:h1", "rooms": [
+                {"id": "r1", "name": "Harbour watch"},
+                {"id": "r2", "name": "Tide desk"},
+            ]})
+        }
+        "hermes.catalog" => json!({
+            "skills": [
+                {"name": "tide-tables", "description": "Reads the tide table for a harbour"},
+                {"name": "buoy-watch", "description": "Wave height from a buoy's public feed"},
+                {"name": "packing-list", "description": "A list for a walk, from the forecast"},
+            ],
+            "toolsets": [
+                {"name": "web", "label": "Web Search", "description": "Search and fetch pages", "enabled": true, "tools": ["search", "fetch"]},
+                {"name": "files", "label": "Files", "description": "Read and write files in the workspace", "enabled": false, "tools": ["read", "write", "list"]},
+            ],
+            "commands": [],
+        }),
+        "hermes.mcp.list" => json!({"available": true, "canSetApiKey": true, "servers": [
+            {"name": "harbour-notes", "description": "https://notes.example.test/mcp", "enabled": true, "auth": "bearer",
+             "tools": ["read_note", "search_notes", "append_note"]},
+            {"name": "tide-tables", "description": "https://tides.example.test/mcp", "enabled": true,
+             "tools": ["low_tide", "high_tide", "range", "station", "forecast", "units"]},
+            {"name": "buoy-feed", "description": "https://buoy.example.test/mcp", "enabled": true, "auth": "oauth"},
+            {"name": "weather-station", "description": "npx weather-station", "enabled": false},
+        ]}),
+        _ => return None,
+    })
+}
+
+/// Twenty synthetic accounts on twenty servers, with the longest names,
+/// addresses and server names Settings must hold; the first is being added
+/// (its first sign-in under way), the third has lost its session.
+fn worst_accounts() -> Value {
+    let accounts: Vec<Value> = (0..20)
+        .map(|i| {
+            let id = format!("acct-{i}");
+            let server = format!("srv-{i}");
+            json!({
+                "id": id,
+                "serverId": server,
+                "connection": {
+                    "id": server,
+                    "name": format!("A very long self-hosted server name for the community garden allotments number {i}"),
+                    "url": format!("https://a-very-long-self-hosted-server-name-{i}.northwind-community-gardens.example.test"),
+                    "isActive": i == 0,
+                },
+                "user": {
+                    "name": format!("Jadwiga Wiśniewska-Kowalczyk-Brzęczyszczykiewicz {i}"),
+                    "email": format!("j.wisniewska-kowalczyk.allotments{i}@northwind-community-gardens.example.test"),
+                },
+                "isActive": i == 0,
+                // The first is mid first sign-in (being added, no session
+                // yet); the third's session expired.
+                "hasSession": i != 0 && i != 2,
+            })
+        })
+        .collect();
+    json!({"accounts": accounts, "activeAccountId": "acct-0", "addingAccount": true})
+}
+
+/// Twelve synthetic Direct connections with very long names and addresses.
+fn worst_direct() -> Value {
+    let connections: Vec<Value> = (0..12)
+        .map(|i| {
+            json!({
+                "id": format!("direct-{i}"),
+                "name": format!("A self-hosted model router for the community garden allotments, rack {i}"),
+                "kind": if i % 2 == 0 { "openai" } else { "ollama" },
+                "baseUrl": format!("https://a-very-long-model-router-name-{i}.northwind-community-gardens.example.test/v1"),
+            })
+        })
+        .collect();
+    json!({"connections": connections, "usable": true})
+}
+
+/// Eight synthetic Hermes connections with very long names; the third in use.
+fn worst_hermes() -> Value {
+    let connections: Vec<Value> = (0..8)
+        .map(|i| {
+            json!({
+                "id": format!("hermes-{i}"),
+                "name": format!("Harbour Hermes gateway for the northwind community garden allotments {i}"),
+                "baseUrl": format!("https://hermes-gateway-{i}.northwind-community-gardens.example.test"),
+                "active": i == 2,
+            })
+        })
+        .collect();
+    json!({"enabled": true, "activeId": "hermes-2", "connections": connections})
 }
 
 /// The sidebar and palette in a frame, as the main window draws them.
@@ -378,6 +570,21 @@ pub enum Mode {
     Shell {
         shots: Option<PathBuf>,
     },
+    /// Every Settings page shot light and dark, both densities; `--worst`
+    /// the long-text account list at the window's narrowest.
+    Settings {
+        shots: PathBuf,
+        worst: bool,
+    },
+    /// The main window on Hermes's side (beside an account, or `--alone`),
+    /// its list full and the Capabilities page on its MCP servers, shot
+    /// light and dark, both densities; `--long` names the connection at
+    /// length.
+    Hermes {
+        shots: PathBuf,
+        alone: bool,
+        long: bool,
+    },
 }
 
 impl Mode {
@@ -391,6 +598,15 @@ impl Mode {
             }),
             Some("shell") => Some(Self::Shell {
                 shots: crate::scripted::value(args, "--shots").map(PathBuf::from),
+            }),
+            Some("hermes") => Some(Self::Hermes {
+                shots: PathBuf::from(crate::scripted::value(args, "--shots")?),
+                alone: crate::scripted::has(args, "--alone"),
+                long: crate::scripted::has(args, "--long"),
+            }),
+            Some("settings") => Some(Self::Settings {
+                shots: PathBuf::from(crate::scripted::value(args, "--shots")?),
+                worst: args.iter().any(|a| a == "--worst"),
             }),
             _ => None,
         }
@@ -465,6 +681,7 @@ pub(crate) fn stores(rpc: Rpc, scratch: &std::path::Path, cx: &mut App) -> Store
         call,
         apple,
         location: cx.new(|_| crate::stores::location::LocationStore::new(rpc.clone())),
+        tailscale: cx.new(|_| crate::stores::tailscale::TailscaleStore::new(rpc.clone())),
         ui_requests: cx.new(|_| UiRequestsStore::new(rpc.clone())),
         router: cx.new(|_| RouterStore::new()),
         toasts: cx.new(|_| ToastStore::new()),
@@ -532,6 +749,12 @@ pub fn run(mode: Mode) {
         let rpc = Rpc::new(CannedDaemon {
             list: synthetic(n),
             areas,
+            worst: matches!(mode, Mode::Settings { worst: true, .. }),
+            advanced: matches!(mode, Mode::Settings { .. }),
+            hermes: match mode {
+                Mode::Hermes { alone, long, .. } => Some((alone, long)),
+                _ => None,
+            },
         });
         let stores = stores(rpc, &scratch, cx);
         if areas > 0 {
@@ -553,6 +776,14 @@ pub fn run(mode: Mode) {
         }
         if let Mode::Shell { shots } = mode.clone() {
             shell(stores, settings, scratch.clone(), shots, cx);
+            return;
+        }
+        if let Mode::Hermes { shots, alone, long } = mode.clone() {
+            hermes_pages(stores, settings, scratch.clone(), shots, alone, long, cx);
+            return;
+        }
+        if let Mode::Settings { shots, worst } = mode.clone() {
+            settings_pages(stores, settings, shots, worst, cx);
             return;
         }
         stores.accounts.update(cx, |a, cx| a.refresh(cx));
@@ -597,7 +828,7 @@ pub fn run(mode: Mode) {
                         && crate::e2e::unlabelled_seen() == 0
                 }
                 Mode::Perf { .. } | Mode::NotesPerf => perf(&view, cx).await,
-                Mode::Shell { .. } => false,
+                Mode::Shell { .. } | Mode::Settings { .. } | Mode::Hermes { .. } => false,
             };
             println!("FIXTURE {}", if passed { "passed" } else { "FAILED" });
             cx.update(|cx| cx.quit());
@@ -836,6 +1067,395 @@ fn shell(
         }
         let passed =
             !desktop.is_empty() && !quick_controls.is_empty() && crate::e2e::unlabelled_seen() == 0;
+        println!("FIXTURE {}", if passed { "passed" } else { "FAILED" });
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
+}
+
+/// `--fixture settings`: the Settings window's pages, shot one after the
+/// other as `settings-<page>-<light|dark>[-comfortable].png` (the worst
+/// case as `settings-worst-<page>-light.png`, at the narrowest window).
+/// The `hermes` fixture's session and lists: set once the account list
+/// is in (the session drops what it was told for an account not known
+/// yet), then read from the canned gateway.
+fn hermes_setup(stores: &Stores, capabilities: &Capabilities, cx: &mut App) {
+    stores.session.update(cx, |s, cx| {
+        s.hermes = serde_json::from_value(
+            json!({"enabled": true, "baseUrl": "https://hermes.example.test", "usable": true}),
+        )
+        .ok();
+        s.system_capabilities = Some(capabilities.clone());
+        s.preview_route(Some(crate::stores::session::Route::Main), cx);
+    });
+    let shown = crate::stores::areas::visible_areas(capabilities);
+    stores.areas.update(cx, |a, cx| {
+        a.set_wanted(&shown, cx);
+        a.refresh(Area::Hermes, cx);
+    });
+    stores.hermes_admin.update(cx, |a, cx| {
+        a.refresh_connections(cx);
+        a.refresh_status(cx);
+    });
+    stores.hermes_rooms.update(cx, |r, cx| {
+        r.set_wanted(true, cx);
+        r.refresh(cx);
+    });
+}
+
+fn hermes_pages(
+    stores: Stores,
+    settings: Entity<SettingsStore>,
+    scratch: PathBuf,
+    shots: PathBuf,
+    alone: bool,
+    long: bool,
+    cx: &mut App,
+) {
+    use crate::stores::navigation::AreaItem;
+    use crate::views::main_window::MainWindow;
+    use crate::views::panes::capabilities::CapTab;
+    crate::desktop::install_without_services(cx);
+    let capabilities = if alone {
+        Capabilities {
+            hermes: true,
+            hermes_only: true,
+            ..Default::default()
+        }
+    } else {
+        all_areas()
+    };
+    stores.accounts.update(cx, |a, cx| a.refresh(cx));
+    let layout =
+        cx.new(|_| crate::stores::layout::LayoutStore::load(scratch.join("window-state.json")));
+    let bounds = Bounds::centered(
+        None,
+        size(px(cw::MAIN_WINDOW_SIZE.0), px(cw::MAIN_WINDOW_SIZE.1)),
+        cx,
+    );
+    let options = cw::window_options("Conduit", bounds, true, true);
+    let opened = {
+        let (stores, settings) = (stores.clone(), settings.clone());
+        cw::open_window_clear_root(options, cx, |window, cx| {
+            cx.new(|cx| MainWindow::new(stores, settings, layout, window, cx))
+        })
+    };
+    let Ok((handle, view)) = opened else {
+        println!("FIXTURE FAILED no main window");
+        cx.quit();
+        return;
+    };
+    cx.activate(true);
+    if let Err(e) = std::fs::create_dir_all(&shots) {
+        println!("FIXTURE FAILED shots folder {}: {e}", shots.display());
+        cx.quit();
+        return;
+    }
+    let side = match (alone, long) {
+        (true, true) => "alone-long",
+        (true, false) => "alone",
+        (false, _) => "beside",
+    };
+    // No daemon runs: the window reads the connection as starting, not
+    // failed, so it shows its main frame.
+    stores
+        .connection
+        .update(cx, |c, _| c.set_starting_for_test());
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let mut passed = true;
+        let set = |dark: bool, comfortable: bool, cx: &mut AsyncApp| {
+            settings.update(cx, |s, cx| {
+                s.set_appearance(
+                    |a| {
+                        a.mode = if dark {
+                            crate::prefs::ThemeMode::Dark
+                        } else {
+                            crate::prefs::ThemeMode::Light
+                        };
+                        a.density = if comfortable {
+                            DensityChoice::Comfortable
+                        } else {
+                            DensityChoice::Standard
+                        };
+                    },
+                    cx,
+                );
+                s.apply(cx);
+            })
+        };
+        settle(cx, 300).await;
+        stores.connection.update(cx, |c, cx| {
+            c.set_starting_for_test();
+            cx.notify();
+        });
+        cx.update(|cx| {
+            hermes_setup(&stores, &capabilities, cx);
+            stores.chat_list.update(cx, |c, cx| c.refresh(cx));
+        });
+        settle(cx, 1500).await;
+        if !alone {
+            view.update(cx, |mw, cx| {
+                mw.sidebar.update(cx, |s, cx| {
+                    s.show_history(crate::views::sidebar_model::History::Hermes, cx)
+                })
+            });
+        }
+        let looks = [(false, false), (true, false), (false, true), (true, true)];
+        let name = |page: &str, dark: bool, comfortable: bool| {
+            shots.join(format!(
+                "fixture-hermes-{side}-{page}-{}-{}.png",
+                if dark { "dark" } else { "light" },
+                if comfortable {
+                    "comfortable"
+                } else {
+                    "standard"
+                }
+            ))
+        };
+        for (dark, comfortable) in looks {
+            set(dark, comfortable, cx);
+            settle(cx, 700).await;
+            passed &= crate::smoke::shoot(handle, name("sidebar", dark, comfortable), cx).await;
+        }
+        set(false, false, cx);
+        settle(cx, 700).await;
+        passed &= hermes_menu::hermes_menus(handle, &stores, &shots, side, cx).await;
+        stores
+            .navigation
+            .update(cx, |n, cx| n.open_item(AreaItem::HermesCapabilities, cx));
+        settle(cx, 800).await;
+        view.update(cx, |mw, cx| {
+            if let Some(page) = mw.area_pane.read(cx).capabilities.clone() {
+                page.update(cx, |p, cx| p.show_tab(CapTab::Mcp, cx));
+            }
+        });
+        for (dark, comfortable) in looks {
+            set(dark, comfortable, cx);
+            settle(cx, 700).await;
+            passed &=
+                crate::smoke::shoot(handle, name("capabilities", dark, comfortable), cx).await;
+        }
+        // The narrowest window: one column, then a server's detail pushed.
+        let _ = handle.update(cx, |_, window, _| {
+            window.resize(size(px(cw::MAIN_WINDOW_MIN.0), px(cw::MAIN_WINDOW_MIN.1)))
+        });
+        let page = view.update(cx, |mw, cx| mw.area_pane.read(cx).capabilities.clone());
+        for pushed in [false, true] {
+            if let Some(page) = &page {
+                page.update(cx, |p, cx| {
+                    p.show_tab(CapTab::Mcp, cx);
+                    if pushed {
+                        p.choose("harbour-notes".into(), cx);
+                    }
+                });
+            }
+            let page_name = if pushed {
+                "narrow-detail"
+            } else {
+                "narrow-list"
+            };
+            for (dark, comfortable) in looks {
+                set(dark, comfortable, cx);
+                settle(cx, 700).await;
+                passed &= crate::smoke::shoot(handle, name(page_name, dark, comfortable), cx).await;
+            }
+        }
+        // The overlays over a new chat (beside an account only): a toast,
+        // the ⌘K palette, then the model picker.
+        if !alone {
+            let _ = handle.update(cx, |_, window, _| {
+                window.resize(size(px(cw::MAIN_WINDOW_SIZE.0), px(cw::MAIN_WINDOW_SIZE.1)))
+            });
+            stores.navigation.update(cx, |n, cx| n.new_chat(false, cx));
+            for (dark, comfortable) in looks {
+                set(dark, comfortable, cx);
+                // A fresh toast for each shot: one lasts a few seconds, and
+                // a shot takes about two.
+                stores.toasts.update(cx, |t, cx| {
+                    let ids: Vec<u64> = t.toasts.iter().map(|t| t.id).collect();
+                    for id in ids {
+                        t.dismiss(id, cx);
+                    }
+                    t.show(conduit_protocol::NoticeLevel::Success, "Saved to Notes", cx)
+                });
+                settle(cx, 700).await;
+                let shown = stores.toasts.read_with(cx, |t, _| !t.toasts.is_empty());
+                if !shown {
+                    println!("FIXTURE toast gone before its shot");
+                }
+                passed &= shown;
+                passed &= crate::smoke::shoot(handle, name("toast", dark, comfortable), cx).await;
+                // Still up once the shot is taken.
+                let kept = stores.toasts.read_with(cx, |t, _| !t.toasts.is_empty());
+                if !kept {
+                    println!("FIXTURE toast gone during its shot");
+                }
+                passed &= kept;
+            }
+            stores.palette.update(cx, |p, cx| p.show(cx));
+            for (dark, comfortable) in looks {
+                set(dark, comfortable, cx);
+                settle(cx, 700).await;
+                passed &= crate::smoke::shoot(handle, name("palette", dark, comfortable), cx).await;
+            }
+            stores.palette.update(cx, |p, cx| p.hide(cx));
+            // The picker lists the canned models.
+            view.update(cx, |mw, cx| {
+                let composer = mw.chat_pane.read(cx).composer.read(cx).composer.clone();
+                composer.update(cx, |c, cx| c.refresh_models(cx));
+            });
+            settle(cx, 400).await;
+            let _ = handle.update(cx, |_, window, cx| {
+                view.update(cx, |mw, cx| {
+                    mw.chat_pane
+                        .update(cx, |p, cx| p.open_model_picker(window, cx))
+                })
+            });
+            for (dark, comfortable) in looks {
+                set(dark, comfortable, cx);
+                settle(cx, 700).await;
+                passed &= crate::smoke::shoot(handle, name("picker", dark, comfortable), cx).await;
+            }
+        }
+        println!("FIXTURE {}", if passed { "passed" } else { "FAILED" });
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
+}
+
+fn settings_pages(
+    stores: Stores,
+    settings: Entity<SettingsStore>,
+    shots: PathBuf,
+    worst: bool,
+    cx: &mut App,
+) {
+    use crate::views::settings::{SETTINGS_SIZE, SettingsView, Tab};
+    crate::desktop::install_without_services(cx);
+    stores.accounts.update(cx, |a, cx| a.refresh(cx));
+    stores.app_settings.update(cx, |a, cx| a.refresh(cx));
+    let bounds = Bounds::centered(None, size(px(SETTINGS_SIZE.0), px(SETTINGS_SIZE.1)), cx);
+    let options = cw::window_options("Settings", bounds, true, true);
+    let opened = {
+        let (settings, stores) = (settings.clone(), stores.clone());
+        cw::open_window_clear_root(options, cx, |window, cx| {
+            cx.new(|cx| SettingsView::new(settings, stores, Tab::Desktop, window, cx))
+        })
+    };
+    let Ok((handle, view)) = opened else {
+        println!("FIXTURE FAILED no Settings window");
+        cx.quit();
+        return;
+    };
+    cx.activate(true);
+    if let Err(e) = std::fs::create_dir_all(&shots) {
+        println!("FIXTURE FAILED shots folder {}: {e}", shots.display());
+        cx.quit();
+        return;
+    }
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let mut passed = true;
+        let set = |dark: bool, comfortable: bool, cx: &mut AsyncApp| {
+            settings.update(cx, |s, cx| {
+                s.set_appearance(
+                    |a| {
+                        a.mode = if dark {
+                            crate::prefs::ThemeMode::Dark
+                        } else {
+                            crate::prefs::ThemeMode::Light
+                        };
+                        a.density = if comfortable {
+                            DensityChoice::Comfortable
+                        } else {
+                            DensityChoice::Standard
+                        };
+                    },
+                    cx,
+                );
+                s.apply(cx);
+            })
+        };
+        settle(cx, 1200).await;
+        // Every page, so a new one can't be left out; the worst case's
+        // long lists are on three of them.
+        let pages: Vec<Tab> = if worst {
+            vec![Tab::Desktop, Tab::Accounts, Tab::Connections]
+        } else {
+            Tab::ALL.to_vec()
+        };
+        if worst {
+            let _ = handle.update(cx, |_, window, _| {
+                window.resize(size(px(cw::MAIN_WINDOW_MIN.0), px(cw::MAIN_WINDOW_MIN.1)))
+            });
+            // The Direct pane reads its list through the connection store,
+            // which never connects here: it is handed the canned list.
+            let list: Option<conduit_protocol::DirectConnectionList> =
+                serde_json::from_value(worst_direct()).ok();
+            let _ = handle.update(cx, |_, window, cx| {
+                view.update(cx, |v, cx| {
+                    let pane = v.direct_pane(window, cx);
+                    pane.update(cx, |p, cx| {
+                        p.list = list;
+                        cx.notify();
+                    });
+                })
+            });
+        }
+        let looks: &[(bool, bool, &str)] = if worst {
+            &[(false, false, "light")]
+        } else {
+            &[
+                (false, false, "light"),
+                (true, false, "dark"),
+                (false, true, "light-comfortable"),
+            ]
+        };
+        for (dark, comfortable, look) in looks {
+            set(*dark, *comfortable, cx);
+            for tab in pages.iter().copied() {
+                let name = tab.id();
+                view.update(cx, |v, cx| v.show_tab_now(tab, cx));
+                settle(cx, 700).await;
+                // A page that isn't shown (a gated one) gives the window
+                // back to General: that is a failure here, not a shot of it.
+                if view.read_with(cx, |v, _| v.tab) != tab {
+                    println!("FIXTURE FAILED page {name} didn't open");
+                    passed = false;
+                    continue;
+                }
+                let prefix = if worst { "settings-worst" } else { "settings" };
+                let path = shots.join(format!("{prefix}-{name}-{look}.png"));
+                passed &= crate::smoke::shoot(handle, path, cx).await;
+                // The worst case's long Connections page, scrolled to its
+                // middle and its end too.
+                if worst && tab == Tab::Connections {
+                    for (fraction, at) in [(0.5, "middle"), (0.75, "lower"), (1., "end")] {
+                        cx.update(|cx| {
+                            cx.set_global(conduit_components::views::settings::PaneScrollRequest(
+                                Some(fraction),
+                            ))
+                        });
+                        view.update(cx, |_, cx| cx.notify());
+                        settle(cx, 500).await;
+                        let path = shots.join(format!("{prefix}-{name}-{at}-{look}.png"));
+                        passed &= crate::smoke::shoot(handle, path, cx).await;
+                    }
+                }
+            }
+        }
+        // Search: a query that finds a page by a setting on it.
+        if !worst {
+            set(false, false, cx);
+            let _ = handle.update(cx, |_, window, cx| {
+                view.update(cx, |v, cx| {
+                    v.search
+                        .update(cx, |s, cx| s.set_value("density".to_string(), window, cx))
+                })
+            });
+            settle(cx, 600).await;
+            passed &=
+                crate::smoke::shoot(handle, shots.join("settings-search-light.png"), cx).await;
+        }
         println!("FIXTURE {}", if passed { "passed" } else { "FAILED" });
         cx.update(|cx| cx.quit());
     })

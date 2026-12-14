@@ -14,7 +14,31 @@ mixin _ModelsApi on _ApiServiceBase {
 
     final rawModels = _rawModelList(response.data);
     if (rawModels == null) return const [];
+    return _modelsFrom(rawModels, includeHidden: includeHidden);
+  }
 
+  /// The models the server lists, hidden ones included, for the Admin
+  /// Panel's model lists. Stricter than [getModels]: an answer that holds no
+  /// model list throws a [FormatException], so it is never taken for a
+  /// server with no models (an empty list is a real answer).
+  Future<List<Model>> getServerModels({
+    required ApiAuthSnapshot authSnapshot,
+  }) async {
+    final response = await _dio.get(
+      '/api/models',
+      options: _withAuthSnapshot(Options(), authSnapshot),
+    );
+    final rawModels = _rawModelList(response.data);
+    if (rawModels == null) {
+      throw const FormatException('The answer holds no model list.');
+    }
+    return _modelsFrom(rawModels, includeHidden: true);
+  }
+
+  List<Model> _modelsFrom(
+    List<dynamic> rawModels, {
+    required bool includeHidden,
+  }) {
     final models = <Model>[];
     var hiddenModelCount = 0;
     for (final raw in rawModels) {
@@ -229,6 +253,25 @@ mixin _ModelsApi on _ApiServiceBase {
       _traceApi('Failed to get model details for $modelId: $e');
     }
     return null;
+  }
+
+  /// [modelId]'s record, or null when the server answers that it has none
+  /// (a 404), as for a base model. Throws when it could not be read, which
+  /// [getModelDetails] answers as none.
+  Future<Map<String, dynamic>?> getModelRecord(String modelId) async {
+    try {
+      final response = await _dio.get(
+        '/api/v1/models/model',
+        queryParameters: {'id': modelId},
+      );
+      return switch (response.data) {
+        final Map<String, dynamic> record => record,
+        _ => throw const FormatException('not a model record'),
+      };
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 404) return null;
+      rethrow;
+    }
   }
 
   Future<Map<String, dynamic>?> updateModel(Map<String, dynamic> model) async {

@@ -29,6 +29,7 @@ extension ConduitStrings {
         "shareChat": .text("Sdílet chat"),
         "rename": .text("Přejmenovat"),
         "generateTitle": .text("Vygenerovat název"),
+        "markAsRead": .text("Označit jako přečtené"),
         "markAsUnread": .text("Označit jako nepřečtené"),
         "libreChatDuplicateChat": .text("Duplikovat chat"),
         "move": .text("Přesunout"),
@@ -55,6 +56,452 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("Chat se nepodařilo zkopírovat. Zkontrolujte připojení a zkuste to znovu."),
         "generateTitleNone": .text("Server pro tento chat nevytvořil název. Generování názvů může být vypnuté."),
         "generateTitleFailed": .text("Název se nepodařilo vygenerovat. Zkuste to znovu."),
+        "sidebarChatsTab": .text("Chaty"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Poznámky"),
+        "sidebarTerminalTab": .text("Terminál"),
+        "sidebarChannelsTab": .text("Kanály"),
+        "sidebarSyncingChats": .text("Synchronizují se chaty"),
+        "settingsTitle": .text("Nastavení"),
+        "newChat": .text("Nový chat"),
+        "pinned": .text("Připnuté"),
+        "folders": .text("Složky"),
+        "recent": .text("Nedávné"),
+        "sharedBadge": .text("Sdíleno"),
+        "noConversationsYet": .text("Zatím žádné konverzace"),
+        "account": .text("Účet"),
+        "chatListSectionExpanded": .text("Rozbaleno"),
+        "chatListSectionCollapsed": .text("Sbaleno"),
+        "searchConversations": .text("Hledat konverzace..."),
+        "close": .text("Zavřít"),
+        "archive": .text("Archivovat"),
+        "back": .text("Zpět"),
+        "hermesConversationsTitle": .text("Konverzace"),
+        "hermesNoConversationsMessage": .text("Zatím žádné konverzace"),
+        "hermesConversationsLoadError": .text("Konverzace Hermes se nepodařilo načíst.\nZkontrolujte připojení v části Nastavení → Hermes Agent."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Skryto 1 naplánované spuštění", .few: "Skryta %1$ld naplánovaná spuštění", .other: "Skryto %1$ld naplánovaných spuštění"])]),
+        "hermesShowScheduledRunsAction": .text("Zobrazit"),
+        "hermesArchivedLoadError": .text("Archivované chaty se nepodařilo načíst."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("Toto připojení Hermes neumí prohledávat obsah chatů, proto se hledá jen v názvech chatů."),
+        "hermesSearchTitlesOnlyUnreachable": .text("Vyhledávání Hermes teď není dostupné, proto se hledá jen v názvech už načtených chatů."),
+        "hermesSessionUntitled": .text("Konverzace bez názvu"),
+        "hermesSessionHide": .text("Skrýt"),
+        "hermesSessionHiddenNotice": .text("Chat je skrytý. Najdete ho v nastavení Hermes v části Skryté chaty."),
+        "hermesSessionFork": .text("Rozvětvit"),
+        "hermesSessionForkFailed": .text("Konverzaci se nepodařilo rozvětvit."),
+        "hermesSessionRenameTitle": .text("Přejmenovat konverzaci"),
+        "hermesSessionNameHint": .text("Název konverzace"),
+        "hermesSessionRenameFailed": .text("Konverzaci se nepodařilo přejmenovat."),
+        "hermesSessionDeleteTitle": .text("Smazat konverzaci"),
+        "hermesSessionDeleteMessage": .text("Smazat tuto konverzaci Hermes? Tuto akci nelze vrátit zpět."),
+        "hermesSessionDeleteFailed": .text("Konverzaci se nepodařilo smazat."),
+        "hermesSessionUpdateFailed": .text("Tento chat se nepodařilo upravit. Zkuste to znovu."),
+        "hermesScheduledAgentsTitle": .text("Naplánovaní agenti"),
+        "hermesSchedulesLoading": .text("Načítání plánů…"),
+        "hermesSchedulesUnavailable": .text("Plány nejsou k dispozici"),
+        "hermesNoSchedulesYet": .text("Žádné plány"),
+        "hermesSchedulesSummary": .plural("Aktivní: %1$ld · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 plán", .few: "%2$ld plány", .other: "%2$ld plánů"])]),
+        "hermesBotsTitle": .text("Boti"),
+        "loadingShort": .text("Načítání"),
+        "moveFolder": .text("Přesunout složku"),
+        "topLevel": .text("Nejvyšší úroveň"),
+        "deleteFolderTitle": .text("Smazat složku"),
+        "deleteFolderMessage": .text("Tato složka a odkazy na její přiřazení budou odstraněny."),
+        "failedToRenameFolder": .text("Složku se nepodařilo přejmenovat"),
+        "failedToMoveFolder": .text("Složku se nepodařilo přesunout"),
+        "failedToDeleteFolder": .text("Složku se nepodařilo smazat"),
+        "hermesSwitchConnectionTitle": .text("Přepnout připojení"),
+        "hermesSwitchConnectionFailed": .text("Na toto připojení nelze přepnout."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Nešifrováno"),
+        "hermesRoomsTitle": .text("Místnosti"),
+        "hermesRoomNew": .text("Nová místnost"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .few: "%1$ld boti", .many: "%1$ld botu", .other: "%1$ld botů"])]),
+        "yesterday": .text("Včera"),
+        "hermesRoomWorking": .text("pracuje"),
+        "hermesRoomNeedsYou": .text("Čeká na vaši odpověď"),
+        "sidebarButtonLabel": .text("Postranní panel"),
+        "chooseModel": .text("Vybrat model"),
+        "more": .text("Více"),
+        "readOnly": .text("Jen pro čtení"),
+        "temporaryChat": .text("Dočasný chat"),
+        "nativeChatPageStepAside": .text("Otevřít na běžné stránce chatu"),
+        "nativeChatPageSelectText": .text("Vybrat text"),
+        "nativeChatPageFormula": .text("Vzorec"),
+        "nativeChatPageDiagram": .text("Diagram"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld zdroj", .few: "%1$ld zdroje", .many: "%1$ld zdroje", .other: "%1$ld zdrojů"])]),
+        "nativeChatPageLoadFailed": .text("Tento chat se nepodařilo načíst."),
+        "nativeChatPageNotSent": .text("Neodesláno"),
+        "nativeChatPageOpensStandardPage": .text("Otevře běžnou stránku chatu."),
+        "done": .text("Hotovo"),
+        "markdownDetailsGroupUnnamedTool": .text("nástroj"),
+        "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
+        "thinkingElapsedSeconds": .format("%1$ld s"),
+        "copy": .text("Kopírovat"),
+        "copied": .text("Zkopírováno"),
+        "shareSystemSheet": .text("Sdílet…"),
+        "thinking": .text("Přemýšlím…"),
+        "thoughtForDuration": .format("Přemýšlení trvalo %1$@"),
+        "thoughts": .text("Myšlenky"),
+        "toolCallUsed": .format("Použito: %1$@"),
+        "toolCallRunning": .format("Spouští se %1$@…"),
+        "codeInterpreter": .text("Interpret kódu"),
+        "codeExecutionTitle": .text("Spuštění kódu"),
+        "output": .text("Výstup"),
+        "toolCallInput": .text("Vstup"),
+        "scrollToBottom": .text("Posunout dolů"),
+        "chatShowEarlier": .text("Zobrazit starší"),
+        "chatShowEarlierFailed": .text("Starší zprávy se nepodařilo načíst. Zkuste to znovu."),
+        "embedPreviewTitle": .text("Vložený náhled"),
+        "chatComparisonTabsLabel": .text("Odpovědi modelů"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Model"),
+        "chatComparisonSlotFailed": .text("Selhalo"),
+        "chatComparisonStopAnswerAction": .text("Zastavit tuto odpověď"),
+        "chatStopResponseFailed": .text("Tuto odpověď se nepodařilo zastavit."),
+        "chatMergedResponseTitle": .text("Sloučená odpověď"),
+        "chatMergeResponsesAction": .text("Sloučit odpovědi"),
+        "chatMergeStopAction": .text("Zastavit sloučení"),
+        "chatMergeChooseDescription": .text("Zvolte odpovědi ke sloučení. Vyberte alespoň dvě; původní odpovědi zůstanou beze změny."),
+        "chatMergeErrorUnavailable": .text("Tento server neumí slučovat odpovědi."),
+        "chatMergeErrorFailed": .text("Sloučení odpovědí se nezdařilo. Původní odpovědi zůstávají beze změny."),
+        "chatMergeErrorNotMergeable": .text("Než půjde odpovědi sloučit, každá z nich musí skončit nějakým textem."),
+        "chatMergeErrorOwnerChanged": .text("Účet nebo chat se změnil, proto bylo sloučení zastaveno."),
+        "chatCompareModelsAction": .text("Porovnat modely"),
+        "chatCompareModelsDescription": .text("Odeslat dvěma modelům a porovnat odpovědi."),
+        "chatCompareNeedsMessage": .text("Nejprve napište zprávu"),
+        "chatCompareFirstModel": .text("První model"),
+        "chatCompareSecondModel": .text("Druhý model"),
+        "chatCompareChooseModel": .text("Vyberte model"),
+        "chatCompareStart": .text("Porovnat"),
+        "chatCompareErrorUnavailable": .text("Porovnávání modelů není v tomto chatu k dispozici."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ není na tomto serveru k dispozici.", .other: "Modely %1$@ nejsou na tomto serveru k dispozici."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ neumí číst obrázky. Odstraňte obrázek nebo zvolte jiný model.", .other: "Modely %1$@ neumějí číst obrázky. Odstraňte obrázek nebo zvolte jiné modely."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ neumí použít vybraný terminál. Vypněte terminál nebo zvolte jiný model.", .other: "Modely %1$@ neumějí použít vybraný terminál. Vypněte terminál nebo zvolte jiné modely."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ neumí spouštět interpret kódu. Vypněte ho nebo zvolte jiný model.", .other: "Modely %1$@ neumějí spouštět interpret kódu. Vypněte ho nebo zvolte jiné modely."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Tento chat ukládá úroveň uvažování, kterou model %1$@ neumí použít. Odstraňte ji v nastavení chatu nebo zvolte jiný model.", .other: "Tento chat ukládá úroveň uvažování, kterou modely %1$@ neumějí použít. Odstraňte ji v nastavení chatu nebo zvolte jiné modely."])]),
+        "chatCompareErrorEffortPicker": .text("Zvolené modely potřebují různé úrovně uvažování. Nastavte pro oba stejnou úroveň nebo zvolte jiné modely."),
+        "chatCompareModelPair": .format("%1$@ a %2$@"),
+        "failedToLoadModels": .text("Modely se nepodařilo načíst"),
+        "embedPreviewDescription": .text("Vložený náhled se načte, až ho budete potřebovat."),
+        "toolCallEmbeddedOutput": .text("Vložený výstup"),
+        "toolCallEmbeddedOutputDescription": .text("Náhled vloženého výstupu se načte na vyžádání."),
+        "openPreview": .text("Otevřít náhled"),
+        "embedLoadFailed": .text("Vložený obsah se nepodařilo načíst."),
+        "embedLoadFailedWithStatus": .format("Vložený obsah se nepodařilo načíst (HTTP %1$ld)."),
+        "contextCompacted": .text("Kontext zhuštěn"),
+        "compactingContext": .text("Zhušťuji kontext…"),
+        "contextCompactionFailed": .text("Zhuštění kontextu se nezdařilo"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Změněn 1 soubor", .few: "Změněny %1$ld soubory", .other: "Změněno %1$ld souborů"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Ještě 1 soubor", .few: "Ještě %1$ld soubory", .other: "Ještě %1$ld souborů"])]),
+        "hermesDiffUnnamedFile": .text("Změněný soubor"),
+        "hermesDiffLineCounts": .format("Přidané řádky: %1$ld, odebrané: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Přidáno: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Odebráno: %1$@"),
+        "chatQueuedOfflineTitle": .text("Zařazeno offline"),
+        "chatQueuedPendingTitle": .text("Zařazeno k odeslání"),
+        "chatQueuedFailedTitle": .text("Odeslání se nezdařilo"),
+        "chatQueuedPendingMessage": .text("Conduit spustí tuto odpověď, jakmile poběží synchronizace."),
+        "chatQueuedOfflineMessage": .text("Tato odpověď začne, až bude server dostupný."),
+        "chatQueuedFailedMessage": .text("Zkuste odpověď ve frontě odeslat znovu nebo ji zrušte."),
+        "retryWithoutReasoningEffort": .text("Zkusit znovu bez úrovně uvažování"),
+        "reasoningEffortClearIncomplete": .text("Nastavení úrovně uvažování se nepodařilo úplně vymazat – tento pokus pokračuje bez něj."),
+        "chatHeldMessageWaiting": .text("Čeká na dokončení aktuální odpovědi"),
+        "directModelToolsUnsupported": .text("Tento model neumí používat nástroje, a proto nemůže vyhledávat na webu. Vypněte vyhledávání na webu a všechny nástroje a zkuste to znovu."),
+        "heldReplyStillRunning": .text("Server na této odpovědi stále pracuje. Otevřete tento chat později znovu, abyste ji viděli."),
+        "channelSendError": .text("Zprávu se nepodařilo odeslat"),
+        "tetherRelayInterrupted": .text("Spojení s vaším zařízením bylo přerušeno. Operace mohla přesto proběhnout, proto ji před opakováním zkontrolujte."),
+        "tetherRelayUnavailable": .text("Vaše zařízení teď není přes Tether dostupné. Zkontrolujte, že v něm Tether běží."),
+        "tetherRelayBusy": .text("Vaše zařízení přes Tether zpracovává jiné požadavky. Zkuste to znovu, až skončí."),
+        "markdownDetailsGroupPendingTitle": .format("Zkoumám %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Prozkoumáno %1$@"),
+        "markdownDetailsUntitled": .text("Podrobnosti"),
+        "code": .text("Kód"),
+        "nextLabel": .text("Další"),
+        "previousLabel": .text("Předchozí"),
+        "file": .text("Soubor"),
+        "unableToLoadImage": .text("Obrázek nelze načíst"),
+        "you": .text("Vy"),
+        "messageHintText": .text("Zeptat se Conduitu"),
+        "send": .text("Odeslat"),
+        "stopGenerating": .text("Zastavit generování"),
+        "voiceCallTitle": .text("Hlasový hovor"),
+        "attachments": .text("Přílohy"),
+        "dictation": .text("Diktování"),
+        "stopRecording": .text("Zastavit nahrávání"),
+        "recordingAudio": .text("Nahrávání..."),
+        "transcribingAudio": .text("Přepis..."),
+        "webPage": .text("Webová stránka"),
+        "attachWebpageDescription": .text("Vložte URL a načtěte její obsah do chatu."),
+        "webpageUrlLabel": .text("URL webové stránky"),
+        "attach": .text("Připojit"),
+        "nativeChatPageRemoveAttachment": .text("Odebrat"),
+        "photo": .text("Fotografie"),
+        "attachmentLabel": .text("Příloha"),
+        "nativeChatPageAttachmentWaiting": .text("Čeká na nahrání"),
+        "nativeChatPageAttachmentUploading": .text("Nahrávání"),
+        "nativeChatPageTrayChanged": .text("Přílohy se změnily. Zkontrolujte je a odešlete znovu."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Vybraný soubor se nepodařilo připojit.", .few: "%1$ld vybrané soubory se nepodařilo připojit.", .many: "%1$ld vybraného souboru se nepodařilo připojit.", .other: "%1$ld vybraných souborů se nepodařilo připojit."])]),
+        "nativeChatPageContextNotOffered": .text("Tento model nepřijímá webové stránky ani znalosti. Odeberte je a odešlete znovu."),
+        "queuedDraftUploading": .text("Čekání na dokončení nahrávání souboru"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes přijímá soubory jen ve svých vlastních chatech."),
+        "hermesFilesOnlyForHermesModels": .text("Soubory přidané pro Hermes jdou jen do Hermes. Vyberte model Hermes, nebo je odeberte."),
+        "regenerate": .text("Znovu vygenerovat"),
+        "noModelsAvailable": .text("Nejsou dostupné žádné modely"),
+        "chatDataControlsResponseRunning": .text("Odpověď se ještě generuje. Zastavte ji a zkuste to znovu."),
+        "finishDirectSetup": .text("Začít chatovat"),
+        "libreChatTemporaryChatOff": .text("LibreChat ukládá každý chat. Pro odeslání vypněte dočasný chat."),
+        "edit": .text("Upravit"),
+        "nativeChatPageEditing": .text("Úprava"),
+        "deleteMessagesTitle": .text("Smazat zprávy"),
+        "deleteMessagesMessage": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Smazat 1 zprávu?", .few: "Smazat %1$ld zprávy?", .other: "Smazat %1$ld zpráv?"])]),
+        "ttsListen": .text("Poslechnout"),
+        "ttsStop": .text("Zastavit"),
+        "usageInfo": .text("Informace"),
+        "usageInfoTitle": .text("Statistiky odpovědi"),
+        "usageIncomplete": .text("Některé kroky nehlásily využití, takže tyto údaje mohou být nižší."),
+        "usageContextWindow": .text("Kontextové okno"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ z %3$@"),
+        "usageTokenGeneration": .text("Generování tokenů"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 token", .few: "%1$ld tokeny", .other: "%1$ld tokenů"])]),
+        "usagePromptEval": .text("Zpracování promptu"),
+        "usageReasoningTokens": .text("Tokeny uvažování"),
+        "usageTotalTokens": .text("Celkem tokenů"),
+        "usageTotalDuration": .text("Celková doba"),
+        "usageSecondsFormat": .format("%1$@ s"),
+        "usageQueueTime": .text("Čas ve frontě"),
+        "usageLoadDuration": .text("Čas načtení modelu"),
+        "personalToolSettings": .text("Nastavení nástrojů"),
+        "personalToolSettingsUnavailable": .text("Vaše nastavení není pro tuto položku k dispozici."),
+        "personalToolSettingsOwnerChanged": .text("Přihlášený účet se změnil, proto se nic neuložilo. Znovu otevřete nastavení a pokračujte."),
+        "personalToolSettingsInvalid": .text("Server tyto hodnoty nepřijal."),
+        "personalToolSettingsSaved": .text("Nastavení nástrojů uloženo"),
+        "personalToolSettingsLoadFailed": .text("Nastavení nástrojů se nepodařilo načíst."),
+        "personalToolSettingsSaveFailed": .text("Nastavení nástrojů se nepodařilo uložit."),
+        "workspaceToolValvesEmpty": .text("Žádné ventily"),
+        "workspaceValveRequired": .text("povinné"),
+        "workspaceValveDefault": .text("Výchozí"),
+        "workspaceValveCustom": .text("Vlastní"),
+        "workspaceValveNone": .text("Žádné"),
+        "workspaceValveEnabled": .text("Zapnuto"),
+        "workspaceValveDisabled": .text("Vypnuto"),
+        "workspaceEditorDiscardTitle": .text("Zahodit změny?"),
+        "workspaceEditorDiscardMessage": .text("Neuložené změny budou ztraceny."),
+        "workspaceEditorDiscardConfirm": .text("Zahodit"),
+        "workspaceEditorKeepEditing": .text("Pokračovat v úpravách"),
+        "chatSettingErrorNotANumber": .text("Zadejte číslo."),
+        "chatSettingErrorNotAWholeNumber": .text("Zadejte celé číslo."),
+        "directMcpContentTitle": .text("Obsah MCP"),
+        "directMcpContentServer": .text("Server MCP"),
+        "directMcpContentSearch": .text("Hledat prompty a zdroje"),
+        "directMcpContentPrompts": .text("Prompty"),
+        "directMcpContentResources": .text("Zdroje"),
+        "directMcpContentEmpty": .text("Tento server nemá žádné prompty ani zdroje."),
+        "directMcpContentNoMatches": .text("Žádné odpovídající prompty ani zdroje."),
+        "directMcpContentLoadFailed": .text("Obsah z tohoto serveru MCP se nepodařilo načíst."),
+        "directMcpContentRefresh": .text("Obnovit obsah MCP"),
+        "directMcpContentInsert": .text("Vložit"),
+        "directMcpContentPromptHeading": .format("Prompt MCP ze serveru %1$@: %2$@"),
+        "directMcpContentResourceHeading": .format("Zdroj MCP ze serveru %1$@: %2$@"),
+        "directMcpContentRoleUser": .text("Uživatel"),
+        "directMcpContentRoleAssistant": .text("Asistent"),
+        "directMcpContentRoleSystem": .text("Systém"),
+        "directMcpContentRequestFailed": .text("Tento obsah MCP se nepodařilo načíst. Zkuste to znovu."),
+        "directMcpContentUnsupported": .text("Tato položka je binární nebo nepodporovaná. Vyberte textový prompt nebo textový zdroj."),
+        "directMcpContentChanged": .text("Tato položka se na serveru změnila. Obnovte obsah a vyberte ji znovu."),
+        "directMcpContentTooLarge": .text("Tento obsah je příliš velký na vložení."),
+        "directMcpContentComposerTooLarge": .text("Koncept a tento obsah dohromady překračují limit zprávy 256 KiB. Zkraťte koncept nebo obsah a zkuste to znovu."),
+        "directMcpContentLoading": .text("Načítání obsahu MCP…"),
+        "requiredFieldHelper": .text("Povinné pole"),
+        "continueAction": .text("Pokračovat"),
+        "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 znak", .few: "%1$ld znaky", .other: "%1$ld znaků"])]),
+        "attachmentOwnerChanged": .text("Chat, účet nebo model se během výběru změnil. Nic nebylo připojeno."),
+        "saveChat": .text("Uložit chat"),
+        "chatSaved": .text("Chat uložen do historie"),
+        "temporaryChatTooltip": .text("Tento chat se nezobrazí v historii"),
+        "chatSaveFailed": .text("Chat se nepodařilo uložit"),
+        "computerTitle": .text("Počítač"),
+        "enabled": .text("Zapnuto"),
+        "chatExportAction": .text("Exportovat chat"),
+        "chatExportJson": .text("Záloha (JSON)"),
+        "chatExportMarkdown": .text("Přepis (Markdown)"),
+        "chatExportFailed": .text("Chat se nepodařilo exportovat."),
+        "chatExportUnsentNote": .text("Zahrnuje změny, které server ještě nepřijal."),
+        "chatExportPreparing": .text("Připravuje se export…"),
+        "chatBranchWaitForResponse": .text("Počkejte, až tato odpověď skončí."),
+        "copyLink": .text("Kopírovat odkaz"),
+        "updateAndCopyLink": .text("Aktualizovat a zkopírovat odkaz"),
+        "chatShareAudience": .text("Kdo má přístup"),
+        "chatShareAudienceDescription": .text("Zvolte, kdo může tento chat otevřít"),
+        "shareChatDeleteLink": .text("Smazat tento odkaz"),
+        "shareChatDeleteAndCreate": .text("Odstraní současný odkaz, abyste mohli vytvořit nový."),
+        "shareChatExisting": .text("Tento chat jste už dříve sdíleli."),
+        "shareChatDescription": .text("Zprávy odeslané po vytvoření odkazu nebudou sdíleny. Uživatelé s URL si budou moci sdílený chat zobrazit."),
+        "sharedChatCopied": .text("URL sdíleného chatu zkopírována do schránky!"),
+        "sharedLinkDeleted": .text("Odkaz na sdílený chat smazán"),
+        "chatShareFailed": .text("Chat se nepodařilo sdílet"),
+        "deleteSharedLinkFailed": .text("Sdílený odkaz se nepodařilo smazat"),
+        "chatSettingsTitle": .text("Nastavení chatu"),
+        "chatSettingsApplied": .text("Nastavení chatu použito"),
+        "hermesContextUsage": .text("Kontext a využití"),
+        "libraryAccessOnlyPeopleAdded": .text("Jen přidaní lidé"),
+        "libraryAccessEveryoneOnServer": .text("Všichni na tomto serveru"),
+        "libraryAccessAnyoneWithLink": .text("Kdokoli s odkazem"),
+        "resourceSharingLoadFailed": .text("Nepodařilo se načíst, kdo má přístup."),
+        "chatShareUnavailableOnDevice": .text("Tento chat je uložen v tomto zařízení, takže nemá odkaz ke sdílení."),
+        "chatShareUnavailableTemporary": .text("Dočasný chat se neukládá, takže nemá odkaz ke sdílení."),
+        "chatShareUnavailableHermes": .text("Chaty Hermes nemají odkazy ke sdílení."),
+        "chatShareUnavailableReadOnly": .text("Tento chat patří někomu jinému, takže ho nemůžete sdílet."),
+        "queueDraftAction": .text("Do fronty"),
+        "hermesTurnSteer": .text("Nasměrovat"),
+        "hermesTurnSendNext": .text("Odeslat další"),
+        "hermesSteerUncertain": .text("Hermes nepotvrdil vaše nasměrování. Než nasměrování odešlete znovu, zkontrolujte odpověď."),
+        "queuedDraftsTitle": .text("Zprávy ve frontě"),
+        "queuedDraftsCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld zpráva ve frontě", .few: "%1$ld zprávy ve frontě", .many: "%1$ld zprávy ve frontě", .other: "%1$ld zpráv ve frontě"])]),
+        "queuedDraftsSessionNote": .text("Zprávy ve frontě se uchovávají jen po dobu, kdy je Conduit otevřený. Po dokončení odpovědi se odešlou společně jako jedna zpráva."),
+        "queuedDraftSendNow": .text("Zastavit a odeslat"),
+        "queuedDraftFileFailed": .text("Soubor se nenahrál. Zkuste to znovu, nebo jej odeberte."),
+        "queuedDraftsSendFailed": .text("Zprávy ve frontě se nepodařilo odeslat. Zůstávají ve frontě."),
+        "queuedDraftsHeldAfterFailure": .text("Odpověď selhala, takže zprávy ve frontě čekají. Odešlete je, až budete připraveni."),
+        "queuedDraftsSending": .text("Odesílání zpráv z fronty…"),
+        "queuedDraftStopFailed": .text("Aktuální odpověď se nepodařilo zastavit. Vaše zpráva je stále ve frontě."),
+        "queuedDraftRemoved": .text("Odebráno z fronty"),
+        "queuedDraftUndo": .text("Zpět"),
+        "removeFile": .text("Odebrat soubor"),
+        "fileRemoved": .text("Soubor odebrán"),
+        "hermesTurnRedirect": .text("Přesměrovat"),
+        "hermesTurnRedirectDetail": .text("Změnit směr běžícího tahu hned, i s dosavadní prací"),
+        "hermesTurnSteerDetail": .text("Po jeho dalším kroku"),
+        "hermesTurnSteerMenuHint": .text("Otevře nabídku: Nasměrovat nebo Přesměrovat"),
+        "hermesQueueEditMovesLast": .text("Upravená zpráva se přesune na konec fronty."),
+        "hermesQueueEditStarted": .text("Ta zpráva začala dřív, než se vaše úprava uložila. Vaše slova jsou v poli zprávy."),
+        "hermesQueueEditGone": .text("Ta zpráva už nebyla ve frontě, takže se vaše úprava neuložila. Vaše slova jsou v poli zprávy."),
+        "hermesQueueEditUnsupported": .text("Hermes tu zprávu nemůže změnit, takže se vaše úprava neuložila. Vaše slova jsou v poli zprávy."),
+        "hermesQueueEditStartedCopy": .text("Ta zpráva začala dřív, než se vaše úprava uložila. Svá slova si odsud zkopírujte."),
+        "hermesQueueEditGoneCopy": .text("Ta zpráva už nebyla ve frontě, takže se vaše úprava neuložila. Svá slova si odsud zkopírujte."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes tu zprávu nemůže změnit, takže se vaše úprava neuložila. Svá slova si odsud zkopírujte."),
+        "hermesQueueEditUnknown": .text("Hermes neodpověděl, takže se vaše úprava možná neuložila. Pro jistotu ji uložte znovu; neprovede se dvakrát."),
+        "hermesQueueRemoveStarted": .text("Ta zpráva už začala, takže ji Hermes zastavil."),
+        "hermesQueueRemoveGone": .text("Ta zpráva už nebyla ve frontě."),
+        "hermesQueueRemoveUnknown": .text("Hermes neodpověděl, takže zpráva možná nebyla odebrána. Fronta ukazuje, co má brána."),
+        "reasoningEffort": .text("Úroveň uvažování"),
+        "reasoningEffortLow": .text("Nízká"),
+        "reasoningEffortMedium": .text("Střední"),
+        "reasoningEffortHigh": .text("Vysoká"),
+        "reasoningEffortLight": .text("Lehké"),
+        "reasoningEffortModerate": .text("Střední"),
+        "reasoningEffortDeep": .text("Hluboké"),
+        "reasoningEffortMinimal": .text("Minimální"),
+        "reasoningEffortExtraHigh": .text("Velmi vysoká"),
+        "reasoningEffortMaximum": .text("Maximální"),
+        "reasoningEffortNone": .text("Žádná"),
+        "saved": .text("Uloženo"),
+        "chatSettingsAppliedDescription": .text("Tento chat má uložená nastavení a používají se pro každou odpověď."),
+        "chatSettingsTurnOnAdvanced": .text("Pro změnu zapněte Pokročilé"),
+        "chatSettingsDescription": .text("Tato nastavení platí jen pro tento chat. Vše nastavené na „Vaše výchozí“ používá výchozí hodnotu z vašeho nastavení."),
+        "chatSettingsSystemPrompt": .text("Systémový prompt"),
+        "chatSettingsSystemPromptEmptyNote": .text("Prázdný prompt neodešle žádný systémový prompt, ani když máte výchozí. Zvolte „Vaše výchozí“, aby se použil váš výchozí."),
+        "chatSettingsParameters": .text("Parametry"),
+        "chatSettingsInherit": .text("Vaše výchozí"),
+        "chatSettingsModelDefault": .text("Výchozí modelu"),
+        "chatSettingsCustom": .text("Vlastní"),
+        "chatSettingsResetAll": .text("Obnovit vše"),
+        "chatSettingsOtherKept": .text("Ostatní uložená nastavení zůstanou beze změny."),
+        "chatSettingsSystemPromptLocked": .text("Váš účet nemůže měnit systémový prompt."),
+        "chatSettingsParametersLocked": .text("Váš účet nemůže měnit parametry."),
+        "chatSettingsOwnerChanged": .text("Účet nebo chat se změnil. Otevřete nastavení znovu a zkuste to znovu."),
+        "chatSettingTemperature": .text("Teplota"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Penalizace frekvence"),
+        "chatSettingPresencePenalty": .text("Penalizace přítomnosti"),
+        "chatSettingMaxTokens": .text("Max. počet tokenů"),
+        "chatSettingSeed": .text("Seed"),
+        "chatSettingStop": .text("Zastavovací sekvence"),
+        "chatSettingFunctionCalling": .text("Volání nástrojů"),
+        "chatSettingFunctionCallingNative": .text("Nativní"),
+        "chatSettingFunctionCallingLegacy": .text("Starší"),
+        "chatSettingResponseFormat": .text("Formát odpovědi"),
+        "chatSettingErrorRequired": .text("Zadejte hodnotu."),
+        "chatSettingErrorRange": .format("Zadejte hodnotu od %1$@ do %2$@."),
+        "chatSettingErrorMinimum": .format("Zadejte %1$@ nebo více."),
+        "chatSettingErrorNotJson": .text("Zadejte slovo, např. json, nebo platné schéma JSON."),
+        "chatSettingErrorNotAChoice": .text("Vyberte podporovanou hodnotu."),
+        "enterSystemPrompt": .text("Zadejte systémový prompt"),
+        "ollamaThinkingAutomatic": .text("Automaticky"),
+        "chatSettingsStopHint": .text("Vaše výchozí (oddělené čárkami)"),
+        "chatSettingsUseYourDefault": .text("Použít vaše výchozí"),
+        "hermesContextWindow": .text("Kontextové okno"),
+        "hermesContextUsed": .format("%1$@ z %2$@ tokenů"),
+        "hermesContextPercentFull": .format("zaplněno %1$ld %%"),
+        "hermesContextEstimatedNote": .text("Odhad"),
+        "hermesContextRequestEstimate": .format("Asi %1$@ tokenů na požadavek"),
+        "hermesContextNoWindow": .text("Toto připojení nehlásí kontextové okno."),
+        "hermesContextBreakdown": .text("Co ho zaplňuje"),
+        "hermesContextSystemPrompt": .text("Systémový prompt"),
+        "hermesContextToolDefinitions": .text("Definice nástrojů"),
+        "hermesContextSubagentDefinitions": .text("Definice podagentů"),
+        "hermesContextConversation": .text("Konverzace"),
+        "hermesContextTotals": .text("Tento chat zatím"),
+        "hermesContextInput": .text("Vstupní tokeny"),
+        "hermesContextOutput": .text("Výstupní tokeny"),
+        "hermesContextReasoning": .text("Tokeny uvažování"),
+        "hermesContextCacheRead": .text("Načteno z mezipaměti"),
+        "hermesContextCacheWrite": .text("Zapsáno do mezipaměti"),
+        "hermesContextCacheHits": .text("Zásahy mezipaměti"),
+        "hermesContextCalls": .text("Volání modelu"),
+        "hermesContextCompactions": .text("Zhuštění"),
+        "hermesContextCost": .text("Cena"),
+        "hermesContextCostEstimated": .text("Cena (odhad)"),
+        "hermesContextPlan": .text("Využití plánu"),
+        "hermesContextGaugeDay": .text("Dnes"),
+        "hermesContextGaugeWeek": .text("Tento týden"),
+        "hermesContextGaugeMonth": .text("Tento měsíc"),
+        "hermesContextGaugeTopTier": .text("Nejvyšší modely"),
+        "hermesContextUsedPercent": .format("využito %1$ld %%"),
+        "hermesContextResets": .format("Obnovení: %1$@"),
+        "hermesContextLeftOf": .format("Zbývá %1$@ z %2$@"),
+        "hermesContextRenews": .format("Prodloužení: %1$@"),
+        "hermesContextTopUp": .text("Dobité kredity"),
+        "hermesContextRateLimited": .text("Omezení počtu požadavků"),
+        "hermesContextRateLimitedUntil": .format("Omezení počtu požadavků do %1$@"),
+        "hermesContextUsageLevel": .format("Náročnost tohoto modelu: %1$@"),
+        "hermesContextLevelFree": .text("zdarma"),
+        "hermesContextLevelLow": .text("nízká"),
+        "hermesContextLevelMedium": .text("střední"),
+        "hermesContextLevelTopTier": .text("nejvyšší"),
+        "hermesContextCompactSection": .text("Zhuštění"),
+        "hermesContextCompactHint": .text("Hermes shrne starší zprávy, aby uvolnil kontext. Nedávné zprávy zůstanou beze změny."),
+        "hermesContextCompactFocus": .text("Zaměřit se na (volitelné)"),
+        "hermesContextCompactNow": .text("Zhustit nyní"),
+        "hermesContextCompacted": .text("Chat byl zhuštěn."),
+        "hermesContextCompactedTokens": .format("Tokeny: ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Zprávy: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Zatím není co zhustit."),
+        "hermesContextCompactRefused": .text("Ponecháno beze změny: shrnutí by bylo delší než zprávy, které nahrazuje."),
+        "hermesContextCompactAborted": .text("Zhuštění se nezdařilo. Žádné zprávy nebyly odebrány."),
+        "hermesContextCompactPending": .text("Zhušťování stále probíhá. Chat se po dokončení obnoví."),
+        "hermesContextCompactBusy": .text("Probíhá jiné zhuštění. Zkuste to za chvíli znovu."),
+        "hermesContextCompactWait": .text("Počkejte, až odpověď skončí, a pak chat zhustěte."),
+        "hermesContextCompactFailed": .text("Tento chat nelze zhustit. Zkuste to znovu."),
+        "hermesContextLoadFailed": .text("Kontext a využití se nepodařilo načíst."),
+        "savedRecording": .text("Uložená nahrávka"),
+        "transcribeOnServer": .text("Přepsat na serveru"),
+        "transcribeOnDevice": .text("Přepsat v zařízení"),
+        "exportRecording": .text("Exportovat nahrávku"),
+        "recordingDiscard": .text("Zahodit nahrávku"),
+        "recordingDiscardConfirmation": .text("Opravdu chcete tuto nahrávku zahodit?"),
+        "recordingExportFailed": .text("Nahrávku se nepodařilo exportovat. Zkuste to znovu."),
+        "recordingTranscriptionFailed": .text("Přepis se nezdařil. Nahrávka je uložená."),
+        "recordingDiscardFailed": .text("Nahrávku se nepodařilo zahodit. Zkuste to znovu."),
+        "recordingCaptureInterrupted": .text("Nahrávání bylo přerušeno. Uložený zvuk nemusí být úplný."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Vyžaduje iOS 26 nebo novější"),
+        "transcribeOnDeviceLanguageNotSupported": .text("Pro tento jazyk není k dispozici"),
+        "transcribeOnDeviceNotAvailable": .text("Na tomto zařízení není k dispozici"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("Rozpoznávání řeči je pro Conduit v Nastavení vypnuté"),
       ])
     case "de":
       return (.oneOther, [
@@ -74,6 +521,7 @@ extension ConduitStrings {
         "shareChat": .text("Chat teilen"),
         "rename": .text("Umbenennen"),
         "generateTitle": .text("Titel generieren"),
+        "markAsRead": .text("Als gelesen markieren"),
         "markAsUnread": .text("Als ungelesen markieren"),
         "libreChatDuplicateChat": .text("Chat duplizieren"),
         "move": .text("Verschieben"),
@@ -100,6 +548,452 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("Der Chat konnte nicht kopiert werden. Prüfe deine Verbindung und versuche es erneut."),
         "generateTitleNone": .text("Der Server hat keinen Titel für diesen Chat erstellt. Möglicherweise ist die Titelgenerierung deaktiviert."),
         "generateTitleFailed": .text("Der Titel konnte nicht generiert werden. Bitte versuche es erneut."),
+        "sidebarChatsTab": .text("Chats"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Notizen"),
+        "sidebarTerminalTab": .text("Terminal"),
+        "sidebarChannelsTab": .text("Kanäle"),
+        "sidebarSyncingChats": .text("Chats werden synchronisiert"),
+        "settingsTitle": .text("Einstellungen"),
+        "newChat": .text("Neuer Chat"),
+        "pinned": .text("Angeheftet"),
+        "folders": .text("Ordner"),
+        "recent": .text("Zuletzt"),
+        "sharedBadge": .text("Geteilt"),
+        "noConversationsYet": .text("Noch keine Unterhaltungen"),
+        "account": .text("Konto"),
+        "chatListSectionExpanded": .text("Erweitert"),
+        "chatListSectionCollapsed": .text("Reduziert"),
+        "searchConversations": .text("Konversationen durchsuchen..."),
+        "close": .text("Schließen"),
+        "archive": .text("Archivieren"),
+        "back": .text("Zurück"),
+        "hermesConversationsTitle": .text("Unterhaltungen"),
+        "hermesNoConversationsMessage": .text("Noch keine Unterhaltungen"),
+        "hermesConversationsLoadError": .text("Hermes-Unterhaltungen konnten nicht geladen werden.\nPrüfe die Verbindung unter Einstellungen → Hermes Agent."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 geplante Ausführung ausgeblendet", .other: "%1$ld geplante Ausführungen ausgeblendet"])]),
+        "hermesShowScheduledRunsAction": .text("Zeigen"),
+        "hermesArchivedLoadError": .text("Archivierte Chats konnten nicht geladen werden."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("Diese Hermes-Verbindung kann Chats nicht durchsuchen, daher werden nur Chat-Titel durchsucht."),
+        "hermesSearchTitlesOnlyUnreachable": .text("Die Hermes-Suche ist gerade nicht erreichbar, daher werden nur die Titel der bereits geladenen Chats durchsucht."),
+        "hermesSessionUntitled": .text("Unbenannte Unterhaltung"),
+        "hermesSessionHide": .text("Ausblenden"),
+        "hermesSessionHiddenNotice": .text("Chat ausgeblendet. Du findest ihn in den Hermes-Einstellungen unter „Ausgeblendete Chats“."),
+        "hermesSessionFork": .text("Abzweigen"),
+        "hermesSessionForkFailed": .text("Die Unterhaltung konnte nicht abgezweigt werden."),
+        "hermesSessionRenameTitle": .text("Unterhaltung umbenennen"),
+        "hermesSessionNameHint": .text("Name der Unterhaltung"),
+        "hermesSessionRenameFailed": .text("Die Unterhaltung konnte nicht umbenannt werden."),
+        "hermesSessionDeleteTitle": .text("Unterhaltung löschen"),
+        "hermesSessionDeleteMessage": .text("Diese Hermes-Unterhaltung löschen? Dies kann nicht rückgängig gemacht werden."),
+        "hermesSessionDeleteFailed": .text("Die Unterhaltung konnte nicht gelöscht werden."),
+        "hermesSessionUpdateFailed": .text("Dieser Chat konnte nicht aktualisiert werden. Versuche es erneut."),
+        "hermesScheduledAgentsTitle": .text("Geplante Agenten"),
+        "hermesSchedulesLoading": .text("Zeitpläne werden geladen…"),
+        "hermesSchedulesUnavailable": .text("Zeitpläne nicht verfügbar"),
+        "hermesNoSchedulesYet": .text("Keine Zeitpläne"),
+        "hermesSchedulesSummary": .plural("%1$ld aktiv · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 Zeitplan", .other: "%2$ld Zeitpläne"])]),
+        "hermesBotsTitle": .text("Bots"),
+        "loadingShort": .text("Laden"),
+        "moveFolder": .text("Ordner verschieben"),
+        "topLevel": .text("Oberste Ebene"),
+        "deleteFolderTitle": .text("Ordner löschen"),
+        "deleteFolderMessage": .text("Dieser Ordner und seine Zuordnungen werden entfernt."),
+        "failedToRenameFolder": .text("Ordner konnte nicht umbenannt werden"),
+        "failedToMoveFolder": .text("Ordner konnte nicht verschoben werden"),
+        "failedToDeleteFolder": .text("Ordner konnte nicht gelöscht werden"),
+        "hermesSwitchConnectionTitle": .text("Verbindung wechseln"),
+        "hermesSwitchConnectionFailed": .text("Wechsel zu dieser Verbindung nicht möglich."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Nicht verschlüsselt"),
+        "hermesRoomsTitle": .text("Räume"),
+        "hermesRoomNew": .text("Neuer Raum"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld Bot", .other: "%1$ld Bots"])]),
+        "yesterday": .text("Gestern"),
+        "hermesRoomWorking": .text("arbeitet"),
+        "hermesRoomNeedsYou": .text("Wartet auf deine Antwort"),
+        "sidebarButtonLabel": .text("Seitenleiste"),
+        "chooseModel": .text("Modell wählen"),
+        "more": .text("Mehr"),
+        "readOnly": .text("Schreibgeschützt"),
+        "temporaryChat": .text("Temporärer Chat"),
+        "nativeChatPageStepAside": .text("In der normalen Chatseite öffnen"),
+        "nativeChatPageSelectText": .text("Text auswählen"),
+        "nativeChatPageFormula": .text("Formel"),
+        "nativeChatPageDiagram": .text("Diagramm"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld Quelle", .other: "%1$ld Quellen"])]),
+        "nativeChatPageLoadFailed": .text("Dieser Chat konnte nicht geladen werden."),
+        "nativeChatPageNotSent": .text("Nicht gesendet"),
+        "nativeChatPageOpensStandardPage": .text("Öffnet die normale Chatseite."),
+        "done": .text("Fertig"),
+        "markdownDetailsGroupUnnamedTool": .text("Tool"),
+        "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
+        "thinkingElapsedSeconds": .format("%1$ld s"),
+        "copy": .text("Kopieren"),
+        "copied": .text("Kopiert"),
+        "shareSystemSheet": .text("Teilen…"),
+        "thinking": .text("Denkt…"),
+        "thoughtForDuration": .format("Gedacht für %1$@"),
+        "thoughts": .text("Gedanken"),
+        "toolCallUsed": .format("%1$@ verwendet"),
+        "toolCallRunning": .format("%1$@ läuft…"),
+        "codeInterpreter": .text("Code-Interpreter"),
+        "codeExecutionTitle": .text("Codeausführung"),
+        "output": .text("Ausgabe"),
+        "toolCallInput": .text("Eingabe"),
+        "scrollToBottom": .text("Zum Ende scrollen"),
+        "chatShowEarlier": .text("Frühere anzeigen"),
+        "chatShowEarlierFailed": .text("Ältere Nachrichten konnten nicht geladen werden. Versuche es erneut."),
+        "embedPreviewTitle": .text("Eingebettete Vorschau"),
+        "chatComparisonTabsLabel": .text("Modellantworten"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Modell"),
+        "chatComparisonSlotFailed": .text("Fehlgeschlagen"),
+        "chatComparisonStopAnswerAction": .text("Diese Antwort stoppen"),
+        "chatStopResponseFailed": .text("Diese Antwort konnte nicht gestoppt werden."),
+        "chatMergedResponseTitle": .text("Zusammengeführte Antwort"),
+        "chatMergeResponsesAction": .text("Antworten zusammenführen"),
+        "chatMergeStopAction": .text("Zusammenführen beenden"),
+        "chatMergeChooseDescription": .text("Wähle die Antworten zum Zusammenführen aus. Wähle mindestens zwei; die ursprünglichen Antworten bleiben unverändert."),
+        "chatMergeErrorUnavailable": .text("Dieser Server kann Antworten nicht zusammenführen."),
+        "chatMergeErrorFailed": .text("Das Zusammenführen der Antworten ist fehlgeschlagen. Die ursprünglichen Antworten bleiben unverändert."),
+        "chatMergeErrorNotMergeable": .text("Jede Antwort muss mit etwas Text enden, bevor sie zusammengeführt werden können."),
+        "chatMergeErrorOwnerChanged": .text("Das Konto oder der Chat hat sich geändert, daher wurde das Zusammenführen abgebrochen."),
+        "chatCompareModelsAction": .text("Modelle vergleichen"),
+        "chatCompareModelsDescription": .text("An zwei Modelle senden und Antworten vergleichen."),
+        "chatCompareNeedsMessage": .text("Schreibe zuerst eine Nachricht"),
+        "chatCompareFirstModel": .text("Erstes Modell"),
+        "chatCompareSecondModel": .text("Zweites Modell"),
+        "chatCompareChooseModel": .text("Modell auswählen"),
+        "chatCompareStart": .text("Vergleichen"),
+        "chatCompareErrorUnavailable": .text("Der Modellvergleich ist in diesem Chat nicht verfügbar."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ ist auf diesem Server nicht verfügbar.", .other: "%1$@ sind auf diesem Server nicht verfügbar."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ kann keine Bilder lesen. Entferne das Bild oder wähle ein anderes Modell.", .other: "%1$@ können keine Bilder lesen. Entferne das Bild oder wähle andere Modelle."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ kann das ausgewählte Terminal nicht verwenden. Schalte das Terminal aus oder wähle ein anderes Modell.", .other: "%1$@ können das ausgewählte Terminal nicht verwenden. Schalte das Terminal aus oder wähle andere Modelle."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ kann den Code-Interpreter nicht ausführen. Schalte ihn aus oder wähle ein anderes Modell.", .other: "%1$@ können den Code-Interpreter nicht ausführen. Schalte ihn aus oder wähle andere Modelle."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Dieser Chat speichert einen Reasoning-Aufwand, den %1$@ nicht verwenden kann. Entferne ihn in den Chat-Einstellungen oder wähle ein anderes Modell.", .other: "Dieser Chat speichert einen Reasoning-Aufwand, den %1$@ nicht verwenden können. Entferne ihn in den Chat-Einstellungen oder wähle andere Modelle."])]),
+        "chatCompareErrorEffortPicker": .text("Die gewählten Modelle benötigen unterschiedliche Reasoning-Aufwände. Lege für beide denselben Aufwand fest oder wähle andere Modelle."),
+        "chatCompareModelPair": .format("%1$@ und %2$@"),
+        "failedToLoadModels": .text("Modelle konnten nicht geladen werden"),
+        "embedPreviewDescription": .text("Lade die eingebettete Vorschau, wenn du sie brauchst."),
+        "toolCallEmbeddedOutput": .text("Eingebettete Ausgabe"),
+        "toolCallEmbeddedOutputDescription": .text("Die Vorschau der eingebetteten Ausgabe wird bei Bedarf geladen."),
+        "openPreview": .text("Vorschau öffnen"),
+        "embedLoadFailed": .text("Eingebetteter Inhalt konnte nicht geladen werden."),
+        "embedLoadFailedWithStatus": .format("Eingebetteter Inhalt konnte nicht geladen werden (HTTP %1$ld)."),
+        "contextCompacted": .text("Kontext komprimiert"),
+        "compactingContext": .text("Kontext wird komprimiert…"),
+        "contextCompactionFailed": .text("Komprimierung des Kontexts fehlgeschlagen"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 Datei geändert", .other: "%1$ld Dateien geändert"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 weitere Datei", .other: "%1$ld weitere Dateien"])]),
+        "hermesDiffUnnamedFile": .text("Geänderte Datei"),
+        "hermesDiffLineCounts": .format("Zeilen hinzugefügt: %1$ld, entfernt: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Hinzugefügt: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Entfernt: %1$@"),
+        "chatQueuedOfflineTitle": .text("Offline eingereiht"),
+        "chatQueuedPendingTitle": .text("Zum Senden eingereiht"),
+        "chatQueuedFailedTitle": .text("Senden fehlgeschlagen"),
+        "chatQueuedPendingMessage": .text("Conduit startet diese Antwort, sobald die Synchronisierung läuft."),
+        "chatQueuedOfflineMessage": .text("Diese Antwort startet, sobald der Server erreichbar ist."),
+        "chatQueuedFailedMessage": .text("Versuche die eingereihte Antwort erneut oder brich sie ab."),
+        "retryWithoutReasoningEffort": .text("Ohne Denkaufwand erneut versuchen"),
+        "reasoningEffortClearIncomplete": .text("Der Denkaufwand konnte nicht vollständig entfernt werden – dieser Versuch läuft ohne ihn weiter."),
+        "chatHeldMessageWaiting": .text("Wartet, bis die aktuelle Antwort fertig ist"),
+        "directModelToolsUnsupported": .text("Dieses Modell kann keine Werkzeuge verwenden und deshalb nicht im Web suchen. Schalte die Websuche und alle Werkzeuge aus und versuche es erneut."),
+        "heldReplyStillRunning": .text("Der Server arbeitet noch an dieser Antwort. Öffne diesen Chat später erneut, um sie zu sehen."),
+        "channelSendError": .text("Nachricht konnte nicht gesendet werden"),
+        "tetherRelayInterrupted": .text("Die Verbindung zu deinem Gerät wurde unterbrochen. Der Vorgang könnte trotzdem abgeschlossen sein, prüfe das also, bevor du es erneut versuchst."),
+        "tetherRelayUnavailable": .text("Dein Gerät ist über Tether gerade nicht erreichbar. Prüfe, ob Tether darauf läuft."),
+        "tetherRelayBusy": .text("Dein Gerät bearbeitet über Tether gerade andere Anfragen. Versuche es erneut, wenn sie abgeschlossen sind."),
+        "markdownDetailsGroupPendingTitle": .format("Erkunde %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Erkundet %1$@"),
+        "markdownDetailsUntitled": .text("Details"),
+        "code": .text("Code"),
+        "nextLabel": .text("Weiter"),
+        "previousLabel": .text("Zurück"),
+        "file": .text("Datei"),
+        "unableToLoadImage": .text("Bild kann nicht geladen werden"),
+        "you": .text("Du"),
+        "messageHintText": .text("Frag Conduit"),
+        "send": .text("Senden"),
+        "stopGenerating": .text("Generierung stoppen"),
+        "voiceCallTitle": .text("Sprachanruf"),
+        "attachments": .text("Anhänge"),
+        "dictation": .text("Diktat"),
+        "stopRecording": .text("Aufnahme stoppen"),
+        "recordingAudio": .text("Aufnahme..."),
+        "transcribingAudio": .text("Wird transkribiert..."),
+        "webPage": .text("Webseite"),
+        "attachWebpageDescription": .text("Füge eine URL ein, um deren Inhalt in den Chat zu übernehmen."),
+        "webpageUrlLabel": .text("Webseiten-URL"),
+        "attach": .text("Anhängen"),
+        "nativeChatPageRemoveAttachment": .text("Entfernen"),
+        "photo": .text("Foto"),
+        "attachmentLabel": .text("Anhang"),
+        "nativeChatPageAttachmentWaiting": .text("Wartet auf Upload"),
+        "nativeChatPageAttachmentUploading": .text("Wird hochgeladen"),
+        "nativeChatPageTrayChanged": .text("Die Anhänge haben sich geändert. Prüfen Sie sie und senden Sie erneut."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Eine ausgewählte Datei konnte nicht angehängt werden.", .other: "%1$ld ausgewählte Dateien konnten nicht angehängt werden."])]),
+        "nativeChatPageContextNotOffered": .text("Dieses Modell nimmt keine Webseiten oder Wissen an. Entfernen Sie sie und senden Sie erneut."),
+        "queuedDraftUploading": .text("Warten, bis eine Datei hochgeladen ist"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes nimmt Dateien nur in seinen eigenen Chats an."),
+        "hermesFilesOnlyForHermesModels": .text("Für Hermes hinzugefügte Dateien gehen nur an Hermes. Wähle ein Hermes-Modell oder entferne sie."),
+        "regenerate": .text("Neu generieren"),
+        "noModelsAvailable": .text("Keine Modelle verfügbar"),
+        "chatDataControlsResponseRunning": .text("Eine Antwort läuft noch. Stoppe sie und versuche es dann erneut."),
+        "finishDirectSetup": .text("Chat starten"),
+        "libreChatTemporaryChatOff": .text("LibreChat speichert jeden Chat. Schalte den temporären Chat aus, um zu senden."),
+        "edit": .text("Bearbeiten"),
+        "nativeChatPageEditing": .text("Bearbeitung"),
+        "deleteMessagesTitle": .text("Nachrichten löschen"),
+        "deleteMessagesMessage": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 Nachricht löschen?", .other: "%1$ld Nachrichten löschen?"])]),
+        "ttsListen": .text("Anhören"),
+        "ttsStop": .text("Stoppen"),
+        "usageInfo": .text("Info"),
+        "usageInfoTitle": .text("Antwortstatistiken"),
+        "usageIncomplete": .text("Einige Schritte haben keine Nutzung gemeldet, daher können diese Werte zu niedrig sein."),
+        "usageContextWindow": .text("Kontextfenster"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ von %3$@"),
+        "usageTokenGeneration": .text("Token-Generierung"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld Tokens"),
+        "usagePromptEval": .text("Prompt-Verarbeitung"),
+        "usageReasoningTokens": .text("Reasoning-Tokens"),
+        "usageTotalTokens": .text("Gesamte Tokens"),
+        "usageTotalDuration": .text("Gesamtdauer"),
+        "usageSecondsFormat": .format("%1$@s"),
+        "usageQueueTime": .text("Wartezeit"),
+        "usageLoadDuration": .text("Modellladezeit"),
+        "personalToolSettings": .text("Werkzeugeinstellungen"),
+        "personalToolSettingsUnavailable": .text("Für dieses Element sind keine persönlichen Einstellungen verfügbar."),
+        "personalToolSettingsOwnerChanged": .text("Das angemeldete Konto hat sich geändert, daher wurde nichts gespeichert. Öffne die Einstellungen erneut, um fortzufahren."),
+        "personalToolSettingsInvalid": .text("Der Server hat diese Werte nicht akzeptiert."),
+        "personalToolSettingsSaved": .text("Werkzeugeinstellungen gespeichert"),
+        "personalToolSettingsLoadFailed": .text("Werkzeugeinstellungen konnten nicht geladen werden."),
+        "personalToolSettingsSaveFailed": .text("Werkzeugeinstellungen konnten nicht gespeichert werden."),
+        "workspaceToolValvesEmpty": .text("Keine Valves"),
+        "workspaceValveRequired": .text("erforderlich"),
+        "workspaceValveDefault": .text("Standard"),
+        "workspaceValveCustom": .text("Benutzerdefiniert"),
+        "workspaceValveNone": .text("Keine"),
+        "workspaceValveEnabled": .text("Aktiviert"),
+        "workspaceValveDisabled": .text("Deaktiviert"),
+        "workspaceEditorDiscardTitle": .text("Änderungen verwerfen?"),
+        "workspaceEditorDiscardMessage": .text("Deine nicht gespeicherten Änderungen gehen verloren."),
+        "workspaceEditorDiscardConfirm": .text("Verwerfen"),
+        "workspaceEditorKeepEditing": .text("Weiter bearbeiten"),
+        "chatSettingErrorNotANumber": .text("Gib eine Zahl ein."),
+        "chatSettingErrorNotAWholeNumber": .text("Gib eine ganze Zahl ein."),
+        "directMcpContentTitle": .text("MCP-Inhalte"),
+        "directMcpContentServer": .text("MCP-Server"),
+        "directMcpContentSearch": .text("Prompts und Ressourcen suchen"),
+        "directMcpContentPrompts": .text("Prompts"),
+        "directMcpContentResources": .text("Ressourcen"),
+        "directMcpContentEmpty": .text("Dieser Server hat keine Prompts oder Ressourcen."),
+        "directMcpContentNoMatches": .text("Keine passenden Prompts oder Ressourcen."),
+        "directMcpContentLoadFailed": .text("Inhalte dieses MCP-Servers konnten nicht geladen werden."),
+        "directMcpContentRefresh": .text("MCP-Inhalte aktualisieren"),
+        "directMcpContentInsert": .text("Einfügen"),
+        "directMcpContentPromptHeading": .format("MCP-Prompt von %1$@: %2$@"),
+        "directMcpContentResourceHeading": .format("MCP-Ressource von %1$@: %2$@"),
+        "directMcpContentRoleUser": .text("Benutzer"),
+        "directMcpContentRoleAssistant": .text("Assistent"),
+        "directMcpContentRoleSystem": .text("System"),
+        "directMcpContentRequestFailed": .text("Dieser MCP-Inhalt konnte nicht geladen werden. Versuche es erneut."),
+        "directMcpContentUnsupported": .text("Dieses Element ist binär oder wird nicht unterstützt. Wähle einen Text-Prompt oder eine Textressource."),
+        "directMcpContentChanged": .text("Dieses Element wurde auf dem Server geändert. Aktualisiere und wähle es erneut aus."),
+        "directMcpContentTooLarge": .text("Dieser Inhalt ist zu groß zum Einfügen."),
+        "directMcpContentComposerTooLarge": .text("Entwurf und Inhalt überschreiten zusammen das Nachrichtenlimit von 256 KiB. Kürze den Entwurf oder den Inhalt und versuche es erneut."),
+        "directMcpContentLoading": .text("MCP-Inhalt wird geladen…"),
+        "requiredFieldHelper": .text("Pflichtfeld"),
+        "continueAction": .text("Weiter"),
+        "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld Zeichen", .other: "%1$ld Zeichen"])]),
+        "attachmentOwnerChanged": .text("Chat, Konto oder Modell haben sich während der Auswahl geändert. Es wurde nichts angehängt."),
+        "saveChat": .text("Chat speichern"),
+        "chatSaved": .text("Chat im Verlauf gespeichert"),
+        "temporaryChatTooltip": .text("Dieser Chat wird nicht im Verlauf angezeigt"),
+        "chatSaveFailed": .text("Chat konnte nicht gespeichert werden"),
+        "computerTitle": .text("Computer"),
+        "enabled": .text("Ein"),
+        "chatExportAction": .text("Chat exportieren"),
+        "chatExportJson": .text("Backup (JSON)"),
+        "chatExportMarkdown": .text("Transkript (Markdown)"),
+        "chatExportFailed": .text("Der Chat konnte nicht exportiert werden."),
+        "chatExportUnsentNote": .text("Dies enthält Änderungen, die der Server noch nicht erhalten hat."),
+        "chatExportPreparing": .text("Export wird vorbereitet…"),
+        "chatBranchWaitForResponse": .text("Warte, bis diese Antwort fertig ist."),
+        "copyLink": .text("Link kopieren"),
+        "updateAndCopyLink": .text("Aktualisieren und Link kopieren"),
+        "chatShareAudience": .text("Wer hat Zugriff"),
+        "chatShareAudienceDescription": .text("Lege fest, wer diesen Chat öffnen kann"),
+        "shareChatDeleteLink": .text("Diesen Link löschen"),
+        "shareChatDeleteAndCreate": .text("Entfernt den aktuellen Link, damit du einen neuen erstellen kannst."),
+        "shareChatExisting": .text("Du hast diesen Chat bereits geteilt."),
+        "shareChatDescription": .text("Nachrichten, die du nach dem Erstellen deines Links sendest, werden nicht geteilt. Personen mit der URL können den geteilten Chat ansehen."),
+        "sharedChatCopied": .text("URL des geteilten Chats in die Zwischenablage kopiert!"),
+        "sharedLinkDeleted": .text("Link zum geteilten Chat gelöscht"),
+        "chatShareFailed": .text("Chat konnte nicht geteilt werden"),
+        "deleteSharedLinkFailed": .text("Geteilter Link konnte nicht gelöscht werden"),
+        "chatSettingsTitle": .text("Chat-Einstellungen"),
+        "chatSettingsApplied": .text("Chat-Einstellungen aktiv"),
+        "hermesContextUsage": .text("Kontext & Nutzung"),
+        "libraryAccessOnlyPeopleAdded": .text("Nur hinzugefügte Personen"),
+        "libraryAccessEveryoneOnServer": .text("Alle auf diesem Server"),
+        "libraryAccessAnyoneWithLink": .text("Alle mit dem Link"),
+        "resourceSharingLoadFailed": .text("Zugriffsberechtigte konnten nicht geladen werden."),
+        "chatShareUnavailableOnDevice": .text("Dieser Chat ist nur auf diesem Gerät gespeichert und hat daher keinen Link zum Teilen."),
+        "chatShareUnavailableTemporary": .text("Ein temporärer Chat wird nicht gespeichert und hat daher keinen Link zum Teilen."),
+        "chatShareUnavailableHermes": .text("Hermes-Chats haben keine Links zum Teilen."),
+        "chatShareUnavailableReadOnly": .text("Dieser Chat gehört jemand anderem, daher kannst du ihn nicht teilen."),
+        "queueDraftAction": .text("In Warteschlange"),
+        "hermesTurnSteer": .text("Steuern"),
+        "hermesTurnSendNext": .text("Nächste senden"),
+        "hermesSteerUncertain": .text("Hermes hat deine Steuerung nicht bestätigt. Prüfe die Antwort, bevor du die Steuerung erneut sendest."),
+        "queuedDraftsTitle": .text("Nachrichten in der Warteschlange"),
+        "queuedDraftsCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld Nachricht in der Warteschlange", .other: "%1$ld Nachrichten in der Warteschlange"])]),
+        "queuedDraftsSessionNote": .text("Nachrichten in der Warteschlange bleiben nur erhalten, solange Conduit geöffnet ist. Sobald die Antwort fertig ist, werden sie gemeinsam als eine Nachricht gesendet."),
+        "queuedDraftSendNow": .text("Stoppen & senden"),
+        "queuedDraftFileFailed": .text("Eine Datei wurde nicht hochgeladen. Versuche es erneut oder entferne sie."),
+        "queuedDraftsSendFailed": .text("Die Nachrichten in der Warteschlange konnten nicht gesendet werden. Sie bleiben in der Warteschlange."),
+        "queuedDraftsHeldAfterFailure": .text("Die Antwort ist fehlgeschlagen, deshalb warten deine Nachrichten in der Warteschlange. Sende sie, wenn du so weit bist."),
+        "queuedDraftsSending": .text("Nachrichten aus der Warteschlange werden gesendet …"),
+        "queuedDraftStopFailed": .text("Die aktuelle Antwort konnte nicht gestoppt werden. Deine Nachricht ist weiter in der Warteschlange."),
+        "queuedDraftRemoved": .text("Aus der Warteschlange entfernt"),
+        "queuedDraftUndo": .text("Rückgängig"),
+        "removeFile": .text("Datei entfernen"),
+        "fileRemoved": .text("Datei entfernt"),
+        "hermesTurnRedirect": .text("Umlenken"),
+        "hermesTurnRedirectDetail": .text("Den laufenden Durchgang jetzt umlenken und die bisherige Arbeit behalten"),
+        "hermesTurnSteerDetail": .text("Nach seinem nächsten Schritt"),
+        "hermesTurnSteerMenuHint": .text("Öffnet ein Menü: Steuern oder Umlenken"),
+        "hermesQueueEditMovesLast": .text("Eine bearbeitete Nachricht rückt ans Ende der Warteschlange."),
+        "hermesQueueEditStarted": .text("Diese Nachricht hat begonnen, bevor deine Änderung gespeichert wurde. Deine Worte stehen im Nachrichtenfeld."),
+        "hermesQueueEditGone": .text("Diese Nachricht war nicht mehr in der Warteschlange, deine Änderung wurde also nicht gespeichert. Deine Worte stehen im Nachrichtenfeld."),
+        "hermesQueueEditUnsupported": .text("Hermes kann diese Nachricht nicht ändern, deine Änderung wurde also nicht gespeichert. Deine Worte stehen im Nachrichtenfeld."),
+        "hermesQueueEditStartedCopy": .text("Diese Nachricht hat begonnen, bevor deine Änderung gespeichert wurde. Kopiere deine Worte von hier."),
+        "hermesQueueEditGoneCopy": .text("Diese Nachricht war nicht mehr in der Warteschlange, deine Änderung wurde also nicht gespeichert. Kopiere deine Worte von hier."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes kann diese Nachricht nicht ändern, deine Änderung wurde also nicht gespeichert. Kopiere deine Worte von hier."),
+        "hermesQueueEditUnknown": .text("Hermes hat nicht geantwortet, deine Änderung wurde also vielleicht nicht gespeichert. Speichere erneut, um sicherzugehen; sie wird nicht doppelt ausgeführt."),
+        "hermesQueueRemoveStarted": .text("Diese Nachricht hatte schon begonnen, also hat Hermes sie gestoppt."),
+        "hermesQueueRemoveGone": .text("Diese Nachricht war nicht mehr in der Warteschlange."),
+        "hermesQueueRemoveUnknown": .text("Hermes hat nicht geantwortet, die Nachricht wurde also vielleicht nicht entfernt. Die Warteschlange zeigt, was das Gateway hat."),
+        "reasoningEffort": .text("Denkaufwand"),
+        "reasoningEffortLow": .text("Niedrig"),
+        "reasoningEffortMedium": .text("Mittel"),
+        "reasoningEffortHigh": .text("Hoch"),
+        "reasoningEffortLight": .text("Gering"),
+        "reasoningEffortModerate": .text("Mittel"),
+        "reasoningEffortDeep": .text("Tief"),
+        "reasoningEffortMinimal": .text("Minimal"),
+        "reasoningEffortExtraHigh": .text("Sehr hoch"),
+        "reasoningEffortMaximum": .text("Maximal"),
+        "reasoningEffortNone": .text("Keine"),
+        "saved": .text("Gespeichert"),
+        "chatSettingsAppliedDescription": .text("Dieser Chat hat gespeicherte Einstellungen, die bei jeder Antwort verwendet werden."),
+        "chatSettingsTurnOnAdvanced": .text("Aktiviere „Erweitert“, um sie zu ändern"),
+        "chatSettingsDescription": .text("Diese Einstellungen gelten nur für diesen Chat. Alles, was auf „Dein Standard“ steht, nutzt den Standardwert aus deinen Einstellungen."),
+        "chatSettingsSystemPrompt": .text("System-Prompt"),
+        "chatSettingsSystemPromptEmptyNote": .text("Ein leerer Prompt sendet gar keinen System-Prompt, auch wenn du einen Standard-Prompt hast. Wähle „Dein Standard“, um deinen Standard zu nutzen."),
+        "chatSettingsParameters": .text("Parameter"),
+        "chatSettingsInherit": .text("Dein Standard"),
+        "chatSettingsModelDefault": .text("Modellstandard"),
+        "chatSettingsCustom": .text("Benutzerdefiniert"),
+        "chatSettingsResetAll": .text("Alle zurücksetzen"),
+        "chatSettingsOtherKept": .text("Weitere gespeicherte Einstellungen bleiben unverändert."),
+        "chatSettingsSystemPromptLocked": .text("Dein Konto darf den System-Prompt nicht ändern."),
+        "chatSettingsParametersLocked": .text("Dein Konto darf Parameter nicht ändern."),
+        "chatSettingsOwnerChanged": .text("Konto oder Chat haben sich geändert. Öffne die Einstellungen erneut und versuche es noch einmal."),
+        "chatSettingTemperature": .text("Temperatur"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Frequenzstrafe"),
+        "chatSettingPresencePenalty": .text("Präsenzstrafe"),
+        "chatSettingMaxTokens": .text("Max. Tokens"),
+        "chatSettingSeed": .text("Seed"),
+        "chatSettingStop": .text("Stoppsequenzen"),
+        "chatSettingFunctionCalling": .text("Tool-Aufruf"),
+        "chatSettingFunctionCallingNative": .text("Nativ"),
+        "chatSettingFunctionCallingLegacy": .text("Klassisch"),
+        "chatSettingResponseFormat": .text("Antwortformat"),
+        "chatSettingErrorRequired": .text("Gib einen Wert ein."),
+        "chatSettingErrorRange": .format("Gib einen Wert von %1$@ bis %2$@ ein."),
+        "chatSettingErrorMinimum": .format("Gib %1$@ oder mehr ein."),
+        "chatSettingErrorNotJson": .text("Gib ein Wort wie json oder ein gültiges JSON-Schema ein."),
+        "chatSettingErrorNotAChoice": .text("Wähle einen unterstützten Wert."),
+        "enterSystemPrompt": .text("System-Prompt eingeben"),
+        "ollamaThinkingAutomatic": .text("Automatisch"),
+        "chatSettingsStopHint": .text("Dein Standard (durch Kommas getrennt)"),
+        "chatSettingsUseYourDefault": .text("Deinen Standard verwenden"),
+        "hermesContextWindow": .text("Kontextfenster"),
+        "hermesContextUsed": .format("%1$@ von %2$@ Tokens"),
+        "hermesContextPercentFull": .format("%1$ld %% belegt"),
+        "hermesContextEstimatedNote": .text("Geschätzt"),
+        "hermesContextRequestEstimate": .format("Etwa %1$@ Tokens pro Anfrage"),
+        "hermesContextNoWindow": .text("Diese Verbindung meldet kein Kontextfenster."),
+        "hermesContextBreakdown": .text("Was es füllt"),
+        "hermesContextSystemPrompt": .text("Systemprompt"),
+        "hermesContextToolDefinitions": .text("Werkzeugdefinitionen"),
+        "hermesContextSubagentDefinitions": .text("Subagent-Definitionen"),
+        "hermesContextConversation": .text("Unterhaltung"),
+        "hermesContextTotals": .text("Dieser Chat bisher"),
+        "hermesContextInput": .text("Eingabe-Tokens"),
+        "hermesContextOutput": .text("Ausgabe-Tokens"),
+        "hermesContextReasoning": .text("Reasoning-Tokens"),
+        "hermesContextCacheRead": .text("Aus dem Cache gelesen"),
+        "hermesContextCacheWrite": .text("In den Cache geschrieben"),
+        "hermesContextCacheHits": .text("Cache-Treffer"),
+        "hermesContextCalls": .text("Modellaufrufe"),
+        "hermesContextCompactions": .text("Komprimierungen"),
+        "hermesContextCost": .text("Kosten"),
+        "hermesContextCostEstimated": .text("Kosten (geschätzt)"),
+        "hermesContextPlan": .text("Tarifnutzung"),
+        "hermesContextGaugeDay": .text("Heute"),
+        "hermesContextGaugeWeek": .text("Diese Woche"),
+        "hermesContextGaugeMonth": .text("Dieser Monat"),
+        "hermesContextGaugeTopTier": .text("Top-Modelle"),
+        "hermesContextUsedPercent": .format("%1$ld %% verbraucht"),
+        "hermesContextResets": .format("Zurücksetzung: %1$@"),
+        "hermesContextLeftOf": .format("%1$@ von %2$@ übrig"),
+        "hermesContextRenews": .format("Verlängerung: %1$@"),
+        "hermesContextTopUp": .text("Aufgeladenes Guthaben"),
+        "hermesContextRateLimited": .text("Ratenlimit erreicht"),
+        "hermesContextRateLimitedUntil": .format("Ratenlimit bis %1$@"),
+        "hermesContextUsageLevel": .format("Verbrauch dieses Modells: %1$@"),
+        "hermesContextLevelFree": .text("kostenlos"),
+        "hermesContextLevelLow": .text("niedrig"),
+        "hermesContextLevelMedium": .text("mittel"),
+        "hermesContextLevelTopTier": .text("Top-Stufe"),
+        "hermesContextCompactSection": .text("Komprimierung"),
+        "hermesContextCompactHint": .text("Hermes fasst ältere Nachrichten zusammen, um Kontext freizugeben. Neuere Nachrichten bleiben unverändert."),
+        "hermesContextCompactFocus": .text("Schwerpunkt (optional)"),
+        "hermesContextCompactNow": .text("Jetzt komprimieren"),
+        "hermesContextCompacted": .text("Chat komprimiert."),
+        "hermesContextCompactedTokens": .format("Tokens: ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Nachrichten: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Noch nichts zu komprimieren."),
+        "hermesContextCompactRefused": .text("Unverändert gelassen: Eine Zusammenfassung wäre länger als die Nachrichten, die sie ersetzt."),
+        "hermesContextCompactAborted": .text("Komprimierung fehlgeschlagen. Es wurden keine Nachrichten entfernt."),
+        "hermesContextCompactPending": .text("Komprimierung läuft noch. Der Chat wird danach aktualisiert."),
+        "hermesContextCompactBusy": .text("Eine andere Komprimierung läuft. Versuche es gleich noch einmal."),
+        "hermesContextCompactWait": .text("Warte, bis die Antwort fertig ist, und komprimiere dann."),
+        "hermesContextCompactFailed": .text("Dieser Chat konnte nicht komprimiert werden. Versuche es erneut."),
+        "hermesContextLoadFailed": .text("Kontext und Nutzung konnten nicht geladen werden."),
+        "savedRecording": .text("Gespeicherte Aufnahme"),
+        "transcribeOnServer": .text("Auf Server transkribieren"),
+        "transcribeOnDevice": .text("Auf Gerät transkribieren"),
+        "exportRecording": .text("Aufnahme exportieren"),
+        "recordingDiscard": .text("Aufnahme verwerfen"),
+        "recordingDiscardConfirmation": .text("Möchtest du diese Aufnahme wirklich verwerfen?"),
+        "recordingExportFailed": .text("Diese Aufnahme konnte nicht exportiert werden. Versuche es erneut."),
+        "recordingTranscriptionFailed": .text("Transkription fehlgeschlagen. Aufnahme gespeichert."),
+        "recordingDiscardFailed": .text("Diese Aufnahme konnte nicht verworfen werden. Versuche es erneut."),
+        "recordingCaptureInterrupted": .text("Aufnahme unterbrochen. Das gespeicherte Audio ist möglicherweise unvollständig."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Erfordert iOS 26 oder neuer"),
+        "transcribeOnDeviceLanguageNotSupported": .text("Für diese Sprache nicht verfügbar"),
+        "transcribeOnDeviceNotAvailable": .text("Auf diesem Gerät nicht verfügbar"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("Spracherkennung ist für Conduit in den Einstellungen deaktiviert"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -119,6 +1013,7 @@ extension ConduitStrings {
         "shareChat": .text("Compartir chat"),
         "rename": .text("Renombrar"),
         "generateTitle": .text("Generar título"),
+        "markAsRead": .text("Marcar como leída"),
         "markAsUnread": .text("Marcar como no leída"),
         "libreChatDuplicateChat": .text("Duplicar chat"),
         "move": .text("Mover"),
@@ -145,6 +1040,452 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("No se pudo copiar el chat. Comprueba tu conexión e inténtalo de nuevo."),
         "generateTitleNone": .text("El servidor no creó un título para esta conversación. Puede que la generación de títulos esté desactivada."),
         "generateTitleFailed": .text("No se pudo generar un título. Inténtalo de nuevo."),
+        "sidebarChatsTab": .text("Chats"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Notas"),
+        "sidebarTerminalTab": .text("Terminal"),
+        "sidebarChannelsTab": .text("Canales"),
+        "sidebarSyncingChats": .text("Sincronizando chats"),
+        "settingsTitle": .text("Ajustes"),
+        "newChat": .text("Nueva conversación"),
+        "pinned": .text("Anclado"),
+        "folders": .text("Carpetas"),
+        "recent": .text("Reciente"),
+        "sharedBadge": .text("Compartido"),
+        "noConversationsYet": .text("Aún no hay conversaciones"),
+        "account": .text("Cuenta"),
+        "chatListSectionExpanded": .text("Expandido"),
+        "chatListSectionCollapsed": .text("Contraído"),
+        "searchConversations": .text("Buscar conversaciones..."),
+        "close": .text("Cerrar"),
+        "archive": .text("Archivar"),
+        "back": .text("Atrás"),
+        "hermesConversationsTitle": .text("Conversaciones"),
+        "hermesNoConversationsMessage": .text("Aún no hay conversaciones de Hermes.\nInicia un chat con el agente Hermes y aparecerá aquí."),
+        "hermesConversationsLoadError": .text("No se pudieron cargar las conversaciones de Hermes.\nComprueba la conexión en Ajustes → Agente Hermes."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 ejecución programada oculta", .other: "%1$ld ejecuciones programadas ocultas"])]),
+        "hermesShowScheduledRunsAction": .text("Mostrar"),
+        "hermesArchivedLoadError": .text("No se pudieron cargar los chats archivados."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("Esta conexión de Hermes no puede buscar dentro de los chats, así que solo se buscan los títulos."),
+        "hermesSearchTitlesOnlyUnreachable": .text("La búsqueda de Hermes no está disponible ahora, así que solo se buscan los títulos de los chats ya cargados."),
+        "hermesSessionUntitled": .text("Conversación sin título"),
+        "hermesSessionHide": .text("Ocultar"),
+        "hermesSessionHiddenNotice": .text("Chat oculto. Lo encontrarás en Chats ocultos, en los ajustes de Hermes."),
+        "hermesSessionFork": .text("Bifurcar"),
+        "hermesSessionForkFailed": .text("No se pudo bifurcar la conversación."),
+        "hermesSessionRenameTitle": .text("Cambiar nombre de la conversación"),
+        "hermesSessionNameHint": .text("Nombre de la conversación"),
+        "hermesSessionRenameFailed": .text("No se pudo cambiar el nombre de la conversación."),
+        "hermesSessionDeleteTitle": .text("Eliminar conversación"),
+        "hermesSessionDeleteMessage": .text("¿Eliminar esta conversación de Hermes? Esta acción no se puede deshacer."),
+        "hermesSessionDeleteFailed": .text("No se pudo eliminar la conversación."),
+        "hermesSessionUpdateFailed": .text("No se pudo actualizar este chat. Inténtalo de nuevo."),
+        "hermesScheduledAgentsTitle": .text("Agentes programados"),
+        "hermesSchedulesLoading": .text("Cargando programaciones…"),
+        "hermesSchedulesUnavailable": .text("Las programaciones no están disponibles"),
+        "hermesNoSchedulesYet": .text("Aún no hay programaciones"),
+        "hermesSchedulesSummary": .plural("%1$ld activas · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 programación", .other: "%2$ld programaciones"])]),
+        "hermesBotsTitle": .text("Bots"),
+        "loadingShort": .text("Cargando"),
+        "moveFolder": .text("Mover carpeta"),
+        "topLevel": .text("Nivel superior"),
+        "deleteFolderTitle": .text("Eliminar carpeta"),
+        "deleteFolderMessage": .text("Esta carpeta y sus referencias de asignación se eliminarán."),
+        "failedToRenameFolder": .text("No se pudo cambiar el nombre de la carpeta"),
+        "failedToMoveFolder": .text("No se pudo mover la carpeta"),
+        "failedToDeleteFolder": .text("No se pudo eliminar la carpeta"),
+        "hermesSwitchConnectionTitle": .text("Cambiar de conexión"),
+        "hermesSwitchConnectionFailed": .text("No se pudo cambiar a esta conexión."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Sin cifrar"),
+        "hermesRoomsTitle": .text("Salas"),
+        "hermesRoomNew": .text("Nueva sala"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
+        "yesterday": .text("Ayer"),
+        "hermesRoomWorking": .text("trabajando"),
+        "hermesRoomNeedsYou": .text("Necesita tu respuesta"),
+        "sidebarButtonLabel": .text("Barra lateral"),
+        "chooseModel": .text("Elegir modelo"),
+        "more": .text("Más"),
+        "readOnly": .text("Solo lectura"),
+        "temporaryChat": .text("Chat temporal"),
+        "nativeChatPageStepAside": .text("Abrir en la página de chat estándar"),
+        "nativeChatPageSelectText": .text("Seleccionar texto"),
+        "nativeChatPageFormula": .text("Fórmula"),
+        "nativeChatPageDiagram": .text("Diagrama"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld fuente", .other: "%1$ld fuentes"])]),
+        "nativeChatPageLoadFailed": .text("No se pudo cargar este chat."),
+        "nativeChatPageNotSent": .text("No enviado"),
+        "nativeChatPageOpensStandardPage": .text("Abre la página de chat estándar."),
+        "done": .text("Listo"),
+        "markdownDetailsGroupUnnamedTool": .text("herramienta"),
+        "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
+        "thinkingElapsedSeconds": .format("%1$ld s"),
+        "copy": .text("Copiar"),
+        "copied": .text("Copiado"),
+        "shareSystemSheet": .text("Compartir…"),
+        "thinking": .text("Pensando..."),
+        "thoughtForDuration": .format("Pensó durante %1$@"),
+        "thoughts": .text("Pensamientos"),
+        "toolCallUsed": .format("Se usó %1$@"),
+        "toolCallRunning": .format("Ejecutando %1$@…"),
+        "codeInterpreter": .text("Intérprete de código"),
+        "codeExecutionTitle": .text("Ejecución de código"),
+        "output": .text("Salida"),
+        "toolCallInput": .text("Entrada"),
+        "scrollToBottom": .text("Desplazarse al final"),
+        "chatShowEarlier": .text("Mostrar anteriores"),
+        "chatShowEarlierFailed": .text("No se pudieron cargar los mensajes anteriores. Inténtalo de nuevo."),
+        "embedPreviewTitle": .text("Vista previa incrustada"),
+        "chatComparisonTabsLabel": .text("Respuestas de los modelos"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Modelo"),
+        "chatComparisonSlotFailed": .text("Error"),
+        "chatComparisonStopAnswerAction": .text("Detener esta respuesta"),
+        "chatStopResponseFailed": .text("No se pudo detener esta respuesta."),
+        "chatMergedResponseTitle": .text("Respuesta combinada"),
+        "chatMergeResponsesAction": .text("Combinar respuestas"),
+        "chatMergeStopAction": .text("Detener la combinación"),
+        "chatMergeChooseDescription": .text("Elige las respuestas que quieres combinar. Selecciona al menos dos; las originales se mantienen como están."),
+        "chatMergeErrorUnavailable": .text("Este servidor no puede combinar respuestas."),
+        "chatMergeErrorFailed": .text("Falló la combinación de las respuestas. Las respuestas originales no han cambiado."),
+        "chatMergeErrorNotMergeable": .text("Todas las respuestas deben terminar con algo de texto antes de poder combinarse."),
+        "chatMergeErrorOwnerChanged": .text("La cuenta o el chat cambió, así que se detuvo la combinación."),
+        "chatCompareModelsAction": .text("Comparar modelos"),
+        "chatCompareModelsDescription": .text("Envía a dos modelos y compara las respuestas."),
+        "chatCompareNeedsMessage": .text("Escribe primero un mensaje"),
+        "chatCompareFirstModel": .text("Primer modelo"),
+        "chatCompareSecondModel": .text("Segundo modelo"),
+        "chatCompareChooseModel": .text("Elegir un modelo"),
+        "chatCompareStart": .text("Comparar"),
+        "chatCompareErrorUnavailable": .text("Comparar modelos no está disponible en este chat."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ no está disponible en este servidor.", .other: "%1$@ no están disponibles en este servidor."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ no puede leer imágenes. Quita la imagen o elige otro modelo.", .other: "%1$@ no pueden leer imágenes. Quita la imagen o elige otros modelos."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ no puede usar el terminal seleccionado. Desactiva el terminal o elige otro modelo.", .other: "%1$@ no pueden usar el terminal seleccionado. Desactiva el terminal o elige otros modelos."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ no puede ejecutar el intérprete de código. Desactívalo o elige otro modelo.", .other: "%1$@ no pueden ejecutar el intérprete de código. Desactívalo o elige otros modelos."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Este chat guarda un esfuerzo de razonamiento que %1$@ no puede usar. Quítalo en los ajustes del chat o elige otro modelo.", .other: "Este chat guarda un esfuerzo de razonamiento que %1$@ no pueden usar. Quítalo en los ajustes del chat o elige otros modelos."])]),
+        "chatCompareErrorEffortPicker": .text("Los modelos elegidos necesitan esfuerzos de razonamiento distintos. Establece el mismo esfuerzo para ambos o elige otros modelos."),
+        "chatCompareModelPair": .format("%1$@ y %2$@"),
+        "failedToLoadModels": .text("No se pudieron cargar los modelos"),
+        "embedPreviewDescription": .text("Carga la vista previa incrustada cuando la necesites."),
+        "toolCallEmbeddedOutput": .text("Salida incrustada"),
+        "toolCallEmbeddedOutputDescription": .text("La vista previa de la salida incrustada se carga cuando la pidas."),
+        "openPreview": .text("Abrir vista previa"),
+        "embedLoadFailed": .text("No se pudo cargar el contenido incrustado."),
+        "embedLoadFailedWithStatus": .format("No se pudo cargar el contenido incrustado (HTTP %1$ld)."),
+        "contextCompacted": .text("Contexto compactado"),
+        "compactingContext": .text("Compactando el contexto…"),
+        "contextCompactionFailed": .text("No se pudo compactar el contexto"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 archivo modificado", .other: "%1$ld archivos modificados"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 archivo más", .other: "%1$ld archivos más"])]),
+        "hermesDiffUnnamedFile": .text("Archivo modificado"),
+        "hermesDiffLineCounts": .format("Líneas añadidas: %1$ld, eliminadas: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Añadido: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Eliminado: %1$@"),
+        "chatQueuedOfflineTitle": .text("En cola sin conexión"),
+        "chatQueuedPendingTitle": .text("En cola para enviar"),
+        "chatQueuedFailedTitle": .text("Error al enviar"),
+        "chatQueuedPendingMessage": .text("Conduit iniciará esta respuesta en cuanto se ejecute la sincronización."),
+        "chatQueuedOfflineMessage": .text("Esta respuesta empezará cuando el servidor esté disponible."),
+        "chatQueuedFailedMessage": .text("Reintenta la respuesta en cola o cancélala."),
+        "retryWithoutReasoningEffort": .text("Reintentar sin esfuerzo de razonamiento"),
+        "reasoningEffortClearIncomplete": .text("No se pudo borrar por completo el esfuerzo de razonamiento; este reintento continúa sin él."),
+        "chatHeldMessageWaiting": .text("Esperando a que termine la respuesta actual"),
+        "directModelToolsUnsupported": .text("Este modelo no puede usar herramientas, así que no puede buscar en la web. Desactiva la búsqueda web y cualquier herramienta y vuelve a intentarlo."),
+        "heldReplyStillRunning": .text("El servidor aún está trabajando en esta respuesta. Vuelve a abrir esta conversación más tarde para verla."),
+        "channelSendError": .text("No se pudo enviar el mensaje"),
+        "tetherRelayInterrupted": .text("Se interrumpió la conexión con tu dispositivo. Puede que la operación haya terminado igualmente, así que compruébalo antes de volver a intentarlo."),
+        "tetherRelayUnavailable": .text("Tu dispositivo no está disponible a través de Tether en este momento. Comprueba que Tether se esté ejecutando en él."),
+        "tetherRelayBusy": .text("Tu dispositivo está ocupado con otras solicitudes a través de Tether. Vuelve a intentarlo cuando terminen."),
+        "markdownDetailsGroupPendingTitle": .format("Explorando %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Explorado %1$@"),
+        "markdownDetailsUntitled": .text("Detalles"),
+        "code": .text("Código"),
+        "nextLabel": .text("Siguiente"),
+        "previousLabel": .text("Anterior"),
+        "file": .text("Archivo"),
+        "unableToLoadImage": .text("No se puede cargar la imagen"),
+        "you": .text("Tú"),
+        "messageHintText": .text("Pregunta a Conduit"),
+        "send": .text("Enviar"),
+        "stopGenerating": .text("Detener generación"),
+        "voiceCallTitle": .text("Llamada de voz"),
+        "attachments": .text("Adjuntos"),
+        "dictation": .text("Dictado"),
+        "stopRecording": .text("Detener grabación"),
+        "recordingAudio": .text("Grabando..."),
+        "transcribingAudio": .text("Transcribiendo..."),
+        "webPage": .text("Página Web"),
+        "attachWebpageDescription": .text("Pega una URL para incorporar su contenido al chat."),
+        "webpageUrlLabel": .text("URL de la página web"),
+        "attach": .text("Adjuntar"),
+        "nativeChatPageRemoveAttachment": .text("Quitar"),
+        "photo": .text("Foto"),
+        "attachmentLabel": .text("Adjunto"),
+        "nativeChatPageAttachmentWaiting": .text("Esperando para subir"),
+        "nativeChatPageAttachmentUploading": .text("Subiendo"),
+        "nativeChatPageTrayChanged": .text("Los adjuntos cambiaron. Revísalos y vuelve a enviar."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "No se pudo adjuntar un archivo que elegiste.", .other: "No se pudieron adjuntar %1$ld archivos que elegiste."])]),
+        "nativeChatPageContextNotOffered": .text("Este modelo no admite páginas web ni conocimiento. Quítalos y vuelve a enviar."),
+        "queuedDraftUploading": .text("Esperando a que termine de subirse un archivo"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes solo admite archivos en sus propios chats."),
+        "hermesFilesOnlyForHermesModels": .text("Los archivos añadidos para Hermes solo van a Hermes. Elige un modelo de Hermes o quítalos."),
+        "regenerate": .text("Regenerar"),
+        "noModelsAvailable": .text("No hay modelos disponibles"),
+        "chatDataControlsResponseRunning": .text("Una respuesta sigue en curso. Detenla e inténtalo de nuevo."),
+        "finishDirectSetup": .text("Empezar a chatear"),
+        "libreChatTemporaryChatOff": .text("LibreChat guarda todos los chats. Desactiva el chat temporal para enviar."),
+        "edit": .text("Editar"),
+        "nativeChatPageEditing": .text("Editando"),
+        "deleteMessagesTitle": .text("Eliminar mensajes"),
+        "deleteMessagesMessage": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "¿Eliminar 1 mensaje?", .other: "¿Eliminar %1$ld mensajes?"])]),
+        "ttsListen": .text("Escuchar"),
+        "ttsStop": .text("Detener"),
+        "usageInfo": .text("Info"),
+        "usageInfoTitle": .text("Estadísticas de respuesta"),
+        "usageIncomplete": .text("Algunos pasos no informaron del uso, así que estas cifras pueden ser bajas."),
+        "usageContextWindow": .text("Ventana de contexto"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ de %3$@"),
+        "usageTokenGeneration": .text("Generación de tokens"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld tokens"),
+        "usagePromptEval": .text("Procesamiento del prompt"),
+        "usageReasoningTokens": .text("Tokens de razonamiento"),
+        "usageTotalTokens": .text("Tokens totales"),
+        "usageTotalDuration": .text("Duración total"),
+        "usageSecondsFormat": .format("%1$@s"),
+        "usageQueueTime": .text("Tiempo en cola"),
+        "usageLoadDuration": .text("Tiempo de carga del modelo"),
+        "personalToolSettings": .text("Ajustes de herramientas"),
+        "personalToolSettingsUnavailable": .text("Tus ajustes no están disponibles para este elemento."),
+        "personalToolSettingsOwnerChanged": .text("La cuenta con la sesión iniciada cambió, así que no se guardó nada. Vuelve a abrir los ajustes para continuar."),
+        "personalToolSettingsInvalid": .text("El servidor no aceptó estos valores."),
+        "personalToolSettingsSaved": .text("Ajustes de herramientas guardados"),
+        "personalToolSettingsLoadFailed": .text("No se pudieron cargar los ajustes de herramientas."),
+        "personalToolSettingsSaveFailed": .text("No se pudieron guardar los ajustes de herramientas."),
+        "workspaceToolValvesEmpty": .text("No hay válvulas"),
+        "workspaceValveRequired": .text("obligatorio"),
+        "workspaceValveDefault": .text("Predeterminado"),
+        "workspaceValveCustom": .text("Personalizado"),
+        "workspaceValveNone": .text("Ninguno"),
+        "workspaceValveEnabled": .text("Activado"),
+        "workspaceValveDisabled": .text("Desactivado"),
+        "workspaceEditorDiscardTitle": .text("¿Descartar los cambios?"),
+        "workspaceEditorDiscardMessage": .text("Se perderán los cambios que no hayas guardado."),
+        "workspaceEditorDiscardConfirm": .text("Descartar"),
+        "workspaceEditorKeepEditing": .text("Seguir editando"),
+        "chatSettingErrorNotANumber": .text("Introduce un número."),
+        "chatSettingErrorNotAWholeNumber": .text("Introduce un número entero."),
+        "directMcpContentTitle": .text("Contenido MCP"),
+        "directMcpContentServer": .text("Servidor MCP"),
+        "directMcpContentSearch": .text("Buscar prompts y recursos"),
+        "directMcpContentPrompts": .text("Prompts"),
+        "directMcpContentResources": .text("Recursos"),
+        "directMcpContentEmpty": .text("Este servidor no tiene prompts ni recursos."),
+        "directMcpContentNoMatches": .text("No hay prompts ni recursos que coincidan."),
+        "directMcpContentLoadFailed": .text("No se pudo cargar el contenido de este servidor MCP."),
+        "directMcpContentRefresh": .text("Actualizar contenido MCP"),
+        "directMcpContentInsert": .text("Insertar"),
+        "directMcpContentPromptHeading": .format("Prompt MCP de %1$@: %2$@"),
+        "directMcpContentResourceHeading": .format("Recurso MCP de %1$@: %2$@"),
+        "directMcpContentRoleUser": .text("Usuario"),
+        "directMcpContentRoleAssistant": .text("Asistente"),
+        "directMcpContentRoleSystem": .text("Sistema"),
+        "directMcpContentRequestFailed": .text("No se pudo cargar este contenido MCP. Inténtalo de nuevo."),
+        "directMcpContentUnsupported": .text("Este elemento es binario o no es compatible. Elige un prompt o un recurso de texto."),
+        "directMcpContentChanged": .text("Este elemento cambió en el servidor. Actualiza y vuelve a elegirlo."),
+        "directMcpContentTooLarge": .text("Este contenido es demasiado grande para insertarlo."),
+        "directMcpContentComposerTooLarge": .text("El borrador y este contenido superan el límite de 256 KiB por mensaje. Acorta el borrador o el contenido e inténtalo de nuevo."),
+        "directMcpContentLoading": .text("Cargando contenido MCP…"),
+        "requiredFieldHelper": .text("Campo obligatorio"),
+        "continueAction": .text("Continuar"),
+        "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld carácter", .other: "%1$ld caracteres"])]),
+        "attachmentOwnerChanged": .text("El chat, la cuenta o el modelo cambió mientras elegías. No se adjuntó nada."),
+        "saveChat": .text("Guardar chat"),
+        "chatSaved": .text("Chat guardado en el historial"),
+        "temporaryChatTooltip": .text("Este chat no aparecerá en el historial"),
+        "chatSaveFailed": .text("No se pudo guardar el chat"),
+        "computerTitle": .text("Ordenador"),
+        "enabled": .text("Activado"),
+        "chatExportAction": .text("Exportar chat"),
+        "chatExportJson": .text("Copia de seguridad (JSON)"),
+        "chatExportMarkdown": .text("Transcripción (Markdown)"),
+        "chatExportFailed": .text("No se pudo exportar el chat."),
+        "chatExportUnsentNote": .text("Incluye cambios que el servidor aún no ha recibido."),
+        "chatExportPreparing": .text("Preparando la exportación…"),
+        "chatBranchWaitForResponse": .text("Espera a que termine esta respuesta."),
+        "copyLink": .text("Copiar enlace"),
+        "updateAndCopyLink": .text("Actualizar y copiar enlace"),
+        "chatShareAudience": .text("Quién tiene acceso"),
+        "chatShareAudienceDescription": .text("Elige quién puede abrir este chat"),
+        "shareChatDeleteLink": .text("Eliminar este enlace"),
+        "shareChatDeleteAndCreate": .text("Elimina el enlace actual para que puedas crear uno nuevo."),
+        "shareChatExisting": .text("Ya has compartido este chat antes."),
+        "shareChatDescription": .text("Los mensajes que envíes después de crear el enlace no se compartirán. Quienes tengan la URL podrán ver el chat compartido."),
+        "sharedChatCopied": .text("URL del chat compartido copiada al portapapeles."),
+        "sharedLinkDeleted": .text("Enlace del chat compartido eliminado"),
+        "chatShareFailed": .text("No se pudo compartir el chat"),
+        "deleteSharedLinkFailed": .text("No se pudo eliminar el enlace compartido"),
+        "chatSettingsTitle": .text("Ajustes del chat"),
+        "chatSettingsApplied": .text("Ajustes del chat aplicados"),
+        "hermesContextUsage": .text("Contexto y uso"),
+        "libraryAccessOnlyPeopleAdded": .text("Solo las personas añadidas"),
+        "libraryAccessEveryoneOnServer": .text("Todos en este servidor"),
+        "libraryAccessAnyoneWithLink": .text("Cualquiera con el enlace"),
+        "resourceSharingLoadFailed": .text("No se pudo cargar quién tiene acceso."),
+        "chatShareUnavailableOnDevice": .text("Este chat se guarda en este dispositivo, así que no tiene un enlace para compartir."),
+        "chatShareUnavailableTemporary": .text("Un chat temporal no se guarda, así que no tiene un enlace para compartir."),
+        "chatShareUnavailableHermes": .text("Los chats de Hermes no tienen enlaces para compartir."),
+        "chatShareUnavailableReadOnly": .text("Este chat pertenece a otra persona, así que no puedes compartirlo."),
+        "queueDraftAction": .text("En cola"),
+        "hermesTurnSteer": .text("Guiar"),
+        "hermesTurnSendNext": .text("Enviar siguiente"),
+        "hermesSteerUncertain": .text("Hermes no confirmó tu indicación. Revisa la respuesta antes de enviar la indicación de nuevo."),
+        "queuedDraftsTitle": .text("Mensajes en cola"),
+        "queuedDraftsCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld mensaje en cola", .other: "%1$ld mensajes en cola"])]),
+        "queuedDraftsSessionNote": .text("Los mensajes en cola solo se conservan mientras Conduit esté abierto. Cuando termine la respuesta, se envían juntos como un solo mensaje."),
+        "queuedDraftSendNow": .text("Detener y enviar"),
+        "queuedDraftFileFailed": .text("No se subió un archivo. Reinténtalo o quítalo."),
+        "queuedDraftsSendFailed": .text("No se pudieron enviar los mensajes en cola. Siguen en cola."),
+        "queuedDraftsHeldAfterFailure": .text("La respuesta falló, así que tus mensajes en cola están esperando. Envíalos cuando quieras."),
+        "queuedDraftsSending": .text("Enviando los mensajes en cola…"),
+        "queuedDraftStopFailed": .text("No se pudo detener la respuesta actual. Tu mensaje sigue en cola."),
+        "queuedDraftRemoved": .text("Quitado de la cola"),
+        "queuedDraftUndo": .text("Deshacer"),
+        "removeFile": .text("Eliminar archivo"),
+        "fileRemoved": .text("Archivo eliminado"),
+        "hermesTurnRedirect": .text("Redirigir"),
+        "hermesTurnRedirectDetail": .text("Cambiar ahora el rumbo del turno en curso, conservando su trabajo"),
+        "hermesTurnSteerDetail": .text("Tras su siguiente paso"),
+        "hermesTurnSteerMenuHint": .text("Abre un menú: Guiar o Redirigir"),
+        "hermesQueueEditMovesLast": .text("Un mensaje editado pasa al final de la cola."),
+        "hermesQueueEditStarted": .text("Ese mensaje empezó antes de que se guardara tu edición. Tus palabras están en el cuadro de mensaje."),
+        "hermesQueueEditGone": .text("Ese mensaje ya no estaba en la cola, así que tu edición no se guardó. Tus palabras están en el cuadro de mensaje."),
+        "hermesQueueEditUnsupported": .text("Hermes no puede cambiar ese mensaje, así que tu edición no se guardó. Tus palabras están en el cuadro de mensaje."),
+        "hermesQueueEditStartedCopy": .text("Ese mensaje empezó antes de que se guardara tu edición. Copia tus palabras desde aquí."),
+        "hermesQueueEditGoneCopy": .text("Ese mensaje ya no estaba en la cola, así que tu edición no se guardó. Copia tus palabras desde aquí."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes no puede cambiar ese mensaje, así que tu edición no se guardó. Copia tus palabras desde aquí."),
+        "hermesQueueEditUnknown": .text("Hermes no respondió, así que puede que tu edición no se haya guardado. Vuelve a guardar para asegurarte; no se hará dos veces."),
+        "hermesQueueRemoveStarted": .text("Ese mensaje ya había empezado, así que Hermes lo detuvo."),
+        "hermesQueueRemoveGone": .text("Ese mensaje ya no estaba en la cola."),
+        "hermesQueueRemoveUnknown": .text("Hermes no respondió, así que puede que el mensaje no se haya quitado. La cola muestra lo que tiene la pasarela."),
+        "reasoningEffort": .text("Esfuerzo de razonamiento"),
+        "reasoningEffortLow": .text("Bajo"),
+        "reasoningEffortMedium": .text("Medio"),
+        "reasoningEffortHigh": .text("Alto"),
+        "reasoningEffortLight": .text("Ligero"),
+        "reasoningEffortModerate": .text("Moderado"),
+        "reasoningEffortDeep": .text("Profundo"),
+        "reasoningEffortMinimal": .text("Mínimo"),
+        "reasoningEffortExtraHigh": .text("Muy alto"),
+        "reasoningEffortMaximum": .text("Máximo"),
+        "reasoningEffortNone": .text("Ninguno"),
+        "saved": .text("Guardado"),
+        "chatSettingsAppliedDescription": .text("Este chat tiene ajustes guardados y se usan en cada respuesta."),
+        "chatSettingsTurnOnAdvanced": .text("Activa Avanzado para cambiarlos"),
+        "chatSettingsDescription": .text("Estos ajustes se aplican solo a este chat. Todo lo que esté en «Tu predeterminado» usa el valor de tus ajustes."),
+        "chatSettingsSystemPrompt": .text("Prompt del sistema"),
+        "chatSettingsSystemPromptEmptyNote": .text("Un prompt vacío no envía ningún prompt del sistema, aunque tengas uno predeterminado. Elige «Tu predeterminado» para usar el tuyo."),
+        "chatSettingsParameters": .text("Parámetros"),
+        "chatSettingsInherit": .text("Tu predeterminado"),
+        "chatSettingsModelDefault": .text("Predeterminado del modelo"),
+        "chatSettingsCustom": .text("Personalizado"),
+        "chatSettingsResetAll": .text("Restablecer todo"),
+        "chatSettingsOtherKept": .text("El resto de ajustes guardados se mantienen tal cual."),
+        "chatSettingsSystemPromptLocked": .text("Tu cuenta no puede cambiar el prompt del sistema."),
+        "chatSettingsParametersLocked": .text("Tu cuenta no puede cambiar los parámetros."),
+        "chatSettingsOwnerChanged": .text("La cuenta o el chat cambiaron. Vuelve a abrir los ajustes e inténtalo de nuevo."),
+        "chatSettingTemperature": .text("Temperatura"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Penalización de frecuencia"),
+        "chatSettingPresencePenalty": .text("Penalización de presencia"),
+        "chatSettingMaxTokens": .text("Máx. de tokens"),
+        "chatSettingSeed": .text("Semilla"),
+        "chatSettingStop": .text("Secuencias de parada"),
+        "chatSettingFunctionCalling": .text("Llamada a herramientas"),
+        "chatSettingFunctionCallingNative": .text("Nativa"),
+        "chatSettingFunctionCallingLegacy": .text("Antigua"),
+        "chatSettingResponseFormat": .text("Formato de respuesta"),
+        "chatSettingErrorRequired": .text("Introduce un valor."),
+        "chatSettingErrorRange": .format("Introduce un valor entre %1$@ y %2$@."),
+        "chatSettingErrorMinimum": .format("Introduce %1$@ o más."),
+        "chatSettingErrorNotJson": .text("Introduce una palabra como json o un esquema JSON válido."),
+        "chatSettingErrorNotAChoice": .text("Elige un valor compatible."),
+        "enterSystemPrompt": .text("Introduce el prompt del sistema"),
+        "ollamaThinkingAutomatic": .text("Automático"),
+        "chatSettingsStopHint": .text("Tu predeterminado (separado por comas)"),
+        "chatSettingsUseYourDefault": .text("Usar tu predeterminado"),
+        "hermesContextWindow": .text("Ventana de contexto"),
+        "hermesContextUsed": .format("%1$@ de %2$@ tokens"),
+        "hermesContextPercentFull": .format("%1$ld %% lleno"),
+        "hermesContextEstimatedNote": .text("Estimado"),
+        "hermesContextRequestEstimate": .format("Unos %1$@ tokens por solicitud"),
+        "hermesContextNoWindow": .text("Esta conexión no informa de la ventana de contexto."),
+        "hermesContextBreakdown": .text("Qué la ocupa"),
+        "hermesContextSystemPrompt": .text("Prompt del sistema"),
+        "hermesContextToolDefinitions": .text("Definiciones de herramientas"),
+        "hermesContextSubagentDefinitions": .text("Definiciones de subagentes"),
+        "hermesContextConversation": .text("Conversación"),
+        "hermesContextTotals": .text("Este chat hasta ahora"),
+        "hermesContextInput": .text("Tokens de entrada"),
+        "hermesContextOutput": .text("Tokens de salida"),
+        "hermesContextReasoning": .text("Tokens de razonamiento"),
+        "hermesContextCacheRead": .text("Leídos de la caché"),
+        "hermesContextCacheWrite": .text("Escritos en la caché"),
+        "hermesContextCacheHits": .text("Aciertos de caché"),
+        "hermesContextCalls": .text("Llamadas al modelo"),
+        "hermesContextCompactions": .text("Compactaciones"),
+        "hermesContextCost": .text("Coste"),
+        "hermesContextCostEstimated": .text("Coste (estimado)"),
+        "hermesContextPlan": .text("Uso del plan"),
+        "hermesContextGaugeDay": .text("Hoy"),
+        "hermesContextGaugeWeek": .text("Esta semana"),
+        "hermesContextGaugeMonth": .text("Este mes"),
+        "hermesContextGaugeTopTier": .text("Modelos de gama alta"),
+        "hermesContextUsedPercent": .format("%1$ld %% usado"),
+        "hermesContextResets": .format("Se restablece: %1$@"),
+        "hermesContextLeftOf": .format("Quedan %1$@ de %2$@"),
+        "hermesContextRenews": .format("Se renueva: %1$@"),
+        "hermesContextTopUp": .text("Créditos recargados"),
+        "hermesContextRateLimited": .text("Límite de frecuencia alcanzado"),
+        "hermesContextRateLimitedUntil": .format("Límite de frecuencia hasta %1$@"),
+        "hermesContextUsageLevel": .format("Consumo de este modelo: %1$@"),
+        "hermesContextLevelFree": .text("gratis"),
+        "hermesContextLevelLow": .text("bajo"),
+        "hermesContextLevelMedium": .text("medio"),
+        "hermesContextLevelTopTier": .text("máximo"),
+        "hermesContextCompactSection": .text("Compactación"),
+        "hermesContextCompactHint": .text("Hermes resume los mensajes antiguos para liberar contexto. Los mensajes recientes no cambian."),
+        "hermesContextCompactFocus": .text("Centrarse en (opcional)"),
+        "hermesContextCompactNow": .text("Compactar ahora"),
+        "hermesContextCompacted": .text("Chat compactado."),
+        "hermesContextCompactedTokens": .format("Tokens: ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Mensajes: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Aún no hay nada que compactar."),
+        "hermesContextCompactRefused": .text("Se ha dejado igual: un resumen sería más largo que los mensajes que sustituye."),
+        "hermesContextCompactAborted": .text("La compactación falló. No se eliminó ningún mensaje."),
+        "hermesContextCompactPending": .text("Todavía se está compactando. El chat se actualizará al terminar."),
+        "hermesContextCompactBusy": .text("Hay otra compactación en curso. Inténtalo de nuevo en breve."),
+        "hermesContextCompactWait": .text("Espera a que termine la respuesta y después compacta."),
+        "hermesContextCompactFailed": .text("No se pudo compactar este chat. Inténtalo de nuevo."),
+        "hermesContextLoadFailed": .text("No se pudieron cargar el contexto y el uso."),
+        "savedRecording": .text("Grabación guardada"),
+        "transcribeOnServer": .text("Transcribir en el servidor"),
+        "transcribeOnDevice": .text("Transcribir en el dispositivo"),
+        "exportRecording": .text("Exportar grabación"),
+        "recordingDiscard": .text("Descartar grabación"),
+        "recordingDiscardConfirmation": .text("¿Seguro que quieres descartar esta grabación?"),
+        "recordingExportFailed": .text("No se pudo exportar esta grabación. Vuelve a intentarlo."),
+        "recordingTranscriptionFailed": .text("La transcripción falló. La grabación está guardada."),
+        "recordingDiscardFailed": .text("No se pudo descartar esta grabación. Vuelve a intentarlo."),
+        "recordingCaptureInterrupted": .text("Grabación interrumpida. El audio guardado puede estar incompleto."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Requiere iOS 26 o posterior"),
+        "transcribeOnDeviceLanguageNotSupported": .text("No disponible para este idioma"),
+        "transcribeOnDeviceNotAvailable": .text("No disponible en este dispositivo"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("El reconocimiento de voz está desactivado para Conduit en Ajustes"),
       ])
     case "fr":
       return (.french, [
@@ -164,6 +1505,7 @@ extension ConduitStrings {
         "shareChat": .text("Partager le chat"),
         "rename": .text("Renommer"),
         "generateTitle": .text("Générer un titre"),
+        "markAsRead": .text("Marquer comme lu"),
         "markAsUnread": .text("Marquer comme non lu"),
         "libreChatDuplicateChat": .text("Dupliquer la discussion"),
         "move": .text("Déplacer"),
@@ -190,6 +1532,452 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("Impossible de copier la discussion. Vérifiez votre connexion et réessayez."),
         "generateTitleNone": .text("Le serveur n'a pas créé de titre pour ce chat. La génération de titres est peut-être désactivée."),
         "generateTitleFailed": .text("Impossible de générer un titre. Veuillez réessayer."),
+        "sidebarChatsTab": .text("Discussions"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Notes"),
+        "sidebarTerminalTab": .text("Terminal"),
+        "sidebarChannelsTab": .text("Canaux"),
+        "sidebarSyncingChats": .text("Synchronisation des chats"),
+        "settingsTitle": .text("Réglages"),
+        "newChat": .text("Nouveau chat"),
+        "pinned": .text("Épinglé"),
+        "folders": .text("Dossiers"),
+        "recent": .text("Récent"),
+        "sharedBadge": .text("Partagé"),
+        "noConversationsYet": .text("Aucune conversation pour l'instant"),
+        "account": .text("Compte"),
+        "chatListSectionExpanded": .text("Développé"),
+        "chatListSectionCollapsed": .text("Réduit"),
+        "searchConversations": .text("Rechercher des conversations..."),
+        "close": .text("Fermer"),
+        "archive": .text("Archiver"),
+        "back": .text("Retour"),
+        "hermesConversationsTitle": .text("Conversations"),
+        "hermesNoConversationsMessage": .text("Aucune conversation Hermes pour le moment.\nDémarrez un chat avec l’agent Hermes pour le retrouver ici."),
+        "hermesConversationsLoadError": .text("Impossible de charger les conversations Hermes.\nVérifiez la connexion dans Réglages → Agent Hermes."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 exécution planifiée masquée", .other: "%1$ld exécutions planifiées masquées"])]),
+        "hermesShowScheduledRunsAction": .text("Afficher"),
+        "hermesArchivedLoadError": .text("Impossible de charger les conversations archivées."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("Cette connexion Hermes ne peut pas chercher dans le contenu des discussions : seuls les titres sont recherchés."),
+        "hermesSearchTitlesOnlyUnreachable": .text("La recherche Hermes est injoignable pour le moment : seuls les titres des discussions déjà chargées sont recherchés."),
+        "hermesSessionUntitled": .text("Conversation sans titre"),
+        "hermesSessionHide": .text("Masquer"),
+        "hermesSessionHiddenNotice": .text("Conversation masquée. Retrouvez-la dans Conversations masquées, dans les réglages Hermes."),
+        "hermesSessionFork": .text("Dupliquer"),
+        "hermesSessionForkFailed": .text("Impossible de dupliquer la conversation."),
+        "hermesSessionRenameTitle": .text("Renommer la conversation"),
+        "hermesSessionNameHint": .text("Nom de la conversation"),
+        "hermesSessionRenameFailed": .text("Impossible de renommer la conversation."),
+        "hermesSessionDeleteTitle": .text("Supprimer la conversation"),
+        "hermesSessionDeleteMessage": .text("Supprimer cette conversation Hermes ? Cette action est irréversible."),
+        "hermesSessionDeleteFailed": .text("Impossible de supprimer la conversation."),
+        "hermesSessionUpdateFailed": .text("Impossible de mettre à jour cette conversation. Réessayez."),
+        "hermesScheduledAgentsTitle": .text("Agents planifiés"),
+        "hermesSchedulesLoading": .text("Chargement des planifications…"),
+        "hermesSchedulesUnavailable": .text("Planifications indisponibles"),
+        "hermesNoSchedulesYet": .text("Aucune planification pour le moment"),
+        "hermesSchedulesSummary": .plural("%1$ld actives · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 planification", .other: "%2$ld planifications"])]),
+        "hermesBotsTitle": .text("Bots"),
+        "loadingShort": .text("Chargement"),
+        "moveFolder": .text("Déplacer le dossier"),
+        "topLevel": .text("Niveau supérieur"),
+        "deleteFolderTitle": .text("Supprimer le dossier"),
+        "deleteFolderMessage": .text("Ce dossier et ses associations seront supprimés."),
+        "failedToRenameFolder": .text("Impossible de renommer le dossier"),
+        "failedToMoveFolder": .text("Impossible de déplacer le dossier"),
+        "failedToDeleteFolder": .text("Échec de la suppression du dossier"),
+        "hermesSwitchConnectionTitle": .text("Changer de connexion"),
+        "hermesSwitchConnectionFailed": .text("Impossible de passer à cette connexion."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Non chiffré"),
+        "hermesRoomsTitle": .text("Salons"),
+        "hermesRoomNew": .text("Nouveau salon"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
+        "yesterday": .text("Hier"),
+        "hermesRoomWorking": .text("au travail"),
+        "hermesRoomNeedsYou": .text("Attend votre réponse"),
+        "sidebarButtonLabel": .text("Barre latérale"),
+        "chooseModel": .text("Choisir le modèle"),
+        "more": .text("Plus"),
+        "readOnly": .text("Lecture seule"),
+        "temporaryChat": .text("Chat temporaire"),
+        "nativeChatPageStepAside": .text("Ouvrir dans la page de discussion standard"),
+        "nativeChatPageSelectText": .text("Sélectionner le texte"),
+        "nativeChatPageFormula": .text("Formule"),
+        "nativeChatPageDiagram": .text("Diagramme"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld source", .other: "%1$ld sources"])]),
+        "nativeChatPageLoadFailed": .text("Impossible de charger cette discussion."),
+        "nativeChatPageNotSent": .text("Non envoyé"),
+        "nativeChatPageOpensStandardPage": .text("Ouvre la page de discussion standard."),
+        "done": .text("Terminé"),
+        "markdownDetailsGroupUnnamedTool": .text("outil"),
+        "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
+        "thinkingElapsedSeconds": .format("%1$ld s"),
+        "copy": .text("Copier"),
+        "copied": .text("Copié"),
+        "shareSystemSheet": .text("Partager…"),
+        "thinking": .text("Réflexion…"),
+        "thoughtForDuration": .format("A réfléchi pendant %1$@"),
+        "thoughts": .text("Réflexions"),
+        "toolCallUsed": .format("%1$@ utilisé"),
+        "toolCallRunning": .format("Exécution de %1$@…"),
+        "codeInterpreter": .text("Interpréteur de code"),
+        "codeExecutionTitle": .text("Exécution de code"),
+        "output": .text("Sortie"),
+        "toolCallInput": .text("Entrée"),
+        "scrollToBottom": .text("Aller en bas"),
+        "chatShowEarlier": .text("Afficher les précédents"),
+        "chatShowEarlierFailed": .text("Impossible de charger les messages précédents. Réessayez."),
+        "embedPreviewTitle": .text("Aperçu intégré"),
+        "chatComparisonTabsLabel": .text("Réponses des modèles"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Modèle"),
+        "chatComparisonSlotFailed": .text("Échec"),
+        "chatComparisonStopAnswerAction": .text("Arrêter cette réponse"),
+        "chatStopResponseFailed": .text("Impossible d'arrêter cette réponse."),
+        "chatMergedResponseTitle": .text("Réponse fusionnée"),
+        "chatMergeResponsesAction": .text("Fusionner les réponses"),
+        "chatMergeStopAction": .text("Arrêter la fusion"),
+        "chatMergeChooseDescription": .text("Choisissez les réponses à fusionner. Sélectionnez-en au moins deux ; les originales restent telles quelles."),
+        "chatMergeErrorUnavailable": .text("Ce serveur ne peut pas fusionner des réponses."),
+        "chatMergeErrorFailed": .text("La fusion des réponses a échoué. Les réponses d'origine restent inchangées."),
+        "chatMergeErrorNotMergeable": .text("Chaque réponse doit se terminer par du texte avant de pouvoir être fusionnée."),
+        "chatMergeErrorOwnerChanged": .text("Le compte ou le chat a changé, la fusion a donc été arrêtée."),
+        "chatCompareModelsAction": .text("Comparer des modèles"),
+        "chatCompareModelsDescription": .text("Envoyer à deux modèles et comparer les réponses."),
+        "chatCompareNeedsMessage": .text("Écrivez d'abord un message"),
+        "chatCompareFirstModel": .text("Premier modèle"),
+        "chatCompareSecondModel": .text("Deuxième modèle"),
+        "chatCompareChooseModel": .text("Choisir un modèle"),
+        "chatCompareStart": .text("Comparer"),
+        "chatCompareErrorUnavailable": .text("La comparaison de modèles n'est pas disponible dans ce chat."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ n'est pas disponible sur ce serveur.", .other: "%1$@ ne sont pas disponibles sur ce serveur."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ ne peut pas lire les images. Retirez l'image ou choisissez un autre modèle.", .other: "%1$@ ne peuvent pas lire les images. Retirez l'image ou choisissez d'autres modèles."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ ne peut pas utiliser le terminal sélectionné. Désactivez le terminal ou choisissez un autre modèle.", .other: "%1$@ ne peuvent pas utiliser le terminal sélectionné. Désactivez le terminal ou choisissez d'autres modèles."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ ne peut pas exécuter l'interpréteur de code. Désactivez-le ou choisissez un autre modèle.", .other: "%1$@ ne peuvent pas exécuter l'interpréteur de code. Désactivez-le ou choisissez d'autres modèles."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Ce chat enregistre un niveau de raisonnement que %1$@ ne peut pas utiliser. Supprimez-le dans les réglages du chat ou choisissez un autre modèle.", .other: "Ce chat enregistre un niveau de raisonnement que %1$@ ne peuvent pas utiliser. Supprimez-le dans les réglages du chat ou choisissez d'autres modèles."])]),
+        "chatCompareErrorEffortPicker": .text("Les modèles choisis nécessitent des niveaux de raisonnement différents. Définissez le même niveau pour les deux ou choisissez d'autres modèles."),
+        "chatCompareModelPair": .format("%1$@ et %2$@"),
+        "failedToLoadModels": .text("Échec du chargement des modèles"),
+        "embedPreviewDescription": .text("Chargez l’aperçu intégré quand vous en avez besoin."),
+        "toolCallEmbeddedOutput": .text("Sortie intégrée"),
+        "toolCallEmbeddedOutputDescription": .text("L'aperçu de la sortie intégrée se charge à la demande."),
+        "openPreview": .text("Ouvrir l’aperçu"),
+        "embedLoadFailed": .text("Échec du chargement du contenu intégré."),
+        "embedLoadFailedWithStatus": .format("Échec du chargement du contenu intégré (HTTP %1$ld)."),
+        "contextCompacted": .text("Contexte compacté"),
+        "compactingContext": .text("Compactage du contexte…"),
+        "contextCompactionFailed": .text("Échec du compactage du contexte"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 fichier modifié", .other: "%1$ld fichiers modifiés"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 autre fichier", .other: "%1$ld autres fichiers"])]),
+        "hermesDiffUnnamedFile": .text("Fichier modifié"),
+        "hermesDiffLineCounts": .format("Lignes ajoutées : %1$ld, supprimées : %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Ajouté : %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Supprimé : %1$@"),
+        "chatQueuedOfflineTitle": .text("En file d'attente hors ligne"),
+        "chatQueuedPendingTitle": .text("En file d'attente pour l'envoi"),
+        "chatQueuedFailedTitle": .text("Échec de l'envoi"),
+        "chatQueuedPendingMessage": .text("Conduit démarrera cette réponse dès que la synchronisation s'exécutera."),
+        "chatQueuedOfflineMessage": .text("Cette réponse démarrera lorsque le serveur sera joignable."),
+        "chatQueuedFailedMessage": .text("Réessayez la réponse en file d'attente ou annulez-la."),
+        "retryWithoutReasoningEffort": .text("Réessayer sans effort de raisonnement"),
+        "reasoningEffortClearIncomplete": .text("L'effort de raisonnement n'a pas pu être entièrement effacé — cette nouvelle tentative continue sans lui."),
+        "chatHeldMessageWaiting": .text("En attente de la fin de la réponse en cours"),
+        "directModelToolsUnsupported": .text("Ce modèle ne peut pas utiliser d'outils et ne peut donc pas effectuer de recherche sur le Web. Désactivez la recherche Web et tous les outils, puis réessayez."),
+        "heldReplyStillRunning": .text("Le serveur travaille encore sur cette réponse. Rouvrez ce chat plus tard pour la voir."),
+        "channelSendError": .text("Impossible d'envoyer le message"),
+        "tetherRelayInterrupted": .text("La connexion à votre appareil a été interrompue. L'opération a peut-être abouti malgré tout ; vérifiez avant de réessayer."),
+        "tetherRelayUnavailable": .text("Votre appareil n'est pas joignable via Tether pour le moment. Vérifiez que Tether y est en cours d'exécution."),
+        "tetherRelayBusy": .text("Votre appareil traite d'autres requêtes via Tether. Réessayez lorsqu'elles seront terminées."),
+        "markdownDetailsGroupPendingTitle": .format("Analyse de %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Analyse terminée : %1$@"),
+        "markdownDetailsUntitled": .text("Détails"),
+        "code": .text("Code"),
+        "nextLabel": .text("Suivant"),
+        "previousLabel": .text("Précédent"),
+        "file": .text("Fichier"),
+        "unableToLoadImage": .text("Impossible de charger l'image"),
+        "you": .text("Vous"),
+        "messageHintText": .text("Demander à Conduit"),
+        "send": .text("Envoyer"),
+        "stopGenerating": .text("Arrêter la génération"),
+        "voiceCallTitle": .text("Appel vocal"),
+        "attachments": .text("Pièces jointes"),
+        "dictation": .text("Dictée"),
+        "stopRecording": .text("Arrêter l'enregistrement"),
+        "recordingAudio": .text("Enregistrement..."),
+        "transcribingAudio": .text("Transcription..."),
+        "webPage": .text("Page Web"),
+        "attachWebpageDescription": .text("Collez une URL pour intégrer son contenu au chat."),
+        "webpageUrlLabel": .text("URL de la page web"),
+        "attach": .text("Joindre"),
+        "nativeChatPageRemoveAttachment": .text("Retirer"),
+        "photo": .text("Photo"),
+        "attachmentLabel": .text("Pièce jointe"),
+        "nativeChatPageAttachmentWaiting": .text("En attente d'envoi"),
+        "nativeChatPageAttachmentUploading": .text("Envoi en cours"),
+        "nativeChatPageTrayChanged": .text("Les pièces jointes ont changé. Vérifiez-les et renvoyez."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Un fichier choisi n’a pas pu être joint.", .other: "%1$ld fichiers choisis n’ont pas pu être joints."])]),
+        "nativeChatPageContextNotOffered": .text("Ce modèle n’accepte ni pages web ni connaissances. Retirez-les et renvoyez."),
+        "queuedDraftUploading": .text("En attente de la fin du téléversement d’un fichier"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes n’accepte des fichiers que dans ses propres chats."),
+        "hermesFilesOnlyForHermesModels": .text("Les fichiers ajoutés pour Hermes ne vont qu’à Hermes. Choisissez un modèle Hermes ou retirez-les."),
+        "regenerate": .text("Régénérer"),
+        "noModelsAvailable": .text("Aucun modèle disponible"),
+        "chatDataControlsResponseRunning": .text("Une réponse est encore en cours. Arrêtez-la, puis réessayez."),
+        "finishDirectSetup": .text("Commencer à discuter"),
+        "libreChatTemporaryChatOff": .text("LibreChat enregistre tous les chats. Désactivez le chat temporaire pour envoyer."),
+        "edit": .text("Modifier"),
+        "nativeChatPageEditing": .text("Modification"),
+        "deleteMessagesTitle": .text("Supprimer les messages"),
+        "deleteMessagesMessage": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Supprimer 1 message ?", .other: "Supprimer %1$ld messages ?"])]),
+        "ttsListen": .text("Écouter"),
+        "ttsStop": .text("Arrêter"),
+        "usageInfo": .text("Info"),
+        "usageInfoTitle": .text("Statistiques de réponse"),
+        "usageIncomplete": .text("Certaines étapes n'ont pas signalé leur utilisation, ces chiffres peuvent donc être sous-estimés."),
+        "usageContextWindow": .text("Fenêtre de contexte"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ sur %3$@"),
+        "usageTokenGeneration": .text("Génération de tokens"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld tokens"),
+        "usagePromptEval": .text("Traitement du prompt"),
+        "usageReasoningTokens": .text("Tokens de raisonnement"),
+        "usageTotalTokens": .text("Tokens totaux"),
+        "usageTotalDuration": .text("Durée totale"),
+        "usageSecondsFormat": .format("%1$@s"),
+        "usageQueueTime": .text("Temps d'attente"),
+        "usageLoadDuration": .text("Temps de chargement du modèle"),
+        "personalToolSettings": .text("Réglages des outils"),
+        "personalToolSettingsUnavailable": .text("Vos réglages ne sont pas disponibles pour cet élément."),
+        "personalToolSettingsOwnerChanged": .text("Le compte connecté a changé, rien n'a donc été enregistré. Rouvrez les réglages pour continuer."),
+        "personalToolSettingsInvalid": .text("Le serveur n'a pas accepté ces valeurs."),
+        "personalToolSettingsSaved": .text("Réglages des outils enregistrés"),
+        "personalToolSettingsLoadFailed": .text("Impossible de charger les réglages des outils."),
+        "personalToolSettingsSaveFailed": .text("Impossible d'enregistrer les réglages des outils."),
+        "workspaceToolValvesEmpty": .text("Aucune vanne"),
+        "workspaceValveRequired": .text("obligatoire"),
+        "workspaceValveDefault": .text("Par défaut"),
+        "workspaceValveCustom": .text("Personnalisé"),
+        "workspaceValveNone": .text("Aucun"),
+        "workspaceValveEnabled": .text("Activé"),
+        "workspaceValveDisabled": .text("Désactivé"),
+        "workspaceEditorDiscardTitle": .text("Abandonner les modifications ?"),
+        "workspaceEditorDiscardMessage": .text("Vos modifications non enregistrées seront perdues."),
+        "workspaceEditorDiscardConfirm": .text("Abandonner"),
+        "workspaceEditorKeepEditing": .text("Continuer à modifier"),
+        "chatSettingErrorNotANumber": .text("Saisissez un nombre."),
+        "chatSettingErrorNotAWholeNumber": .text("Saisissez un nombre entier."),
+        "directMcpContentTitle": .text("Contenu MCP"),
+        "directMcpContentServer": .text("Serveur MCP"),
+        "directMcpContentSearch": .text("Rechercher des prompts et des ressources"),
+        "directMcpContentPrompts": .text("Prompts"),
+        "directMcpContentResources": .text("Ressources"),
+        "directMcpContentEmpty": .text("Ce serveur n'a ni prompts ni ressources."),
+        "directMcpContentNoMatches": .text("Aucun prompt ni aucune ressource correspondants."),
+        "directMcpContentLoadFailed": .text("Impossible de charger le contenu de ce serveur MCP."),
+        "directMcpContentRefresh": .text("Actualiser le contenu MCP"),
+        "directMcpContentInsert": .text("Insérer"),
+        "directMcpContentPromptHeading": .format("Prompt MCP de %1$@ : %2$@"),
+        "directMcpContentResourceHeading": .format("Ressource MCP de %1$@ : %2$@"),
+        "directMcpContentRoleUser": .text("Utilisateur"),
+        "directMcpContentRoleAssistant": .text("Assistant"),
+        "directMcpContentRoleSystem": .text("Système"),
+        "directMcpContentRequestFailed": .text("Impossible de charger ce contenu MCP. Réessayez."),
+        "directMcpContentUnsupported": .text("Cet élément est binaire ou non pris en charge. Choisissez un prompt ou une ressource texte."),
+        "directMcpContentChanged": .text("Cet élément a changé sur le serveur. Actualisez, puis choisissez-le à nouveau."),
+        "directMcpContentTooLarge": .text("Ce contenu est trop volumineux pour être inséré."),
+        "directMcpContentComposerTooLarge": .text("Le brouillon et ce contenu dépassent la limite de 256 Kio par message. Raccourcissez le brouillon ou le contenu, puis réessayez."),
+        "directMcpContentLoading": .text("Chargement du contenu MCP…"),
+        "requiredFieldHelper": .text("Champ obligatoire"),
+        "continueAction": .text("Continuer"),
+        "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld caractère", .other: "%1$ld caractères"])]),
+        "attachmentOwnerChanged": .text("La discussion, le compte ou le modèle a changé pendant votre choix. Rien n’a été joint."),
+        "saveChat": .text("Enregistrer le chat"),
+        "chatSaved": .text("Chat enregistré dans l'historique"),
+        "temporaryChatTooltip": .text("Ce chat n'apparaîtra pas dans l'historique"),
+        "chatSaveFailed": .text("Échec de l'enregistrement du chat"),
+        "computerTitle": .text("Ordinateur"),
+        "enabled": .text("Activé"),
+        "chatExportAction": .text("Exporter le chat"),
+        "chatExportJson": .text("Sauvegarde (JSON)"),
+        "chatExportMarkdown": .text("Transcription (Markdown)"),
+        "chatExportFailed": .text("Le chat n'a pas pu être exporté."),
+        "chatExportUnsentNote": .text("Cela inclut des modifications que le serveur n'a pas encore reçues."),
+        "chatExportPreparing": .text("Préparation de l'export…"),
+        "chatBranchWaitForResponse": .text("Attendez la fin de cette réponse."),
+        "copyLink": .text("Copier le lien"),
+        "updateAndCopyLink": .text("Mettre à jour et copier le lien"),
+        "chatShareAudience": .text("Qui a accès"),
+        "chatShareAudienceDescription": .text("Choisissez qui peut ouvrir ce chat"),
+        "shareChatDeleteLink": .text("Supprimer ce lien"),
+        "shareChatDeleteAndCreate": .text("Le lien actuel est supprimé pour que vous puissiez en créer un nouveau."),
+        "shareChatExisting": .text("Vous avez déjà partagé ce chat."),
+        "shareChatDescription": .text("Les messages envoyés après la création du lien ne seront pas partagés. Les personnes disposant de l’URL pourront consulter le chat partagé."),
+        "sharedChatCopied": .text("URL du chat partagé copiée dans le presse-papiers."),
+        "sharedLinkDeleted": .text("Lien du chat partagé supprimé"),
+        "chatShareFailed": .text("Impossible de partager le chat"),
+        "deleteSharedLinkFailed": .text("Impossible de supprimer le lien partagé"),
+        "chatSettingsTitle": .text("Réglages du chat"),
+        "chatSettingsApplied": .text("Réglages du chat appliqués"),
+        "hermesContextUsage": .text("Contexte et utilisation"),
+        "libraryAccessOnlyPeopleAdded": .text("Seulement les personnes ajoutées"),
+        "libraryAccessEveryoneOnServer": .text("Tout le monde sur ce serveur"),
+        "libraryAccessAnyoneWithLink": .text("Toute personne disposant du lien"),
+        "resourceSharingLoadFailed": .text("Impossible de charger la liste des personnes ayant accès."),
+        "chatShareUnavailableOnDevice": .text("Cette conversation est conservée sur cet appareil, elle n'a donc pas de lien à partager."),
+        "chatShareUnavailableTemporary": .text("Une conversation temporaire n'est pas enregistrée, elle n'a donc pas de lien à partager."),
+        "chatShareUnavailableHermes": .text("Les conversations Hermes n'ont pas de liens à partager."),
+        "chatShareUnavailableReadOnly": .text("Cette conversation appartient à quelqu'un d'autre, vous ne pouvez donc pas la partager."),
+        "queueDraftAction": .text("Mettre en file"),
+        "hermesTurnSteer": .text("Orienter"),
+        "hermesTurnSendNext": .text("Envoyer le suivant"),
+        "hermesSteerUncertain": .text("Hermes n'a pas confirmé votre orientation. Vérifiez la réponse avant de renvoyer votre instruction."),
+        "queuedDraftsTitle": .text("Messages en file d’attente"),
+        "queuedDraftsCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld message en file d’attente", .other: "%1$ld messages en file d’attente"])]),
+        "queuedDraftsSessionNote": .text("Les messages en file d’attente ne sont conservés que tant que Conduit reste ouvert. Une fois la réponse terminée, ils sont envoyés ensemble en un seul message."),
+        "queuedDraftSendNow": .text("Arrêter et envoyer"),
+        "queuedDraftFileFailed": .text("Un fichier n’a pas été téléversé. Réessayez ou supprimez-le."),
+        "queuedDraftsSendFailed": .text("Impossible d’envoyer les messages en file d’attente. Ils y restent."),
+        "queuedDraftsHeldAfterFailure": .text("La réponse a échoué, vos messages en file d'attente patientent donc. Envoyez-les quand vous êtes prêt."),
+        "queuedDraftsSending": .text("Envoi des messages en file d’attente…"),
+        "queuedDraftStopFailed": .text("Impossible d'arrêter la réponse en cours. Votre message est toujours en file d'attente."),
+        "queuedDraftRemoved": .text("Retiré de la file d'attente"),
+        "queuedDraftUndo": .text("Annuler"),
+        "removeFile": .text("Retirer le fichier"),
+        "fileRemoved": .text("Fichier retiré"),
+        "hermesTurnRedirect": .text("Réorienter"),
+        "hermesTurnRedirectDetail": .text("Changer de cap maintenant pour le tour en cours, en gardant son travail"),
+        "hermesTurnSteerDetail": .text("Après sa prochaine étape"),
+        "hermesTurnSteerMenuHint": .text("Ouvre un menu : Orienter ou Réorienter"),
+        "hermesQueueEditMovesLast": .text("Un message modifié passe en fin de file d’attente."),
+        "hermesQueueEditStarted": .text("Ce message a commencé avant que votre modification soit enregistrée. Vos mots sont dans le champ de message."),
+        "hermesQueueEditGone": .text("Ce message n’était plus dans la file d’attente : votre modification n’a pas été enregistrée. Vos mots sont dans le champ de message."),
+        "hermesQueueEditUnsupported": .text("Hermes ne peut pas modifier ce message : votre modification n’a pas été enregistrée. Vos mots sont dans le champ de message."),
+        "hermesQueueEditStartedCopy": .text("Ce message a commencé avant que votre modification soit enregistrée. Copiez vos mots d’ici."),
+        "hermesQueueEditGoneCopy": .text("Ce message n’était plus dans la file d’attente : votre modification n’a pas été enregistrée. Copiez vos mots d’ici."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes ne peut pas modifier ce message : votre modification n’a pas été enregistrée. Copiez vos mots d’ici."),
+        "hermesQueueEditUnknown": .text("Hermes n’a pas répondu : votre modification n’a peut-être pas été enregistrée. Enregistrez à nouveau pour en être sûr ; elle ne sera pas appliquée deux fois."),
+        "hermesQueueRemoveStarted": .text("Ce message avait déjà commencé : Hermes l’a arrêté."),
+        "hermesQueueRemoveGone": .text("Ce message n’était plus dans la file d’attente."),
+        "hermesQueueRemoveUnknown": .text("Hermes n’a pas répondu : le message n’a peut-être pas été retiré. La file d’attente affiche ce que contient la passerelle."),
+        "reasoningEffort": .text("Effort de raisonnement"),
+        "reasoningEffortLow": .text("Faible"),
+        "reasoningEffortMedium": .text("Moyen"),
+        "reasoningEffortHigh": .text("Élevé"),
+        "reasoningEffortLight": .text("Léger"),
+        "reasoningEffortModerate": .text("Modéré"),
+        "reasoningEffortDeep": .text("Approfondi"),
+        "reasoningEffortMinimal": .text("Minimal"),
+        "reasoningEffortExtraHigh": .text("Très élevé"),
+        "reasoningEffortMaximum": .text("Maximal"),
+        "reasoningEffortNone": .text("Aucun"),
+        "saved": .text("Enregistré"),
+        "chatSettingsAppliedDescription": .text("Ce chat a des réglages enregistrés, utilisés pour chaque réponse."),
+        "chatSettingsTurnOnAdvanced": .text("Activez Avancé pour les modifier"),
+        "chatSettingsDescription": .text("Ces réglages s’appliquent uniquement à ce chat. Tout ce qui est sur « Votre valeur par défaut » utilise la valeur de vos réglages."),
+        "chatSettingsSystemPrompt": .text("Prompt système"),
+        "chatSettingsSystemPromptEmptyNote": .text("Un prompt vide n’envoie aucun prompt système, même si vous en avez un par défaut. Choisissez « Votre valeur par défaut » pour utiliser le vôtre."),
+        "chatSettingsParameters": .text("Paramètres"),
+        "chatSettingsInherit": .text("Votre valeur par défaut"),
+        "chatSettingsModelDefault": .text("Défaut du modèle"),
+        "chatSettingsCustom": .text("Personnalisé"),
+        "chatSettingsResetAll": .text("Tout réinitialiser"),
+        "chatSettingsOtherKept": .text("Les autres réglages enregistrés restent inchangés."),
+        "chatSettingsSystemPromptLocked": .text("Votre compte ne peut pas modifier le prompt système."),
+        "chatSettingsParametersLocked": .text("Votre compte ne peut pas modifier les paramètres."),
+        "chatSettingsOwnerChanged": .text("Le compte ou le chat a changé. Rouvrez les réglages et réessayez."),
+        "chatSettingTemperature": .text("Température"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Pénalité de fréquence"),
+        "chatSettingPresencePenalty": .text("Pénalité de présence"),
+        "chatSettingMaxTokens": .text("Max. de tokens"),
+        "chatSettingSeed": .text("Seed"),
+        "chatSettingStop": .text("Séquences d’arrêt"),
+        "chatSettingFunctionCalling": .text("Appel d’outils"),
+        "chatSettingFunctionCallingNative": .text("Natif"),
+        "chatSettingFunctionCallingLegacy": .text("Ancien"),
+        "chatSettingResponseFormat": .text("Format de réponse"),
+        "chatSettingErrorRequired": .text("Saisissez une valeur."),
+        "chatSettingErrorRange": .format("Saisissez une valeur de %1$@ à %2$@."),
+        "chatSettingErrorMinimum": .format("Saisissez %1$@ ou plus."),
+        "chatSettingErrorNotJson": .text("Saisissez un mot comme json ou un schéma JSON valide."),
+        "chatSettingErrorNotAChoice": .text("Choisissez une valeur prise en charge."),
+        "enterSystemPrompt": .text("Saisir le prompt système"),
+        "ollamaThinkingAutomatic": .text("Automatique"),
+        "chatSettingsStopHint": .text("Votre défaut (séparé par des virgules)"),
+        "chatSettingsUseYourDefault": .text("Utiliser votre défaut"),
+        "hermesContextWindow": .text("Fenêtre de contexte"),
+        "hermesContextUsed": .format("%1$@ sur %2$@ jetons"),
+        "hermesContextPercentFull": .format("rempli à %1$ld %%"),
+        "hermesContextEstimatedNote": .text("Estimation"),
+        "hermesContextRequestEstimate": .format("Environ %1$@ jetons par requête"),
+        "hermesContextNoWindow": .text("Cette connexion n'indique pas la fenêtre de contexte."),
+        "hermesContextBreakdown": .text("Ce qui la remplit"),
+        "hermesContextSystemPrompt": .text("Prompt système"),
+        "hermesContextToolDefinitions": .text("Définitions des outils"),
+        "hermesContextSubagentDefinitions": .text("Définitions des sous-agents"),
+        "hermesContextConversation": .text("Conversation"),
+        "hermesContextTotals": .text("Cette conversation jusqu'ici"),
+        "hermesContextInput": .text("Jetons d'entrée"),
+        "hermesContextOutput": .text("Jetons de sortie"),
+        "hermesContextReasoning": .text("Jetons de raisonnement"),
+        "hermesContextCacheRead": .text("Lus depuis le cache"),
+        "hermesContextCacheWrite": .text("Écrits dans le cache"),
+        "hermesContextCacheHits": .text("Succès du cache"),
+        "hermesContextCalls": .text("Appels au modèle"),
+        "hermesContextCompactions": .text("Compactages"),
+        "hermesContextCost": .text("Coût"),
+        "hermesContextCostEstimated": .text("Coût (estimation)"),
+        "hermesContextPlan": .text("Utilisation de l'abonnement"),
+        "hermesContextGaugeDay": .text("Aujourd'hui"),
+        "hermesContextGaugeWeek": .text("Cette semaine"),
+        "hermesContextGaugeMonth": .text("Ce mois-ci"),
+        "hermesContextGaugeTopTier": .text("Modèles haut de gamme"),
+        "hermesContextUsedPercent": .format("%1$ld %% utilisé"),
+        "hermesContextResets": .format("Réinitialisation : %1$@"),
+        "hermesContextLeftOf": .format("%1$@ restants sur %2$@"),
+        "hermesContextRenews": .format("Renouvellement : %1$@"),
+        "hermesContextTopUp": .text("Crédits rechargés"),
+        "hermesContextRateLimited": .text("Limite de débit atteinte"),
+        "hermesContextRateLimitedUntil": .format("Limite de débit jusqu'à %1$@"),
+        "hermesContextUsageLevel": .format("Consommation de ce modèle : %1$@"),
+        "hermesContextLevelFree": .text("gratuit"),
+        "hermesContextLevelLow": .text("faible"),
+        "hermesContextLevelMedium": .text("moyen"),
+        "hermesContextLevelTopTier": .text("maximal"),
+        "hermesContextCompactSection": .text("Compactage"),
+        "hermesContextCompactHint": .text("Hermes résume les anciens messages pour libérer du contexte. Les messages récents restent tels quels."),
+        "hermesContextCompactFocus": .text("Thème à conserver (facultatif)"),
+        "hermesContextCompactNow": .text("Compacter maintenant"),
+        "hermesContextCompacted": .text("Conversation compactée."),
+        "hermesContextCompactedTokens": .format("Jetons : ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Messages : %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Rien à compacter pour l'instant."),
+        "hermesContextCompactRefused": .text("Laissée telle quelle : un résumé serait plus long que les messages qu'il remplace."),
+        "hermesContextCompactAborted": .text("Le compactage a échoué. Aucun message n'a été supprimé."),
+        "hermesContextCompactPending": .text("Compactage en cours. La conversation sera actualisée une fois terminé."),
+        "hermesContextCompactBusy": .text("Un autre compactage est en cours. Réessayez dans un instant."),
+        "hermesContextCompactWait": .text("Attendez la fin de la réponse, puis compactez."),
+        "hermesContextCompactFailed": .text("Impossible de compacter cette conversation. Réessayez."),
+        "hermesContextLoadFailed": .text("Impossible de charger le contexte et l'utilisation."),
+        "savedRecording": .text("Enregistrement sauvegardé"),
+        "transcribeOnServer": .text("Transcrire sur le serveur"),
+        "transcribeOnDevice": .text("Transcrire sur l’appareil"),
+        "exportRecording": .text("Exporter l’enregistrement"),
+        "recordingDiscard": .text("Supprimer l’enregistrement"),
+        "recordingDiscardConfirmation": .text("Voulez-vous vraiment supprimer cet enregistrement ?"),
+        "recordingExportFailed": .text("Impossible d’exporter cet enregistrement. Réessayez."),
+        "recordingTranscriptionFailed": .text("Échec de la transcription. Enregistrement sauvegardé."),
+        "recordingDiscardFailed": .text("Impossible de supprimer cet enregistrement. Réessayez."),
+        "recordingCaptureInterrupted": .text("Enregistrement interrompu. L’audio enregistré peut être incomplet."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Nécessite iOS 26 ou version ultérieure"),
+        "transcribeOnDeviceLanguageNotSupported": .text("Non disponible pour cette langue"),
+        "transcribeOnDeviceNotAvailable": .text("Non disponible sur cet appareil"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("La reconnaissance vocale est désactivée pour Conduit dans Réglages"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -209,6 +1997,7 @@ extension ConduitStrings {
         "shareChat": .text("Condividi chat"),
         "rename": .text("Rinomina"),
         "generateTitle": .text("Genera titolo"),
+        "markAsRead": .text("Segna come letta"),
         "markAsUnread": .text("Segna come non letta"),
         "libreChatDuplicateChat": .text("Duplica chat"),
         "move": .text("Sposta"),
@@ -235,6 +2024,452 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("Impossibile copiare la chat. Controlla la connessione e riprova."),
         "generateTitleNone": .text("Il server non ha creato un titolo per questa chat. La generazione dei titoli potrebbe essere disattivata."),
         "generateTitleFailed": .text("Impossibile generare un titolo. Riprova."),
+        "sidebarChatsTab": .text("Chat"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Note"),
+        "sidebarTerminalTab": .text("Terminale"),
+        "sidebarChannelsTab": .text("Canali"),
+        "sidebarSyncingChats": .text("Sincronizzazione delle chat"),
+        "settingsTitle": .text("Impostazioni"),
+        "newChat": .text("Nuova chat"),
+        "pinned": .text("Fissati"),
+        "folders": .text("Cartelle"),
+        "recent": .text("Recenti"),
+        "sharedBadge": .text("Condivisa"),
+        "noConversationsYet": .text("Ancora nessuna conversazione"),
+        "account": .text("Account"),
+        "chatListSectionExpanded": .text("Espanso"),
+        "chatListSectionCollapsed": .text("Compresso"),
+        "searchConversations": .text("Cerca conversazioni..."),
+        "close": .text("Chiudi"),
+        "archive": .text("Archivia"),
+        "back": .text("Indietro"),
+        "hermesConversationsTitle": .text("Conversazioni"),
+        "hermesNoConversationsMessage": .text("Ancora nessuna conversazione"),
+        "hermesConversationsLoadError": .text("Impossibile caricare le conversazioni Hermes.\nControlla la connessione in Impostazioni → Hermes Agent."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 esecuzione pianificata nascosta", .other: "%1$ld esecuzioni pianificate nascoste"])]),
+        "hermesShowScheduledRunsAction": .text("Mostra"),
+        "hermesArchivedLoadError": .text("Impossibile caricare le chat archiviate."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("Questa connessione Hermes non può cercare nel contenuto delle chat, quindi vengono cercati solo i titoli."),
+        "hermesSearchTitlesOnlyUnreachable": .text("La ricerca di Hermes non è raggiungibile al momento, quindi vengono cercati solo i titoli delle chat già caricate."),
+        "hermesSessionUntitled": .text("Conversazione senza titolo"),
+        "hermesSessionHide": .text("Nascondi"),
+        "hermesSessionHiddenNotice": .text("Chat nascosta. La trovi in Chat nascoste nelle impostazioni di Hermes."),
+        "hermesSessionFork": .text("Crea diramazione"),
+        "hermesSessionForkFailed": .text("Impossibile creare una diramazione della conversazione."),
+        "hermesSessionRenameTitle": .text("Rinomina conversazione"),
+        "hermesSessionNameHint": .text("Nome della conversazione"),
+        "hermesSessionRenameFailed": .text("Impossibile rinominare la conversazione."),
+        "hermesSessionDeleteTitle": .text("Elimina conversazione"),
+        "hermesSessionDeleteMessage": .text("Eliminare questa conversazione Hermes? Questa azione non può essere annullata."),
+        "hermesSessionDeleteFailed": .text("Impossibile eliminare la conversazione."),
+        "hermesSessionUpdateFailed": .text("Impossibile aggiornare questa chat. Riprova."),
+        "hermesScheduledAgentsTitle": .text("Agenti pianificati"),
+        "hermesSchedulesLoading": .text("Caricamento delle pianificazioni…"),
+        "hermesSchedulesUnavailable": .text("Pianificazioni non disponibili"),
+        "hermesNoSchedulesYet": .text("Nessuna pianificazione"),
+        "hermesSchedulesSummary": .plural("%1$ld attive · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 pianificazione", .other: "%2$ld pianificazioni"])]),
+        "hermesBotsTitle": .text("Bot"),
+        "loadingShort": .text("Caricamento"),
+        "moveFolder": .text("Sposta cartella"),
+        "topLevel": .text("Livello superiore"),
+        "deleteFolderTitle": .text("Elimina cartella"),
+        "deleteFolderMessage": .text("Questa cartella e le sue associazioni verranno rimosse."),
+        "failedToRenameFolder": .text("Impossibile rinominare la cartella"),
+        "failedToMoveFolder": .text("Impossibile spostare la cartella"),
+        "failedToDeleteFolder": .text("Impossibile eliminare la cartella"),
+        "hermesSwitchConnectionTitle": .text("Cambia connessione"),
+        "hermesSwitchConnectionFailed": .text("Impossibile passare a questa connessione."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Non crittografato"),
+        "hermesRoomsTitle": .text("Stanze"),
+        "hermesRoomNew": .text("Nuova stanza"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bot"])]),
+        "yesterday": .text("Ieri"),
+        "hermesRoomWorking": .text("al lavoro"),
+        "hermesRoomNeedsYou": .text("Attende una tua risposta"),
+        "sidebarButtonLabel": .text("Barra laterale"),
+        "chooseModel": .text("Scegli modello"),
+        "more": .text("Altro"),
+        "readOnly": .text("Sola lettura"),
+        "temporaryChat": .text("Chat temporanea"),
+        "nativeChatPageStepAside": .text("Apri nella pagina chat standard"),
+        "nativeChatPageSelectText": .text("Seleziona testo"),
+        "nativeChatPageFormula": .text("Formula"),
+        "nativeChatPageDiagram": .text("Diagramma"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld fonte", .other: "%1$ld fonti"])]),
+        "nativeChatPageLoadFailed": .text("Impossibile caricare questa chat."),
+        "nativeChatPageNotSent": .text("Non inviato"),
+        "nativeChatPageOpensStandardPage": .text("Apre la pagina chat standard."),
+        "done": .text("Fatto"),
+        "markdownDetailsGroupUnnamedTool": .text("strumento"),
+        "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
+        "thinkingElapsedSeconds": .format("%1$ld s"),
+        "copy": .text("Copia"),
+        "copied": .text("Copiato"),
+        "shareSystemSheet": .text("Condividi…"),
+        "thinking": .text("Sta pensando…"),
+        "thoughtForDuration": .format("Ha pensato per %1$@"),
+        "thoughts": .text("Pensieri"),
+        "toolCallUsed": .format("Usato %1$@"),
+        "toolCallRunning": .format("Esecuzione di %1$@…"),
+        "codeInterpreter": .text("Interprete di codice"),
+        "codeExecutionTitle": .text("Esecuzione del codice"),
+        "output": .text("Output"),
+        "toolCallInput": .text("Input"),
+        "scrollToBottom": .text("Scorri in fondo"),
+        "chatShowEarlier": .text("Mostra precedenti"),
+        "chatShowEarlierFailed": .text("Impossibile caricare i messaggi precedenti. Riprova."),
+        "embedPreviewTitle": .text("Anteprima incorporata"),
+        "chatComparisonTabsLabel": .text("Risposte dei modelli"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Modello"),
+        "chatComparisonSlotFailed": .text("Non riuscita"),
+        "chatComparisonStopAnswerAction": .text("Interrompi questa risposta"),
+        "chatStopResponseFailed": .text("Impossibile interrompere questa risposta."),
+        "chatMergedResponseTitle": .text("Risposta unita"),
+        "chatMergeResponsesAction": .text("Unisci le risposte"),
+        "chatMergeStopAction": .text("Interrompi l'unione"),
+        "chatMergeChooseDescription": .text("Scegli le risposte da unire. Selezionane almeno due; le originali restano invariate."),
+        "chatMergeErrorUnavailable": .text("Questo server non può unire le risposte."),
+        "chatMergeErrorFailed": .text("L'unione delle risposte non è riuscita. Le risposte originali restano invariate."),
+        "chatMergeErrorNotMergeable": .text("Ogni risposta deve terminare con del testo prima di poter essere unita."),
+        "chatMergeErrorOwnerChanged": .text("L'account o la chat sono cambiati, quindi l'unione è stata interrotta."),
+        "chatCompareModelsAction": .text("Confronta modelli"),
+        "chatCompareModelsDescription": .text("Invia a due modelli e confronta le risposte."),
+        "chatCompareNeedsMessage": .text("Scrivi prima un messaggio"),
+        "chatCompareFirstModel": .text("Primo modello"),
+        "chatCompareSecondModel": .text("Secondo modello"),
+        "chatCompareChooseModel": .text("Scegli un modello"),
+        "chatCompareStart": .text("Confronta"),
+        "chatCompareErrorUnavailable": .text("Il confronto tra modelli non è disponibile in questa chat."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ non è disponibile su questo server.", .other: "%1$@ non sono disponibili su questo server."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ non può leggere le immagini. Rimuovi l'immagine o scegli un altro modello.", .other: "%1$@ non possono leggere le immagini. Rimuovi l'immagine o scegli altri modelli."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ non può usare il terminale selezionato. Disattiva il terminale o scegli un altro modello.", .other: "%1$@ non possono usare il terminale selezionato. Disattiva il terminale o scegli altri modelli."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ non può eseguire l'interprete di codice. Disattivalo o scegli un altro modello.", .other: "%1$@ non possono eseguire l'interprete di codice. Disattivalo o scegli altri modelli."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Questa chat salva un livello di ragionamento che %1$@ non può usare. Rimuovilo nelle impostazioni della chat o scegli un altro modello.", .other: "Questa chat salva un livello di ragionamento che %1$@ non possono usare. Rimuovilo nelle impostazioni della chat o scegli altri modelli."])]),
+        "chatCompareErrorEffortPicker": .text("I modelli scelti richiedono livelli di ragionamento diversi. Imposta lo stesso livello per entrambi o scegli altri modelli."),
+        "chatCompareModelPair": .format("%1$@ e %2$@"),
+        "failedToLoadModels": .text("Impossibile caricare i modelli"),
+        "embedPreviewDescription": .text("Carica l'anteprima incorporata quando ti serve."),
+        "toolCallEmbeddedOutput": .text("Output incorporato"),
+        "toolCallEmbeddedOutputDescription": .text("L'anteprima dell'output incorporato viene caricata su richiesta."),
+        "openPreview": .text("Apri anteprima"),
+        "embedLoadFailed": .text("Impossibile caricare il contenuto incorporato."),
+        "embedLoadFailedWithStatus": .format("Impossibile caricare il contenuto incorporato (HTTP %1$ld)."),
+        "contextCompacted": .text("Contesto compattato"),
+        "compactingContext": .text("Compattazione del contesto…"),
+        "contextCompactionFailed": .text("Compattazione del contesto non riuscita"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 file modificato", .other: "%1$ld file modificati"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Un altro file", .other: "Altri %1$ld file"])]),
+        "hermesDiffUnnamedFile": .text("File modificato"),
+        "hermesDiffLineCounts": .format("Righe aggiunte: %1$ld, rimosse: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Aggiunto: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Rimosso: %1$@"),
+        "chatQueuedOfflineTitle": .text("In coda offline"),
+        "chatQueuedPendingTitle": .text("In coda per l'invio"),
+        "chatQueuedFailedTitle": .text("Invio non riuscito"),
+        "chatQueuedPendingMessage": .text("Conduit avvierà questa risposta appena parte la sincronizzazione."),
+        "chatQueuedOfflineMessage": .text("Questa risposta inizierà quando il server sarà raggiungibile."),
+        "chatQueuedFailedMessage": .text("Riprova la risposta in coda o annullala."),
+        "retryWithoutReasoningEffort": .text("Riprova senza livello di ragionamento"),
+        "reasoningEffortClearIncomplete": .text("Impossibile cancellare completamente il livello di ragionamento; questo tentativo continua senza."),
+        "chatHeldMessageWaiting": .text("In attesa che finisca la risposta in corso"),
+        "directModelToolsUnsupported": .text("Questo modello non può usare strumenti, quindi non può cercare sul web. Disattiva la ricerca web e gli strumenti, poi riprova."),
+        "heldReplyStillRunning": .text("Il server sta ancora lavorando a questa risposta. Riapri questa chat più tardi per vederla."),
+        "channelSendError": .text("Impossibile inviare il messaggio"),
+        "tetherRelayInterrupted": .text("La connessione al tuo dispositivo si è interrotta. L'operazione potrebbe essere comunque riuscita, quindi controlla prima di riprovare."),
+        "tetherRelayUnavailable": .text("Il tuo dispositivo non è raggiungibile tramite Tether al momento. Controlla che Tether sia in esecuzione."),
+        "tetherRelayBusy": .text("Il tuo dispositivo è occupato con altre richieste tramite Tether. Riprova quando saranno terminate."),
+        "markdownDetailsGroupPendingTitle": .format("Esplorazione di %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Esplorato %1$@"),
+        "markdownDetailsUntitled": .text("Dettagli"),
+        "code": .text("Codice"),
+        "nextLabel": .text("Successivo"),
+        "previousLabel": .text("Precedente"),
+        "file": .text("File"),
+        "unableToLoadImage": .text("Impossibile caricare l'immagine"),
+        "you": .text("Tu"),
+        "messageHintText": .text("Chiedi a Conduit"),
+        "send": .text("Invia"),
+        "stopGenerating": .text("Interrompi generazione"),
+        "voiceCallTitle": .text("Chiamata vocale"),
+        "attachments": .text("Allegati"),
+        "dictation": .text("Dettatura"),
+        "stopRecording": .text("Interrompi registrazione"),
+        "recordingAudio": .text("Registrazione..."),
+        "transcribingAudio": .text("Trascrizione in corso..."),
+        "webPage": .text("Pagina Web"),
+        "attachWebpageDescription": .text("Incolla un URL per acquisirne il contenuto nella chat."),
+        "webpageUrlLabel": .text("URL della pagina web"),
+        "attach": .text("Allega"),
+        "nativeChatPageRemoveAttachment": .text("Rimuovi"),
+        "photo": .text("Foto"),
+        "attachmentLabel": .text("Allegato"),
+        "nativeChatPageAttachmentWaiting": .text("In attesa di caricamento"),
+        "nativeChatPageAttachmentUploading": .text("Caricamento in corso"),
+        "nativeChatPageTrayChanged": .text("Gli allegati sono cambiati. Controllali e invia di nuovo."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Non è stato possibile allegare un file scelto.", .other: "Non è stato possibile allegare %1$ld file scelti."])]),
+        "nativeChatPageContextNotOffered": .text("Questo modello non accetta pagine web né conoscenza. Rimuovili e invia di nuovo."),
+        "queuedDraftUploading": .text("In attesa che un file finisca di caricarsi"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes accetta file solo nelle proprie chat."),
+        "hermesFilesOnlyForHermesModels": .text("I file aggiunti per Hermes vanno solo a Hermes. Scegli un modello Hermes o rimuovili."),
+        "regenerate": .text("Rigenera"),
+        "noModelsAvailable": .text("Nessun modello disponibile"),
+        "chatDataControlsResponseRunning": .text("Una risposta è ancora in corso. Interrompila, poi riprova."),
+        "finishDirectSetup": .text("Inizia a chattare"),
+        "libreChatTemporaryChatOff": .text("LibreChat salva ogni chat. Disattiva la chat temporanea per inviare."),
+        "edit": .text("Modifica"),
+        "nativeChatPageEditing": .text("Modifica in corso"),
+        "deleteMessagesTitle": .text("Elimina messaggi"),
+        "deleteMessagesMessage": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Eliminare 1 messaggio?", .other: "Eliminare %1$ld messaggi?"])]),
+        "ttsListen": .text("Ascolta"),
+        "ttsStop": .text("Interrompi"),
+        "usageInfo": .text("Info"),
+        "usageInfoTitle": .text("Statistiche risposta"),
+        "usageIncomplete": .text("Alcuni passaggi non hanno riportato l'utilizzo, quindi questi valori potrebbero essere bassi."),
+        "usageContextWindow": .text("Finestra di contesto"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ di %3$@"),
+        "usageTokenGeneration": .text("Generazione token"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld token"),
+        "usagePromptEval": .text("Elaborazione prompt"),
+        "usageReasoningTokens": .text("Token di ragionamento"),
+        "usageTotalTokens": .text("Token totali"),
+        "usageTotalDuration": .text("Durata totale"),
+        "usageSecondsFormat": .format("%1$@s"),
+        "usageQueueTime": .text("Tempo in coda"),
+        "usageLoadDuration": .text("Tempo di caricamento modello"),
+        "personalToolSettings": .text("Impostazioni strumenti"),
+        "personalToolSettingsUnavailable": .text("Le tue impostazioni non sono disponibili per questo elemento."),
+        "personalToolSettingsOwnerChanged": .text("L'account connesso è cambiato, quindi non è stato salvato nulla. Riapri le impostazioni per continuare."),
+        "personalToolSettingsInvalid": .text("Il server non ha accettato questi valori."),
+        "personalToolSettingsSaved": .text("Impostazioni strumenti salvate"),
+        "personalToolSettingsLoadFailed": .text("Impossibile caricare le impostazioni degli strumenti."),
+        "personalToolSettingsSaveFailed": .text("Impossibile salvare le impostazioni degli strumenti."),
+        "workspaceToolValvesEmpty": .text("Nessuna valvola"),
+        "workspaceValveRequired": .text("obbligatorio"),
+        "workspaceValveDefault": .text("Predefinito"),
+        "workspaceValveCustom": .text("Personalizzato"),
+        "workspaceValveNone": .text("Nessuno"),
+        "workspaceValveEnabled": .text("Attivato"),
+        "workspaceValveDisabled": .text("Disattivato"),
+        "workspaceEditorDiscardTitle": .text("Annullare le modifiche?"),
+        "workspaceEditorDiscardMessage": .text("Le modifiche non salvate andranno perse."),
+        "workspaceEditorDiscardConfirm": .text("Scarta modifiche"),
+        "workspaceEditorKeepEditing": .text("Continua a modificare"),
+        "chatSettingErrorNotANumber": .text("Inserisci un numero."),
+        "chatSettingErrorNotAWholeNumber": .text("Inserisci un numero intero."),
+        "directMcpContentTitle": .text("Contenuti MCP"),
+        "directMcpContentServer": .text("Server MCP"),
+        "directMcpContentSearch": .text("Cerca prompt e risorse"),
+        "directMcpContentPrompts": .text("Prompt"),
+        "directMcpContentResources": .text("Risorse"),
+        "directMcpContentEmpty": .text("Questo server non ha prompt né risorse."),
+        "directMcpContentNoMatches": .text("Nessun prompt o risorsa corrispondente."),
+        "directMcpContentLoadFailed": .text("Impossibile caricare i contenuti da questo server MCP."),
+        "directMcpContentRefresh": .text("Aggiorna i contenuti MCP"),
+        "directMcpContentInsert": .text("Inserisci"),
+        "directMcpContentPromptHeading": .format("Prompt MCP da %1$@: %2$@"),
+        "directMcpContentResourceHeading": .format("Risorsa MCP da %1$@: %2$@"),
+        "directMcpContentRoleUser": .text("Utente"),
+        "directMcpContentRoleAssistant": .text("Assistente"),
+        "directMcpContentRoleSystem": .text("Sistema"),
+        "directMcpContentRequestFailed": .text("Impossibile caricare questo contenuto MCP. Riprova."),
+        "directMcpContentUnsupported": .text("Questo elemento è binario o non è supportato. Scegli un prompt o una risorsa di testo."),
+        "directMcpContentChanged": .text("Questo elemento è cambiato sul server. Aggiorna e sceglilo di nuovo."),
+        "directMcpContentTooLarge": .text("Questo contenuto è troppo grande per essere inserito."),
+        "directMcpContentComposerTooLarge": .text("La bozza e questo contenuto superano il limite di 256 KiB per messaggio. Accorcia la bozza o il contenuto e riprova."),
+        "directMcpContentLoading": .text("Caricamento dei contenuti MCP…"),
+        "requiredFieldHelper": .text("Campo obbligatorio"),
+        "continueAction": .text("Continua"),
+        "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld carattere", .other: "%1$ld caratteri"])]),
+        "attachmentOwnerChanged": .text("La chat, l’account o il modello è cambiato mentre sceglievi. Non è stato allegato nulla."),
+        "saveChat": .text("Salva chat"),
+        "chatSaved": .text("Chat salvata nella cronologia"),
+        "temporaryChatTooltip": .text("Questa chat non apparirà nella cronologia"),
+        "chatSaveFailed": .text("Impossibile salvare la chat"),
+        "computerTitle": .text("Computer"),
+        "enabled": .text("Attivo"),
+        "chatExportAction": .text("Esporta chat"),
+        "chatExportJson": .text("Backup (JSON)"),
+        "chatExportMarkdown": .text("Trascrizione (Markdown)"),
+        "chatExportFailed": .text("Impossibile esportare la chat."),
+        "chatExportUnsentNote": .text("Include modifiche che il server non ha ancora ricevuto."),
+        "chatExportPreparing": .text("Preparazione dell'esportazione…"),
+        "chatBranchWaitForResponse": .text("Attendi che questa risposta finisca."),
+        "copyLink": .text("Copia link"),
+        "updateAndCopyLink": .text("Aggiorna e copia link"),
+        "chatShareAudience": .text("Chi ha accesso"),
+        "chatShareAudienceDescription": .text("Scegli chi può aprire questa chat"),
+        "shareChatDeleteLink": .text("Elimina questo link"),
+        "shareChatDeleteAndCreate": .text("Rimuove il link attuale così puoi crearne uno nuovo."),
+        "shareChatExisting": .text("Hai già condiviso questa chat."),
+        "shareChatDescription": .text("I messaggi inviati dopo la creazione del link non verranno condivisi. Chi ha l’URL potrà vedere la chat condivisa."),
+        "sharedChatCopied": .text("URL della chat condivisa copiata negli appunti."),
+        "sharedLinkDeleted": .text("Link della chat condivisa eliminato"),
+        "chatShareFailed": .text("Impossibile condividere la chat"),
+        "deleteSharedLinkFailed": .text("Impossibile eliminare il link condiviso"),
+        "chatSettingsTitle": .text("Impostazioni chat"),
+        "chatSettingsApplied": .text("Impostazioni chat applicate"),
+        "hermesContextUsage": .text("Contesto e utilizzo"),
+        "libraryAccessOnlyPeopleAdded": .text("Solo le persone aggiunte"),
+        "libraryAccessEveryoneOnServer": .text("Tutti su questo server"),
+        "libraryAccessAnyoneWithLink": .text("Chiunque abbia il link"),
+        "resourceSharingLoadFailed": .text("Impossibile caricare chi ha accesso."),
+        "chatShareUnavailableOnDevice": .text("Questa chat è conservata su questo dispositivo, quindi non ha un link da condividere."),
+        "chatShareUnavailableTemporary": .text("Una chat temporanea non viene salvata, quindi non ha un link da condividere."),
+        "chatShareUnavailableHermes": .text("Le chat di Hermes non hanno link da condividere."),
+        "chatShareUnavailableReadOnly": .text("Questa chat appartiene a qualcun altro, quindi non puoi condividerla."),
+        "queueDraftAction": .text("Metti in coda"),
+        "hermesTurnSteer": .text("Orienta"),
+        "hermesTurnSendNext": .text("Invia successivo"),
+        "hermesSteerUncertain": .text("Hermes non ha confermato il tuo orientamento. Controlla la risposta prima di inviare di nuovo l'orientamento."),
+        "queuedDraftsTitle": .text("Messaggi in coda"),
+        "queuedDraftsCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld messaggio in coda", .other: "%1$ld messaggi in coda"])]),
+        "queuedDraftsSessionNote": .text("I messaggi in coda restano solo finché Conduit è aperto. Quando la risposta termina, vengono inviati insieme come un unico messaggio."),
+        "queuedDraftSendNow": .text("Interrompi e invia"),
+        "queuedDraftFileFailed": .text("Un file non è stato caricato. Riprova o rimuovilo."),
+        "queuedDraftsSendFailed": .text("Impossibile inviare i messaggi in coda. Restano in coda."),
+        "queuedDraftsHeldAfterFailure": .text("La risposta non è riuscita, quindi i messaggi in coda sono in attesa. Inviali quando vuoi."),
+        "queuedDraftsSending": .text("Invio dei messaggi in coda…"),
+        "queuedDraftStopFailed": .text("Impossibile interrompere la risposta in corso. Il tuo messaggio è ancora in coda."),
+        "queuedDraftRemoved": .text("Rimosso dalla coda"),
+        "queuedDraftUndo": .text("Annulla"),
+        "removeFile": .text("Rimuovi file"),
+        "fileRemoved": .text("File rimosso"),
+        "hermesTurnRedirect": .text("Reindirizza"),
+        "hermesTurnRedirectDetail": .text("Cambia ora la direzione del turno in corso, mantenendo il lavoro fatto"),
+        "hermesTurnSteerDetail": .text("Dopo il suo prossimo passaggio"),
+        "hermesTurnSteerMenuHint": .text("Apre un menu: Orienta o Reindirizza"),
+        "hermesQueueEditMovesLast": .text("Un messaggio modificato passa in fondo alla coda."),
+        "hermesQueueEditStarted": .text("Quel messaggio è partito prima che la tua modifica fosse salvata. Le tue parole sono nella casella del messaggio."),
+        "hermesQueueEditGone": .text("Quel messaggio non era più in coda, quindi la tua modifica non è stata salvata. Le tue parole sono nella casella del messaggio."),
+        "hermesQueueEditUnsupported": .text("Hermes non può modificare quel messaggio, quindi la tua modifica non è stata salvata. Le tue parole sono nella casella del messaggio."),
+        "hermesQueueEditStartedCopy": .text("Quel messaggio è partito prima che la tua modifica fosse salvata. Copia le tue parole da qui."),
+        "hermesQueueEditGoneCopy": .text("Quel messaggio non era più in coda, quindi la tua modifica non è stata salvata. Copia le tue parole da qui."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes non può modificare quel messaggio, quindi la tua modifica non è stata salvata. Copia le tue parole da qui."),
+        "hermesQueueEditUnknown": .text("Hermes non ha risposto, quindi la tua modifica potrebbe non essere stata salvata. Salva di nuovo per sicurezza; non verrà applicata due volte."),
+        "hermesQueueRemoveStarted": .text("Quel messaggio era già partito, quindi Hermes lo ha fermato."),
+        "hermesQueueRemoveGone": .text("Quel messaggio non era più in coda."),
+        "hermesQueueRemoveUnknown": .text("Hermes non ha risposto, quindi il messaggio potrebbe non essere stato rimosso. La coda mostra ciò che ha il gateway."),
+        "reasoningEffort": .text("Livello di ragionamento"),
+        "reasoningEffortLow": .text("Basso"),
+        "reasoningEffortMedium": .text("Medio"),
+        "reasoningEffortHigh": .text("Alto"),
+        "reasoningEffortLight": .text("Leggero"),
+        "reasoningEffortModerate": .text("Moderato"),
+        "reasoningEffortDeep": .text("Profondo"),
+        "reasoningEffortMinimal": .text("Minimo"),
+        "reasoningEffortExtraHigh": .text("Extra alto"),
+        "reasoningEffortMaximum": .text("Massimo"),
+        "reasoningEffortNone": .text("Nessuno"),
+        "saved": .text("Salvato"),
+        "chatSettingsAppliedDescription": .text("Questa chat ha impostazioni salvate, usate a ogni risposta."),
+        "chatSettingsTurnOnAdvanced": .text("Attiva Avanzate per modificarle"),
+        "chatSettingsDescription": .text("Queste impostazioni valgono solo per questa chat. Tutto ciò che è su “Il tuo predefinito” usa il valore delle tue impostazioni."),
+        "chatSettingsSystemPrompt": .text("Prompt di sistema"),
+        "chatSettingsSystemPromptEmptyNote": .text("Un prompt vuoto non invia alcun prompt di sistema, anche se ne hai uno predefinito. Scegli “Il tuo predefinito” per usare il tuo."),
+        "chatSettingsParameters": .text("Parametri"),
+        "chatSettingsInherit": .text("Il tuo predefinito"),
+        "chatSettingsModelDefault": .text("Predefinito del modello"),
+        "chatSettingsCustom": .text("Personalizzato"),
+        "chatSettingsResetAll": .text("Ripristina tutto"),
+        "chatSettingsOtherKept": .text("Le altre impostazioni salvate restano invariate."),
+        "chatSettingsSystemPromptLocked": .text("Il tuo account non può modificare il prompt di sistema."),
+        "chatSettingsParametersLocked": .text("Il tuo account non può modificare i parametri."),
+        "chatSettingsOwnerChanged": .text("L’account o la chat sono cambiati. Riapri le impostazioni e riprova."),
+        "chatSettingTemperature": .text("Temperatura"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Penalità di frequenza"),
+        "chatSettingPresencePenalty": .text("Penalità di presenza"),
+        "chatSettingMaxTokens": .text("Max token"),
+        "chatSettingSeed": .text("Seed"),
+        "chatSettingStop": .text("Sequenze di arresto"),
+        "chatSettingFunctionCalling": .text("Chiamata strumenti"),
+        "chatSettingFunctionCallingNative": .text("Nativa"),
+        "chatSettingFunctionCallingLegacy": .text("Classica"),
+        "chatSettingResponseFormat": .text("Formato della risposta"),
+        "chatSettingErrorRequired": .text("Inserisci un valore."),
+        "chatSettingErrorRange": .format("Inserisci un valore da %1$@ a %2$@."),
+        "chatSettingErrorMinimum": .format("Inserisci %1$@ o più."),
+        "chatSettingErrorNotJson": .text("Inserisci una parola come json o uno schema JSON valido."),
+        "chatSettingErrorNotAChoice": .text("Scegli un valore supportato."),
+        "enterSystemPrompt": .text("Inserisci prompt di sistema"),
+        "ollamaThinkingAutomatic": .text("Automatico"),
+        "chatSettingsStopHint": .text("Il tuo predefinito (separato da virgole)"),
+        "chatSettingsUseYourDefault": .text("Usa il tuo predefinito"),
+        "hermesContextWindow": .text("Finestra di contesto"),
+        "hermesContextUsed": .format("%1$@ di %2$@ token"),
+        "hermesContextPercentFull": .format("pieno al %1$ld%%"),
+        "hermesContextEstimatedNote": .text("Stimato"),
+        "hermesContextRequestEstimate": .format("Circa %1$@ token per richiesta"),
+        "hermesContextNoWindow": .text("Questa connessione non indica la finestra di contesto."),
+        "hermesContextBreakdown": .text("Cosa la occupa"),
+        "hermesContextSystemPrompt": .text("Prompt di sistema"),
+        "hermesContextToolDefinitions": .text("Definizioni degli strumenti"),
+        "hermesContextSubagentDefinitions": .text("Definizioni dei subagenti"),
+        "hermesContextConversation": .text("Conversazione"),
+        "hermesContextTotals": .text("Questa chat finora"),
+        "hermesContextInput": .text("Token di input"),
+        "hermesContextOutput": .text("Token di output"),
+        "hermesContextReasoning": .text("Token di ragionamento"),
+        "hermesContextCacheRead": .text("Letti dalla cache"),
+        "hermesContextCacheWrite": .text("Scritti nella cache"),
+        "hermesContextCacheHits": .text("Hit della cache"),
+        "hermesContextCalls": .text("Chiamate al modello"),
+        "hermesContextCompactions": .text("Compattazioni"),
+        "hermesContextCost": .text("Costo"),
+        "hermesContextCostEstimated": .text("Costo (stimato)"),
+        "hermesContextPlan": .text("Utilizzo del piano"),
+        "hermesContextGaugeDay": .text("Oggi"),
+        "hermesContextGaugeWeek": .text("Questa settimana"),
+        "hermesContextGaugeMonth": .text("Questo mese"),
+        "hermesContextGaugeTopTier": .text("Modelli di fascia alta"),
+        "hermesContextUsedPercent": .format("%1$ld%% usato"),
+        "hermesContextResets": .format("Azzeramento: %1$@"),
+        "hermesContextLeftOf": .format("Restano %1$@ su %2$@"),
+        "hermesContextRenews": .format("Rinnovo: %1$@"),
+        "hermesContextTopUp": .text("Crediti ricaricati"),
+        "hermesContextRateLimited": .text("Limite di frequenza raggiunto"),
+        "hermesContextRateLimitedUntil": .format("Limite di frequenza fino a %1$@"),
+        "hermesContextUsageLevel": .format("Consumo di questo modello: %1$@"),
+        "hermesContextLevelFree": .text("gratuito"),
+        "hermesContextLevelLow": .text("basso"),
+        "hermesContextLevelMedium": .text("medio"),
+        "hermesContextLevelTopTier": .text("massimo"),
+        "hermesContextCompactSection": .text("Compattazione"),
+        "hermesContextCompactHint": .text("Hermes riassume i messaggi più vecchi per liberare contesto. I messaggi recenti restano invariati."),
+        "hermesContextCompactFocus": .text("Argomento da mantenere (facoltativo)"),
+        "hermesContextCompactNow": .text("Compatta ora"),
+        "hermesContextCompacted": .text("Chat compattata."),
+        "hermesContextCompactedTokens": .format("Token: ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Messaggi: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Ancora niente da compattare."),
+        "hermesContextCompactRefused": .text("Lasciata invariata: un riassunto sarebbe più lungo dei messaggi che sostituisce."),
+        "hermesContextCompactAborted": .text("Compattazione non riuscita. Nessun messaggio è stato rimosso."),
+        "hermesContextCompactPending": .text("Compattazione in corso. La chat si aggiornerà al termine."),
+        "hermesContextCompactBusy": .text("È in corso un'altra compattazione. Riprova tra poco."),
+        "hermesContextCompactWait": .text("Attendi la fine della risposta, poi compatta."),
+        "hermesContextCompactFailed": .text("Impossibile compattare questa chat. Riprova."),
+        "hermesContextLoadFailed": .text("Impossibile caricare contesto e utilizzo."),
+        "savedRecording": .text("Registrazione salvata"),
+        "transcribeOnServer": .text("Trascrivi sul server"),
+        "transcribeOnDevice": .text("Trascrivi sul dispositivo"),
+        "exportRecording": .text("Esporta registrazione"),
+        "recordingDiscard": .text("Elimina registrazione"),
+        "recordingDiscardConfirmation": .text("Vuoi davvero eliminare questa registrazione?"),
+        "recordingExportFailed": .text("Impossibile esportare questa registrazione. Riprova."),
+        "recordingTranscriptionFailed": .text("Trascrizione non riuscita. Registrazione salvata."),
+        "recordingDiscardFailed": .text("Impossibile eliminare questa registrazione. Riprova."),
+        "recordingCaptureInterrupted": .text("Registrazione interrotta. L’audio salvato potrebbe essere incompleto."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Richiede iOS 26 o versioni successive"),
+        "transcribeOnDeviceLanguageNotSupported": .text("Non disponibile per questa lingua"),
+        "transcribeOnDeviceNotAvailable": .text("Non disponibile su questo dispositivo"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("Il riconoscimento vocale è disattivato per Conduit in Impostazioni"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -254,6 +2489,7 @@ extension ConduitStrings {
         "shareChat": .text("チャットを共有"),
         "rename": .text("名前を変更"),
         "generateTitle": .text("タイトルを生成"),
+        "markAsRead": .text("既読にする"),
         "markAsUnread": .text("未読にする"),
         "libreChatDuplicateChat": .text("チャットを複製"),
         "move": .text("移動"),
@@ -280,6 +2516,452 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("チャットをコピーできませんでした。接続を確認してもう一度お試しください。"),
         "generateTitleNone": .text("サーバーはこのチャットのタイトルを作成しませんでした。タイトル生成がオフになっている可能性があります。"),
         "generateTitleFailed": .text("タイトルを生成できませんでした。もう一度お試しください。"),
+        "sidebarChatsTab": .text("チャット"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("ノート"),
+        "sidebarTerminalTab": .text("ターミナル"),
+        "sidebarChannelsTab": .text("チャンネル"),
+        "sidebarSyncingChats": .text("チャットを同期しています"),
+        "settingsTitle": .text("設定"),
+        "newChat": .text("新しいチャット"),
+        "pinned": .text("ピン留め"),
+        "folders": .text("フォルダー"),
+        "recent": .text("最近"),
+        "sharedBadge": .text("共有済み"),
+        "noConversationsYet": .text("まだ会話がありません"),
+        "account": .text("アカウント"),
+        "chatListSectionExpanded": .text("展開"),
+        "chatListSectionCollapsed": .text("折りたたみ"),
+        "searchConversations": .text("会話を検索..."),
+        "close": .text("閉じる"),
+        "archive": .text("アーカイブ"),
+        "back": .text("戻る"),
+        "hermesConversationsTitle": .text("会話"),
+        "hermesNoConversationsMessage": .text("会話はまだありません"),
+        "hermesConversationsLoadError": .text("Hermes の会話を読み込めませんでした。\n設定 → Hermes Agent で接続を確認してください。"),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 件のスケジュール実行を非表示"])]),
+        "hermesShowScheduledRunsAction": .text("表示"),
+        "hermesArchivedLoadError": .text("アーカイブ済みのチャットを読み込めませんでした。"),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("この Hermes 接続ではチャットの内容を検索できないため、チャットのタイトルのみを検索します。"),
+        "hermesSearchTitlesOnlyUnreachable": .text("現在 Hermes の検索に接続できないため、読み込み済みのチャットのタイトルのみを検索します。"),
+        "hermesSessionUntitled": .text("無題の会話"),
+        "hermesSessionHide": .text("非表示"),
+        "hermesSessionHiddenNotice": .text("チャットを非表示にしました。Hermes の設定の「非表示のチャット」にあります。"),
+        "hermesSessionFork": .text("フォーク"),
+        "hermesSessionForkFailed": .text("会話をフォークできませんでした。"),
+        "hermesSessionRenameTitle": .text("会話名を変更"),
+        "hermesSessionNameHint": .text("会話名"),
+        "hermesSessionRenameFailed": .text("会話名を変更できませんでした。"),
+        "hermesSessionDeleteTitle": .text("会話を削除"),
+        "hermesSessionDeleteMessage": .text("このHermesの会話を削除しますか？この操作は取り消せません。"),
+        "hermesSessionDeleteFailed": .text("会話を削除できませんでした。"),
+        "hermesSessionUpdateFailed": .text("このチャットを更新できませんでした。もう一度お試しください。"),
+        "hermesScheduledAgentsTitle": .text("スケジュールされたエージェント"),
+        "hermesSchedulesLoading": .text("スケジュールを読み込んでいます…"),
+        "hermesSchedulesUnavailable": .text("スケジュールを利用できません"),
+        "hermesNoSchedulesYet": .text("スケジュールはありません"),
+        "hermesSchedulesSummary": .plural("%1$ld 件が有効 · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.other: "%2$ld 件のスケジュール"])]),
+        "hermesBotsTitle": .text("ボット"),
+        "loadingShort": .text("読み込み中"),
+        "moveFolder": .text("フォルダーを移動"),
+        "topLevel": .text("最上位"),
+        "deleteFolderTitle": .text("フォルダーを削除"),
+        "deleteFolderMessage": .text("このフォルダーとその割り当て参照が削除されます。"),
+        "failedToRenameFolder": .text("フォルダー名を変更できませんでした"),
+        "failedToMoveFolder": .text("フォルダーを移動できませんでした"),
+        "failedToDeleteFolder": .text("フォルダーの削除に失敗しました"),
+        "hermesSwitchConnectionTitle": .text("接続を切り替え"),
+        "hermesSwitchConnectionFailed": .text("この接続に切り替えられませんでした。"),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("暗号化なし"),
+        "hermesRoomsTitle": .text("ルーム"),
+        "hermesRoomNew": .text("新しいルーム"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld体のボット"])]),
+        "yesterday": .text("昨日"),
+        "hermesRoomWorking": .text("作業中"),
+        "hermesRoomNeedsYou": .text("あなたの応答待ち"),
+        "sidebarButtonLabel": .text("サイドバー"),
+        "chooseModel": .text("モデルを選択"),
+        "more": .text("その他"),
+        "readOnly": .text("読み取り専用"),
+        "temporaryChat": .text("一時チャット"),
+        "nativeChatPageStepAside": .text("通常のチャットページで開く"),
+        "nativeChatPageSelectText": .text("テキストを選択"),
+        "nativeChatPageFormula": .text("数式"),
+        "nativeChatPageDiagram": .text("図"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 件のソース"])]),
+        "nativeChatPageLoadFailed": .text("このチャットを読み込めませんでした。"),
+        "nativeChatPageNotSent": .text("未送信"),
+        "nativeChatPageOpensStandardPage": .text("通常のチャットページを開きます。"),
+        "done": .text("完了"),
+        "markdownDetailsGroupUnnamedTool": .text("ツール"),
+        "thinkingElapsedMinutes": .format("%1$ld分%2$@秒"),
+        "thinkingElapsedSeconds": .format("%1$ld秒"),
+        "copy": .text("コピー"),
+        "copied": .text("コピーしました"),
+        "shareSystemSheet": .text("共有…"),
+        "thinking": .text("考え中…"),
+        "thoughtForDuration": .format("%1$@ 考えました"),
+        "thoughts": .text("思考"),
+        "toolCallUsed": .format("%1$@ を使用しました"),
+        "toolCallRunning": .format("%1$@ を実行中…"),
+        "codeInterpreter": .text("コードインタープリター"),
+        "codeExecutionTitle": .text("コード実行"),
+        "output": .text("出力"),
+        "toolCallInput": .text("入力"),
+        "scrollToBottom": .text("一番下へスクロール"),
+        "chatShowEarlier": .text("以前のメッセージを表示"),
+        "chatShowEarlierFailed": .text("以前のメッセージを読み込めませんでした。もう一度お試しください。"),
+        "embedPreviewTitle": .text("埋め込みプレビュー"),
+        "chatComparisonTabsLabel": .text("モデルの応答"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("モデル"),
+        "chatComparisonSlotFailed": .text("失敗"),
+        "chatComparisonStopAnswerAction": .text("この応答を停止"),
+        "chatStopResponseFailed": .text("この回答を停止できませんでした。"),
+        "chatMergedResponseTitle": .text("統合された回答"),
+        "chatMergeResponsesAction": .text("回答を統合"),
+        "chatMergeStopAction": .text("統合を停止"),
+        "chatMergeChooseDescription": .text("統合する応答を選択してください。2 つ以上選択する必要があります。元の応答はそのまま残ります。"),
+        "chatMergeErrorUnavailable": .text("このサーバーでは応答を統合できません。"),
+        "chatMergeErrorFailed": .text("応答の統合に失敗しました。元の応答は変更されていません。"),
+        "chatMergeErrorNotMergeable": .text("統合するには、すべての応答がテキストで終わっている必要があります。"),
+        "chatMergeErrorOwnerChanged": .text("アカウントまたはチャットが変更されたため、統合を中止しました。"),
+        "chatCompareModelsAction": .text("モデルを比較"),
+        "chatCompareModelsDescription": .text("2つのモデルに送信して応答を比較します。"),
+        "chatCompareNeedsMessage": .text("先にメッセージを入力してください"),
+        "chatCompareFirstModel": .text("1つ目のモデル"),
+        "chatCompareSecondModel": .text("2つ目のモデル"),
+        "chatCompareChooseModel": .text("モデルを選択"),
+        "chatCompareStart": .text("比較する"),
+        "chatCompareErrorUnavailable": .text("このチャットではモデルの比較を利用できません。"),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ はこのサーバーで利用できません。"])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ は画像を読み取れません。画像を削除するか、別のモデルを選択してください。"])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ は選択したターミナルを使用できません。ターミナルをオフにするか、別のモデルを選択してください。"])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ はコードインタープリターを実行できません。オフにするか、別のモデルを選択してください。"])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "このチャットには、%1$@ が使用できない推論の強度が保存されています。チャット設定で削除するか、別のモデルを選択してください。"])]),
+        "chatCompareErrorEffortPicker": .text("選択したモデルには、それぞれ異なる推論の強度が必要です。両方に同じ強度を設定するか、別のモデルを選択してください。"),
+        "chatCompareModelPair": .format("%1$@ と %2$@"),
+        "failedToLoadModels": .text("モデルの読み込みに失敗しました"),
+        "embedPreviewDescription": .text("必要なときに埋め込みプレビューを読み込みます。"),
+        "toolCallEmbeddedOutput": .text("埋め込み出力"),
+        "toolCallEmbeddedOutputDescription": .text("埋め込み出力のプレビューは必要なときに読み込めます。"),
+        "openPreview": .text("プレビューを開く"),
+        "embedLoadFailed": .text("埋め込みコンテンツを読み込めませんでした。"),
+        "embedLoadFailedWithStatus": .format("埋め込みコンテンツを読み込めませんでした（HTTP %1$ld）。"),
+        "contextCompacted": .text("コンテキストを圧縮しました"),
+        "compactingContext": .text("コンテキストを圧縮しています…"),
+        "contextCompactionFailed": .text("コンテキストを圧縮できませんでした"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 件のファイルを変更"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "他 %1$ld 件のファイル"])]),
+        "hermesDiffUnnamedFile": .text("変更されたファイル"),
+        "hermesDiffLineCounts": .format("追加行: %1$ld、削除行: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("追加: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("削除: %1$@"),
+        "chatQueuedOfflineTitle": .text("オフラインでキュー済み"),
+        "chatQueuedPendingTitle": .text("送信用にキュー済み"),
+        "chatQueuedFailedTitle": .text("送信に失敗しました"),
+        "chatQueuedPendingMessage": .text("同期が実行され次第、Conduit がこの応答を開始します。"),
+        "chatQueuedOfflineMessage": .text("サーバーに接続できるようになると、この応答が開始されます。"),
+        "chatQueuedFailedMessage": .text("キュー内の応答を再試行するか、キャンセルしてください。"),
+        "retryWithoutReasoningEffort": .text("推論レベルを指定せずに再試行"),
+        "reasoningEffortClearIncomplete": .text("推論レベルの設定を完全に解除できませんでした。この再試行では指定せずに続行します。"),
+        "chatHeldMessageWaiting": .text("現在の回答が終わるのを待っています"),
+        "directModelToolsUnsupported": .text("このモデルはツールを使用できないため、Web 検索を実行できません。Web 検索とツールをすべてオフにしてから、もう一度お試しください。"),
+        "heldReplyStillRunning": .text("サーバーはまだこの回答を作成しています。後でこのチャットをもう一度開いて確認してください。"),
+        "channelSendError": .text("メッセージの送信に失敗しました"),
+        "tetherRelayInterrupted": .text("デバイスとの接続が中断されました。処理は完了している可能性があるため、もう一度実行する前に確認してください。"),
+        "tetherRelayUnavailable": .text("現在、Tether 経由でデバイスに接続できません。デバイスで Tether が実行されていることを確認してください。"),
+        "tetherRelayBusy": .text("デバイスは Tether 経由でほかのリクエストを処理中です。完了してからもう一度お試しください。"),
+        "markdownDetailsGroupPendingTitle": .format("%1$@ を探索中"),
+        "markdownDetailsGroupCompleteTitle": .format("%1$@ を探索済み"),
+        "markdownDetailsUntitled": .text("詳細"),
+        "code": .text("コード"),
+        "nextLabel": .text("次へ"),
+        "previousLabel": .text("前へ"),
+        "file": .text("ファイル"),
+        "unableToLoadImage": .text("画像を読み込めません"),
+        "you": .text("あなた"),
+        "messageHintText": .text("Conduit に質問"),
+        "send": .text("送信"),
+        "stopGenerating": .text("生成を停止"),
+        "voiceCallTitle": .text("音声通話"),
+        "attachments": .text("添付ファイル"),
+        "dictation": .text("音声入力"),
+        "stopRecording": .text("録音を停止"),
+        "recordingAudio": .text("録音中..."),
+        "transcribingAudio": .text("文字起こし中..."),
+        "webPage": .text("Web ページ"),
+        "attachWebpageDescription": .text("URLを貼り付けて、その内容をチャットに取り込みます。"),
+        "webpageUrlLabel": .text("ウェブページURL"),
+        "attach": .text("添付"),
+        "nativeChatPageRemoveAttachment": .text("削除"),
+        "photo": .text("写真"),
+        "attachmentLabel": .text("添付ファイル"),
+        "nativeChatPageAttachmentWaiting": .text("アップロード待ち"),
+        "nativeChatPageAttachmentUploading": .text("アップロード中"),
+        "nativeChatPageTrayChanged": .text("添付ファイルが変わりました。確認してからもう一度送信してください。"),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "選択したファイルのうち %1$ld 件を添付できませんでした。"])]),
+        "nativeChatPageContextNotOffered": .text("このモデルはウェブページやナレッジを受け付けません。削除してからもう一度送信してください。"),
+        "queuedDraftUploading": .text("ファイルのアップロード完了を待っています"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes がファイルを受け付けるのは、Hermes 自身のチャットだけです。"),
+        "hermesFilesOnlyForHermesModels": .text("Hermes 用に追加したファイルは Hermes にのみ送信されます。Hermes のモデルを選ぶか、ファイルを削除してください。"),
+        "regenerate": .text("再生成"),
+        "noModelsAvailable": .text("利用可能なモデルがありません"),
+        "chatDataControlsResponseRunning": .text("返信がまだ実行中です。停止してから、もう一度お試しください。"),
+        "finishDirectSetup": .text("チャットを始める"),
+        "libreChatTemporaryChatOff": .text("LibreChat はすべてのチャットを保存します。送信するには一時チャットをオフにしてください。"),
+        "edit": .text("編集"),
+        "nativeChatPageEditing": .text("編集中"),
+        "deleteMessagesTitle": .text("メッセージを削除"),
+        "deleteMessagesMessage": .format("%1$ld 件のメッセージを削除しますか？"),
+        "ttsListen": .text("聞く"),
+        "ttsStop": .text("停止"),
+        "usageInfo": .text("情報"),
+        "usageInfoTitle": .text("応答統計"),
+        "usageIncomplete": .text("一部のステップで使用量が報告されなかったため、これらの数値は実際より少ない可能性があります。"),
+        "usageContextWindow": .text("コンテキストウィンドウ"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ / %3$@"),
+        "usageTokenGeneration": .text("トークン生成"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld トークン"),
+        "usagePromptEval": .text("プロンプト処理"),
+        "usageReasoningTokens": .text("推論トークン"),
+        "usageTotalTokens": .text("合計トークン"),
+        "usageTotalDuration": .text("合計時間"),
+        "usageSecondsFormat": .format("%1$@秒"),
+        "usageQueueTime": .text("キュー時間"),
+        "usageLoadDuration": .text("モデル読み込み時間"),
+        "personalToolSettings": .text("ツール設定"),
+        "personalToolSettingsUnavailable": .text("この項目ではあなたの設定は利用できません。"),
+        "personalToolSettingsOwnerChanged": .text("ログイン中のアカウントが変更されたため、何も保存されませんでした。設定を開き直して続行してください。"),
+        "personalToolSettingsInvalid": .text("サーバーがこれらの値を受け付けませんでした。"),
+        "personalToolSettingsSaved": .text("ツール設定を保存しました"),
+        "personalToolSettingsLoadFailed": .text("ツール設定を読み込めませんでした。"),
+        "personalToolSettingsSaveFailed": .text("ツール設定を保存できませんでした。"),
+        "workspaceToolValvesEmpty": .text("バルブはありません"),
+        "workspaceValveRequired": .text("必須"),
+        "workspaceValveDefault": .text("既定"),
+        "workspaceValveCustom": .text("カスタム"),
+        "workspaceValveNone": .text("なし"),
+        "workspaceValveEnabled": .text("有効"),
+        "workspaceValveDisabled": .text("無効"),
+        "workspaceEditorDiscardTitle": .text("変更を破棄しますか？"),
+        "workspaceEditorDiscardMessage": .text("保存していない変更は失われます。"),
+        "workspaceEditorDiscardConfirm": .text("破棄"),
+        "workspaceEditorKeepEditing": .text("編集を続ける"),
+        "chatSettingErrorNotANumber": .text("数値を入力してください。"),
+        "chatSettingErrorNotAWholeNumber": .text("整数を入力してください。"),
+        "directMcpContentTitle": .text("MCP コンテンツ"),
+        "directMcpContentServer": .text("MCP サーバー"),
+        "directMcpContentSearch": .text("プロンプトとリソースを検索"),
+        "directMcpContentPrompts": .text("プロンプト"),
+        "directMcpContentResources": .text("リソース"),
+        "directMcpContentEmpty": .text("このサーバーにはプロンプトもリソースもありません。"),
+        "directMcpContentNoMatches": .text("一致するプロンプトやリソースはありません。"),
+        "directMcpContentLoadFailed": .text("この MCP サーバーからコンテンツを読み込めませんでした。"),
+        "directMcpContentRefresh": .text("MCP コンテンツを更新"),
+        "directMcpContentInsert": .text("挿入"),
+        "directMcpContentPromptHeading": .format("%1$@ の MCP プロンプト: %2$@"),
+        "directMcpContentResourceHeading": .format("%1$@ の MCP リソース: %2$@"),
+        "directMcpContentRoleUser": .text("ユーザー"),
+        "directMcpContentRoleAssistant": .text("アシスタント"),
+        "directMcpContentRoleSystem": .text("システム"),
+        "directMcpContentRequestFailed": .text("この MCP コンテンツを読み込めませんでした。もう一度お試しください。"),
+        "directMcpContentUnsupported": .text("この項目はバイナリか、サポートされていません。テキストのプロンプトまたはリソースを選択してください。"),
+        "directMcpContentChanged": .text("この項目はサーバー上で変更されました。更新してから、もう一度選択してください。"),
+        "directMcpContentTooLarge": .text("このコンテンツは大きすぎるため挿入できません。"),
+        "directMcpContentComposerTooLarge": .text("下書きとこのコンテンツの合計が、メッセージの上限 256 KiB を超えています。下書きまたはコンテンツを短くして、もう一度お試しください。"),
+        "directMcpContentLoading": .text("MCP コンテンツを読み込んでいます…"),
+        "requiredFieldHelper": .text("必須項目"),
+        "continueAction": .text("続行"),
+        "charCount": .format("%1$ld 文字"),
+        "attachmentOwnerChanged": .text("選択中にチャット、アカウント、またはモデルが変わりました。何も添付されていません。"),
+        "saveChat": .text("チャットを保存"),
+        "chatSaved": .text("チャットを履歴に保存しました"),
+        "temporaryChatTooltip": .text("このチャットは履歴に表示されません"),
+        "chatSaveFailed": .text("チャットの保存に失敗しました"),
+        "computerTitle": .text("コンピューター"),
+        "enabled": .text("オン"),
+        "chatExportAction": .text("チャットをエクスポート"),
+        "chatExportJson": .text("バックアップ（JSON）"),
+        "chatExportMarkdown": .text("トランスクリプト（Markdown）"),
+        "chatExportFailed": .text("チャットをエクスポートできませんでした。"),
+        "chatExportUnsentNote": .text("サーバーがまだ受信していない変更も含まれます。"),
+        "chatExportPreparing": .text("エクスポートを準備しています…"),
+        "chatBranchWaitForResponse": .text("この回答が完了するまでお待ちください。"),
+        "copyLink": .text("リンクをコピー"),
+        "updateAndCopyLink": .text("更新してリンクをコピー"),
+        "chatShareAudience": .text("アクセスできるユーザー"),
+        "chatShareAudienceDescription": .text("このチャットを開けるユーザーを選択します"),
+        "shareChatDeleteLink": .text("このリンクを削除"),
+        "shareChatDeleteAndCreate": .text("現在のリンクを削除して、新しいリンクを作成できるようにします。"),
+        "shareChatExisting": .text("このチャットは以前に共有されています。"),
+        "shareChatDescription": .text("リンク作成後に送信したメッセージは共有されません。URL を持つユーザーは共有チャットを表示できます。"),
+        "sharedChatCopied": .text("共有チャットの URL をクリップボードにコピーしました！"),
+        "sharedLinkDeleted": .text("共有チャットリンクを削除しました"),
+        "chatShareFailed": .text("チャットの共有に失敗しました"),
+        "deleteSharedLinkFailed": .text("共有リンクの削除に失敗しました"),
+        "chatSettingsTitle": .text("チャット設定"),
+        "chatSettingsApplied": .text("チャット設定を適用中"),
+        "hermesContextUsage": .text("コンテキストと使用量"),
+        "libraryAccessOnlyPeopleAdded": .text("追加したユーザーのみ"),
+        "libraryAccessEveryoneOnServer": .text("このサーバーの全員"),
+        "libraryAccessAnyoneWithLink": .text("リンクを知っている全員"),
+        "resourceSharingLoadFailed": .text("アクセス権を持つユーザーを読み込めませんでした。"),
+        "chatShareUnavailableOnDevice": .text("このチャットはこのデバイスに保存されているため、共有するリンクがありません。"),
+        "chatShareUnavailableTemporary": .text("一時チャットは保存されないため、共有するリンクがありません。"),
+        "chatShareUnavailableHermes": .text("Hermes のチャットには共有するリンクがありません。"),
+        "chatShareUnavailableReadOnly": .text("このチャットは他のユーザーのものなので、共有できません。"),
+        "queueDraftAction": .text("キューに追加"),
+        "hermesTurnSteer": .text("誘導"),
+        "hermesTurnSendNext": .text("次を送信"),
+        "hermesSteerUncertain": .text("Hermes は誘導を確認できませんでした。誘導を再送信する前に返信を確認してください。"),
+        "queuedDraftsTitle": .text("キューのメッセージ"),
+        "queuedDraftsCount": .format("キューに入っているメッセージ: %1$ld 件"),
+        "queuedDraftsSessionNote": .text("キューに入れたメッセージは、Conduit を開いている間だけ保持されます。応答が完了すると、1 件のメッセージとしてまとめて送信されます。"),
+        "queuedDraftSendNow": .text("停止して送信"),
+        "queuedDraftFileFailed": .text("アップロードできなかったファイルがあります。再試行するか削除してください。"),
+        "queuedDraftsSendFailed": .text("キューのメッセージを送信できませんでした。キューには残っています。"),
+        "queuedDraftsHeldAfterFailure": .text("回答に失敗したため、キュー内のメッセージは待機しています。準備ができたら送信してください。"),
+        "queuedDraftsSending": .text("キューのメッセージを送信中…"),
+        "queuedDraftStopFailed": .text("現在の回答を停止できませんでした。メッセージはキューに残っています。"),
+        "queuedDraftRemoved": .text("キューから削除しました"),
+        "queuedDraftUndo": .text("取り消す"),
+        "removeFile": .text("ファイルを削除"),
+        "fileRemoved": .text("ファイルを削除しました"),
+        "hermesTurnRedirect": .text("方向転換"),
+        "hermesTurnRedirectDetail": .text("実行中のターンの方向を今すぐ変更（これまでの作業は保持）"),
+        "hermesTurnSteerDetail": .text("次のステップの後に反映"),
+        "hermesTurnSteerMenuHint": .text("メニューを開きます：誘導または方向転換"),
+        "hermesQueueEditMovesLast": .text("編集したメッセージはキューの最後に移動します。"),
+        "hermesQueueEditStarted": .text("編集を保存する前にそのメッセージが開始されました。入力した内容はメッセージ欄にあります。"),
+        "hermesQueueEditGone": .text("そのメッセージはもうキューにないため、編集は保存されませんでした。入力した内容はメッセージ欄にあります。"),
+        "hermesQueueEditUnsupported": .text("Hermes はそのメッセージを変更できないため、編集は保存されませんでした。入力した内容はメッセージ欄にあります。"),
+        "hermesQueueEditStartedCopy": .text("編集を保存する前にそのメッセージが開始されました。入力した内容はここからコピーできます。"),
+        "hermesQueueEditGoneCopy": .text("そのメッセージはもうキューにないため、編集は保存されませんでした。入力した内容はここからコピーできます。"),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes はそのメッセージを変更できないため、編集は保存されませんでした。入力した内容はここからコピーできます。"),
+        "hermesQueueEditUnknown": .text("Hermes から応答がなかったため、編集が保存されていない可能性があります。念のためもう一度保存してください。二重に適用されることはありません。"),
+        "hermesQueueRemoveStarted": .text("そのメッセージはすでに開始されていたため、Hermes が停止しました。"),
+        "hermesQueueRemoveGone": .text("そのメッセージはもうキューにありませんでした。"),
+        "hermesQueueRemoveUnknown": .text("Hermes から応答がなかったため、メッセージが削除されていない可能性があります。キューにはゲートウェイ上の内容が表示されています。"),
+        "reasoningEffort": .text("推論レベル"),
+        "reasoningEffortLow": .text("低"),
+        "reasoningEffortMedium": .text("中"),
+        "reasoningEffortHigh": .text("高"),
+        "reasoningEffortLight": .text("軽い"),
+        "reasoningEffortModerate": .text("中程度"),
+        "reasoningEffortDeep": .text("深い"),
+        "reasoningEffortMinimal": .text("最小"),
+        "reasoningEffortExtraHigh": .text("非常に高い"),
+        "reasoningEffortMaximum": .text("最大"),
+        "reasoningEffortNone": .text("なし"),
+        "saved": .text("保存しました"),
+        "chatSettingsAppliedDescription": .text("このチャットには保存された設定があり、すべての返信で使用されます。"),
+        "chatSettingsTurnOnAdvanced": .text("変更するには「詳細設定」をオンにしてください"),
+        "chatSettingsDescription": .text("これらの設定はこのチャットにのみ適用されます。「あなたのデフォルト」の項目は、設定のデフォルト値を使用します。"),
+        "chatSettingsSystemPrompt": .text("システムプロンプト"),
+        "chatSettingsSystemPromptEmptyNote": .text("空のプロンプトは、デフォルトのプロンプトがあってもシステムプロンプトを一切送信しません。デフォルトを使うには「あなたのデフォルト」を選んでください。"),
+        "chatSettingsParameters": .text("パラメータ"),
+        "chatSettingsInherit": .text("あなたのデフォルト"),
+        "chatSettingsModelDefault": .text("モデルのデフォルト"),
+        "chatSettingsCustom": .text("カスタム"),
+        "chatSettingsResetAll": .text("すべてリセット"),
+        "chatSettingsOtherKept": .text("その他の保存済み設定はそのまま保持されます。"),
+        "chatSettingsSystemPromptLocked": .text("このアカウントではシステムプロンプトを変更できません。"),
+        "chatSettingsParametersLocked": .text("このアカウントではパラメータを変更できません。"),
+        "chatSettingsOwnerChanged": .text("アカウントまたはチャットが変更されました。設定を開き直してもう一度お試しください。"),
+        "chatSettingTemperature": .text("温度"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("頻度ペナルティ"),
+        "chatSettingPresencePenalty": .text("存在ペナルティ"),
+        "chatSettingMaxTokens": .text("最大トークン数"),
+        "chatSettingSeed": .text("シード"),
+        "chatSettingStop": .text("停止シーケンス"),
+        "chatSettingFunctionCalling": .text("ツール呼び出し"),
+        "chatSettingFunctionCallingNative": .text("ネイティブ"),
+        "chatSettingFunctionCallingLegacy": .text("レガシー"),
+        "chatSettingResponseFormat": .text("応答形式"),
+        "chatSettingErrorRequired": .text("値を入力してください。"),
+        "chatSettingErrorRange": .format("%1$@から%2$@の値を入力してください。"),
+        "chatSettingErrorMinimum": .format("%1$@以上の値を入力してください。"),
+        "chatSettingErrorNotJson": .text("jsonなどの単語、または有効なJSONスキーマを入力してください。"),
+        "chatSettingErrorNotAChoice": .text("サポートされている値を選択してください。"),
+        "enterSystemPrompt": .text("システムプロンプトを入力"),
+        "ollamaThinkingAutomatic": .text("自動"),
+        "chatSettingsStopHint": .text("あなたのデフォルト（カンマ区切り）"),
+        "chatSettingsUseYourDefault": .text("あなたのデフォルトを使用"),
+        "hermesContextWindow": .text("コンテキストウィンドウ"),
+        "hermesContextUsed": .format("%2$@ トークン中 %1$@"),
+        "hermesContextPercentFull": .format("%1$ld%% 使用中"),
+        "hermesContextEstimatedNote": .text("推定値"),
+        "hermesContextRequestEstimate": .format("1 リクエストあたり約 %1$@ トークン"),
+        "hermesContextNoWindow": .text("この接続ではコンテキストウィンドウを取得できません。"),
+        "hermesContextBreakdown": .text("内訳"),
+        "hermesContextSystemPrompt": .text("システムプロンプト"),
+        "hermesContextToolDefinitions": .text("ツール定義"),
+        "hermesContextSubagentDefinitions": .text("サブエージェント定義"),
+        "hermesContextConversation": .text("会話"),
+        "hermesContextTotals": .text("このチャットの累計"),
+        "hermesContextInput": .text("入力トークン"),
+        "hermesContextOutput": .text("出力トークン"),
+        "hermesContextReasoning": .text("推論トークン"),
+        "hermesContextCacheRead": .text("キャッシュから読み込み"),
+        "hermesContextCacheWrite": .text("キャッシュに書き込み"),
+        "hermesContextCacheHits": .text("キャッシュヒット"),
+        "hermesContextCalls": .text("モデル呼び出し"),
+        "hermesContextCompactions": .text("圧縮回数"),
+        "hermesContextCost": .text("コスト"),
+        "hermesContextCostEstimated": .text("コスト（推定）"),
+        "hermesContextPlan": .text("プランの使用量"),
+        "hermesContextGaugeDay": .text("今日"),
+        "hermesContextGaugeWeek": .text("今週"),
+        "hermesContextGaugeMonth": .text("今月"),
+        "hermesContextGaugeTopTier": .text("最上位モデル"),
+        "hermesContextUsedPercent": .format("%1$ld%% 使用済み"),
+        "hermesContextResets": .format("リセット: %1$@"),
+        "hermesContextLeftOf": .format("%2$@ 中 残り %1$@"),
+        "hermesContextRenews": .format("更新日: %1$@"),
+        "hermesContextTopUp": .text("チャージしたクレジット"),
+        "hermesContextRateLimited": .text("レート制限中"),
+        "hermesContextRateLimitedUntil": .format("%1$@ までレート制限中"),
+        "hermesContextUsageLevel": .format("このモデルの消費量: %1$@"),
+        "hermesContextLevelFree": .text("無料"),
+        "hermesContextLevelLow": .text("低"),
+        "hermesContextLevelMedium": .text("中"),
+        "hermesContextLevelTopTier": .text("最上位"),
+        "hermesContextCompactSection": .text("圧縮"),
+        "hermesContextCompactHint": .text("Hermes が古いメッセージを要約してコンテキストを空けます。最近のメッセージはそのまま残ります。"),
+        "hermesContextCompactFocus": .text("重視する内容（任意）"),
+        "hermesContextCompactNow": .text("今すぐ圧縮"),
+        "hermesContextCompacted": .text("チャットを圧縮しました。"),
+        "hermesContextCompactedTokens": .format("トークン: 約%1$@ → 約%2$@"),
+        "hermesContextCompactedMessages": .format("メッセージ: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("まだ圧縮するものはありません。"),
+        "hermesContextCompactRefused": .text("変更しませんでした。要約が元のメッセージより長くなるためです。"),
+        "hermesContextCompactAborted": .text("圧縮に失敗しました。メッセージは削除されていません。"),
+        "hermesContextCompactPending": .text("圧縮中です。完了するとチャットが更新されます。"),
+        "hermesContextCompactBusy": .text("別の圧縮が実行中です。しばらくしてからもう一度お試しください。"),
+        "hermesContextCompactWait": .text("返信が終わるのを待ってから圧縮してください。"),
+        "hermesContextCompactFailed": .text("このチャットを圧縮できませんでした。もう一度お試しください。"),
+        "hermesContextLoadFailed": .text("コンテキストと使用量を読み込めませんでした。"),
+        "savedRecording": .text("保存済みの録音"),
+        "transcribeOnServer": .text("サーバーで文字起こし"),
+        "transcribeOnDevice": .text("デバイスで文字起こし"),
+        "exportRecording": .text("録音を書き出す"),
+        "recordingDiscard": .text("録音を破棄"),
+        "recordingDiscardConfirmation": .text("この録音を破棄してもよろしいですか？"),
+        "recordingExportFailed": .text("この録音を書き出せませんでした。もう一度お試しください。"),
+        "recordingTranscriptionFailed": .text("文字起こしに失敗しました。録音は保存されています。"),
+        "recordingDiscardFailed": .text("この録音を破棄できませんでした。もう一度お試しください。"),
+        "recordingCaptureInterrupted": .text("録音が中断されました。保存された音声は一部が欠けている可能性があります。"),
+        "transcribeOnDeviceNeedsNewerIos": .text("iOS 26 以降が必要です"),
+        "transcribeOnDeviceLanguageNotSupported": .text("この言語では使用できません"),
+        "transcribeOnDeviceNotAvailable": .text("このデバイスでは使用できません"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("設定で Conduit の音声認識がオフになっています"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -299,6 +2981,7 @@ extension ConduitStrings {
         "shareChat": .text("채팅 공유"),
         "rename": .text("이름 변경"),
         "generateTitle": .text("제목 생성"),
+        "markAsRead": .text("읽음으로 표시"),
         "markAsUnread": .text("읽지 않음으로 표시"),
         "libreChatDuplicateChat": .text("채팅 복제"),
         "move": .text("이동"),
@@ -325,6 +3008,452 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("채팅을 복사하지 못했습니다. 연결을 확인하고 다시 시도하세요."),
         "generateTitleNone": .text("서버가 이 채팅의 제목을 만들지 않았습니다. 제목 생성이 꺼져 있을 수 있습니다."),
         "generateTitleFailed": .text("제목을 생성할 수 없습니다. 다시 시도해 주세요."),
+        "sidebarChatsTab": .text("채팅"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("노트"),
+        "sidebarTerminalTab": .text("터미널"),
+        "sidebarChannelsTab": .text("채널"),
+        "sidebarSyncingChats": .text("채팅 동기화 중"),
+        "settingsTitle": .text("설정"),
+        "newChat": .text("새 채팅"),
+        "pinned": .text("고정됨"),
+        "folders": .text("폴더"),
+        "recent": .text("최근"),
+        "sharedBadge": .text("공유됨"),
+        "noConversationsYet": .text("아직 대화가 없습니다"),
+        "account": .text("계정"),
+        "chatListSectionExpanded": .text("펼쳐짐"),
+        "chatListSectionCollapsed": .text("접힘"),
+        "searchConversations": .text("대화 검색..."),
+        "close": .text("닫기"),
+        "archive": .text("보관"),
+        "back": .text("뒤로"),
+        "hermesConversationsTitle": .text("대화"),
+        "hermesNoConversationsMessage": .text("아직 Hermes 대화가 없습니다.\nHermes Agent로 새 채팅을 시작하면 여기에 표시됩니다."),
+        "hermesConversationsLoadError": .text("Hermes 대화를 불러올 수 없습니다.\n설정 → Hermes Agent에서 연결 상태를 확인하세요."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "예약 실행 %1$ld개 숨김"])]),
+        "hermesShowScheduledRunsAction": .text("표시"),
+        "hermesArchivedLoadError": .text("보관된 채팅을 불러올 수 없습니다."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("이 Hermes 연결은 채팅 내용을 검색할 수 없어 채팅 제목만 검색합니다."),
+        "hermesSearchTitlesOnlyUnreachable": .text("지금은 Hermes 검색에 연결할 수 없어 이미 불러온 채팅의 제목만 검색합니다."),
+        "hermesSessionUntitled": .text("제목 없는 대화"),
+        "hermesSessionHide": .text("숨기기"),
+        "hermesSessionHiddenNotice": .text("채팅을 숨겼습니다. Hermes 설정의 숨긴 채팅에서 찾을 수 있습니다."),
+        "hermesSessionFork": .text("분기"),
+        "hermesSessionForkFailed": .text("대화를 분기할 수 없습니다."),
+        "hermesSessionRenameTitle": .text("대화 이름 변경"),
+        "hermesSessionNameHint": .text("대화 이름"),
+        "hermesSessionRenameFailed": .text("대화 이름을 변경할 수 없습니다."),
+        "hermesSessionDeleteTitle": .text("대화 삭제"),
+        "hermesSessionDeleteMessage": .text("이 Hermes 대화를 삭제할까요? 이 작업은 취소할 수 없습니다."),
+        "hermesSessionDeleteFailed": .text("대화를 삭제할 수 없습니다."),
+        "hermesSessionUpdateFailed": .text("이 채팅을 업데이트할 수 없습니다. 다시 시도하세요."),
+        "hermesScheduledAgentsTitle": .text("예약된 에이전트"),
+        "hermesSchedulesLoading": .text("일정 불러오는 중…"),
+        "hermesSchedulesUnavailable": .text("일정을 사용할 수 없음"),
+        "hermesNoSchedulesYet": .text("아직 일정 없음"),
+        "hermesSchedulesSummary": .plural("활성 %1$ld개 · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.other: "일정 %2$ld개"])]),
+        "hermesBotsTitle": .text("봇"),
+        "loadingShort": .text("로딩 중"),
+        "moveFolder": .text("폴더 이동"),
+        "topLevel": .text("최상위"),
+        "deleteFolderTitle": .text("폴더 삭제"),
+        "deleteFolderMessage": .text("이 폴더와 할당 참조가 제거됩니다."),
+        "failedToRenameFolder": .text("폴더 이름을 변경하지 못했습니다"),
+        "failedToMoveFolder": .text("폴더를 이동하지 못했습니다"),
+        "failedToDeleteFolder": .text("폴더 삭제 실패"),
+        "hermesSwitchConnectionTitle": .text("연결 전환"),
+        "hermesSwitchConnectionFailed": .text("이 연결로 전환할 수 없습니다."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("암호화되지 않음"),
+        "hermesRoomsTitle": .text("룸"),
+        "hermesRoomNew": .text("새 룸"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "봇 %1$ld개"])]),
+        "yesterday": .text("어제"),
+        "hermesRoomWorking": .text("작업 중"),
+        "hermesRoomNeedsYou": .text("답변을 기다리는 중"),
+        "sidebarButtonLabel": .text("사이드바"),
+        "chooseModel": .text("모델 선택"),
+        "more": .text("더보기"),
+        "readOnly": .text("읽기 전용"),
+        "temporaryChat": .text("임시 채팅"),
+        "nativeChatPageStepAside": .text("일반 채팅 페이지에서 열기"),
+        "nativeChatPageSelectText": .text("텍스트 선택"),
+        "nativeChatPageFormula": .text("수식"),
+        "nativeChatPageDiagram": .text("다이어그램"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "출처 %1$ld개"])]),
+        "nativeChatPageLoadFailed": .text("이 채팅을 불러오지 못했습니다."),
+        "nativeChatPageNotSent": .text("전송되지 않음"),
+        "nativeChatPageOpensStandardPage": .text("일반 채팅 페이지를 엽니다."),
+        "done": .text("완료"),
+        "markdownDetailsGroupUnnamedTool": .text("도구"),
+        "thinkingElapsedMinutes": .format("%1$ld분 %2$@초"),
+        "thinkingElapsedSeconds": .format("%1$ld초"),
+        "copy": .text("복사"),
+        "copied": .text("복사됨"),
+        "shareSystemSheet": .text("공유…"),
+        "thinking": .text("생각 중…"),
+        "thoughtForDuration": .format("%1$@ 동안 생각함"),
+        "thoughts": .text("생각"),
+        "toolCallUsed": .format("%1$@ 사용함"),
+        "toolCallRunning": .format("%1$@ 실행 중…"),
+        "codeInterpreter": .text("코드 인터프리터"),
+        "codeExecutionTitle": .text("코드 실행"),
+        "output": .text("출력"),
+        "toolCallInput": .text("입력"),
+        "scrollToBottom": .text("맨 아래로 스크롤"),
+        "chatShowEarlier": .text("이전 메시지 보기"),
+        "chatShowEarlierFailed": .text("이전 메시지를 불러오지 못했습니다. 다시 시도하세요."),
+        "embedPreviewTitle": .text("임베드 미리보기"),
+        "chatComparisonTabsLabel": .text("모델 응답"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("모델"),
+        "chatComparisonSlotFailed": .text("실패"),
+        "chatComparisonStopAnswerAction": .text("이 응답 중지"),
+        "chatStopResponseFailed": .text("이 응답을 중지하지 못했습니다."),
+        "chatMergedResponseTitle": .text("병합된 응답"),
+        "chatMergeResponsesAction": .text("응답 병합"),
+        "chatMergeStopAction": .text("병합 중지"),
+        "chatMergeChooseDescription": .text("병합할 응답을 선택하세요. 두 개 이상 선택해야 하며, 원래 응답은 그대로 유지됩니다."),
+        "chatMergeErrorUnavailable": .text("이 서버에서는 응답을 병합할 수 없습니다."),
+        "chatMergeErrorFailed": .text("응답을 병합하지 못했습니다. 원래 응답은 변경되지 않았습니다."),
+        "chatMergeErrorNotMergeable": .text("병합하려면 모든 응답이 텍스트로 끝나야 합니다."),
+        "chatMergeErrorOwnerChanged": .text("계정 또는 채팅이 변경되어 병합이 중지되었습니다."),
+        "chatCompareModelsAction": .text("모델 비교"),
+        "chatCompareModelsDescription": .text("두 모델에 보내 응답을 비교합니다."),
+        "chatCompareNeedsMessage": .text("먼저 메시지를 입력하세요"),
+        "chatCompareFirstModel": .text("첫 번째 모델"),
+        "chatCompareSecondModel": .text("두 번째 모델"),
+        "chatCompareChooseModel": .text("모델 선택"),
+        "chatCompareStart": .text("비교"),
+        "chatCompareErrorUnavailable": .text("이 채팅에서는 모델 비교를 사용할 수 없습니다."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@은(는) 이 서버에서 사용할 수 없습니다."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@은(는) 이미지를 읽을 수 없습니다. 이미지를 제거하거나 다른 모델을 선택하세요."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@은(는) 선택한 터미널을 사용할 수 없습니다. 터미널을 끄거나 다른 모델을 선택하세요."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@은(는) 코드 인터프리터를 실행할 수 없습니다. 코드 인터프리터를 끄거나 다른 모델을 선택하세요."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "이 채팅에는 %1$@이(가) 사용할 수 없는 추론 강도가 저장되어 있습니다. 채팅 설정에서 제거하거나 다른 모델을 선택하세요."])]),
+        "chatCompareErrorEffortPicker": .text("선택한 모델마다 필요한 추론 강도가 다릅니다. 두 모델에 같은 강도를 설정하거나 다른 모델을 선택하세요."),
+        "chatCompareModelPair": .format("%1$@ 및 %2$@"),
+        "failedToLoadModels": .text("모델을 불러오지 못했습니다"),
+        "embedPreviewDescription": .text("필요할 때 임베드 미리보기를 불러옵니다."),
+        "toolCallEmbeddedOutput": .text("임베드된 출력"),
+        "toolCallEmbeddedOutputDescription": .text("임베드된 출력의 미리보기는 필요할 때 불러옵니다."),
+        "openPreview": .text("미리보기 열기"),
+        "embedLoadFailed": .text("임베드된 콘텐츠를 불러올 수 없습니다."),
+        "embedLoadFailedWithStatus": .format("임베드된 콘텐츠를 불러올 수 없습니다(HTTP %1$ld)."),
+        "contextCompacted": .text("컨텍스트 압축됨"),
+        "compactingContext": .text("컨텍스트 압축 중…"),
+        "contextCompactionFailed": .text("컨텍스트 압축 실패"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "파일 %1$ld개 변경됨"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "파일 %1$ld개 더 보기"])]),
+        "hermesDiffUnnamedFile": .text("변경된 파일"),
+        "hermesDiffLineCounts": .format("추가된 줄: %1$ld, 삭제된 줄: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("추가됨: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("삭제됨: %1$@"),
+        "chatQueuedOfflineTitle": .text("오프라인으로 대기열에 추가됨"),
+        "chatQueuedPendingTitle": .text("전송 대기 중"),
+        "chatQueuedFailedTitle": .text("전송 실패"),
+        "chatQueuedPendingMessage": .text("동기화가 실행되는 즉시 Conduit가 이 응답을 시작합니다."),
+        "chatQueuedOfflineMessage": .text("서버에 연결할 수 있으면 이 응답이 시작됩니다."),
+        "chatQueuedFailedMessage": .text("대기 중인 응답을 다시 시도하거나 취소하세요."),
+        "retryWithoutReasoningEffort": .text("추론 수준 없이 재시도"),
+        "reasoningEffortClearIncomplete": .text("추론 수준 설정을 완전히 지울 수 없었습니다. 이번 재시도는 이를 제외하고 진행합니다."),
+        "chatHeldMessageWaiting": .text("현재 답변이 끝나기를 기다리는 중"),
+        "directModelToolsUnsupported": .text("이 모델은 도구를 사용할 수 없어 웹을 검색할 수 없습니다. 웹 검색과 모든 도구를 끈 후 다시 시도하세요."),
+        "heldReplyStillRunning": .text("서버가 아직 이 답변을 작성하고 있습니다. 나중에 이 채팅을 다시 열어 확인하세요."),
+        "channelSendError": .text("메시지를 보내지 못했습니다"),
+        "tetherRelayInterrupted": .text("기기와의 연결이 끊겼습니다. 작업이 이미 완료되었을 수 있으니 다시 시도하기 전에 확인하세요."),
+        "tetherRelayUnavailable": .text("지금은 Tether를 통해 기기에 연결할 수 없습니다. 기기에서 Tether가 실행 중인지 확인하세요."),
+        "tetherRelayBusy": .text("기기가 Tether를 통해 다른 요청을 처리하고 있습니다. 완료된 후 다시 시도하세요."),
+        "markdownDetailsGroupPendingTitle": .format("%1$@ 탐색 중"),
+        "markdownDetailsGroupCompleteTitle": .format("%1$@ 탐색 완료"),
+        "markdownDetailsUntitled": .text("세부 정보"),
+        "code": .text("코드"),
+        "nextLabel": .text("다음"),
+        "previousLabel": .text("이전"),
+        "file": .text("파일"),
+        "unableToLoadImage": .text("이미지를 불러올 수 없습니다"),
+        "you": .text("프로필"),
+        "messageHintText": .text("Conduit에게 물어보기"),
+        "send": .text("전송"),
+        "stopGenerating": .text("생성 중지"),
+        "voiceCallTitle": .text("음성 통화"),
+        "attachments": .text("첨부 파일"),
+        "dictation": .text("받아쓰기"),
+        "stopRecording": .text("녹음 중지"),
+        "recordingAudio": .text("녹음 중..."),
+        "transcribingAudio": .text("받아쓰는 중..."),
+        "webPage": .text("웹 페이지"),
+        "attachWebpageDescription": .text("URL을 붙여넣어 내용을 채팅에 가져옵니다."),
+        "webpageUrlLabel": .text("웹페이지 URL"),
+        "attach": .text("첨부"),
+        "nativeChatPageRemoveAttachment": .text("제거"),
+        "photo": .text("사진"),
+        "attachmentLabel": .text("첨부"),
+        "nativeChatPageAttachmentWaiting": .text("업로드 대기 중"),
+        "nativeChatPageAttachmentUploading": .text("업로드 중"),
+        "nativeChatPageTrayChanged": .text("첨부 항목이 바뀌었습니다. 확인한 뒤 다시 보내세요."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "선택한 파일 %1$ld개를 첨부하지 못했습니다."])]),
+        "nativeChatPageContextNotOffered": .text("이 모델은 웹 페이지나 지식을 받을 수 없습니다. 제거한 뒤 다시 보내세요."),
+        "queuedDraftUploading": .text("파일 업로드가 끝나기를 기다리는 중"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes는 자체 채팅에서만 파일을 받습니다."),
+        "hermesFilesOnlyForHermesModels": .text("Hermes용으로 추가한 파일은 Hermes에만 전송됩니다. Hermes 모델을 선택하거나 파일을 제거하세요."),
+        "regenerate": .text("재생성"),
+        "noModelsAvailable": .text("사용 가능한 모델 없음"),
+        "chatDataControlsResponseRunning": .text("답변이 아직 진행 중입니다. 중지한 후 다시 시도하세요."),
+        "finishDirectSetup": .text("채팅 시작"),
+        "libreChatTemporaryChatOff": .text("LibreChat는 모든 채팅을 저장합니다. 보내려면 임시 채팅을 끄세요."),
+        "edit": .text("편집"),
+        "nativeChatPageEditing": .text("편집 중"),
+        "deleteMessagesTitle": .text("메시지 삭제"),
+        "deleteMessagesMessage": .format("%1$ld개의 메시지를 삭제하시겠습니까?"),
+        "ttsListen": .text("듣기"),
+        "ttsStop": .text("중지"),
+        "usageInfo": .text("정보"),
+        "usageInfoTitle": .text("응답 통계"),
+        "usageIncomplete": .text("일부 단계에서 사용량이 보고되지 않아 이 수치가 실제보다 낮을 수 있습니다."),
+        "usageContextWindow": .text("컨텍스트 창"),
+        "usageContextWindowValue": .format("%1$@ · %3$@ 중 %2$@"),
+        "usageTokenGeneration": .text("토큰 생성"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld개 토큰"),
+        "usagePromptEval": .text("프롬프트 처리"),
+        "usageReasoningTokens": .text("추론 토큰"),
+        "usageTotalTokens": .text("총 토큰"),
+        "usageTotalDuration": .text("총 소요 시간"),
+        "usageSecondsFormat": .format("%1$@초"),
+        "usageQueueTime": .text("대기 시간"),
+        "usageLoadDuration": .text("모델 로드 시간"),
+        "personalToolSettings": .text("도구 설정"),
+        "personalToolSettingsUnavailable": .text("이 항목에는 내 설정을 사용할 수 없습니다."),
+        "personalToolSettingsOwnerChanged": .text("로그인한 계정이 변경되어 아무것도 저장되지 않았습니다. 설정을 다시 열어 계속하세요."),
+        "personalToolSettingsInvalid": .text("서버가 이 값을 받아들이지 않았습니다."),
+        "personalToolSettingsSaved": .text("도구 설정이 저장됨"),
+        "personalToolSettingsLoadFailed": .text("도구 설정을 불러올 수 없습니다."),
+        "personalToolSettingsSaveFailed": .text("도구 설정을 저장할 수 없습니다."),
+        "workspaceToolValvesEmpty": .text("밸브 없음"),
+        "workspaceValveRequired": .text("필수"),
+        "workspaceValveDefault": .text("기본값"),
+        "workspaceValveCustom": .text("사용자 지정"),
+        "workspaceValveNone": .text("없음"),
+        "workspaceValveEnabled": .text("사용"),
+        "workspaceValveDisabled": .text("사용 안 함"),
+        "workspaceEditorDiscardTitle": .text("변경 사항을 버리시겠습니까?"),
+        "workspaceEditorDiscardMessage": .text("저장하지 않은 변경 사항이 사라집니다."),
+        "workspaceEditorDiscardConfirm": .text("버리기"),
+        "workspaceEditorKeepEditing": .text("계속 편집"),
+        "chatSettingErrorNotANumber": .text("숫자를 입력하세요."),
+        "chatSettingErrorNotAWholeNumber": .text("정수를 입력하세요."),
+        "directMcpContentTitle": .text("MCP 콘텐츠"),
+        "directMcpContentServer": .text("MCP 서버"),
+        "directMcpContentSearch": .text("프롬프트 및 리소스 검색"),
+        "directMcpContentPrompts": .text("프롬프트"),
+        "directMcpContentResources": .text("리소스"),
+        "directMcpContentEmpty": .text("이 서버에는 프롬프트나 리소스가 없습니다."),
+        "directMcpContentNoMatches": .text("일치하는 프롬프트나 리소스가 없습니다."),
+        "directMcpContentLoadFailed": .text("이 MCP 서버에서 콘텐츠를 불러올 수 없습니다."),
+        "directMcpContentRefresh": .text("MCP 콘텐츠 새로 고침"),
+        "directMcpContentInsert": .text("삽입"),
+        "directMcpContentPromptHeading": .format("%1$@의 MCP 프롬프트: %2$@"),
+        "directMcpContentResourceHeading": .format("%1$@의 MCP 리소스: %2$@"),
+        "directMcpContentRoleUser": .text("사용자"),
+        "directMcpContentRoleAssistant": .text("어시스턴트"),
+        "directMcpContentRoleSystem": .text("시스템"),
+        "directMcpContentRequestFailed": .text("이 MCP 콘텐츠를 불러올 수 없습니다. 다시 시도하세요."),
+        "directMcpContentUnsupported": .text("이 항목은 바이너리이거나 지원되지 않습니다. 텍스트 프롬프트나 텍스트 리소스를 선택하세요."),
+        "directMcpContentChanged": .text("이 항목이 서버에서 변경되었습니다. 새로 고친 후 다시 선택하세요."),
+        "directMcpContentTooLarge": .text("이 콘텐츠는 너무 커서 삽입할 수 없습니다."),
+        "directMcpContentComposerTooLarge": .text("초안과 이 콘텐츠가 메시지 한도인 256KiB를 초과합니다. 초안이나 콘텐츠를 줄인 후 다시 시도하세요."),
+        "directMcpContentLoading": .text("MCP 콘텐츠를 불러오는 중…"),
+        "requiredFieldHelper": .text("필수 필드"),
+        "continueAction": .text("계속"),
+        "charCount": .format("%1$ld자"),
+        "attachmentOwnerChanged": .text("선택하는 동안 채팅, 계정 또는 모델이 바뀌었습니다. 아무것도 첨부되지 않았습니다."),
+        "saveChat": .text("채팅 저장"),
+        "chatSaved": .text("채팅이 기록에 저장되었습니다"),
+        "temporaryChatTooltip": .text("이 채팅은 기록에 나타나지 않습니다"),
+        "chatSaveFailed": .text("채팅 저장에 실패했습니다"),
+        "computerTitle": .text("컴퓨터"),
+        "enabled": .text("켜짐"),
+        "chatExportAction": .text("채팅 내보내기"),
+        "chatExportJson": .text("백업(JSON)"),
+        "chatExportMarkdown": .text("대화 기록(Markdown)"),
+        "chatExportFailed": .text("채팅을 내보내지 못했습니다."),
+        "chatExportUnsentNote": .text("서버가 아직 받지 못한 변경 사항도 포함됩니다."),
+        "chatExportPreparing": .text("내보내기 준비 중…"),
+        "chatBranchWaitForResponse": .text("이 응답이 끝날 때까지 기다려 주세요."),
+        "copyLink": .text("링크 복사"),
+        "updateAndCopyLink": .text("업데이트하고 링크 복사"),
+        "chatShareAudience": .text("액세스 권한이 있는 사람"),
+        "chatShareAudienceDescription": .text("이 채팅을 열 수 있는 사람을 선택하세요"),
+        "shareChatDeleteLink": .text("이 링크 삭제"),
+        "shareChatDeleteAndCreate": .text("현재 링크를 삭제하여 새 링크를 만들 수 있게 합니다."),
+        "shareChatExisting": .text("이미 이 채팅을 공유했습니다."),
+        "shareChatDescription": .text("링크를 만든 뒤에 보내는 메시지는 공유되지 않습니다. URL이 있는 사용자는 공유된 채팅을 볼 수 있습니다."),
+        "sharedChatCopied": .text("공유 채팅 URL을 클립보드에 복사했습니다."),
+        "sharedLinkDeleted": .text("공유 채팅 링크를 삭제했습니다"),
+        "chatShareFailed": .text("채팅을 공유하지 못했습니다"),
+        "deleteSharedLinkFailed": .text("공유 링크를 삭제하지 못했습니다"),
+        "chatSettingsTitle": .text("채팅 설정"),
+        "chatSettingsApplied": .text("채팅 설정 적용됨"),
+        "hermesContextUsage": .text("컨텍스트 및 사용량"),
+        "libraryAccessOnlyPeopleAdded": .text("추가된 사람만"),
+        "libraryAccessEveryoneOnServer": .text("이 서버의 모든 사람"),
+        "libraryAccessAnyoneWithLink": .text("링크가 있는 모든 사용자"),
+        "resourceSharingLoadFailed": .text("접근 권한이 있는 사람을 불러오지 못했습니다."),
+        "chatShareUnavailableOnDevice": .text("이 채팅은 이 기기에 보관되어 있어 공유할 링크가 없습니다."),
+        "chatShareUnavailableTemporary": .text("임시 채팅은 저장되지 않아 공유할 링크가 없습니다."),
+        "chatShareUnavailableHermes": .text("Hermes 채팅에는 공유할 링크가 없습니다."),
+        "chatShareUnavailableReadOnly": .text("이 채팅은 다른 사람의 것이므로 공유할 수 없습니다."),
+        "queueDraftAction": .text("대기열에 추가"),
+        "hermesTurnSteer": .text("조정"),
+        "hermesTurnSendNext": .text("다음 보내기"),
+        "hermesSteerUncertain": .text("Hermes가 조정을 확인하지 않았습니다. 조정을 다시 보내기 전에 응답을 확인하세요."),
+        "queuedDraftsTitle": .text("대기 중인 메시지"),
+        "queuedDraftsCount": .format("대기 중인 메시지 %1$ld개"),
+        "queuedDraftsSessionNote": .text("대기 중인 메시지는 Conduit이 열려 있는 동안에만 유지됩니다. 응답이 끝나면 하나의 메시지로 함께 전송됩니다."),
+        "queuedDraftSendNow": .text("중지 후 보내기"),
+        "queuedDraftFileFailed": .text("업로드하지 못한 파일이 있습니다. 다시 시도하거나 제거하세요."),
+        "queuedDraftsSendFailed": .text("대기 중인 메시지를 보내지 못했습니다. 대기열에 그대로 남아 있습니다."),
+        "queuedDraftsHeldAfterFailure": .text("답변이 실패하여 대기열의 메시지가 기다리고 있습니다. 준비되면 보내세요."),
+        "queuedDraftsSending": .text("대기 중인 메시지를 보내는 중…"),
+        "queuedDraftStopFailed": .text("현재 응답을 중지하지 못했습니다. 메시지는 대기열에 그대로 있습니다."),
+        "queuedDraftRemoved": .text("대기열에서 제거됨"),
+        "queuedDraftUndo": .text("실행 취소"),
+        "removeFile": .text("파일 제거"),
+        "fileRemoved": .text("파일 제거됨"),
+        "hermesTurnRedirect": .text("방향 전환"),
+        "hermesTurnRedirectDetail": .text("진행 중인 턴의 방향을 지금 바꾸고 지금까지의 작업은 유지"),
+        "hermesTurnSteerDetail": .text("다음 단계 이후에 반영"),
+        "hermesTurnSteerMenuHint": .text("메뉴 열기: 조정 또는 방향 전환"),
+        "hermesQueueEditMovesLast": .text("편집한 메시지는 대기열 맨 뒤로 이동합니다."),
+        "hermesQueueEditStarted": .text("편집 내용이 저장되기 전에 그 메시지가 시작되었습니다. 입력한 내용은 메시지 입력란에 있습니다."),
+        "hermesQueueEditGone": .text("그 메시지가 더 이상 대기열에 없어 편집 내용이 저장되지 않았습니다. 입력한 내용은 메시지 입력란에 있습니다."),
+        "hermesQueueEditUnsupported": .text("Hermes가 그 메시지를 바꿀 수 없어 편집 내용이 저장되지 않았습니다. 입력한 내용은 메시지 입력란에 있습니다."),
+        "hermesQueueEditStartedCopy": .text("편집 내용이 저장되기 전에 그 메시지가 시작되었습니다. 입력한 내용은 여기에서 복사할 수 있습니다."),
+        "hermesQueueEditGoneCopy": .text("그 메시지가 더 이상 대기열에 없어 편집 내용이 저장되지 않았습니다. 입력한 내용은 여기에서 복사할 수 있습니다."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes가 그 메시지를 바꿀 수 없어 편집 내용이 저장되지 않았습니다. 입력한 내용은 여기에서 복사할 수 있습니다."),
+        "hermesQueueEditUnknown": .text("Hermes가 응답하지 않아 편집 내용이 저장되지 않았을 수 있습니다. 확실히 하려면 다시 저장하세요. 두 번 적용되지는 않습니다."),
+        "hermesQueueRemoveStarted": .text("그 메시지가 이미 시작되어 Hermes가 중지했습니다."),
+        "hermesQueueRemoveGone": .text("그 메시지는 더 이상 대기열에 없었습니다."),
+        "hermesQueueRemoveUnknown": .text("Hermes가 응답하지 않아 메시지가 제거되지 않았을 수 있습니다. 대기열에는 게이트웨이에 있는 내용이 표시됩니다."),
+        "reasoningEffort": .text("추론 수준"),
+        "reasoningEffortLow": .text("낮음"),
+        "reasoningEffortMedium": .text("중간"),
+        "reasoningEffortHigh": .text("높음"),
+        "reasoningEffortLight": .text("가볍게"),
+        "reasoningEffortModerate": .text("보통"),
+        "reasoningEffortDeep": .text("깊게"),
+        "reasoningEffortMinimal": .text("최소"),
+        "reasoningEffortExtraHigh": .text("매우 높음"),
+        "reasoningEffortMaximum": .text("최대"),
+        "reasoningEffortNone": .text("없음"),
+        "saved": .text("저장됨"),
+        "chatSettingsAppliedDescription": .text("이 채팅에는 저장된 설정이 있으며 모든 답변에 사용됩니다."),
+        "chatSettingsTurnOnAdvanced": .text("변경하려면 고급을 켜세요"),
+        "chatSettingsDescription": .text("이 설정은 이 채팅에만 적용됩니다. ‘내 기본값’으로 둔 항목은 설정의 기본값을 사용합니다."),
+        "chatSettingsSystemPrompt": .text("시스템 프롬프트"),
+        "chatSettingsSystemPromptEmptyNote": .text("비어 있는 프롬프트는 기본 프롬프트가 있어도 시스템 프롬프트를 전혀 보내지 않습니다. 기본값을 사용하려면 ‘내 기본값’을 선택하세요."),
+        "chatSettingsParameters": .text("매개변수"),
+        "chatSettingsInherit": .text("내 기본값"),
+        "chatSettingsModelDefault": .text("모델 기본값"),
+        "chatSettingsCustom": .text("사용자 지정"),
+        "chatSettingsResetAll": .text("모두 초기화"),
+        "chatSettingsOtherKept": .text("그 밖의 저장된 설정은 그대로 유지됩니다."),
+        "chatSettingsSystemPromptLocked": .text("이 계정은 시스템 프롬프트를 변경할 수 없습니다."),
+        "chatSettingsParametersLocked": .text("이 계정은 매개변수를 변경할 수 없습니다."),
+        "chatSettingsOwnerChanged": .text("계정 또는 채팅이 변경되었습니다. 설정을 다시 열고 다시 시도하세요."),
+        "chatSettingTemperature": .text("온도"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("빈도 페널티"),
+        "chatSettingPresencePenalty": .text("존재 페널티"),
+        "chatSettingMaxTokens": .text("최대 토큰 수"),
+        "chatSettingSeed": .text("시드"),
+        "chatSettingStop": .text("중지 시퀀스"),
+        "chatSettingFunctionCalling": .text("도구 호출"),
+        "chatSettingFunctionCallingNative": .text("네이티브"),
+        "chatSettingFunctionCallingLegacy": .text("레거시"),
+        "chatSettingResponseFormat": .text("응답 형식"),
+        "chatSettingErrorRequired": .text("값을 입력하세요."),
+        "chatSettingErrorRange": .format("%1$@에서 %2$@ 사이의 값을 입력하세요."),
+        "chatSettingErrorMinimum": .format("%1$@ 이상을 입력하세요."),
+        "chatSettingErrorNotJson": .text("json 같은 단어 또는 올바른 JSON 스키마를 입력하세요."),
+        "chatSettingErrorNotAChoice": .text("지원되는 값을 선택하세요."),
+        "enterSystemPrompt": .text("시스템 프롬프트 입력"),
+        "ollamaThinkingAutomatic": .text("자동"),
+        "chatSettingsStopHint": .text("내 기본값 (쉼표로 구분)"),
+        "chatSettingsUseYourDefault": .text("내 기본값 사용"),
+        "hermesContextWindow": .text("컨텍스트 창"),
+        "hermesContextUsed": .format("%2$@개 토큰 중 %1$@개"),
+        "hermesContextPercentFull": .format("%1$ld%% 사용 중"),
+        "hermesContextEstimatedNote": .text("추정치"),
+        "hermesContextRequestEstimate": .format("요청당 약 %1$@개 토큰"),
+        "hermesContextNoWindow": .text("이 연결은 컨텍스트 창을 보고하지 않습니다."),
+        "hermesContextBreakdown": .text("구성"),
+        "hermesContextSystemPrompt": .text("시스템 프롬프트"),
+        "hermesContextToolDefinitions": .text("도구 정의"),
+        "hermesContextSubagentDefinitions": .text("하위 에이전트 정의"),
+        "hermesContextConversation": .text("대화"),
+        "hermesContextTotals": .text("이 채팅의 누적"),
+        "hermesContextInput": .text("입력 토큰"),
+        "hermesContextOutput": .text("출력 토큰"),
+        "hermesContextReasoning": .text("추론 토큰"),
+        "hermesContextCacheRead": .text("캐시에서 읽음"),
+        "hermesContextCacheWrite": .text("캐시에 기록함"),
+        "hermesContextCacheHits": .text("캐시 적중"),
+        "hermesContextCalls": .text("모델 호출"),
+        "hermesContextCompactions": .text("압축 횟수"),
+        "hermesContextCost": .text("비용"),
+        "hermesContextCostEstimated": .text("비용(추정)"),
+        "hermesContextPlan": .text("요금제 사용량"),
+        "hermesContextGaugeDay": .text("오늘"),
+        "hermesContextGaugeWeek": .text("이번 주"),
+        "hermesContextGaugeMonth": .text("이번 달"),
+        "hermesContextGaugeTopTier": .text("최상위 모델"),
+        "hermesContextUsedPercent": .format("%1$ld%% 사용됨"),
+        "hermesContextResets": .format("초기화: %1$@"),
+        "hermesContextLeftOf": .format("%2$@ 중 %1$@ 남음"),
+        "hermesContextRenews": .format("갱신: %1$@"),
+        "hermesContextTopUp": .text("충전 크레딧"),
+        "hermesContextRateLimited": .text("속도 제한됨"),
+        "hermesContextRateLimitedUntil": .format("%1$@까지 속도 제한됨"),
+        "hermesContextUsageLevel": .format("이 모델의 사용량: %1$@"),
+        "hermesContextLevelFree": .text("무료"),
+        "hermesContextLevelLow": .text("낮음"),
+        "hermesContextLevelMedium": .text("보통"),
+        "hermesContextLevelTopTier": .text("최상위"),
+        "hermesContextCompactSection": .text("압축"),
+        "hermesContextCompactHint": .text("Hermes가 이전 메시지를 요약해 컨텍스트를 확보합니다. 최근 메시지는 그대로 유지됩니다."),
+        "hermesContextCompactFocus": .text("중점 주제(선택 사항)"),
+        "hermesContextCompactNow": .text("지금 압축"),
+        "hermesContextCompacted": .text("채팅을 압축했습니다."),
+        "hermesContextCompactedTokens": .format("토큰: 약 %1$@ → 약 %2$@"),
+        "hermesContextCompactedMessages": .format("메시지: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("아직 압축할 내용이 없습니다."),
+        "hermesContextCompactRefused": .text("그대로 두었습니다. 요약이 대체할 메시지보다 길어지기 때문입니다."),
+        "hermesContextCompactAborted": .text("압축에 실패했습니다. 메시지는 삭제되지 않았습니다."),
+        "hermesContextCompactPending": .text("아직 압축 중입니다. 완료되면 채팅이 새로 고쳐집니다."),
+        "hermesContextCompactBusy": .text("다른 압축이 진행 중입니다. 잠시 후 다시 시도하세요."),
+        "hermesContextCompactWait": .text("응답이 끝날 때까지 기다린 후 압축하세요."),
+        "hermesContextCompactFailed": .text("이 채팅을 압축하지 못했습니다. 다시 시도하세요."),
+        "hermesContextLoadFailed": .text("컨텍스트 및 사용량을 불러오지 못했습니다."),
+        "savedRecording": .text("저장된 녹음"),
+        "transcribeOnServer": .text("서버에서 텍스트로 변환"),
+        "transcribeOnDevice": .text("기기에서 텍스트로 변환"),
+        "exportRecording": .text("녹음 내보내기"),
+        "recordingDiscard": .text("녹음 삭제"),
+        "recordingDiscardConfirmation": .text("이 녹음을 삭제하시겠습니까?"),
+        "recordingExportFailed": .text("이 녹음을 내보내지 못했습니다. 다시 시도하세요."),
+        "recordingTranscriptionFailed": .text("텍스트 변환에 실패했습니다. 녹음은 저장되었습니다."),
+        "recordingDiscardFailed": .text("이 녹음을 삭제하지 못했습니다. 다시 시도하세요."),
+        "recordingCaptureInterrupted": .text("녹음이 중단되었습니다. 저장된 오디오가 완전하지 않을 수 있습니다."),
+        "transcribeOnDeviceNeedsNewerIos": .text("iOS 26 이상이 필요합니다"),
+        "transcribeOnDeviceLanguageNotSupported": .text("이 언어에서는 사용할 수 없습니다"),
+        "transcribeOnDeviceNotAvailable": .text("이 기기에서는 사용할 수 없습니다"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("설정에서 Conduit의 음성 인식이 꺼져 있습니다"),
       ])
     case "nl":
       return (.oneOther, [
@@ -344,6 +3473,7 @@ extension ConduitStrings {
         "shareChat": .text("Chat delen"),
         "rename": .text("Hernoemen"),
         "generateTitle": .text("Titel genereren"),
+        "markAsRead": .text("Markeren als gelezen"),
         "markAsUnread": .text("Markeren als ongelezen"),
         "libreChatDuplicateChat": .text("Chat dupliceren"),
         "move": .text("Verplaatsen"),
@@ -370,6 +3500,452 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("De chat kon niet worden gekopieerd. Controleer je verbinding en probeer het opnieuw."),
         "generateTitleNone": .text("De server heeft geen titel voor deze chat gemaakt. Mogelijk staat het genereren van titels uit."),
         "generateTitleFailed": .text("Kan geen titel genereren. Probeer het opnieuw."),
+        "sidebarChatsTab": .text("Chats"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Notities"),
+        "sidebarTerminalTab": .text("Terminal"),
+        "sidebarChannelsTab": .text("Kanalen"),
+        "sidebarSyncingChats": .text("Chats synchroniseren"),
+        "settingsTitle": .text("Instellingen"),
+        "newChat": .text("Nieuwe chat"),
+        "pinned": .text("Vastgepind"),
+        "folders": .text("Mappen"),
+        "recent": .text("Recent"),
+        "sharedBadge": .text("Gedeeld"),
+        "noConversationsYet": .text("Nog geen gesprekken"),
+        "account": .text("Account"),
+        "chatListSectionExpanded": .text("Uitgevouwen"),
+        "chatListSectionCollapsed": .text("Ingevouwen"),
+        "searchConversations": .text("Gesprekken zoeken..."),
+        "close": .text("Sluiten"),
+        "archive": .text("Archiveren"),
+        "back": .text("Terug"),
+        "hermesConversationsTitle": .text("Gesprekken"),
+        "hermesNoConversationsMessage": .text("Nog geen gesprekken"),
+        "hermesConversationsLoadError": .text("Kan Hermes-gesprekken niet laden.\nControleer de verbinding in Instellingen → Hermes Agent."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 geplande uitvoering verborgen", .other: "%1$ld geplande uitvoeringen verborgen"])]),
+        "hermesShowScheduledRunsAction": .text("Tonen"),
+        "hermesArchivedLoadError": .text("Gearchiveerde chats konden niet worden geladen."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("Deze Hermes-verbinding kan niet in chats zoeken, dus alleen chattitels worden doorzocht."),
+        "hermesSearchTitlesOnlyUnreachable": .text("Hermes-zoeken is nu niet bereikbaar, dus alleen de titels van al geladen chats worden doorzocht."),
+        "hermesSessionUntitled": .text("Naamloos gesprek"),
+        "hermesSessionHide": .text("Verbergen"),
+        "hermesSessionHiddenNotice": .text("Chat verborgen. Je vindt hem onder Verborgen chats in de Hermes-instellingen."),
+        "hermesSessionFork": .text("Afsplitsen"),
+        "hermesSessionForkFailed": .text("Het gesprek kon niet worden afgesplitst."),
+        "hermesSessionRenameTitle": .text("Gesprek hernoemen"),
+        "hermesSessionNameHint": .text("Naam van gesprek"),
+        "hermesSessionRenameFailed": .text("Het gesprek kon niet worden hernoemd."),
+        "hermesSessionDeleteTitle": .text("Gesprek verwijderen"),
+        "hermesSessionDeleteMessage": .text("Dit Hermes-gesprek verwijderen? Dit kan niet ongedaan worden gemaakt."),
+        "hermesSessionDeleteFailed": .text("Het gesprek kon niet worden verwijderd."),
+        "hermesSessionUpdateFailed": .text("Deze chat kon niet worden bijgewerkt. Probeer het opnieuw."),
+        "hermesScheduledAgentsTitle": .text("Geplande agents"),
+        "hermesSchedulesLoading": .text("Planningen laden…"),
+        "hermesSchedulesUnavailable": .text("Planningen niet beschikbaar"),
+        "hermesNoSchedulesYet": .text("Geen planningen"),
+        "hermesSchedulesSummary": .plural("%1$ld actief · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 planning", .other: "%2$ld planningen"])]),
+        "hermesBotsTitle": .text("Bots"),
+        "loadingShort": .text("Laden"),
+        "moveFolder": .text("Map verplaatsen"),
+        "topLevel": .text("Bovenste niveau"),
+        "deleteFolderTitle": .text("Map verwijderen"),
+        "deleteFolderMessage": .text("Deze map en zijn toewijzingen worden verwijderd."),
+        "failedToRenameFolder": .text("Kan map niet hernoemen"),
+        "failedToMoveFolder": .text("Kan map niet verplaatsen"),
+        "failedToDeleteFolder": .text("Kan map niet verwijderen"),
+        "hermesSwitchConnectionTitle": .text("Verbinding wisselen"),
+        "hermesSwitchConnectionFailed": .text("Kan niet overschakelen naar deze verbinding."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Niet versleuteld"),
+        "hermesRoomsTitle": .text("Ruimtes"),
+        "hermesRoomNew": .text("Nieuwe ruimte"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
+        "yesterday": .text("Gisteren"),
+        "hermesRoomWorking": .text("bezig"),
+        "hermesRoomNeedsYou": .text("Wacht op je antwoord"),
+        "sidebarButtonLabel": .text("Zijbalk"),
+        "chooseModel": .text("Model kiezen"),
+        "more": .text("Meer"),
+        "readOnly": .text("Alleen-lezen"),
+        "temporaryChat": .text("Tijdelijke chat"),
+        "nativeChatPageStepAside": .text("Openen in de standaard chatpagina"),
+        "nativeChatPageSelectText": .text("Tekst selecteren"),
+        "nativeChatPageFormula": .text("Formule"),
+        "nativeChatPageDiagram": .text("Diagram"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bron", .other: "%1$ld bronnen"])]),
+        "nativeChatPageLoadFailed": .text("Deze chat kon niet worden geladen."),
+        "nativeChatPageNotSent": .text("Niet verzonden"),
+        "nativeChatPageOpensStandardPage": .text("Opent de standaard chatpagina."),
+        "done": .text("Gereed"),
+        "markdownDetailsGroupUnnamedTool": .text("tool"),
+        "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
+        "thinkingElapsedSeconds": .format("%1$ld s"),
+        "copy": .text("Kopiëren"),
+        "copied": .text("Gekopieerd"),
+        "shareSystemSheet": .text("Delen…"),
+        "thinking": .text("Denken..."),
+        "thoughtForDuration": .format("Dacht %1$@"),
+        "thoughts": .text("Gedachten"),
+        "toolCallUsed": .format("%1$@ gebruikt"),
+        "toolCallRunning": .format("%1$@ wordt uitgevoerd…"),
+        "codeInterpreter": .text("Code-interpreter"),
+        "codeExecutionTitle": .text("Code-uitvoering"),
+        "output": .text("Uitvoer"),
+        "toolCallInput": .text("Invoer"),
+        "scrollToBottom": .text("Naar beneden scrollen"),
+        "chatShowEarlier": .text("Eerdere tonen"),
+        "chatShowEarlierFailed": .text("Eerdere berichten konden niet worden geladen. Probeer het opnieuw."),
+        "embedPreviewTitle": .text("Ingesloten voorvertoning"),
+        "chatComparisonTabsLabel": .text("Modelreacties"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Model"),
+        "chatComparisonSlotFailed": .text("Mislukt"),
+        "chatComparisonStopAnswerAction": .text("Deze reactie stoppen"),
+        "chatStopResponseFailed": .text("Kon dit antwoord niet stoppen."),
+        "chatMergedResponseTitle": .text("Samengevoegd antwoord"),
+        "chatMergeResponsesAction": .text("Antwoorden samenvoegen"),
+        "chatMergeStopAction": .text("Samenvoegen stoppen"),
+        "chatMergeChooseDescription": .text("Kies de reacties die je wilt samenvoegen. Kies er minstens twee; de originelen blijven zoals ze zijn."),
+        "chatMergeErrorUnavailable": .text("Deze server kan antwoorden niet samenvoegen."),
+        "chatMergeErrorFailed": .text("Het samenvoegen van de reacties is mislukt. De oorspronkelijke reacties zijn ongewijzigd."),
+        "chatMergeErrorNotMergeable": .text("Elke reactie moet met tekst eindigen voordat ze kunnen worden samengevoegd."),
+        "chatMergeErrorOwnerChanged": .text("Het account of de chat is gewijzigd, dus het samenvoegen is gestopt."),
+        "chatCompareModelsAction": .text("Modellen vergelijken"),
+        "chatCompareModelsDescription": .text("Stuur naar twee modellen en vergelijk de reacties."),
+        "chatCompareNeedsMessage": .text("Typ eerst een bericht"),
+        "chatCompareFirstModel": .text("Eerste model"),
+        "chatCompareSecondModel": .text("Tweede model"),
+        "chatCompareChooseModel": .text("Kies een model"),
+        "chatCompareStart": .text("Vergelijken"),
+        "chatCompareErrorUnavailable": .text("Modellen vergelijken is niet beschikbaar in deze chat."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ is niet beschikbaar op deze server.", .other: "%1$@ zijn niet beschikbaar op deze server."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ kan geen afbeeldingen lezen. Verwijder de afbeelding of kies een ander model.", .other: "%1$@ kunnen geen afbeeldingen lezen. Verwijder de afbeelding of kies andere modellen."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ kan de geselecteerde terminal niet gebruiken. Schakel de terminal uit of kies een ander model.", .other: "%1$@ kunnen de geselecteerde terminal niet gebruiken. Schakel de terminal uit of kies andere modellen."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ kan de code-interpreter niet uitvoeren. Schakel de interpreter uit of kies een ander model.", .other: "%1$@ kunnen de code-interpreter niet uitvoeren. Schakel de interpreter uit of kies andere modellen."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Deze chat slaat een redeneerniveau op dat %1$@ niet kan gebruiken. Verwijder het in de chatinstellingen of kies een ander model.", .other: "Deze chat slaat een redeneerniveau op dat %1$@ niet kunnen gebruiken. Verwijder het in de chatinstellingen of kies andere modellen."])]),
+        "chatCompareErrorEffortPicker": .text("De gekozen modellen hebben verschillende redeneerniveaus nodig. Stel voor beide hetzelfde niveau in of kies andere modellen."),
+        "chatCompareModelPair": .format("%1$@ en %2$@"),
+        "failedToLoadModels": .text("Kan modellen niet laden"),
+        "embedPreviewDescription": .text("Laad de ingesloten voorvertoning wanneer je die nodig hebt."),
+        "toolCallEmbeddedOutput": .text("Ingesloten uitvoer"),
+        "toolCallEmbeddedOutputDescription": .text("De voorvertoning van de ingesloten uitvoer wordt op verzoek geladen."),
+        "openPreview": .text("Voorvertoning openen"),
+        "embedLoadFailed": .text("Kan ingesloten inhoud niet laden."),
+        "embedLoadFailedWithStatus": .format("Kan ingesloten inhoud niet laden (HTTP %1$ld)."),
+        "contextCompacted": .text("Context gecomprimeerd"),
+        "compactingContext": .text("Context wordt gecomprimeerd…"),
+        "contextCompactionFailed": .text("Comprimeren van context mislukt"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 bestand gewijzigd", .other: "%1$ld bestanden gewijzigd"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Nog 1 bestand", .other: "Nog %1$ld bestanden"])]),
+        "hermesDiffUnnamedFile": .text("Gewijzigd bestand"),
+        "hermesDiffLineCounts": .format("Regels toegevoegd: %1$ld, verwijderd: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Toegevoegd: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Verwijderd: %1$@"),
+        "chatQueuedOfflineTitle": .text("Offline in wachtrij"),
+        "chatQueuedPendingTitle": .text("In wachtrij voor verzending"),
+        "chatQueuedFailedTitle": .text("Verzenden mislukt"),
+        "chatQueuedPendingMessage": .text("Conduit start deze reactie zodra synchronisatie wordt uitgevoerd."),
+        "chatQueuedOfflineMessage": .text("Deze reactie start wanneer de server bereikbaar is."),
+        "chatQueuedFailedMessage": .text("Probeer de reactie in de wachtrij opnieuw of annuleer deze."),
+        "retryWithoutReasoningEffort": .text("Opnieuw proberen zonder redeneerniveau"),
+        "reasoningEffortClearIncomplete": .text("Het redeneerniveau kon niet volledig worden gewist — deze poging gaat zonder dit niveau verder."),
+        "chatHeldMessageWaiting": .text("Wacht tot het huidige antwoord klaar is"),
+        "directModelToolsUnsupported": .text("Dit model kan geen hulpmiddelen gebruiken en kan dus niet op het web zoeken. Zet webzoeken en alle hulpmiddelen uit en probeer het opnieuw."),
+        "heldReplyStillRunning": .text("De server werkt nog aan dit antwoord. Open deze chat later opnieuw om het te zien."),
+        "channelSendError": .text("Bericht kon niet worden verzonden"),
+        "tetherRelayInterrupted": .text("De verbinding met je apparaat is onderbroken. De bewerking kan toch zijn voltooid, dus controleer dat voordat je het opnieuw probeert."),
+        "tetherRelayUnavailable": .text("Je apparaat is nu niet bereikbaar via Tether. Controleer of Tether erop draait."),
+        "tetherRelayBusy": .text("Je apparaat is via Tether bezig met andere verzoeken. Probeer het opnieuw als die klaar zijn."),
+        "markdownDetailsGroupPendingTitle": .format("Verkennen %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Verkend %1$@"),
+        "markdownDetailsUntitled": .text("Details"),
+        "code": .text("Code"),
+        "nextLabel": .text("Volgende"),
+        "previousLabel": .text("Vorige"),
+        "file": .text("Bestand"),
+        "unableToLoadImage": .text("Kan afbeelding niet laden"),
+        "you": .text("Jij"),
+        "messageHintText": .text("Vraag Conduit"),
+        "send": .text("Verzenden"),
+        "stopGenerating": .text("Stop met genereren"),
+        "voiceCallTitle": .text("Spraakoproep"),
+        "attachments": .text("Bijlagen"),
+        "dictation": .text("Dicteren"),
+        "stopRecording": .text("Opname stoppen"),
+        "recordingAudio": .text("Opnemen..."),
+        "transcribingAudio": .text("Transcriberen..."),
+        "webPage": .text("Webpagina"),
+        "attachWebpageDescription": .text("Plak een URL om de inhoud in de chat op te nemen."),
+        "webpageUrlLabel": .text("Webpagina-URL"),
+        "attach": .text("Bijvoegen"),
+        "nativeChatPageRemoveAttachment": .text("Verwijderen"),
+        "photo": .text("Foto"),
+        "attachmentLabel": .text("Bijlage"),
+        "nativeChatPageAttachmentWaiting": .text("Wacht op uploaden"),
+        "nativeChatPageAttachmentUploading": .text("Bezig met uploaden"),
+        "nativeChatPageTrayChanged": .text("De bijlagen zijn gewijzigd. Controleer ze en verstuur opnieuw."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Een gekozen bestand kon niet worden bijgevoegd.", .other: "%1$ld gekozen bestanden konden niet worden bijgevoegd."])]),
+        "nativeChatPageContextNotOffered": .text("Dit model kan geen webpagina’s of kennis ontvangen. Verwijder ze en verstuur opnieuw."),
+        "queuedDraftUploading": .text("Wachten tot een bestand is geüpload"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes neemt alleen bestanden aan in zijn eigen chats."),
+        "hermesFilesOnlyForHermesModels": .text("Bestanden die voor Hermes zijn toegevoegd, gaan alleen naar Hermes. Kies een Hermes-model of verwijder ze."),
+        "regenerate": .text("Opnieuw genereren"),
+        "noModelsAvailable": .text("Geen modellen beschikbaar"),
+        "chatDataControlsResponseRunning": .text("Er loopt nog een reactie. Stop die en probeer het opnieuw."),
+        "finishDirectSetup": .text("Beginnen met chatten"),
+        "libreChatTemporaryChatOff": .text("LibreChat bewaart elke chat. Zet tijdelijke chat uit om te verzenden."),
+        "edit": .text("Bewerken"),
+        "nativeChatPageEditing": .text("Bewerken"),
+        "deleteMessagesTitle": .text("Berichten verwijderen"),
+        "deleteMessagesMessage": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 bericht verwijderen?", .other: "%1$ld berichten verwijderen?"])]),
+        "ttsListen": .text("Luisteren"),
+        "ttsStop": .text("Stoppen"),
+        "usageInfo": .text("Info"),
+        "usageInfoTitle": .text("Antwoordstatistieken"),
+        "usageIncomplete": .text("Sommige stappen hebben geen gebruik gemeld, dus deze cijfers kunnen te laag zijn."),
+        "usageContextWindow": .text("Contextvenster"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ van %3$@"),
+        "usageTokenGeneration": .text("Tokengeneratie"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld tokens"),
+        "usagePromptEval": .text("Promptverwerking"),
+        "usageReasoningTokens": .text("Redeneertokens"),
+        "usageTotalTokens": .text("Totaal tokens"),
+        "usageTotalDuration": .text("Totale duur"),
+        "usageSecondsFormat": .format("%1$@s"),
+        "usageQueueTime": .text("Wachttijd"),
+        "usageLoadDuration": .text("Modellaadtijd"),
+        "personalToolSettings": .text("Gereedschapsinstellingen"),
+        "personalToolSettingsUnavailable": .text("Jouw instellingen zijn niet beschikbaar voor dit item."),
+        "personalToolSettingsOwnerChanged": .text("Het ingelogde account is gewijzigd, dus er is niets opgeslagen. Open de instellingen opnieuw om door te gaan."),
+        "personalToolSettingsInvalid": .text("De server heeft deze waarden niet geaccepteerd."),
+        "personalToolSettingsSaved": .text("Gereedschapsinstellingen opgeslagen"),
+        "personalToolSettingsLoadFailed": .text("Kan gereedschapsinstellingen niet laden."),
+        "personalToolSettingsSaveFailed": .text("Kan gereedschapsinstellingen niet opslaan."),
+        "workspaceToolValvesEmpty": .text("Geen kleppen"),
+        "workspaceValveRequired": .text("verplicht"),
+        "workspaceValveDefault": .text("Standaard"),
+        "workspaceValveCustom": .text("Aangepast"),
+        "workspaceValveNone": .text("Geen"),
+        "workspaceValveEnabled": .text("Ingeschakeld"),
+        "workspaceValveDisabled": .text("Uitgeschakeld"),
+        "workspaceEditorDiscardTitle": .text("Wijzigingen weggooien?"),
+        "workspaceEditorDiscardMessage": .text("Je niet-opgeslagen wijzigingen gaan verloren."),
+        "workspaceEditorDiscardConfirm": .text("Weggooien"),
+        "workspaceEditorKeepEditing": .text("Verder bewerken"),
+        "chatSettingErrorNotANumber": .text("Voer een getal in."),
+        "chatSettingErrorNotAWholeNumber": .text("Voer een geheel getal in."),
+        "directMcpContentTitle": .text("MCP-inhoud"),
+        "directMcpContentServer": .text("MCP-server"),
+        "directMcpContentSearch": .text("Prompts en bronnen zoeken"),
+        "directMcpContentPrompts": .text("Prompts"),
+        "directMcpContentResources": .text("Bronnen"),
+        "directMcpContentEmpty": .text("Deze server heeft geen prompts of bronnen."),
+        "directMcpContentNoMatches": .text("Geen overeenkomende prompts of bronnen."),
+        "directMcpContentLoadFailed": .text("Kan geen inhoud laden van deze MCP-server."),
+        "directMcpContentRefresh": .text("MCP-inhoud vernieuwen"),
+        "directMcpContentInsert": .text("Invoegen"),
+        "directMcpContentPromptHeading": .format("MCP-prompt van %1$@: %2$@"),
+        "directMcpContentResourceHeading": .format("MCP-bron van %1$@: %2$@"),
+        "directMcpContentRoleUser": .text("Gebruiker"),
+        "directMcpContentRoleAssistant": .text("Assistent"),
+        "directMcpContentRoleSystem": .text("Systeem"),
+        "directMcpContentRequestFailed": .text("Kan deze MCP-inhoud niet laden. Probeer het opnieuw."),
+        "directMcpContentUnsupported": .text("Dit item is binair of wordt niet ondersteund. Kies een tekstprompt of tekstbron."),
+        "directMcpContentChanged": .text("Dit item is op de server gewijzigd. Vernieuw en kies het opnieuw."),
+        "directMcpContentTooLarge": .text("Deze inhoud is te groot om in te voegen."),
+        "directMcpContentComposerTooLarge": .text("Het concept en deze inhoud overschrijden samen de berichtlimiet van 256 KiB. Maak het concept of de inhoud korter en probeer het opnieuw."),
+        "directMcpContentLoading": .text("MCP-inhoud laden…"),
+        "requiredFieldHelper": .text("Verplicht veld"),
+        "continueAction": .text("Doorgaan"),
+        "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld teken", .other: "%1$ld tekens"])]),
+        "attachmentOwnerChanged": .text("De chat, het account of het model is gewijzigd terwijl je koos. Er is niets bijgevoegd."),
+        "saveChat": .text("Chat opslaan"),
+        "chatSaved": .text("Chat opgeslagen in geschiedenis"),
+        "temporaryChatTooltip": .text("Deze chat verschijnt niet in de geschiedenis"),
+        "chatSaveFailed": .text("Chat opslaan mislukt"),
+        "computerTitle": .text("Computer"),
+        "enabled": .text("Aan"),
+        "chatExportAction": .text("Chat exporteren"),
+        "chatExportJson": .text("Back-up (JSON)"),
+        "chatExportMarkdown": .text("Transcript (Markdown)"),
+        "chatExportFailed": .text("De chat kon niet worden geëxporteerd."),
+        "chatExportUnsentNote": .text("Dit omvat wijzigingen die de server nog niet heeft ontvangen."),
+        "chatExportPreparing": .text("Export voorbereiden…"),
+        "chatBranchWaitForResponse": .text("Wacht tot dit antwoord klaar is."),
+        "copyLink": .text("Link kopiëren"),
+        "updateAndCopyLink": .text("Bijwerken en link kopiëren"),
+        "chatShareAudience": .text("Wie heeft toegang"),
+        "chatShareAudienceDescription": .text("Kies wie deze chat kan openen"),
+        "shareChatDeleteLink": .text("Deze link verwijderen"),
+        "shareChatDeleteAndCreate": .text("Verwijdert de huidige link zodat je een nieuwe kunt maken."),
+        "shareChatExisting": .text("Je hebt deze chat al eerder gedeeld."),
+        "shareChatDescription": .text("Berichten die je na het maken van je link verstuurt, worden niet gedeeld. Gebruikers met de URL kunnen de gedeelde chat bekijken."),
+        "sharedChatCopied": .text("URL van gedeelde chat gekopieerd naar klembord."),
+        "sharedLinkDeleted": .text("Link naar gedeelde chat verwijderd"),
+        "chatShareFailed": .text("Chat delen mislukt"),
+        "deleteSharedLinkFailed": .text("Gedeelde link verwijderen mislukt"),
+        "chatSettingsTitle": .text("Chatinstellingen"),
+        "chatSettingsApplied": .text("Chatinstellingen toegepast"),
+        "hermesContextUsage": .text("Context en gebruik"),
+        "libraryAccessOnlyPeopleAdded": .text("Alleen toegevoegde personen"),
+        "libraryAccessEveryoneOnServer": .text("Iedereen op deze server"),
+        "libraryAccessAnyoneWithLink": .text("Iedereen met de link"),
+        "resourceSharingLoadFailed": .text("Kon niet laden wie toegang heeft."),
+        "chatShareUnavailableOnDevice": .text("Deze chat staat op dit apparaat, dus er is geen link om te delen."),
+        "chatShareUnavailableTemporary": .text("Een tijdelijke chat wordt niet opgeslagen, dus er is geen link om te delen."),
+        "chatShareUnavailableHermes": .text("Hermes-chats hebben geen links om te delen."),
+        "chatShareUnavailableReadOnly": .text("Deze chat is van iemand anders, dus je kunt hem niet delen."),
+        "queueDraftAction": .text("In wachtrij"),
+        "hermesTurnSteer": .text("Bijsturen"),
+        "hermesTurnSendNext": .text("Volgende verzenden"),
+        "hermesSteerUncertain": .text("Hermes heeft je bijsturing niet bevestigd. Controleer het antwoord voordat je je bijsturing opnieuw verzendt."),
+        "queuedDraftsTitle": .text("Berichten in de wachtrij"),
+        "queuedDraftsCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bericht in de wachtrij", .other: "%1$ld berichten in de wachtrij"])]),
+        "queuedDraftsSessionNote": .text("Berichten in de wachtrij blijven alleen bewaard zolang Conduit open is. Zodra het antwoord klaar is, worden ze samen als één bericht verzonden."),
+        "queuedDraftSendNow": .text("Stoppen en verzenden"),
+        "queuedDraftFileFailed": .text("Een bestand is niet geüpload. Probeer het opnieuw of verwijder het."),
+        "queuedDraftsSendFailed": .text("De berichten in de wachtrij konden niet worden verzonden. Ze blijven in de wachtrij staan."),
+        "queuedDraftsHeldAfterFailure": .text("Het antwoord is mislukt, dus je berichten in de wachtrij wachten. Stuur ze wanneer je klaar bent."),
+        "queuedDraftsSending": .text("Berichten uit de wachtrij verzenden…"),
+        "queuedDraftStopFailed": .text("Kon het huidige antwoord niet stoppen. Je bericht staat nog in de wachtrij."),
+        "queuedDraftRemoved": .text("Uit de wachtrij verwijderd"),
+        "queuedDraftUndo": .text("Ongedaan maken"),
+        "removeFile": .text("Bestand verwijderen"),
+        "fileRemoved": .text("Bestand verwijderd"),
+        "hermesTurnRedirect": .text("Omleiden"),
+        "hermesTurnRedirectDetail": .text("De lopende beurt nu een andere kant op sturen, met behoud van het werk"),
+        "hermesTurnSteerDetail": .text("Na de volgende stap"),
+        "hermesTurnSteerMenuHint": .text("Opent een menu: Bijsturen of Omleiden"),
+        "hermesQueueEditMovesLast": .text("Een bewerkt bericht gaat naar het einde van de wachtrij."),
+        "hermesQueueEditStarted": .text("Dat bericht begon voordat je bewerking was opgeslagen. Je woorden staan in het berichtveld."),
+        "hermesQueueEditGone": .text("Dat bericht stond niet meer in de wachtrij, dus je bewerking is niet opgeslagen. Je woorden staan in het berichtveld."),
+        "hermesQueueEditUnsupported": .text("Hermes kan dat bericht niet wijzigen, dus je bewerking is niet opgeslagen. Je woorden staan in het berichtveld."),
+        "hermesQueueEditStartedCopy": .text("Dat bericht begon voordat je bewerking was opgeslagen. Kopieer je woorden hier."),
+        "hermesQueueEditGoneCopy": .text("Dat bericht stond niet meer in de wachtrij, dus je bewerking is niet opgeslagen. Kopieer je woorden hier."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes kan dat bericht niet wijzigen, dus je bewerking is niet opgeslagen. Kopieer je woorden hier."),
+        "hermesQueueEditUnknown": .text("Hermes antwoordde niet, dus je bewerking is misschien niet opgeslagen. Sla opnieuw op om zeker te zijn; ze wordt niet twee keer uitgevoerd."),
+        "hermesQueueRemoveStarted": .text("Dat bericht was al begonnen, dus Hermes heeft het gestopt."),
+        "hermesQueueRemoveGone": .text("Dat bericht stond niet meer in de wachtrij."),
+        "hermesQueueRemoveUnknown": .text("Hermes antwoordde niet, dus het bericht is misschien niet verwijderd. De wachtrij toont wat de gateway heeft."),
+        "reasoningEffort": .text("Redeneerniveau"),
+        "reasoningEffortLow": .text("Laag"),
+        "reasoningEffortMedium": .text("Gemiddeld"),
+        "reasoningEffortHigh": .text("Hoog"),
+        "reasoningEffortLight": .text("Licht"),
+        "reasoningEffortModerate": .text("Gemiddeld"),
+        "reasoningEffortDeep": .text("Diep"),
+        "reasoningEffortMinimal": .text("Minimaal"),
+        "reasoningEffortExtraHigh": .text("Extra hoog"),
+        "reasoningEffortMaximum": .text("Maximaal"),
+        "reasoningEffortNone": .text("Geen"),
+        "saved": .text("Opgeslagen"),
+        "chatSettingsAppliedDescription": .text("Deze chat heeft opgeslagen instellingen, die bij elk antwoord worden gebruikt."),
+        "chatSettingsTurnOnAdvanced": .text("Zet Geavanceerd aan om ze te wijzigen"),
+        "chatSettingsDescription": .text("Deze instellingen gelden alleen voor deze chat. Alles wat op ‘Jouw standaard’ staat, gebruikt de standaardwaarde uit je instellingen."),
+        "chatSettingsSystemPrompt": .text("Systeemprompt"),
+        "chatSettingsSystemPromptEmptyNote": .text("Een lege prompt stuurt helemaal geen systeemprompt mee, ook als je een standaardprompt hebt. Kies ‘Jouw standaard’ om je standaard te gebruiken."),
+        "chatSettingsParameters": .text("Parameters"),
+        "chatSettingsInherit": .text("Jouw standaard"),
+        "chatSettingsModelDefault": .text("Modelstandaard"),
+        "chatSettingsCustom": .text("Aangepast"),
+        "chatSettingsResetAll": .text("Alles resetten"),
+        "chatSettingsOtherKept": .text("Andere opgeslagen instellingen blijven ongewijzigd."),
+        "chatSettingsSystemPromptLocked": .text("Je account mag de systeemprompt niet wijzigen."),
+        "chatSettingsParametersLocked": .text("Je account mag parameters niet wijzigen."),
+        "chatSettingsOwnerChanged": .text("Het account of de chat is gewijzigd. Open de instellingen opnieuw en probeer het nog eens."),
+        "chatSettingTemperature": .text("Temperatuur"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Frequentiestraf"),
+        "chatSettingPresencePenalty": .text("Aanwezigheidsstraf"),
+        "chatSettingMaxTokens": .text("Max. tokens"),
+        "chatSettingSeed": .text("Seed"),
+        "chatSettingStop": .text("Stopreeksen"),
+        "chatSettingFunctionCalling": .text("Tool-aanroep"),
+        "chatSettingFunctionCallingNative": .text("Systeemeigen"),
+        "chatSettingFunctionCallingLegacy": .text("Verouderd"),
+        "chatSettingResponseFormat": .text("Antwoordformaat"),
+        "chatSettingErrorRequired": .text("Voer een waarde in."),
+        "chatSettingErrorRange": .format("Voer een waarde van %1$@ tot %2$@ in."),
+        "chatSettingErrorMinimum": .format("Voer %1$@ of meer in."),
+        "chatSettingErrorNotJson": .text("Voer een woord zoals json of een geldig JSON-schema in."),
+        "chatSettingErrorNotAChoice": .text("Kies een ondersteunde waarde."),
+        "enterSystemPrompt": .text("Voer systeemprompt in"),
+        "ollamaThinkingAutomatic": .text("Automatisch"),
+        "chatSettingsStopHint": .text("Jouw standaard (gescheiden door komma's)"),
+        "chatSettingsUseYourDefault": .text("Jouw standaard gebruiken"),
+        "hermesContextWindow": .text("Contextvenster"),
+        "hermesContextUsed": .format("%1$@ van %2$@ tokens"),
+        "hermesContextPercentFull": .format("%1$ld%% vol"),
+        "hermesContextEstimatedNote": .text("Geschat"),
+        "hermesContextRequestEstimate": .format("Ongeveer %1$@ tokens per verzoek"),
+        "hermesContextNoWindow": .text("Deze verbinding meldt het contextvenster niet."),
+        "hermesContextBreakdown": .text("Waarmee het gevuld is"),
+        "hermesContextSystemPrompt": .text("Systeemprompt"),
+        "hermesContextToolDefinitions": .text("Tooldefinities"),
+        "hermesContextSubagentDefinitions": .text("Subagentdefinities"),
+        "hermesContextConversation": .text("Gesprek"),
+        "hermesContextTotals": .text("Deze chat tot nu toe"),
+        "hermesContextInput": .text("Invoertokens"),
+        "hermesContextOutput": .text("Uitvoertokens"),
+        "hermesContextReasoning": .text("Redeneertokens"),
+        "hermesContextCacheRead": .text("Uit cache gelezen"),
+        "hermesContextCacheWrite": .text("Naar cache geschreven"),
+        "hermesContextCacheHits": .text("Cachetreffers"),
+        "hermesContextCalls": .text("Modelaanroepen"),
+        "hermesContextCompactions": .text("Compacties"),
+        "hermesContextCost": .text("Kosten"),
+        "hermesContextCostEstimated": .text("Kosten (geschat)"),
+        "hermesContextPlan": .text("Abonnementsgebruik"),
+        "hermesContextGaugeDay": .text("Vandaag"),
+        "hermesContextGaugeWeek": .text("Deze week"),
+        "hermesContextGaugeMonth": .text("Deze maand"),
+        "hermesContextGaugeTopTier": .text("Topmodellen"),
+        "hermesContextUsedPercent": .format("%1$ld%% gebruikt"),
+        "hermesContextResets": .format("Reset: %1$@"),
+        "hermesContextLeftOf": .format("%1$@ van %2$@ over"),
+        "hermesContextRenews": .format("Verlengt: %1$@"),
+        "hermesContextTopUp": .text("Opgewaardeerd tegoed"),
+        "hermesContextRateLimited": .text("Snelheidslimiet bereikt"),
+        "hermesContextRateLimitedUntil": .format("Snelheidslimiet tot %1$@"),
+        "hermesContextUsageLevel": .format("Verbruik van dit model: %1$@"),
+        "hermesContextLevelFree": .text("gratis"),
+        "hermesContextLevelLow": .text("laag"),
+        "hermesContextLevelMedium": .text("gemiddeld"),
+        "hermesContextLevelTopTier": .text("hoogste"),
+        "hermesContextCompactSection": .text("Compactie"),
+        "hermesContextCompactHint": .text("Hermes vat oudere berichten samen om context vrij te maken. Recente berichten blijven ongewijzigd."),
+        "hermesContextCompactFocus": .text("Focus op (optioneel)"),
+        "hermesContextCompactNow": .text("Nu compacteren"),
+        "hermesContextCompacted": .text("Chat gecompacteerd."),
+        "hermesContextCompactedTokens": .format("Tokens: ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Berichten: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Nog niets om te compacteren."),
+        "hermesContextCompactRefused": .text("Ongewijzigd gelaten: een samenvatting zou langer zijn dan de berichten die ze vervangt."),
+        "hermesContextCompactAborted": .text("Compacteren mislukt. Er zijn geen berichten verwijderd."),
+        "hermesContextCompactPending": .text("Nog bezig met compacteren. De chat wordt vernieuwd als het klaar is."),
+        "hermesContextCompactBusy": .text("Er loopt al een andere compactie. Probeer het zo opnieuw."),
+        "hermesContextCompactWait": .text("Wacht tot het antwoord klaar is en compacteer dan."),
+        "hermesContextCompactFailed": .text("Kan deze chat niet compacteren. Probeer het opnieuw."),
+        "hermesContextLoadFailed": .text("Kan context en gebruik niet laden."),
+        "savedRecording": .text("Opgeslagen opname"),
+        "transcribeOnServer": .text("Transcriberen op de server"),
+        "transcribeOnDevice": .text("Transcriberen op het apparaat"),
+        "exportRecording": .text("Opname exporteren"),
+        "recordingDiscard": .text("Opname verwijderen"),
+        "recordingDiscardConfirmation": .text("Weet je zeker dat je deze opname wilt verwijderen?"),
+        "recordingExportFailed": .text("Deze opname kon niet worden geëxporteerd. Probeer het opnieuw."),
+        "recordingTranscriptionFailed": .text("Transcriptie mislukt. Opname opgeslagen."),
+        "recordingDiscardFailed": .text("Deze opname kon niet worden verwijderd. Probeer het opnieuw."),
+        "recordingCaptureInterrupted": .text("Opname onderbroken. De opgeslagen audio is mogelijk onvolledig."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Vereist iOS 26 of nieuwer"),
+        "transcribeOnDeviceLanguageNotSupported": .text("Niet beschikbaar voor deze taal"),
+        "transcribeOnDeviceNotAvailable": .text("Niet beschikbaar op dit apparaat"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("Spraakherkenning staat uit voor Conduit in Instellingen"),
       ])
     case "pl":
       return (.polish, [
@@ -389,6 +3965,7 @@ extension ConduitStrings {
         "shareChat": .text("Udostępnij czat"),
         "rename": .text("Zmień nazwę"),
         "generateTitle": .text("Wygeneruj tytuł"),
+        "markAsRead": .text("Oznacz jako przeczytany"),
         "markAsUnread": .text("Oznacz jako nieprzeczytany"),
         "libreChatDuplicateChat": .text("Duplikuj czat"),
         "move": .text("Przenieś"),
@@ -415,6 +3992,452 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("Nie udało się skopiować czatu. Sprawdź połączenie i spróbuj ponownie."),
         "generateTitleNone": .text("Serwer nie utworzył tytułu dla tego czatu. Generowanie tytułów może być wyłączone."),
         "generateTitleFailed": .text("Nie udało się wygenerować tytułu. Spróbuj ponownie."),
+        "sidebarChatsTab": .text("Czaty"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Notatki"),
+        "sidebarTerminalTab": .text("Terminal"),
+        "sidebarChannelsTab": .text("Kanały"),
+        "sidebarSyncingChats": .text("Synchronizowanie czatów"),
+        "settingsTitle": .text("Ustawienia"),
+        "newChat": .text("Nowy czat"),
+        "pinned": .text("Przypięte"),
+        "folders": .text("Foldery"),
+        "recent": .text("Ostatnie"),
+        "sharedBadge": .text("Udostępniony"),
+        "noConversationsYet": .text("Brak rozmów"),
+        "account": .text("Konto"),
+        "chatListSectionExpanded": .text("Rozwinięte"),
+        "chatListSectionCollapsed": .text("Zwinięte"),
+        "searchConversations": .text("Szukaj rozmów…"),
+        "close": .text("Zamknij"),
+        "archive": .text("Archiwizuj"),
+        "back": .text("Wstecz"),
+        "hermesConversationsTitle": .text("Rozmowy"),
+        "hermesNoConversationsMessage": .text("Brak rozmów Hermes.\nRozpocznij nowy czat z Hermes Agent, a pojawi się tutaj."),
+        "hermesConversationsLoadError": .text("Nie można wczytać rozmów Hermes.\nSprawdź połączenie w Ustawienia → Hermes Agent."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Ukryto 1 zaplanowane uruchomienie", .few: "Ukryto %1$ld zaplanowane uruchomienia", .many: "Ukryto %1$ld zaplanowanych uruchomień", .other: "Ukryto %1$ld zaplanowanego uruchomienia"])]),
+        "hermesShowScheduledRunsAction": .text("Pokaż"),
+        "hermesArchivedLoadError": .text("Nie można wczytać zarchiwizowanych czatów."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("To połączenie Hermes nie umie przeszukiwać treści czatów, więc przeszukiwane są tylko tytuły."),
+        "hermesSearchTitlesOnlyUnreachable": .text("Wyszukiwanie Hermes jest teraz niedostępne, więc przeszukiwane są tylko tytuły już wczytanych czatów."),
+        "hermesSessionUntitled": .text("Rozmowa bez tytułu"),
+        "hermesSessionHide": .text("Ukryj"),
+        "hermesSessionHiddenNotice": .text("Czat ukryty. Znajdziesz go w ustawieniach Hermes w sekcji Ukryte czaty."),
+        "hermesSessionFork": .text("Rozgałęź"),
+        "hermesSessionForkFailed": .text("Nie można rozgałęzić rozmowy."),
+        "hermesSessionRenameTitle": .text("Zmień nazwę rozmowy"),
+        "hermesSessionNameHint": .text("Nazwa rozmowy"),
+        "hermesSessionRenameFailed": .text("Nie można zmienić nazwy rozmowy."),
+        "hermesSessionDeleteTitle": .text("Usuń rozmowę"),
+        "hermesSessionDeleteMessage": .text("Usunąć tę rozmowę Hermes? Tej operacji nie można cofnąć."),
+        "hermesSessionDeleteFailed": .text("Nie można usunąć rozmowy."),
+        "hermesSessionUpdateFailed": .text("Nie można zaktualizować tego czatu. Spróbuj ponownie."),
+        "hermesScheduledAgentsTitle": .text("Zaplanowani agenci"),
+        "hermesSchedulesLoading": .text("Wczytywanie harmonogramów…"),
+        "hermesSchedulesUnavailable": .text("Harmonogramy niedostępne"),
+        "hermesNoSchedulesYet": .text("Brak harmonogramów"),
+        "hermesSchedulesSummary": .plural("%1$#@active_1@ · %2$#@total_2@", [.init(name: "active_1", argument: 1, cases: [.one: "%1$ld aktywny", .few: "%1$ld aktywne", .many: "%1$ld aktywnych", .other: "%1$ld aktywnych"]), .init(name: "total_2", argument: 2, cases: [.one: "%2$ld harmonogram", .few: "%2$ld harmonogramy", .many: "%2$ld harmonogramów", .other: "%2$ld harmonogramu"])]),
+        "hermesBotsTitle": .text("Boty"),
+        "loadingShort": .text("Wczytywanie"),
+        "moveFolder": .text("Przenieś folder"),
+        "topLevel": .text("Poziom główny"),
+        "deleteFolderTitle": .text("Usuń folder"),
+        "deleteFolderMessage": .text("Ten folder i jego przypisania zostaną usunięte."),
+        "failedToRenameFolder": .text("Nie udało się zmienić nazwy folderu"),
+        "failedToMoveFolder": .text("Nie udało się przenieść folderu"),
+        "failedToDeleteFolder": .text("Nie udało się usunąć folderu"),
+        "hermesSwitchConnectionTitle": .text("Przełącz połączenie"),
+        "hermesSwitchConnectionFailed": .text("Nie można przełączyć na to połączenie."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Bez szyfrowania"),
+        "hermesRoomsTitle": .text("Pokoje"),
+        "hermesRoomNew": .text("Nowy pokój"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .few: "%1$ld boty", .many: "%1$ld botów", .other: "%1$ld bota"])]),
+        "yesterday": .text("Wczoraj"),
+        "hermesRoomWorking": .text("pracuje"),
+        "hermesRoomNeedsYou": .text("Czeka na Twoją odpowiedź"),
+        "sidebarButtonLabel": .text("Pasek boczny"),
+        "chooseModel": .text("Wybierz model"),
+        "more": .text("Więcej"),
+        "readOnly": .text("Tylko do odczytu"),
+        "temporaryChat": .text("Czat tymczasowy"),
+        "nativeChatPageStepAside": .text("Otwórz na zwykłej stronie czatu"),
+        "nativeChatPageSelectText": .text("Zaznacz tekst"),
+        "nativeChatPageFormula": .text("Wzór"),
+        "nativeChatPageDiagram": .text("Diagram"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld źródło", .few: "%1$ld źródła", .many: "%1$ld źródeł", .other: "%1$ld źródła"])]),
+        "nativeChatPageLoadFailed": .text("Nie udało się wczytać tego czatu."),
+        "nativeChatPageNotSent": .text("Nie wysłano"),
+        "nativeChatPageOpensStandardPage": .text("Otwiera zwykłą stronę czatu."),
+        "done": .text("Gotowe"),
+        "markdownDetailsGroupUnnamedTool": .text("narzędzie"),
+        "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
+        "thinkingElapsedSeconds": .format("%1$ld s"),
+        "copy": .text("Kopiuj"),
+        "copied": .text("Skopiowano"),
+        "shareSystemSheet": .text("Udostępnij…"),
+        "thinking": .text("Myślenie…"),
+        "thoughtForDuration": .format("Myślał przez %1$@"),
+        "thoughts": .text("Przemyślenia"),
+        "toolCallUsed": .format("Użyto: %1$@"),
+        "toolCallRunning": .format("Uruchamianie: %1$@…"),
+        "codeInterpreter": .text("Interpreter kodu"),
+        "codeExecutionTitle": .text("Wykonanie kodu"),
+        "output": .text("Wyjście"),
+        "toolCallInput": .text("Wejście"),
+        "scrollToBottom": .text("Przewiń na dół"),
+        "chatShowEarlier": .text("Pokaż starsze"),
+        "chatShowEarlierFailed": .text("Nie udało się wczytać wcześniejszych wiadomości. Spróbuj ponownie."),
+        "embedPreviewTitle": .text("Osadzony podgląd"),
+        "chatComparisonTabsLabel": .text("Odpowiedzi modeli"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Model"),
+        "chatComparisonSlotFailed": .text("Nie powiodło się"),
+        "chatComparisonStopAnswerAction": .text("Zatrzymaj tę odpowiedź"),
+        "chatStopResponseFailed": .text("Nie udało się zatrzymać tej odpowiedzi."),
+        "chatMergedResponseTitle": .text("Połączona odpowiedź"),
+        "chatMergeResponsesAction": .text("Połącz odpowiedzi"),
+        "chatMergeStopAction": .text("Zatrzymaj łączenie"),
+        "chatMergeChooseDescription": .text("Wybierz odpowiedzi do scalenia. Wybierz co najmniej dwie; oryginały pozostają bez zmian."),
+        "chatMergeErrorUnavailable": .text("Ten serwer nie może scalać odpowiedzi."),
+        "chatMergeErrorFailed": .text("Nie udało się scalić odpowiedzi. Oryginalne odpowiedzi pozostały bez zmian."),
+        "chatMergeErrorNotMergeable": .text("Każda odpowiedź musi kończyć się tekstem, aby można je było scalić."),
+        "chatMergeErrorOwnerChanged": .text("Konto lub czat zostały zmienione, więc scalanie zostało zatrzymane."),
+        "chatCompareModelsAction": .text("Porównaj modele"),
+        "chatCompareModelsDescription": .text("Wyślij do dwóch modeli i porównaj odpowiedzi."),
+        "chatCompareNeedsMessage": .text("Najpierw wpisz wiadomość"),
+        "chatCompareFirstModel": .text("Pierwszy model"),
+        "chatCompareSecondModel": .text("Drugi model"),
+        "chatCompareChooseModel": .text("Wybierz model"),
+        "chatCompareStart": .text("Porównaj"),
+        "chatCompareErrorUnavailable": .text("Porównywanie modeli nie jest dostępne w tym czacie."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ jest niedostępny na tym serwerze.", .other: "Modele %1$@ są niedostępne na tym serwerze."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ nie potrafi czytać obrazów. Usuń obraz lub wybierz inny model.", .other: "Modele %1$@ nie potrafią czytać obrazów. Usuń obraz lub wybierz inne modele."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ nie może używać wybranego terminala. Wyłącz terminal lub wybierz inny model.", .other: "Modele %1$@ nie mogą używać wybranego terminala. Wyłącz terminal lub wybierz inne modele."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ nie może uruchamiać interpretera kodu. Wyłącz go lub wybierz inny model.", .other: "Modele %1$@ nie mogą uruchamiać interpretera kodu. Wyłącz go lub wybierz inne modele."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Ten czat zapisuje poziom rozumowania, którego model %1$@ nie może używać. Usuń go w ustawieniach czatu lub wybierz inny model.", .other: "Ten czat zapisuje poziom rozumowania, którego modele %1$@ nie mogą używać. Usuń go w ustawieniach czatu lub wybierz inne modele."])]),
+        "chatCompareErrorEffortPicker": .text("Wybrane modele wymagają różnych poziomów rozumowania. Ustaw ten sam poziom dla obu albo wybierz inne modele."),
+        "chatCompareModelPair": .format("%1$@ i %2$@"),
+        "failedToLoadModels": .text("Nie udało się wczytać modeli"),
+        "embedPreviewDescription": .text("Wczytaj osadzony podgląd, gdy będzie potrzebny."),
+        "toolCallEmbeddedOutput": .text("Osadzone wyjście"),
+        "toolCallEmbeddedOutputDescription": .text("Podgląd osadzonego wyjścia wczytuje się na żądanie."),
+        "openPreview": .text("Otwórz podgląd"),
+        "embedLoadFailed": .text("Nie udało się wczytać osadzonej zawartości."),
+        "embedLoadFailedWithStatus": .format("Nie udało się wczytać osadzonej zawartości (HTTP %1$ld)."),
+        "contextCompacted": .text("Kontekst skompaktowany"),
+        "compactingContext": .text("Kompaktowanie kontekstu…"),
+        "contextCompactionFailed": .text("Nie udało się skompaktować kontekstu"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Zmieniono 1 plik", .few: "Zmieniono %1$ld pliki", .many: "Zmieniono %1$ld plików", .other: "Zmieniono %1$ld pliku"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Jeszcze 1 plik", .few: "Jeszcze %1$ld pliki", .many: "Jeszcze %1$ld plików", .other: "Jeszcze %1$ld pliku"])]),
+        "hermesDiffUnnamedFile": .text("Zmieniony plik"),
+        "hermesDiffLineCounts": .format("Dodane wiersze: %1$ld, usunięte: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Dodano: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Usunięto: %1$@"),
+        "chatQueuedOfflineTitle": .text("W kolejce offline"),
+        "chatQueuedPendingTitle": .text("Czeka na wysłanie"),
+        "chatQueuedFailedTitle": .text("Wysyłanie nie powiodło się"),
+        "chatQueuedPendingMessage": .text("Conduit rozpocznie tę odpowiedź, gdy tylko wykona synchronizację."),
+        "chatQueuedOfflineMessage": .text("Ta odpowiedź rozpocznie się, gdy serwer będzie dostępny."),
+        "chatQueuedFailedMessage": .text("Ponów próbę wysłania oczekującej odpowiedzi lub anuluj ją."),
+        "retryWithoutReasoningEffort": .text("Ponów bez nakładu rozumowania"),
+        "reasoningEffortClearIncomplete": .text("Nie udało się całkowicie wyczyścić nakładu rozumowania — ponowienie próby przebiegnie bez niego."),
+        "chatHeldMessageWaiting": .text("Czeka na zakończenie bieżącej odpowiedzi"),
+        "directModelToolsUnsupported": .text("Ten model nie może używać narzędzi, więc nie może przeszukiwać sieci. Wyłącz wyszukiwanie w sieci i wszystkie narzędzia, a następnie spróbuj ponownie."),
+        "heldReplyStillRunning": .text("Serwer wciąż pracuje nad tą odpowiedzią. Otwórz ten czat ponownie później, aby ją zobaczyć."),
+        "channelSendError": .text("Nie udało się wysłać wiadomości"),
+        "tetherRelayInterrupted": .text("Połączenie z Twoim urządzeniem zostało przerwane. Operacja mogła się mimo to zakończyć, więc sprawdź to przed ponowną próbą."),
+        "tetherRelayUnavailable": .text("Twoje urządzenie jest teraz niedostępne przez Tether. Sprawdź, czy działa na nim Tether."),
+        "tetherRelayBusy": .text("Twoje urządzenie obsługuje przez Tether inne żądania. Spróbuj ponownie, gdy się zakończą."),
+        "markdownDetailsGroupPendingTitle": .format("Odkrywanie %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Odkryto %1$@"),
+        "markdownDetailsUntitled": .text("Szczegóły"),
+        "code": .text("Kod"),
+        "nextLabel": .text("Dalej"),
+        "previousLabel": .text("Poprzednia"),
+        "file": .text("Plik"),
+        "unableToLoadImage": .text("Nie można wczytać obrazu"),
+        "you": .text("Ty"),
+        "messageHintText": .text("Zapytaj Conduit"),
+        "send": .text("Wyślij"),
+        "stopGenerating": .text("Zatrzymaj generowanie"),
+        "voiceCallTitle": .text("Połączenie głosowe"),
+        "attachments": .text("Załączniki"),
+        "dictation": .text("Dyktowanie"),
+        "stopRecording": .text("Zatrzymaj nagrywanie"),
+        "recordingAudio": .text("Nagrywanie…"),
+        "transcribingAudio": .text("Transkrypcja…"),
+        "webPage": .text("Strona internetowa"),
+        "attachWebpageDescription": .text("Wklej adres URL, aby pobrać treść strony do czatu."),
+        "webpageUrlLabel": .text("Adres URL strony"),
+        "attach": .text("Załącz"),
+        "nativeChatPageRemoveAttachment": .text("Usuń"),
+        "photo": .text("Zdjęcie"),
+        "attachmentLabel": .text("Załącznik"),
+        "nativeChatPageAttachmentWaiting": .text("Oczekuje na przesłanie"),
+        "nativeChatPageAttachmentUploading": .text("Przesyłanie"),
+        "nativeChatPageTrayChanged": .text("Załączniki się zmieniły. Sprawdź je i wyślij ponownie."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Nie udało się dołączyć wybranego pliku.", .few: "Nie udało się dołączyć %1$ld wybranych plików.", .many: "Nie udało się dołączyć %1$ld wybranych plików.", .other: "Nie udało się dołączyć %1$ld wybranego pliku."])]),
+        "nativeChatPageContextNotOffered": .text("Ten model nie przyjmuje stron internetowych ani wiedzy. Usuń je i wyślij ponownie."),
+        "queuedDraftUploading": .text("Czekam na zakończenie przesyłania pliku"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes przyjmuje pliki tylko we własnych czatach."),
+        "hermesFilesOnlyForHermesModels": .text("Pliki dodane dla Hermes trafiają tylko do Hermes. Wybierz model Hermes albo je usuń."),
+        "regenerate": .text("Wygeneruj ponownie"),
+        "noModelsAvailable": .text("Brak dostępnych modeli"),
+        "chatDataControlsResponseRunning": .text("Odpowiedź jest nadal generowana. Zatrzymaj ją i spróbuj ponownie."),
+        "finishDirectSetup": .text("Rozpocznij czat"),
+        "libreChatTemporaryChatOff": .text("LibreChat zapisuje każdy czat. Wyłącz czat tymczasowy, aby wysłać."),
+        "edit": .text("Edytuj"),
+        "nativeChatPageEditing": .text("Edycja"),
+        "deleteMessagesTitle": .text("Usuń wiadomości"),
+        "deleteMessagesMessage": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Usunąć 1 wiadomość?", .few: "Usunąć %1$ld wiadomości?", .many: "Usunąć %1$ld wiadomości?", .other: "Usunąć %1$ld wiadomości?"])]),
+        "ttsListen": .text("Odsłuchaj"),
+        "ttsStop": .text("Zatrzymaj"),
+        "usageInfo": .text("Informacje"),
+        "usageInfoTitle": .text("Statystyki odpowiedzi"),
+        "usageIncomplete": .text("Niektóre kroki nie zgłosiły użycia, więc te wartości mogą być zaniżone."),
+        "usageContextWindow": .text("Okno kontekstu"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ z %3$@"),
+        "usageTokenGeneration": .text("Generowanie tokenów"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld token", .few: "%1$ld tokeny", .many: "%1$ld tokenów", .other: "%1$ld tokena"])]),
+        "usagePromptEval": .text("Przetwarzanie promptu"),
+        "usageReasoningTokens": .text("Tokeny rozumowania"),
+        "usageTotalTokens": .text("Łączna liczba tokenów"),
+        "usageTotalDuration": .text("Łączny czas"),
+        "usageSecondsFormat": .format("%1$@s"),
+        "usageQueueTime": .text("Czas w kolejce"),
+        "usageLoadDuration": .text("Czas wczytywania modelu"),
+        "personalToolSettings": .text("Ustawienia narzędzi"),
+        "personalToolSettingsUnavailable": .text("Twoje ustawienia nie są dostępne dla tego elementu."),
+        "personalToolSettingsOwnerChanged": .text("Zalogowane konto zostało zmienione, więc nic nie zapisano. Otwórz ustawienia ponownie, aby kontynuować."),
+        "personalToolSettingsInvalid": .text("Serwer nie zaakceptował tych wartości."),
+        "personalToolSettingsSaved": .text("Zapisano ustawienia narzędzi"),
+        "personalToolSettingsLoadFailed": .text("Nie można wczytać ustawień narzędzi."),
+        "personalToolSettingsSaveFailed": .text("Nie można zapisać ustawień narzędzi."),
+        "workspaceToolValvesEmpty": .text("Brak valves"),
+        "workspaceValveRequired": .text("wymagane"),
+        "workspaceValveDefault": .text("Domyślne"),
+        "workspaceValveCustom": .text("Własne"),
+        "workspaceValveNone": .text("Brak"),
+        "workspaceValveEnabled": .text("Włączone"),
+        "workspaceValveDisabled": .text("Wyłączone"),
+        "workspaceEditorDiscardTitle": .text("Odrzucić zmiany?"),
+        "workspaceEditorDiscardMessage": .text("Niezapisane zmiany zostaną utracone."),
+        "workspaceEditorDiscardConfirm": .text("Odrzuć"),
+        "workspaceEditorKeepEditing": .text("Kontynuuj edycję"),
+        "chatSettingErrorNotANumber": .text("Wpisz liczbę."),
+        "chatSettingErrorNotAWholeNumber": .text("Wpisz liczbę całkowitą."),
+        "directMcpContentTitle": .text("Zawartość MCP"),
+        "directMcpContentServer": .text("Serwer MCP"),
+        "directMcpContentSearch": .text("Szukaj promptów i zasobów"),
+        "directMcpContentPrompts": .text("Prompty"),
+        "directMcpContentResources": .text("Zasoby"),
+        "directMcpContentEmpty": .text("Ten serwer nie ma promptów ani zasobów."),
+        "directMcpContentNoMatches": .text("Brak pasujących promptów lub zasobów."),
+        "directMcpContentLoadFailed": .text("Nie udało się wczytać zawartości z tego serwera MCP."),
+        "directMcpContentRefresh": .text("Odśwież zawartość MCP"),
+        "directMcpContentInsert": .text("Wstaw"),
+        "directMcpContentPromptHeading": .format("Prompt MCP z serwera %1$@: %2$@"),
+        "directMcpContentResourceHeading": .format("Zasób MCP z serwera %1$@: %2$@"),
+        "directMcpContentRoleUser": .text("Użytkownik"),
+        "directMcpContentRoleAssistant": .text("Asystent"),
+        "directMcpContentRoleSystem": .text("System"),
+        "directMcpContentRequestFailed": .text("Nie udało się wczytać tej zawartości MCP. Spróbuj ponownie."),
+        "directMcpContentUnsupported": .text("Ten element jest binarny lub nieobsługiwany. Wybierz prompt tekstowy lub zasób tekstowy."),
+        "directMcpContentChanged": .text("Ten element zmienił się na serwerze. Odśwież i wybierz go ponownie."),
+        "directMcpContentTooLarge": .text("Ta zawartość jest za duża, aby ją wstawić."),
+        "directMcpContentComposerTooLarge": .text("Szkic i ta zawartość przekraczają limit wiadomości 256 KiB. Skróć szkic lub zawartość i spróbuj ponownie."),
+        "directMcpContentLoading": .text("Wczytywanie zawartości MCP…"),
+        "requiredFieldHelper": .text("Pole wymagane"),
+        "continueAction": .text("Kontynuuj"),
+        "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 znak", .few: "%1$ld znaki", .many: "%1$ld znaków", .other: "%1$ld znaka"])]),
+        "attachmentOwnerChanged": .text("Czat, konto lub model zmienił się podczas wybierania. Nic nie zostało dołączone."),
+        "saveChat": .text("Zapisz czat"),
+        "chatSaved": .text("Czat zapisany w historii"),
+        "temporaryChatTooltip": .text("Ten czat nie pojawi się w historii"),
+        "chatSaveFailed": .text("Nie udało się zapisać czatu"),
+        "computerTitle": .text("Komputer"),
+        "enabled": .text("Wł."),
+        "chatExportAction": .text("Eksportuj czat"),
+        "chatExportJson": .text("Kopia zapasowa (JSON)"),
+        "chatExportMarkdown": .text("Transkrypcja (Markdown)"),
+        "chatExportFailed": .text("Nie udało się wyeksportować czatu."),
+        "chatExportUnsentNote": .text("Obejmuje zmiany, których serwer jeszcze nie otrzymał."),
+        "chatExportPreparing": .text("Przygotowywanie eksportu…"),
+        "chatBranchWaitForResponse": .text("Poczekaj, aż ta odpowiedź się zakończy."),
+        "copyLink": .text("Kopiuj link"),
+        "updateAndCopyLink": .text("Zaktualizuj i skopiuj link"),
+        "chatShareAudience": .text("Kto ma dostęp"),
+        "chatShareAudienceDescription": .text("Wybierz, kto może otworzyć ten czat"),
+        "shareChatDeleteLink": .text("Usuń ten link"),
+        "shareChatDeleteAndCreate": .text("Usuwa obecny link, aby można było utworzyć nowy."),
+        "shareChatExisting": .text("Ten czat ma już link do udostępniania."),
+        "shareChatDescription": .text("Wiadomości wysłane po utworzeniu linku nie będą udostępniane. Użytkownicy z adresem URL będą mogli wyświetlić udostępniony czat."),
+        "sharedChatCopied": .text("Skopiowano adres URL udostępnionego czatu do schowka!"),
+        "sharedLinkDeleted": .text("Usunięto link do udostępnionego czatu"),
+        "chatShareFailed": .text("Nie udało się udostępnić czatu"),
+        "deleteSharedLinkFailed": .text("Nie udało się usunąć linku do udostępniania"),
+        "chatSettingsTitle": .text("Ustawienia czatu"),
+        "chatSettingsApplied": .text("Zastosowano ustawienia czatu"),
+        "hermesContextUsage": .text("Kontekst i użycie"),
+        "libraryAccessOnlyPeopleAdded": .text("Tylko dodane osoby"),
+        "libraryAccessEveryoneOnServer": .text("Wszyscy na tym serwerze"),
+        "libraryAccessAnyoneWithLink": .text("Każdy, kto ma link"),
+        "resourceSharingLoadFailed": .text("Nie udało się wczytać listy osób z dostępem."),
+        "chatShareUnavailableOnDevice": .text("Ten czat jest przechowywany na tym urządzeniu, więc nie ma linku do udostępnienia."),
+        "chatShareUnavailableTemporary": .text("Czat tymczasowy nie jest zapisywany, więc nie ma linku do udostępnienia."),
+        "chatShareUnavailableHermes": .text("Czaty Hermes nie mają linków do udostępnienia."),
+        "chatShareUnavailableReadOnly": .text("Ten czat należy do kogoś innego, więc nie możesz go udostępnić."),
+        "queueDraftAction": .text("Dodaj do kolejki"),
+        "hermesTurnSteer": .text("Skieruj"),
+        "hermesTurnSendNext": .text("Wyślij następne"),
+        "hermesSteerUncertain": .text("Hermes nie potwierdził instrukcji. Sprawdź odpowiedź, zanim ponownie wyślesz instrukcję."),
+        "queuedDraftsTitle": .text("Wiadomości w kolejce"),
+        "queuedDraftsCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld wiadomość w kolejce", .few: "%1$ld wiadomości w kolejce", .many: "%1$ld wiadomości w kolejce", .other: "%1$ld wiadomości w kolejce"])]),
+        "queuedDraftsSessionNote": .text("Wiadomości w kolejce są przechowywane tylko, dopóki Conduit jest otwarty. Gdy odpowiedź się zakończy, zostaną wysłane razem jako jedna wiadomość."),
+        "queuedDraftSendNow": .text("Zatrzymaj i wyślij"),
+        "queuedDraftFileFailed": .text("Nie udało się przesłać pliku. Spróbuj ponownie lub usuń go."),
+        "queuedDraftsSendFailed": .text("Nie udało się wysłać wiadomości z kolejki. Nadal czekają w kolejce."),
+        "queuedDraftsHeldAfterFailure": .text("Odpowiedź się nie powiodła, więc wiadomości w kolejce czekają. Wyślij je, gdy będziesz gotowy."),
+        "queuedDraftsSending": .text("Wysyłanie wiadomości z kolejki…"),
+        "queuedDraftStopFailed": .text("Nie udało się zatrzymać bieżącej odpowiedzi. Twoja wiadomość nadal czeka w kolejce."),
+        "queuedDraftRemoved": .text("Usunięto z kolejki"),
+        "queuedDraftUndo": .text("Cofnij"),
+        "removeFile": .text("Usuń plik"),
+        "fileRemoved": .text("Usunięto plik"),
+        "hermesTurnRedirect": .text("Przekieruj"),
+        "hermesTurnRedirectDetail": .text("Zmień teraz kierunek bieżącej tury, zachowując dotychczasową pracę"),
+        "hermesTurnSteerDetail": .text("Po następnym kroku"),
+        "hermesTurnSteerMenuHint": .text("Otwiera menu: Skieruj lub Przekieruj"),
+        "hermesQueueEditMovesLast": .text("Edytowana wiadomość przechodzi na koniec kolejki."),
+        "hermesQueueEditStarted": .text("Ta wiadomość zaczęła się, zanim Twoja edycja została zapisana. Twoje słowa są w polu wiadomości."),
+        "hermesQueueEditGone": .text("Tej wiadomości nie było już w kolejce, więc Twoja edycja nie została zapisana. Twoje słowa są w polu wiadomości."),
+        "hermesQueueEditUnsupported": .text("Hermes nie może zmienić tej wiadomości, więc Twoja edycja nie została zapisana. Twoje słowa są w polu wiadomości."),
+        "hermesQueueEditStartedCopy": .text("Ta wiadomość zaczęła się, zanim Twoja edycja została zapisana. Skopiuj swoje słowa stąd."),
+        "hermesQueueEditGoneCopy": .text("Tej wiadomości nie było już w kolejce, więc Twoja edycja nie została zapisana. Skopiuj swoje słowa stąd."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes nie może zmienić tej wiadomości, więc Twoja edycja nie została zapisana. Skopiuj swoje słowa stąd."),
+        "hermesQueueEditUnknown": .text("Hermes nie odpowiedział, więc Twoja edycja mogła nie zostać zapisana. Zapisz ponownie, aby mieć pewność; nie zostanie wykonana dwa razy."),
+        "hermesQueueRemoveStarted": .text("Ta wiadomość już się zaczęła, więc Hermes ją zatrzymał."),
+        "hermesQueueRemoveGone": .text("Tej wiadomości nie było już w kolejce."),
+        "hermesQueueRemoveUnknown": .text("Hermes nie odpowiedział, więc wiadomość mogła nie zostać usunięta. Kolejka pokazuje to, co ma brama."),
+        "reasoningEffort": .text("Nakład rozumowania"),
+        "reasoningEffortLow": .text("Niski"),
+        "reasoningEffortMedium": .text("Średni"),
+        "reasoningEffortHigh": .text("Wysoki"),
+        "reasoningEffortLight": .text("Lekki"),
+        "reasoningEffortModerate": .text("Umiarkowany"),
+        "reasoningEffortDeep": .text("Głęboki"),
+        "reasoningEffortMinimal": .text("Minimalny"),
+        "reasoningEffortExtraHigh": .text("Bardzo wysoki"),
+        "reasoningEffortMaximum": .text("Maksymalny"),
+        "reasoningEffortNone": .text("Brak"),
+        "saved": .text("Zapisano"),
+        "chatSettingsAppliedDescription": .text("Ten czat ma zapisane ustawienia, które są używane przy każdej odpowiedzi."),
+        "chatSettingsTurnOnAdvanced": .text("Włącz Zaawansowane, aby je zmienić"),
+        "chatSettingsDescription": .text("Te ustawienia dotyczą tylko tego czatu. Wszystko ustawione na „Twoje domyślne” używa wartości domyślnych z Twoich ustawień."),
+        "chatSettingsSystemPrompt": .text("Prompt systemowy"),
+        "chatSettingsSystemPromptEmptyNote": .text("Pusty prompt nie wysyła żadnego promptu systemowego, nawet jeśli masz domyślny. Wybierz „Twoje domyślne”, aby użyć domyślnego."),
+        "chatSettingsParameters": .text("Parametry"),
+        "chatSettingsInherit": .text("Twoje domyślne"),
+        "chatSettingsModelDefault": .text("Domyślne modelu"),
+        "chatSettingsCustom": .text("Własne"),
+        "chatSettingsResetAll": .text("Resetuj wszystko"),
+        "chatSettingsOtherKept": .text("Pozostałe zapisane ustawienia pozostają bez zmian."),
+        "chatSettingsSystemPromptLocked": .text("Twoje konto nie może zmieniać promptu systemowego."),
+        "chatSettingsParametersLocked": .text("Twoje konto nie może zmieniać parametrów."),
+        "chatSettingsOwnerChanged": .text("Zmieniło się konto lub czat. Otwórz ustawienia ponownie i spróbuj jeszcze raz."),
+        "chatSettingTemperature": .text("Temperatura"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Kara za częstotliwość"),
+        "chatSettingPresencePenalty": .text("Kara za obecność"),
+        "chatSettingMaxTokens": .text("Maks. liczba tokenów"),
+        "chatSettingSeed": .text("Seed"),
+        "chatSettingStop": .text("Sekwencje zatrzymania"),
+        "chatSettingFunctionCalling": .text("Wywoływanie narzędzi"),
+        "chatSettingFunctionCallingNative": .text("Natywne"),
+        "chatSettingFunctionCallingLegacy": .text("Starsze"),
+        "chatSettingResponseFormat": .text("Format odpowiedzi"),
+        "chatSettingErrorRequired": .text("Wpisz wartość."),
+        "chatSettingErrorRange": .format("Wpisz wartość od %1$@ do %2$@."),
+        "chatSettingErrorMinimum": .format("Wpisz %1$@ lub więcej."),
+        "chatSettingErrorNotJson": .text("Wpisz słowo, np. json, lub prawidłowy schemat JSON."),
+        "chatSettingErrorNotAChoice": .text("Wybierz obsługiwaną wartość."),
+        "enterSystemPrompt": .text("Wpisz prompt systemowy"),
+        "ollamaThinkingAutomatic": .text("Automatyczny"),
+        "chatSettingsStopHint": .text("Twoje domyślne (oddzielone przecinkami)"),
+        "chatSettingsUseYourDefault": .text("Użyj swoich domyślnych"),
+        "hermesContextWindow": .text("Okno kontekstu"),
+        "hermesContextUsed": .format("%1$@ z %2$@ tokenów"),
+        "hermesContextPercentFull": .format("zapełnione w %1$ld%%"),
+        "hermesContextEstimatedNote": .text("Szacunkowo"),
+        "hermesContextRequestEstimate": .format("Około %1$@ tokenów na żądanie"),
+        "hermesContextNoWindow": .text("To połączenie nie podaje okna kontekstu."),
+        "hermesContextBreakdown": .text("Co je wypełnia"),
+        "hermesContextSystemPrompt": .text("Prompt systemowy"),
+        "hermesContextToolDefinitions": .text("Definicje narzędzi"),
+        "hermesContextSubagentDefinitions": .text("Definicje podagentów"),
+        "hermesContextConversation": .text("Rozmowa"),
+        "hermesContextTotals": .text("Ten czat do tej pory"),
+        "hermesContextInput": .text("Tokeny wejściowe"),
+        "hermesContextOutput": .text("Tokeny wyjściowe"),
+        "hermesContextReasoning": .text("Tokeny rozumowania"),
+        "hermesContextCacheRead": .text("Odczytane z pamięci podręcznej"),
+        "hermesContextCacheWrite": .text("Zapisane w pamięci podręcznej"),
+        "hermesContextCacheHits": .text("Trafienia w pamięci podręcznej"),
+        "hermesContextCalls": .text("Wywołania modelu"),
+        "hermesContextCompactions": .text("Kompaktowania"),
+        "hermesContextCost": .text("Koszt"),
+        "hermesContextCostEstimated": .text("Koszt (szacunkowy)"),
+        "hermesContextPlan": .text("Wykorzystanie planu"),
+        "hermesContextGaugeDay": .text("Dzisiaj"),
+        "hermesContextGaugeWeek": .text("W tym tygodniu"),
+        "hermesContextGaugeMonth": .text("W tym miesiącu"),
+        "hermesContextGaugeTopTier": .text("Modele najwyższej klasy"),
+        "hermesContextUsedPercent": .format("wykorzystano %1$ld%%"),
+        "hermesContextResets": .format("Odnowienie: %1$@"),
+        "hermesContextLeftOf": .format("Pozostało %1$@ z %2$@"),
+        "hermesContextRenews": .format("Przedłużenie: %1$@"),
+        "hermesContextTopUp": .text("Doładowane środki"),
+        "hermesContextRateLimited": .text("Osiągnięto limit zapytań"),
+        "hermesContextRateLimitedUntil": .format("Limit zapytań do %1$@"),
+        "hermesContextUsageLevel": .format("Zużycie tego modelu: %1$@"),
+        "hermesContextLevelFree": .text("bezpłatne"),
+        "hermesContextLevelLow": .text("niskie"),
+        "hermesContextLevelMedium": .text("średnie"),
+        "hermesContextLevelTopTier": .text("najwyższe"),
+        "hermesContextCompactSection": .text("Kompaktowanie"),
+        "hermesContextCompactHint": .text("Hermes streszcza starsze wiadomości, aby zwolnić kontekst. Najnowsze wiadomości pozostają bez zmian."),
+        "hermesContextCompactFocus": .text("Skup się na (opcjonalnie)"),
+        "hermesContextCompactNow": .text("Kompaktuj teraz"),
+        "hermesContextCompacted": .text("Czat został skompaktowany."),
+        "hermesContextCompactedTokens": .format("Tokeny: ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Wiadomości: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Na razie nie ma czego kompaktować."),
+        "hermesContextCompactRefused": .text("Pozostawiono bez zmian: streszczenie byłoby dłuższe niż zastępowane wiadomości."),
+        "hermesContextCompactAborted": .text("Kompaktowanie nie powiodło się. Nie usunięto żadnych wiadomości."),
+        "hermesContextCompactPending": .text("Kompaktowanie trwa. Czat odświeży się po zakończeniu."),
+        "hermesContextCompactBusy": .text("Trwa inne kompaktowanie. Spróbuj ponownie za chwilę."),
+        "hermesContextCompactWait": .text("Poczekaj na zakończenie odpowiedzi, a potem kompaktuj."),
+        "hermesContextCompactFailed": .text("Nie udało się skompaktować tego czatu. Spróbuj ponownie."),
+        "hermesContextLoadFailed": .text("Nie udało się wczytać kontekstu i użycia."),
+        "savedRecording": .text("Zapisane nagranie"),
+        "transcribeOnServer": .text("Transkrypcja na serwerze"),
+        "transcribeOnDevice": .text("Transkrypcja na urządzeniu"),
+        "exportRecording": .text("Eksportuj nagranie"),
+        "recordingDiscard": .text("Odrzuć nagranie"),
+        "recordingDiscardConfirmation": .text("Czy na pewno chcesz odrzucić to nagranie?"),
+        "recordingExportFailed": .text("Nie udało się wyeksportować nagrania."),
+        "recordingTranscriptionFailed": .text("Nie udało się utworzyć transkrypcji. Nagranie jest zapisane. Spróbuj ponownie lub wybierz inną metodę transkrypcji."),
+        "recordingDiscardFailed": .text("Nie udało się odrzucić nagrania. Spróbuj ponownie."),
+        "recordingCaptureInterrupted": .text("Nagrywanie przerwane. Zapisane nagranie może być niekompletne."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Wymaga systemu iOS 26 lub nowszego"),
+        "transcribeOnDeviceLanguageNotSupported": .text("Niedostępne dla tego języka"),
+        "transcribeOnDeviceNotAvailable": .text("Niedostępne na tym urządzeniu"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("Rozpoznawanie mowy jest wyłączone dla Conduit w Ustawieniach"),
       ])
     case "ru":
       return (.russian, [
@@ -434,6 +4457,7 @@ extension ConduitStrings {
         "shareChat": .text("Поделиться чатом"),
         "rename": .text("Переименовать"),
         "generateTitle": .text("Сгенерировать название"),
+        "markAsRead": .text("Отметить как прочитанный"),
         "markAsUnread": .text("Отметить как непрочитанный"),
         "libreChatDuplicateChat": .text("Дублировать чат"),
         "move": .text("Переместить"),
@@ -460,6 +4484,452 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("Не удалось скопировать чат. Проверьте подключение и повторите попытку."),
         "generateTitleNone": .text("Сервер не создал название для этого чата. Возможно, генерация названий отключена."),
         "generateTitleFailed": .text("Не удалось сгенерировать название. Попробуйте ещё раз."),
+        "sidebarChatsTab": .text("Чаты"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Заметки"),
+        "sidebarTerminalTab": .text("Терминал"),
+        "sidebarChannelsTab": .text("Каналы"),
+        "sidebarSyncingChats": .text("Синхронизация чатов"),
+        "settingsTitle": .text("Настройки"),
+        "newChat": .text("Новый чат"),
+        "pinned": .text("Закреплено"),
+        "folders": .text("Папки"),
+        "recent": .text("Недавние"),
+        "sharedBadge": .text("Общий"),
+        "noConversationsYet": .text("Пока нет разговоров"),
+        "account": .text("Аккаунт"),
+        "chatListSectionExpanded": .text("Развёрнуто"),
+        "chatListSectionCollapsed": .text("Свёрнуто"),
+        "searchConversations": .text("Поиск разговоров..."),
+        "close": .text("Закрыть"),
+        "archive": .text("Архивировать"),
+        "back": .text("Назад"),
+        "hermesConversationsTitle": .text("Диалоги"),
+        "hermesNoConversationsMessage": .text("Пока нет диалогов Hermes.\nНачните новый чат с агентом Hermes, и он появится здесь."),
+        "hermesConversationsLoadError": .text("Не удалось загрузить диалоги Hermes.\nПроверьте подключение в Настройки → Агент Hermes."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Скрыт %1$ld запланированный запуск", .few: "Скрыто %1$ld запланированных запуска", .many: "Скрыто %1$ld запланированных запусков", .other: "Скрыто %1$ld запланированного запуска"])]),
+        "hermesShowScheduledRunsAction": .text("Показать"),
+        "hermesArchivedLoadError": .text("Не удалось загрузить архивные чаты."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("Это подключение Hermes не умеет искать по содержимому чатов, поэтому поиск идёт только по названиям."),
+        "hermesSearchTitlesOnlyUnreachable": .text("Поиск Hermes сейчас недоступен, поэтому поиск идёт только по названиям уже загруженных чатов."),
+        "hermesSessionUntitled": .text("Разговор без названия"),
+        "hermesSessionHide": .text("Скрыть"),
+        "hermesSessionHiddenNotice": .text("Чат скрыт. Он находится в разделе «Скрытые чаты» в настройках Hermes."),
+        "hermesSessionFork": .text("Ответвить"),
+        "hermesSessionForkFailed": .text("Не удалось ответвить разговор."),
+        "hermesSessionRenameTitle": .text("Переименовать разговор"),
+        "hermesSessionNameHint": .text("Название разговора"),
+        "hermesSessionRenameFailed": .text("Не удалось переименовать разговор."),
+        "hermesSessionDeleteTitle": .text("Удалить разговор"),
+        "hermesSessionDeleteMessage": .text("Удалить этот разговор Hermes? Это действие нельзя отменить."),
+        "hermesSessionDeleteFailed": .text("Не удалось удалить разговор."),
+        "hermesSessionUpdateFailed": .text("Не удалось обновить этот чат. Повторите попытку."),
+        "hermesScheduledAgentsTitle": .text("Запланированные агенты"),
+        "hermesSchedulesLoading": .text("Загрузка расписаний…"),
+        "hermesSchedulesUnavailable": .text("Расписания недоступны"),
+        "hermesNoSchedulesYet": .text("Пока нет расписаний"),
+        "hermesSchedulesSummary": .format("Активно %1$ld из %2$ld"),
+        "hermesBotsTitle": .text("Боты"),
+        "loadingShort": .text("Загрузка"),
+        "moveFolder": .text("Переместить папку"),
+        "topLevel": .text("Верхний уровень"),
+        "deleteFolderTitle": .text("Удалить папку"),
+        "deleteFolderMessage": .text("Эта папка и ее ссылки будут удалены."),
+        "failedToRenameFolder": .text("Не удалось переименовать папку"),
+        "failedToMoveFolder": .text("Не удалось переместить папку"),
+        "failedToDeleteFolder": .text("Не удалось удалить папку"),
+        "hermesSwitchConnectionTitle": .text("Сменить подключение"),
+        "hermesSwitchConnectionFailed": .text("Не удалось переключиться на это подключение."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Без шифрования"),
+        "hermesRoomsTitle": .text("Комнаты"),
+        "hermesRoomNew": .text("Новая комната"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld бот", .few: "%1$ld бота", .many: "%1$ld ботов", .other: "%1$ld бота"])]),
+        "yesterday": .text("Вчера"),
+        "hermesRoomWorking": .text("работает"),
+        "hermesRoomNeedsYou": .text("Ждёт вашего ответа"),
+        "sidebarButtonLabel": .text("Боковая панель"),
+        "chooseModel": .text("Выбрать модель"),
+        "more": .text("Еще"),
+        "readOnly": .text("Только чтение"),
+        "temporaryChat": .text("Временный чат"),
+        "nativeChatPageStepAside": .text("Открыть на обычной странице чата"),
+        "nativeChatPageSelectText": .text("Выбрать текст"),
+        "nativeChatPageFormula": .text("Формула"),
+        "nativeChatPageDiagram": .text("Диаграмма"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld источник", .few: "%1$ld источника", .many: "%1$ld источников", .other: "%1$ld источника"])]),
+        "nativeChatPageLoadFailed": .text("Не удалось загрузить этот чат."),
+        "nativeChatPageNotSent": .text("Не отправлено"),
+        "nativeChatPageOpensStandardPage": .text("Открывает обычную страницу чата."),
+        "done": .text("Готово"),
+        "markdownDetailsGroupUnnamedTool": .text("инструмент"),
+        "thinkingElapsedMinutes": .format("%1$ld мин %2$@ с"),
+        "thinkingElapsedSeconds": .format("%1$ld с"),
+        "copy": .text("Копировать"),
+        "copied": .text("Скопировано"),
+        "shareSystemSheet": .text("Поделиться…"),
+        "thinking": .text("Думаю..."),
+        "thoughtForDuration": .format("Думал %1$@"),
+        "thoughts": .text("Мысли"),
+        "toolCallUsed": .format("Использовано: %1$@"),
+        "toolCallRunning": .format("Выполняется %1$@…"),
+        "codeInterpreter": .text("Интерпретатор кода"),
+        "codeExecutionTitle": .text("Выполнение кода"),
+        "output": .text("Вывод"),
+        "toolCallInput": .text("Ввод"),
+        "scrollToBottom": .text("Прокрутить вниз"),
+        "chatShowEarlier": .text("Показать ранние"),
+        "chatShowEarlierFailed": .text("Не удалось загрузить предыдущие сообщения. Повторите попытку."),
+        "embedPreviewTitle": .text("Встроенный предпросмотр"),
+        "chatComparisonTabsLabel": .text("Ответы моделей"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Модель"),
+        "chatComparisonSlotFailed": .text("Ошибка"),
+        "chatComparisonStopAnswerAction": .text("Остановить этот ответ"),
+        "chatStopResponseFailed": .text("Не удалось остановить этот ответ."),
+        "chatMergedResponseTitle": .text("Объединённый ответ"),
+        "chatMergeResponsesAction": .text("Объединить ответы"),
+        "chatMergeStopAction": .text("Остановить объединение"),
+        "chatMergeChooseDescription": .text("Выберите ответы для объединения. Выберите не меньше двух; исходные ответы остаются без изменений."),
+        "chatMergeErrorUnavailable": .text("Этот сервер не может объединять ответы."),
+        "chatMergeErrorFailed": .text("Не удалось объединить ответы. Исходные ответы не изменены."),
+        "chatMergeErrorNotMergeable": .text("Чтобы объединить ответы, каждый из них должен завершаться текстом."),
+        "chatMergeErrorOwnerChanged": .text("Аккаунт или чат изменился, поэтому объединение остановлено."),
+        "chatCompareModelsAction": .text("Сравнить модели"),
+        "chatCompareModelsDescription": .text("Отправить двум моделям и сравнить ответы."),
+        "chatCompareNeedsMessage": .text("Сначала введите сообщение"),
+        "chatCompareFirstModel": .text("Первая модель"),
+        "chatCompareSecondModel": .text("Вторая модель"),
+        "chatCompareChooseModel": .text("Выберите модель"),
+        "chatCompareStart": .text("Сравнить"),
+        "chatCompareErrorUnavailable": .text("Сравнение моделей недоступно в этом чате."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Модель %1$@ недоступна на этом сервере.", .other: "Модели %1$@ недоступны на этом сервере."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Модель %1$@ не умеет читать изображения. Удалите изображение или выберите другую модель.", .other: "Модели %1$@ не умеют читать изображения. Удалите изображение или выберите другие модели."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Модель %1$@ не может использовать выбранный терминал. Отключите терминал или выберите другую модель.", .other: "Модели %1$@ не могут использовать выбранный терминал. Отключите терминал или выберите другие модели."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Модель %1$@ не может запускать интерпретатор кода. Отключите его или выберите другую модель.", .other: "Модели %1$@ не могут запускать интерпретатор кода. Отключите его или выберите другие модели."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "В этом чате сохранён уровень рассуждений, который модель %1$@ не может использовать. Удалите его в настройках чата или выберите другую модель.", .other: "В этом чате сохранён уровень рассуждений, который модели %1$@ не могут использовать. Удалите его в настройках чата или выберите другие модели."])]),
+        "chatCompareErrorEffortPicker": .text("Выбранным моделям нужны разные уровни рассуждений. Задайте одинаковый уровень для обеих или выберите другие модели."),
+        "chatCompareModelPair": .format("%1$@ и %2$@"),
+        "failedToLoadModels": .text("Не удалось загрузить модели"),
+        "embedPreviewDescription": .text("Загрузите встроенный предпросмотр, когда он понадобится."),
+        "toolCallEmbeddedOutput": .text("Встроенный вывод"),
+        "toolCallEmbeddedOutputDescription": .text("Предпросмотр встроенного вывода загружается по запросу."),
+        "openPreview": .text("Открыть предпросмотр"),
+        "embedLoadFailed": .text("Не удалось загрузить встроенное содержимое."),
+        "embedLoadFailedWithStatus": .format("Не удалось загрузить встроенное содержимое (HTTP %1$ld)."),
+        "contextCompacted": .text("Контекст сжат"),
+        "compactingContext": .text("Сжатие контекста…"),
+        "contextCompactionFailed": .text("Не удалось сжать контекст"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Изменён %1$ld файл", .few: "Изменено %1$ld файла", .many: "Изменено %1$ld файлов", .other: "Изменено %1$ld файла"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Ещё %1$ld файл", .few: "Ещё %1$ld файла", .many: "Ещё %1$ld файлов", .other: "Ещё %1$ld файла"])]),
+        "hermesDiffUnnamedFile": .text("Изменённый файл"),
+        "hermesDiffLineCounts": .format("Добавлено строк: %1$ld, удалено: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Добавлено: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Удалено: %1$@"),
+        "chatQueuedOfflineTitle": .text("В очереди офлайн"),
+        "chatQueuedPendingTitle": .text("В очереди на отправку"),
+        "chatQueuedFailedTitle": .text("Отправка не удалась"),
+        "chatQueuedPendingMessage": .text("Conduit начнет этот ответ, как только запустится синхронизация."),
+        "chatQueuedOfflineMessage": .text("Этот ответ начнется, когда сервер станет доступен."),
+        "chatQueuedFailedMessage": .text("Повторите ответ из очереди или отмените его."),
+        "retryWithoutReasoningEffort": .text("Повторить без уровня рассуждения"),
+        "reasoningEffortClearIncomplete": .text("Не удалось полностью сбросить уровень рассуждения — повтор выполняется без него."),
+        "chatHeldMessageWaiting": .text("Ожидает завершения текущего ответа"),
+        "directModelToolsUnsupported": .text("Эта модель не умеет использовать инструменты, поэтому не может искать в интернете. Отключите веб-поиск и все инструменты, затем повторите попытку."),
+        "heldReplyStillRunning": .text("Сервер ещё работает над этим ответом. Откройте этот чат позже, чтобы увидеть его."),
+        "channelSendError": .text("Не удалось отправить сообщение"),
+        "tetherRelayInterrupted": .text("Соединение с вашим устройством прервалось. Операция могла всё же завершиться, поэтому проверьте это, прежде чем повторять."),
+        "tetherRelayUnavailable": .text("Ваше устройство сейчас недоступно через Tether. Убедитесь, что на нём запущен Tether."),
+        "tetherRelayBusy": .text("Ваше устройство обрабатывает через Tether другие запросы. Повторите попытку, когда они завершатся."),
+        "markdownDetailsGroupPendingTitle": .format("Изучение: %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Изучено: %1$@"),
+        "markdownDetailsUntitled": .text("Подробности"),
+        "code": .text("Код"),
+        "nextLabel": .text("Далее"),
+        "previousLabel": .text("Назад"),
+        "file": .text("Файл"),
+        "unableToLoadImage": .text("Не удалось загрузить изображение"),
+        "you": .text("Вы"),
+        "messageHintText": .text("Спросите Conduit"),
+        "send": .text("Отправить"),
+        "stopGenerating": .text("Остановить генерацию"),
+        "voiceCallTitle": .text("Голосовой звонок"),
+        "attachments": .text("Вложения"),
+        "dictation": .text("Диктовка"),
+        "stopRecording": .text("Остановить запись"),
+        "recordingAudio": .text("Запись..."),
+        "transcribingAudio": .text("Расшифровка..."),
+        "webPage": .text("Веб-страница"),
+        "attachWebpageDescription": .text("Вставьте URL, чтобы добавить содержимое в чат."),
+        "webpageUrlLabel": .text("URL веб-страницы"),
+        "attach": .text("Прикрепить"),
+        "nativeChatPageRemoveAttachment": .text("Удалить"),
+        "photo": .text("Фото"),
+        "attachmentLabel": .text("Вложение"),
+        "nativeChatPageAttachmentWaiting": .text("Ожидает загрузки"),
+        "nativeChatPageAttachmentUploading": .text("Загрузка"),
+        "nativeChatPageTrayChanged": .text("Вложения изменились. Проверьте их и отправьте снова."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Не удалось прикрепить %1$ld выбранный файл.", .few: "Не удалось прикрепить %1$ld выбранных файла.", .many: "Не удалось прикрепить %1$ld выбранных файлов.", .other: "Не удалось прикрепить %1$ld выбранного файла."])]),
+        "nativeChatPageContextNotOffered": .text("Эта модель не принимает веб-страницы и знания. Удалите их и отправьте снова."),
+        "queuedDraftUploading": .text("Ожидание загрузки файла"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes принимает файлы только в своих собственных чатах."),
+        "hermesFilesOnlyForHermesModels": .text("Файлы, добавленные для Hermes, отправляются только в Hermes. Выберите модель Hermes или удалите их."),
+        "regenerate": .text("Регенерировать"),
+        "noModelsAvailable": .text("Нет доступных моделей"),
+        "chatDataControlsResponseRunning": .text("Ответ ещё формируется. Остановите его и повторите попытку."),
+        "finishDirectSetup": .text("Начать общение"),
+        "libreChatTemporaryChatOff": .text("LibreChat сохраняет все чаты. Чтобы отправить сообщение, выключите временный чат."),
+        "edit": .text("Редактировать"),
+        "nativeChatPageEditing": .text("Редактирование"),
+        "deleteMessagesTitle": .text("Удалить сообщения"),
+        "deleteMessagesMessage": .plural("Удалить %1$#@count_1@?", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld сообщение", .few: "%1$ld сообщения", .other: "%1$ld сообщений"])]),
+        "ttsListen": .text("Прослушать"),
+        "ttsStop": .text("Остановить"),
+        "usageInfo": .text("Инфо"),
+        "usageInfoTitle": .text("Статистика ответа"),
+        "usageIncomplete": .text("Некоторые шаги не сообщили об использовании, поэтому эти значения могут быть занижены."),
+        "usageContextWindow": .text("Контекстное окно"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ из %3$@"),
+        "usageTokenGeneration": .text("Генерация токенов"),
+        "usageTokensPerSecond": .format("%1$@ т/с"),
+        "usageTokenCount": .format("%1$ld токенов"),
+        "usagePromptEval": .text("Обработка промпта"),
+        "usageReasoningTokens": .text("Токены рассуждений"),
+        "usageTotalTokens": .text("Всего токенов"),
+        "usageTotalDuration": .text("Общая длительность"),
+        "usageSecondsFormat": .format("%1$@с"),
+        "usageQueueTime": .text("Время в очереди"),
+        "usageLoadDuration": .text("Время загрузки модели"),
+        "personalToolSettings": .text("Настройки инструментов"),
+        "personalToolSettingsUnavailable": .text("Ваши настройки недоступны для этого элемента."),
+        "personalToolSettingsOwnerChanged": .text("Учётная запись изменилась, поэтому ничего не сохранено. Откройте настройки снова, чтобы продолжить."),
+        "personalToolSettingsInvalid": .text("Сервер не принял эти значения."),
+        "personalToolSettingsSaved": .text("Настройки инструментов сохранены"),
+        "personalToolSettingsLoadFailed": .text("Не удалось загрузить настройки инструментов."),
+        "personalToolSettingsSaveFailed": .text("Не удалось сохранить настройки инструментов."),
+        "workspaceToolValvesEmpty": .text("Нет параметров"),
+        "workspaceValveRequired": .text("обязательно"),
+        "workspaceValveDefault": .text("По умолчанию"),
+        "workspaceValveCustom": .text("Своё значение"),
+        "workspaceValveNone": .text("Нет"),
+        "workspaceValveEnabled": .text("Включено"),
+        "workspaceValveDisabled": .text("Выключено"),
+        "workspaceEditorDiscardTitle": .text("Сбросить изменения?"),
+        "workspaceEditorDiscardMessage": .text("Все несохраненные изменения будут потеряны."),
+        "workspaceEditorDiscardConfirm": .text("Сбросить"),
+        "workspaceEditorKeepEditing": .text("Продолжить редактирование"),
+        "chatSettingErrorNotANumber": .text("Введите число."),
+        "chatSettingErrorNotAWholeNumber": .text("Введите целое число."),
+        "directMcpContentTitle": .text("Контент MCP"),
+        "directMcpContentServer": .text("MCP-сервер"),
+        "directMcpContentSearch": .text("Поиск промптов и ресурсов"),
+        "directMcpContentPrompts": .text("Промпты"),
+        "directMcpContentResources": .text("Ресурсы"),
+        "directMcpContentEmpty": .text("На этом сервере нет промптов и ресурсов."),
+        "directMcpContentNoMatches": .text("Подходящих промптов и ресурсов нет."),
+        "directMcpContentLoadFailed": .text("Не удалось загрузить контент с этого MCP-сервера."),
+        "directMcpContentRefresh": .text("Обновить контент MCP"),
+        "directMcpContentInsert": .text("Вставить"),
+        "directMcpContentPromptHeading": .format("MCP-промпт с сервера %1$@: %2$@"),
+        "directMcpContentResourceHeading": .format("MCP-ресурс с сервера %1$@: %2$@"),
+        "directMcpContentRoleUser": .text("Пользователь"),
+        "directMcpContentRoleAssistant": .text("Ассистент"),
+        "directMcpContentRoleSystem": .text("Системный"),
+        "directMcpContentRequestFailed": .text("Не удалось загрузить этот контент MCP. Повторите попытку."),
+        "directMcpContentUnsupported": .text("Этот элемент двоичный или не поддерживается. Выберите текстовый промпт или текстовый ресурс."),
+        "directMcpContentChanged": .text("Этот элемент изменился на сервере. Обновите список и выберите его снова."),
+        "directMcpContentTooLarge": .text("Этот контент слишком велик для вставки."),
+        "directMcpContentComposerTooLarge": .text("Черновик вместе с этим контентом превышает лимит сообщения в 256 КиБ. Сократите черновик или контент и повторите попытку."),
+        "directMcpContentLoading": .text("Загрузка контента MCP…"),
+        "requiredFieldHelper": .text("Обязательное поле"),
+        "continueAction": .text("Продолжить"),
+        "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld символ", .few: "%1$ld символа", .many: "%1$ld символов", .other: "%1$ld символа"])]),
+        "attachmentOwnerChanged": .text("Чат, аккаунт или модель изменились, пока вы выбирали. Ничего не прикреплено."),
+        "saveChat": .text("Сохранить чат"),
+        "chatSaved": .text("Чат сохранён в истории"),
+        "temporaryChatTooltip": .text("Этот чат не появится в истории"),
+        "chatSaveFailed": .text("Не удалось сохранить чат"),
+        "computerTitle": .text("Компьютер"),
+        "enabled": .text("Вкл."),
+        "chatExportAction": .text("Экспортировать чат"),
+        "chatExportJson": .text("Резервная копия (JSON)"),
+        "chatExportMarkdown": .text("Расшифровка (Markdown)"),
+        "chatExportFailed": .text("Не удалось экспортировать чат."),
+        "chatExportUnsentNote": .text("Включает изменения, которые сервер ещё не получил."),
+        "chatExportPreparing": .text("Подготовка экспорта…"),
+        "chatBranchWaitForResponse": .text("Дождитесь завершения этого ответа."),
+        "copyLink": .text("Копировать ссылку"),
+        "updateAndCopyLink": .text("Обновить и копировать ссылку"),
+        "chatShareAudience": .text("У кого есть доступ"),
+        "chatShareAudienceDescription": .text("Выберите, кто может открыть этот чат"),
+        "shareChatDeleteLink": .text("Удалить эту ссылку"),
+        "shareChatDeleteAndCreate": .text("Удаляет текущую ссылку, чтобы можно было создать новую."),
+        "shareChatExisting": .text("Вы уже делились этим чатом."),
+        "shareChatDescription": .text("Сообщения, отправленные после создания ссылки, не будут доступны по ней. Пользователи с URL смогут просматривать опубликованный чат."),
+        "sharedChatCopied": .text("URL опубликованного чата скопирован в буфер обмена."),
+        "sharedLinkDeleted": .text("Ссылка на опубликованный чат удалена"),
+        "chatShareFailed": .text("Не удалось поделиться чатом"),
+        "deleteSharedLinkFailed": .text("Не удалось удалить ссылку"),
+        "chatSettingsTitle": .text("Настройки чата"),
+        "chatSettingsApplied": .text("Настройки чата применены"),
+        "hermesContextUsage": .text("Контекст и использование"),
+        "libraryAccessOnlyPeopleAdded": .text("Только добавленные люди"),
+        "libraryAccessEveryoneOnServer": .text("Все на этом сервере"),
+        "libraryAccessAnyoneWithLink": .text("Все, у кого есть ссылка"),
+        "resourceSharingLoadFailed": .text("Не удалось загрузить список тех, у кого есть доступ."),
+        "chatShareUnavailableOnDevice": .text("Этот чат хранится на этом устройстве, поэтому у него нет ссылки для общего доступа."),
+        "chatShareUnavailableTemporary": .text("Временный чат не сохраняется, поэтому у него нет ссылки для общего доступа."),
+        "chatShareUnavailableHermes": .text("У чатов Hermes нет ссылок для общего доступа."),
+        "chatShareUnavailableReadOnly": .text("Этот чат принадлежит другому пользователю, поэтому вы не можете им поделиться."),
+        "queueDraftAction": .text("В очередь"),
+        "hermesTurnSteer": .text("Направить"),
+        "hermesTurnSendNext": .text("Отправить следующее"),
+        "hermesSteerUncertain": .text("Hermes не подтвердил ваше указание. Проверьте ответ, прежде чем отправлять указание снова."),
+        "queuedDraftsTitle": .text("Сообщения в очереди"),
+        "queuedDraftsCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld сообщение в очереди", .few: "%1$ld сообщения в очереди", .many: "%1$ld сообщений в очереди", .other: "%1$ld сообщения в очереди"])]),
+        "queuedDraftsSessionNote": .text("Сообщения в очереди хранятся, только пока Conduit открыт. Когда ответ завершится, они будут отправлены вместе как одно сообщение."),
+        "queuedDraftSendNow": .text("Остановить и отправить"),
+        "queuedDraftFileFailed": .text("Файл не загрузился. Повторите попытку или удалите его."),
+        "queuedDraftsSendFailed": .text("Не удалось отправить сообщения из очереди. Они остаются в очереди."),
+        "queuedDraftsHeldAfterFailure": .text("Ответ не удался, поэтому сообщения в очереди ждут. Отправьте их, когда будете готовы."),
+        "queuedDraftsSending": .text("Отправка сообщений из очереди…"),
+        "queuedDraftStopFailed": .text("Не удалось остановить текущий ответ. Ваше сообщение по-прежнему в очереди."),
+        "queuedDraftRemoved": .text("Удалено из очереди"),
+        "queuedDraftUndo": .text("Отменить"),
+        "removeFile": .text("Удалить файл"),
+        "fileRemoved": .text("Файл удалён"),
+        "hermesTurnRedirect": .text("Перенаправить"),
+        "hermesTurnRedirectDetail": .text("Сменить курс текущего хода сейчас, сохранив сделанное"),
+        "hermesTurnSteerDetail": .text("После следующего шага"),
+        "hermesTurnSteerMenuHint": .text("Открывает меню: Направить или Перенаправить"),
+        "hermesQueueEditMovesLast": .text("Изменённое сообщение перемещается в конец очереди."),
+        "hermesQueueEditStarted": .text("Это сообщение началось раньше, чем сохранилась ваша правка. Ваш текст в поле сообщения."),
+        "hermesQueueEditGone": .text("Этого сообщения уже не было в очереди, поэтому правка не сохранилась. Ваш текст в поле сообщения."),
+        "hermesQueueEditUnsupported": .text("Hermes не может изменить это сообщение, поэтому правка не сохранилась. Ваш текст в поле сообщения."),
+        "hermesQueueEditStartedCopy": .text("Это сообщение началось раньше, чем сохранилась ваша правка. Скопируйте свой текст отсюда."),
+        "hermesQueueEditGoneCopy": .text("Этого сообщения уже не было в очереди, поэтому правка не сохранилась. Скопируйте свой текст отсюда."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes не может изменить это сообщение, поэтому правка не сохранилась. Скопируйте свой текст отсюда."),
+        "hermesQueueEditUnknown": .text("Hermes не ответил, поэтому правка, возможно, не сохранилась. Сохраните ещё раз, чтобы убедиться; дважды она не применится."),
+        "hermesQueueRemoveStarted": .text("Это сообщение уже началось, поэтому Hermes его остановил."),
+        "hermesQueueRemoveGone": .text("Этого сообщения уже не было в очереди."),
+        "hermesQueueRemoveUnknown": .text("Hermes не ответил, поэтому сообщение, возможно, не удалено. Очередь показывает то, что есть на шлюзе."),
+        "reasoningEffort": .text("Уровень рассуждения"),
+        "reasoningEffortLow": .text("Низкий"),
+        "reasoningEffortMedium": .text("Средний"),
+        "reasoningEffortHigh": .text("Высокий"),
+        "reasoningEffortLight": .text("Низкий"),
+        "reasoningEffortModerate": .text("Средний"),
+        "reasoningEffortDeep": .text("Высокий"),
+        "reasoningEffortMinimal": .text("Минимальный"),
+        "reasoningEffortExtraHigh": .text("Очень высокий"),
+        "reasoningEffortMaximum": .text("Максимальный"),
+        "reasoningEffortNone": .text("Нет"),
+        "saved": .text("Сохранено"),
+        "chatSettingsAppliedDescription": .text("У этого чата есть сохранённые настройки, и они используются в каждом ответе."),
+        "chatSettingsTurnOnAdvanced": .text("Включите «Расширенные», чтобы изменить их"),
+        "chatSettingsDescription": .text("Эти настройки действуют только в этом чате. Всё, что установлено на «Ваше по умолчанию», использует значения из ваших настроек."),
+        "chatSettingsSystemPrompt": .text("Системный промпт"),
+        "chatSettingsSystemPromptEmptyNote": .text("Пустой промпт не отправляет системный промпт вообще, даже если у вас есть промпт по умолчанию. Выберите «Ваше по умолчанию», чтобы использовать его."),
+        "chatSettingsParameters": .text("Параметры"),
+        "chatSettingsInherit": .text("Ваше по умолчанию"),
+        "chatSettingsModelDefault": .text("По умолчанию модели"),
+        "chatSettingsCustom": .text("Свой"),
+        "chatSettingsResetAll": .text("Сбросить всё"),
+        "chatSettingsOtherKept": .text("Остальные сохранённые настройки остаются без изменений."),
+        "chatSettingsSystemPromptLocked": .text("Ваша учётная запись не может менять системный промпт."),
+        "chatSettingsParametersLocked": .text("Ваша учётная запись не может менять параметры."),
+        "chatSettingsOwnerChanged": .text("Учётная запись или чат изменились. Откройте настройки снова и повторите попытку."),
+        "chatSettingTemperature": .text("Температура"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Штраф за частоту"),
+        "chatSettingPresencePenalty": .text("Штраф за присутствие"),
+        "chatSettingMaxTokens": .text("Макс. токенов"),
+        "chatSettingSeed": .text("Seed"),
+        "chatSettingStop": .text("Стоп-последовательности"),
+        "chatSettingFunctionCalling": .text("Вызов инструментов"),
+        "chatSettingFunctionCallingNative": .text("Нативный"),
+        "chatSettingFunctionCallingLegacy": .text("Устаревший"),
+        "chatSettingResponseFormat": .text("Формат ответа"),
+        "chatSettingErrorRequired": .text("Введите значение."),
+        "chatSettingErrorRange": .format("Введите значение от %1$@ до %2$@."),
+        "chatSettingErrorMinimum": .format("Введите %1$@ или больше."),
+        "chatSettingErrorNotJson": .text("Введите слово, например json, или корректную схему JSON."),
+        "chatSettingErrorNotAChoice": .text("Выберите поддерживаемое значение."),
+        "enterSystemPrompt": .text("Введите системный промпт"),
+        "ollamaThinkingAutomatic": .text("Автоматически"),
+        "chatSettingsStopHint": .text("Ваше по умолчанию (через запятую)"),
+        "chatSettingsUseYourDefault": .text("Использовать ваше значение по умолчанию"),
+        "hermesContextWindow": .text("Окно контекста"),
+        "hermesContextUsed": .format("%1$@ из %2$@ токенов"),
+        "hermesContextPercentFull": .format("заполнено на %1$ld%%"),
+        "hermesContextEstimatedNote": .text("Оценка"),
+        "hermesContextRequestEstimate": .format("Около %1$@ токенов на запрос"),
+        "hermesContextNoWindow": .text("Это подключение не сообщает размер окна контекста."),
+        "hermesContextBreakdown": .text("Чем оно заполнено"),
+        "hermesContextSystemPrompt": .text("Системный промпт"),
+        "hermesContextToolDefinitions": .text("Описания инструментов"),
+        "hermesContextSubagentDefinitions": .text("Описания субагентов"),
+        "hermesContextConversation": .text("Переписка"),
+        "hermesContextTotals": .text("Этот чат на данный момент"),
+        "hermesContextInput": .text("Входные токены"),
+        "hermesContextOutput": .text("Выходные токены"),
+        "hermesContextReasoning": .text("Токены рассуждений"),
+        "hermesContextCacheRead": .text("Прочитано из кэша"),
+        "hermesContextCacheWrite": .text("Записано в кэш"),
+        "hermesContextCacheHits": .text("Попадания в кэш"),
+        "hermesContextCalls": .text("Вызовы модели"),
+        "hermesContextCompactions": .text("Сжатия"),
+        "hermesContextCost": .text("Стоимость"),
+        "hermesContextCostEstimated": .text("Стоимость (оценка)"),
+        "hermesContextPlan": .text("Использование тарифа"),
+        "hermesContextGaugeDay": .text("Сегодня"),
+        "hermesContextGaugeWeek": .text("На этой неделе"),
+        "hermesContextGaugeMonth": .text("В этом месяце"),
+        "hermesContextGaugeTopTier": .text("Топовые модели"),
+        "hermesContextUsedPercent": .format("использовано %1$ld%%"),
+        "hermesContextResets": .format("Сброс: %1$@"),
+        "hermesContextLeftOf": .format("Осталось %1$@ из %2$@"),
+        "hermesContextRenews": .format("Продление: %1$@"),
+        "hermesContextTopUp": .text("Пополненные кредиты"),
+        "hermesContextRateLimited": .text("Превышен лимит запросов"),
+        "hermesContextRateLimitedUntil": .format("Лимит запросов до %1$@"),
+        "hermesContextUsageLevel": .format("Расход этой модели: %1$@"),
+        "hermesContextLevelFree": .text("бесплатно"),
+        "hermesContextLevelLow": .text("низкий"),
+        "hermesContextLevelMedium": .text("средний"),
+        "hermesContextLevelTopTier": .text("максимальный"),
+        "hermesContextCompactSection": .text("Сжатие"),
+        "hermesContextCompactHint": .text("Hermes кратко пересказывает старые сообщения, чтобы освободить контекст. Недавние сообщения остаются без изменений."),
+        "hermesContextCompactFocus": .text("Сохранить в фокусе (необязательно)"),
+        "hermesContextCompactNow": .text("Сжать сейчас"),
+        "hermesContextCompacted": .text("Чат сжат."),
+        "hermesContextCompactedTokens": .format("Токены: ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Сообщения: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Пока нечего сжимать."),
+        "hermesContextCompactRefused": .text("Оставлено как есть: пересказ был бы длиннее сообщений, которые он заменяет."),
+        "hermesContextCompactAborted": .text("Сжатие не удалось. Сообщения не удалены."),
+        "hermesContextCompactPending": .text("Сжатие ещё идёт. Чат обновится, когда оно завершится."),
+        "hermesContextCompactBusy": .text("Уже идёт другое сжатие. Повторите попытку чуть позже."),
+        "hermesContextCompactWait": .text("Дождитесь окончания ответа, затем сожмите чат."),
+        "hermesContextCompactFailed": .text("Не удалось сжать этот чат. Попробуйте ещё раз."),
+        "hermesContextLoadFailed": .text("Не удалось загрузить контекст и использование."),
+        "savedRecording": .text("Сохранённая запись"),
+        "transcribeOnServer": .text("Распознать на сервере"),
+        "transcribeOnDevice": .text("Распознать на устройстве"),
+        "exportRecording": .text("Экспортировать запись"),
+        "recordingDiscard": .text("Удалить запись"),
+        "recordingDiscardConfirmation": .text("Вы действительно хотите удалить эту запись?"),
+        "recordingExportFailed": .text("Не удалось экспортировать эту запись. Повторите попытку."),
+        "recordingTranscriptionFailed": .text("Не удалось распознать речь. Запись сохранена."),
+        "recordingDiscardFailed": .text("Не удалось удалить эту запись. Повторите попытку."),
+        "recordingCaptureInterrupted": .text("Запись прервана. Сохранённое аудио может быть неполным."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Требуется iOS 26 или новее"),
+        "transcribeOnDeviceLanguageNotSupported": .text("Недоступно для этого языка"),
+        "transcribeOnDeviceNotAvailable": .text("Недоступно на этом устройстве"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("Распознавание речи для Conduit отключено в Настройках"),
       ])
     case "sk":
       return (.czech, [
@@ -479,6 +4949,7 @@ extension ConduitStrings {
         "shareChat": .text("Zdieľať chat"),
         "rename": .text("Premenovať"),
         "generateTitle": .text("Vygenerovať názov"),
+        "markAsRead": .text("Označiť ako prečítaný"),
         "markAsUnread": .text("Označiť ako neprečítaný"),
         "libreChatDuplicateChat": .text("Duplikovať chat"),
         "move": .text("Presunúť"),
@@ -505,6 +4976,452 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("Chat sa nepodarilo skopírovať. Skontrolujte pripojenie a skúste to znova."),
         "generateTitleNone": .text("Server pre tento chat nevytvoril názov. Generovanie názvov môže byť vypnuté."),
         "generateTitleFailed": .text("Názov sa nepodarilo vygenerovať. Skúste to znova."),
+        "sidebarChatsTab": .text("Chaty"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Poznámky"),
+        "sidebarTerminalTab": .text("Terminál"),
+        "sidebarChannelsTab": .text("Kanály"),
+        "sidebarSyncingChats": .text("Synchronizujú sa chaty"),
+        "settingsTitle": .text("Nastavenia"),
+        "newChat": .text("Nový chat"),
+        "pinned": .text("Pripnuté"),
+        "folders": .text("Priečinky"),
+        "recent": .text("Nedávne"),
+        "sharedBadge": .text("Zdieľané"),
+        "noConversationsYet": .text("Zatiaľ žiadne konverzácie"),
+        "account": .text("Účet"),
+        "chatListSectionExpanded": .text("Rozbalené"),
+        "chatListSectionCollapsed": .text("Zbalené"),
+        "searchConversations": .text("Hľadať konverzácie..."),
+        "close": .text("Zavrieť"),
+        "archive": .text("Archivovať"),
+        "back": .text("Späť"),
+        "hermesConversationsTitle": .text("Konverzácie"),
+        "hermesNoConversationsMessage": .text("Zatiaľ žiadne konverzácie"),
+        "hermesConversationsLoadError": .text("Konverzácie Hermes sa nepodarilo načítať.\nSkontrolujte pripojenie v časti Nastavenia → Hermes Agent."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Skryté 1 naplánované spustenie", .few: "Skryté %1$ld naplánované spustenia", .other: "Skrytých %1$ld naplánovaných spustení"])]),
+        "hermesShowScheduledRunsAction": .text("Zobraziť"),
+        "hermesArchivedLoadError": .text("Archivované chaty sa nepodarilo načítať."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("Toto pripojenie Hermes nevie prehľadávať obsah četov, preto sa hľadá len v názvoch četov."),
+        "hermesSearchTitlesOnlyUnreachable": .text("Vyhľadávanie Hermes teraz nie je dostupné, preto sa hľadá len v názvoch už načítaných četov."),
+        "hermesSessionUntitled": .text("Konverzácia bez názvu"),
+        "hermesSessionHide": .text("Skryť"),
+        "hermesSessionHiddenNotice": .text("Chat je skrytý. Nájdete ho v nastaveniach Hermes v časti Skryté chaty."),
+        "hermesSessionFork": .text("Rozvetviť"),
+        "hermesSessionForkFailed": .text("Konverzáciu sa nepodarilo rozvetviť."),
+        "hermesSessionRenameTitle": .text("Premenovať konverzáciu"),
+        "hermesSessionNameHint": .text("Názov konverzácie"),
+        "hermesSessionRenameFailed": .text("Konverzáciu sa nepodarilo premenovať."),
+        "hermesSessionDeleteTitle": .text("Odstrániť konverzáciu"),
+        "hermesSessionDeleteMessage": .text("Odstrániť túto konverzáciu Hermes? Túto akciu nemožno vrátiť späť."),
+        "hermesSessionDeleteFailed": .text("Konverzáciu sa nepodarilo odstrániť."),
+        "hermesSessionUpdateFailed": .text("Tento chat sa nepodarilo upraviť. Skúste to znova."),
+        "hermesScheduledAgentsTitle": .text("Naplánovaní agenti"),
+        "hermesSchedulesLoading": .text("Načítavajú sa plány…"),
+        "hermesSchedulesUnavailable": .text("Plány nie sú k dispozícii"),
+        "hermesNoSchedulesYet": .text("Žiadne plány"),
+        "hermesSchedulesSummary": .plural("Aktívne: %1$ld · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 plán", .few: "%2$ld plány", .other: "%2$ld plánov"])]),
+        "hermesBotsTitle": .text("Boti"),
+        "loadingShort": .text("Načítava sa"),
+        "moveFolder": .text("Presunúť priečinok"),
+        "topLevel": .text("Najvyššia úroveň"),
+        "deleteFolderTitle": .text("Odstrániť priečinok"),
+        "deleteFolderMessage": .text("Tento priečinok a odkazy na jeho priradenia budú odstránené."),
+        "failedToRenameFolder": .text("Priečinok sa nepodarilo premenovať"),
+        "failedToMoveFolder": .text("Priečinok sa nepodarilo presunúť"),
+        "failedToDeleteFolder": .text("Priečinok sa nepodarilo odstrániť"),
+        "hermesSwitchConnectionTitle": .text("Prepnúť pripojenie"),
+        "hermesSwitchConnectionFailed": .text("Na toto pripojenie sa nepodarilo prepnúť."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Nešifrované"),
+        "hermesRoomsTitle": .text("Miestnosti"),
+        "hermesRoomNew": .text("Nová miestnosť"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .few: "%1$ld boti", .many: "%1$ld bota", .other: "%1$ld botov"])]),
+        "yesterday": .text("Včera"),
+        "hermesRoomWorking": .text("pracuje"),
+        "hermesRoomNeedsYou": .text("Čaká na vašu odpoveď"),
+        "sidebarButtonLabel": .text("Bočný panel"),
+        "chooseModel": .text("Vybrať model"),
+        "more": .text("Viac"),
+        "readOnly": .text("Iba na čítanie"),
+        "temporaryChat": .text("Dočasný chat"),
+        "nativeChatPageStepAside": .text("Otvoriť na bežnej stránke chatu"),
+        "nativeChatPageSelectText": .text("Vybrať text"),
+        "nativeChatPageFormula": .text("Vzorec"),
+        "nativeChatPageDiagram": .text("Diagram"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld zdroj", .few: "%1$ld zdroje", .many: "%1$ld zdroja", .other: "%1$ld zdrojov"])]),
+        "nativeChatPageLoadFailed": .text("Tento chat sa nepodarilo načítať."),
+        "nativeChatPageNotSent": .text("Neodoslané"),
+        "nativeChatPageOpensStandardPage": .text("Otvorí bežnú stránku chatu."),
+        "done": .text("Hotovo"),
+        "markdownDetailsGroupUnnamedTool": .text("nástroj"),
+        "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
+        "thinkingElapsedSeconds": .format("%1$ld s"),
+        "copy": .text("Kopírovať"),
+        "copied": .text("Skopírované"),
+        "shareSystemSheet": .text("Zdieľať…"),
+        "thinking": .text("Premýšľam…"),
+        "thoughtForDuration": .format("Premýšľanie trvalo %1$@"),
+        "thoughts": .text("Myšlienky"),
+        "toolCallUsed": .format("Použité: %1$@"),
+        "toolCallRunning": .format("Spúšťa sa %1$@…"),
+        "codeInterpreter": .text("Interpret kódu"),
+        "codeExecutionTitle": .text("Spustenie kódu"),
+        "output": .text("Výstup"),
+        "toolCallInput": .text("Vstup"),
+        "scrollToBottom": .text("Posunúť nadol"),
+        "chatShowEarlier": .text("Zobraziť staršie"),
+        "chatShowEarlierFailed": .text("Staršie správy sa nepodarilo načítať. Skúste to znova."),
+        "embedPreviewTitle": .text("Vložená ukážka"),
+        "chatComparisonTabsLabel": .text("Odpovede modelov"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Model"),
+        "chatComparisonSlotFailed": .text("Zlyhalo"),
+        "chatComparisonStopAnswerAction": .text("Zastaviť túto odpoveď"),
+        "chatStopResponseFailed": .text("Túto odpoveď sa nepodarilo zastaviť."),
+        "chatMergedResponseTitle": .text("Zlúčená odpoveď"),
+        "chatMergeResponsesAction": .text("Zlúčiť odpovede"),
+        "chatMergeStopAction": .text("Zastaviť zlúčenie"),
+        "chatMergeChooseDescription": .text("Vyberte odpovede na zlúčenie. Vyberte aspoň dve; pôvodné odpovede zostanú nezmenené."),
+        "chatMergeErrorUnavailable": .text("Tento server nevie zlučovať odpovede."),
+        "chatMergeErrorFailed": .text("Zlúčenie odpovedí zlyhalo. Pôvodné odpovede zostávajú nezmenené."),
+        "chatMergeErrorNotMergeable": .text("Skôr než sa odpovede dajú zlúčiť, každá z nich musí končiť nejakým textom."),
+        "chatMergeErrorOwnerChanged": .text("Účet alebo chat sa zmenil, preto sa zlúčenie zastavilo."),
+        "chatCompareModelsAction": .text("Porovnať modely"),
+        "chatCompareModelsDescription": .text("Odoslať dvom modelom a porovnať odpovede."),
+        "chatCompareNeedsMessage": .text("Najprv napíšte správu"),
+        "chatCompareFirstModel": .text("Prvý model"),
+        "chatCompareSecondModel": .text("Druhý model"),
+        "chatCompareChooseModel": .text("Vyberte model"),
+        "chatCompareStart": .text("Porovnať"),
+        "chatCompareErrorUnavailable": .text("Porovnávanie modelov nie je v tomto chate k dispozícii."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ nie je na tomto serveri k dispozícii.", .other: "Modely %1$@ nie sú na tomto serveri k dispozícii."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ nevie čítať obrázky. Odstráňte obrázok alebo vyberte iný model.", .other: "Modely %1$@ nevedia čítať obrázky. Odstráňte obrázok alebo vyberte iné modely."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ nevie použiť vybraný terminál. Vypnite terminál alebo vyberte iný model.", .other: "Modely %1$@ nevedia použiť vybraný terminál. Vypnite terminál alebo vyberte iné modely."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Model %1$@ nevie spúšťať interpret kódu. Vypnite ho alebo vyberte iný model.", .other: "Modely %1$@ nevedia spúšťať interpret kódu. Vypnite ho alebo vyberte iné modely."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "Tento chat ukladá úroveň uvažovania, ktorú model %1$@ nevie použiť. Odstráňte ju v nastaveniach chatu alebo vyberte iný model.", .other: "Tento chat ukladá úroveň uvažovania, ktorú modely %1$@ nevedia použiť. Odstráňte ju v nastaveniach chatu alebo vyberte iné modely."])]),
+        "chatCompareErrorEffortPicker": .text("Vybrané modely potrebujú rôzne úrovne uvažovania. Nastavte pre oba rovnakú úroveň alebo vyberte iné modely."),
+        "chatCompareModelPair": .format("%1$@ a %2$@"),
+        "failedToLoadModels": .text("Modely sa nepodarilo načítať"),
+        "embedPreviewDescription": .text("Vložená ukážka sa načíta, keď ju budete potrebovať."),
+        "toolCallEmbeddedOutput": .text("Vložený výstup"),
+        "toolCallEmbeddedOutputDescription": .text("Ukážka vloženého výstupu sa načíta na požiadanie."),
+        "openPreview": .text("Otvoriť ukážku"),
+        "embedLoadFailed": .text("Vložený obsah sa nepodarilo načítať."),
+        "embedLoadFailedWithStatus": .format("Vložený obsah sa nepodarilo načítať (HTTP %1$ld)."),
+        "contextCompacted": .text("Kontext zhustený"),
+        "compactingContext": .text("Zhusťujem kontext…"),
+        "contextCompactionFailed": .text("Zhustenie kontextu zlyhalo"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Zmenený 1 súbor", .few: "Zmenené %1$ld súbory", .other: "Zmenených %1$ld súborov"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Ešte 1 súbor", .few: "Ešte %1$ld súbory", .other: "Ešte %1$ld súborov"])]),
+        "hermesDiffUnnamedFile": .text("Zmenený súbor"),
+        "hermesDiffLineCounts": .format("Pridané riadky: %1$ld, odstránené: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Pridané: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Odstránené: %1$@"),
+        "chatQueuedOfflineTitle": .text("Zaradené offline"),
+        "chatQueuedPendingTitle": .text("Zaradené na odoslanie"),
+        "chatQueuedFailedTitle": .text("Odoslanie zlyhalo"),
+        "chatQueuedPendingMessage": .text("Conduit spustí túto odpoveď hneď, ako sa spustí synchronizácia."),
+        "chatQueuedOfflineMessage": .text("Táto odpoveď sa spustí, keď bude server dostupný."),
+        "chatQueuedFailedMessage": .text("Skúste odpoveď vo fronte znova alebo ju zrušte."),
+        "retryWithoutReasoningEffort": .text("Opakovať bez úrovne uvažovania"),
+        "reasoningEffortClearIncomplete": .text("Nastavenia úrovne uvažovania sa nepodarilo úplne vymazať – tento pokus pokračuje bez nej."),
+        "chatHeldMessageWaiting": .text("Čaká na dokončenie aktuálnej odpovede"),
+        "directModelToolsUnsupported": .text("Tento model nevie používať nástroje, a preto nemôže vyhľadávať na webe. Vypnite vyhľadávanie na webe a všetky nástroje a skúste to znova."),
+        "heldReplyStillRunning": .text("Server na tejto odpovedi stále pracuje. Otvorte tento chat neskôr znova, aby ste ju videli."),
+        "channelSendError": .text("Správu sa nepodarilo odoslať"),
+        "tetherRelayInterrupted": .text("Spojenie s vaším zariadením sa prerušilo. Operácia mohla aj tak prebehnúť, preto ju pred opakovaním skontrolujte."),
+        "tetherRelayUnavailable": .text("Vaše zariadenie teraz nie je cez Tether dostupné. Skontrolujte, či je na ňom spustený Tether."),
+        "tetherRelayBusy": .text("Vaše zariadenie cez Tether spracúva iné požiadavky. Skúste to znova, keď sa dokončia."),
+        "markdownDetailsGroupPendingTitle": .format("Skúmam %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Preskúmané %1$@"),
+        "markdownDetailsUntitled": .text("Podrobnosti"),
+        "code": .text("Kód"),
+        "nextLabel": .text("Ďalej"),
+        "previousLabel": .text("Predchádzajúce"),
+        "file": .text("Súbor"),
+        "unableToLoadImage": .text("Obrázok sa nedá načítať"),
+        "you": .text("Vy"),
+        "messageHintText": .text("Opýtať sa Conduitu"),
+        "send": .text("Odoslať"),
+        "stopGenerating": .text("Zastaviť generovanie"),
+        "voiceCallTitle": .text("Hlasový hovor"),
+        "attachments": .text("Prílohy"),
+        "dictation": .text("Diktovanie"),
+        "stopRecording": .text("Zastaviť nahrávanie"),
+        "recordingAudio": .text("Nahráva sa..."),
+        "transcribingAudio": .text("Prepis..."),
+        "webPage": .text("Webová stránka"),
+        "attachWebpageDescription": .text("Vložte URL a načítajte jej obsah do chatu."),
+        "webpageUrlLabel": .text("URL webovej stránky"),
+        "attach": .text("Pripojiť"),
+        "nativeChatPageRemoveAttachment": .text("Odstrániť"),
+        "photo": .text("Fotografia"),
+        "attachmentLabel": .text("Príloha"),
+        "nativeChatPageAttachmentWaiting": .text("Čaká na nahratie"),
+        "nativeChatPageAttachmentUploading": .text("Nahrávanie"),
+        "nativeChatPageTrayChanged": .text("Prílohy sa zmenili. Skontrolujte ich a odošlite znova."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Vybraný súbor sa nepodarilo pripojiť.", .few: "%1$ld vybrané súbory sa nepodarilo pripojiť.", .many: "%1$ld vybraného súboru sa nepodarilo pripojiť.", .other: "%1$ld vybraných súborov sa nepodarilo pripojiť."])]),
+        "nativeChatPageContextNotOffered": .text("Tento model neprijíma webové stránky ani znalosti. Odstráňte ich a odošlite znova."),
+        "queuedDraftUploading": .text("Čaká sa na dokončenie nahrávania súboru"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes prijíma súbory len vo svojich vlastných chatoch."),
+        "hermesFilesOnlyForHermesModels": .text("Súbory pridané pre Hermes idú len do Hermes. Vyberte model Hermes alebo ich odstráňte."),
+        "regenerate": .text("Znova vygenerovať"),
+        "noModelsAvailable": .text("Nie sú dostupné žiadne modely"),
+        "chatDataControlsResponseRunning": .text("Odpoveď sa ešte generuje. Zastavte ju a skúste to znova."),
+        "finishDirectSetup": .text("Začať chatovať"),
+        "libreChatTemporaryChatOff": .text("LibreChat ukladá každý chat. Na odoslanie vypnite dočasný chat."),
+        "edit": .text("Upraviť"),
+        "nativeChatPageEditing": .text("Úprava"),
+        "deleteMessagesTitle": .text("Odstrániť správy"),
+        "deleteMessagesMessage": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Odstrániť 1 správu?", .few: "Odstrániť %1$ld správy?", .other: "Odstrániť %1$ld správ?"])]),
+        "ttsListen": .text("Vypočuť"),
+        "ttsStop": .text("Zastaviť"),
+        "usageInfo": .text("Informácie"),
+        "usageInfoTitle": .text("Štatistiky odpovede"),
+        "usageIncomplete": .text("Niektoré kroky nenahlásili využitie, takže tieto údaje môžu byť nižšie."),
+        "usageContextWindow": .text("Kontextové okno"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ z %3$@"),
+        "usageTokenGeneration": .text("Generovanie tokenov"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 token", .few: "%1$ld tokeny", .other: "%1$ld tokenov"])]),
+        "usagePromptEval": .text("Spracovanie promptu"),
+        "usageReasoningTokens": .text("Tokeny uvažovania"),
+        "usageTotalTokens": .text("Celkovo tokenov"),
+        "usageTotalDuration": .text("Celkové trvanie"),
+        "usageSecondsFormat": .format("%1$@ s"),
+        "usageQueueTime": .text("Čas vo fronte"),
+        "usageLoadDuration": .text("Čas načítania modelu"),
+        "personalToolSettings": .text("Nastavenia nástrojov"),
+        "personalToolSettingsUnavailable": .text("Vaše nastavenia nie sú pre túto položku k dispozícii."),
+        "personalToolSettingsOwnerChanged": .text("Prihlásený účet sa zmenil, preto sa nič neuložilo. Znova otvorte nastavenia a pokračujte."),
+        "personalToolSettingsInvalid": .text("Server tieto hodnoty neprijal."),
+        "personalToolSettingsSaved": .text("Nastavenia nástrojov uložené"),
+        "personalToolSettingsLoadFailed": .text("Nastavenia nástrojov sa nepodarilo načítať."),
+        "personalToolSettingsSaveFailed": .text("Nastavenia nástrojov sa nepodarilo uložiť."),
+        "workspaceToolValvesEmpty": .text("Žiadne ventily"),
+        "workspaceValveRequired": .text("povinné"),
+        "workspaceValveDefault": .text("Predvolené"),
+        "workspaceValveCustom": .text("Vlastné"),
+        "workspaceValveNone": .text("Žiadne"),
+        "workspaceValveEnabled": .text("Zapnuté"),
+        "workspaceValveDisabled": .text("Vypnuté"),
+        "workspaceEditorDiscardTitle": .text("Zahodiť zmeny?"),
+        "workspaceEditorDiscardMessage": .text("Neuložené zmeny sa stratia."),
+        "workspaceEditorDiscardConfirm": .text("Zahodiť"),
+        "workspaceEditorKeepEditing": .text("Pokračovať v úpravách"),
+        "chatSettingErrorNotANumber": .text("Zadajte číslo."),
+        "chatSettingErrorNotAWholeNumber": .text("Zadajte celé číslo."),
+        "directMcpContentTitle": .text("Obsah MCP"),
+        "directMcpContentServer": .text("Server MCP"),
+        "directMcpContentSearch": .text("Hľadať prompty a zdroje"),
+        "directMcpContentPrompts": .text("Prompty"),
+        "directMcpContentResources": .text("Zdroje"),
+        "directMcpContentEmpty": .text("Tento server nemá žiadne prompty ani zdroje."),
+        "directMcpContentNoMatches": .text("Žiadne zodpovedajúce prompty ani zdroje."),
+        "directMcpContentLoadFailed": .text("Obsah z tohto servera MCP sa nepodarilo načítať."),
+        "directMcpContentRefresh": .text("Obnoviť obsah MCP"),
+        "directMcpContentInsert": .text("Vložiť"),
+        "directMcpContentPromptHeading": .format("Prompt MCP zo servera %1$@: %2$@"),
+        "directMcpContentResourceHeading": .format("Zdroj MCP zo servera %1$@: %2$@"),
+        "directMcpContentRoleUser": .text("Používateľ"),
+        "directMcpContentRoleAssistant": .text("Asistent"),
+        "directMcpContentRoleSystem": .text("Systém"),
+        "directMcpContentRequestFailed": .text("Tento obsah MCP sa nepodarilo načítať. Skúste to znova."),
+        "directMcpContentUnsupported": .text("Táto položka je binárna alebo nepodporovaná. Vyberte textový prompt alebo textový zdroj."),
+        "directMcpContentChanged": .text("Táto položka sa na serveri zmenila. Obnovte obsah a vyberte ju znova."),
+        "directMcpContentTooLarge": .text("Tento obsah je príliš veľký na vloženie."),
+        "directMcpContentComposerTooLarge": .text("Koncept a tento obsah spolu prekračujú limit správy 256 KiB. Skráťte koncept alebo obsah a skúste to znova."),
+        "directMcpContentLoading": .text("Načítava sa obsah MCP…"),
+        "requiredFieldHelper": .text("Povinné pole"),
+        "continueAction": .text("Pokračovať"),
+        "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 znak", .few: "%1$ld znaky", .other: "%1$ld znakov"])]),
+        "attachmentOwnerChanged": .text("Chat, účet alebo model sa počas výberu zmenil. Nič nebolo pripojené."),
+        "saveChat": .text("Uložiť chat"),
+        "chatSaved": .text("Chat uložený do histórie"),
+        "temporaryChatTooltip": .text("Tento chat sa nezobrazí v histórii"),
+        "chatSaveFailed": .text("Chat sa nepodarilo uložiť"),
+        "computerTitle": .text("Počítač"),
+        "enabled": .text("Zapnuté"),
+        "chatExportAction": .text("Exportovať chat"),
+        "chatExportJson": .text("Záloha (JSON)"),
+        "chatExportMarkdown": .text("Prepis (Markdown)"),
+        "chatExportFailed": .text("Chat sa nepodarilo exportovať."),
+        "chatExportUnsentNote": .text("Zahŕňa zmeny, ktoré server ešte neprijal."),
+        "chatExportPreparing": .text("Pripravuje sa export…"),
+        "chatBranchWaitForResponse": .text("Počkajte, kým sa táto odpoveď dokončí."),
+        "copyLink": .text("Kopírovať odkaz"),
+        "updateAndCopyLink": .text("Aktualizovať a skopírovať odkaz"),
+        "chatShareAudience": .text("Kto má prístup"),
+        "chatShareAudienceDescription": .text("Vyberte, kto môže otvoriť tento chat"),
+        "shareChatDeleteLink": .text("Odstrániť tento odkaz"),
+        "shareChatDeleteAndCreate": .text("Odstráni aktuálny odkaz, aby ste mohli vytvoriť nový."),
+        "shareChatExisting": .text("Tento chat ste už predtým zdieľali."),
+        "shareChatDescription": .text("Správy odoslané po vytvorení odkazu nebudú zdieľané. Používatelia s URL si budú môcť zdieľaný chat zobraziť."),
+        "sharedChatCopied": .text("URL zdieľaného chatu bola skopírovaná do schránky!"),
+        "sharedLinkDeleted": .text("Odkaz na zdieľaný chat odstránený"),
+        "chatShareFailed": .text("Chat sa nepodarilo zdieľať"),
+        "deleteSharedLinkFailed": .text("Zdieľaný odkaz sa nepodarilo odstrániť"),
+        "chatSettingsTitle": .text("Nastavenia chatu"),
+        "chatSettingsApplied": .text("Nastavenia chatu použité"),
+        "hermesContextUsage": .text("Kontext a využitie"),
+        "libraryAccessOnlyPeopleAdded": .text("Len pridaní ľudia"),
+        "libraryAccessEveryoneOnServer": .text("Všetci na tomto serveri"),
+        "libraryAccessAnyoneWithLink": .text("Ktokoľvek s odkazom"),
+        "resourceSharingLoadFailed": .text("Nepodarilo sa načítať, kto má prístup."),
+        "chatShareUnavailableOnDevice": .text("Tento chat je uložený v tomto zariadení, takže nemá odkaz na zdieľanie."),
+        "chatShareUnavailableTemporary": .text("Dočasný chat sa neukladá, takže nemá odkaz na zdieľanie."),
+        "chatShareUnavailableHermes": .text("Chaty Hermes nemajú odkazy na zdieľanie."),
+        "chatShareUnavailableReadOnly": .text("Tento chat patrí niekomu inému, takže ho nemôžete zdieľať."),
+        "queueDraftAction": .text("Do fronty"),
+        "hermesTurnSteer": .text("Nasmerovať"),
+        "hermesTurnSendNext": .text("Odoslať ďalšie"),
+        "hermesSteerUncertain": .text("Hermes nepotvrdil vaše nasmerovanie. Pred opätovným odoslaním nasmerovania skontrolujte odpoveď."),
+        "queuedDraftsTitle": .text("Správy vo fronte"),
+        "queuedDraftsCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld správa vo fronte", .few: "%1$ld správy vo fronte", .many: "%1$ld správy vo fronte", .other: "%1$ld správ vo fronte"])]),
+        "queuedDraftsSessionNote": .text("Správy vo fronte sa uchovávajú iba dovtedy, kým je Conduit otvorený. Po dokončení odpovede sa odošlú spoločne ako jedna správa."),
+        "queuedDraftSendNow": .text("Zastaviť a odoslať"),
+        "queuedDraftFileFailed": .text("Súbor sa nenahral. Skúste to znova alebo ho odstráňte."),
+        "queuedDraftsSendFailed": .text("Správy vo fronte sa nepodarilo odoslať. Zostávajú vo fronte."),
+        "queuedDraftsHeldAfterFailure": .text("Odpoveď zlyhala, takže správy v poradí čakajú. Odošlite ich, keď budete pripravení."),
+        "queuedDraftsSending": .text("Odosielanie správ z fronty…"),
+        "queuedDraftStopFailed": .text("Aktuálnu odpoveď sa nepodarilo zastaviť. Vaša správa je stále vo fronte."),
+        "queuedDraftRemoved": .text("Odstránené z fronty"),
+        "queuedDraftUndo": .text("Späť"),
+        "removeFile": .text("Odstrániť súbor"),
+        "fileRemoved": .text("Súbor odstránený"),
+        "hermesTurnRedirect": .text("Presmerovať"),
+        "hermesTurnRedirectDetail": .text("Zmeniť smer bežiaceho ťahu hneď, aj s doterajšou prácou"),
+        "hermesTurnSteerDetail": .text("Po jeho ďalšom kroku"),
+        "hermesTurnSteerMenuHint": .text("Otvorí ponuku: Nasmerovať alebo Presmerovať"),
+        "hermesQueueEditMovesLast": .text("Upravená správa sa presunie na koniec frontu."),
+        "hermesQueueEditStarted": .text("Tá správa začala skôr, než sa vaša úprava uložila. Vaše slová sú v poli správy."),
+        "hermesQueueEditGone": .text("Tá správa už nebola vo fronte, takže sa vaša úprava neuložila. Vaše slová sú v poli správy."),
+        "hermesQueueEditUnsupported": .text("Hermes tú správu nemôže zmeniť, takže sa vaša úprava neuložila. Vaše slová sú v poli správy."),
+        "hermesQueueEditStartedCopy": .text("Tá správa začala skôr, než sa vaša úprava uložila. Svoje slová si skopírujte odtiaľto."),
+        "hermesQueueEditGoneCopy": .text("Tá správa už nebola vo fronte, takže sa vaša úprava neuložila. Svoje slová si skopírujte odtiaľto."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes tú správu nemôže zmeniť, takže sa vaša úprava neuložila. Svoje slová si skopírujte odtiaľto."),
+        "hermesQueueEditUnknown": .text("Hermes neodpovedal, takže sa vaša úprava možno neuložila. Pre istotu ju uložte znova; nevykoná sa dvakrát."),
+        "hermesQueueRemoveStarted": .text("Tá správa už začala, takže ju Hermes zastavil."),
+        "hermesQueueRemoveGone": .text("Tá správa už nebola vo fronte."),
+        "hermesQueueRemoveUnknown": .text("Hermes neodpovedal, takže správa možno nebola odstránená. Front zobrazuje, čo má brána."),
+        "reasoningEffort": .text("Úroveň uvažovania"),
+        "reasoningEffortLow": .text("Nízka"),
+        "reasoningEffortMedium": .text("Stredná"),
+        "reasoningEffortHigh": .text("Vysoká"),
+        "reasoningEffortLight": .text("Ľahké"),
+        "reasoningEffortModerate": .text("Stredné"),
+        "reasoningEffortDeep": .text("Hlboké"),
+        "reasoningEffortMinimal": .text("Minimálna"),
+        "reasoningEffortExtraHigh": .text("Veľmi vysoká"),
+        "reasoningEffortMaximum": .text("Maximálna"),
+        "reasoningEffortNone": .text("Žiadna"),
+        "saved": .text("Uložené"),
+        "chatSettingsAppliedDescription": .text("Tento chat má uložené nastavenia a používajú sa pri každej odpovedi."),
+        "chatSettingsTurnOnAdvanced": .text("Na zmenu zapnite Pokročilé"),
+        "chatSettingsDescription": .text("Tieto nastavenia platia len pre tento chat. Všetko nastavené na „Vaše predvolené“ používa predvolenú hodnotu z vašich nastavení."),
+        "chatSettingsSystemPrompt": .text("Systémový prompt"),
+        "chatSettingsSystemPromptEmptyNote": .text("Prázdny prompt neodošle žiadny systémový prompt, ani keď máte predvolený. Zvoľte „Vaše predvolené“, aby sa použil váš predvolený."),
+        "chatSettingsParameters": .text("Parametre"),
+        "chatSettingsInherit": .text("Vaše predvolené"),
+        "chatSettingsModelDefault": .text("Predvolené modelu"),
+        "chatSettingsCustom": .text("Vlastné"),
+        "chatSettingsResetAll": .text("Obnoviť všetko"),
+        "chatSettingsOtherKept": .text("Ostatné uložené nastavenia zostanú bez zmeny."),
+        "chatSettingsSystemPromptLocked": .text("Váš účet nemôže meniť systémový prompt."),
+        "chatSettingsParametersLocked": .text("Váš účet nemôže meniť parametre."),
+        "chatSettingsOwnerChanged": .text("Účet alebo chat sa zmenil. Otvorte nastavenia znova a skúste to znova."),
+        "chatSettingTemperature": .text("Teplota"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Penalizácia frekvencie"),
+        "chatSettingPresencePenalty": .text("Penalizácia prítomnosti"),
+        "chatSettingMaxTokens": .text("Max. počet tokenov"),
+        "chatSettingSeed": .text("Seed"),
+        "chatSettingStop": .text("Zastavovacie sekvencie"),
+        "chatSettingFunctionCalling": .text("Volanie nástrojov"),
+        "chatSettingFunctionCallingNative": .text("Natívne"),
+        "chatSettingFunctionCallingLegacy": .text("Staršie"),
+        "chatSettingResponseFormat": .text("Formát odpovede"),
+        "chatSettingErrorRequired": .text("Zadajte hodnotu."),
+        "chatSettingErrorRange": .format("Zadajte hodnotu od %1$@ do %2$@."),
+        "chatSettingErrorMinimum": .format("Zadajte %1$@ alebo viac."),
+        "chatSettingErrorNotJson": .text("Zadajte slovo, napr. json, alebo platnú schému JSON."),
+        "chatSettingErrorNotAChoice": .text("Vyberte podporovanú hodnotu."),
+        "enterSystemPrompt": .text("Zadajte systémový prompt"),
+        "ollamaThinkingAutomatic": .text("Automaticky"),
+        "chatSettingsStopHint": .text("Vaše predvolené (oddelené čiarkami)"),
+        "chatSettingsUseYourDefault": .text("Použiť vaše predvolené"),
+        "hermesContextWindow": .text("Kontextové okno"),
+        "hermesContextUsed": .format("%1$@ z %2$@ tokenov"),
+        "hermesContextPercentFull": .format("zaplnené na %1$ld %%"),
+        "hermesContextEstimatedNote": .text("Odhad"),
+        "hermesContextRequestEstimate": .format("Asi %1$@ tokenov na požiadavku"),
+        "hermesContextNoWindow": .text("Toto pripojenie nehlási kontextové okno."),
+        "hermesContextBreakdown": .text("Čo ho zapĺňa"),
+        "hermesContextSystemPrompt": .text("Systémový prompt"),
+        "hermesContextToolDefinitions": .text("Definície nástrojov"),
+        "hermesContextSubagentDefinitions": .text("Definície podagentov"),
+        "hermesContextConversation": .text("Konverzácia"),
+        "hermesContextTotals": .text("Tento chat doteraz"),
+        "hermesContextInput": .text("Vstupné tokeny"),
+        "hermesContextOutput": .text("Výstupné tokeny"),
+        "hermesContextReasoning": .text("Tokeny uvažovania"),
+        "hermesContextCacheRead": .text("Načítané z vyrovnávacej pamäte"),
+        "hermesContextCacheWrite": .text("Zapísané do vyrovnávacej pamäte"),
+        "hermesContextCacheHits": .text("Zásahy vyrovnávacej pamäte"),
+        "hermesContextCalls": .text("Volania modelu"),
+        "hermesContextCompactions": .text("Zhustenia"),
+        "hermesContextCost": .text("Cena"),
+        "hermesContextCostEstimated": .text("Cena (odhad)"),
+        "hermesContextPlan": .text("Využitie plánu"),
+        "hermesContextGaugeDay": .text("Dnes"),
+        "hermesContextGaugeWeek": .text("Tento týždeň"),
+        "hermesContextGaugeMonth": .text("Tento mesiac"),
+        "hermesContextGaugeTopTier": .text("Najvyššie modely"),
+        "hermesContextUsedPercent": .format("využité na %1$ld %%"),
+        "hermesContextResets": .format("Obnovenie: %1$@"),
+        "hermesContextLeftOf": .format("Zostáva %1$@ z %2$@"),
+        "hermesContextRenews": .format("Predĺženie: %1$@"),
+        "hermesContextTopUp": .text("Dobité kredity"),
+        "hermesContextRateLimited": .text("Obmedzenie počtu požiadaviek"),
+        "hermesContextRateLimitedUntil": .format("Obmedzenie počtu požiadaviek do %1$@"),
+        "hermesContextUsageLevel": .format("Náročnosť tohto modelu: %1$@"),
+        "hermesContextLevelFree": .text("zadarmo"),
+        "hermesContextLevelLow": .text("nízka"),
+        "hermesContextLevelMedium": .text("stredná"),
+        "hermesContextLevelTopTier": .text("najvyššia"),
+        "hermesContextCompactSection": .text("Zhustenie"),
+        "hermesContextCompactHint": .text("Hermes zhrnie staršie správy, aby uvoľnil kontext. Nedávne správy zostanú bez zmeny."),
+        "hermesContextCompactFocus": .text("Zamerať sa na (voliteľné)"),
+        "hermesContextCompactNow": .text("Zhustiť teraz"),
+        "hermesContextCompacted": .text("Chat bol zhustený."),
+        "hermesContextCompactedTokens": .format("Tokeny: ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Správy: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Zatiaľ nie je čo zhustiť."),
+        "hermesContextCompactRefused": .text("Ponechané bez zmeny: zhrnutie by bolo dlhšie ako správy, ktoré nahrádza."),
+        "hermesContextCompactAborted": .text("Zhustenie zlyhalo. Žiadne správy neboli odstránené."),
+        "hermesContextCompactPending": .text("Zhusťovanie stále prebieha. Chat sa po dokončení obnoví."),
+        "hermesContextCompactBusy": .text("Prebieha iné zhustenie. Skúste to o chvíľu znova."),
+        "hermesContextCompactWait": .text("Počkajte, kým sa odpoveď dokončí, a potom chat zhustite."),
+        "hermesContextCompactFailed": .text("Tento chat sa nepodarilo zhustiť. Skúste to znova."),
+        "hermesContextLoadFailed": .text("Kontext a využitie sa nepodarilo načítať."),
+        "savedRecording": .text("Uložená nahrávka"),
+        "transcribeOnServer": .text("Prepísať na serveri"),
+        "transcribeOnDevice": .text("Prepísať v zariadení"),
+        "exportRecording": .text("Exportovať nahrávku"),
+        "recordingDiscard": .text("Zahodiť nahrávku"),
+        "recordingDiscardConfirmation": .text("Naozaj chcete túto nahrávku zahodiť?"),
+        "recordingExportFailed": .text("Túto nahrávku sa nepodarilo exportovať. Skúste to znova."),
+        "recordingTranscriptionFailed": .text("Prepis zlyhal. Nahrávka je uložená."),
+        "recordingDiscardFailed": .text("Túto nahrávku sa nepodarilo zahodiť. Skúste to znova."),
+        "recordingCaptureInterrupted": .text("Nahrávanie bolo prerušené. Uložený zvuk nemusí byť úplný."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Vyžaduje iOS 26 alebo novší"),
+        "transcribeOnDeviceLanguageNotSupported": .text("Pre tento jazyk nie je k dispozícii"),
+        "transcribeOnDeviceNotAvailable": .text("Na tomto zariadení nie je k dispozícii"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("Rozpoznávanie reči je pre Conduit v Nastaveniach vypnuté"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -524,6 +5441,7 @@ extension ConduitStrings {
         "shareChat": .text("分享聊天"),
         "rename": .text("重命名"),
         "generateTitle": .text("生成标题"),
+        "markAsRead": .text("标记为已读"),
         "markAsUnread": .text("标记为未读"),
         "libreChatDuplicateChat": .text("复制对话"),
         "move": .text("移动"),
@@ -550,6 +5468,452 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("无法复制对话。请检查网络连接后重试。"),
         "generateTitleNone": .text("服务器没有为此对话生成标题。标题生成可能已关闭。"),
         "generateTitleFailed": .text("无法生成标题，请重试。"),
+        "sidebarChatsTab": .text("聊天"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("笔记"),
+        "sidebarTerminalTab": .text("终端"),
+        "sidebarChannelsTab": .text("频道"),
+        "sidebarSyncingChats": .text("正在同步聊天"),
+        "settingsTitle": .text("设置"),
+        "newChat": .text("新对话"),
+        "pinned": .text("已置顶"),
+        "folders": .text("文件夹"),
+        "recent": .text("最近"),
+        "sharedBadge": .text("已分享"),
+        "noConversationsYet": .text("尚无对话"),
+        "account": .text("账户"),
+        "chatListSectionExpanded": .text("已展开"),
+        "chatListSectionCollapsed": .text("已折叠"),
+        "searchConversations": .text("搜索对话..."),
+        "close": .text("关闭"),
+        "archive": .text("存档"),
+        "back": .text("返回"),
+        "hermesConversationsTitle": .text("对话"),
+        "hermesNoConversationsMessage": .text("暂无对话"),
+        "hermesConversationsLoadError": .text("无法加载 Hermes 对话。\n请在“设置 → Hermes Agent”中检查连接。"),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "已隐藏 %1$ld 个定时运行"])]),
+        "hermesShowScheduledRunsAction": .text("显示"),
+        "hermesArchivedLoadError": .text("无法加载已存档的聊天。"),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("此 Hermes 连接无法搜索聊天内容，因此只搜索聊天标题。"),
+        "hermesSearchTitlesOnlyUnreachable": .text("目前无法连接 Hermes 搜索，因此只搜索已加载聊天的标题。"),
+        "hermesSessionUntitled": .text("未命名对话"),
+        "hermesSessionHide": .text("隐藏"),
+        "hermesSessionHiddenNotice": .text("聊天已隐藏。可在 Hermes 设置的“已隐藏的聊天”中找到。"),
+        "hermesSessionFork": .text("分叉"),
+        "hermesSessionForkFailed": .text("无法分叉对话。"),
+        "hermesSessionRenameTitle": .text("重命名对话"),
+        "hermesSessionNameHint": .text("对话名称"),
+        "hermesSessionRenameFailed": .text("无法重命名对话。"),
+        "hermesSessionDeleteTitle": .text("删除对话"),
+        "hermesSessionDeleteMessage": .text("要删除此 Hermes 对话吗？此操作无法撤销。"),
+        "hermesSessionDeleteFailed": .text("无法删除对话。"),
+        "hermesSessionUpdateFailed": .text("无法更新此聊天。请重试。"),
+        "hermesScheduledAgentsTitle": .text("定时智能体"),
+        "hermesSchedulesLoading": .text("正在加载定时任务…"),
+        "hermesSchedulesUnavailable": .text("定时任务不可用"),
+        "hermesNoSchedulesYet": .text("暂无定时任务"),
+        "hermesSchedulesSummary": .plural("%1$ld 个已启用 · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.other: "共 %2$ld 个定时任务"])]),
+        "hermesBotsTitle": .text("机器人"),
+        "loadingShort": .text("加载中"),
+        "moveFolder": .text("移动文件夹"),
+        "topLevel": .text("顶层"),
+        "deleteFolderTitle": .text("删除文件夹"),
+        "deleteFolderMessage": .text("此文件夹及其分配引用将被删除。"),
+        "failedToRenameFolder": .text("重命名文件夹失败"),
+        "failedToMoveFolder": .text("移动文件夹失败"),
+        "failedToDeleteFolder": .text("无法删除文件夹"),
+        "hermesSwitchConnectionTitle": .text("切换连接"),
+        "hermesSwitchConnectionFailed": .text("无法切换到此连接。"),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("未加密"),
+        "hermesRoomsTitle": .text("房间"),
+        "hermesRoomNew": .text("新建房间"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 个机器人"])]),
+        "yesterday": .text("昨天"),
+        "hermesRoomWorking": .text("工作中"),
+        "hermesRoomNeedsYou": .text("等待你的回复"),
+        "sidebarButtonLabel": .text("侧边栏"),
+        "chooseModel": .text("选择模型"),
+        "more": .text("更多"),
+        "readOnly": .text("只读"),
+        "temporaryChat": .text("临时聊天"),
+        "nativeChatPageStepAside": .text("在标准聊天页面中打开"),
+        "nativeChatPageSelectText": .text("选择文本"),
+        "nativeChatPageFormula": .text("公式"),
+        "nativeChatPageDiagram": .text("图表"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 个来源"])]),
+        "nativeChatPageLoadFailed": .text("无法加载此聊天。"),
+        "nativeChatPageNotSent": .text("未发送"),
+        "nativeChatPageOpensStandardPage": .text("打开标准聊天页面。"),
+        "done": .text("完成"),
+        "markdownDetailsGroupUnnamedTool": .text("工具"),
+        "thinkingElapsedMinutes": .format("%1$ld 分 %2$@ 秒"),
+        "thinkingElapsedSeconds": .format("%1$ld 秒"),
+        "copy": .text("复制"),
+        "copied": .text("已复制"),
+        "shareSystemSheet": .text("分享…"),
+        "thinking": .text("思考中..."),
+        "thoughtForDuration": .format("思考了 %1$@"),
+        "thoughts": .text("思路"),
+        "toolCallUsed": .format("已使用 %1$@"),
+        "toolCallRunning": .format("正在运行 %1$@…"),
+        "codeInterpreter": .text("代码解释器"),
+        "codeExecutionTitle": .text("代码执行"),
+        "output": .text("输出"),
+        "toolCallInput": .text("输入"),
+        "scrollToBottom": .text("滚动到底部"),
+        "chatShowEarlier": .text("显示更早消息"),
+        "chatShowEarlierFailed": .text("无法加载较早的消息。请重试。"),
+        "embedPreviewTitle": .text("嵌入预览"),
+        "chatComparisonTabsLabel": .text("模型回复"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("模型"),
+        "chatComparisonSlotFailed": .text("失败"),
+        "chatComparisonStopAnswerAction": .text("停止此回复"),
+        "chatStopResponseFailed": .text("无法停止此回复。"),
+        "chatMergedResponseTitle": .text("合并的回答"),
+        "chatMergeResponsesAction": .text("合并回答"),
+        "chatMergeStopAction": .text("停止合并"),
+        "chatMergeChooseDescription": .text("选择要合并的回复。至少选择两条；原始回复将保持不变。"),
+        "chatMergeErrorUnavailable": .text("此服务器无法合并回复。"),
+        "chatMergeErrorFailed": .text("合并回复失败。原始回复未更改。"),
+        "chatMergeErrorNotMergeable": .text("每条回复都必须以文本结尾，才能合并。"),
+        "chatMergeErrorOwnerChanged": .text("账户或聊天已更改，因此合并已停止。"),
+        "chatCompareModelsAction": .text("比较模型"),
+        "chatCompareModelsDescription": .text("发送给两个模型并比较回复。"),
+        "chatCompareNeedsMessage": .text("请先输入消息"),
+        "chatCompareFirstModel": .text("第一个模型"),
+        "chatCompareSecondModel": .text("第二个模型"),
+        "chatCompareChooseModel": .text("选择模型"),
+        "chatCompareStart": .text("比较"),
+        "chatCompareErrorUnavailable": .text("此聊天中无法比较模型。"),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ 在此服务器上不可用。"])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ 无法读取图片。请移除图片或选择其他模型。"])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ 无法使用所选终端。请关闭终端或选择其他模型。"])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ 无法运行代码解释器。请将其关闭或选择其他模型。"])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "此聊天保存了 %1$@ 无法使用的推理强度。请在聊天设置中移除它，或选择其他模型。"])]),
+        "chatCompareErrorEffortPicker": .text("所选模型需要不同的推理强度。请为两者设置相同的强度，或选择其他模型。"),
+        "chatCompareModelPair": .format("%1$@ 和 %2$@"),
+        "failedToLoadModels": .text("无法加载模型"),
+        "embedPreviewDescription": .text("需要时再加载嵌入预览。"),
+        "toolCallEmbeddedOutput": .text("嵌入的输出"),
+        "toolCallEmbeddedOutputDescription": .text("按需加载嵌入输出的预览。"),
+        "openPreview": .text("打开预览"),
+        "embedLoadFailed": .text("无法加载嵌入内容。"),
+        "embedLoadFailedWithStatus": .format("无法加载嵌入内容（HTTP %1$ld）。"),
+        "contextCompacted": .text("上下文已压缩"),
+        "compactingContext": .text("正在压缩上下文…"),
+        "contextCompactionFailed": .text("压缩上下文失败"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "已更改 %1$ld 个文件"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "另外 %1$ld 个文件"])]),
+        "hermesDiffUnnamedFile": .text("已更改的文件"),
+        "hermesDiffLineCounts": .format("新增行：%1$ld，删除行：%2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("已添加：%1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("已删除：%1$@"),
+        "chatQueuedOfflineTitle": .text("离线排队中"),
+        "chatQueuedPendingTitle": .text("已排队等待发送"),
+        "chatQueuedFailedTitle": .text("发送失败"),
+        "chatQueuedPendingMessage": .text("同步运行后，Conduit 将立即开始此响应。"),
+        "chatQueuedOfflineMessage": .text("服务器可访问时，此响应将开始。"),
+        "chatQueuedFailedMessage": .text("重试排队的响应或取消它。"),
+        "retryWithoutReasoningEffort": .text("不使用推理强度重试"),
+        "reasoningEffortClearIncomplete": .text("无法完全清除推理强度设置——此次重试将在不使用它的情况下继续。"),
+        "chatHeldMessageWaiting": .text("正在等待当前回复完成"),
+        "directModelToolsUnsupported": .text("此模型无法使用工具，因此无法搜索网页。请关闭网页搜索和所有工具后重试。"),
+        "heldReplyStillRunning": .text("服务器仍在处理此回复。请稍后重新打开此对话查看。"),
+        "channelSendError": .text("无法发送消息"),
+        "tetherRelayInterrupted": .text("与您设备的连接已中断。操作可能已经完成，请在重试前先确认。"),
+        "tetherRelayUnavailable": .text("目前无法通过 Tether 连接到您的设备。请确认设备上的 Tether 正在运行。"),
+        "tetherRelayBusy": .text("您的设备正在通过 Tether 处理其他请求。请在完成后重试。"),
+        "markdownDetailsGroupPendingTitle": .format("正在探索 %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("已探索 %1$@"),
+        "markdownDetailsUntitled": .text("详情"),
+        "code": .text("代码"),
+        "nextLabel": .text("下一步"),
+        "previousLabel": .text("上一步"),
+        "file": .text("文件"),
+        "unableToLoadImage": .text("无法加载图像"),
+        "you": .text("你"),
+        "messageHintText": .text("问 Conduit"),
+        "send": .text("发送"),
+        "stopGenerating": .text("停止生成"),
+        "voiceCallTitle": .text("语音通话"),
+        "attachments": .text("附件"),
+        "dictation": .text("听写"),
+        "stopRecording": .text("停止录音"),
+        "recordingAudio": .text("录音中..."),
+        "transcribingAudio": .text("正在转录..."),
+        "webPage": .text("网页"),
+        "attachWebpageDescription": .text("粘贴 URL，将其内容提取到聊天中。"),
+        "webpageUrlLabel": .text("网页 URL"),
+        "attach": .text("附加"),
+        "nativeChatPageRemoveAttachment": .text("移除"),
+        "photo": .text("照片"),
+        "attachmentLabel": .text("附件"),
+        "nativeChatPageAttachmentWaiting": .text("等待上传"),
+        "nativeChatPageAttachmentUploading": .text("正在上传"),
+        "nativeChatPageTrayChanged": .text("附件已更改。请检查后重新发送。"),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "有 %1$ld 个所选文件无法附加。"])]),
+        "nativeChatPageContextNotOffered": .text("此模型无法接收网页或知识库。请移除后重新发送。"),
+        "queuedDraftUploading": .text("正在等待文件上传完成"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes 只在它自己的聊天中接受文件。"),
+        "hermesFilesOnlyForHermesModels": .text("为 Hermes 添加的文件只会发送给 Hermes。请选择 Hermes 模型，或移除这些文件。"),
+        "regenerate": .text("重新生成"),
+        "noModelsAvailable": .text("无可用模型"),
+        "chatDataControlsResponseRunning": .text("仍有回复正在生成。请先停止，然后重试。"),
+        "finishDirectSetup": .text("开始聊天"),
+        "libreChatTemporaryChatOff": .text("LibreChat 会保存所有聊天。请关闭临时聊天后再发送。"),
+        "edit": .text("编辑"),
+        "nativeChatPageEditing": .text("正在编辑"),
+        "deleteMessagesTitle": .text("删除消息"),
+        "deleteMessagesMessage": .format("删除 %1$ld 条消息？"),
+        "ttsListen": .text("收听"),
+        "ttsStop": .text("停止"),
+        "usageInfo": .text("信息"),
+        "usageInfoTitle": .text("响应统计"),
+        "usageIncomplete": .text("部分步骤未报告用量，因此这些数值可能偏低。"),
+        "usageContextWindow": .text("上下文窗口"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ / %3$@"),
+        "usageTokenGeneration": .text("Token 生成"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld 个 token"),
+        "usagePromptEval": .text("提示处理"),
+        "usageReasoningTokens": .text("推理 token"),
+        "usageTotalTokens": .text("总 token"),
+        "usageTotalDuration": .text("总耗时"),
+        "usageSecondsFormat": .format("%1$@秒"),
+        "usageQueueTime": .text("排队时间"),
+        "usageLoadDuration": .text("模型加载时间"),
+        "personalToolSettings": .text("工具设置"),
+        "personalToolSettingsUnavailable": .text("此项目没有可用的个人设置。"),
+        "personalToolSettingsOwnerChanged": .text("已登录的账户发生了变化，因此未保存任何内容。请重新打开设置后继续。"),
+        "personalToolSettingsInvalid": .text("服务器未接受这些值。"),
+        "personalToolSettingsSaved": .text("工具设置已保存"),
+        "personalToolSettingsLoadFailed": .text("无法加载工具设置。"),
+        "personalToolSettingsSaveFailed": .text("无法保存工具设置。"),
+        "workspaceToolValvesEmpty": .text("无配置项"),
+        "workspaceValveRequired": .text("必填"),
+        "workspaceValveDefault": .text("默认"),
+        "workspaceValveCustom": .text("自定义"),
+        "workspaceValveNone": .text("无"),
+        "workspaceValveEnabled": .text("已启用"),
+        "workspaceValveDisabled": .text("已停用"),
+        "workspaceEditorDiscardTitle": .text("放弃更改？"),
+        "workspaceEditorDiscardMessage": .text("未保存的更改将会丢失。"),
+        "workspaceEditorDiscardConfirm": .text("放弃"),
+        "workspaceEditorKeepEditing": .text("继续编辑"),
+        "chatSettingErrorNotANumber": .text("请输入数字。"),
+        "chatSettingErrorNotAWholeNumber": .text("请输入整数。"),
+        "directMcpContentTitle": .text("MCP 内容"),
+        "directMcpContentServer": .text("MCP 服务器"),
+        "directMcpContentSearch": .text("搜索提示词和资源"),
+        "directMcpContentPrompts": .text("提示词"),
+        "directMcpContentResources": .text("资源"),
+        "directMcpContentEmpty": .text("此服务器没有提示词或资源。"),
+        "directMcpContentNoMatches": .text("没有匹配的提示词或资源。"),
+        "directMcpContentLoadFailed": .text("无法从此 MCP 服务器加载内容。"),
+        "directMcpContentRefresh": .text("刷新 MCP 内容"),
+        "directMcpContentInsert": .text("插入"),
+        "directMcpContentPromptHeading": .format("来自 %1$@ 的 MCP 提示词：%2$@"),
+        "directMcpContentResourceHeading": .format("来自 %1$@ 的 MCP 资源：%2$@"),
+        "directMcpContentRoleUser": .text("用户"),
+        "directMcpContentRoleAssistant": .text("助手"),
+        "directMcpContentRoleSystem": .text("系统"),
+        "directMcpContentRequestFailed": .text("无法加载此 MCP 内容。请重试。"),
+        "directMcpContentUnsupported": .text("此项为二进制内容或不受支持。请选择文本提示词或文本资源。"),
+        "directMcpContentChanged": .text("此项已在服务器上更改。请刷新后重新选择。"),
+        "directMcpContentTooLarge": .text("此内容太大，无法插入。"),
+        "directMcpContentComposerTooLarge": .text("草稿和此内容超出了 256 KiB 的消息上限。请缩短草稿或内容后重试。"),
+        "directMcpContentLoading": .text("正在加载 MCP 内容…"),
+        "requiredFieldHelper": .text("必填项"),
+        "continueAction": .text("继续"),
+        "charCount": .format("%1$ld 字符"),
+        "attachmentOwnerChanged": .text("选择期间聊天、账户或模型已更改。未附加任何内容。"),
+        "saveChat": .text("保存聊天"),
+        "chatSaved": .text("聊天已保存到历史记录"),
+        "temporaryChatTooltip": .text("此聊天不会出现在历史记录中"),
+        "chatSaveFailed": .text("无法保存聊天"),
+        "computerTitle": .text("电脑"),
+        "enabled": .text("开启"),
+        "chatExportAction": .text("导出聊天"),
+        "chatExportJson": .text("备份（JSON）"),
+        "chatExportMarkdown": .text("对话记录（Markdown）"),
+        "chatExportFailed": .text("无法导出此聊天。"),
+        "chatExportUnsentNote": .text("其中包含服务器尚未收到的更改。"),
+        "chatExportPreparing": .text("正在准备导出…"),
+        "chatBranchWaitForResponse": .text("请等待此回复完成。"),
+        "copyLink": .text("复制链接"),
+        "updateAndCopyLink": .text("更新并复制链接"),
+        "chatShareAudience": .text("谁有访问权限"),
+        "chatShareAudienceDescription": .text("选择谁可以打开此聊天"),
+        "shareChatDeleteLink": .text("删除此链接"),
+        "shareChatDeleteAndCreate": .text("移除当前链接，以便创建新的链接。"),
+        "shareChatExisting": .text("你之前已分享过此聊天。"),
+        "shareChatDescription": .text("创建链接后发送的消息不会被分享。拥有该 URL 的用户可以查看已分享的聊天。"),
+        "sharedChatCopied": .text("已将分享聊天 URL 复制到剪贴板。"),
+        "sharedLinkDeleted": .text("已删除分享聊天链接"),
+        "chatShareFailed": .text("分享聊天失败"),
+        "deleteSharedLinkFailed": .text("删除分享链接失败"),
+        "chatSettingsTitle": .text("聊天设置"),
+        "chatSettingsApplied": .text("已应用聊天设置"),
+        "hermesContextUsage": .text("上下文与用量"),
+        "libraryAccessOnlyPeopleAdded": .text("仅限已添加的人"),
+        "libraryAccessEveryoneOnServer": .text("此服务器上的所有人"),
+        "libraryAccessAnyoneWithLink": .text("任何拥有链接的人"),
+        "resourceSharingLoadFailed": .text("无法加载有权访问的人员。"),
+        "chatShareUnavailableOnDevice": .text("此聊天保存在此设备上，因此没有可分享的链接。"),
+        "chatShareUnavailableTemporary": .text("临时聊天不会被保存，因此没有可分享的链接。"),
+        "chatShareUnavailableHermes": .text("Hermes 聊天没有可分享的链接。"),
+        "chatShareUnavailableReadOnly": .text("此聊天属于其他人，因此你无法分享。"),
+        "queueDraftAction": .text("加入队列"),
+        "hermesTurnSteer": .text("引导"),
+        "hermesTurnSendNext": .text("发送下一条"),
+        "hermesSteerUncertain": .text("Hermes 未确认你的引导。再次发送引导前请先查看回复。"),
+        "queuedDraftsTitle": .text("排队的消息"),
+        "queuedDraftsCount": .format("排队的消息：%1$ld 条"),
+        "queuedDraftsSessionNote": .text("排队的消息仅在 Conduit 保持打开时保留。回复结束后，它们会合并为一条消息一起发送。"),
+        "queuedDraftSendNow": .text("停止并发送"),
+        "queuedDraftFileFailed": .text("有文件未能上传。请重试或移除它。"),
+        "queuedDraftsSendFailed": .text("无法发送排队的消息，它们仍在队列中。"),
+        "queuedDraftsHeldAfterFailure": .text("回答失败，因此排队的消息正在等待。准备好后再发送。"),
+        "queuedDraftsSending": .text("正在发送排队的消息…"),
+        "queuedDraftStopFailed": .text("无法停止当前回复。你的消息仍在队列中。"),
+        "queuedDraftRemoved": .text("已从队列中移除"),
+        "queuedDraftUndo": .text("撤销"),
+        "removeFile": .text("移除文件"),
+        "fileRemoved": .text("文件已移除"),
+        "hermesTurnRedirect": .text("改变方向"),
+        "hermesTurnRedirectDetail": .text("立即改变正在进行的回合的方向，保留已完成的工作"),
+        "hermesTurnSteerDetail": .text("在下一步之后生效"),
+        "hermesTurnSteerMenuHint": .text("打开菜单：引导或改变方向"),
+        "hermesQueueEditMovesLast": .text("编辑后的消息会移到队列末尾。"),
+        "hermesQueueEditStarted": .text("在您的编辑保存之前，那条消息已经开始。您的文字在消息框中。"),
+        "hermesQueueEditGone": .text("那条消息已不在队列中，因此您的编辑未保存。您的文字在消息框中。"),
+        "hermesQueueEditUnsupported": .text("Hermes 无法更改那条消息，因此您的编辑未保存。您的文字在消息框中。"),
+        "hermesQueueEditStartedCopy": .text("在您的编辑保存之前，那条消息已经开始。您可以从这里复制您的文字。"),
+        "hermesQueueEditGoneCopy": .text("那条消息已不在队列中，因此您的编辑未保存。您可以从这里复制您的文字。"),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes 无法更改那条消息，因此您的编辑未保存。您可以从这里复制您的文字。"),
+        "hermesQueueEditUnknown": .text("Hermes 没有响应，您的编辑可能未保存。请再次保存以确认；不会重复执行。"),
+        "hermesQueueRemoveStarted": .text("那条消息已经开始，因此 Hermes 已将其停止。"),
+        "hermesQueueRemoveGone": .text("那条消息已不在队列中。"),
+        "hermesQueueRemoveUnknown": .text("Hermes 没有响应，消息可能未被移除。队列显示的是网关上的内容。"),
+        "reasoningEffort": .text("推理强度"),
+        "reasoningEffortLow": .text("低"),
+        "reasoningEffortMedium": .text("中"),
+        "reasoningEffortHigh": .text("高"),
+        "reasoningEffortLight": .text("轻度"),
+        "reasoningEffortModerate": .text("中度"),
+        "reasoningEffortDeep": .text("深度"),
+        "reasoningEffortMinimal": .text("最低"),
+        "reasoningEffortExtraHigh": .text("极高"),
+        "reasoningEffortMaximum": .text("最高"),
+        "reasoningEffortNone": .text("无"),
+        "saved": .text("已保存"),
+        "chatSettingsAppliedDescription": .text("此聊天有已保存的设置，每次回复都会使用。"),
+        "chatSettingsTurnOnAdvanced": .text("开启“高级”以更改"),
+        "chatSettingsDescription": .text("这些设置仅适用于此聊天。设为“你的默认”的项目使用你设置中的默认值。"),
+        "chatSettingsSystemPrompt": .text("系统提示词"),
+        "chatSettingsSystemPromptEmptyNote": .text("空提示词不会发送任何系统提示词，即使你设置了默认提示词。选择“你的默认”即可使用默认提示词。"),
+        "chatSettingsParameters": .text("参数"),
+        "chatSettingsInherit": .text("你的默认"),
+        "chatSettingsModelDefault": .text("模型默认"),
+        "chatSettingsCustom": .text("自定义"),
+        "chatSettingsResetAll": .text("全部重置"),
+        "chatSettingsOtherKept": .text("其他已保存的设置保持不变。"),
+        "chatSettingsSystemPromptLocked": .text("你的账户无法更改系统提示词。"),
+        "chatSettingsParametersLocked": .text("你的账户无法更改参数。"),
+        "chatSettingsOwnerChanged": .text("账户或聊天已更改。请重新打开设置后再试。"),
+        "chatSettingTemperature": .text("温度"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("频率惩罚"),
+        "chatSettingPresencePenalty": .text("存在惩罚"),
+        "chatSettingMaxTokens": .text("最大 Token 数"),
+        "chatSettingSeed": .text("种子"),
+        "chatSettingStop": .text("停止序列"),
+        "chatSettingFunctionCalling": .text("工具调用"),
+        "chatSettingFunctionCallingNative": .text("原生"),
+        "chatSettingFunctionCallingLegacy": .text("旧版"),
+        "chatSettingResponseFormat": .text("响应格式"),
+        "chatSettingErrorRequired": .text("请输入值。"),
+        "chatSettingErrorRange": .format("请输入 %1$@ 到 %2$@ 之间的值。"),
+        "chatSettingErrorMinimum": .format("请输入不小于 %1$@ 的值。"),
+        "chatSettingErrorNotJson": .text("请输入 json 之类的词，或有效的 JSON 模式。"),
+        "chatSettingErrorNotAChoice": .text("请选择受支持的值。"),
+        "enterSystemPrompt": .text("输入系统提示词"),
+        "ollamaThinkingAutomatic": .text("自动"),
+        "chatSettingsStopHint": .text("你的默认（以逗号分隔）"),
+        "chatSettingsUseYourDefault": .text("使用你的默认"),
+        "hermesContextWindow": .text("上下文窗口"),
+        "hermesContextUsed": .format("%1$@ / %2$@ 个 token"),
+        "hermesContextPercentFull": .format("已用 %1$ld%%"),
+        "hermesContextEstimatedNote": .text("估算值"),
+        "hermesContextRequestEstimate": .format("每次请求约 %1$@ 个 token"),
+        "hermesContextNoWindow": .text("此连接不报告上下文窗口。"),
+        "hermesContextBreakdown": .text("占用构成"),
+        "hermesContextSystemPrompt": .text("系统提示词"),
+        "hermesContextToolDefinitions": .text("工具定义"),
+        "hermesContextSubagentDefinitions": .text("子代理定义"),
+        "hermesContextConversation": .text("对话"),
+        "hermesContextTotals": .text("此聊天累计"),
+        "hermesContextInput": .text("输入 token"),
+        "hermesContextOutput": .text("输出 token"),
+        "hermesContextReasoning": .text("推理 token"),
+        "hermesContextCacheRead": .text("从缓存读取"),
+        "hermesContextCacheWrite": .text("写入缓存"),
+        "hermesContextCacheHits": .text("缓存命中"),
+        "hermesContextCalls": .text("模型调用"),
+        "hermesContextCompactions": .text("压缩次数"),
+        "hermesContextCost": .text("费用"),
+        "hermesContextCostEstimated": .text("费用（估算）"),
+        "hermesContextPlan": .text("套餐用量"),
+        "hermesContextGaugeDay": .text("今天"),
+        "hermesContextGaugeWeek": .text("本周"),
+        "hermesContextGaugeMonth": .text("本月"),
+        "hermesContextGaugeTopTier": .text("顶级模型"),
+        "hermesContextUsedPercent": .format("已用 %1$ld%%"),
+        "hermesContextResets": .format("重置时间：%1$@"),
+        "hermesContextLeftOf": .format("剩余 %1$@ / %2$@"),
+        "hermesContextRenews": .format("续订日期：%1$@"),
+        "hermesContextTopUp": .text("充值额度"),
+        "hermesContextRateLimited": .text("已达速率限制"),
+        "hermesContextRateLimitedUntil": .format("速率限制至 %1$@"),
+        "hermesContextUsageLevel": .format("此模型的消耗：%1$@"),
+        "hermesContextLevelFree": .text("免费"),
+        "hermesContextLevelLow": .text("低"),
+        "hermesContextLevelMedium": .text("中"),
+        "hermesContextLevelTopTier": .text("顶级"),
+        "hermesContextCompactSection": .text("压缩"),
+        "hermesContextCompactHint": .text("Hermes 会总结较早的消息以释放上下文。最近的消息保持不变。"),
+        "hermesContextCompactFocus": .text("重点保留（可选）"),
+        "hermesContextCompactNow": .text("立即压缩"),
+        "hermesContextCompacted": .text("聊天已压缩。"),
+        "hermesContextCompactedTokens": .format("Token：约 %1$@ → 约 %2$@"),
+        "hermesContextCompactedMessages": .format("消息：%1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("暂时没有可压缩的内容。"),
+        "hermesContextCompactRefused": .text("保持不变：摘要会比它替换的消息更长。"),
+        "hermesContextCompactAborted": .text("压缩失败，未删除任何消息。"),
+        "hermesContextCompactPending": .text("仍在压缩，完成后聊天会刷新。"),
+        "hermesContextCompactBusy": .text("另一个压缩正在进行，请稍后再试。"),
+        "hermesContextCompactWait": .text("请等待回复完成后再压缩。"),
+        "hermesContextCompactFailed": .text("无法压缩此聊天，请重试。"),
+        "hermesContextLoadFailed": .text("无法加载上下文与用量。"),
+        "savedRecording": .text("已保存的录音"),
+        "transcribeOnServer": .text("在服务器上转写"),
+        "transcribeOnDevice": .text("在设备上转写"),
+        "exportRecording": .text("导出录音"),
+        "recordingDiscard": .text("丢弃录音"),
+        "recordingDiscardConfirmation": .text("确定要丢弃此录音吗？"),
+        "recordingExportFailed": .text("无法导出此录音。请重试。"),
+        "recordingTranscriptionFailed": .text("转写失败。录音已保存。"),
+        "recordingDiscardFailed": .text("无法丢弃此录音。请重试。"),
+        "recordingCaptureInterrupted": .text("录音已中断。保存的音频可能不完整。"),
+        "transcribeOnDeviceNeedsNewerIos": .text("需要 iOS 26 或更高版本"),
+        "transcribeOnDeviceLanguageNotSupported": .text("此语言不可用"),
+        "transcribeOnDeviceNotAvailable": .text("此设备不可用"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("已在“设置”中为 Conduit 关闭语音识别"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -569,6 +5933,7 @@ extension ConduitStrings {
         "shareChat": .text("分享聊天"),
         "rename": .text("重命名"),
         "generateTitle": .text("產生標題"),
+        "markAsRead": .text("標記為已讀"),
         "markAsUnread": .text("標記為未讀"),
         "libreChatDuplicateChat": .text("複製對話"),
         "move": .text("移動"),
@@ -595,6 +5960,452 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("無法複製對話。請檢查網路連線後再試一次。"),
         "generateTitleNone": .text("伺服器沒有為此對話產生標題。標題產生功能可能已關閉。"),
         "generateTitleFailed": .text("無法產生標題，請再試一次。"),
+        "sidebarChatsTab": .text("聊天"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("筆記"),
+        "sidebarTerminalTab": .text("終端機"),
+        "sidebarChannelsTab": .text("頻道"),
+        "sidebarSyncingChats": .text("正在同步聊天"),
+        "settingsTitle": .text("設定"),
+        "newChat": .text("新對話"),
+        "pinned": .text("已置頂"),
+        "folders": .text("文件夾"),
+        "recent": .text("最近"),
+        "sharedBadge": .text("已分享"),
+        "noConversationsYet": .text("尚無對話"),
+        "account": .text("賬戶"),
+        "chatListSectionExpanded": .text("已展開"),
+        "chatListSectionCollapsed": .text("已收合"),
+        "searchConversations": .text("搜索對話..."),
+        "close": .text("關閉"),
+        "archive": .text("存檔"),
+        "back": .text("返回"),
+        "hermesConversationsTitle": .text("對話"),
+        "hermesNoConversationsMessage": .text("尚無對話"),
+        "hermesConversationsLoadError": .text("無法載入 Hermes 對話。\n請在「設定 → Hermes Agent」中檢查連線。"),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "已隱藏 %1$ld 個排程執行"])]),
+        "hermesShowScheduledRunsAction": .text("顯示"),
+        "hermesArchivedLoadError": .text("無法載入已存檔的聊天。"),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("此 Hermes 連線無法搜尋聊天內容，因此只搜尋聊天標題。"),
+        "hermesSearchTitlesOnlyUnreachable": .text("目前無法連線到 Hermes 搜尋，因此只搜尋已載入聊天的標題。"),
+        "hermesSessionUntitled": .text("未命名對話"),
+        "hermesSessionHide": .text("隱藏"),
+        "hermesSessionHiddenNotice": .text("聊天已隱藏。可在 Hermes 設定的「已隱藏的聊天」中找到。"),
+        "hermesSessionFork": .text("分支"),
+        "hermesSessionForkFailed": .text("無法建立對話分支。"),
+        "hermesSessionRenameTitle": .text("重新命名對話"),
+        "hermesSessionNameHint": .text("對話名稱"),
+        "hermesSessionRenameFailed": .text("無法重新命名對話。"),
+        "hermesSessionDeleteTitle": .text("刪除對話"),
+        "hermesSessionDeleteMessage": .text("要刪除此 Hermes 對話嗎？此操作無法復原。"),
+        "hermesSessionDeleteFailed": .text("無法刪除對話。"),
+        "hermesSessionUpdateFailed": .text("無法更新此聊天。請再試一次。"),
+        "hermesScheduledAgentsTitle": .text("排程代理程式"),
+        "hermesSchedulesLoading": .text("正在載入排程…"),
+        "hermesSchedulesUnavailable": .text("無法使用排程"),
+        "hermesNoSchedulesYet": .text("沒有排程"),
+        "hermesSchedulesSummary": .plural("%1$ld 個已啟用 · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.other: "共 %2$ld 個排程"])]),
+        "hermesBotsTitle": .text("機器人"),
+        "loadingShort": .text("加載中"),
+        "moveFolder": .text("移動資料夾"),
+        "topLevel": .text("頂層"),
+        "deleteFolderTitle": .text("刪除文件夾"),
+        "deleteFolderMessage": .text("此文件夾及其分配引用將被刪除。"),
+        "failedToRenameFolder": .text("重新命名資料夾失敗"),
+        "failedToMoveFolder": .text("移動資料夾失敗"),
+        "failedToDeleteFolder": .text("無法刪除文件夾"),
+        "hermesSwitchConnectionTitle": .text("切換連線"),
+        "hermesSwitchConnectionFailed": .text("無法切換到此連線。"),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("未加密"),
+        "hermesRoomsTitle": .text("房間"),
+        "hermesRoomNew": .text("新增房間"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 個機器人"])]),
+        "yesterday": .text("昨天"),
+        "hermesRoomWorking": .text("工作中"),
+        "hermesRoomNeedsYou": .text("等待你的回覆"),
+        "sidebarButtonLabel": .text("側邊欄"),
+        "chooseModel": .text("選擇模型"),
+        "more": .text("更多"),
+        "readOnly": .text("唯讀"),
+        "temporaryChat": .text("暫時聊天"),
+        "nativeChatPageStepAside": .text("在標準聊天頁面中開啟"),
+        "nativeChatPageSelectText": .text("選取文字"),
+        "nativeChatPageFormula": .text("公式"),
+        "nativeChatPageDiagram": .text("圖表"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 個來源"])]),
+        "nativeChatPageLoadFailed": .text("無法載入此聊天。"),
+        "nativeChatPageNotSent": .text("未傳送"),
+        "nativeChatPageOpensStandardPage": .text("開啟標準聊天頁面。"),
+        "done": .text("完成"),
+        "markdownDetailsGroupUnnamedTool": .text("工具"),
+        "thinkingElapsedMinutes": .format("%1$ld 分 %2$@ 秒"),
+        "thinkingElapsedSeconds": .format("%1$ld 秒"),
+        "copy": .text("複製"),
+        "copied": .text("已複製"),
+        "shareSystemSheet": .text("分享…"),
+        "thinking": .text("思考中..."),
+        "thoughtForDuration": .format("思考了 %1$@"),
+        "thoughts": .text("思路"),
+        "toolCallUsed": .format("已使用 %1$@"),
+        "toolCallRunning": .format("正在執行 %1$@…"),
+        "codeInterpreter": .text("程式碼解譯器"),
+        "codeExecutionTitle": .text("程式碼執行"),
+        "output": .text("輸出"),
+        "toolCallInput": .text("輸入"),
+        "scrollToBottom": .text("捲動到底部"),
+        "chatShowEarlier": .text("顯示較早訊息"),
+        "chatShowEarlierFailed": .text("無法載入較早的訊息。請再試一次。"),
+        "embedPreviewTitle": .text("嵌入預覽"),
+        "chatComparisonTabsLabel": .text("模型回覆"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("模型"),
+        "chatComparisonSlotFailed": .text("失敗"),
+        "chatComparisonStopAnswerAction": .text("停止此回覆"),
+        "chatStopResponseFailed": .text("無法停止此回覆。"),
+        "chatMergedResponseTitle": .text("合併的回答"),
+        "chatMergeResponsesAction": .text("合併回答"),
+        "chatMergeStopAction": .text("停止合併"),
+        "chatMergeChooseDescription": .text("選擇要合併的回覆。至少選擇兩則；原始回覆會維持不變。"),
+        "chatMergeErrorUnavailable": .text("此伺服器無法合併回覆。"),
+        "chatMergeErrorFailed": .text("合併回覆失敗。原始回覆未變更。"),
+        "chatMergeErrorNotMergeable": .text("每則回覆都必須以文字結尾，才能合併。"),
+        "chatMergeErrorOwnerChanged": .text("帳戶或聊天已變更，因此合併已停止。"),
+        "chatCompareModelsAction": .text("比較模型"),
+        "chatCompareModelsDescription": .text("傳送給兩個模型並比較回覆。"),
+        "chatCompareNeedsMessage": .text("請先輸入訊息"),
+        "chatCompareFirstModel": .text("第一個模型"),
+        "chatCompareSecondModel": .text("第二個模型"),
+        "chatCompareChooseModel": .text("選擇模型"),
+        "chatCompareStart": .text("比較"),
+        "chatCompareErrorUnavailable": .text("此聊天中無法比較模型。"),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ 在此伺服器上無法使用。"])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ 無法讀取圖片。請移除圖片或選擇其他模型。"])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ 無法使用所選的終端機。請關閉終端機或選擇其他模型。"])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "%1$@ 無法執行程式碼直譯器。請將其關閉或選擇其他模型。"])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.other: "此聊天儲存了 %1$@ 無法使用的推理強度。請在聊天設定中移除，或選擇其他模型。"])]),
+        "chatCompareErrorEffortPicker": .text("所選模型需要不同的推理強度。請為兩者設定相同的強度，或選擇其他模型。"),
+        "chatCompareModelPair": .format("%1$@ 和 %2$@"),
+        "failedToLoadModels": .text("無法加載模型"),
+        "embedPreviewDescription": .text("需要時再載入嵌入預覽。"),
+        "toolCallEmbeddedOutput": .text("嵌入的輸出"),
+        "toolCallEmbeddedOutputDescription": .text("視需要載入嵌入輸出的預覽。"),
+        "openPreview": .text("開啟預覽"),
+        "embedLoadFailed": .text("無法載入嵌入內容。"),
+        "embedLoadFailedWithStatus": .format("無法載入嵌入內容（HTTP %1$ld）。"),
+        "contextCompacted": .text("上下文已壓縮"),
+        "compactingContext": .text("正在壓縮上下文…"),
+        "contextCompactionFailed": .text("壓縮上下文失敗"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "已變更 %1$ld 個檔案"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "另外 %1$ld 個檔案"])]),
+        "hermesDiffUnnamedFile": .text("已變更的檔案"),
+        "hermesDiffLineCounts": .format("新增行：%1$ld，刪除行：%2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("已新增：%1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("已刪除：%1$@"),
+        "chatQueuedOfflineTitle": .text("離線排隊中"),
+        "chatQueuedPendingTitle": .text("已排入傳送佇列"),
+        "chatQueuedFailedTitle": .text("傳送失敗"),
+        "chatQueuedPendingMessage": .text("同步執行後，Conduit 會立即開始這則回應。"),
+        "chatQueuedOfflineMessage": .text("伺服器可連線時，這則回應就會開始。"),
+        "chatQueuedFailedMessage": .text("重試佇列中的回應或取消。"),
+        "retryWithoutReasoningEffort": .text("不使用推理強度重試"),
+        "reasoningEffortClearIncomplete": .text("無法完全清除推理強度設定——這次重試將在不使用它的情況下繼續。"),
+        "chatHeldMessageWaiting": .text("正在等待目前的回覆完成"),
+        "directModelToolsUnsupported": .text("此模型無法使用工具，因此無法搜索網頁。請關閉網頁搜索和所有工具後重試。"),
+        "heldReplyStillRunning": .text("伺服器仍在處理此回覆。請稍後重新開啟此對話查看。"),
+        "channelSendError": .text("無法傳送訊息"),
+        "tetherRelayInterrupted": .text("與您裝置的連線已中斷。操作可能已經完成，請在重試前先確認。"),
+        "tetherRelayUnavailable": .text("目前無法透過 Tether 連線到您的裝置。請確認裝置上的 Tether 正在執行。"),
+        "tetherRelayBusy": .text("您的裝置正在透過 Tether 處理其他要求。請在完成後再試一次。"),
+        "markdownDetailsGroupPendingTitle": .format("正在探索 %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("已探索 %1$@"),
+        "markdownDetailsUntitled": .text("詳細資訊"),
+        "code": .text("程式碼"),
+        "nextLabel": .text("下一步"),
+        "previousLabel": .text("上一步"),
+        "file": .text("文件"),
+        "unableToLoadImage": .text("無法加載圖像"),
+        "you": .text("你"),
+        "messageHintText": .text("問 Conduit"),
+        "send": .text("發送"),
+        "stopGenerating": .text("停止生成"),
+        "voiceCallTitle": .text("語音通話"),
+        "attachments": .text("附件"),
+        "dictation": .text("聽寫"),
+        "stopRecording": .text("停止錄音"),
+        "recordingAudio": .text("錄音中..."),
+        "transcribingAudio": .text("正在轉錄..."),
+        "webPage": .text("網頁"),
+        "attachWebpageDescription": .text("貼上 URL，將其內容擷取到聊天中。"),
+        "webpageUrlLabel": .text("網頁 URL"),
+        "attach": .text("附加"),
+        "nativeChatPageRemoveAttachment": .text("移除"),
+        "photo": .text("照片"),
+        "attachmentLabel": .text("附件"),
+        "nativeChatPageAttachmentWaiting": .text("等待上傳"),
+        "nativeChatPageAttachmentUploading": .text("正在上傳"),
+        "nativeChatPageTrayChanged": .text("附件已變更。請檢查後重新傳送。"),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "有 %1$ld 個所選檔案無法附加。"])]),
+        "nativeChatPageContextNotOffered": .text("此模型無法接收網頁或知識庫。請移除後重新傳送。"),
+        "queuedDraftUploading": .text("正在等待檔案上傳完成"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes 只在它自己的聊天中接受檔案。"),
+        "hermesFilesOnlyForHermesModels": .text("為 Hermes 新增的檔案只會傳送給 Hermes。請選擇 Hermes 模型，或移除這些檔案。"),
+        "regenerate": .text("重新生成"),
+        "noModelsAvailable": .text("無可用模型"),
+        "chatDataControlsResponseRunning": .text("仍有回覆正在產生。請先停止，然後再試一次。"),
+        "finishDirectSetup": .text("開始聊天"),
+        "libreChatTemporaryChatOff": .text("LibreChat 會儲存所有聊天。請關閉暫時聊天後再傳送。"),
+        "edit": .text("編輯"),
+        "nativeChatPageEditing": .text("正在編輯"),
+        "deleteMessagesTitle": .text("刪除消息"),
+        "deleteMessagesMessage": .format("刪除 %1$ld 條消息？"),
+        "ttsListen": .text("收聽"),
+        "ttsStop": .text("停止"),
+        "usageInfo": .text("資訊"),
+        "usageInfoTitle": .text("回應統計"),
+        "usageIncomplete": .text("部分步驟未回報用量，因此這些數值可能偏低。"),
+        "usageContextWindow": .text("上下文視窗"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ / %3$@"),
+        "usageTokenGeneration": .text("Token 生成"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld 個 token"),
+        "usagePromptEval": .text("提示處理"),
+        "usageReasoningTokens": .text("推理 token"),
+        "usageTotalTokens": .text("總 token"),
+        "usageTotalDuration": .text("總耗時"),
+        "usageSecondsFormat": .format("%1$@秒"),
+        "usageQueueTime": .text("排隊時間"),
+        "usageLoadDuration": .text("模型載入時間"),
+        "personalToolSettings": .text("工具設定"),
+        "personalToolSettingsUnavailable": .text("此項目沒有可用的個人設定。"),
+        "personalToolSettingsOwnerChanged": .text("已登入的帳號已變更，因此未儲存任何內容。請重新開啟設定後繼續。"),
+        "personalToolSettingsInvalid": .text("伺服器未接受這些值。"),
+        "personalToolSettingsSaved": .text("工具設定已儲存"),
+        "personalToolSettingsLoadFailed": .text("無法載入工具設定。"),
+        "personalToolSettingsSaveFailed": .text("無法儲存工具設定。"),
+        "workspaceToolValvesEmpty": .text("沒有設定項目"),
+        "workspaceValveRequired": .text("必填"),
+        "workspaceValveDefault": .text("預設"),
+        "workspaceValveCustom": .text("自訂"),
+        "workspaceValveNone": .text("無"),
+        "workspaceValveEnabled": .text("已啟用"),
+        "workspaceValveDisabled": .text("已停用"),
+        "workspaceEditorDiscardTitle": .text("要捨棄變更嗎？"),
+        "workspaceEditorDiscardMessage": .text("未儲存的變更將會遺失。"),
+        "workspaceEditorDiscardConfirm": .text("捨棄"),
+        "workspaceEditorKeepEditing": .text("繼續編輯"),
+        "chatSettingErrorNotANumber": .text("請輸入數字。"),
+        "chatSettingErrorNotAWholeNumber": .text("請輸入整數。"),
+        "directMcpContentTitle": .text("MCP 內容"),
+        "directMcpContentServer": .text("MCP 伺服器"),
+        "directMcpContentSearch": .text("搜尋提示詞和資源"),
+        "directMcpContentPrompts": .text("提示詞"),
+        "directMcpContentResources": .text("資源"),
+        "directMcpContentEmpty": .text("此伺服器沒有提示詞或資源。"),
+        "directMcpContentNoMatches": .text("沒有相符的提示詞或資源。"),
+        "directMcpContentLoadFailed": .text("無法從此 MCP 伺服器載入內容。"),
+        "directMcpContentRefresh": .text("重新整理 MCP 內容"),
+        "directMcpContentInsert": .text("插入"),
+        "directMcpContentPromptHeading": .format("來自 %1$@ 的 MCP 提示詞：%2$@"),
+        "directMcpContentResourceHeading": .format("來自 %1$@ 的 MCP 資源：%2$@"),
+        "directMcpContentRoleUser": .text("使用者"),
+        "directMcpContentRoleAssistant": .text("助理"),
+        "directMcpContentRoleSystem": .text("系統"),
+        "directMcpContentRequestFailed": .text("無法載入此 MCP 內容。請再試一次。"),
+        "directMcpContentUnsupported": .text("此項目為二進位內容或不受支援。請選擇文字提示詞或文字資源。"),
+        "directMcpContentChanged": .text("此項目已在伺服器上變更。請重新整理後再選擇一次。"),
+        "directMcpContentTooLarge": .text("此內容太大，無法插入。"),
+        "directMcpContentComposerTooLarge": .text("草稿和此內容超過 256 KiB 的訊息上限。請縮短草稿或內容後再試一次。"),
+        "directMcpContentLoading": .text("正在載入 MCP 內容…"),
+        "requiredFieldHelper": .text("必填項"),
+        "continueAction": .text("繼續"),
+        "charCount": .format("%1$ld 字元"),
+        "attachmentOwnerChanged": .text("選擇期間聊天、帳戶或模型已變更。未附加任何內容。"),
+        "saveChat": .text("儲存聊天"),
+        "chatSaved": .text("聊天已儲存到歷史記錄"),
+        "temporaryChatTooltip": .text("此聊天不會出現在歷史記錄中"),
+        "chatSaveFailed": .text("無法儲存聊天"),
+        "computerTitle": .text("電腦"),
+        "enabled": .text("開啟"),
+        "chatExportAction": .text("匯出聊天"),
+        "chatExportJson": .text("備份（JSON）"),
+        "chatExportMarkdown": .text("對話紀錄（Markdown）"),
+        "chatExportFailed": .text("無法匯出此聊天。"),
+        "chatExportUnsentNote": .text("其中包含伺服器尚未收到的變更。"),
+        "chatExportPreparing": .text("正在準備匯出…"),
+        "chatBranchWaitForResponse": .text("請等待此回覆完成。"),
+        "copyLink": .text("複製連結"),
+        "updateAndCopyLink": .text("更新並複製連結"),
+        "chatShareAudience": .text("誰有存取權"),
+        "chatShareAudienceDescription": .text("選擇誰可以開啟此聊天"),
+        "shareChatDeleteLink": .text("刪除此連結"),
+        "shareChatDeleteAndCreate": .text("移除目前的連結，以便建立新的連結。"),
+        "shareChatExisting": .text("你之前已分享過此聊天。"),
+        "shareChatDescription": .text("建立連結後傳送的訊息不會被分享。擁有該 URL 的使用者可以查看已分享的聊天。"),
+        "sharedChatCopied": .text("已將分享聊天 URL 複製到剪貼簿。"),
+        "sharedLinkDeleted": .text("已刪除分享聊天連結"),
+        "chatShareFailed": .text("分享聊天失敗"),
+        "deleteSharedLinkFailed": .text("刪除分享連結失敗"),
+        "chatSettingsTitle": .text("聊天設定"),
+        "chatSettingsApplied": .text("已套用聊天設定"),
+        "hermesContextUsage": .text("上下文與用量"),
+        "libraryAccessOnlyPeopleAdded": .text("僅限已新增的人"),
+        "libraryAccessEveryoneOnServer": .text("此伺服器上的所有人"),
+        "libraryAccessAnyoneWithLink": .text("任何知道連結的人"),
+        "resourceSharingLoadFailed": .text("無法載入有權存取的人員。"),
+        "chatShareUnavailableOnDevice": .text("此聊天保存在此裝置上，因此沒有可分享的連結。"),
+        "chatShareUnavailableTemporary": .text("臨時聊天不會被儲存，因此沒有可分享的連結。"),
+        "chatShareUnavailableHermes": .text("Hermes 聊天沒有可分享的連結。"),
+        "chatShareUnavailableReadOnly": .text("此聊天屬於其他人，因此你無法分享。"),
+        "queueDraftAction": .text("加入佇列"),
+        "hermesTurnSteer": .text("引導"),
+        "hermesTurnSendNext": .text("傳送下一則"),
+        "hermesSteerUncertain": .text("Hermes 未確認你的引導。再次傳送引導前請先查看回覆。"),
+        "queuedDraftsTitle": .text("排隊中的訊息"),
+        "queuedDraftsCount": .format("排隊中的訊息：%1$ld 則"),
+        "queuedDraftsSessionNote": .text("排隊中的訊息只會在 Conduit 保持開啟時保留。回覆結束後，它們會合併成一則訊息一併傳送。"),
+        "queuedDraftSendNow": .text("停止並傳送"),
+        "queuedDraftFileFailed": .text("有檔案未能上傳。請重試或移除它。"),
+        "queuedDraftsSendFailed": .text("無法傳送排隊中的訊息，它們仍在佇列中。"),
+        "queuedDraftsHeldAfterFailure": .text("回答失敗，因此佇列中的訊息正在等待。準備好後再傳送。"),
+        "queuedDraftsSending": .text("正在傳送排隊中的訊息…"),
+        "queuedDraftStopFailed": .text("無法停止目前的回覆。你的訊息仍在佇列中。"),
+        "queuedDraftRemoved": .text("已從佇列中移除"),
+        "queuedDraftUndo": .text("復原"),
+        "removeFile": .text("移除檔案"),
+        "fileRemoved": .text("檔案已移除"),
+        "hermesTurnRedirect": .text("改變方向"),
+        "hermesTurnRedirectDetail": .text("立即改變進行中回合的方向，保留已完成的工作"),
+        "hermesTurnSteerDetail": .text("在下一步之後生效"),
+        "hermesTurnSteerMenuHint": .text("開啟選單：引導或改變方向"),
+        "hermesQueueEditMovesLast": .text("編輯後的訊息會移到佇列末尾。"),
+        "hermesQueueEditStarted": .text("在您的編輯儲存之前，那則訊息已經開始。您的文字在訊息框中。"),
+        "hermesQueueEditGone": .text("那則訊息已不在佇列中，因此您的編輯未儲存。您的文字在訊息框中。"),
+        "hermesQueueEditUnsupported": .text("Hermes 無法變更那則訊息，因此您的編輯未儲存。您的文字在訊息框中。"),
+        "hermesQueueEditStartedCopy": .text("在您的編輯儲存之前，那則訊息已經開始。您可以從這裡複製您的文字。"),
+        "hermesQueueEditGoneCopy": .text("那則訊息已不在佇列中，因此您的編輯未儲存。您可以從這裡複製您的文字。"),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes 無法變更那則訊息，因此您的編輯未儲存。您可以從這裡複製您的文字。"),
+        "hermesQueueEditUnknown": .text("Hermes 沒有回應，您的編輯可能未儲存。請再次儲存以確認；不會重複執行。"),
+        "hermesQueueRemoveStarted": .text("那則訊息已經開始，因此 Hermes 已將其停止。"),
+        "hermesQueueRemoveGone": .text("那則訊息已不在佇列中。"),
+        "hermesQueueRemoveUnknown": .text("Hermes 沒有回應，訊息可能未被移除。佇列顯示的是閘道上的內容。"),
+        "reasoningEffort": .text("推理強度"),
+        "reasoningEffortLow": .text("低"),
+        "reasoningEffortMedium": .text("中"),
+        "reasoningEffortHigh": .text("高"),
+        "reasoningEffortLight": .text("輕度"),
+        "reasoningEffortModerate": .text("中度"),
+        "reasoningEffortDeep": .text("深入"),
+        "reasoningEffortMinimal": .text("最低"),
+        "reasoningEffortExtraHigh": .text("極高"),
+        "reasoningEffortMaximum": .text("最高"),
+        "reasoningEffortNone": .text("無"),
+        "saved": .text("已儲存"),
+        "chatSettingsAppliedDescription": .text("此聊天有已儲存的設定，每次回覆都會使用。"),
+        "chatSettingsTurnOnAdvanced": .text("開啟「進階」以變更"),
+        "chatSettingsDescription": .text("這些設定僅適用於此聊天。設為「你的預設」的項目使用你設定中的預設值。"),
+        "chatSettingsSystemPrompt": .text("系統提示詞"),
+        "chatSettingsSystemPromptEmptyNote": .text("空白提示詞不會傳送任何系統提示詞，即使你設定了預設提示詞。選擇「你的預設」即可使用預設提示詞。"),
+        "chatSettingsParameters": .text("參數"),
+        "chatSettingsInherit": .text("你的預設"),
+        "chatSettingsModelDefault": .text("模型預設"),
+        "chatSettingsCustom": .text("自訂"),
+        "chatSettingsResetAll": .text("全部重設"),
+        "chatSettingsOtherKept": .text("其他已儲存的設定維持不變。"),
+        "chatSettingsSystemPromptLocked": .text("你的帳號無法變更系統提示詞。"),
+        "chatSettingsParametersLocked": .text("你的帳號無法變更參數。"),
+        "chatSettingsOwnerChanged": .text("帳號或聊天已變更。請重新開啟設定後再試。"),
+        "chatSettingTemperature": .text("溫度"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("頻率懲罰"),
+        "chatSettingPresencePenalty": .text("存在懲罰"),
+        "chatSettingMaxTokens": .text("最大 Token 數"),
+        "chatSettingSeed": .text("種子"),
+        "chatSettingStop": .text("停止序列"),
+        "chatSettingFunctionCalling": .text("工具呼叫"),
+        "chatSettingFunctionCallingNative": .text("原生"),
+        "chatSettingFunctionCallingLegacy": .text("舊版"),
+        "chatSettingResponseFormat": .text("回應格式"),
+        "chatSettingErrorRequired": .text("請輸入值。"),
+        "chatSettingErrorRange": .format("請輸入 %1$@ 到 %2$@ 之間的值。"),
+        "chatSettingErrorMinimum": .format("請輸入不小於 %1$@ 的值。"),
+        "chatSettingErrorNotJson": .text("請輸入 json 之類的詞，或有效的 JSON 結構描述。"),
+        "chatSettingErrorNotAChoice": .text("請選擇支援的值。"),
+        "enterSystemPrompt": .text("輸入系統提示詞"),
+        "ollamaThinkingAutomatic": .text("自動"),
+        "chatSettingsStopHint": .text("你的預設（以逗號分隔）"),
+        "chatSettingsUseYourDefault": .text("使用你的預設"),
+        "hermesContextWindow": .text("上下文視窗"),
+        "hermesContextUsed": .format("%1$@ / %2$@ 個 token"),
+        "hermesContextPercentFull": .format("已用 %1$ld%%"),
+        "hermesContextEstimatedNote": .text("估算值"),
+        "hermesContextRequestEstimate": .format("每次請求約 %1$@ 個 token"),
+        "hermesContextNoWindow": .text("此連線不會回報上下文視窗。"),
+        "hermesContextBreakdown": .text("佔用構成"),
+        "hermesContextSystemPrompt": .text("系統提示詞"),
+        "hermesContextToolDefinitions": .text("工具定義"),
+        "hermesContextSubagentDefinitions": .text("子代理定義"),
+        "hermesContextConversation": .text("對話"),
+        "hermesContextTotals": .text("此聊天累計"),
+        "hermesContextInput": .text("輸入 token"),
+        "hermesContextOutput": .text("輸出 token"),
+        "hermesContextReasoning": .text("推理 token"),
+        "hermesContextCacheRead": .text("從快取讀取"),
+        "hermesContextCacheWrite": .text("寫入快取"),
+        "hermesContextCacheHits": .text("快取命中"),
+        "hermesContextCalls": .text("模型呼叫"),
+        "hermesContextCompactions": .text("壓縮次數"),
+        "hermesContextCost": .text("費用"),
+        "hermesContextCostEstimated": .text("費用（估算）"),
+        "hermesContextPlan": .text("方案用量"),
+        "hermesContextGaugeDay": .text("今天"),
+        "hermesContextGaugeWeek": .text("本週"),
+        "hermesContextGaugeMonth": .text("本月"),
+        "hermesContextGaugeTopTier": .text("頂級模型"),
+        "hermesContextUsedPercent": .format("已用 %1$ld%%"),
+        "hermesContextResets": .format("重設時間：%1$@"),
+        "hermesContextLeftOf": .format("剩餘 %1$@ / %2$@"),
+        "hermesContextRenews": .format("續訂日期：%1$@"),
+        "hermesContextTopUp": .text("儲值額度"),
+        "hermesContextRateLimited": .text("已達速率限制"),
+        "hermesContextRateLimitedUntil": .format("速率限制至 %1$@"),
+        "hermesContextUsageLevel": .format("此模型的消耗：%1$@"),
+        "hermesContextLevelFree": .text("免費"),
+        "hermesContextLevelLow": .text("低"),
+        "hermesContextLevelMedium": .text("中"),
+        "hermesContextLevelTopTier": .text("頂級"),
+        "hermesContextCompactSection": .text("壓縮"),
+        "hermesContextCompactHint": .text("Hermes 會摘要較早的訊息以釋放上下文。最近的訊息保持不變。"),
+        "hermesContextCompactFocus": .text("重點保留（選填）"),
+        "hermesContextCompactNow": .text("立即壓縮"),
+        "hermesContextCompacted": .text("聊天已壓縮。"),
+        "hermesContextCompactedTokens": .format("Token：約 %1$@ → 約 %2$@"),
+        "hermesContextCompactedMessages": .format("訊息：%1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("暫時沒有可壓縮的內容。"),
+        "hermesContextCompactRefused": .text("保持不變：摘要會比它取代的訊息更長。"),
+        "hermesContextCompactAborted": .text("壓縮失敗，未移除任何訊息。"),
+        "hermesContextCompactPending": .text("仍在壓縮，完成後聊天會重新整理。"),
+        "hermesContextCompactBusy": .text("另一個壓縮正在進行，請稍後再試。"),
+        "hermesContextCompactWait": .text("請等待回覆完成後再壓縮。"),
+        "hermesContextCompactFailed": .text("無法壓縮此聊天，請再試一次。"),
+        "hermesContextLoadFailed": .text("無法載入上下文與用量。"),
+        "savedRecording": .text("已儲存的錄音"),
+        "transcribeOnServer": .text("在伺服器上轉寫"),
+        "transcribeOnDevice": .text("在裝置上轉寫"),
+        "exportRecording": .text("匯出錄音"),
+        "recordingDiscard": .text("捨棄錄音"),
+        "recordingDiscardConfirmation": .text("確定要捨棄此錄音嗎？"),
+        "recordingExportFailed": .text("無法匯出此錄音。請重試。"),
+        "recordingTranscriptionFailed": .text("轉寫失敗。錄音已儲存。"),
+        "recordingDiscardFailed": .text("無法捨棄此錄音。請重試。"),
+        "recordingCaptureInterrupted": .text("錄音已中斷。儲存的音訊可能不完整。"),
+        "transcribeOnDeviceNeedsNewerIos": .text("需要 iOS 26 或以上版本"),
+        "transcribeOnDeviceLanguageNotSupported": .text("此語言無法使用"),
+        "transcribeOnDeviceNotAvailable": .text("此裝置無法使用"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("已在「設定」中為 Conduit 關閉語音辨識"),
       ])
     default:
       return (.oneOther, [
@@ -614,6 +6425,7 @@ extension ConduitStrings {
         "shareChat": .text("Share Chat"),
         "rename": .text("Rename"),
         "generateTitle": .text("Generate Title"),
+        "markAsRead": .text("Mark as Read"),
         "markAsUnread": .text("Mark as Unread"),
         "libreChatDuplicateChat": .text("Duplicate Chat"),
         "move": .text("Move"),
@@ -640,6 +6452,452 @@ extension ConduitStrings {
         "libreChatCopyFailed": .text("Couldn't copy the chat. Check your connection and try again."),
         "generateTitleNone": .text("The server didn't make a title for this chat. Title generation may be turned off."),
         "generateTitleFailed": .text("Couldn't generate a title. Please try again."),
+        "sidebarChatsTab": .text("Chats"),
+        "sidebarHermesTab": .text("Hermes"),
+        "sidebarNotesTab": .text("Notes"),
+        "sidebarTerminalTab": .text("Terminal"),
+        "sidebarChannelsTab": .text("Channels"),
+        "sidebarSyncingChats": .text("Syncing chats"),
+        "settingsTitle": .text("Settings"),
+        "newChat": .text("New Chat"),
+        "pinned": .text("Pinned"),
+        "folders": .text("Folders"),
+        "recent": .text("Recent"),
+        "sharedBadge": .text("Shared"),
+        "noConversationsYet": .text("No conversations yet"),
+        "account": .text("Account"),
+        "chatListSectionExpanded": .text("Expanded"),
+        "chatListSectionCollapsed": .text("Collapsed"),
+        "searchConversations": .text("Search conversations..."),
+        "close": .text("Close"),
+        "archive": .text("Archive"),
+        "back": .text("Back"),
+        "hermesConversationsTitle": .text("Conversations"),
+        "hermesNoConversationsMessage": .text("No conversations yet"),
+        "hermesConversationsLoadError": .text("Could not load Hermes conversations.\nCheck the connection in Settings → Hermes Agent."),
+        "hermesScheduledRunsHidden": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 scheduled run hidden", .other: "%1$ld scheduled runs hidden"])]),
+        "hermesShowScheduledRunsAction": .text("Show"),
+        "hermesArchivedLoadError": .text("Couldn't load archived chats."),
+        "hermesSearchTitlesOnlyNoServerSearch": .text("This Hermes connection can't search inside chats, so only chat titles are searched."),
+        "hermesSearchTitlesOnlyUnreachable": .text("Hermes search can't be reached right now, so only the titles of chats already listed are searched."),
+        "hermesSessionUntitled": .text("Untitled Conversation"),
+        "hermesSessionHide": .text("Hide"),
+        "hermesSessionHiddenNotice": .text("Chat hidden. Find it under Hidden Chats in Hermes settings."),
+        "hermesSessionFork": .text("Fork"),
+        "hermesSessionForkFailed": .text("Could not fork conversation."),
+        "hermesSessionRenameTitle": .text("Rename Conversation"),
+        "hermesSessionNameHint": .text("Conversation name"),
+        "hermesSessionRenameFailed": .text("Could not rename conversation."),
+        "hermesSessionDeleteTitle": .text("Delete Conversation"),
+        "hermesSessionDeleteMessage": .text("Delete this Hermes conversation? This cannot be undone."),
+        "hermesSessionDeleteFailed": .text("Could not delete conversation."),
+        "hermesSessionUpdateFailed": .text("Couldn't update this chat. Try again."),
+        "hermesScheduledAgentsTitle": .text("Scheduled Agents"),
+        "hermesSchedulesLoading": .text("Loading schedules…"),
+        "hermesSchedulesUnavailable": .text("Schedules unavailable"),
+        "hermesNoSchedulesYet": .text("No schedules"),
+        "hermesSchedulesSummary": .plural("%1$ld active · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 schedule", .other: "%2$ld schedules"])]),
+        "hermesBotsTitle": .text("Bots"),
+        "loadingShort": .text("Loading"),
+        "moveFolder": .text("Move Folder"),
+        "topLevel": .text("Top Level"),
+        "deleteFolderTitle": .text("Delete Folder"),
+        "deleteFolderMessage": .text("This folder and its assignment references will be removed."),
+        "failedToRenameFolder": .text("Failed to rename folder"),
+        "failedToMoveFolder": .text("Failed to move folder"),
+        "failedToDeleteFolder": .text("Failed to delete folder"),
+        "hermesSwitchConnectionTitle": .text("Switch Connection"),
+        "hermesSwitchConnectionFailed": .text("Could not switch to this connection."),
+        "hermesDesktopGateway": .text("Desktop Gateway"),
+        "hermesModeResponsesApi": .text("Responses API"),
+        "hermesNotEncrypted": .text("Not encrypted"),
+        "hermesRoomsTitle": .text("Rooms"),
+        "hermesRoomNew": .text("New Room"),
+        "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
+        "yesterday": .text("Yesterday"),
+        "hermesRoomWorking": .text("working"),
+        "hermesRoomNeedsYou": .text("Needs your answer"),
+        "sidebarButtonLabel": .text("Sidebar"),
+        "chooseModel": .text("Choose Model"),
+        "more": .text("More"),
+        "readOnly": .text("Read-only"),
+        "temporaryChat": .text("Temporary Chat"),
+        "nativeChatPageStepAside": .text("Open in the standard chat page"),
+        "nativeChatPageSelectText": .text("Select Text"),
+        "nativeChatPageFormula": .text("Formula"),
+        "nativeChatPageDiagram": .text("Diagram"),
+        "nativeChatPageSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld Source", .other: "%1$ld Sources"])]),
+        "nativeChatPageLoadFailed": .text("This chat could not be loaded."),
+        "nativeChatPageNotSent": .text("Not sent"),
+        "nativeChatPageOpensStandardPage": .text("Opens the standard chat page."),
+        "done": .text("Done"),
+        "markdownDetailsGroupUnnamedTool": .text("tool"),
+        "thinkingElapsedMinutes": .format("%1$ldm %2$@s"),
+        "thinkingElapsedSeconds": .format("%1$lds"),
+        "copy": .text("Copy"),
+        "copied": .text("Copied"),
+        "shareSystemSheet": .text("Share…"),
+        "thinking": .text("Thinking…"),
+        "thoughtForDuration": .format("Thought for %1$@"),
+        "thoughts": .text("Thoughts"),
+        "toolCallUsed": .format("Used %1$@"),
+        "toolCallRunning": .format("Running %1$@…"),
+        "codeInterpreter": .text("Code Interpreter"),
+        "codeExecutionTitle": .text("Code Execution"),
+        "output": .text("Output"),
+        "toolCallInput": .text("Input"),
+        "scrollToBottom": .text("Scroll to Bottom"),
+        "chatShowEarlier": .text("Show earlier"),
+        "chatShowEarlierFailed": .text("Could not load earlier messages. Try again."),
+        "embedPreviewTitle": .text("Embedded Preview"),
+        "chatComparisonTabsLabel": .text("Model responses"),
+        "chatComparisonSlotLabel": .format("%1$@ · %2$ld"),
+        "chatComparisonUnnamedModel": .text("Model"),
+        "chatComparisonSlotFailed": .text("Failed"),
+        "chatComparisonStopAnswerAction": .text("Stop This Response"),
+        "chatStopResponseFailed": .text("Couldn't stop this response."),
+        "chatMergedResponseTitle": .text("Merged Response"),
+        "chatMergeResponsesAction": .text("Merge Responses"),
+        "chatMergeStopAction": .text("Stop Merging"),
+        "chatMergeChooseDescription": .text("Choose the responses to merge. Pick at least two; the originals stay as they are."),
+        "chatMergeErrorUnavailable": .text("This server can't merge responses."),
+        "chatMergeErrorFailed": .text("Merging the responses failed. The original responses are unchanged."),
+        "chatMergeErrorNotMergeable": .text("Every response needs to finish with some text before they can be merged."),
+        "chatMergeErrorOwnerChanged": .text("The account or chat changed, so the merge was stopped."),
+        "chatCompareModelsAction": .text("Compare Models"),
+        "chatCompareModelsDescription": .text("Send to two models and compare responses."),
+        "chatCompareNeedsMessage": .text("Type a message first"),
+        "chatCompareFirstModel": .text("First Model"),
+        "chatCompareSecondModel": .text("Second Model"),
+        "chatCompareChooseModel": .text("Choose a model"),
+        "chatCompareStart": .text("Compare"),
+        "chatCompareErrorUnavailable": .text("Comparing models isn't available in this chat."),
+        "chatCompareErrorModelUnavailable": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ isn't available on this server.", .other: "%1$@ aren't available on this server."])]),
+        "chatCompareErrorVision": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ can't read images. Remove the image or choose another model.", .other: "%1$@ can't read images. Remove the image or choose other models."])]),
+        "chatCompareErrorTerminal": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ can't use the selected terminal. Turn the terminal off or choose another model.", .other: "%1$@ can't use the selected terminal. Turn the terminal off or choose other models."])]),
+        "chatCompareErrorInterpreter": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "%1$@ can't run the code interpreter. Turn it off or choose another model.", .other: "%1$@ can't run the code interpreter. Turn it off or choose other models."])]),
+        "chatCompareErrorEffortOverride": .plural("%2$#@count_1@", [.init(name: "count_1", argument: 2, cases: [.one: "This chat saves a reasoning effort that %1$@ can't use. Remove it in chat settings or choose another model.", .other: "This chat saves a reasoning effort that %1$@ can't use. Remove it in chat settings or choose other models."])]),
+        "chatCompareErrorEffortPicker": .text("The chosen models need different reasoning efforts. Set the same effort for both or choose other models."),
+        "chatCompareModelPair": .format("%1$@ and %2$@"),
+        "failedToLoadModels": .text("Failed to load models"),
+        "embedPreviewDescription": .text("Load the embedded preview when you need it."),
+        "toolCallEmbeddedOutput": .text("Embedded Output"),
+        "toolCallEmbeddedOutputDescription": .text("Load the embedded output preview on demand."),
+        "openPreview": .text("Open Preview"),
+        "embedLoadFailed": .text("Unable to load embedded content."),
+        "embedLoadFailedWithStatus": .format("Unable to load embedded content (HTTP %1$ld)."),
+        "contextCompacted": .text("Context compacted"),
+        "compactingContext": .text("Compacting context…"),
+        "contextCompactionFailed": .text("Context compaction failed"),
+        "hermesChangedFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 file changed", .other: "%1$ld files changed"])]),
+        "hermesChangedFilesMore": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "1 more file", .other: "%1$ld more files"])]),
+        "hermesDiffUnnamedFile": .text("Changed file"),
+        "hermesDiffLineCounts": .format("Lines added: %1$ld, removed: %2$ld"),
+        "workspacePromptHistoryDiffAddedLine": .format("Added: %1$@"),
+        "workspacePromptHistoryDiffRemovedLine": .format("Removed: %1$@"),
+        "chatQueuedOfflineTitle": .text("Queued Offline"),
+        "chatQueuedPendingTitle": .text("Queued for Sending"),
+        "chatQueuedFailedTitle": .text("Send Failed"),
+        "chatQueuedPendingMessage": .text("Conduit will start this response as soon as sync runs."),
+        "chatQueuedOfflineMessage": .text("This response will start when the server is reachable."),
+        "chatQueuedFailedMessage": .text("Retry the queued response or cancel it."),
+        "retryWithoutReasoningEffort": .text("Retry Without Reasoning Effort"),
+        "reasoningEffortClearIncomplete": .text("Could not fully clear the reasoning effort settings — this retry continues without it."),
+        "chatHeldMessageWaiting": .text("Waiting for the current reply to finish"),
+        "directModelToolsUnsupported": .text("This model can't use tools, so it can't search the web. Turn off web search and any tools, then try again."),
+        "heldReplyStillRunning": .text("The server is still working on this reply. Open this chat again later to see it."),
+        "channelSendError": .text("Failed to send message"),
+        "tetherRelayInterrupted": .text("The connection to your device was interrupted. It may have finished anyway, so check before you try again."),
+        "tetherRelayUnavailable": .text("Your device isn't available through Tether right now. Check that Tether is running on it."),
+        "tetherRelayBusy": .text("Your device is busy with other requests through Tether. Try again when they finish."),
+        "markdownDetailsGroupPendingTitle": .format("Exploring %1$@"),
+        "markdownDetailsGroupCompleteTitle": .format("Explored %1$@"),
+        "markdownDetailsUntitled": .text("Details"),
+        "code": .text("Code"),
+        "nextLabel": .text("Next"),
+        "previousLabel": .text("Prev"),
+        "file": .text("File"),
+        "unableToLoadImage": .text("Unable to load image"),
+        "you": .text("You"),
+        "messageHintText": .text("Ask Conduit"),
+        "send": .text("Send"),
+        "stopGenerating": .text("Stop Generating"),
+        "voiceCallTitle": .text("Voice Call"),
+        "attachments": .text("Attachments"),
+        "dictation": .text("Dictation"),
+        "stopRecording": .text("Stop Recording"),
+        "recordingAudio": .text("Recording..."),
+        "transcribingAudio": .text("Transcribing..."),
+        "webPage": .text("Web Page"),
+        "attachWebpageDescription": .text("Paste a URL to ingest its content into the chat."),
+        "webpageUrlLabel": .text("Webpage URL"),
+        "attach": .text("Attach"),
+        "nativeChatPageRemoveAttachment": .text("Remove"),
+        "photo": .text("Photo"),
+        "attachmentLabel": .text("Attachment"),
+        "nativeChatPageAttachmentWaiting": .text("Waiting to upload"),
+        "nativeChatPageAttachmentUploading": .text("Uploading"),
+        "nativeChatPageTrayChanged": .text("The attachments changed. Check them and send again."),
+        "nativeChatPagePicksNotCopied": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "A file you picked couldn't be attached.", .other: "%1$ld files you picked couldn't be attached."])]),
+        "nativeChatPageContextNotOffered": .text("This model cannot take web pages or knowledge. Remove them and send again."),
+        "queuedDraftUploading": .text("Waiting for a file to finish uploading"),
+        "hermesFilesOnlyInHermesChats": .text("Hermes takes files only in its own chats."),
+        "hermesFilesOnlyForHermesModels": .text("Files added for Hermes go only to Hermes. Choose a Hermes model, or remove them."),
+        "regenerate": .text("Regenerate"),
+        "noModelsAvailable": .text("No models available"),
+        "chatDataControlsResponseRunning": .text("A reply is still running. Stop it, then try again."),
+        "finishDirectSetup": .text("Start Chatting"),
+        "libreChatTemporaryChatOff": .text("LibreChat saves every chat. Turn off Temporary Chat to send."),
+        "edit": .text("Edit"),
+        "nativeChatPageEditing": .text("Editing"),
+        "deleteMessagesTitle": .text("Delete Messages"),
+        "deleteMessagesMessage": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Delete 1 message?", .other: "Delete %1$ld messages?"])]),
+        "ttsListen": .text("Listen"),
+        "ttsStop": .text("Stop"),
+        "usageInfo": .text("Info"),
+        "usageInfoTitle": .text("Response Statistics"),
+        "usageIncomplete": .text("Some steps did not report usage, so these figures may be low."),
+        "usageContextWindow": .text("Context Window"),
+        "usageContextWindowValue": .format("%1$@ · %2$@ of %3$@"),
+        "usageTokenGeneration": .text("Token Generation"),
+        "usageTokensPerSecond": .format("%1$@ t/s"),
+        "usageTokenCount": .format("%1$ld tokens"),
+        "usagePromptEval": .text("Prompt Processing"),
+        "usageReasoningTokens": .text("Reasoning Tokens"),
+        "usageTotalTokens": .text("Total Tokens"),
+        "usageTotalDuration": .text("Total Duration"),
+        "usageSecondsFormat": .format("%1$@s"),
+        "usageQueueTime": .text("Queue Time"),
+        "usageLoadDuration": .text("Model Load Time"),
+        "personalToolSettings": .text("Tool Settings"),
+        "personalToolSettingsUnavailable": .text("Your settings aren't available for this item."),
+        "personalToolSettingsOwnerChanged": .text("The signed-in account changed, so nothing was saved. Reopen settings to continue."),
+        "personalToolSettingsInvalid": .text("The server didn't accept these values."),
+        "personalToolSettingsSaved": .text("Tool settings saved"),
+        "personalToolSettingsLoadFailed": .text("Couldn't load tool settings."),
+        "personalToolSettingsSaveFailed": .text("Couldn't save tool settings."),
+        "workspaceToolValvesEmpty": .text("No valves"),
+        "workspaceValveRequired": .text("required"),
+        "workspaceValveDefault": .text("Default"),
+        "workspaceValveCustom": .text("Custom"),
+        "workspaceValveNone": .text("None"),
+        "workspaceValveEnabled": .text("Enabled"),
+        "workspaceValveDisabled": .text("Disabled"),
+        "workspaceEditorDiscardTitle": .text("Discard changes?"),
+        "workspaceEditorDiscardMessage": .text("Your unsaved changes will be lost."),
+        "workspaceEditorDiscardConfirm": .text("Discard"),
+        "workspaceEditorKeepEditing": .text("Keep Editing"),
+        "chatSettingErrorNotANumber": .text("Enter a number."),
+        "chatSettingErrorNotAWholeNumber": .text("Enter a whole number."),
+        "directMcpContentTitle": .text("MCP Content"),
+        "directMcpContentServer": .text("MCP Server"),
+        "directMcpContentSearch": .text("Search prompts and resources"),
+        "directMcpContentPrompts": .text("Prompts"),
+        "directMcpContentResources": .text("Resources"),
+        "directMcpContentEmpty": .text("This server has no prompts or resources."),
+        "directMcpContentNoMatches": .text("No matching prompts or resources."),
+        "directMcpContentLoadFailed": .text("Could not load content from this MCP server."),
+        "directMcpContentRefresh": .text("Refresh MCP Content"),
+        "directMcpContentInsert": .text("Insert"),
+        "directMcpContentPromptHeading": .format("MCP prompt from %1$@: %2$@"),
+        "directMcpContentResourceHeading": .format("MCP resource from %1$@: %2$@"),
+        "directMcpContentRoleUser": .text("User"),
+        "directMcpContentRoleAssistant": .text("Assistant"),
+        "directMcpContentRoleSystem": .text("System"),
+        "directMcpContentRequestFailed": .text("Could not load this MCP content. Try again."),
+        "directMcpContentUnsupported": .text("This item is binary or unsupported. Choose a text prompt or text resource."),
+        "directMcpContentChanged": .text("This item changed on the server. Refresh and choose it again."),
+        "directMcpContentTooLarge": .text("This content is too large to insert."),
+        "directMcpContentComposerTooLarge": .text("The draft and this content exceed the 256 KiB message limit. Shorten the draft or content and try again."),
+        "directMcpContentLoading": .text("Loading MCP content…"),
+        "requiredFieldHelper": .text("Required field"),
+        "continueAction": .text("Continue"),
+        "charCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld character", .other: "%1$ld characters"])]),
+        "attachmentOwnerChanged": .text("The chat, account or model changed while you were choosing. Nothing was attached."),
+        "saveChat": .text("Save Chat"),
+        "chatSaved": .text("Chat saved to history"),
+        "temporaryChatTooltip": .text("This chat won't appear in history"),
+        "chatSaveFailed": .text("Failed to save chat"),
+        "computerTitle": .text("Computer"),
+        "enabled": .text("On"),
+        "chatExportAction": .text("Export Chat"),
+        "chatExportJson": .text("Backup (JSON)"),
+        "chatExportMarkdown": .text("Transcript (Markdown)"),
+        "chatExportFailed": .text("The chat could not be exported."),
+        "chatExportUnsentNote": .text("This includes changes the server has not received yet."),
+        "chatExportPreparing": .text("Preparing export…"),
+        "chatBranchWaitForResponse": .text("Wait for this response to finish."),
+        "copyLink": .text("Copy Link"),
+        "updateAndCopyLink": .text("Update and Copy Link"),
+        "chatShareAudience": .text("Who Has Access"),
+        "chatShareAudienceDescription": .text("Choose who can open this chat"),
+        "shareChatDeleteLink": .text("Delete This Link"),
+        "shareChatDeleteAndCreate": .text("Removes the current link so you can create a new one."),
+        "shareChatExisting": .text("You have shared this chat before."),
+        "shareChatDescription": .text("Messages you send after creating your link won't be shared. Users with the URL will be able to view the shared chat."),
+        "sharedChatCopied": .text("Copied shared chat URL to clipboard!"),
+        "sharedLinkDeleted": .text("Shared chat link deleted"),
+        "chatShareFailed": .text("Failed to share chat"),
+        "deleteSharedLinkFailed": .text("Failed to delete shared link"),
+        "chatSettingsTitle": .text("Chat Settings"),
+        "chatSettingsApplied": .text("Chat Settings Applied"),
+        "hermesContextUsage": .text("Context & Usage"),
+        "libraryAccessOnlyPeopleAdded": .text("Only People Added"),
+        "libraryAccessEveryoneOnServer": .text("Everyone on This Server"),
+        "libraryAccessAnyoneWithLink": .text("Anyone with the Link"),
+        "resourceSharingLoadFailed": .text("Couldn't load who has access."),
+        "chatShareUnavailableOnDevice": .text("This chat is kept on this device, so it has no link to share."),
+        "chatShareUnavailableTemporary": .text("A temporary chat is not saved, so it has no link to share."),
+        "chatShareUnavailableHermes": .text("Hermes chats have no links to share."),
+        "chatShareUnavailableReadOnly": .text("This chat belongs to someone else, so you can't share it."),
+        "queueDraftAction": .text("Queue"),
+        "hermesTurnSteer": .text("Steer"),
+        "hermesTurnSendNext": .text("Send Next"),
+        "hermesSteerUncertain": .text("Hermes didn't confirm your steer. Check the reply before you send the steer again."),
+        "queuedDraftsTitle": .text("Queued Messages"),
+        "queuedDraftsCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld queued message", .other: "%1$ld queued messages"])]),
+        "queuedDraftsSessionNote": .text("Queued messages stay only while Conduit is open. When the response finishes they're sent together as one message."),
+        "queuedDraftSendNow": .text("Stop & Send"),
+        "queuedDraftFileFailed": .text("A file didn't upload. Retry or remove it."),
+        "queuedDraftsSendFailed": .text("The queued messages couldn't be sent. They're still queued."),
+        "queuedDraftsHeldAfterFailure": .text("The answer failed, so your queued messages are waiting. Send them when you're ready."),
+        "queuedDraftsSending": .text("Sending queued messages…"),
+        "queuedDraftStopFailed": .text("Couldn't stop the current reply. Your message is still queued."),
+        "queuedDraftRemoved": .text("Removed from queue"),
+        "queuedDraftUndo": .text("Undo"),
+        "removeFile": .text("Remove File"),
+        "fileRemoved": .text("File removed"),
+        "hermesTurnRedirect": .text("Redirect"),
+        "hermesTurnRedirectDetail": .text("Change the running turn's course now, keeping its work so far"),
+        "hermesTurnSteerDetail": .text("After its next step"),
+        "hermesTurnSteerMenuHint": .text("Opens a menu: Steer or Redirect"),
+        "hermesQueueEditMovesLast": .text("An edited message moves to the end of the queue."),
+        "hermesQueueEditStarted": .text("That message started before your edit was saved. Your words are in the message box."),
+        "hermesQueueEditGone": .text("That message was no longer queued, so your edit wasn't saved. Your words are in the message box."),
+        "hermesQueueEditUnsupported": .text("Hermes can't change that message, so your edit wasn't saved. Your words are in the message box."),
+        "hermesQueueEditStartedCopy": .text("That message started before your edit was saved. Copy your words from here."),
+        "hermesQueueEditGoneCopy": .text("Your edit wasn't saved because that message is no longer queued. Copy your words from here."),
+        "hermesQueueEditUnsupportedCopy": .text("Hermes can't change that message, so your edit wasn't saved. Copy your words from here."),
+        "hermesQueueEditUnknown": .text("Hermes didn't answer, so your edit may not have been saved. Save again to make sure; it won't be made twice."),
+        "hermesQueueRemoveStarted": .text("That message had already started, so Hermes stopped it."),
+        "hermesQueueRemoveGone": .text("That message was no longer queued."),
+        "hermesQueueRemoveUnknown": .text("Hermes didn't answer, so the message may not have been removed. The queue shows what the gateway has."),
+        "reasoningEffort": .text("Effort"),
+        "reasoningEffortLow": .text("Low"),
+        "reasoningEffortMedium": .text("Medium"),
+        "reasoningEffortHigh": .text("High"),
+        "reasoningEffortLight": .text("Light"),
+        "reasoningEffortModerate": .text("Moderate"),
+        "reasoningEffortDeep": .text("Deep"),
+        "reasoningEffortMinimal": .text("Minimal"),
+        "reasoningEffortExtraHigh": .text("Extra High"),
+        "reasoningEffortMaximum": .text("Maximum"),
+        "reasoningEffortNone": .text("None"),
+        "saved": .text("Saved"),
+        "chatSettingsAppliedDescription": .text("This chat has saved settings and they are used for every reply."),
+        "chatSettingsTurnOnAdvanced": .text("Turn On Advanced to Change Them"),
+        "chatSettingsDescription": .text("These settings apply to this chat only. Anything set to Your Default uses the default from your settings."),
+        "chatSettingsSystemPrompt": .text("System Prompt"),
+        "chatSettingsSystemPromptEmptyNote": .text("Empty sends no system prompt at all, even if you have a default one. Choose Your Default to use it."),
+        "chatSettingsParameters": .text("Parameters"),
+        "chatSettingsInherit": .text("Your Default"),
+        "chatSettingsModelDefault": .text("Model Default"),
+        "chatSettingsCustom": .text("Custom"),
+        "chatSettingsResetAll": .text("Reset All"),
+        "chatSettingsOtherKept": .text("Other saved settings are kept as they are."),
+        "chatSettingsSystemPromptLocked": .text("Your account can't change the system prompt."),
+        "chatSettingsParametersLocked": .text("Your account can't change parameters."),
+        "chatSettingsOwnerChanged": .text("The account or chat changed. Reopen the settings and try again."),
+        "chatSettingTemperature": .text("Temperature"),
+        "chatSettingTopP": .text("Top P"),
+        "chatSettingTopK": .text("Top K"),
+        "chatSettingMinP": .text("Min P"),
+        "chatSettingFrequencyPenalty": .text("Frequency Penalty"),
+        "chatSettingPresencePenalty": .text("Presence Penalty"),
+        "chatSettingMaxTokens": .text("Max Tokens"),
+        "chatSettingSeed": .text("Seed"),
+        "chatSettingStop": .text("Stop Sequences"),
+        "chatSettingFunctionCalling": .text("Tool Calling"),
+        "chatSettingFunctionCallingNative": .text("Native"),
+        "chatSettingFunctionCallingLegacy": .text("Legacy"),
+        "chatSettingResponseFormat": .text("Response Format"),
+        "chatSettingErrorRequired": .text("Enter a value."),
+        "chatSettingErrorRange": .format("Enter a value from %1$@ to %2$@."),
+        "chatSettingErrorMinimum": .format("Enter %1$@ or more."),
+        "chatSettingErrorNotJson": .text("Enter a word such as json, or a valid JSON schema."),
+        "chatSettingErrorNotAChoice": .text("Choose a supported value."),
+        "enterSystemPrompt": .text("Enter system prompt"),
+        "ollamaThinkingAutomatic": .text("Automatic"),
+        "chatSettingsStopHint": .text("Your Default (comma-separated)"),
+        "chatSettingsUseYourDefault": .text("Use Your Default"),
+        "hermesContextWindow": .text("Context Window"),
+        "hermesContextUsed": .format("%1$@ of %2$@ tokens"),
+        "hermesContextPercentFull": .format("%1$ld%% full"),
+        "hermesContextEstimatedNote": .text("Estimated"),
+        "hermesContextRequestEstimate": .format("About %1$@ tokens per request"),
+        "hermesContextNoWindow": .text("This connection doesn't report the context window."),
+        "hermesContextBreakdown": .text("What fills it"),
+        "hermesContextSystemPrompt": .text("System Prompt"),
+        "hermesContextToolDefinitions": .text("Tool Definitions"),
+        "hermesContextSubagentDefinitions": .text("Subagent Definitions"),
+        "hermesContextConversation": .text("Conversation"),
+        "hermesContextTotals": .text("This chat so far"),
+        "hermesContextInput": .text("Input Tokens"),
+        "hermesContextOutput": .text("Output Tokens"),
+        "hermesContextReasoning": .text("Reasoning Tokens"),
+        "hermesContextCacheRead": .text("Read from Cache"),
+        "hermesContextCacheWrite": .text("Written to Cache"),
+        "hermesContextCacheHits": .text("Cache Hits"),
+        "hermesContextCalls": .text("Model Calls"),
+        "hermesContextCompactions": .text("Compactions"),
+        "hermesContextCost": .text("Cost"),
+        "hermesContextCostEstimated": .text("Cost (Estimated)"),
+        "hermesContextPlan": .text("Plan Usage"),
+        "hermesContextGaugeDay": .text("Today"),
+        "hermesContextGaugeWeek": .text("This Week"),
+        "hermesContextGaugeMonth": .text("This Month"),
+        "hermesContextGaugeTopTier": .text("Top-Tier Models"),
+        "hermesContextUsedPercent": .format("%1$ld%% used"),
+        "hermesContextResets": .format("Resets %1$@"),
+        "hermesContextLeftOf": .format("%1$@ left of %2$@"),
+        "hermesContextRenews": .format("Renews %1$@"),
+        "hermesContextTopUp": .text("Top-Up Credits"),
+        "hermesContextRateLimited": .text("Rate limited"),
+        "hermesContextRateLimitedUntil": .format("Rate limited until %1$@"),
+        "hermesContextUsageLevel": .format("This model's usage: %1$@"),
+        "hermesContextLevelFree": .text("free"),
+        "hermesContextLevelLow": .text("low"),
+        "hermesContextLevelMedium": .text("medium"),
+        "hermesContextLevelTopTier": .text("top tier"),
+        "hermesContextCompactSection": .text("Compaction"),
+        "hermesContextCompactHint": .text("Hermes summarizes older messages to free up context. Recent messages stay as they are."),
+        "hermesContextCompactFocus": .text("Keep in Focus (Optional)"),
+        "hermesContextCompactNow": .text("Compact Now"),
+        "hermesContextCompacted": .text("Chat compacted."),
+        "hermesContextCompactedTokens": .format("Tokens: ~%1$@ → ~%2$@"),
+        "hermesContextCompactedMessages": .format("Messages: %1$ld → %2$ld"),
+        "hermesContextCompactUnchanged": .text("Nothing to compact yet."),
+        "hermesContextCompactRefused": .text("Kept as it is: a summary would be longer than the messages it replaces."),
+        "hermesContextCompactAborted": .text("Compaction failed. No messages were removed."),
+        "hermesContextCompactPending": .text("Still compacting. The chat refreshes when it's done."),
+        "hermesContextCompactBusy": .text("Another compaction is running. Try again shortly."),
+        "hermesContextCompactWait": .text("Wait for the reply to finish, then compact."),
+        "hermesContextCompactFailed": .text("Couldn't compact this chat. Try again."),
+        "hermesContextLoadFailed": .text("Couldn't load context and usage."),
+        "savedRecording": .text("Saved Recording"),
+        "transcribeOnServer": .text("Transcribe on Server"),
+        "transcribeOnDevice": .text("Transcribe on Device"),
+        "exportRecording": .text("Export Recording"),
+        "recordingDiscard": .text("Discard Recording"),
+        "recordingDiscardConfirmation": .text("Are you sure you want to discard this recording?"),
+        "recordingExportFailed": .text("Could not export this recording. Try again."),
+        "recordingTranscriptionFailed": .text("Transcription failed. Recording saved."),
+        "recordingDiscardFailed": .text("Could not discard this recording. Try again."),
+        "recordingCaptureInterrupted": .text("Recording interrupted. Saved audio may be incomplete."),
+        "transcribeOnDeviceNeedsNewerIos": .text("Needs iOS 26 or later"),
+        "transcribeOnDeviceLanguageNotSupported": .text("Not available for this language"),
+        "transcribeOnDeviceNotAvailable": .text("Not available on this device"),
+        "transcribeOnDeviceSpeechRecognitionOff": .text("Speech Recognition is off for Conduit in Settings"),
       ])
     }
   }
@@ -662,6 +6920,7 @@ extension ConduitStrings {
     ("shareChat", \.shareChat),
     ("rename", \.rename),
     ("generateTitle", \.generateTitle),
+    ("markAsRead", \.markAsRead),
     ("markAsUnread", \.markAsUnread),
     ("libreChatDuplicateChat", \.libreChatDuplicateChat),
     ("move", \.move),
@@ -688,6 +6947,405 @@ extension ConduitStrings {
     ("libreChatCopyFailed", \.libreChatCopyFailed),
     ("generateTitleNone", \.generateTitleNone),
     ("generateTitleFailed", \.generateTitleFailed),
+    ("sidebarChatsTab", \.sidebarChatsTab),
+    ("sidebarHermesTab", \.sidebarHermesTab),
+    ("sidebarNotesTab", \.sidebarNotesTab),
+    ("sidebarTerminalTab", \.sidebarTerminalTab),
+    ("sidebarChannelsTab", \.sidebarChannelsTab),
+    ("sidebarSyncingChats", \.sidebarSyncingChats),
+    ("settingsTitle", \.settingsTitle),
+    ("newChat", \.newChat),
+    ("pinned", \.pinned),
+    ("folders", \.folders),
+    ("recent", \.recent),
+    ("sharedBadge", \.sharedBadge),
+    ("noConversationsYet", \.noConversationsYet),
+    ("account", \.account),
+    ("chatListSectionExpanded", \.chatListSectionExpanded),
+    ("chatListSectionCollapsed", \.chatListSectionCollapsed),
+    ("searchConversations", \.searchConversations),
+    ("close", \.close),
+    ("archive", \.archive),
+    ("back", \.back),
+    ("hermesConversationsTitle", \.hermesConversationsTitle),
+    ("hermesNoConversationsMessage", \.hermesNoConversationsMessage),
+    ("hermesConversationsLoadError", \.hermesConversationsLoadError),
+    ("hermesShowScheduledRunsAction", \.hermesShowScheduledRunsAction),
+    ("hermesArchivedLoadError", \.hermesArchivedLoadError),
+    ("hermesSearchTitlesOnlyNoServerSearch", \.hermesSearchTitlesOnlyNoServerSearch),
+    ("hermesSearchTitlesOnlyUnreachable", \.hermesSearchTitlesOnlyUnreachable),
+    ("hermesSessionUntitled", \.hermesSessionUntitled),
+    ("hermesSessionHide", \.hermesSessionHide),
+    ("hermesSessionHiddenNotice", \.hermesSessionHiddenNotice),
+    ("hermesSessionFork", \.hermesSessionFork),
+    ("hermesSessionForkFailed", \.hermesSessionForkFailed),
+    ("hermesSessionRenameTitle", \.hermesSessionRenameTitle),
+    ("hermesSessionNameHint", \.hermesSessionNameHint),
+    ("hermesSessionRenameFailed", \.hermesSessionRenameFailed),
+    ("hermesSessionDeleteTitle", \.hermesSessionDeleteTitle),
+    ("hermesSessionDeleteMessage", \.hermesSessionDeleteMessage),
+    ("hermesSessionDeleteFailed", \.hermesSessionDeleteFailed),
+    ("hermesSessionUpdateFailed", \.hermesSessionUpdateFailed),
+    ("hermesScheduledAgentsTitle", \.hermesScheduledAgentsTitle),
+    ("hermesSchedulesLoading", \.hermesSchedulesLoading),
+    ("hermesSchedulesUnavailable", \.hermesSchedulesUnavailable),
+    ("hermesNoSchedulesYet", \.hermesNoSchedulesYet),
+    ("hermesBotsTitle", \.hermesBotsTitle),
+    ("loadingShort", \.loadingShort),
+    ("moveFolder", \.moveFolder),
+    ("topLevel", \.topLevel),
+    ("deleteFolderTitle", \.deleteFolderTitle),
+    ("deleteFolderMessage", \.deleteFolderMessage),
+    ("failedToRenameFolder", \.failedToRenameFolder),
+    ("failedToMoveFolder", \.failedToMoveFolder),
+    ("failedToDeleteFolder", \.failedToDeleteFolder),
+    ("hermesSwitchConnectionTitle", \.hermesSwitchConnectionTitle),
+    ("hermesSwitchConnectionFailed", \.hermesSwitchConnectionFailed),
+    ("hermesDesktopGateway", \.hermesDesktopGateway),
+    ("hermesModeResponsesApi", \.hermesModeResponsesApi),
+    ("hermesNotEncrypted", \.hermesNotEncrypted),
+    ("hermesRoomsTitle", \.hermesRoomsTitle),
+    ("hermesRoomNew", \.hermesRoomNew),
+    ("yesterday", \.yesterday),
+    ("hermesRoomWorking", \.hermesRoomWorking),
+    ("hermesRoomNeedsYou", \.hermesRoomNeedsYou),
+    ("sidebarButtonLabel", \.sidebarButtonLabel),
+    ("chooseModel", \.chooseModel),
+    ("more", \.more),
+    ("readOnly", \.readOnly),
+    ("temporaryChat", \.temporaryChat),
+    ("nativeChatPageStepAside", \.nativeChatPageStepAside),
+    ("nativeChatPageSelectText", \.nativeChatPageSelectText),
+    ("nativeChatPageFormula", \.nativeChatPageFormula),
+    ("nativeChatPageDiagram", \.nativeChatPageDiagram),
+    ("nativeChatPageLoadFailed", \.nativeChatPageLoadFailed),
+    ("nativeChatPageNotSent", \.nativeChatPageNotSent),
+    ("nativeChatPageOpensStandardPage", \.nativeChatPageOpensStandardPage),
+    ("done", \.done),
+    ("markdownDetailsGroupUnnamedTool", \.markdownDetailsGroupUnnamedTool),
+    ("copy", \.copy),
+    ("copied", \.copied),
+    ("shareSystemSheet", \.shareSystemSheet),
+    ("thinking", \.thinking),
+    ("thoughts", \.thoughts),
+    ("codeInterpreter", \.codeInterpreter),
+    ("codeExecutionTitle", \.codeExecutionTitle),
+    ("output", \.output),
+    ("toolCallInput", \.toolCallInput),
+    ("scrollToBottom", \.scrollToBottom),
+    ("chatShowEarlier", \.chatShowEarlier),
+    ("chatShowEarlierFailed", \.chatShowEarlierFailed),
+    ("embedPreviewTitle", \.embedPreviewTitle),
+    ("chatComparisonTabsLabel", \.chatComparisonTabsLabel),
+    ("chatComparisonUnnamedModel", \.chatComparisonUnnamedModel),
+    ("chatComparisonSlotFailed", \.chatComparisonSlotFailed),
+    ("chatComparisonStopAnswerAction", \.chatComparisonStopAnswerAction),
+    ("chatStopResponseFailed", \.chatStopResponseFailed),
+    ("chatMergedResponseTitle", \.chatMergedResponseTitle),
+    ("chatMergeResponsesAction", \.chatMergeResponsesAction),
+    ("chatMergeStopAction", \.chatMergeStopAction),
+    ("chatMergeChooseDescription", \.chatMergeChooseDescription),
+    ("chatMergeErrorUnavailable", \.chatMergeErrorUnavailable),
+    ("chatMergeErrorFailed", \.chatMergeErrorFailed),
+    ("chatMergeErrorNotMergeable", \.chatMergeErrorNotMergeable),
+    ("chatMergeErrorOwnerChanged", \.chatMergeErrorOwnerChanged),
+    ("chatCompareModelsAction", \.chatCompareModelsAction),
+    ("chatCompareModelsDescription", \.chatCompareModelsDescription),
+    ("chatCompareNeedsMessage", \.chatCompareNeedsMessage),
+    ("chatCompareFirstModel", \.chatCompareFirstModel),
+    ("chatCompareSecondModel", \.chatCompareSecondModel),
+    ("chatCompareChooseModel", \.chatCompareChooseModel),
+    ("chatCompareStart", \.chatCompareStart),
+    ("chatCompareErrorUnavailable", \.chatCompareErrorUnavailable),
+    ("chatCompareErrorEffortPicker", \.chatCompareErrorEffortPicker),
+    ("failedToLoadModels", \.failedToLoadModels),
+    ("embedPreviewDescription", \.embedPreviewDescription),
+    ("toolCallEmbeddedOutput", \.toolCallEmbeddedOutput),
+    ("toolCallEmbeddedOutputDescription", \.toolCallEmbeddedOutputDescription),
+    ("openPreview", \.openPreview),
+    ("embedLoadFailed", \.embedLoadFailed),
+    ("contextCompacted", \.contextCompacted),
+    ("compactingContext", \.compactingContext),
+    ("contextCompactionFailed", \.contextCompactionFailed),
+    ("hermesDiffUnnamedFile", \.hermesDiffUnnamedFile),
+    ("chatQueuedOfflineTitle", \.chatQueuedOfflineTitle),
+    ("chatQueuedPendingTitle", \.chatQueuedPendingTitle),
+    ("chatQueuedFailedTitle", \.chatQueuedFailedTitle),
+    ("chatQueuedPendingMessage", \.chatQueuedPendingMessage),
+    ("chatQueuedOfflineMessage", \.chatQueuedOfflineMessage),
+    ("chatQueuedFailedMessage", \.chatQueuedFailedMessage),
+    ("retryWithoutReasoningEffort", \.retryWithoutReasoningEffort),
+    ("reasoningEffortClearIncomplete", \.reasoningEffortClearIncomplete),
+    ("chatHeldMessageWaiting", \.chatHeldMessageWaiting),
+    ("directModelToolsUnsupported", \.directModelToolsUnsupported),
+    ("heldReplyStillRunning", \.heldReplyStillRunning),
+    ("channelSendError", \.channelSendError),
+    ("tetherRelayInterrupted", \.tetherRelayInterrupted),
+    ("tetherRelayUnavailable", \.tetherRelayUnavailable),
+    ("tetherRelayBusy", \.tetherRelayBusy),
+    ("markdownDetailsUntitled", \.markdownDetailsUntitled),
+    ("code", \.code),
+    ("nextLabel", \.nextLabel),
+    ("previousLabel", \.previousLabel),
+    ("file", \.file),
+    ("unableToLoadImage", \.unableToLoadImage),
+    ("you", \.you),
+    ("messageHintText", \.messageHintText),
+    ("send", \.send),
+    ("stopGenerating", \.stopGenerating),
+    ("voiceCallTitle", \.voiceCallTitle),
+    ("attachments", \.attachments),
+    ("dictation", \.dictation),
+    ("stopRecording", \.stopRecording),
+    ("recordingAudio", \.recordingAudio),
+    ("transcribingAudio", \.transcribingAudio),
+    ("webPage", \.webPage),
+    ("attachWebpageDescription", \.attachWebpageDescription),
+    ("webpageUrlLabel", \.webpageUrlLabel),
+    ("attach", \.attach),
+    ("nativeChatPageRemoveAttachment", \.nativeChatPageRemoveAttachment),
+    ("photo", \.photo),
+    ("attachmentLabel", \.attachmentLabel),
+    ("nativeChatPageAttachmentWaiting", \.nativeChatPageAttachmentWaiting),
+    ("nativeChatPageAttachmentUploading", \.nativeChatPageAttachmentUploading),
+    ("nativeChatPageTrayChanged", \.nativeChatPageTrayChanged),
+    ("nativeChatPageContextNotOffered", \.nativeChatPageContextNotOffered),
+    ("queuedDraftUploading", \.queuedDraftUploading),
+    ("hermesFilesOnlyInHermesChats", \.hermesFilesOnlyInHermesChats),
+    ("hermesFilesOnlyForHermesModels", \.hermesFilesOnlyForHermesModels),
+    ("regenerate", \.regenerate),
+    ("noModelsAvailable", \.noModelsAvailable),
+    ("chatDataControlsResponseRunning", \.chatDataControlsResponseRunning),
+    ("finishDirectSetup", \.finishDirectSetup),
+    ("libreChatTemporaryChatOff", \.libreChatTemporaryChatOff),
+    ("edit", \.edit),
+    ("nativeChatPageEditing", \.nativeChatPageEditing),
+    ("deleteMessagesTitle", \.deleteMessagesTitle),
+    ("ttsListen", \.ttsListen),
+    ("ttsStop", \.ttsStop),
+    ("usageInfo", \.usageInfo),
+    ("usageInfoTitle", \.usageInfoTitle),
+    ("usageIncomplete", \.usageIncomplete),
+    ("usageContextWindow", \.usageContextWindow),
+    ("usageTokenGeneration", \.usageTokenGeneration),
+    ("usagePromptEval", \.usagePromptEval),
+    ("usageReasoningTokens", \.usageReasoningTokens),
+    ("usageTotalTokens", \.usageTotalTokens),
+    ("usageTotalDuration", \.usageTotalDuration),
+    ("usageQueueTime", \.usageQueueTime),
+    ("usageLoadDuration", \.usageLoadDuration),
+    ("personalToolSettings", \.personalToolSettings),
+    ("personalToolSettingsUnavailable", \.personalToolSettingsUnavailable),
+    ("personalToolSettingsOwnerChanged", \.personalToolSettingsOwnerChanged),
+    ("personalToolSettingsInvalid", \.personalToolSettingsInvalid),
+    ("personalToolSettingsSaved", \.personalToolSettingsSaved),
+    ("personalToolSettingsLoadFailed", \.personalToolSettingsLoadFailed),
+    ("personalToolSettingsSaveFailed", \.personalToolSettingsSaveFailed),
+    ("workspaceToolValvesEmpty", \.workspaceToolValvesEmpty),
+    ("workspaceValveRequired", \.workspaceValveRequired),
+    ("workspaceValveDefault", \.workspaceValveDefault),
+    ("workspaceValveCustom", \.workspaceValveCustom),
+    ("workspaceValveNone", \.workspaceValveNone),
+    ("workspaceValveEnabled", \.workspaceValveEnabled),
+    ("workspaceValveDisabled", \.workspaceValveDisabled),
+    ("workspaceEditorDiscardTitle", \.workspaceEditorDiscardTitle),
+    ("workspaceEditorDiscardMessage", \.workspaceEditorDiscardMessage),
+    ("workspaceEditorDiscardConfirm", \.workspaceEditorDiscardConfirm),
+    ("workspaceEditorKeepEditing", \.workspaceEditorKeepEditing),
+    ("chatSettingErrorNotANumber", \.chatSettingErrorNotANumber),
+    ("chatSettingErrorNotAWholeNumber", \.chatSettingErrorNotAWholeNumber),
+    ("directMcpContentTitle", \.directMcpContentTitle),
+    ("directMcpContentServer", \.directMcpContentServer),
+    ("directMcpContentSearch", \.directMcpContentSearch),
+    ("directMcpContentPrompts", \.directMcpContentPrompts),
+    ("directMcpContentResources", \.directMcpContentResources),
+    ("directMcpContentEmpty", \.directMcpContentEmpty),
+    ("directMcpContentNoMatches", \.directMcpContentNoMatches),
+    ("directMcpContentLoadFailed", \.directMcpContentLoadFailed),
+    ("directMcpContentRefresh", \.directMcpContentRefresh),
+    ("directMcpContentInsert", \.directMcpContentInsert),
+    ("directMcpContentRoleUser", \.directMcpContentRoleUser),
+    ("directMcpContentRoleAssistant", \.directMcpContentRoleAssistant),
+    ("directMcpContentRoleSystem", \.directMcpContentRoleSystem),
+    ("directMcpContentRequestFailed", \.directMcpContentRequestFailed),
+    ("directMcpContentUnsupported", \.directMcpContentUnsupported),
+    ("directMcpContentChanged", \.directMcpContentChanged),
+    ("directMcpContentTooLarge", \.directMcpContentTooLarge),
+    ("directMcpContentComposerTooLarge", \.directMcpContentComposerTooLarge),
+    ("directMcpContentLoading", \.directMcpContentLoading),
+    ("requiredFieldHelper", \.requiredFieldHelper),
+    ("continueAction", \.continueAction),
+    ("attachmentOwnerChanged", \.attachmentOwnerChanged),
+    ("saveChat", \.saveChat),
+    ("chatSaved", \.chatSaved),
+    ("temporaryChatTooltip", \.temporaryChatTooltip),
+    ("chatSaveFailed", \.chatSaveFailed),
+    ("computerTitle", \.computerTitle),
+    ("enabled", \.enabled),
+    ("chatExportAction", \.chatExportAction),
+    ("chatExportJson", \.chatExportJson),
+    ("chatExportMarkdown", \.chatExportMarkdown),
+    ("chatExportFailed", \.chatExportFailed),
+    ("chatExportUnsentNote", \.chatExportUnsentNote),
+    ("chatExportPreparing", \.chatExportPreparing),
+    ("chatBranchWaitForResponse", \.chatBranchWaitForResponse),
+    ("copyLink", \.copyLink),
+    ("updateAndCopyLink", \.updateAndCopyLink),
+    ("chatShareAudience", \.chatShareAudience),
+    ("chatShareAudienceDescription", \.chatShareAudienceDescription),
+    ("shareChatDeleteLink", \.shareChatDeleteLink),
+    ("shareChatDeleteAndCreate", \.shareChatDeleteAndCreate),
+    ("shareChatExisting", \.shareChatExisting),
+    ("shareChatDescription", \.shareChatDescription),
+    ("sharedChatCopied", \.sharedChatCopied),
+    ("sharedLinkDeleted", \.sharedLinkDeleted),
+    ("chatShareFailed", \.chatShareFailed),
+    ("deleteSharedLinkFailed", \.deleteSharedLinkFailed),
+    ("chatSettingsTitle", \.chatSettingsTitle),
+    ("chatSettingsApplied", \.chatSettingsApplied),
+    ("hermesContextUsage", \.hermesContextUsage),
+    ("libraryAccessOnlyPeopleAdded", \.libraryAccessOnlyPeopleAdded),
+    ("libraryAccessEveryoneOnServer", \.libraryAccessEveryoneOnServer),
+    ("libraryAccessAnyoneWithLink", \.libraryAccessAnyoneWithLink),
+    ("resourceSharingLoadFailed", \.resourceSharingLoadFailed),
+    ("chatShareUnavailableOnDevice", \.chatShareUnavailableOnDevice),
+    ("chatShareUnavailableTemporary", \.chatShareUnavailableTemporary),
+    ("chatShareUnavailableHermes", \.chatShareUnavailableHermes),
+    ("chatShareUnavailableReadOnly", \.chatShareUnavailableReadOnly),
+    ("queueDraftAction", \.queueDraftAction),
+    ("hermesTurnSteer", \.hermesTurnSteer),
+    ("hermesTurnSendNext", \.hermesTurnSendNext),
+    ("hermesSteerUncertain", \.hermesSteerUncertain),
+    ("queuedDraftsTitle", \.queuedDraftsTitle),
+    ("queuedDraftsSessionNote", \.queuedDraftsSessionNote),
+    ("queuedDraftSendNow", \.queuedDraftSendNow),
+    ("queuedDraftFileFailed", \.queuedDraftFileFailed),
+    ("queuedDraftsSendFailed", \.queuedDraftsSendFailed),
+    ("queuedDraftsHeldAfterFailure", \.queuedDraftsHeldAfterFailure),
+    ("queuedDraftsSending", \.queuedDraftsSending),
+    ("queuedDraftStopFailed", \.queuedDraftStopFailed),
+    ("queuedDraftRemoved", \.queuedDraftRemoved),
+    ("queuedDraftUndo", \.queuedDraftUndo),
+    ("removeFile", \.removeFile),
+    ("fileRemoved", \.fileRemoved),
+    ("hermesTurnRedirect", \.hermesTurnRedirect),
+    ("hermesTurnRedirectDetail", \.hermesTurnRedirectDetail),
+    ("hermesTurnSteerDetail", \.hermesTurnSteerDetail),
+    ("hermesTurnSteerMenuHint", \.hermesTurnSteerMenuHint),
+    ("hermesQueueEditMovesLast", \.hermesQueueEditMovesLast),
+    ("hermesQueueEditStarted", \.hermesQueueEditStarted),
+    ("hermesQueueEditGone", \.hermesQueueEditGone),
+    ("hermesQueueEditUnsupported", \.hermesQueueEditUnsupported),
+    ("hermesQueueEditStartedCopy", \.hermesQueueEditStartedCopy),
+    ("hermesQueueEditGoneCopy", \.hermesQueueEditGoneCopy),
+    ("hermesQueueEditUnsupportedCopy", \.hermesQueueEditUnsupportedCopy),
+    ("hermesQueueEditUnknown", \.hermesQueueEditUnknown),
+    ("hermesQueueRemoveStarted", \.hermesQueueRemoveStarted),
+    ("hermesQueueRemoveGone", \.hermesQueueRemoveGone),
+    ("hermesQueueRemoveUnknown", \.hermesQueueRemoveUnknown),
+    ("reasoningEffort", \.reasoningEffort),
+    ("reasoningEffortLow", \.reasoningEffortLow),
+    ("reasoningEffortMedium", \.reasoningEffortMedium),
+    ("reasoningEffortHigh", \.reasoningEffortHigh),
+    ("reasoningEffortLight", \.reasoningEffortLight),
+    ("reasoningEffortModerate", \.reasoningEffortModerate),
+    ("reasoningEffortDeep", \.reasoningEffortDeep),
+    ("reasoningEffortMinimal", \.reasoningEffortMinimal),
+    ("reasoningEffortExtraHigh", \.reasoningEffortExtraHigh),
+    ("reasoningEffortMaximum", \.reasoningEffortMaximum),
+    ("reasoningEffortNone", \.reasoningEffortNone),
+    ("saved", \.saved),
+    ("chatSettingsAppliedDescription", \.chatSettingsAppliedDescription),
+    ("chatSettingsTurnOnAdvanced", \.chatSettingsTurnOnAdvanced),
+    ("chatSettingsDescription", \.chatSettingsDescription),
+    ("chatSettingsSystemPrompt", \.chatSettingsSystemPrompt),
+    ("chatSettingsSystemPromptEmptyNote", \.chatSettingsSystemPromptEmptyNote),
+    ("chatSettingsParameters", \.chatSettingsParameters),
+    ("chatSettingsInherit", \.chatSettingsInherit),
+    ("chatSettingsModelDefault", \.chatSettingsModelDefault),
+    ("chatSettingsCustom", \.chatSettingsCustom),
+    ("chatSettingsResetAll", \.chatSettingsResetAll),
+    ("chatSettingsOtherKept", \.chatSettingsOtherKept),
+    ("chatSettingsSystemPromptLocked", \.chatSettingsSystemPromptLocked),
+    ("chatSettingsParametersLocked", \.chatSettingsParametersLocked),
+    ("chatSettingsOwnerChanged", \.chatSettingsOwnerChanged),
+    ("chatSettingTemperature", \.chatSettingTemperature),
+    ("chatSettingTopP", \.chatSettingTopP),
+    ("chatSettingTopK", \.chatSettingTopK),
+    ("chatSettingMinP", \.chatSettingMinP),
+    ("chatSettingFrequencyPenalty", \.chatSettingFrequencyPenalty),
+    ("chatSettingPresencePenalty", \.chatSettingPresencePenalty),
+    ("chatSettingMaxTokens", \.chatSettingMaxTokens),
+    ("chatSettingSeed", \.chatSettingSeed),
+    ("chatSettingStop", \.chatSettingStop),
+    ("chatSettingFunctionCalling", \.chatSettingFunctionCalling),
+    ("chatSettingFunctionCallingNative", \.chatSettingFunctionCallingNative),
+    ("chatSettingFunctionCallingLegacy", \.chatSettingFunctionCallingLegacy),
+    ("chatSettingResponseFormat", \.chatSettingResponseFormat),
+    ("chatSettingErrorRequired", \.chatSettingErrorRequired),
+    ("chatSettingErrorNotJson", \.chatSettingErrorNotJson),
+    ("chatSettingErrorNotAChoice", \.chatSettingErrorNotAChoice),
+    ("enterSystemPrompt", \.enterSystemPrompt),
+    ("ollamaThinkingAutomatic", \.ollamaThinkingAutomatic),
+    ("chatSettingsStopHint", \.chatSettingsStopHint),
+    ("chatSettingsUseYourDefault", \.chatSettingsUseYourDefault),
+    ("hermesContextWindow", \.hermesContextWindow),
+    ("hermesContextEstimatedNote", \.hermesContextEstimatedNote),
+    ("hermesContextNoWindow", \.hermesContextNoWindow),
+    ("hermesContextBreakdown", \.hermesContextBreakdown),
+    ("hermesContextSystemPrompt", \.hermesContextSystemPrompt),
+    ("hermesContextToolDefinitions", \.hermesContextToolDefinitions),
+    ("hermesContextSubagentDefinitions", \.hermesContextSubagentDefinitions),
+    ("hermesContextConversation", \.hermesContextConversation),
+    ("hermesContextTotals", \.hermesContextTotals),
+    ("hermesContextInput", \.hermesContextInput),
+    ("hermesContextOutput", \.hermesContextOutput),
+    ("hermesContextReasoning", \.hermesContextReasoning),
+    ("hermesContextCacheRead", \.hermesContextCacheRead),
+    ("hermesContextCacheWrite", \.hermesContextCacheWrite),
+    ("hermesContextCacheHits", \.hermesContextCacheHits),
+    ("hermesContextCalls", \.hermesContextCalls),
+    ("hermesContextCompactions", \.hermesContextCompactions),
+    ("hermesContextCost", \.hermesContextCost),
+    ("hermesContextCostEstimated", \.hermesContextCostEstimated),
+    ("hermesContextPlan", \.hermesContextPlan),
+    ("hermesContextGaugeDay", \.hermesContextGaugeDay),
+    ("hermesContextGaugeWeek", \.hermesContextGaugeWeek),
+    ("hermesContextGaugeMonth", \.hermesContextGaugeMonth),
+    ("hermesContextGaugeTopTier", \.hermesContextGaugeTopTier),
+    ("hermesContextTopUp", \.hermesContextTopUp),
+    ("hermesContextRateLimited", \.hermesContextRateLimited),
+    ("hermesContextLevelFree", \.hermesContextLevelFree),
+    ("hermesContextLevelLow", \.hermesContextLevelLow),
+    ("hermesContextLevelMedium", \.hermesContextLevelMedium),
+    ("hermesContextLevelTopTier", \.hermesContextLevelTopTier),
+    ("hermesContextCompactSection", \.hermesContextCompactSection),
+    ("hermesContextCompactHint", \.hermesContextCompactHint),
+    ("hermesContextCompactFocus", \.hermesContextCompactFocus),
+    ("hermesContextCompactNow", \.hermesContextCompactNow),
+    ("hermesContextCompacted", \.hermesContextCompacted),
+    ("hermesContextCompactUnchanged", \.hermesContextCompactUnchanged),
+    ("hermesContextCompactRefused", \.hermesContextCompactRefused),
+    ("hermesContextCompactAborted", \.hermesContextCompactAborted),
+    ("hermesContextCompactPending", \.hermesContextCompactPending),
+    ("hermesContextCompactBusy", \.hermesContextCompactBusy),
+    ("hermesContextCompactWait", \.hermesContextCompactWait),
+    ("hermesContextCompactFailed", \.hermesContextCompactFailed),
+    ("hermesContextLoadFailed", \.hermesContextLoadFailed),
+    ("savedRecording", \.savedRecording),
+    ("transcribeOnServer", \.transcribeOnServer),
+    ("transcribeOnDevice", \.transcribeOnDevice),
+    ("exportRecording", \.exportRecording),
+    ("recordingDiscard", \.recordingDiscard),
+    ("recordingDiscardConfirmation", \.recordingDiscardConfirmation),
+    ("recordingExportFailed", \.recordingExportFailed),
+    ("recordingTranscriptionFailed", \.recordingTranscriptionFailed),
+    ("recordingDiscardFailed", \.recordingDiscardFailed),
+    ("recordingCaptureInterrupted", \.recordingCaptureInterrupted),
+    ("transcribeOnDeviceNeedsNewerIos", \.transcribeOnDeviceNeedsNewerIos),
+    ("transcribeOnDeviceLanguageNotSupported", \.transcribeOnDeviceLanguageNotSupported),
+    ("transcribeOnDeviceNotAvailable", \.transcribeOnDeviceNotAvailable),
+    ("transcribeOnDeviceSpeechRecognitionOff", \.transcribeOnDeviceSpeechRecognitionOff),
   ]
 
   /// Archived
@@ -769,6 +7427,11 @@ extension ConduitStrings {
   ///
   /// Tooltip for generating a title with AI.
   public var generateTitle: String { self.table.text("generateTitle") }
+
+  /// Mark as Read
+  ///
+  /// Menu action that marks a Hermes chat read on its gateway, so it no longer shows as unread.
+  public var markAsRead: String { self.table.text("markAsRead") }
 
   /// Mark as Unread
   ///
@@ -899,4 +7562,2328 @@ extension ConduitStrings {
   ///
   /// Error shown when generating or saving a chat title failed.
   public var generateTitleFailed: String { self.table.text("generateTitleFailed") }
+
+  /// Chats
+  ///
+  /// Label for the Chats tab in the sidebar
+  public var sidebarChatsTab: String { self.table.text("sidebarChatsTab") }
+
+  /// Hermes
+  ///
+  /// Compact label for the Hermes sidebar tab.
+  public var sidebarHermesTab: String { self.table.text("sidebarHermesTab") }
+
+  /// Notes
+  ///
+  /// Label for the Notes tab in the sidebar
+  public var sidebarNotesTab: String { self.table.text("sidebarNotesTab") }
+
+  /// Terminal
+  ///
+  /// Label for the Terminal tab in the sidebar
+  public var sidebarTerminalTab: String { self.table.text("sidebarTerminalTab") }
+
+  /// Channels
+  ///
+  /// Label for the Channels tab in the sidebar
+  public var sidebarChannelsTab: String { self.table.text("sidebarChannelsTab") }
+
+  /// Syncing chats
+  ///
+  /// Accessibility label for sidebar progress while chats are syncing
+  public var sidebarSyncingChats: String { self.table.text("sidebarSyncingChats") }
+
+  /// Settings
+  ///
+  /// Title of the native Settings sheet.
+  public var settingsTitle: String { self.table.text("settingsTitle") }
+
+  /// New Chat
+  ///
+  /// Action to start a new chat.
+  public var newChat: String { self.table.text("newChat") }
+
+  /// Pinned
+  ///
+  /// Filter/tab for pinned items.
+  public var pinned: String { self.table.text("pinned") }
+
+  /// Folders
+  ///
+  /// Tab listing chat folders.
+  public var folders: String { self.table.text("folders") }
+
+  /// Recent
+  ///
+  /// List filter for recently used items.
+  public var recent: String { self.table.text("recent") }
+
+  /// Shared
+  ///
+  /// Short badge on a folder another user shared with this account.
+  public var sharedBadge: String { self.table.text("sharedBadge") }
+
+  /// No conversations yet
+  ///
+  /// Empty state when the user has no chats.
+  public var noConversationsYet: String { self.table.text("noConversationsYet") }
+
+  /// Account
+  ///
+  /// Section header for account-related options.
+  public var account: String { self.table.text("account") }
+
+  /// Expanded
+  ///
+  /// Spoken by VoiceOver after the name of a section or folder in the native chat list (iOS 17 and earlier) when it is open and shows its chats. One word.
+  public var chatListSectionExpanded: String { self.table.text("chatListSectionExpanded") }
+
+  /// Collapsed
+  ///
+  /// Spoken by VoiceOver after the name of a section or folder in the native chat list (iOS 17 and earlier) when it is closed and hides its chats. One word.
+  public var chatListSectionCollapsed: String { self.table.text("chatListSectionCollapsed") }
+
+  /// Search conversations...
+  ///
+  /// Search input hint scoped to conversations.
+  public var searchConversations: String { self.table.text("searchConversations") }
+
+  /// Close
+  ///
+  /// Button label to close a dialog or sheet.
+  public var close: String { self.table.text("close") }
+
+  /// Archive
+  ///
+  /// Action to archive an item.
+  public var archive: String { self.table.text("archive") }
+
+  /// Back
+  ///
+  /// Back navigation label/tooltip.
+  public var back: String { self.table.text("back") }
+
+  /// Conversations
+  ///
+  /// Section title above the Hermes conversation list.
+  public var hermesConversationsTitle: String { self.table.text("hermesConversationsTitle") }
+
+  /// No conversations yet
+  ///
+  /// Empty-state message in the Hermes conversations sidebar.
+  public var hermesNoConversationsMessage: String { self.table.text("hermesNoConversationsMessage") }
+
+  /// Could not load Hermes conversations.\nCheck the connection in Settings → Hermes Agent.
+  ///
+  /// Error shown when Hermes conversations cannot be loaded.
+  public var hermesConversationsLoadError: String { self.table.text("hermesConversationsLoadError") }
+
+  /// {count, plural, one{1 scheduled run hidden} other{{count} scheduled runs hidden}}
+  ///
+  /// Row in the Hermes chat list, shown while Show Scheduled Runs is off, saying how many chats that scheduled agents started were left out of the list.
+  public func hermesScheduledRunsHidden(count a1: Int) -> String {
+    self.table.format("hermesScheduledRunsHidden", [a1])
+  }
+
+  /// Show
+  ///
+  /// Button on the row that says scheduled runs are hidden from the Hermes chat list; turns Show Scheduled Runs back on.
+  public var hermesShowScheduledRunsAction: String { self.table.text("hermesShowScheduledRunsAction") }
+
+  /// Couldn't load archived chats.
+  ///
+  /// Shown in the Hermes sessions list when its archived chats could not be loaded; a Retry button follows.
+  public var hermesArchivedLoadError: String { self.table.text("hermesArchivedLoadError") }
+
+  /// This Hermes connection can't search inside chats, so only chat titles are searched.
+  ///
+  /// Note above Hermes search results when the connection has no full-text chat search, so the search matched chat titles only.
+  public var hermesSearchTitlesOnlyNoServerSearch: String { self.table.text("hermesSearchTitlesOnlyNoServerSearch") }
+
+  /// Hermes search can't be reached right now, so only the titles of chats already listed are searched.
+  ///
+  /// Note above Hermes search results when the server search could not be reached (offline or failed), so the titles of already loaded chats were matched instead.
+  public var hermesSearchTitlesOnlyUnreachable: String { self.table.text("hermesSearchTitlesOnlyUnreachable") }
+
+  /// Untitled Conversation
+  ///
+  /// Fallback title for a Hermes conversation without a name.
+  public var hermesSessionUntitled: String { self.table.text("hermesSessionUntitled") }
+
+  /// Hide
+  ///
+  /// Session menu action that hides a Hermes chat from the session list.
+  public var hermesSessionHide: String { self.table.text("hermesSessionHide") }
+
+  /// Chat hidden. Find it under Hidden Chats in Hermes settings.
+  ///
+  /// Confirmation shown after a Hermes chat is hidden from the session list.
+  public var hermesSessionHiddenNotice: String { self.table.text("hermesSessionHiddenNotice") }
+
+  /// Fork
+  ///
+  /// Action that duplicates a Hermes conversation into a new session.
+  public var hermesSessionFork: String { self.table.text("hermesSessionFork") }
+
+  /// Could not fork conversation.
+  ///
+  /// Error shown when forking a Hermes conversation fails.
+  public var hermesSessionForkFailed: String { self.table.text("hermesSessionForkFailed") }
+
+  /// Rename Conversation
+  ///
+  /// Title of the dialog that renames a Hermes conversation.
+  public var hermesSessionRenameTitle: String { self.table.text("hermesSessionRenameTitle") }
+
+  /// Conversation name
+  ///
+  /// Placeholder for a Hermes conversation name field.
+  public var hermesSessionNameHint: String { self.table.text("hermesSessionNameHint") }
+
+  /// Could not rename conversation.
+  ///
+  /// Error shown when renaming a Hermes conversation fails.
+  public var hermesSessionRenameFailed: String { self.table.text("hermesSessionRenameFailed") }
+
+  /// Delete Conversation
+  ///
+  /// Title of the dialog that confirms deleting a Hermes conversation.
+  public var hermesSessionDeleteTitle: String { self.table.text("hermesSessionDeleteTitle") }
+
+  /// Delete this Hermes conversation? This cannot be undone.
+  ///
+  /// Confirmation body for deleting a Hermes conversation.
+  public var hermesSessionDeleteMessage: String { self.table.text("hermesSessionDeleteMessage") }
+
+  /// Could not delete conversation.
+  ///
+  /// Error shown when deleting a Hermes conversation fails.
+  public var hermesSessionDeleteFailed: String { self.table.text("hermesSessionDeleteFailed") }
+
+  /// Couldn't update this chat. Try again.
+  ///
+  /// Error shown when pinning, archiving or hiding a Hermes chat fails.
+  public var hermesSessionUpdateFailed: String { self.table.text("hermesSessionUpdateFailed") }
+
+  /// Scheduled Agents
+  ///
+  /// Title of the Hermes schedules launcher.
+  public var hermesScheduledAgentsTitle: String { self.table.text("hermesScheduledAgentsTitle") }
+
+  /// Loading schedules…
+  ///
+  /// Status shown while Hermes schedules are loading.
+  public var hermesSchedulesLoading: String { self.table.text("hermesSchedulesLoading") }
+
+  /// Schedules unavailable
+  ///
+  /// Status shown when Hermes schedules cannot be loaded.
+  public var hermesSchedulesUnavailable: String { self.table.text("hermesSchedulesUnavailable") }
+
+  /// No schedules
+  ///
+  /// Status shown when no Hermes schedules exist.
+  public var hermesNoSchedulesYet: String { self.table.text("hermesNoSchedulesYet") }
+
+  /// {active} active · {total, plural, one{1 schedule} other{{total} schedules}}
+  ///
+  /// Summary of active and total Hermes schedules.
+  public func hermesSchedulesSummary(active a1: Int, total a2: Int) -> String {
+    self.table.format("hermesSchedulesSummary", [a1, a2])
+  }
+
+  /// Bots
+  ///
+  /// Section title above the Hermes Bot Mode roster.
+  public var hermesBotsTitle: String { self.table.text("hermesBotsTitle") }
+
+  /// Loading
+  ///
+  /// Short loading label used for accessibility.
+  public var loadingShort: String { self.table.text("loadingShort") }
+
+  /// Move Folder
+  ///
+  /// Title for choosing a destination parent for a folder.
+  public var moveFolder: String { self.table.text("moveFolder") }
+
+  /// Top Level
+  ///
+  /// Option to move a folder to the top level.
+  public var topLevel: String { self.table.text("topLevel") }
+
+  /// Delete Folder
+  ///
+  /// Dialog title asking to confirm deletion of a folder.
+  public var deleteFolderTitle: String { self.table.text("deleteFolderTitle") }
+
+  /// This folder and its assignment references will be removed.
+  ///
+  /// Warning that deleting a folder will remove it and its associations.
+  public var deleteFolderMessage: String { self.table.text("deleteFolderMessage") }
+
+  /// Failed to rename folder
+  ///
+  /// Error shown when renaming a folder fails.
+  public var failedToRenameFolder: String { self.table.text("failedToRenameFolder") }
+
+  /// Failed to move folder
+  ///
+  /// Error shown when moving a folder fails.
+  public var failedToMoveFolder: String { self.table.text("failedToMoveFolder") }
+
+  /// Failed to delete folder
+  ///
+  /// Error notice when deleting a folder fails.
+  public var failedToDeleteFolder: String { self.table.text("failedToDeleteFolder") }
+
+  /// Switch Connection
+  ///
+  /// Title of the picker that switches the active Hermes connection.
+  public var hermesSwitchConnectionTitle: String { self.table.text("hermesSwitchConnectionTitle") }
+
+  /// Could not switch to this connection.
+  ///
+  /// Error shown when switching to another saved Hermes connection fails.
+  public var hermesSwitchConnectionFailed: String { self.table.text("hermesSwitchConnectionFailed") }
+
+  /// Desktop Gateway
+  ///
+  /// Section title for Hermes Desktop Gateway settings.
+  public var hermesDesktopGateway: String { self.table.text("hermesDesktopGateway") }
+
+  /// Responses API
+  ///
+  /// Name of the Hermes connection mode that uses the Responses API.
+  public var hermesModeResponsesApi: String { self.table.text("hermesModeResponsesApi") }
+
+  /// Not encrypted
+  ///
+  /// Marker added to a Hermes connection's summary line when it sends credentials over plain HTTP to another device.
+  public var hermesNotEncrypted: String { self.table.text("hermesNotEncrypted") }
+
+  /// Rooms
+  ///
+  /// Title of the Hermes sidebar section listing Group Chats (rooms of several bots).
+  public var hermesRoomsTitle: String { self.table.text("hermesRoomsTitle") }
+
+  /// New Room
+  ///
+  /// Button and sheet title for creating a new Hermes room from bots.
+  public var hermesRoomNew: String { self.table.text("hermesRoomNew") }
+
+  /// {count, plural, one{{count} bot} other{{count} bots}}
+  ///
+  /// How many bots a Hermes room has.
+  public func hermesRoomBotCount(count a1: Int) -> String {
+    self.table.format("hermesRoomBotCount", [a1])
+  }
+
+  /// Yesterday
+  ///
+  /// Time range label for items from yesterday.
+  public var yesterday: String { self.table.text("yesterday") }
+
+  /// working
+  ///
+  /// Short status of a bot that is answering right now, after its name.
+  public var hermesRoomWorking: String { self.table.text("hermesRoomWorking") }
+
+  /// Needs your answer
+  ///
+  /// Room status when a bot waits for the user's approval.
+  public var hermesRoomNeedsYou: String { self.table.text("hermesRoomNeedsYou") }
+
+  /// Sidebar
+  ///
+  /// Accessibility label for the toolbar button that shows or hides the sidebar.
+  public var sidebarButtonLabel: String { self.table.text("sidebarButtonLabel") }
+
+  /// Choose Model
+  ///
+  /// Button/label to choose a model.
+  public var chooseModel: String { self.table.text("chooseModel") }
+
+  /// More
+  ///
+  /// Opens additional actions or content.
+  public var more: String { self.table.text("more") }
+
+  /// Read-only
+  ///
+  /// Marker for a shared folder or chat this user cannot edit.
+  public var readOnly: String { self.table.text("readOnly") }
+
+  /// Temporary Chat
+  ///
+  /// Label for the temporary chat toggle.
+  public var temporaryChat: String { self.table.text("temporaryChat") }
+
+  /// Open in the standard chat page
+  ///
+  /// Button at the bottom of the native iPhone chat page that shows the same chat in the app's usual chat page, where everything the native page lacks works.
+  public var nativeChatPageStepAside: String { self.table.text("nativeChatPageStepAside") }
+
+  /// Select Text
+  ///
+  /// Item in the menu under an answer on the native iPhone chat page: opens the whole answer in a sheet where any part of it can be selected and copied.
+  public var nativeChatPageSelectText: String { self.table.text("nativeChatPageSelectText") }
+
+  /// Formula
+  ///
+  /// Label of a box on the native iPhone chat page that shows a maths formula's source (as the model wrote it, in TeX) because the page cannot draw formulas yet; a button beside it opens the app's usual chat page, which draws it.
+  public var nativeChatPageFormula: String { self.table.text("nativeChatPageFormula") }
+
+  /// Diagram
+  ///
+  /// Label of a box on the native iPhone chat page that shows a diagram's source (Mermaid text the model wrote) because the page cannot draw diagrams yet; a button beside it opens the app's usual chat page, which draws it.
+  public var nativeChatPageDiagram: String { self.table.text("nativeChatPageDiagram") }
+
+  /// {count, plural, one{{count} Source} other{{count} Sources}}
+  ///
+  /// Button under an answer on the native iPhone chat page that lists the web pages and documents the answer cites. {count} is how many.
+  public func nativeChatPageSources(count a1: Int) -> String {
+    self.table.format("nativeChatPageSources", [a1])
+  }
+
+  /// This chat could not be loaded.
+  ///
+  /// Text in the middle of the native iPhone chat page when the open chat's messages could not be read; Retry and a button that opens the app's usual chat page are under it.
+  public var nativeChatPageLoadFailed: String { self.table.text("nativeChatPageLoadFailed") }
+
+  /// Not sent
+  ///
+  /// Caption under a question sent from the native iPhone chat page that did not go out; the reason follows after a middle dot.
+  public var nativeChatPageNotSent: String { self.table.text("nativeChatPageNotSent") }
+
+  /// Opens the standard chat page.
+  ///
+  /// Spoken by VoiceOver after a control on the native iPhone chat page that leaves it for the app's usual chat page (for content the native page cannot show yet). A short sentence.
+  public var nativeChatPageOpensStandardPage: String { self.table.text("nativeChatPageOpensStandardPage") }
+
+  /// Done
+  ///
+  /// Ends editing, such as typing in a note, and hides the keyboard.
+  public var done: String { self.table.text("done") }
+
+  /// tool
+  ///
+  /// Fallback label used when a grouped tool call has no tool name.
+  public var markdownDetailsGroupUnnamedTool: String { self.table.text("markdownDetailsGroupUnnamedTool") }
+
+  /// {minutes}m {seconds}s
+  ///
+  /// Time a reply has been thinking so far, from one minute on, shown beside "Thinking…". The seconds are always two digits (05).
+  public func thinkingElapsedMinutes(minutes a1: Int, seconds a2: String) -> String {
+    self.table.format("thinkingElapsedMinutes", [a1, a2 as NSString])
+  }
+
+  /// {seconds}s
+  ///
+  /// Time a reply has been thinking so far, under a minute, shown beside "Thinking…" in tabular figures. Keep it short.
+  public func thinkingElapsedSeconds(seconds a1: Int) -> String {
+    self.table.format("thinkingElapsedSeconds", [a1])
+  }
+
+  /// Copy
+  ///
+  /// Action to copy text to clipboard.
+  public var copy: String { self.table.text("copy") }
+
+  /// Copied
+  ///
+  /// Brief confirmation on a Copy button after its text was copied; also read by VoiceOver.
+  public var copied: String { self.table.text("copied") }
+
+  /// Share…
+  ///
+  /// Button label to open the platform share sheet.
+  public var shareSystemSheet: String { self.table.text("shareSystemSheet") }
+
+  /// Thinking…
+  ///
+  /// Label shown while the assistant is reasoning.
+  public var thinking: String { self.table.text("thinking") }
+
+  /// Thought for {duration}
+  ///
+  /// Shows how long the assistant thought before replying.
+  public func thoughtForDuration(duration a1: String) -> String {
+    self.table.format("thoughtForDuration", [a1 as NSString])
+  }
+
+  /// Thoughts
+  ///
+  /// Section title for showing reasoning content.
+  public var thoughts: String { self.table.text("thoughts") }
+
+  /// Used {name}
+  ///
+  /// Title of the sheet for a tool call that finished; {name} is the tool's name.
+  public func toolCallUsed(name a1: String) -> String {
+    self.table.format("toolCallUsed", [a1 as NSString])
+  }
+
+  /// Running {name}…
+  ///
+  /// Title of the sheet for a tool call that is still running; {name} is the tool's name.
+  public func toolCallRunning(name a1: String) -> String {
+    self.table.format("toolCallRunning", [a1 as NSString])
+  }
+
+  /// Code Interpreter
+  ///
+  /// Label for the composer action that lets the server run code to answer the next messages.
+  public var codeInterpreter: String { self.table.text("codeInterpreter") }
+
+  /// Code Execution
+  ///
+  /// Fallback title for a code execution details sheet.
+  public var codeExecutionTitle: String { self.table.text("codeExecutionTitle") }
+
+  /// Output
+  ///
+  /// Label for execution output.
+  public var output: String { self.table.text("output") }
+
+  /// Input
+  ///
+  /// Heading over the arguments a tool was called with, in the tool call's sheet.
+  public var toolCallInput: String { self.table.text("toolCallInput") }
+
+  /// Scroll to Bottom
+  ///
+  /// Tooltip for the button that scrolls a chat to the newest message.
+  public var scrollToBottom: String { self.table.text("scrollToBottom") }
+
+  /// Show earlier
+  ///
+  /// Button at the top of a chat transcript that loads an older page of messages.
+  public var chatShowEarlier: String { self.table.text("chatShowEarlier") }
+
+  /// Could not load earlier messages. Try again.
+  ///
+  /// Notice when loading an older page of a chat's messages failed, shown in place of the loaded page.
+  public var chatShowEarlierFailed: String { self.table.text("chatShowEarlierFailed") }
+
+  /// Embedded Preview
+  ///
+  /// Title of the card for embedded web content that has not been loaded yet, when nothing more specific names it.
+  public var embedPreviewTitle: String { self.table.text("embedPreviewTitle") }
+
+  /// Model responses
+  ///
+  /// Accessibility label of the row of tabs that switch between the responses different models gave to the same message.
+  public var chatComparisonTabsLabel: String { self.table.text("chatComparisonTabsLabel") }
+
+  /// {model} · {number}
+  ///
+  /// Tab label for one model response when several responses come from the same model. The placeholders are the model's name and its 1-based position among the responses.
+  public func chatComparisonSlotLabel(model a1: String, number a2: Int) -> String {
+    self.table.format("chatComparisonSlotLabel", [a1 as NSString, a2])
+  }
+
+  /// Model
+  ///
+  /// Fallback name for a model response whose model is not known.
+  public var chatComparisonUnnamedModel: String { self.table.text("chatComparisonUnnamedModel") }
+
+  /// Failed
+  ///
+  /// Short status on a model response tab when that model's response failed.
+  public var chatComparisonSlotFailed: String { self.table.text("chatComparisonSlotFailed") }
+
+  /// Stop This Response
+  ///
+  /// Compact action on one model response that is still being written. It stops only that response; the other responses of the comparison keep going.
+  public var chatComparisonStopAnswerAction: String { self.table.text("chatComparisonStopAnswerAction") }
+
+  /// Couldn't stop this response.
+  ///
+  /// Shown when the server refused to stop one model's response in a comparison. That response keeps going.
+  public var chatStopResponseFailed: String { self.table.text("chatStopResponseFailed") }
+
+  /// Merged Response
+  ///
+  /// Heading of the single response that was merged from several model responses and saved with the chat.
+  public var chatMergedResponseTitle: String { self.table.text("chatMergedResponseTitle") }
+
+  /// Merge Responses
+  ///
+  /// Advanced action on a model comparison that merges the models' responses into one response. Also the title and button of the sheet that chooses which responses to merge.
+  public var chatMergeResponsesAction: String { self.table.text("chatMergeResponsesAction") }
+
+  /// Stop Merging
+  ///
+  /// Action that stops a merge of model responses that is still being written. The text written so far is kept.
+  public var chatMergeStopAction: String { self.table.text("chatMergeStopAction") }
+
+  /// Choose the responses to merge. Pick at least two; the originals stay as they are.
+  ///
+  /// Explains the sheet that lists the finished responses of a model comparison to merge: at least two must be chosen and the originals are kept.
+  public var chatMergeChooseDescription: String { self.table.text("chatMergeChooseDescription") }
+
+  /// This server can't merge responses.
+  ///
+  /// Shown when the server has no endpoint for merging model responses.
+  public var chatMergeErrorUnavailable: String { self.table.text("chatMergeErrorUnavailable") }
+
+  /// Merging the responses failed. The original responses are unchanged.
+  ///
+  /// Shown when merging model responses failed. The original responses are not changed.
+  public var chatMergeErrorFailed: String { self.table.text("chatMergeErrorFailed") }
+
+  /// Every response needs to finish with some text before they can be merged.
+  ///
+  /// Shown when responses cannot be merged yet, for example because one is still being written or has no text.
+  public var chatMergeErrorNotMergeable: String { self.table.text("chatMergeErrorNotMergeable") }
+
+  /// The account or chat changed, so the merge was stopped.
+  ///
+  /// Shown when the account, server or chat changed while a merge was running, so the merge was stopped without saving.
+  public var chatMergeErrorOwnerChanged: String { self.table.text("chatMergeErrorOwnerChanged") }
+
+  /// Compare Models
+  ///
+  /// Advanced composer command that sends the typed message to two models at once so their responses can be compared.
+  public var chatCompareModelsAction: String { self.table.text("chatCompareModelsAction") }
+
+  /// Send to two models and compare responses.
+  ///
+  /// Subtitle of the Compare models command and sheet: explains that the message goes to two models. Keep it short; it is shown on one or two lines.
+  public var chatCompareModelsDescription: String { self.table.text("chatCompareModelsDescription") }
+
+  /// Type a message first
+  ///
+  /// Subtitle of the disabled Compare models command while the composer is empty, and the notice if it is chosen then.
+  public var chatCompareNeedsMessage: String { self.table.text("chatCompareNeedsMessage") }
+
+  /// First Model
+  ///
+  /// Label of the first model slot in the Compare models sheet.
+  public var chatCompareFirstModel: String { self.table.text("chatCompareFirstModel") }
+
+  /// Second Model
+  ///
+  /// Label of the second model slot in the Compare models sheet.
+  public var chatCompareSecondModel: String { self.table.text("chatCompareSecondModel") }
+
+  /// Choose a model
+  ///
+  /// Placeholder shown in a model slot of the Compare models sheet until a model is chosen.
+  public var chatCompareChooseModel: String { self.table.text("chatCompareChooseModel") }
+
+  /// Compare
+  ///
+  /// Button of the Compare models sheet that sends the message to both chosen models.
+  public var chatCompareStart: String { self.table.text("chatCompareStart") }
+
+  /// Comparing models isn't available in this chat.
+  ///
+  /// Shown when a model comparison cannot be started in this chat (for example a temporary chat or a Direct or Hermes chat).
+  public var chatCompareErrorUnavailable: String { self.table.text("chatCompareErrorUnavailable") }
+
+  /// {count, plural, one{{models} isn't available on this server.} other{{models} aren't available on this server.}}
+  ///
+  /// Shown when a chosen model is not on the server's model list. models is the model name or names; count is how many models it names.
+  public func chatCompareErrorModelUnavailable(models a1: String, count a2: Int) -> String {
+    self.table.format("chatCompareErrorModelUnavailable", [a1 as NSString, a2])
+  }
+
+  /// {count, plural, one{{models} can't read images. Remove the image or choose another model.} other{{models} can't read images. Remove the image or choose other models.}}
+  ///
+  /// Shown when the message has an image and a chosen model cannot read images. models is the model name or names; count is how many models it names.
+  public func chatCompareErrorVision(models a1: String, count a2: Int) -> String {
+    self.table.format("chatCompareErrorVision", [a1 as NSString, a2])
+  }
+
+  /// {count, plural, one{{models} can't use the selected terminal. Turn the terminal off or choose another model.} other{{models} can't use the selected terminal. Turn the terminal off or choose other models.}}
+  ///
+  /// Shown when a terminal is selected and a chosen model cannot use it. models is the model name or names; count is how many models it names.
+  public func chatCompareErrorTerminal(models a1: String, count a2: Int) -> String {
+    self.table.format("chatCompareErrorTerminal", [a1 as NSString, a2])
+  }
+
+  /// {count, plural, one{{models} can't run the code interpreter. Turn it off or choose another model.} other{{models} can't run the code interpreter. Turn it off or choose other models.}}
+  ///
+  /// Shown when the code interpreter is on and a chosen model cannot run it. models is the model name or names; count is how many models it names.
+  public func chatCompareErrorInterpreter(models a1: String, count a2: Int) -> String {
+    self.table.format("chatCompareErrorInterpreter", [a1 as NSString, a2])
+  }
+
+  /// {count, plural, one{This chat saves a reasoning effort that {models} can't use. Remove it in chat settings or choose another model.} other{This chat saves a reasoning effort that {models} can't use. Remove it in chat settings or choose other models.}}
+  ///
+  /// Shown when the chat saves a reasoning effort that a chosen model cannot use, since one request sends the same setting to every model. models is the model name or names; count is how many models it names.
+  public func chatCompareErrorEffortOverride(models a1: String, count a2: Int) -> String {
+    self.table.format("chatCompareErrorEffortOverride", [a1 as NSString, a2])
+  }
+
+  /// The chosen models need different reasoning efforts. Set the same effort for both or choose other models.
+  ///
+  /// Shown when the chosen models hold different reasoning effort picks, since one request sends the same effort to both.
+  public var chatCompareErrorEffortPicker: String { self.table.text("chatCompareErrorEffortPicker") }
+
+  /// {first} and {second}
+  ///
+  /// Joins two model names in a comparison error, e.g. 'GPT-4o and Claude'. The first placeholder may itself be a comma-separated list when more names are joined.
+  public func chatCompareModelPair(first a1: String, second a2: String) -> String {
+    self.table.format("chatCompareModelPair", [a1 as NSString, a2 as NSString])
+  }
+
+  /// Failed to load models
+  ///
+  /// Error message shown when model list cannot be retrieved.
+  public var failedToLoadModels: String { self.table.text("failedToLoadModels") }
+
+  /// Load the embedded preview when you need it.
+  ///
+  /// Text on the card for embedded web content that has not been loaded yet, saying it loads when the user asks.
+  public var embedPreviewDescription: String { self.table.text("embedPreviewDescription") }
+
+  /// Embedded Output
+  ///
+  /// Title of the card for a tool's embedded web output before it is loaded.
+  public var toolCallEmbeddedOutput: String { self.table.text("toolCallEmbeddedOutput") }
+
+  /// Load the embedded output preview on demand.
+  ///
+  /// Text on the card for a tool's embedded web output, saying it loads when the user asks.
+  public var toolCallEmbeddedOutputDescription: String { self.table.text("toolCallEmbeddedOutputDescription") }
+
+  /// Open Preview
+  ///
+  /// Button to open a deferred preview.
+  public var openPreview: String { self.table.text("openPreview") }
+
+  /// Unable to load embedded content.
+  ///
+  /// Shown in place of embedded web content that could not be loaded.
+  public var embedLoadFailed: String { self.table.text("embedLoadFailed") }
+
+  /// Unable to load embedded content (HTTP {status}).
+  ///
+  /// Shown in place of embedded web content the server refused; {status} is the HTTP status code.
+  public func embedLoadFailedWithStatus(status a1: Int) -> String {
+    self.table.format("embedLoadFailedWithStatus", [a1])
+  }
+
+  /// Context compacted
+  ///
+  /// Line in the transcript of an Open WebUI chat on the native iPhone chat page, on the message where the chat was compacted (its older messages were replaced by a summary in later requests), and inside an answer once the server's compaction is done. Tapping it shows or hides that summary.
+  public var contextCompacted: String { self.table.text("contextCompacted") }
+
+  /// Compacting context…
+  ///
+  /// Line inside an answer of an Open WebUI chat on the native iPhone chat page while the server compacts the conversation (replaces its older messages with a summary) before the model goes on.
+  public var compactingContext: String { self.table.text("compactingContext") }
+
+  /// Context compaction failed
+  ///
+  /// Line inside an answer of an Open WebUI chat on the native iPhone chat page when the server tried to compact the conversation (replace its older messages with a summary) and could not; the model went on with the whole conversation.
+  public var contextCompactionFailed: String { self.table.text("contextCompactionFailed") }
+
+  /// {count, plural, one{1 file changed} other{{count} files changed}}
+  ///
+  /// Title of the card under a Hermes reply listing the files its tools edited.
+  public func hermesChangedFiles(count a1: Int) -> String {
+    self.table.format("hermesChangedFiles", [a1])
+  }
+
+  /// {count, plural, one{1 more file} other{{count} more files}}
+  ///
+  /// Last row of the changed-files card under a Hermes reply when it lists only some files; opens the rest.
+  public func hermesChangedFilesMore(count a1: Int) -> String {
+    self.table.format("hermesChangedFilesMore", [a1])
+  }
+
+  /// Changed file
+  ///
+  /// Name shown for an edited file when Hermes did not say which file it was.
+  public var hermesDiffUnnamedFile: String { self.table.text("hermesDiffUnnamedFile") }
+
+  /// Lines added: {added}, removed: {removed}
+  ///
+  /// Screen reader text for how many lines an edit added and removed in a file.
+  public func hermesDiffLineCounts(added a1: Int, removed a2: Int) -> String {
+    self.table.format("hermesDiffLineCounts", [a1, a2])
+  }
+
+  /// Added: {line}
+  ///
+  /// What a screen reader says for a line added in a comparison of two prompt versions; {line} is the line.
+  public func workspacePromptHistoryDiffAddedLine(line a1: String) -> String {
+    self.table.format("workspacePromptHistoryDiffAddedLine", [a1 as NSString])
+  }
+
+  /// Removed: {line}
+  ///
+  /// What a screen reader says for a line removed in a comparison of two prompt versions; {line} is the line.
+  public func workspacePromptHistoryDiffRemovedLine(line a1: String) -> String {
+    self.table.format("workspacePromptHistoryDiffRemovedLine", [a1 as NSString])
+  }
+
+  /// Queued Offline
+  ///
+  /// Title shown on an assistant placeholder when a chat request is queued because the server is unreachable.
+  public var chatQueuedOfflineTitle: String { self.table.text("chatQueuedOfflineTitle") }
+
+  /// Queued for Sending
+  ///
+  /// Title shown when a queued assistant response is waiting for sync/backoff.
+  public var chatQueuedPendingTitle: String { self.table.text("chatQueuedPendingTitle") }
+
+  /// Send Failed
+  ///
+  /// Title shown when a queued assistant response has failed and needs user action.
+  public var chatQueuedFailedTitle: String { self.table.text("chatQueuedFailedTitle") }
+
+  /// Conduit will start this response as soon as sync runs.
+  ///
+  /// Body text shown for a queued assistant response that is waiting to be sent.
+  public var chatQueuedPendingMessage: String { self.table.text("chatQueuedPendingMessage") }
+
+  /// This response will start when the server is reachable.
+  ///
+  /// Body text shown for an offline queued assistant response.
+  public var chatQueuedOfflineMessage: String { self.table.text("chatQueuedOfflineMessage") }
+
+  /// Retry the queued response or cancel it.
+  ///
+  /// Body text shown when a queued assistant response has failed and offers retry or cancel.
+  public var chatQueuedFailedMessage: String { self.table.text("chatQueuedFailedMessage") }
+
+  /// Retry Without Reasoning Effort
+  ///
+  /// Action on a failed response that clears the model's reasoning effort and retries.
+  public var retryWithoutReasoningEffort: String { self.table.text("retryWithoutReasoningEffort") }
+
+  /// Could not fully clear the reasoning effort settings — this retry continues without it.
+  ///
+  /// Warning shown when a without-effort retry continues although clearing the saved reasoning effort was not confirmed.
+  public var reasoningEffortClearIncomplete: String { self.table.text("reasoningEffortClearIncomplete") }
+
+  /// Waiting for the current reply to finish
+  ///
+  /// Caption under a message the server holds because a reply in the same chat is still running (started on another device, say); the server answers the message once that reply finishes.
+  public var chatHeldMessageWaiting: String { self.table.text("chatHeldMessageWaiting") }
+
+  /// This model can't use tools, so it can't search the web. Turn off web search and any tools, then try again.
+  ///
+  /// Error shown when a Direct model rejects tool definitions, which web search needs.
+  public var directModelToolsUnsupported: String { self.table.text("directModelToolsUnsupported") }
+
+  /// The server is still working on this reply. Open this chat again later to see it.
+  ///
+  /// Error shown on a reply when Conduit stopped waiting for the server to finish it, without a live connection; the server may still be writing it.
+  public var heldReplyStillRunning: String { self.table.text("heldReplyStillRunning") }
+
+  /// Failed to send message
+  ///
+  /// Error message when a channel message fails to send
+  public var channelSendError: String { self.table.text("channelSendError") }
+
+  /// The connection to your device was interrupted. It may have finished anyway, so check before you try again.
+  ///
+  /// Shown for a reply or request Open WebUI relayed to one of the user's own devices through Tether when the relay broke: the operation may still have completed, so the user should check its result rather than repeat it.
+  public var tetherRelayInterrupted: String { self.table.text("tetherRelayInterrupted") }
+
+  /// Your device isn't available through Tether right now. Check that Tether is running on it.
+  ///
+  /// Shown when Open WebUI could not reach the user's own device through Tether: the device is offline or no longer offers the connection. Keep 'Tether' untranslated.
+  public var tetherRelayUnavailable: String { self.table.text("tetherRelayUnavailable") }
+
+  /// Your device is busy with other requests through Tether. Try again when they finish.
+  ///
+  /// Shown when Open WebUI turned a request away because the user's device already runs as many Tether operations as it allows. Keep 'Tether' untranslated.
+  public var tetherRelayBusy: String { self.table.text("tetherRelayBusy") }
+
+  /// Exploring {summary}
+  ///
+  /// Title shown for a pending grouped tool-call details block.
+  public func markdownDetailsGroupPendingTitle(summary a1: String) -> String {
+    self.table.format("markdownDetailsGroupPendingTitle", [a1 as NSString])
+  }
+
+  /// Explored {summary}
+  ///
+  /// Title shown for a completed grouped tool-call details block.
+  public func markdownDetailsGroupCompleteTitle(summary a1: String) -> String {
+    self.table.format("markdownDetailsGroupCompleteTitle", [a1 as NSString])
+  }
+
+  /// Details
+  ///
+  /// Title of a collapsible details block in an answer that has no summary of its own.
+  public var markdownDetailsUntitled: String { self.table.text("markdownDetailsUntitled") }
+
+  /// Code
+  ///
+  /// Label for source code content.
+  public var code: String { self.table.text("code") }
+
+  /// Next
+  ///
+  /// Label for navigating to the next item.
+  public var nextLabel: String { self.table.text("nextLabel") }
+
+  /// Prev
+  ///
+  /// Label for navigating to the previous item.
+  public var previousLabel: String { self.table.text("previousLabel") }
+
+  /// File
+  ///
+  /// A file item or attachment type label.
+  public var file: String { self.table.text("file") }
+
+  /// Unable to load image
+  ///
+  /// General failure to load an image.
+  public var unableToLoadImage: String { self.table.text("unableToLoadImage") }
+
+  /// You
+  ///
+  /// Profile tab title.
+  public var you: String { self.table.text("you") }
+
+  /// Ask Conduit
+  ///
+  /// Short placeholder text in the message input.
+  public var messageHintText: String { self.table.text("messageHintText") }
+
+  /// Send
+  ///
+  /// Primary action to send a message.
+  public var send: String { self.table.text("send") }
+
+  /// Stop Generating
+  ///
+  /// Action to stop the assistant's response generation.
+  public var stopGenerating: String { self.table.text("stopGenerating") }
+
+  /// Voice Call
+  ///
+  /// Title displayed on the voice call screen.
+  public var voiceCallTitle: String { self.table.text("voiceCallTitle") }
+
+  /// Attachments
+  ///
+  /// Header above list of attached files in compose area.
+  public var attachments: String { self.table.text("attachments") }
+
+  /// Dictation
+  ///
+  /// Option for real-time speech to text.
+  public var dictation: String { self.table.text("dictation") }
+
+  /// Stop Recording
+  ///
+  /// Tooltip for stop recording button.
+  public var stopRecording: String { self.table.text("stopRecording") }
+
+  /// Recording...
+  ///
+  /// Status text while recording audio.
+  public var recordingAudio: String { self.table.text("recordingAudio") }
+
+  /// Transcribing...
+  ///
+  /// Status text while a finished voice recording is being transcribed by the server.
+  public var transcribingAudio: String { self.table.text("transcribingAudio") }
+
+  /// Web Page
+  ///
+  /// Attach a web page label.
+  public var webPage: String { self.table.text("webPage") }
+
+  /// Paste a URL to ingest its content into the chat.
+  ///
+  /// Description shown in the web page attachment dialog.
+  public var attachWebpageDescription: String { self.table.text("attachWebpageDescription") }
+
+  /// Webpage URL
+  ///
+  /// Label for the URL field in the web page attachment dialog.
+  public var webpageUrlLabel: String { self.table.text("webpageUrlLabel") }
+
+  /// Attach
+  ///
+  /// Button label to attach content to the current chat or folder chat.
+  public var attach: String { self.table.text("attach") }
+
+  /// Remove
+  ///
+  /// On an attachment in the native iPhone chat page's message box (a photo, a file or a web page about to be sent): takes it out of the message. Spoken by VoiceOver and the button's label. One word.
+  public var nativeChatPageRemoveAttachment: String { self.table.text("nativeChatPageRemoveAttachment") }
+
+  /// Photo
+  ///
+  /// A photo item or attachment type label.
+  public var photo: String { self.table.text("photo") }
+
+  /// Attachment
+  ///
+  /// Label shown beside attachment chips in messages.
+  public var attachmentLabel: String { self.table.text("attachmentLabel") }
+
+  /// Waiting to upload
+  ///
+  /// Spoken by VoiceOver for an attachment in the native iPhone chat page's message box that has not started uploading yet (for example while offline).
+  public var nativeChatPageAttachmentWaiting: String { self.table.text("nativeChatPageAttachmentWaiting") }
+
+  /// Uploading
+  ///
+  /// Spoken by VoiceOver for an attachment in the native iPhone chat page's message box while it uploads; the percentage follows.
+  public var nativeChatPageAttachmentUploading: String { self.table.text("nativeChatPageAttachmentUploading") }
+
+  /// The attachments changed. Check them and send again.
+  ///
+  /// After 'Not sent ·' on the native iPhone chat page: the message was not sent because its attachments changed after the person looked at them (a file finished uploading, or one arrived from the share sheet). The page now shows them as they are.
+  public var nativeChatPageTrayChanged: String { self.table.text("nativeChatPageTrayChanged") }
+
+  /// {count, plural, one{A file you picked couldn't be attached.} other{{count} files you picked couldn't be attached.}}
+  ///
+  /// Alert on the native iPhone chat page after a pick: some of the files or photos the person picked could not be copied for the app, so they were left out; the others were attached. {count} is how many were left out.
+  public func nativeChatPagePicksNotCopied(count a1: Int) -> String {
+    self.table.format("nativeChatPagePicksNotCopied", [a1])
+  }
+
+  /// This model cannot take web pages or knowledge. Remove them and send again.
+  ///
+  /// After 'Not sent ·' on the native iPhone chat page: the message was not sent because the chat's model cannot take attached web pages or knowledge bases (a LibreChat model, or a connection on this device).
+  public var nativeChatPageContextNotOffered: String { self.table.text("nativeChatPageContextNotOffered") }
+
+  /// Waiting for a file to finish uploading
+  ///
+  /// Shown on a queued message that has a file still uploading. The whole queue waits until it is done.
+  public var queuedDraftUploading: String { self.table.text("queuedDraftUploading") }
+
+  /// Hermes takes files only in its own chats.
+  ///
+  /// Notice when files are attached (picker, camera, photos, paste, share, or a draft sent) for a Hermes model in a chat that is not a Hermes chat of its own, such as an Open WebUI chat: that chat is stored on its server with its files, so the files are refused. 'Hermes' is a product name; keep it.
+  public var hermesFilesOnlyInHermesChats: String { self.table.text("hermesFilesOnlyInHermesChats") }
+
+  /// Files added for Hermes go only to Hermes. Choose a Hermes model, or remove them.
+  ///
+  /// Notice when files that were added for a Hermes model are sent with another model (one chosen after the files were added, or a comparison): such files go only to Hermes, so the message is refused. 'Hermes' is a product name; keep it.
+  public var hermesFilesOnlyForHermesModels: String { self.table.text("hermesFilesOnlyForHermesModels") }
+
+  /// Regenerate
+  ///
+  /// Action to request a new assistant response.
+  public var regenerate: String { self.table.text("regenerate") }
+
+  /// No models available
+  ///
+  /// Shown when model list is empty or failed to load.
+  public var noModelsAvailable: String { self.table.text("noModelsAvailable") }
+
+  /// A reply is still running. Stop it, then try again.
+  ///
+  /// Shown when delete all is refused because a response is running.
+  public var chatDataControlsResponseRunning: String { self.table.text("chatDataControlsResponseRunning") }
+
+  /// Start Chatting
+  ///
+  /// Button that completes direct provider onboarding.
+  public var finishDirectSetup: String { self.table.text("finishDirectSetup") }
+
+  /// LibreChat saves every chat. Turn off Temporary Chat to send.
+  ///
+  /// Shown when a new LibreChat chat is not sent because temporary chat is on: LibreChat saves every chat.
+  public var libreChatTemporaryChatOff: String { self.table.text("libreChatTemporaryChatOff") }
+
+  /// Edit
+  ///
+  /// Action to edit an item/message.
+  public var edit: String { self.table.text("edit") }
+
+  /// Editing
+  ///
+  /// Above the native iPhone chat page's message box while the person edits one of their own messages there: the box holds the message's text, and sending it sends the message again changed. Beside a Cancel button. One word.
+  public var nativeChatPageEditing: String { self.table.text("nativeChatPageEditing") }
+
+  /// Delete Messages
+  ///
+  /// Dialog title asking to confirm deletion of messages.
+  public var deleteMessagesTitle: String { self.table.text("deleteMessagesTitle") }
+
+  /// {count, plural, one{Delete 1 message?} other{Delete {count} messages?}}
+  ///
+  /// Confirmation prompt asking to delete a number of messages.
+  public func deleteMessagesMessage(count a1: Int) -> String {
+    self.table.format("deleteMessagesMessage", [a1])
+  }
+
+  /// Listen
+  ///
+  /// Action to play the assistant message using text to speech
+  public var ttsListen: String { self.table.text("ttsListen") }
+
+  /// Stop
+  ///
+  /// Action to stop text to speech playback
+  public var ttsStop: String { self.table.text("ttsStop") }
+
+  /// Info
+  ///
+  /// Action to show usage/performance statistics for a response
+  public var usageInfo: String { self.table.text("usageInfo") }
+
+  /// Response Statistics
+  ///
+  /// Title for the usage statistics dialog/sheet
+  public var usageInfoTitle: String { self.table.text("usageInfoTitle") }
+
+  /// Some steps did not report usage, so these figures may be low.
+  ///
+  /// Note under a reply's usage figures when the server marks its usage incomplete: some steps reported none
+  public var usageIncomplete: String { self.table.text("usageIncomplete") }
+
+  /// Context Window
+  ///
+  /// Label for how full the model's context window was at the end of a response: the tokens of its prompt and answer against the model's context length
+  public var usageContextWindow: String { self.table.text("usageContextWindow") }
+
+  /// {percent} · {used} of {total}
+  ///
+  /// How full the model's context window was at the end of a response: the share used, then the tokens used and the context length as compact numbers
+  public func usageContextWindowValue(percent a1: String, used a2: String, total a3: String) -> String {
+    self.table.format("usageContextWindowValue", [a1 as NSString, a2 as NSString, a3 as NSString])
+  }
+
+  /// Token Generation
+  ///
+  /// Label for token generation speed metric
+  public var usageTokenGeneration: String { self.table.text("usageTokenGeneration") }
+
+  /// {speed} t/s
+  ///
+  /// Tokens per second display format
+  public func usageTokensPerSecond(speed a1: String) -> String {
+    self.table.format("usageTokensPerSecond", [a1 as NSString])
+  }
+
+  /// {count} tokens
+  ///
+  /// Token count display format
+  public func usageTokenCount(count a1: Int) -> String {
+    self.table.format("usageTokenCount", [a1])
+  }
+
+  /// Prompt Processing
+  ///
+  /// Label for prompt evaluation/pre-processing speed metric
+  public var usagePromptEval: String { self.table.text("usagePromptEval") }
+
+  /// Reasoning Tokens
+  ///
+  /// Label for reasoning/thinking tokens count
+  public var usageReasoningTokens: String { self.table.text("usageReasoningTokens") }
+
+  /// Total Tokens
+  ///
+  /// Label for total token count
+  public var usageTotalTokens: String { self.table.text("usageTotalTokens") }
+
+  /// Total Duration
+  ///
+  /// Label for total response generation duration
+  public var usageTotalDuration: String { self.table.text("usageTotalDuration") }
+
+  /// {seconds}s
+  ///
+  /// Seconds duration format
+  public func usageSecondsFormat(seconds a1: String) -> String {
+    self.table.format("usageSecondsFormat", [a1 as NSString])
+  }
+
+  /// Queue Time
+  ///
+  /// Label for queue waiting time metric
+  public var usageQueueTime: String { self.table.text("usageQueueTime") }
+
+  /// Model Load Time
+  ///
+  /// Label for model loading duration metric
+  public var usageLoadDuration: String { self.table.text("usageLoadDuration") }
+
+  /// Tool Settings
+  ///
+  /// Label for the advanced composer action that opens the user's personal settings for selected tools, filters, and the selected pipe.
+  public var personalToolSettings: String { self.table.text("personalToolSettings") }
+
+  /// Your settings aren't available for this item.
+  ///
+  /// Message shown when the selected tool or function has no personal settings available for this account.
+  public var personalToolSettingsUnavailable: String { self.table.text("personalToolSettingsUnavailable") }
+
+  /// The signed-in account changed, so nothing was saved. Reopen settings to continue.
+  ///
+  /// Message shown when the signed-in account changed while personal tool settings were open, so nothing was saved.
+  public var personalToolSettingsOwnerChanged: String { self.table.text("personalToolSettingsOwnerChanged") }
+
+  /// The server didn't accept these values.
+  ///
+  /// Fallback error shown when the server rejects the personal tool setting values without giving a reason.
+  public var personalToolSettingsInvalid: String { self.table.text("personalToolSettingsInvalid") }
+
+  /// Tool settings saved
+  ///
+  /// Tool settings sheet: confirmation after the user's personal tool settings were saved.
+  public var personalToolSettingsSaved: String { self.table.text("personalToolSettingsSaved") }
+
+  /// Couldn't load tool settings.
+  ///
+  /// Tool settings sheet: shown with a Retry button when the user's personal tool settings could not be loaded.
+  public var personalToolSettingsLoadFailed: String { self.table.text("personalToolSettingsLoadFailed") }
+
+  /// Couldn't save tool settings.
+  ///
+  /// Tool settings sheet: error when saving the user's personal tool settings failed.
+  public var personalToolSettingsSaveFailed: String { self.table.text("personalToolSettingsSaveFailed") }
+
+  /// No valves
+  ///
+  /// Empty state when a tool defines no valves.
+  public var workspaceToolValvesEmpty: String { self.table.text("workspaceToolValvesEmpty") }
+
+  /// required
+  ///
+  /// Marker shown next to a required valve field.
+  public var workspaceValveRequired: String { self.table.text("workspaceValveRequired") }
+
+  /// Default
+  ///
+  /// Toggle label indicating a valve uses its server default value.
+  public var workspaceValveDefault: String { self.table.text("workspaceValveDefault") }
+
+  /// Custom
+  ///
+  /// Toggle label indicating a valve uses a custom value.
+  public var workspaceValveCustom: String { self.table.text("workspaceValveCustom") }
+
+  /// None
+  ///
+  /// Toggle label for a required valve left unset.
+  public var workspaceValveNone: String { self.table.text("workspaceValveNone") }
+
+  /// Enabled
+  ///
+  /// State label for a boolean valve that is on.
+  public var workspaceValveEnabled: String { self.table.text("workspaceValveEnabled") }
+
+  /// Disabled
+  ///
+  /// State label for a boolean valve that is off.
+  public var workspaceValveDisabled: String { self.table.text("workspaceValveDisabled") }
+
+  /// Discard changes?
+  ///
+  /// Title of the confirmation dialog shown when leaving an editor with unsaved changes.
+  public var workspaceEditorDiscardTitle: String { self.table.text("workspaceEditorDiscardTitle") }
+
+  /// Your unsaved changes will be lost.
+  ///
+  /// Body text of the discard-changes confirmation dialog.
+  public var workspaceEditorDiscardMessage: String { self.table.text("workspaceEditorDiscardMessage") }
+
+  /// Discard
+  ///
+  /// Confirm button label on the discard-changes dialog.
+  public var workspaceEditorDiscardConfirm: String { self.table.text("workspaceEditorDiscardConfirm") }
+
+  /// Keep Editing
+  ///
+  /// Cancel button label on the discard-changes dialog.
+  public var workspaceEditorKeepEditing: String { self.table.text("workspaceEditorKeepEditing") }
+
+  /// Enter a number.
+  ///
+  /// Validation error when a chat setting needs a number.
+  public var chatSettingErrorNotANumber: String { self.table.text("chatSettingErrorNotANumber") }
+
+  /// Enter a whole number.
+  ///
+  /// Validation error when a chat setting needs a whole number.
+  public var chatSettingErrorNotAWholeNumber: String { self.table.text("chatSettingErrorNotAWholeNumber") }
+
+  /// MCP Content
+  ///
+  /// Title of the Direct MCP prompt and resource picker.
+  public var directMcpContentTitle: String { self.table.text("directMcpContentTitle") }
+
+  /// MCP Server
+  ///
+  /// Label for the MCP content server selector.
+  public var directMcpContentServer: String { self.table.text("directMcpContentServer") }
+
+  /// Search prompts and resources
+  ///
+  /// Placeholder and accessibility label for MCP content search.
+  public var directMcpContentSearch: String { self.table.text("directMcpContentSearch") }
+
+  /// Prompts
+  ///
+  /// Section label for MCP prompts.
+  public var directMcpContentPrompts: String { self.table.text("directMcpContentPrompts") }
+
+  /// Resources
+  ///
+  /// Section label for MCP resources.
+  public var directMcpContentResources: String { self.table.text("directMcpContentResources") }
+
+  /// This server has no prompts or resources.
+  ///
+  /// Empty state for an MCP server with no prompt or resource inventory.
+  public var directMcpContentEmpty: String { self.table.text("directMcpContentEmpty") }
+
+  /// No matching prompts or resources.
+  ///
+  /// Empty search result for MCP content.
+  public var directMcpContentNoMatches: String { self.table.text("directMcpContentNoMatches") }
+
+  /// Could not load content from this MCP server.
+  ///
+  /// Sanitized MCP content inventory load failure.
+  public var directMcpContentLoadFailed: String { self.table.text("directMcpContentLoadFailed") }
+
+  /// Refresh MCP Content
+  ///
+  /// Tooltip and accessibility label for refreshing MCP content.
+  public var directMcpContentRefresh: String { self.table.text("directMcpContentRefresh") }
+
+  /// Insert
+  ///
+  /// Action that inserts previewed MCP content into the composer.
+  public var directMcpContentInsert: String { self.table.text("directMcpContentInsert") }
+
+  /// MCP prompt from {serverName}: {promptName}
+  ///
+  /// Visible source heading inserted before an MCP prompt.
+  public func directMcpContentPromptHeading(serverName a1: String, promptName a2: String) -> String {
+    self.table.format("directMcpContentPromptHeading", [a1 as NSString, a2 as NSString])
+  }
+
+  /// MCP resource from {serverName}: {resourceUri}
+  ///
+  /// Visible source heading inserted before an MCP resource.
+  public func directMcpContentResourceHeading(serverName a1: String, resourceUri a2: String) -> String {
+    self.table.format("directMcpContentResourceHeading", [a1 as NSString, a2 as NSString])
+  }
+
+  /// User
+  ///
+  /// Role label for a user message returned by an MCP prompt.
+  public var directMcpContentRoleUser: String { self.table.text("directMcpContentRoleUser") }
+
+  /// Assistant
+  ///
+  /// Role label for an assistant message returned by an MCP prompt.
+  public var directMcpContentRoleAssistant: String { self.table.text("directMcpContentRoleAssistant") }
+
+  /// System
+  ///
+  /// Label before a system message in the text an MCP prompt inserts into the composer (Direct connections), as 'System:'.
+  public var directMcpContentRoleSystem: String { self.table.text("directMcpContentRoleSystem") }
+
+  /// Could not load this MCP content. Try again.
+  ///
+  /// Sanitized failure while loading an MCP prompt or resource preview.
+  public var directMcpContentRequestFailed: String { self.table.text("directMcpContentRequestFailed") }
+
+  /// This item is binary or unsupported. Choose a text prompt or text resource.
+  ///
+  /// Error shown when MCP content cannot be inserted as text.
+  public var directMcpContentUnsupported: String { self.table.text("directMcpContentUnsupported") }
+
+  /// This item changed on the server. Refresh and choose it again.
+  ///
+  /// Error shown when the selected MCP inventory item changed before retrieval.
+  public var directMcpContentChanged: String { self.table.text("directMcpContentChanged") }
+
+  /// This content is too large to insert.
+  ///
+  /// Error shown when fetched MCP content exceeds fixed insertion limits.
+  public var directMcpContentTooLarge: String { self.table.text("directMcpContentTooLarge") }
+
+  /// The draft and this content exceed the 256 KiB message limit. Shorten the draft or content and try again.
+  ///
+  /// Actionable error when MCP insertion would exceed the Direct composer limit.
+  public var directMcpContentComposerTooLarge: String { self.table.text("directMcpContentComposerTooLarge") }
+
+  /// Loading MCP content…
+  ///
+  /// Status shown while an MCP prompt or resource is loading.
+  public var directMcpContentLoading: String { self.table.text("directMcpContentLoading") }
+
+  /// Required field
+  ///
+  /// Helper text indicating that the field is required.
+  public var requiredFieldHelper: String { self.table.text("requiredFieldHelper") }
+
+  /// Continue
+  ///
+  /// Button label to continue an action or flow.
+  public var continueAction: String { self.table.text("continueAction") }
+
+  /// {count, plural, one{{count} character} other{{count} characters}}
+  ///
+  /// Status bar text showing character count.
+  public func charCount(count a1: Int) -> String {
+    self.table.format("charCount", [a1])
+  }
+
+  /// The chat, account or model changed while you were choosing. Nothing was attached.
+  ///
+  /// Shown when a photo, file or web page picked for a message comes back after the chat, the account (or its sign-in) or the model changed: so it does not go to another chat or server, nothing was attached.
+  public var attachmentOwnerChanged: String { self.table.text("attachmentOwnerChanged") }
+
+  /// Save Chat
+  ///
+  /// Action to save a temporary chat to history.
+  public var saveChat: String { self.table.text("saveChat") }
+
+  /// Chat saved to history
+  ///
+  /// Snackbar message shown after saving a temporary chat.
+  public var chatSaved: String { self.table.text("chatSaved") }
+
+  /// This chat won't appear in history
+  ///
+  /// Tooltip shown when temporary chat is enabled.
+  public var temporaryChatTooltip: String { self.table.text("temporaryChatTooltip") }
+
+  /// Failed to save chat
+  ///
+  /// Snackbar message shown when saving a temporary chat fails.
+  public var chatSaveFailed: String { self.table.text("chatSaveFailed") }
+
+  /// Computer
+  ///
+  /// Computer viewer: Title.
+  public var computerTitle: String { self.table.text("computerTitle") }
+
+  /// On
+  ///
+  /// Short status label for an enabled setting.
+  public var enabled: String { self.table.text("enabled") }
+
+  /// Export Chat
+  ///
+  /// Entry in the chat menu, and title of the sheet, for exporting the open chat.
+  public var chatExportAction: String { self.table.text("chatExportAction") }
+
+  /// Backup (JSON)
+  ///
+  /// Option that exports the whole chat with every branch as a JSON file.
+  public var chatExportJson: String { self.table.text("chatExportJson") }
+
+  /// Transcript (Markdown)
+  ///
+  /// Option that exports the conversation as readable Markdown text.
+  public var chatExportMarkdown: String { self.table.text("chatExportMarkdown") }
+
+  /// The chat could not be exported.
+  ///
+  /// Shown when exporting a single chat failed.
+  public var chatExportFailed: String { self.table.text("chatExportFailed") }
+
+  /// This includes changes the server has not received yet.
+  ///
+  /// Shown with an exported chat when it holds edits that are not on the server yet.
+  public var chatExportUnsentNote: String { self.table.text("chatExportUnsentNote") }
+
+  /// Preparing export…
+  ///
+  /// Progress shown while a chat export is being prepared from the server.
+  public var chatExportPreparing: String { self.table.text("chatExportPreparing") }
+
+  /// Wait for this response to finish.
+  ///
+  /// Shown instead of changing branches or forking while a response is still being generated.
+  public var chatBranchWaitForResponse: String { self.table.text("chatBranchWaitForResponse") }
+
+  /// Copy Link
+  ///
+  /// Button label to copy a newly created shared chat URL.
+  public var copyLink: String { self.table.text("copyLink") }
+
+  /// Update and Copy Link
+  ///
+  /// Button label to refresh a shared chat snapshot and copy the URL.
+  public var updateAndCopyLink: String { self.table.text("updateAndCopyLink") }
+
+  /// Who Has Access
+  ///
+  /// Row in the chat share sheet, below Copy link and Share, that opens the sheet choosing who can open the shared chat.
+  public var chatShareAudience: String { self.table.text("chatShareAudience") }
+
+  /// Choose who can open this chat
+  ///
+  /// Subtitle of the Who has access row in the chat share sheet.
+  public var chatShareAudienceDescription: String { self.table.text("chatShareAudienceDescription") }
+
+  /// Delete This Link
+  ///
+  /// Action label to delete the current shared chat link.
+  public var shareChatDeleteLink: String { self.table.text("shareChatDeleteLink") }
+
+  /// Removes the current link so you can create a new one.
+  ///
+  /// Subtitle under the 'Delete this link' row of the chat share sheet, saying what deleting does. A full sentence on its own.
+  public var shareChatDeleteAndCreate: String { self.table.text("shareChatDeleteAndCreate") }
+
+  /// You have shared this chat before.
+  ///
+  /// Explains that the chat already has an existing shared link.
+  public var shareChatExisting: String { self.table.text("shareChatExisting") }
+
+  /// Messages you send after creating your link won't be shared. Users with the URL will be able to view the shared chat.
+  ///
+  /// Explains that a shared chat link is a snapshot.
+  public var shareChatDescription: String { self.table.text("shareChatDescription") }
+
+  /// Copied shared chat URL to clipboard!
+  ///
+  /// Snackbar shown after copying a shared chat URL.
+  public var sharedChatCopied: String { self.table.text("sharedChatCopied") }
+
+  /// Shared chat link deleted
+  ///
+  /// Snackbar shown after deleting a shared chat link.
+  public var sharedLinkDeleted: String { self.table.text("sharedLinkDeleted") }
+
+  /// Failed to share chat
+  ///
+  /// Snackbar shown when chat sharing fails.
+  public var chatShareFailed: String { self.table.text("chatShareFailed") }
+
+  /// Failed to delete shared link
+  ///
+  /// Snackbar shown when deleting a shared chat link fails.
+  public var deleteSharedLinkFailed: String { self.table.text("deleteSharedLinkFailed") }
+
+  /// Chat Settings
+  ///
+  /// Title of the per-chat settings sheet and its chat overflow menu item.
+  public var chatSettingsTitle: String { self.table.text("chatSettingsTitle") }
+
+  /// Chat Settings Applied
+  ///
+  /// Chat overflow menu item shown when a chat has saved settings but the editor is not available.
+  public var chatSettingsApplied: String { self.table.text("chatSettingsApplied") }
+
+  /// Context & Usage
+  ///
+  /// Hermes chat menu item and sheet title showing how full the chat's context window is, token totals and plan usage.
+  public var hermesContextUsage: String { self.table.text("hermesContextUsage") }
+
+  /// Only People Added
+  ///
+  /// General access option: only the owner and the people and groups added can open the item.
+  public var libraryAccessOnlyPeopleAdded: String { self.table.text("libraryAccessOnlyPeopleAdded") }
+
+  /// Everyone on This Server
+  ///
+  /// General access option and access summary: every account on the Open WebUI server can open the item.
+  public var libraryAccessEveryoneOnServer: String { self.table.text("libraryAccessEveryoneOnServer") }
+
+  /// Anyone with the Link
+  ///
+  /// General access option for chats: anyone who has the chat's link can view it.
+  public var libraryAccessAnyoneWithLink: String { self.table.text("libraryAccessAnyoneWithLink") }
+
+  /// Couldn't load who has access.
+  ///
+  /// Message in the access sheet when loading the current access failed.
+  public var resourceSharingLoadFailed: String { self.table.text("resourceSharingLoadFailed") }
+
+  /// This chat is kept on this device, so it has no link to share.
+  ///
+  /// Shown on the native iPhone chat page when Share Chat is asked for a Direct or Apple chat kept on this device: no server holds it, so there is no link.
+  public var chatShareUnavailableOnDevice: String { self.table.text("chatShareUnavailableOnDevice") }
+
+  /// A temporary chat is not saved, so it has no link to share.
+  ///
+  /// Shown on the native iPhone chat page when Share Chat is asked for a temporary chat, which is never stored.
+  public var chatShareUnavailableTemporary: String { self.table.text("chatShareUnavailableTemporary") }
+
+  /// Hermes chats have no links to share.
+  ///
+  /// Shown on the native iPhone chat page when Share Chat is asked for a Hermes chat: Hermes makes no share links.
+  public var chatShareUnavailableHermes: String { self.table.text("chatShareUnavailableHermes") }
+
+  /// This chat belongs to someone else, so you can't share it.
+  ///
+  /// Shown on the native iPhone chat page when Share Chat is asked for another user's chat reached through a shared folder: its server refuses any change.
+  public var chatShareUnavailableReadOnly: String { self.table.text("chatShareUnavailableReadOnly") }
+
+  /// Queue
+  ///
+  /// Composer action that queues the typed message behind the running response, to be sent after it finishes. Also the send label of the expanded editor while a response is running.
+  public var queueDraftAction: String { self.table.text("queueDraftAction") }
+
+  /// Steer
+  ///
+  /// Chat-input action that steers the current Hermes turn.
+  public var hermesTurnSteer: String { self.table.text("hermesTurnSteer") }
+
+  /// Send Next
+  ///
+  /// Chat-input action that sends the next Hermes turn.
+  public var hermesTurnSendNext: String { self.table.text("hermesTurnSendNext") }
+
+  /// Hermes didn't confirm your steer. Check the reply before you send the steer again.
+  ///
+  /// Warning when Hermes rejected a steer without saying whether the running turn already received it; the draft is kept.
+  public var hermesSteerUncertain: String { self.table.text("hermesSteerUncertain") }
+
+  /// Queued Messages
+  ///
+  /// Title of the sheet that lists messages queued behind the running response.
+  public var queuedDraftsTitle: String { self.table.text("queuedDraftsTitle") }
+
+  /// {count, plural, one{{count} queued message} other{{count} queued messages}}
+  ///
+  /// Summary row above the composer for the messages queued behind the running response.
+  public func queuedDraftsCount(count a1: Int) -> String {
+    self.table.format("queuedDraftsCount", [a1])
+  }
+
+  /// Queued messages stay only while Conduit is open. When the response finishes they're sent together as one message.
+  ///
+  /// Explains how long queued messages are kept and how they are sent. Shown in the queue sheet and once after the first message is queued.
+  public var queuedDraftsSessionNote: String { self.table.text("queuedDraftsSessionNote") }
+
+  /// Stop & Send
+  ///
+  /// Queue sheet action that stops the running response and sends this queued message next.
+  public var queuedDraftSendNow: String { self.table.text("queuedDraftSendNow") }
+
+  /// A file didn't upload. Retry or remove it.
+  ///
+  /// Shown on a queued message with a file that failed to upload. The queue does not send until the file is uploaded again or removed.
+  public var queuedDraftFileFailed: String { self.table.text("queuedDraftFileFailed") }
+
+  /// The queued messages couldn't be sent. They're still queued.
+  ///
+  /// Shown when queued messages were refused or the running response could not be stopped. The messages are kept and the user can retry.
+  public var queuedDraftsSendFailed: String { self.table.text("queuedDraftsSendFailed") }
+
+  /// The answer failed, so your queued messages are waiting. Send them when you're ready.
+  ///
+  /// Shown on the queue summary and sheet when the answer the queued messages waited for failed: they are kept and wait for the user to send them.
+  public var queuedDraftsHeldAfterFailure: String { self.table.text("queuedDraftsHeldAfterFailure") }
+
+  /// Sending queued messages…
+  ///
+  /// Shown on the queue summary while the queued messages are being committed as one message.
+  public var queuedDraftsSending: String { self.table.text("queuedDraftsSending") }
+
+  /// Couldn't stop the current reply. Your message is still queued.
+  ///
+  /// Shown when Stop & send could not stop the running response. Nothing was sent and the queued message is kept.
+  public var queuedDraftStopFailed: String { self.table.text("queuedDraftStopFailed") }
+
+  /// Removed from queue
+  ///
+  /// Short notice after a queued message was removed from the queue. Shown with an Undo action when it can be put back.
+  public var queuedDraftRemoved: String { self.table.text("queuedDraftRemoved") }
+
+  /// Undo
+  ///
+  /// Action on the notice after a queued message was removed. Puts the message back in the queue where it was.
+  public var queuedDraftUndo: String { self.table.text("queuedDraftUndo") }
+
+  /// Remove File
+  ///
+  /// Tooltip for remove file button.
+  public var removeFile: String { self.table.text("removeFile") }
+
+  /// File removed
+  ///
+  /// Success message after removing a file attachment.
+  public var fileRemoved: String { self.table.text("fileRemoved") }
+
+  /// Redirect
+  ///
+  /// Item in the menu that the Steer action opens while a Hermes turn runs on a Desktop Gateway that supports it: the running turn changes course to the typed text, keeping the work it has done so far.
+  public var hermesTurnRedirect: String { self.table.text("hermesTurnRedirect") }
+
+  /// Change the running turn's course now, keeping its work so far
+  ///
+  /// Second line of the Redirect item in Steer's menu while Hermes works: the turn drops its current plan for the typed text but keeps what it has already done.
+  public var hermesTurnRedirectDetail: String { self.table.text("hermesTurnRedirectDetail") }
+
+  /// After its next step
+  ///
+  /// Accessibility hint of the Steer action while Hermes works, and the second line of the Steer item in its menu: the running turn takes the typed text after its next step.
+  public var hermesTurnSteerDetail: String { self.table.text("hermesTurnSteerDetail") }
+
+  /// Opens a menu: Steer or Redirect
+  ///
+  /// Accessibility hint of the Steer action while Hermes works, when a tap opens a menu of Steer and Redirect instead of steering at once (a Desktop Gateway that serves Redirect).
+  public var hermesTurnSteerMenuHint: String { self.table.text("hermesTurnSteerMenuHint") }
+
+  /// An edited message moves to the end of the queue.
+  ///
+  /// Note at the bottom of the sheet listing the messages queued on a Hermes Desktop Gateway: Hermes queues an edited message again at the end.
+  public var hermesQueueEditMovesLast: String { self.table.text("hermesQueueEditMovesLast") }
+
+  /// That message started before your edit was saved. Your words are in the message box.
+  ///
+  /// Notice when an edit of a message queued in a Hermes chat could not be saved because the message started running first. The edited words are put in the message box, so nothing is lost.
+  public var hermesQueueEditStarted: String { self.table.text("hermesQueueEditStarted") }
+
+  /// That message was no longer queued, so your edit wasn't saved. Your words are in the message box.
+  ///
+  /// Notice when an edit of a message queued in a Hermes chat could not be saved because the message was no longer queued (removed or edited from another device or Hermes client). The edited words are put in the message box.
+  public var hermesQueueEditGone: String { self.table.text("hermesQueueEditGone") }
+
+  /// Hermes can't change that message, so your edit wasn't saved. Your words are in the message box.
+  ///
+  /// Notice when Hermes does not take new words for a queued message. The edited words are put in the message box.
+  public var hermesQueueEditUnsupported: String { self.table.text("hermesQueueEditUnsupported") }
+
+  /// That message started before your edit was saved. Copy your words from here.
+  ///
+  /// Note in the editor of a message queued in a Hermes chat when the message started running before the edit was saved, and the message box already holds other words or another chat is open: the edited words stay in the editor with Copy, or, once the editor has closed, in a notice with Copy.
+  public var hermesQueueEditStartedCopy: String { self.table.text("hermesQueueEditStartedCopy") }
+
+  /// Your edit wasn't saved because that message is no longer queued. Copy your words from here.
+  ///
+  /// Note in the editor of a message queued in a Hermes chat when the message was no longer queued (it ran, or was removed or edited elsewhere), and the message box already holds other words or another chat is open: the edited words stay in the editor with Copy, or, once the editor has closed, in a notice with Copy.
+  public var hermesQueueEditGoneCopy: String { self.table.text("hermesQueueEditGoneCopy") }
+
+  /// Hermes can't change that message, so your edit wasn't saved. Copy your words from here.
+  ///
+  /// Note in the editor of a message queued in a Hermes chat when Hermes does not take new words for it, and the message box already holds other words or another chat is open: the edited words stay in the editor with Copy, or, once the editor has closed, in a notice with Copy.
+  public var hermesQueueEditUnsupportedCopy: String { self.table.text("hermesQueueEditUnsupportedCopy") }
+
+  /// Hermes didn't answer, so your edit may not have been saved. Save again to make sure; it won't be made twice.
+  ///
+  /// Notice when Hermes did not answer an edit of a queued message, so it may or may not have been saved. The editor stays open; saving again is applied once by Hermes, never twice.
+  public var hermesQueueEditUnknown: String { self.table.text("hermesQueueEditUnknown") }
+
+  /// That message had already started, so Hermes stopped it.
+  ///
+  /// Notice after deleting a message queued in a Hermes chat when it had started running before Hermes took the removal; Hermes stopped it instead.
+  public var hermesQueueRemoveStarted: String { self.table.text("hermesQueueRemoveStarted") }
+
+  /// That message was no longer queued.
+  ///
+  /// Notice after deleting a message queued in a Hermes chat when it was no longer queued (it had already run, or was removed elsewhere).
+  public var hermesQueueRemoveGone: String { self.table.text("hermesQueueRemoveGone") }
+
+  /// Hermes didn't answer, so the message may not have been removed. The queue shows what the gateway has.
+  ///
+  /// Notice after deleting a message queued in a Hermes chat when Hermes did not answer, so the message may or may not have been removed; the queue shows what the gateway lists.
+  public var hermesQueueRemoveUnknown: String { self.table.text("hermesQueueRemoveUnknown") }
+
+  /// Effort
+  ///
+  /// Label for the model reasoning effort setting.
+  public var reasoningEffort: String { self.table.text("reasoningEffort") }
+
+  /// Low
+  ///
+  /// Low model reasoning effort option.
+  public var reasoningEffortLow: String { self.table.text("reasoningEffortLow") }
+
+  /// Medium
+  ///
+  /// Medium model reasoning effort option.
+  public var reasoningEffortMedium: String { self.table.text("reasoningEffortMedium") }
+
+  /// High
+  ///
+  /// High model reasoning effort option.
+  public var reasoningEffortHigh: String { self.table.text("reasoningEffortHigh") }
+
+  /// Light
+  ///
+  /// Light Apple PCC reasoning effort option.
+  public var reasoningEffortLight: String { self.table.text("reasoningEffortLight") }
+
+  /// Moderate
+  ///
+  /// Moderate Apple PCC reasoning effort option.
+  public var reasoningEffortModerate: String { self.table.text("reasoningEffortModerate") }
+
+  /// Deep
+  ///
+  /// Deep Apple PCC reasoning effort option.
+  public var reasoningEffortDeep: String { self.table.text("reasoningEffortDeep") }
+
+  /// Minimal
+  ///
+  /// Minimal model reasoning effort option.
+  public var reasoningEffortMinimal: String { self.table.text("reasoningEffortMinimal") }
+
+  /// Extra High
+  ///
+  /// Extra-high model reasoning effort option.
+  public var reasoningEffortExtraHigh: String { self.table.text("reasoningEffortExtraHigh") }
+
+  /// Maximum
+  ///
+  /// Maximum model reasoning effort option.
+  public var reasoningEffortMaximum: String { self.table.text("reasoningEffortMaximum") }
+
+  /// None
+  ///
+  /// Option that disables model reasoning.
+  public var reasoningEffortNone: String { self.table.text("reasoningEffortNone") }
+
+  /// Saved
+  ///
+  /// Status text when content is saved.
+  public var saved: String { self.table.text("saved") }
+
+  /// This chat has saved settings and they are used for every reply.
+  ///
+  /// Explains in the read-only chat settings sheet that the chat has saved settings which are used for every reply.
+  public var chatSettingsAppliedDescription: String { self.table.text("chatSettingsAppliedDescription") }
+
+  /// Turn On Advanced to Change Them
+  ///
+  /// Button in the read-only chat settings sheet that turns on the Advanced preference so the settings can be edited.
+  public var chatSettingsTurnOnAdvanced: String { self.table.text("chatSettingsTurnOnAdvanced") }
+
+  /// These settings apply to this chat only. Anything set to Your Default uses the default from your settings.
+  ///
+  /// Explains in the chat settings sheet that settings apply to this chat only and that anything left on the chatSettingsInherit choice ('Your Default') uses the user's defaults. Name that choice exactly as chatSettingsInherit is translated.
+  public var chatSettingsDescription: String { self.table.text("chatSettingsDescription") }
+
+  /// System Prompt
+  ///
+  /// Heading of the system prompt field in the chat settings sheet.
+  public var chatSettingsSystemPrompt: String { self.table.text("chatSettingsSystemPrompt") }
+
+  /// Empty sends no system prompt at all, even if you have a default one. Choose Your Default to use it.
+  ///
+  /// Warns that an empty chat system prompt sends no system prompt at all, even when the user has a default one, and points to the chatSettingsInherit choice ('Your Default'). Name that choice exactly as chatSettingsInherit is translated.
+  public var chatSettingsSystemPromptEmptyNote: String { self.table.text("chatSettingsSystemPromptEmptyNote") }
+
+  /// Parameters
+  ///
+  /// Heading of the model parameters group in the chat settings sheet.
+  public var chatSettingsParameters: String { self.table.text("chatSettingsParameters") }
+
+  /// Your Default
+  ///
+  /// Chat settings: choice that leaves a setting unset for this chat so the user's own default (account/model settings) applies. Also the empty-field hint.
+  public var chatSettingsInherit: String { self.table.text("chatSettingsInherit") }
+
+  /// Model Default
+  ///
+  /// Choice meaning the chat uses the model own default for a setting, ignoring the user default.
+  public var chatSettingsModelDefault: String { self.table.text("chatSettingsModelDefault") }
+
+  /// Custom
+  ///
+  /// Choice meaning the chat uses its own value for a setting.
+  public var chatSettingsCustom: String { self.table.text("chatSettingsCustom") }
+
+  /// Reset All
+  ///
+  /// Button that makes every setting in the chat settings sheet inherit the user default again.
+  public var chatSettingsResetAll: String { self.table.text("chatSettingsResetAll") }
+
+  /// Other saved settings are kept as they are.
+  ///
+  /// Note that saved chat settings this sheet does not show are kept unchanged.
+  public var chatSettingsOtherKept: String { self.table.text("chatSettingsOtherKept") }
+
+  /// Your account can't change the system prompt.
+  ///
+  /// Shown when the signed-in account is not allowed to change the chat system prompt.
+  public var chatSettingsSystemPromptLocked: String { self.table.text("chatSettingsSystemPromptLocked") }
+
+  /// Your account can't change parameters.
+  ///
+  /// Shown when the signed-in account is not allowed to change chat model parameters.
+  public var chatSettingsParametersLocked: String { self.table.text("chatSettingsParametersLocked") }
+
+  /// The account or chat changed. Reopen the settings and try again.
+  ///
+  /// Error shown when the account, server or chat changed while saving chat settings, so nothing was saved.
+  public var chatSettingsOwnerChanged: String { self.table.text("chatSettingsOwnerChanged") }
+
+  /// Temperature
+  ///
+  /// Label of the temperature model parameter.
+  public var chatSettingTemperature: String { self.table.text("chatSettingTemperature") }
+
+  /// Top P
+  ///
+  /// Label of the top P model parameter.
+  public var chatSettingTopP: String { self.table.text("chatSettingTopP") }
+
+  /// Top K
+  ///
+  /// Label of the top K model parameter.
+  public var chatSettingTopK: String { self.table.text("chatSettingTopK") }
+
+  /// Min P
+  ///
+  /// Label of the min P model parameter.
+  public var chatSettingMinP: String { self.table.text("chatSettingMinP") }
+
+  /// Frequency Penalty
+  ///
+  /// Label of the frequency penalty model parameter.
+  public var chatSettingFrequencyPenalty: String { self.table.text("chatSettingFrequencyPenalty") }
+
+  /// Presence Penalty
+  ///
+  /// Label of the presence penalty model parameter.
+  public var chatSettingPresencePenalty: String { self.table.text("chatSettingPresencePenalty") }
+
+  /// Max Tokens
+  ///
+  /// Label of the maximum tokens model parameter.
+  public var chatSettingMaxTokens: String { self.table.text("chatSettingMaxTokens") }
+
+  /// Seed
+  ///
+  /// Label of the random seed model parameter.
+  public var chatSettingSeed: String { self.table.text("chatSettingSeed") }
+
+  /// Stop Sequences
+  ///
+  /// Label of the stop sequences model parameter, entered as a comma separated list.
+  public var chatSettingStop: String { self.table.text("chatSettingStop") }
+
+  /// Tool Calling
+  ///
+  /// Label of the setting that chooses how the model calls tools.
+  public var chatSettingFunctionCalling: String { self.table.text("chatSettingFunctionCalling") }
+
+  /// Native
+  ///
+  /// Tool calling mode where the model calls tools natively.
+  public var chatSettingFunctionCallingNative: String { self.table.text("chatSettingFunctionCallingNative") }
+
+  /// Legacy
+  ///
+  /// Tool calling mode where tools are used through the older prompt based method.
+  public var chatSettingFunctionCallingLegacy: String { self.table.text("chatSettingFunctionCallingLegacy") }
+
+  /// Response Format
+  ///
+  /// Label of the response format parameter, a word such as json or a JSON schema.
+  public var chatSettingResponseFormat: String { self.table.text("chatSettingResponseFormat") }
+
+  /// Enter a value.
+  ///
+  /// Validation error when a chat setting is chosen but no value was entered.
+  public var chatSettingErrorRequired: String { self.table.text("chatSettingErrorRequired") }
+
+  /// Enter a value from {min} to {max}.
+  ///
+  /// Validation error naming the allowed range of a chat setting.
+  public func chatSettingErrorRange(min a1: String, max a2: String) -> String {
+    self.table.format("chatSettingErrorRange", [a1 as NSString, a2 as NSString])
+  }
+
+  /// Enter {min} or more.
+  ///
+  /// Validation error naming the minimum allowed value of a chat setting.
+  public func chatSettingErrorMinimum(min a1: String) -> String {
+    self.table.format("chatSettingErrorMinimum", [a1 as NSString])
+  }
+
+  /// Enter a word such as json, or a valid JSON schema.
+  ///
+  /// Validation error when the response format is neither a word nor valid JSON.
+  public var chatSettingErrorNotJson: String { self.table.text("chatSettingErrorNotJson") }
+
+  /// Choose a supported value.
+  ///
+  /// Validation error when a choice setting holds a value the model or server does not support.
+  public var chatSettingErrorNotAChoice: String { self.table.text("chatSettingErrorNotAChoice") }
+
+  /// Enter system prompt
+  ///
+  /// Hint text for system prompt text fields.
+  public var enterSystemPrompt: String { self.table.text("enterSystemPrompt") }
+
+  /// Automatic
+  ///
+  /// Ollama thinking option that lets the model or service choose.
+  public var ollamaThinkingAutomatic: String { self.table.text("ollamaThinkingAutomatic") }
+
+  /// Your Default (comma-separated)
+  ///
+  /// Chat settings: placeholder in the empty Stop sequences field. Empty means the user's default applies; several values are separated by commas.
+  public var chatSettingsStopHint: String { self.table.text("chatSettingsStopHint") }
+
+  /// Use Your Default
+  ///
+  /// Chat settings: accessibility label/tooltip of the button that clears one setting so the user's default applies again.
+  public var chatSettingsUseYourDefault: String { self.table.text("chatSettingsUseYourDefault") }
+
+  /// Context Window
+  ///
+  /// Section heading for how much of the model's context window the Hermes chat fills.
+  public var hermesContextWindow: String { self.table.text("hermesContextWindow") }
+
+  /// {used} of {max} tokens
+  ///
+  /// How many tokens of the context window the Hermes chat uses; both are formatted numbers.
+  public func hermesContextUsed(used a1: String, max a2: String) -> String {
+    self.table.format("hermesContextUsed", [a1 as NSString, a2 as NSString])
+  }
+
+  /// {percent}% full
+  ///
+  /// How full the Hermes chat's context window is.
+  public func hermesContextPercentFull(percent a1: Int) -> String {
+    self.table.format("hermesContextPercentFull", [a1])
+  }
+
+  /// Estimated
+  ///
+  /// Marks a Hermes context figure as Hermes' estimate rather than the provider's count.
+  public var hermesContextEstimatedNote: String { self.table.text("hermesContextEstimatedNote") }
+
+  /// About {tokens} tokens per request
+  ///
+  /// Hermes' estimate of one request's size when it reports no context window; tokens is a formatted number.
+  public func hermesContextRequestEstimate(tokens a1: String) -> String {
+    self.table.format("hermesContextRequestEstimate", [a1 as NSString])
+  }
+
+  /// This connection doesn't report the context window.
+  ///
+  /// Shown in the Context & usage sheet for a Hermes API server connection, which reports token totals but no context window.
+  public var hermesContextNoWindow: String { self.table.text("hermesContextNoWindow") }
+
+  /// What fills it
+  ///
+  /// Section heading for the categories (system prompt, tools, conversation) that fill the Hermes chat's context.
+  public var hermesContextBreakdown: String { self.table.text("hermesContextBreakdown") }
+
+  /// System Prompt
+  ///
+  /// Context category: Hermes' system prompt.
+  public var hermesContextSystemPrompt: String { self.table.text("hermesContextSystemPrompt") }
+
+  /// Tool Definitions
+  ///
+  /// Context category: the definitions of the tools Hermes can call.
+  public var hermesContextToolDefinitions: String { self.table.text("hermesContextToolDefinitions") }
+
+  /// Subagent Definitions
+  ///
+  /// Context category: the definitions of the subagents Hermes can start.
+  public var hermesContextSubagentDefinitions: String { self.table.text("hermesContextSubagentDefinitions") }
+
+  /// Conversation
+  ///
+  /// Context category: the chat's messages.
+  public var hermesContextConversation: String { self.table.text("hermesContextConversation") }
+
+  /// This chat so far
+  ///
+  /// Section heading for the Hermes chat's token and cost totals.
+  public var hermesContextTotals: String { self.table.text("hermesContextTotals") }
+
+  /// Input Tokens
+  ///
+  /// Row label: tokens the model read.
+  public var hermesContextInput: String { self.table.text("hermesContextInput") }
+
+  /// Output Tokens
+  ///
+  /// Row label: tokens the model wrote.
+  public var hermesContextOutput: String { self.table.text("hermesContextOutput") }
+
+  /// Reasoning Tokens
+  ///
+  /// Row label: tokens the model spent reasoning.
+  public var hermesContextReasoning: String { self.table.text("hermesContextReasoning") }
+
+  /// Read from Cache
+  ///
+  /// Row label: prompt tokens the provider read from its cache.
+  public var hermesContextCacheRead: String { self.table.text("hermesContextCacheRead") }
+
+  /// Written to Cache
+  ///
+  /// Row label: prompt tokens the provider wrote to its cache.
+  public var hermesContextCacheWrite: String { self.table.text("hermesContextCacheWrite") }
+
+  /// Cache Hits
+  ///
+  /// Row label: the share of prompt tokens served from the provider's cache.
+  public var hermesContextCacheHits: String { self.table.text("hermesContextCacheHits") }
+
+  /// Model Calls
+  ///
+  /// Row label: how many times Hermes called the model.
+  public var hermesContextCalls: String { self.table.text("hermesContextCalls") }
+
+  /// Compactions
+  ///
+  /// Row label: how many times the chat was compacted.
+  public var hermesContextCompactions: String { self.table.text("hermesContextCompactions") }
+
+  /// Cost
+  ///
+  /// Row label: what the chat cost so far, as the provider billed it.
+  public var hermesContextCost: String { self.table.text("hermesContextCost") }
+
+  /// Cost (Estimated)
+  ///
+  /// Row label: Hermes' estimate of what the chat cost so far.
+  public var hermesContextCostEstimated: String { self.table.text("hermesContextCostEstimated") }
+
+  /// Plan Usage
+  ///
+  /// Section heading for the account's plan allowances and credits.
+  public var hermesContextPlan: String { self.table.text("hermesContextPlan") }
+
+  /// Today
+  ///
+  /// Plan allowance that resets every day.
+  public var hermesContextGaugeDay: String { self.table.text("hermesContextGaugeDay") }
+
+  /// This Week
+  ///
+  /// Plan allowance that resets every week.
+  public var hermesContextGaugeWeek: String { self.table.text("hermesContextGaugeWeek") }
+
+  /// This Month
+  ///
+  /// Plan allowance that resets every month.
+  public var hermesContextGaugeMonth: String { self.table.text("hermesContextGaugeMonth") }
+
+  /// Top-Tier Models
+  ///
+  /// Plan allowance for the plan's most capable models.
+  public var hermesContextGaugeTopTier: String { self.table.text("hermesContextGaugeTopTier") }
+
+  /// {percent}% used
+  ///
+  /// How much of a plan allowance is used.
+  public func hermesContextUsedPercent(percent a1: Int) -> String {
+    self.table.format("hermesContextUsedPercent", [a1])
+  }
+
+  /// Resets {time}
+  ///
+  /// When a plan allowance resets; time is a formatted time, with a date when not today.
+  public func hermesContextResets(time a1: String) -> String {
+    self.table.format("hermesContextResets", [a1 as NSString])
+  }
+
+  /// {remaining} left of {total}
+  ///
+  /// Balance left on a plan or top-up bar; both are amounts Hermes formats, like $4.20.
+  public func hermesContextLeftOf(remaining a1: String, total a2: String) -> String {
+    self.table.format("hermesContextLeftOf", [a1 as NSString, a2 as NSString])
+  }
+
+  /// Renews {date}
+  ///
+  /// When the plan renews, as Hermes words the date.
+  public func hermesContextRenews(date a1: String) -> String {
+    self.table.format("hermesContextRenews", [a1 as NSString])
+  }
+
+  /// Top-Up Credits
+  ///
+  /// Label of the bar for credits bought on top of the plan.
+  public var hermesContextTopUp: String { self.table.text("hermesContextTopUp") }
+
+  /// Rate limited
+  ///
+  /// The provider is rate limiting the account or the chat's model now.
+  public var hermesContextRateLimited: String { self.table.text("hermesContextRateLimited") }
+
+  /// Rate limited until {time}
+  ///
+  /// The provider rate limits the account or model until this time.
+  public func hermesContextRateLimitedUntil(time a1: String) -> String {
+    self.table.format("hermesContextRateLimitedUntil", [a1 as NSString])
+  }
+
+  /// This model's usage: {level}
+  ///
+  /// How much the chat's model draws on the plan; level is one of the hermesContextLevel words.
+  public func hermesContextUsageLevel(level a1: String) -> String {
+    self.table.format("hermesContextUsageLevel", [a1 as NSString])
+  }
+
+  /// free
+  ///
+  /// Usage level of a model that is free on the plan.
+  public var hermesContextLevelFree: String { self.table.text("hermesContextLevelFree") }
+
+  /// low
+  ///
+  /// Usage level of a model that draws little on the plan.
+  public var hermesContextLevelLow: String { self.table.text("hermesContextLevelLow") }
+
+  /// medium
+  ///
+  /// Usage level of a model that draws moderately on the plan.
+  public var hermesContextLevelMedium: String { self.table.text("hermesContextLevelMedium") }
+
+  /// top tier
+  ///
+  /// Usage level of the plan's most capable models.
+  public var hermesContextLevelTopTier: String { self.table.text("hermesContextLevelTopTier") }
+
+  /// Compaction
+  ///
+  /// Section heading for compacting the Hermes chat.
+  public var hermesContextCompactSection: String { self.table.text("hermesContextCompactSection") }
+
+  /// Hermes summarizes older messages to free up context. Recent messages stay as they are.
+  ///
+  /// Explains what compacting a Hermes chat does.
+  public var hermesContextCompactHint: String { self.table.text("hermesContextCompactHint") }
+
+  /// Keep in Focus (Optional)
+  ///
+  /// Placeholder of the optional topic the compaction summary should keep in view.
+  public var hermesContextCompactFocus: String { self.table.text("hermesContextCompactFocus") }
+
+  /// Compact Now
+  ///
+  /// Button that compacts the Hermes chat on the server.
+  public var hermesContextCompactNow: String { self.table.text("hermesContextCompactNow") }
+
+  /// Chat compacted.
+  ///
+  /// Shown after Hermes compacted the chat.
+  public var hermesContextCompacted: String { self.table.text("hermesContextCompacted") }
+
+  /// Tokens: ~{before} → ~{after}
+  ///
+  /// Hermes' estimate of a request's size before and after compacting; both are formatted numbers.
+  public func hermesContextCompactedTokens(before a1: String, after a2: String) -> String {
+    self.table.format("hermesContextCompactedTokens", [a1 as NSString, a2 as NSString])
+  }
+
+  /// Messages: {before} → {after}
+  ///
+  /// How many messages the Hermes chat had before and after compacting.
+  public func hermesContextCompactedMessages(before a1: Int, after a2: Int) -> String {
+    self.table.format("hermesContextCompactedMessages", [a1, a2])
+  }
+
+  /// Nothing to compact yet.
+  ///
+  /// Compaction removed nothing because the chat is short.
+  public var hermesContextCompactUnchanged: String { self.table.text("hermesContextCompactUnchanged") }
+
+  /// Kept as it is: a summary would be longer than the messages it replaces.
+  ///
+  /// Hermes refused to compact because its summary would have grown the chat.
+  public var hermesContextCompactRefused: String { self.table.text("hermesContextCompactRefused") }
+
+  /// Compaction failed. No messages were removed.
+  ///
+  /// Hermes could not write the summary, so the chat is unchanged.
+  public var hermesContextCompactAborted: String { self.table.text("hermesContextCompactAborted") }
+
+  /// Still compacting. The chat refreshes when it's done.
+  ///
+  /// Hermes is still compacting the chat in the background.
+  public var hermesContextCompactPending: String { self.table.text("hermesContextCompactPending") }
+
+  /// Another compaction is running. Try again shortly.
+  ///
+  /// Another compaction already holds the Hermes chat.
+  public var hermesContextCompactBusy: String { self.table.text("hermesContextCompactBusy") }
+
+  /// Wait for the reply to finish, then compact.
+  ///
+  /// The Hermes chat cannot be compacted while a reply is running.
+  public var hermesContextCompactWait: String { self.table.text("hermesContextCompactWait") }
+
+  /// Couldn't compact this chat. Try again.
+  ///
+  /// Error shown when compacting a Hermes chat fails.
+  public var hermesContextCompactFailed: String { self.table.text("hermesContextCompactFailed") }
+
+  /// Couldn't load context and usage.
+  ///
+  /// Error shown when the Context & usage sheet cannot load.
+  public var hermesContextLoadFailed: String { self.table.text("hermesContextLoadFailed") }
+
+  /// Saved Recording
+  ///
+  /// Label for locally saved audio attached to an unsent chat draft.
+  public var savedRecording: String { self.table.text("savedRecording") }
+
+  /// Transcribe on Server
+  ///
+  /// Action to transcribe a saved recording using the server.
+  public var transcribeOnServer: String { self.table.text("transcribeOnServer") }
+
+  /// Transcribe on Device
+  ///
+  /// Action to transcribe a saved recording locally on the device.
+  public var transcribeOnDevice: String { self.table.text("transcribeOnDevice") }
+
+  /// Export Recording
+  ///
+  /// Action to export a saved draft recording as an audio file.
+  public var exportRecording: String { self.table.text("exportRecording") }
+
+  /// Discard Recording
+  ///
+  /// Action to discard a saved draft recording.
+  public var recordingDiscard: String { self.table.text("recordingDiscard") }
+
+  /// Are you sure you want to discard this recording?
+  ///
+  /// Confirmation before permanently discarding an unsent audio recording.
+  public var recordingDiscardConfirmation: String { self.table.text("recordingDiscardConfirmation") }
+
+  /// Could not export this recording. Try again.
+  ///
+  /// Error shown when exporting a saved recording fails.
+  public var recordingExportFailed: String { self.table.text("recordingExportFailed") }
+
+  /// Transcription failed. Recording saved.
+  ///
+  /// Explains that transcription failed while the saved recording remains available.
+  public var recordingTranscriptionFailed: String { self.table.text("recordingTranscriptionFailed") }
+
+  /// Could not discard this recording. Try again.
+  ///
+  /// Error shown when discarding a saved recording fails.
+  public var recordingDiscardFailed: String { self.table.text("recordingDiscardFailed") }
+
+  /// Recording interrupted. Saved audio may be incomplete.
+  ///
+  /// Details explaining that a capture failure may have left only part of a saved recording.
+  public var recordingCaptureInterrupted: String { self.table.text("recordingCaptureInterrupted") }
+
+  /// Needs iOS 26 or later
+  ///
+  /// Under a dimmed Transcribe on Device for a saved recording: transcribing on the iPhone needs iOS 26 or later.
+  public var transcribeOnDeviceNeedsNewerIos: String { self.table.text("transcribeOnDeviceNeedsNewerIos") }
+
+  /// Not available for this language
+  ///
+  /// Under a dimmed Transcribe on Device for a saved recording: the device's own recognizer cannot transcribe the chosen language.
+  public var transcribeOnDeviceLanguageNotSupported: String { self.table.text("transcribeOnDeviceLanguageNotSupported") }
+
+  /// Not available on this device
+  ///
+  /// Under a dimmed Transcribe on Device for a saved recording: this build or device has no on-device recognizer.
+  public var transcribeOnDeviceNotAvailable: String { self.table.text("transcribeOnDeviceNotAvailable") }
+
+  /// Speech Recognition is off for Conduit in Settings
+  ///
+  /// Under a dimmed Transcribe on Device for a saved recording: Speech Recognition is refused for the app in the system Settings.
+  public var transcribeOnDeviceSpeechRecognitionOff: String { self.table.text("transcribeOnDeviceSpeechRecognitionOff") }
 }

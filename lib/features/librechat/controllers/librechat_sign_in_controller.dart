@@ -55,11 +55,18 @@ typedef LibreChatSaveSignedIn =
 class LibreChatSignInController extends ChangeNotifier {
   LibreChatSignInController({
     required LibreChatSaveSignedIn saveSignedIn,
+    Future<LibreChatServer> Function(String baseUrl)? serverAt,
     HttpClientAdapter? adapter,
   }) : _saveSignedIn = saveSignedIn,
+       _serverAt = serverAt,
        _adapter = adapter;
 
   final LibreChatSaveSignedIn _saveSignedIn;
+
+  /// The server at an address with the settings saved accounts reach it by
+  /// ([LibreChatRegistry.serverAt]): the sign-in saves the server it went
+  /// to over the account's.
+  final Future<LibreChatServer> Function(String baseUrl)? _serverAt;
   final HttpClientAdapter? _adapter;
 
   final TextEditingController address = TextEditingController();
@@ -116,7 +123,8 @@ class LibreChatSignInController extends ChangeNotifier {
       issue = LibreChatSignInIssue.invalidAddress;
       return;
     }
-    final candidate = LibreChatServer(baseUrl: baseUrl);
+    final candidate =
+        await _serverAt?.call(baseUrl) ?? LibreChatServer(baseUrl: baseUrl);
     final result = await probeLibreChatServer(candidate, adapter: _adapter);
     switch (result) {
       case LibreChatProbeFound(:final server, :final info):

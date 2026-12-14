@@ -39,7 +39,8 @@
       "mergeableIds": [],
       "siblingIds": [],
       "held": false,
-      "serverRows": []
+      "serverRows": [],
+      "hidden": false
     }
   ],
   "readOnly": true,
@@ -78,5 +79,6 @@
       "content": "Draw the order",
       "status": "in_progress"
     }
-  ]
+  ],
+  "hasOlder": false
 }

@@ -8,20 +8,23 @@ use crate::screens::main_window::MainScreen;
 use crate::screens::other::{FirstRunScreen, MenuBarScene, QuickAskScreen, SettingsScreen};
 
 /// Width of the Settings window's sidebar.
-pub const SETTINGS_SIDEBAR: f32 = 210.;
+pub const SETTINGS_SIDEBAR: f32 = conduit_components::views::settings::SETTINGS_SIDEBAR_WIDTH;
 
 pub fn build(screen: Screen, window: &mut Window, cx: &mut App) -> gpui_kit::Entity<Root> {
     let view: AnyView = match screen {
         Screen::OnboardingBackend | Screen::OnboardingServer | Screen::SignIn => {
             cx.new(|cx| FirstRunScreen::new(screen, window, cx)).into()
         }
-        Screen::Accounts | Screen::SettingsAppearance => {
+        Screen::Accounts | Screen::SettingsAppearance | Screen::SettingsChrome(_) => {
             cx.new(|_| SettingsScreen::new(screen)).into()
         }
         Screen::QuickAsk | Screen::QuickAskEmpty => {
             cx.new(|cx| QuickAskScreen::new(screen, window, cx)).into()
         }
         Screen::MenuBar => cx.new(|_| MenuBarScene).into(),
+        Screen::Primitives(page) => cx
+            .new(|_| crate::screens::primitives::PrimitivesScreen::new(page))
+            .into(),
         Screen::Chrome(shot) => cx
             .new(|cx| crate::screens::chrome::ChromeScreen::new(shot, window, cx))
             .into(),

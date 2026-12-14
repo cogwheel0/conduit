@@ -1,12 +1,17 @@
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/ports/browser_auth_port.dart';
 import 'package:conduit_core/ports/external_url_port.dart';
 
+/// [systemBrowserUnreachable]: the gateway is reached through inbuilt
+/// Tailscale, which the system browser that native sign-in opens does not
+/// use; the dashboard signs in from an in-app window that does.
 HermesDesktopAuthKind hermesRecommendedDesktopAuth(
   Map<String, dynamic> status, {
   required bool hasAccessHeaders,
+  bool systemBrowserUnreachable = false,
 }) {
   if (status['auth_required'] == false) {
     return HermesDesktopAuthKind.legacyToken;
@@ -26,7 +31,7 @@ HermesDesktopAuthKind hermesRecommendedDesktopAuth(
   if (!native && hermesDesktopAcceptsSessionToken(status)) {
     return HermesDesktopAuthKind.legacyToken;
   }
-  return native && !hasAccessHeaders
+  return native && !hasAccessHeaders && !systemBrowserUnreachable
       ? HermesDesktopAuthKind.nativePkce
       : HermesDesktopAuthKind.dashboardCookie;
 }
@@ -86,6 +91,14 @@ bool hermesDesktopConnectionMatches(HermesConfig left, HermesConfig right) {
   );
 }
 
+/// Whether a client built from [client] can answer for [draft]: the same
+/// connection, reached the same way. Token writes judge by
+/// [hermesDesktopConnectionMatches] alone, since another route reaches the
+/// same gateway, whose tokens they are.
+bool hermesDesktopClientServes(HermesConfig client, HermesConfig draft) =>
+    client.tailscaleRouting == draft.tailscaleRouting &&
+    hermesDesktopConnectionMatches(client, draft);
+
 final class HermesDesktopConnectionCoordinator {
   const HermesDesktopConnectionCoordinator({
     this.openExternalUrl,
@@ -97,10 +110,17 @@ final class HermesDesktopConnectionCoordinator {
   final BrowserAuthPort? browserAuth;
   final HermesDashboardBridgeFactory? dashboardBridgeFactory;
 
+  /// [config]'s profiles, through [service] when given, else a client of
+  /// its own. Such a client renewing a saved connection's tokens takes
+  /// [readStoredTokens] and [guardTokens] from that connection (the config
+  /// controller's `tokenAccessFor`), so it takes turns with the live client
+  /// rather than spend a refresh token the live one is spending.
   Future<List<String>> profiles(
     HermesConfig config, {
     HermesDesktopApiService? service,
     HermesDesktopCredentialsWriter? onCredentialsChanged,
+    HermesDesktopTokensReader? readStoredTokens,
+    HermesDesktopTokenGuard? guardTokens,
   }) {
     if (service != null) return service.listProfiles();
     if (config.desktopCredentials?.nativeTokens != null &&
@@ -111,6 +131,8 @@ final class HermesDesktopConnectionCoordinator {
       config,
       (temporary) => temporary.listProfiles(),
       onCredentialsChanged: onCredentialsChanged,
+      readStoredTokens: readStoredTokens,
+      guardTokens: guardTokens,
     );
   }
 
@@ -133,9 +155,17 @@ final class HermesDesktopConnectionCoordinator {
   Future<HermesDesktopAuthKind> recommendedAuth(HermesConfig config) =>
       _using(config, (service) async {
         final status = await service.statusProbe(refresh: true);
+        final gateway = Uri.tryParse(config.baseUrl);
         return hermesRecommendedDesktopAuth(
           status,
           hasAccessHeaders: config.accessHeaders.isNotEmpty,
+          systemBrowserUnreachable:
+              gateway != null &&
+              TailscaleRouter.instance.decide(
+                    gateway,
+                    explicitOverride: config.tailscaleRouting,
+                  )
+                  is TailscaleProxyRoute,
         );
       });
 
@@ -143,6 +173,8 @@ final class HermesDesktopConnectionCoordinator {
     HermesConfig config,
     Future<T> Function(HermesDesktopApiService service) operation, {
     HermesDesktopCredentialsWriter? onCredentialsChanged,
+    HermesDesktopTokensReader? readStoredTokens,
+    HermesDesktopTokenGuard? guardTokens,
   }) async {
     // Every request from a draft sends its credentials (access headers at
     // least): never unencrypted unasked.
@@ -153,6 +185,8 @@ final class HermesDesktopConnectionCoordinator {
       browserAuth: browserAuth,
       dashboardBridgeFactory: dashboardBridgeFactory,
       onCredentialsChanged: onCredentialsChanged,
+      readStoredTokens: readStoredTokens,
+      guardTokens: guardTokens,
     );
     try {
       return await operation(service);

@@ -195,32 +195,76 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
             .read(cx)
             .notes
             .as_ref()
-            .is_some_and(|n| n.len() == note_count)
+            // The seed's, and any another pass made since.
+            .is_some_and(|n| n.len() >= note_count)
     })
     .await;
     pass &= ok(
-        &format!("the account's {note_count} notes are listed"),
+        &format!("the account's notes are listed (the seed's {note_count} at least)"),
         listed,
     );
     let row = cx.update(|cx| {
         let view = cx.global::<AppState>().main_view.clone()?;
         Some(view.read(cx).sidebar.read(cx).rows().to_vec())
     });
+    // Every note is the Notes row's, a destination at the list's top; the
+    // Notes section below it lists the pinned ones.
+    use crate::views::sidebar_model::{SidebarItem, TopRow};
     pass &= ok(
-        "the Notes section starts with All Notes",
+        "the Notes row at the top opens All Notes",
         row.is_some_and(|rows| {
-            rows.iter()
-                .filter_map(crate::views::sidebar_model::SidebarItem::area_item)
-                .find(|i| i.area() == crate::stores::navigation::Area::Notes)
-                == Some(&AreaItem::AllNotes)
-        }),
+            rows.iter().any(|r| {
+                matches!(
+                    r,
+                    SidebarItem::Top {
+                        row: TopRow::Notes,
+                        ..
+                    }
+                )
+            })
+        }) && TopRow::of_item(&AreaItem::AllNotes) == Some(TopRow::Notes),
     );
-    open(AreaItem::AllNotes, cx);
+    // The row itself, as a click on it: its pane is All Notes.
+    in_main(cx, |mw, window, cx| {
+        mw.sidebar
+            .update(cx, |s, cx| s.go_to_top(TopRow::Notes, window, cx))
+    });
+    let all = wait_until(cx, Duration::from_secs(10), |cx| {
+        cx.global::<AppState>()
+            .stores
+            .navigation
+            .read(cx)
+            .selected_item()
+            == Some(&AreaItem::AllNotes)
+    })
+    .await;
+    pass &= ok("the Notes row opens All Notes", all);
+    // Every stored note listed, and nothing else.
     let rows_ok = wait_until(cx, Duration::from_secs(20), |cx| {
+        let mut stored: Vec<String> = cx
+            .global::<AppState>()
+            .stores
+            .areas
+            .read(cx)
+            .notes
+            .iter()
+            .flatten()
+            .map(|n| n.id.clone())
+            .collect();
+        stored.sort();
         list(cx).is_some_and(|l| {
             let rows = l.read(cx).rows();
-            let notes = rows.iter().filter(|r| matches!(r, Row::Note(_))).count();
-            notes == note_count && matches!(rows.first(), Some(Row::Heading { .. }))
+            let mut shown: Vec<String> = rows
+                .iter()
+                .filter_map(|r| match r {
+                    Row::Note(n) => Some(n.id.clone()),
+                    Row::Heading { .. } => None,
+                })
+                .collect();
+            shown.sort();
+            !stored.is_empty()
+                && shown == stored
+                && matches!(rows.first(), Some(Row::Heading { .. }))
         })
     })
     .await;
@@ -308,6 +352,83 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     })
     .await;
     pass &= ok("Unpin takes it out again", unpinned);
+
+    // ── Two columns: the list beside the note open ────────────────────
+    let ids: Vec<String> = cx.update(|cx| {
+        list(cx)
+            .map(|l| {
+                l.read(cx)
+                    .rows()
+                    .iter()
+                    .filter_map(|r| match r {
+                        Row::Note(n) => Some(n.id.clone()),
+                        Row::Heading { .. } => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    });
+    let moth = cx.update(|cx| {
+        cx.global::<AppState>()
+            .stores
+            .areas
+            .read(cx)
+            .notes
+            .iter()
+            .flatten()
+            .find(|n| n.title == "Moth sightings")
+            .map(|n| n.id.clone())
+    });
+    if let Some(moth) = moth {
+        open(AreaItem::Note(moth.clone()), cx);
+        pass &= ok("Moth sightings opens", wait_note(&moth, cx).await);
+        settle(cx, 400).await;
+        shoot_main(dir, "notes-two-columns", cx).await;
+        let beside = ax(main, "notes-two-columns", dir, cx).await;
+        pass &= ok(
+            "at full width the list stays beside the note, its row selected, the note a region",
+            has(&beside, "ListBox", "All Notes")
+                && has(&beside, "ListBoxOption", "Moth sightings")
+                && beside.iter().any(|c| {
+                    c.starts_with("ListBoxOption:Moth sightings") && c.contains("selected")
+                })
+                && has(&beside, "Group", "Moth sightings"),
+        );
+        // ↓ in the list: the next note beside it.
+        let next = ids
+            .iter()
+            .position(|i| *i == moth)
+            .and_then(|at| ids.get(at + 1))
+            .cloned();
+        cx.update(|cx| {
+            let Some(l) = list(cx) else { return };
+            let focus = l.read(cx).focus_handle(cx);
+            let _ = main.update(cx, |_, window, cx| window.focus(&focus, cx));
+        });
+        keys(main, &["down"], cx).await;
+        let stepped = match &next {
+            Some(next) => wait_note(next, cx).await,
+            None => false,
+        };
+        pass &= ok(
+            "↓ in the list column shows the next note beside it",
+            stepped,
+        );
+        // Return: into the note.
+        keys(main, &["enter"], cx).await;
+        settle(cx, 300).await;
+        let inside = cx
+            .update(|cx| {
+                let pane = pane(cx)?;
+                let focus = pane.read(cx).editor.read(cx).focus_handle(cx);
+                main.update(cx, |_, window, cx| focus.contains_focused(window, cx))
+                    .ok()
+            })
+            .unwrap_or(false);
+        pass &= ok("Return in the list column goes into the note", inside);
+    } else {
+        pass &= ok("Moth sightings is listed", false);
+    }
 
     // ── Reading every format ──────────────────────────────────────────
     if let Some(formats) = inputs.get("OWUI_FORMATS_NOTE") {

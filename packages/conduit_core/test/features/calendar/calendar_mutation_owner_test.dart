@@ -726,6 +726,24 @@ void main() {
       check(access.canMakeDefault(calendar)).isFalse();
     });
 
+    // Open WebUI 0.14.0 refuses to write an event of a calendar subscribed to
+    // from a link, or to make it the default, whoever asks.
+    test('a subscribed calendar is read-only for its owner, a CalDAV one is '
+        'not', () {
+      const access = CalendarAccess(userId: 'me', isAdmin: false);
+      CalendarModel from(String type) => CalendarModel.tryFromJson({
+        ..._calendar('c', 'me'),
+        'data': {
+          'source': {'type': type, 'url': 'https://calendar.example/feed'},
+        },
+      })!;
+
+      check(access.canWrite(from('ical'))).isFalse();
+      check(access.canMakeDefault(from('ical'))).isFalse();
+      check(access.canWrite(from('caldav'))).isTrue();
+      check(access.canMakeDefault(from('caldav'))).isTrue();
+    });
+
     test('a read grant, or a write grant for someone else, is not write', () {
       const access = CalendarAccess(
         userId: 'me',

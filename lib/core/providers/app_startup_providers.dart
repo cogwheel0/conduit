@@ -35,7 +35,6 @@ import '../../features/navigation/providers/conversation_selection_provider.dart
     show conversationSelectionProvider;
 import '../../platform/android_assistant_handler.dart';
 import '../../platform/app_intents_service.dart';
-import '../../platform/carplay_service.dart';
 import '../../platform/home_widget_service.dart';
 import '../services/image_attachment_cache_service.dart';
 import '../services/media_upload_controller.dart';
@@ -1001,11 +1000,6 @@ class AppStartupFlow extends _$AppStartupFlow {
       label: 'app-intents',
     );
     _scheduleDeferredKeepAlive(
-      const Duration(milliseconds: 56),
-      carPlayCoordinatorProvider,
-      label: 'carplay',
-    );
-    _scheduleDeferredKeepAlive(
       const Duration(milliseconds: 64),
       homeWidgetCoordinatorProvider,
       label: 'home-widget',
@@ -1070,10 +1064,15 @@ class AppStartupFlow extends _$AppStartupFlow {
     if (_started) return;
     _started = true;
     state = const AsyncValue<void>.data(null);
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (!ref.mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!ref.mounted) return;
+        _activate();
+      });
+    } else {
       _activate();
-    });
+    }
   }
 
   @visibleForTesting
@@ -1422,9 +1421,6 @@ final silentLoginCoordinatorProvider = Provider<void>((ref) {
 ///
 /// Rationale: Socket.IO does not replay historical events. If the app was suspended,
 /// we may miss updates. On resume, invalidate conversations to reconcile state.
-///
-/// Follows the app, not Flutter's view: a native screen over Flutter is
-/// neither a pause nor a resume (`CoverableAppLifecycle`).
 final foregroundRefreshProvider = Provider<void>((ref) {
   final changes = ref.watch(appLifecycleProvider).changes.listen((phase) {
     switch (phase) {

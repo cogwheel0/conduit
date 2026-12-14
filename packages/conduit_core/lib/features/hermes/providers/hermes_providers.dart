@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
-import 'package:riverpod/misc.dart' show Override;
+import 'package:riverpod/misc.dart' show Override, ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:synchronized/synchronized.dart';
 import 'package:uuid/uuid.dart';
@@ -44,6 +44,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart';
@@ -73,6 +74,8 @@ import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_cookie_registry.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
+
+part 'hermes_session_lists.dart';
 
 final class _HermesCredentialRollbackFailure implements Exception {
   const _HermesCredentialRollbackFailure({
@@ -259,6 +262,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     desktopAuthKind: profile.desktopAuthKind,
     desktopProfile: profile.desktopProfile,
     allowSelfSignedCertificates: profile.allowSelfSignedCertificates,
+    tailscaleRouting: profile.tailscaleRouting,
     plainHttpConsentOrigin: profile.plainHttpConsentOrigin,
     apiKey: secrets.apiKey,
     sessionKey: secrets.sessionKey,
@@ -322,11 +326,14 @@ class HermesConfigController extends Notifier<HermesConfig> {
   }
 
   Future<_HermesCredentialSnapshot> _readSecrets(String connectionId) async {
-    final apiKey = await _secure.getHermesApiKey(connectionId);
-    final sessionKey = await _secure.getHermesSessionKey(connectionId);
-    final desktopPayload = await _secure.getHermesDesktopCredentials(
-      connectionId,
-    );
+    final values = await Future.wait<String?>(<Future<String?>>[
+      _secure.getHermesApiKey(connectionId),
+      _secure.getHermesSessionKey(connectionId),
+      _secure.getHermesDesktopCredentials(connectionId),
+    ], eagerError: true);
+    final apiKey = values[0];
+    final sessionKey = values[1];
+    final desktopPayload = values[2];
     HermesDesktopCredentials? desktopCredentials;
     if (desktopPayload != null) {
       try {
@@ -776,6 +783,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     HermesDesktopAuthKind? desktopAuthKind,
     String? desktopProfile,
     bool? allowSelfSignedCertificates,
+    ServerTailscaleRouting? tailscaleRouting,
     String? plainHttpConsentOrigin,
     bool apiKeyChanged = false,
     String? apiKey,
@@ -826,6 +834,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
         desktopAuthKind: desktopAuthKind,
         desktopProfile: desktopProfile,
         allowSelfSignedCertificates: allowSelfSignedCertificates,
+        tailscaleRouting: tailscaleRouting,
         plainHttpConsentOrigin: plainHttpConsentOrigin,
         apiKeyChanged: apiKeyChanged,
         apiKey: apiKey,
@@ -847,6 +856,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     HermesDesktopAuthKind? desktopAuthKind,
     String? desktopProfile,
     bool? allowSelfSignedCertificates,
+    ServerTailscaleRouting? tailscaleRouting,
     String? plainHttpConsentOrigin,
     String? apiKey,
     String? sessionKey,
@@ -874,6 +884,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
         desktopAuthKind: desktopAuthKind,
         desktopProfile: desktopProfile,
         allowSelfSignedCertificates: allowSelfSignedCertificates,
+        tailscaleRouting: tailscaleRouting,
         plainHttpConsentOrigin: plainHttpConsentOrigin,
         apiKeyChanged: true,
         apiKey: apiKey,
@@ -896,6 +907,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     required HermesDesktopAuthKind? desktopAuthKind,
     required String? desktopProfile,
     required bool? allowSelfSignedCertificates,
+    ServerTailscaleRouting? tailscaleRouting,
     required String? plainHttpConsentOrigin,
     required bool apiKeyChanged,
     required String? apiKey,
@@ -946,6 +958,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     }
     final nextAllowSelfSigned =
         allowSelfSignedCertificates ?? previous.allowSelfSignedCertificates;
+    final nextTailscaleRouting = tailscaleRouting ?? previous.tailscaleRouting;
     // Credentials go over plain HTTP only with the user's consent for this
     // origin: the one given with this save, or one given before for it. A
     // new host or port needs a new one.
@@ -973,7 +986,8 @@ class HermesConfigController extends Notifier<HermesConfig> {
     // it is not an identity change, but active runs still hold the old
     // client and must be cancelled before the service rotates.
     final trustChanged =
-        nextAllowSelfSigned != previous.allowSelfSignedCertificates;
+        nextAllowSelfSigned != previous.allowSelfSignedCertificates ||
+        nextTailscaleRouting != previous.tailscaleRouting;
     final serviceWillRotate =
         target.runtime &&
         (previous.baseUrl != trimmedUrl || identityChanged || trustChanged);
@@ -1048,6 +1062,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
       desktopAuthKind: nextDesktopAuthKind,
       desktopProfile: nextDesktopProfile,
       allowSelfSignedCertificates: nextAllowSelfSigned,
+      tailscaleRouting: nextTailscaleRouting,
       plainHttpConsentOrigin: nextPlainHttpConsent,
       documentTrustPrincipalId: nextPrincipal,
       lastUsedAt: target.runtime
@@ -1194,9 +1209,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
             // As on the way in, the endpoint goes before the credentials
             // change, so neither a restart nor a concurrent read pairs the
             // replacement server with the restored credentials.
-            await _writeProfiles(
-              _replacing(nextProfile.copyWith(baseUrl: '')),
-            );
+            await _writeProfiles(_replacing(nextProfile.copyWith(baseUrl: '')));
             await _persistSecretsAtomically(
               connectionId: connectionId,
               previous: nextCredentials,
@@ -1357,129 +1370,130 @@ class HermesConfigController extends Notifier<HermesConfig> {
     }
   }
 
-  Future<void> _deleteConnection(String connectionId) =>
-      _serializeMutation(() async {
-        await _secretsHydration;
-        _throwIfSecretsUnavailable();
-        final target = _profile(connectionId);
-        if (target == null) return;
-        final remaining = [
-          for (final profile in _profiles)
-            if (profile.id != connectionId) profile,
-        ];
-        final wasActive = state.connectionId == connectionId;
+  Future<void> _deleteConnection(String connectionId) => _serializeMutation(
+    () async {
+      await _secretsHydration;
+      _throwIfSecretsUnavailable();
+      final target = _profile(connectionId);
+      if (target == null) return;
+      final remaining = [
+        for (final profile in _profiles)
+          if (profile.id != connectionId) profile,
+      ];
+      final wasActive = state.connectionId == connectionId;
 
-        Future<void> commit() async {
-          // Reads that can fail come first, so such a failure changes
-          // nothing.
-          HermesConnectionProfile? replacement;
-          var replacementSecrets = const _HermesCredentialSnapshot();
-          if (wasActive) {
-            replacement = _mostRecentlyUsed(remaining);
-            if (replacement != null) {
-              replacementSecrets = await _readSecrets(replacement.id);
-            }
+      Future<void> commit() async {
+        // Reads that can fail come first, so such a failure changes
+        // nothing.
+        HermesConnectionProfile? replacement;
+        var replacementSecrets = const _HermesCredentialSnapshot();
+        if (wasActive) {
+          replacement = _mostRecentlyUsed(remaining);
+          if (replacement != null) {
+            replacementSecrets = await _readSecrets(replacement.id);
           }
-          final kept = _profiles;
-          // The connection survives, so keep it the active one as well.
-          Future<void> keepActive() async {
-            if (!wasActive) return;
+        }
+        final kept = _profiles;
+        // The connection survives, so keep it the active one as well.
+        Future<void> keepActive() async {
+          if (!wasActive) return;
+          try {
+            await HermesConnectionStore.writeActiveId(connectionId);
+          } catch (error) {
+            DebugLogger.warning(
+              'active-connection-restore-failed',
+              scope: 'hermes/connections',
+              data: {'errorType': error.runtimeType.toString()},
+            );
+          }
+        }
+
+        // Moves the runtime off the deleted connection.
+        void leaveDeleted() {
+          if (!wasActive) return;
+          if (replacement == null) {
+            state = HermesConfig(enabled: state.enabled);
+            _releaseRuntimeSession();
+            ref.read(hermesConnectionGenerationProvider.notifier).bump();
+          } else {
+            _activateRuntime(replacement, replacementSecrets);
+          }
+        }
+
+        if (wasActive) {
+          // Repoint the runtime first: an active id must never name a
+          // profile that is gone, and if the document write below fails the
+          // deleted connection is simply no longer active.
+          await HermesConnectionStore.writeActiveId(replacement?.id);
+        }
+        try {
+          await _writeProfiles(remaining);
+        } catch (_) {
+          await keepActive();
+          rethrow;
+        }
+        // Cleared once the connection is gone from the list, so a write that
+        // fails above leaves it signed in to its dashboard. A clear that
+        // fails puts the connection back, still signed in, rather than
+        // report a deletion that left its dashboard session behind. A
+        // connection sharing the origin still uses that session.
+        if (connectionOrigin(target.baseUrl) != null &&
+            !_originSharedByAnotherConnection(target.baseUrl, connectionId)) {
+          Object? clearError;
+          StackTrace? clearStackTrace;
+          var cleared = false;
+          try {
+            cleared = await _clearDashboardCookies(
+              target.baseUrl,
+              () async =>
+                  (await _readSecrets(target.id)).desktop?.accessHeaders ??
+                  const {},
+            );
+          } catch (error, stackTrace) {
+            clearError = error;
+            clearStackTrace = stackTrace;
+          }
+          if (!cleared) {
+            var restored = false;
             try {
-              await HermesConnectionStore.writeActiveId(connectionId);
+              await _writeProfiles(kept);
+              restored = true;
             } catch (error) {
               DebugLogger.warning(
-                'active-connection-restore-failed',
+                'deleted-connection-restore-failed',
                 scope: 'hermes/connections',
                 data: {'errorType': error.runtimeType.toString()},
               );
             }
-          }
-
-          // Moves the runtime off the deleted connection.
-          void leaveDeleted() {
-            if (!wasActive) return;
-            if (replacement == null) {
-              state = HermesConfig(enabled: state.enabled);
-              _releaseRuntimeSession();
-              ref.read(hermesConnectionGenerationProvider.notifier).bump();
+            if (restored) {
+              await keepActive();
             } else {
-              _activateRuntime(replacement, replacementSecrets);
+              // It stays deleted, so nothing may go on using it: the active
+              // id already names its replacement.
+              leaveDeleted();
+              await _discardConnectionData(target);
             }
-          }
-
-          if (wasActive) {
-            // Repoint the runtime first: an active id must never name a
-            // profile that is gone, and if the document write below fails the
-            // deleted connection is simply no longer active.
-            await HermesConnectionStore.writeActiveId(replacement?.id);
-          }
-          try {
-            await _writeProfiles(remaining);
-          } catch (_) {
-            await keepActive();
-            rethrow;
-          }
-          // Cleared once the connection is gone from the list, so a write that
-          // fails above leaves it signed in to its dashboard. A clear that
-          // fails puts the connection back, still signed in, rather than
-          // report a deletion that left its dashboard session behind. A
-          // connection sharing the origin still uses that session.
-          if (connectionOrigin(target.baseUrl) != null &&
-              !_originSharedByAnotherConnection(target.baseUrl, connectionId)) {
-            Object? clearError;
-            StackTrace? clearStackTrace;
-            var cleared = false;
-            try {
-              cleared = await _clearDashboardCookies(
-                target.baseUrl,
-                () async =>
-                    (await _readSecrets(target.id)).desktop?.accessHeaders ??
-                    const {},
-              );
-            } catch (error, stackTrace) {
-              clearError = error;
-              clearStackTrace = stackTrace;
+            if (clearError != null) {
+              Error.throwWithStackTrace(clearError, clearStackTrace!);
             }
-            if (!cleared) {
-              var restored = false;
-              try {
-                await _writeProfiles(kept);
-                restored = true;
-              } catch (error) {
-                DebugLogger.warning(
-                  'deleted-connection-restore-failed',
-                  scope: 'hermes/connections',
-                  data: {'errorType': error.runtimeType.toString()},
-                );
-              }
-              if (restored) {
-                await keepActive();
-              } else {
-                // It stays deleted, so nothing may go on using it: the active
-                // id already names its replacement.
-                leaveDeleted();
-                await _discardConnectionData(target);
-              }
-              if (clearError != null) {
-                Error.throwWithStackTrace(clearError, clearStackTrace!);
-              }
-              throw StateError('Hermes dashboard cookies could not be cleared.');
-            }
+            throw StateError('Hermes dashboard cookies could not be cleared.');
           }
-          leaveDeleted();
-          DebugLogger.log('connection-deleted', scope: 'hermes/connections');
-          await _discardConnectionData(target);
         }
+        leaveDeleted();
+        DebugLogger.log('connection-deleted', scope: 'hermes/connections');
+        await _discardConnectionData(target);
+      }
 
-        if (wasActive) {
-          await _withRunAdmissionBlocked(() async {
-            await _cancelActiveRuns();
-            await commit();
-          });
-        } else {
+      if (wasActive) {
+        await _withRunAdmissionBlocked(() async {
+          await _cancelActiveRuns();
           await commit();
-        }
-      });
+        });
+      } else {
+        await commit();
+      }
+    },
+  );
 
   /// Best-effort cleanup once a deleted profile is gone from the document.
   /// Leftovers are unreachable: ids are never reused and a full sign-out wipes
@@ -1509,10 +1523,9 @@ class HermesConfigController extends Notifier<HermesConfig> {
       );
       await attempt(
         'deleted-connection-session-binding-cleanup-failed',
-        () =>
-            HermesMixedSessionBindingTrustStore.forgetConnectionIdentity(
-              identity,
-            ),
+        () => HermesMixedSessionBindingTrustStore.forgetConnectionIdentity(
+          identity,
+        ),
       );
       await attempt(
         'deleted-connection-copied-history-cleanup-failed',
@@ -1549,7 +1562,11 @@ class HermesConfigController extends Notifier<HermesConfig> {
     _releaseRuntimeSession();
     // The selected model follows through its own listener on the active
     // connection (see SelectedModel.build); reading it here would be circular.
-    state = _configForProfile(profile, enabled: state.enabled, secrets: secrets);
+    state = _configForProfile(
+      profile,
+      enabled: state.enabled,
+      secrets: secrets,
+    );
     ref.read(hermesConnectionGenerationProvider.notifier).bump();
   }
 
@@ -1568,7 +1585,8 @@ class HermesConfigController extends Notifier<HermesConfig> {
     for (final profile in profiles) {
       final used = profile.lastUsedAt;
       final bestUsed = best?.lastUsedAt;
-      if (best == null || (used != null && (bestUsed == null || used.isAfter(bestUsed)))) {
+      if (best == null ||
+          (used != null && (bestUsed == null || used.isAfter(bestUsed)))) {
         best = profile;
       }
     }
@@ -1674,7 +1692,9 @@ class HermesConfigController extends Notifier<HermesConfig> {
   }
 
   void _publishConnections() {
-    if (ref.mounted) ref.read(hermesConnectionsRevisionProvider.notifier).bump();
+    if (ref.mounted) {
+      ref.read(hermesConnectionsRevisionProvider.notifier).bump();
+    }
   }
 
   /// Rejects new config writes, drains already-queued writes, and revokes
@@ -2109,6 +2129,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
       desktopAuthKind: desktopAuthKind ?? state.desktopAuthKind,
       desktopProfile: desktopProfile ?? state.desktopProfile,
       allowSelfSignedCertificates: state.allowSelfSignedCertificates,
+      tailscaleRouting: state.tailscaleRouting,
       plainHttpConsentOrigin: state.plainHttpConsentOrigin,
       apiKey: identical(apiKey, _keep) ? state.apiKey : apiKey,
       sessionKey: identical(sessionKey, _keep) ? state.sessionKey : sessionKey,
@@ -2184,29 +2205,32 @@ final hostHermesDashboardBridgeFactoryProvider =
 /// The host's WebView-backed dashboard sign-out, if it has one. It signs a
 /// session out from the gateway's own page, so Hermes deletes exactly its
 /// own cookies; [CookieJarPort] can delete only the cookies on record.
-final hostHermesDashboardSignOutProvider =
-    Provider<HermesDashboardSignOut?>((ref) => null);
+final hostHermesDashboardSignOutProvider = Provider<HermesDashboardSignOut?>(
+  (ref) => null,
+);
 
 /// Asks the user whether to switch to the saved Hermes connection named
 /// [connectionName]. Resolves false when declined or when nobody can be asked.
-typedef HermesConnectionSwitchPrompt =
-    Future<bool> Function(String connectionName);
+typedef HermesConnectionSwitchPrompt = Future<bool> Function(
+  String connectionName,
+);
 
 /// Offered before continuing a mixed chat whose Hermes session belongs to an
 /// inactive saved connection. The core cannot localize the question, so the
 /// host binds it (through its UI request port); the default declines, which
 /// keeps starting a new session on the active connection.
 final hermesConnectionSwitchPromptProvider =
-    Provider<HermesConnectionSwitchPrompt>((ref) => (_) async => false);
+    Provider<HermesConnectionSwitchPrompt>(
+      (ref) =>
+          (_) async => false,
+    );
 
 /// Called before a saved Hermes connection is deleted, while its address
 /// and secrets still work. The host removes what the core cannot name, such
 /// as the notifications posted for it. Bounded by the caller, which goes on
 /// with the deletion whatever this does.
 final hostHermesConnectionRemovingProvider =
-    Provider<Future<void> Function(String connectionId)>(
-      (ref) => (_) async {},
-    );
+    Provider<Future<void> Function(String connectionId)>((ref) => (_) async {});
 
 /// Asked when Hermes holds a model switch for the user's confirmation (a
 /// pricier, data-sharing or smaller-context model). The core cannot
@@ -2247,7 +2271,8 @@ final hermesConnectionsProvider = Provider<List<HermesConnectionProfile>>((
 
 /// Id of the active saved connection, or null when none is saved.
 final hermesActiveConnectionIdProvider = Provider<String?>(
-  (ref) => ref.watch(hermesConfigProvider.select((config) => config.connectionId)),
+  (ref) =>
+      ref.watch(hermesConfigProvider.select((config) => config.connectionId)),
 );
 
 /// Display name of the active saved connection, or null when none is saved.
@@ -2335,6 +2360,7 @@ final hermesApiServiceProvider = Provider<HermesBackendService?>((ref) {
         config.desktopAuthKind,
         config.desktopProfile,
         config.allowSelfSignedCertificates,
+        config.tailscaleRouting,
         config.plainHttpConsentOrigin,
         config.isUsable,
       ),
@@ -2634,15 +2660,196 @@ final hermesUnsettledRunsProvider =
       HermesUnsettledRuns.new,
     );
 
-/// Invalidates asynchronous Hermes-session opens whenever navigation changes.
+/// Invalidates asynchronous Hermes-session opens whenever navigation changes,
+/// cancelling any in-flight open request so switching sessions drops stale
+/// network reads immediately.
 class HermesSessionNavigationEpoch extends Notifier<int> {
+  CancelToken? _activeOpenCancelToken;
+
   @override
-  int build() => 0;
+  int build() {
+    ref.onDispose(() {
+      _cancelActiveOpen();
+    });
+    return 0;
+  }
+
+  void _cancelActiveOpen() {
+    final token = _activeOpenCancelToken;
+    _activeOpenCancelToken = null;
+    if (token != null && !token.isCancelled) {
+      token.cancel('Hermes session navigation superseded');
+    }
+  }
 
   int bump() {
+    _cancelActiveOpen();
     state++;
     return state;
   }
+
+  /// Starts a cancellable open attempt for the current epoch. Any earlier
+  /// in-flight open is cancelled first.
+  ({int epoch, CancelToken cancelToken}) beginOpen() {
+    _cancelActiveOpen();
+    state++;
+    final token = CancelToken();
+    _activeOpenCancelToken = token;
+    return (epoch: state, cancelToken: token);
+  }
+
+  void finishOpen(CancelToken token) {
+    if (identical(_activeOpenCancelToken, token)) {
+      _activeOpenCancelToken = null;
+    }
+  }
+
+  /// Whether an open is still in flight: its tile shows the loading state
+  /// until the last one ends, however many took over from it.
+  bool get openInFlight => _activeOpenCancelToken != null;
+}
+
+/// The Hermes session id currently loading for navigation, if any.
+class HermesOpeningSessionId extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void set(String? sessionId) {
+    if (state != sessionId) state = sessionId;
+  }
+}
+
+/// Tail-first paging state for the active Hermes session on screen.
+final class HermesTranscriptPagingState {
+  const HermesTranscriptPagingState({
+    required this.sessionId,
+    required this.loadedRaw,
+    required this.hasOlder,
+    this.nextOffset,
+    this.nextCursor,
+    this.honoredLatest = false,
+    this.byCursor = false,
+    this.isLoadingOlder = false,
+    this.olderRequest,
+  });
+
+  final String sessionId;
+  final List<Map<String, dynamic>> loadedRaw;
+  final bool hasOlder;
+  final int? nextOffset;
+  final String? nextCursor;
+  final bool honoredLatest;
+
+  /// Whether the window pages by cursor (a Bot Chat), even once no cursor
+  /// is left ([HermesTranscriptPage.byCursor]).
+  final bool byCursor;
+  final bool isLoadingOlder;
+
+  /// The older-page read the spinner belongs to: a read that started before
+  /// the window moved still finishes, and only its own spinner is its to end.
+  final int? olderRequest;
+
+  HermesTranscriptPagingState copyWith({
+    List<Map<String, dynamic>>? loadedRaw,
+    bool? hasOlder,
+    int? nextOffset,
+    bool clearNextOffset = false,
+    String? nextCursor,
+    bool clearNextCursor = false,
+    bool? honoredLatest,
+    bool? isLoadingOlder,
+    int? olderRequest,
+    bool clearOlderRequest = false,
+  }) => HermesTranscriptPagingState(
+    sessionId: sessionId,
+    loadedRaw: loadedRaw ?? this.loadedRaw,
+    hasOlder: hasOlder ?? this.hasOlder,
+    nextOffset: clearNextOffset ? null : (nextOffset ?? this.nextOffset),
+    nextCursor: clearNextCursor ? null : (nextCursor ?? this.nextCursor),
+    honoredLatest: honoredLatest ?? this.honoredLatest,
+    byCursor: byCursor,
+    isLoadingOlder: isLoadingOlder ?? this.isLoadingOlder,
+    olderRequest: clearOlderRequest ? null : (olderRequest ?? this.olderRequest),
+  );
+}
+
+/// [paging] with [removedRows] rows that an undo took off the chat's end
+/// shifted out of its window: the next older page then starts where the chat
+/// now ends, rather than past rows this chat never showed.
+HermesTranscriptPagingState? shiftHermesPagingAfterUndo(
+  HermesTranscriptPagingState? paging, {
+  required String sessionId,
+  required Set<int> removedRowIds,
+}) {
+  if (paging == null ||
+      paging.sessionId != sessionId ||
+      removedRowIds.isEmpty ||
+      !paging.honoredLatest) {
+    return paging;
+  }
+  // Only the rows this window holds leave it; an undone turn that grew past
+  // the window's end was never part of it, and dropping rows for it would
+  // empty a window that still starts where it did.
+  final loaded = <Map<String, dynamic>>[
+    for (final row in paging.loadedRaw)
+      if (!removedRowIds.contains(hermesTranscriptRowId(row))) row,
+  ];
+  // An undo takes the newest turn, so every removed row stood nearer the end
+  // than this window's oldest row and counts against its offset.
+  final nextOffset = paging.nextOffset;
+  return HermesTranscriptPagingState(
+    sessionId: sessionId,
+    loadedRaw: loaded,
+    hasOlder: paging.hasOlder,
+    nextOffset: nextOffset == null
+        ? null
+        : (nextOffset - removedRowIds.length).clamp(0, nextOffset),
+    nextCursor: paging.nextCursor,
+    honoredLatest: paging.honoredLatest,
+    byCursor: paging.byCursor,
+    isLoadingOlder: paging.isLoadingOlder,
+    olderRequest: paging.olderRequest,
+  );
+}
+
+class HermesTranscriptPaging extends Notifier<HermesTranscriptPagingState?> {
+  @override
+  HermesTranscriptPagingState? build() => null;
+
+  void set(HermesTranscriptPagingState? next) {
+    state = next;
+  }
+
+  void clear() {
+    if (state != null) state = null;
+  }
+
+  /// Starts an older-page read for [sessionId] and answers a token naming it:
+  /// the spinner a read ends is the one it set, even when the window moved in
+  /// the meantime.
+  int beginLoadingOlder(String sessionId) {
+    final current = state;
+    final token = ++_olderRequests;
+    if (current != null && current.sessionId == sessionId) {
+      state = current.copyWith(isLoadingOlder: true, olderRequest: token);
+    }
+    return token;
+  }
+
+  /// Ends an older-page read's spinner for [sessionId], leaving a newer read's
+  /// alone. Safe to call after the widget that started the read has gone.
+  void clearLoadingOlder(String sessionId, {int? request}) {
+    final current = state;
+    if (current == null ||
+        current.sessionId != sessionId ||
+        !current.isLoadingOlder ||
+        (request != null && current.olderRequest != request)) {
+      return;
+    }
+    state = current.copyWith(isLoadingOlder: false, clearOlderRequest: true);
+  }
+
+  int _olderRequests = 0;
 }
 
 /// Earlier messages of REST copies of other apps' chats, saved on this device.
@@ -2655,6 +2862,16 @@ final hermesSessionNavigationEpochProvider =
       HermesSessionNavigationEpoch.new,
     );
 
+final hermesOpeningSessionIdProvider =
+    NotifierProvider<HermesOpeningSessionId, String?>(
+      HermesOpeningSessionId.new,
+    );
+
+final hermesTranscriptPagingProvider =
+    NotifierProvider<HermesTranscriptPaging, HermesTranscriptPagingState?>(
+      HermesTranscriptPaging.new,
+    );
+
 /// This library's share of a chat session scope (`ChatSessionScope` in the
 /// chat library): the Hermes state that belongs to the chat on screen rather
 /// than to the connection. The connection, its service, sessions list and
@@ -2663,6 +2880,8 @@ List<Override> chatSessionScopedHermesOverrides() => <Override>[
   hermesSessionNavigationEpochProvider.overrideWith(
     HermesSessionNavigationEpoch.new,
   ),
+  hermesOpeningSessionIdProvider.overrideWith(HermesOpeningSessionId.new),
+  hermesTranscriptPagingProvider.overrideWith(HermesTranscriptPaging.new),
   hermesActiveSessionProvider.overrideWith(HermesActiveSession.new),
   hermesFastTierSelectionProvider.overrideWith(HermesFastTierSelection.new),
   hermesDesktopTurnStateProvider.overrideWith(_hermesDesktopTurnState),
@@ -2781,10 +3000,14 @@ void _noteHermesSessionTitle(
 /// Keeps the session list and the open chat on each title [service] hears
 /// Hermes give a session, for as long as [ref] lives.
 void followHermesSessionTitles(Ref ref, HermesDesktopApiService service) {
+  // Through the container: the list and the chat's messages depend on the
+  // service [ref] provides, and Riverpod refuses a provider reaching its own
+  // dependents. These are one-off commands, not dependencies.
+  final container = ref.container;
   final titles = service.sessionTitleChanges.listen((change) {
     _noteHermesSessionTitle(service, change.sessionId, change.title);
-    ref.invalidate(hermesSessionsProvider);
-    adoptHermesSessionTitle(ref, change.sessionId, change.title);
+    container.invalidate(hermesSessionsProvider);
+    _adoptHermesSessionTitle(container.read, change.sessionId, change.title);
   });
   ref.onDispose(titles.cancel);
 }
@@ -2792,10 +3015,17 @@ void followHermesSessionTitles(Ref ref, HermesDesktopApiService service) {
 /// Gives the open Hermes chat of session [sessionId] the title Hermes has
 /// for it: Hermes's title wins, as Hermes Desktop shows it, and a rename
 /// made here reaches Hermes first. A Bot Chat keeps its bot's name.
-void adoptHermesSessionTitle(Ref ref, String sessionId, String title) {
+void adoptHermesSessionTitle(Ref ref, String sessionId, String title) =>
+    _adoptHermesSessionTitle(ref.read, sessionId, title);
+
+void _adoptHermesSessionTitle(
+  T Function<T>(ProviderListenable<T> provider) read,
+  String sessionId,
+  String title,
+) {
   final adopted = title.trim();
   if (adopted.isEmpty || adopted == kHermesUntitledSessionTitle) return;
-  final active = ref.read(activeConversationProvider);
+  final active = read(activeConversationProvider);
   if (active == null ||
       !isNativeHermesConversation(active) ||
       active.metadata['hermesSessionId'] != sessionId ||
@@ -2806,18 +3036,16 @@ void adoptHermesSessionTitle(Ref ref, String sessionId, String title) {
   // The shown messages, not the chat's last snapshot of them: a same-chat
   // update takes its messages as the transcript, and a reply may be
   // streaming.
-  final shown = ref.read(chatMessagesProvider);
-  ref
-      .read(activeConversationProvider.notifier)
-      .set(
-        inheritNativeHermesConversationProvenance(
-          active,
-          active.copyWith(
-            title: adopted,
-            messages: shown.isEmpty ? active.messages : shown,
-          ),
-        ),
-      );
+  final shown = read(chatMessagesProvider);
+  read(activeConversationProvider.notifier).set(
+    inheritNativeHermesConversationProvenance(
+      active,
+      active.copyWith(
+        title: adopted,
+        messages: shown.isEmpty ? active.messages : shown,
+      ),
+    ),
+  );
 }
 
 /// [raw] session rows as summaries, newest first. Rows without an id go.
@@ -2829,9 +3057,8 @@ List<HermesSessionSummary> _hermesSessionSummaries(
 
 List<HermesSessionSummary> _newestFirst(List<HermesSessionSummary> sessions) {
   final epoch = DateTime.fromMillisecondsSinceEpoch(0);
-  return sessions..sort(
-    (a, b) => (b.updatedAt ?? epoch).compareTo(a.updatedAt ?? epoch),
-  );
+  return sessions
+    ..sort((a, b) => (b.updatedAt ?? epoch).compareTo(a.updatedAt ?? epoch));
 }
 
 /// The user's Hermes sessions (server-side transcripts), newest first.
@@ -2917,6 +3144,9 @@ class HermesSessionsController
         !identical(ref.read(hermesApiServiceProvider), service)) {
       return;
     }
+    // An archived or hidden session is in another list: read it again.
+    ref.invalidate(hermesArchivedSessionsProvider);
+    ref.invalidate(hermesHiddenSessionsProvider);
     final current = state.asData?.value;
     if (current == null) return;
     state = AsyncData(
@@ -3552,6 +3782,9 @@ class HermesSessionsController
     if (configController.sessionActionAdmissionIsCurrent(admission) &&
         identical(ref.read(hermesApiServiceProvider), service)) {
       adoptHermesSessionTitle(ref, id, title);
+      // An archived or hidden session's title is in another list.
+      ref.invalidate(hermesArchivedSessionsProvider);
+      ref.invalidate(hermesHiddenSessionsProvider);
       ref.invalidateSelf();
     }
   }
@@ -3648,9 +3881,16 @@ class HermesSessionsController
   }
 }
 
+// Riverpod's default retry, and the daemon's on a dropped connection, read
+// a list ten more times over 38 s while a pull, or a first load, waits on
+// the last: a stopped gateway took that long to say so. A pull, and each
+// change that invalidates the list, is the retry.
+Duration? _doNotRetryHermesListRead(int retryCount, Object error) => null;
+
 final hermesSessionsProvider =
     AsyncNotifierProvider<HermesSessionsController, List<HermesSessionSummary>>(
       HermesSessionsController.new,
+      retry: _doNotRetryHermesListRead,
     );
 
 /// How many set-aside chats are looked up at once on a server that cannot
@@ -3741,9 +3981,8 @@ Future<List<HermesSessionSummary>> _hermesSetAsideSessions(
     start += _kHermesSetAsideLookupConcurrency
   ) {
     final batch = await Future.wait([
-      for (final record in records.skip(start).take(
-        _kHermesSetAsideLookupConcurrency,
-      ))
+      for (final record
+          in records.skip(start).take(_kHermesSetAsideLookupConcurrency))
         lookUp(record),
     ]);
     sessions.addAll(batch.nonNulls);
@@ -3758,18 +3997,8 @@ final hermesArchivedSessionsProvider =
     FutureProvider<List<HermesSessionSummary>>((ref) async {
       final service = ref.watch(hermesApiServiceProvider);
       if (service == null) return const [];
-      final raw = await service.listArchivedSessions();
-      if (raw == null) {
-        return _hermesListedBy(
-          service,
-          await _hermesSetAsideSessions(service, HermesSetAsideKind.archived),
-        );
-      }
-      return _hermesListedBy(service, [
-        for (final session in _hermesSessionSummaries(raw))
-          if (session.archived && !session.hidden) session,
-      ]);
-    });
+      return hermesArchivedSessionsListedBy(service);
+    }, retry: _doNotRetryHermesListRead);
 
 /// Hermes sessions hidden from this device that are still hidden, newest
 /// first. Hermes lists no hidden sessions (Bot Mode keeps its own chats

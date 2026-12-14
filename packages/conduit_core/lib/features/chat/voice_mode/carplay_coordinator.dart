@@ -20,6 +20,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_mode_controller.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 /// Answers one call from the CarPlay scene. The reply is the payload the
@@ -71,6 +72,7 @@ final class CarPlayCoordinator {
   final CarPlayBridgePort _bridge;
   bool _startedByCarPlay = false;
   bool _sceneConnected = false;
+  bool _voiceListenerAttached = false;
   int _sceneGeneration = 0;
   Completer<void>? _sceneDisconnectSignal;
   String? _lastSentStateKey;
@@ -78,19 +80,32 @@ final class CarPlayCoordinator {
   void initialize() {
     _bridge.setCallHandler(handleCall);
     unawaited(_notifyNativeReady());
-    _ref.listen<ChatVoiceModeSnapshot>(
-      chatVoiceModeControllerProvider,
-      (_, next) => unawaited(_sendSnapshot(next)),
-      fireImmediately: true,
-    );
+    // Defer subscribing to chatVoiceModeControllerProvider (which pulls the
+    // chat, database, API, socket, and Hermes provider graph) until after the
+    // first frame renders, unless a CarPlay scene call arrives first.
+    _ref.read(postFrameSchedulerProvider).runAfterCurrentFrame(() {
+      if (!_ref.mounted) return;
+      _ensureVoiceListenerAttached();
+    });
     _ref.onDispose(() {
       _bridge.setCallHandler(null);
     });
   }
 
+  void _ensureVoiceListenerAttached() {
+    if (_voiceListenerAttached || !_ref.mounted) return;
+    _voiceListenerAttached = true;
+    _ref.listen<ChatVoiceModeSnapshot>(
+      chatVoiceModeControllerProvider,
+      (_, next) => unawaited(_sendSnapshot(next)),
+      fireImmediately: true,
+    );
+  }
+
   /// Answers one call from the scene. Never throws: a failure is a
   /// `success: false` reply the template shows as unavailable.
   Future<Map<String, Object?>> handleCall(String method) async {
+    _ensureVoiceListenerAttached();
     try {
       switch (method) {
         case 'carPlaySceneDidConnect':
@@ -264,7 +279,9 @@ final class CarPlayCoordinator {
       try {
         await _bridge.invoke('carPlayDartReady');
         _lastSentStateKey = null;
-        await _sendSnapshot(_ref.read(chatVoiceModeControllerProvider));
+        if (_voiceListenerAttached && _ref.mounted) {
+          await _sendSnapshot(_ref.read(chatVoiceModeControllerProvider));
+        }
         return;
       } on CarPlayBridgeUnavailable {
         await Future<void>.delayed(const Duration(milliseconds: 100));

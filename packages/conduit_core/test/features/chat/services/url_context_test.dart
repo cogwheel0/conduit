@@ -42,6 +42,79 @@ class _RetrievalApi extends ApiService {
 }
 
 void main() {
+  group('attachUrlContext', () {
+    UrlContext page(String content, {bool youtube = false}) => (
+      youtube: youtube,
+      url: 'https://tides.example.test',
+      displayName: 'Tides',
+      content: content,
+      collectionName: null,
+    );
+
+    test('an owner that changed while the page was read is said, whatever '
+        'the read answered', () async {
+      for (final read in <Future<UrlContext> Function(String)>[
+        (_) async => page(''),
+        (_) async => page('', youtube: true),
+        (_) async => throw StateError('offline'),
+        (_) async => page('High water at 06:10.'),
+      ]) {
+        var current = true;
+        final attached = <String>[];
+        final refusal = await attachUrlContext(
+          'https://tides.example.test',
+          ownerIsCurrent: () => current,
+          read: (url) {
+            current = false;
+            return read(url);
+          },
+          attach: (page) => attached.add(page.content),
+        );
+        check(refusal).equals(UrlContextRefusal.ownerChanged);
+        check(attached).isEmpty();
+      }
+    });
+
+    test('with the owner still showing, each outcome is its own', () async {
+      Future<UrlContextRefusal?> attach(
+        String url,
+        Future<UrlContext> Function(String)? read, {
+        List<String>? into,
+      }) => attachUrlContext(
+        url,
+        ownerIsCurrent: () => true,
+        read: read,
+        attach: (page) => into?.add(page.content),
+      );
+      final attached = <String>[];
+      check(
+        await attach(' https://tides.example.test ', (url) async {
+          check(url).equals('https://tides.example.test');
+          return page('High water at 06:10.');
+        }, into: attached),
+      ).isNull();
+      check(attached).deepEquals(['High water at 06:10.']);
+      check(await attach('tides', (_) async => page('x')))
+          .equals(UrlContextRefusal.invalidUrl);
+      check(await attach('https://tides.example.test', null))
+          .equals(UrlContextRefusal.failed);
+      check(await attach('https://tides.example.test', (_) async => page('')))
+          .equals(UrlContextRefusal.noReadableContent);
+      check(
+        await attach(
+          'https://youtu.be/x',
+          (_) async => page('', youtube: true),
+        ),
+      ).equals(UrlContextRefusal.noTranscript);
+      check(
+        await attach(
+          'https://tides.example.test',
+          (_) async => throw StateError('offline'),
+        ),
+      ).equals(UrlContextRefusal.failed);
+    });
+  });
+
   test('a YouTube address is read for its transcript, any other page for '
       'its text', () async {
     check(isYoutubeUrl('https://youtu.be/abc')).isTrue();

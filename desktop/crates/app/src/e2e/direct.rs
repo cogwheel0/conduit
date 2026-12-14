@@ -193,7 +193,7 @@ pub(super) fn http_request(
 }
 
 /// The local Open WebUI's token for the seeded account.
-fn owui_token(url: &str, email: &str, password: &str) -> Option<String> {
+pub(super) fn owui_token(url: &str, email: &str, password: &str) -> Option<String> {
     let body = serde_json::json!({"email": email, "password": password}).to_string();
     let (status, text) = http_request(
         "POST",
@@ -352,6 +352,7 @@ pub(super) async fn reply_across_sign_in(
                 name: "Lab server".into(),
                 url,
                 allow_self_signed_certificates: false,
+                tailscale_routing: "auto".into(),
                 mtls_certificate_chain_pem: None,
                 mtls_certificate_label: None,
                 mtls_private_key_pem: None,

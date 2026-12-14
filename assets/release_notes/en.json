@@ -395,6 +395,37 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.4",
+      "title": "What's new",
+      "intro": "Hi! Open WebUI 0.14.0 is supported. Deleting a folder now keeps the chats and notes inside it, and signing out of one account no longer signs out the others. Long Hermes chats open on their newest messages, voice calls get a Stop Speaking button, and the app starts faster.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.14.0: the app works without a compatibility warning. Replies, Stop, titles, tags and checklists work with the server's new routes, scheduled tasks can be created and edited again, and a model's reply in a channel grows as it's written. Reply notifications need the latest Conduit Push function, which push settings offer your admin as an update. Subscribed calendars are read-only, as the server rules.",
+          "icon": "direct"
+        },
+        {
+          "text": "Folders and sharing: deleting a folder from the sidebar now keeps the chats and notes inside it, where before it deleted them on the server too. A chat written in a folder that was deleted before it was sent reaches the server outside any folder. Opened from the sidebar, the share sheet shows a chat's existing link, so Copy Link no longer updates it without saying so. Open WebUI chats get Duplicate Chat in their menus.",
+          "icon": "direct"
+        },
+        {
+          "text": "Accounts and memory: signing out clears the account from this device first, so switching accounts or adding a server meanwhile no longer signs out your other accounts, and the account you left stays signed out. Memory follows the server's default until you choose for yourself, and the Memory page says when the server has memories turned off instead of loading forever. A LibreChat account keeps its Chats tab when Hermes is also set up.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: long chats open on their newest messages, with Show earlier for older ones, and a Bot Chat with a long last turn opens without a long wait. Search in the Hermes tab now finds chats, and says when only titles can be searched. A reply that finishes while its chat opens shows up instead of Thinking… with Stop, and a gateway that can't be reached is reported at once. A connection that signs in through the dashboard can Switch to Sign In with Hermes without being deleted.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Voice: calls get a Stop Speaking button while the assistant speaks, and on Android, calls with server speech recognition keep listening after the first turn. Barge In is off with server speech recognition and says it needs on-device recognition. Android marks each device voice On device or Requires network, and a call says when Power saving mode may be blocking speech recognition.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chats: the app starts faster, and long answers need less processing while they stream and when they finish. A prompt you share or send from Shortcuts goes into the new chat instead of replacing another chat's draft. Direct connections wait up to 30 minutes for a slow local model to start answering. Text in the reasoning sheet (Thought for …) can be selected and copied. On iPhone, the attach panel is as tall as the keyboard and its rows stay readable, and on some iPhones, such as the 13 mini, the sidebar no longer leaves a gap beside your avatar. On Android, the profile button keeps opening Settings.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

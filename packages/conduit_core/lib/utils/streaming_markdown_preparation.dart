@@ -782,7 +782,12 @@ class StreamingMarkdownPreparationEngine {
         preparedOffset: basePreparedOffset,
       );
     }
-    if (!preparedTail.startsWith(preparedPrefixTail)) {
+    // The raw boundary can sit inside a fence the preprocessor closed or left
+    // open, which the tail prepared alone would count differently, so the
+    // prepared text must have a block boundary there too.
+    if (!preparedTail.startsWith(preparedPrefixTail) ||
+        !streamingMarkdownBlockBoundaries(preparedTail)
+            .contains(preparedPrefixTail.length)) {
       return _MarkdownPreparationCheckpoint(
         rawOffset: baseRawOffset,
         preparedOffset: basePreparedOffset,
@@ -833,6 +838,9 @@ int _lastSafeRawBoundary(String input) {
     return 0;
   }
 
+  // Streaming completion repairs the block after its last boundary, so a
+  // checkpoint must be one of its boundaries too.
+  final completionBoundaries = streamingMarkdownBlockBoundaries(input).toSet();
   var openTicks = 0;
   var detailsDepth = 0;
   var lastBoundary = 0;
@@ -876,10 +884,13 @@ int _lastSafeRawBoundary(String input) {
     final endsWithNewline = newline != -1;
     if (endsWithNewline &&
         line.trim().isEmpty &&
-        openTicks == 0 &&
-        detailsDepth == 0 &&
-        !lower.contains('<details')) {
-      lastBoundary = newline + 1;
+        completionBoundaries.contains(newline + 1)) {
+      // No fence is open at a completion boundary and no code span crosses
+      // a blank line, so a backtick still counted open here is a stray one.
+      openTicks = 0;
+      if (detailsDepth == 0 && !lower.contains('<details')) {
+        lastBoundary = newline + 1;
+      }
     }
     if (!endsWithNewline) break;
     lineStart = newline + 1;

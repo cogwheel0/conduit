@@ -5,10 +5,12 @@
 //! With a LibreChat account in charge, its memories instead
 //! ([`super::librechat_memories`]).
 
+use conduit_components::assets::IconName;
+use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::views::kit::{Button, Segment, Segmented, Switch, setting_row};
+use conduit_components::views::kit::{Button, Segment, Segmented, Switch};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
     AccountSettingsDto, AccountSettingsPatch, AppSettingsPatch, MemoryDto, MemoryEdit, MemoryList,
@@ -493,7 +495,10 @@ impl PersonalizationPane {
                 s.default_model
                     .is_none()
                     .then(|| l10n.auto_select_description().into()),
-                vec![setting_row(l10n.default_model(), None, default, cx).into_any_element()],
+                vec![
+                    settings_row(Some(IconName::Cpu), l10n.default_model(), None, default, cx)
+                        .into_any_element(),
+                ],
                 cx,
             )
             .into_any_element(),
@@ -609,7 +614,10 @@ impl PersonalizationPane {
                     }
                     .into(),
                 ),
-                vec![setting_row(l10n.memory_title(), None, toggle, cx).into_any_element()],
+                vec![
+                    settings_row(Some(IconName::Brain), l10n.memory_title(), None, toggle, cx)
+                        .into_any_element(),
+                ],
                 cx,
             )
             .into_any_element(),
@@ -657,7 +665,8 @@ impl PersonalizationPane {
                 }
             }));
             rows.push(
-                setting_row(
+                settings_row(
+                    None,
                     m.content.clone(),
                     Some(subtitle.into()),
                     div().flex().gap(px(6.)).child(edit).child(delete),
@@ -765,7 +774,7 @@ impl PersonalizationPane {
                 l10n.personalization_memory_type_user_description()
             };
             rows.push(
-                setting_row(l10n.memory_type_label(), Some(help.into()), kind, cx)
+                settings_row(None, l10n.memory_type_label(), Some(help.into()), kind, cx)
                     .into_any_element(),
             );
             rows.push(

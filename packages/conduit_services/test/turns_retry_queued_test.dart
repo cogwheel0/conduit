@@ -1,0 +1,268 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:conduit_core/database/app_database.dart' show AppDatabase;
+import 'package:conduit_core/database/database_provider.dart'
+    show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show openWebUiChatSettingsAccessProvider;
+import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
+import 'package:conduit_core/models/openwebui_chat_settings.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show isOnlineProvider;
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/queued_completions_service.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/fake_owui_auth_server.dart';
+import 'support/step_clock.dart';
+import 'support/window.dart';
+
+/// Whether the account may change a chat's parameters, as the test sets it.
+final class _Access extends Notifier<OpenWebUiChatSettingsAccess> {
+  @override
+  OpenWebUiChatSettingsAccess build() => OpenWebUiChatSettingsAccess.all;
+
+  void set(OpenWebUiChatSettingsAccess value) => state = value;
+}
+
+final _access = NotifierProvider<_Access, OpenWebUiChatSettingsAccess>(
+  _Access.new,
+);
+
+/// Retry Without Reasoning Effort on an answer waiting in the outbox, as the
+/// phone's answer takes it: the picker's effort and the chat's saved one go
+/// back to Automatic first, best effort, and the reply says whether they did.
+void main() {
+  late CoreRuntime runtime;
+  late FakeOwuiAuthServer owui;
+  late EventBus events;
+  late TurnsService turns;
+  late QueuedCompletionsService queued;
+  late StepClock clock;
+
+  const chatId = 'chat-heron';
+
+  setUp(() async {
+    final temporary = Directory.systemTemp.createTempSync('retry-queued');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    runtime = await startTestCore(
+      temporary,
+      overrides: [
+        openWebUiChatSettingsAccessProvider.overrideWith(
+          (ref) async => ref.watch(_access),
+        ),
+      ],
+    );
+    addTearDown(runtime.dispose);
+    owui =
+        await FakeOwuiAuthServer.start(
+            users: const {
+              'ada@example.com': (
+                id: 'user-ada',
+                name: 'Ada',
+                password: 'pw-ada',
+              ),
+            },
+          )
+          // Its id says it takes a reasoning effort, so it is sent the
+          // chat's saved one.
+          ..models = const ['gpt-5'];
+    addTearDown(owui.close);
+    events = EventBus();
+    final accounts = AccountsService(runtime.container, events: events);
+    addTearDown(accounts.dispose);
+    final auth = AuthService(runtime.container);
+    addTearDown(auth.dispose);
+    final added = await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Marsh', url: owui.url),
+        force: true,
+      ),
+    );
+    final accountId = added.accounts.activeAccountId!;
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    await runtime.container.read(activeServerProvider.future);
+    // As in turns_queue_test: a chat already on the server opens as the
+    // account's once its user is bound.
+    final storage = runtime.container.read(optimizedStorageServiceProvider);
+    final bound = Completer<void>();
+    final watch = runtime.container.listen<Object?>(
+      openWebUiCertifiedDatabaseServerProvider,
+      (_, _) => Future<void>.microtask(() async {
+        final registry = await storage.getOpenWebUiRegistryStrict();
+        if (registry.account(accountId)?.userId != null && !bound.isCompleted) {
+          bound.complete();
+        }
+      }),
+      fireImmediately: true,
+    );
+    addTearDown(watch.close);
+    await bound.future;
+    clock = StepClock();
+    queued = QueuedCompletionsService(runtime.container, events);
+    addTearDown(queued.dispose);
+    turns = TurnsService(
+      runtime.container,
+      events,
+      now: clock.now,
+      pause: clock.pause,
+      queued: queued,
+    );
+    addTearDown(turns.dispose);
+  });
+
+  /// Completes once [ok] holds: checked now, and after each event the
+  /// daemon sends, with the clock moving meanwhile.
+  Future<void> until(bool Function() ok) {
+    if (ok()) return Future<void>.value();
+    final done = Completer<void>();
+    late final void Function() untap;
+    untap = events.tap((_, _, _) {
+      if (done.isCompleted || !ok()) return;
+      done.complete();
+      scheduleMicrotask(untap);
+    });
+    return clock.during(done.future);
+  }
+
+  /// Sends into the chat while its server is away, with the picker and the
+  /// chat opted in to a high effort: the answer that waits in the outbox.
+  Future<String> queuedAnswer() async {
+    final chats = owui.chats..seed(chatId, userId: 'user-ada');
+    final completed = <String>[];
+    events.attach('probe', (envelope) {
+      if (envelope.event == ConduitEvents.turnCompleted) {
+        completed.add(TurnCompleted.fromJson(envelope.payload).messageId);
+      }
+    });
+    await clock.during(
+      turns.send(
+        const SendTurn(chatId: chatId, model: 'gpt-5', text: 'Herons?'),
+      ),
+    );
+    subscribeWindow(events, turns, 'probe', <String>[chatId]);
+    await until(() => completed.isNotEmpty);
+
+    final model = (await runtime.container.read(
+      modelsProvider.future,
+    )).singleWhere((model) => model.id == 'gpt-5');
+    await setReasoningEffortForModel(runtime.container.read, model, 'high');
+    final db = runtime.container.read(appDatabaseProvider)!;
+    await db.chatsDao.patchChatParamsWithOutbox(
+      chatId,
+      set: const <String, dynamic>{'reasoning_effort': 'high'},
+      updatedAt: 2,
+    );
+
+    chats.stopServer();
+    final sent = await clock.during(
+      turns.send(
+        const SendTurn(chatId: chatId, model: 'gpt-5', text: 'And egrets?'),
+      ),
+    );
+    await clock.during(
+      db.outboxDao
+          .watchChatQueuesWithCompletions(chatId: chatId)
+          .firstWhere((ops) => ops.any((op) => op.attempts > 0)),
+    );
+    runtime.reportNetwork(online: false);
+    await until(() => !runtime.container.read(isOnlineProvider));
+    expect(queued.isQueued(chatId, sent.assistantMessageId), isTrue);
+    return sent.assistantMessageId;
+  }
+
+  String pickNow() => reasoningEffortForModel(
+    runtime.container.read,
+    runtime.container
+        .read(modelsProvider)
+        .value!
+        .singleWhere((model) => model.id == 'gpt-5'),
+  );
+
+  Future<Object?> savedOnChat() async => (await runtime.container
+      .read(appDatabaseProvider)!
+      .chatsDao
+      .getChatParams(chatId))?['reasoning_effort'];
+
+  /// The effort the answer's own request will be sent again with.
+  Future<Object?> frozenInRequest(AppDatabase db, String answerId) async {
+    final ops = await db.outboxDao
+        .watchChatQueuesWithCompletions(chatId: chatId)
+        .first;
+    final op = ops.singleWhere(
+      (op) => (jsonDecode(op.payload) as Map)['assistantMessageId'] == answerId,
+    );
+    return ((jsonDecode(op.payload) as Map)['chatSettings']
+        as Map)['params']['reasoning_effort'];
+  }
+
+  test('Retry Without Reasoning Effort clears the picker\'s effort and the '
+      'chat\'s before it sends the answer again without one', () async {
+    final answerId = await queuedAnswer();
+    expect(pickNow(), 'high');
+    expect(await savedOnChat(), 'high');
+
+    final retried = await clock.during(
+      turns.retryQueued(
+        QueuedTurnRef(
+          chatId: chatId,
+          messageId: answerId,
+          withoutReasoningEffort: true,
+        ),
+      ),
+    );
+
+    expect(pickNow(), kAutomaticReasoningEffort);
+    expect(await savedOnChat(), isNull);
+    final db = runtime.container.read(appDatabaseProvider)!;
+    expect(await frozenInRequest(db, answerId), kAutomaticReasoningEffort);
+    expect(retried, const RetryQueuedResult());
+  });
+
+  test('a chat effort that cannot be cleared is said, and the answer is still '
+      'sent again without one', () async {
+    final answerId = await queuedAnswer();
+    runtime.container.read(_access.notifier).set(
+      OpenWebUiChatSettingsAccess.denied,
+    );
+
+    final retried = await clock.during(
+      turns.retryQueued(
+        QueuedTurnRef(
+          chatId: chatId,
+          messageId: answerId,
+          withoutReasoningEffort: true,
+        ),
+      ),
+    );
+
+    expect(pickNow(), kAutomaticReasoningEffort);
+    expect(await savedOnChat(), 'high');
+    final db = runtime.container.read(appDatabaseProvider)!;
+    expect(await frozenInRequest(db, answerId), kAutomaticReasoningEffort);
+    expect(retried, const RetryQueuedResult(effortCleared: false));
+  });
+
+  test('a plain Retry leaves both efforts as they are', () async {
+    final answerId = await queuedAnswer();
+
+    final retried = await clock.during(
+      turns.retryQueued(QueuedTurnRef(chatId: chatId, messageId: answerId)),
+    );
+
+    expect(pickNow(), 'high');
+    expect(await savedOnChat(), 'high');
+    expect(retried, const RetryQueuedResult());
+  });
+}

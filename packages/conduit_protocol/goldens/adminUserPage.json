@@ -13,7 +13,8 @@
       "email": "juniper.vale@example.test",
       "role": "superuser",
       "lastActiveAt": 0,
-      "createdAt": 0
+      "createdAt": 0,
+      "groupIds": []
     }
   ]
 }

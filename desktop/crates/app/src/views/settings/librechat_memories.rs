@@ -7,10 +7,12 @@
 //! requires; a refusal (a key taken, the budget full) shows in the server's
 //! words.
 
+use conduit_components::assets::IconName;
+use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
-use conduit_components::views::kit::{Button, Switch, setting_row};
+use conduit_components::views::kit::{Button, Switch};
 use conduit_components::views::settings::settings_section;
 use conduit_daemon::RpcError;
 use conduit_protocol::{
@@ -331,7 +333,10 @@ impl Render for LibreChatMemoriesView {
                         }
                         .into(),
                     ),
-                    vec![setting_row(l10n.memory_title(), None, toggle, cx).into_any_element()],
+                    vec![
+                        settings_row(Some(IconName::Brain), l10n.memory_title(), None, toggle, cx)
+                            .into_any_element(),
+                    ],
                     cx,
                 )
                 .into_any_element(),
@@ -375,8 +380,14 @@ impl Render for LibreChatMemoriesView {
                 })),
             );
             rows.push(
-                setting_row(m.key.clone(), Some(m.value.clone().into()), buttons, cx)
-                    .into_any_element(),
+                settings_row(
+                    None,
+                    m.key.clone(),
+                    Some(m.value.clone().into()),
+                    buttons,
+                    cx,
+                )
+                .into_any_element(),
             );
         }
         if rows.is_empty() {

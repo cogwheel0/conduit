@@ -5,5 +5,7 @@
   "localeCode": "zh-Hant",
   "drawerShowPinned": false,
   "drawerShowFolders": true,
-  "drawerShowRecent": false
+  "drawerShowRecent": false,
+  "hermesShowBots": false,
+  "hermesShowRooms": true
 }

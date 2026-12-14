@@ -607,6 +607,19 @@ void main() {
     check(await libreChatDb.chatsDao.getChat('lc-2')).isNull();
   });
 
+  // A Hermes session's id goes to its own gateway, never to another
+  // backend's server, though nothing here stores its chat.
+  test("a Hermes session's chat is never asked of LibreChat", () async {
+    await check(
+      container.read(loadConversationProvider('local:hermes_sess_tide').future),
+    ).throws<StateError>();
+    check(
+      fake.requests
+          .map((request) => Uri.decodeFull(request.path))
+          .where((path) => path.contains('local:hermes_')),
+    ).isEmpty();
+  });
+
   test('search follows the account that owns the Chats tab', () async {
     await pull();
     final subscription = container.listen(

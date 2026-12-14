@@ -33,23 +33,30 @@ void main() {
   });
 
   test('groups are offered to an admin unless the server is known to be '
-      'older than 0.12', () {
-    // (admin, the active server, whose config, its version) → offered
-    final rows = <(bool, String?, String?, String?, bool)>[
-      (true, 's1', 's1', '0.12.0', true),
-      (true, 's1', 's1', '0.13.5', true),
-      (true, 's1', 's1', '0.11.4', false),
-      // Not read yet, or read for another server: not known to be older.
-      (true, 's1', null, null, true),
-      (true, 's1', 's2', '0.11.4', true),
-      (true, null, 's1', '0.11.4', true),
-      // A version this app can't read: not known to be older.
-      (true, 's1', 's1', 'nightly', true),
-      (false, 's1', 's1', '0.13.5', false),
+      'older than 0.12; a group change is said to unassign tasks only on a '
+      'server known to be 0.14 or newer', () {
+    // (admin, the active server, whose config, its version) → (offered,
+    // unassigns tasks: null when not known)
+    final rows = <(bool, String?, String?, String?, bool, bool?)>[
+      (true, 's1', 's1', '0.12.0', true, false),
+      (true, 's1', 's1', '0.13.5', true, false),
+      (true, 's1', 's1', '0.14.0', true, true),
+      (true, 's1', 's1', '0.14.1-dev', true, true),
+      (true, 's1', 's1', '0.11.4', false, false),
+      // Not read yet, or read for another server: not known to be older,
+      // nor whether it unassigns.
+      (true, 's1', null, null, true, null),
+      (true, 's1', 's2', '0.14.0', true, null),
+      (true, null, 's1', '0.14.0', true, null),
+      // A version this app can't read: the same.
+      (true, 's1', 's1', 'nightly', true, null),
+      (false, 's1', 's1', '0.13.5', false, false),
     ];
-    for (final (admin, active, configFor, version, offered) in rows) {
+    for (final (admin, active, configFor, version, offered, unassigns)
+        in rows) {
+      final because = '$admin $active $configFor $version';
       check(
-        because: '$admin $active $configFor $version',
+        because: because,
         openWebUiAdminGroupsOffered(
           panel: admin,
           activeServerId: active,
@@ -57,6 +64,14 @@ void main() {
           version: version,
         ),
       ).equals(offered);
+      check(
+        because: because,
+        openWebUiGroupChangesUnassignTasks(
+          activeServerId: active,
+          configServerId: configFor,
+          version: version,
+        ),
+      ).equals(unassigns);
     }
   });
 
@@ -531,7 +546,17 @@ void main() {
         final child =
             Map<String, dynamic>.from(_groupFixture('group_child') as Map)
               ..['data'] = {
-                'config': {'share': 'friends-of-friends'},
+                'config': {
+                  'share': 'friends-of-friends',
+                  'default_models': [
+                    'model-lark',
+                    ' model-wren ',
+                    7,
+                    '',
+                    '  ',
+                    'model-lark',
+                  ],
+                },
               }
               ..['permissions'] = {
                 'chat': {'edit': false},
@@ -547,8 +572,23 @@ void main() {
         check(night.share).isNull();
         check(night.customPermissions).isFalse();
         check(night.memberCount).equals(1);
+        // Default models: the ids the group stores, trimmed, each once in
+        // its first place, anything else dropped (as the server takes them);
+        // none when it stores none. Its data stays as read.
+        check(night.defaultModels).deepEquals(['model-lark', 'model-wren']);
+        check(groups.first.defaultModels).isEmpty();
         check(night.data).deepEquals({
-          'config': {'share': 'friends-of-friends'},
+          'config': {
+            'share': 'friends-of-friends',
+            'default_models': [
+              'model-lark',
+              ' model-wren ',
+              7,
+              '',
+              '  ',
+              'model-lark',
+            ],
+          },
         });
         server.answer('GET', '/api/v1/groups/id/gone', 404, {
           'detail': "We could not find what you're looking for :/",
@@ -682,6 +722,51 @@ void main() {
                   },
                 },
               ),
+              (
+                // The server merges `data.config` onto the stored one: the
+                // rest of it goes back as read, the list replaced.
+                'default models',
+                () => api.updateAdminGroup(
+                  'g1',
+                  name: 'Night Shift',
+                  description: '',
+                  defaultModels: ['model-heron', 'model-lark'],
+                  data: const {
+                    'config': {
+                      'share': 'members',
+                      'default_models': ['model-lark'],
+                    },
+                  },
+                  authSnapshot: snapshot,
+                ),
+                {
+                  'name': 'Night Shift',
+                  'description': '',
+                  'data': {
+                    'config': {
+                      'share': 'members',
+                      'default_models': ['model-heron', 'model-lark'],
+                    },
+                  },
+                },
+              ),
+              (
+                'default models cleared',
+                () => api.updateAdminGroup(
+                  'g1',
+                  name: 'Night Shift',
+                  description: '',
+                  defaultModels: const [],
+                  authSnapshot: snapshot,
+                ),
+                {
+                  'name': 'Night Shift',
+                  'description': '',
+                  'data': {
+                    'config': {'default_models': <String>[]},
+                  },
+                },
+              ),
             ]) {
           server.bodies.clear();
           server.answer('POST', path, 200, _groupFixture('group_child'));
@@ -698,7 +783,8 @@ void main() {
 
     test('a group\'s permissions are read as stored, the defaults and what '
         'it inherits as the server answers them; the defaults\' stock values '
-        'are read and the defaults saved whole', () async {
+        'are read and the defaults saved whole; what a group can reach and '
+        'the server\'s features are read', () async {
       final snapshot = api.captureAuthSnapshot();
       Object a1c2(String name) => _groupFixture('a1c2/$name');
       server.answer(
@@ -772,6 +858,50 @@ void main() {
       );
       await api.saveDefaultPermissions(body, authSnapshot: snapshot);
       check(server.bodies.single! as Map).deepEquals(body);
+      // What a group can reach, from its preview (the recorded one has its
+      // lists emptied: only the totals are left).
+      server.answer(
+        'GET',
+        '/api/v1/groups/id/g-lamp/preview',
+        200,
+        a1c2('preview_child'),
+      );
+      final access = await api.getAdminGroupAccess(
+        'g-lamp',
+        authSnapshot: snapshot,
+      );
+      check(access.models.items).isEmpty();
+      check(access.models.total).equals(
+        ((a1c2('preview_child') as Map)['models'] as Map)['total'] as int,
+      );
+      server.answer('GET', '/api/v1/groups/id/gone/preview', 404, {
+        'detail': "We could not find what you're looking for :/",
+      });
+      final noAccess = await api
+          .getAdminGroupAccess('gone', authSnapshot: snapshot)
+          .then<OpenWebUiAdminException?>(
+            (_) => null,
+            onError: (Object e) => e as OpenWebUiAdminException,
+          );
+      check(noAccess?.failure).equals(OpenWebUiAdminFailure.notFound);
+      // The server's features, as `/api/config` reports them.
+      server.answer('GET', '/api/config', 200, {
+        'version': '0.13.5',
+        'features': {'enable_notes': false, 'enable_tools': true},
+      });
+      check(
+        await api.getServerFeatures(authSnapshot: snapshot),
+      ).isNotNull().deepEquals({'enable_notes': false, 'enable_tools': true});
+      // A config with no flags at all is still a config.
+      server.answer('GET', '/api/config', 200, {'version': '0.13.5'});
+      check(
+        await api.getServerFeatures(authSnapshot: snapshot),
+      ).isNotNull().isEmpty();
+      // Anything else (an error's body, a list) is not one.
+      server.answer('GET', '/api/config', 200, {'detail': 'sign in'});
+      check(await api.getServerFeatures(authSnapshot: snapshot)).isNull();
+      server.answer('GET', '/api/config', 200, ['sign in']);
+      check(await api.getServerFeatures(authSnapshot: snapshot)).isNull();
     });
 
     test('creating, deleting and changing members: what each sends, and '

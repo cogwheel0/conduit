@@ -51,6 +51,16 @@ class NavigationService {
     router.routeInformationProvider.addListener(_handleRouteChanged);
   }
 
+  /// Lets go of the router [attachRouter] took, for a test whose router is
+  /// disposed after it: the next test starts with none attached.
+  @visibleForTesting
+  static void detachRouter() {
+    _router?.routeInformationProvider.removeListener(_handleRouteChanged);
+    _router = null;
+    _lastRoute = null;
+    _history.clear();
+  }
+
   static void _handleRouteChanged() {
     final route = _router?.routeInformationProvider.value.uri.toString();
     if (route == _lastRoute) return;

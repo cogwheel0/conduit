@@ -191,7 +191,7 @@ fn output(run: &CodeRun, id: &str, cx: &mut App) -> Option<AnyElement> {
         CodeRun::Running => line(l10n.scheduled_task_running(), r.text_subtle).into_any_element(),
         CodeRun::Failed => line(l10n.desktop_run_code_failed(), r.danger).into_any_element(),
         CodeRun::Unknown => {
-            line(l10n.desktop_run_code_outcome_unknown(), r.warning).into_any_element()
+            line(l10n.desktop_run_code_outcome_unknown(), r.text_subtle).into_any_element()
         }
         CodeRun::Done(output) => done(output, id, &t, cx)?,
     };

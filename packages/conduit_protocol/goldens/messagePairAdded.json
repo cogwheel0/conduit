@@ -51,6 +51,7 @@
       "compact": false
     },
     "temporary": false,
-    "tasks": []
+    "tasks": [],
+    "hasOlder": false
   }
 }

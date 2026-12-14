@@ -4,10 +4,12 @@
 //! WebUI's JSON and imported back, and Archive, Unarchive, Remove Share
 //! Links and Delete for every chat. Each asks first with a native sheet.
 
+use conduit_components::assets::IconName;
+use conduit_components::views::kit::settings_row;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use conduit_components::views::kit::{Button, setting_row};
+use conduit_components::views::kit::Button;
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
     ChatDataSummary, DataActionResult, DataDeleteAll, DataExportRequest, DataImportRequest,
@@ -199,7 +201,10 @@ impl DataControlsPane {
             return;
         }
         let id = chat_id.to_string();
-        let task = self.stores.chat_list.update(cx, |c, cx| c.unshare(&id, cx));
+        let task = self
+            .stores
+            .chat_list
+            .update(cx, |c, cx| c.unshare(&id, true, cx));
         cx.notify();
         let toasts = self.stores.toasts.clone();
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
@@ -236,7 +241,7 @@ impl DataControlsPane {
                     let _ = view.update(cx, |v, cx| v.load_shared(cx));
                 },
             ));
-            setting_row(l10n.desktop_action_failed(), None, retry, cx).into_any_element()
+            settings_row(None, l10n.desktop_action_failed(), None, retry, cx).into_any_element()
         });
         let Some(chats) = self.shared_now(cx).map(<[SharedChatDto]>::to_vec) else {
             return failed.map(|row| {
@@ -245,7 +250,10 @@ impl DataControlsPane {
             });
         };
         let mut rows: Vec<AnyElement> = if chats.is_empty() {
-            vec![setting_row(l10n.desktop_shared_chats_none(), None, div(), cx).into_any_element()]
+            vec![
+                settings_row(None, l10n.desktop_shared_chats_none(), None, div(), cx)
+                    .into_any_element(),
+            ]
         } else {
             chats
                 .iter()
@@ -282,7 +290,7 @@ impl DataControlsPane {
                         .aria_label(SharedString::from(title.clone()))
                         .children(copy)
                         .child(delete);
-                    setting_row(title, None, controls, cx).into_any_element()
+                    settings_row(None, title, None, controls, cx).into_any_element()
                 })
                 .collect()
         };
@@ -353,9 +361,9 @@ impl DataControlsPane {
             Some("emptyImport") => l10n.chat_data_controls_import_empty(),
             Some("fileTooLarge") => l10n.chat_data_controls_import_too_large(),
             Some("forbidden") => l10n.chat_data_controls_forbidden(),
-            Some("pendingWork") => l10n.chat_data_controls_work_changed(),
+            Some("pendingWork") => l10n.chat_data_controls_work_changed_here(),
             Some("responseRunning") => l10n.chat_data_controls_response_running(),
-            Some("localWorkChanged") => l10n.chat_data_controls_local_changed(),
+            Some("localWorkChanged") => l10n.chat_data_controls_local_changed_here(),
             Some("serverRefused") => l10n.chat_data_controls_refused(),
             Some("outcomeUnknown") if importing => l10n.chat_data_controls_import_unknown(),
             Some("outcomeUnknown") => l10n.chat_data_controls_unknown(),
@@ -376,7 +384,7 @@ impl DataControlsPane {
         let (account, server) = self.owner(cx);
         let spec = SheetSpec::new(
             l10n.chat_data_controls_export_confirm_title(),
-            l10n.chat_data_controls_export_confirm_message(&account, &server),
+            l10n.chat_data_controls_export_confirm_message_here(&account, &server),
             l10n.chat_data_controls_export_action(),
             l10n.cancel(),
         );
@@ -596,7 +604,8 @@ impl DataControlsPane {
             )
             .destructive(),
             Bulk::Delete => {
-                let mut message = l10n.chat_data_controls_delete_all_message(&account, &server);
+                let mut message =
+                    l10n.chat_data_controls_delete_all_message_here(&account, &server);
                 if unsent > 0 {
                     message = format!(
                         "{message}\n\n{}",
@@ -695,7 +704,7 @@ impl DataControlsPane {
             let run = run.clone();
             let _ = view.update(cx, |v, cx| run(v, window, cx));
         }));
-        setting_row(title, None, b, cx).into_any_element()
+        settings_row(data_icon(id), title, None, b, cx).into_any_element()
     }
 }
 
@@ -739,8 +748,9 @@ impl Render for DataControlsPane {
             let mut rows = vec![];
             if summary.local_only > 0 {
                 rows.push(
-                    setting_row(
-                        l10n.chat_data_controls_local_only(summary.local_only),
+                    settings_row(
+                        Some(IconName::Smartphone),
+                        l10n.chat_data_controls_local_only_here(summary.local_only),
                         None,
                         div(),
                         cx,
@@ -755,7 +765,8 @@ impl Render for DataControlsPane {
                     let _ = view.update(cx, |v, cx| v.sync(window, cx));
                 }));
             rows.push(
-                setting_row(
+                settings_row(
+                    Some(IconName::Upload),
                     if summary.unsent > 0 {
                         l10n.chat_data_controls_unsent(summary.unsent)
                     } else {
@@ -856,7 +867,7 @@ impl Render for DataControlsPane {
             settings_section(
                 l10n.chat_data_controls_manage_section(),
                 Some(
-                    l10n.chat_data_controls_delete_footer(&account, &server)
+                    l10n.chat_data_controls_delete_footer_here(&account, &server)
                         .into(),
                 ),
                 manage,
@@ -873,6 +884,20 @@ impl Render for DataControlsPane {
         }
         div().flex().flex_col().gap(px(22.)).children(sections)
     }
+}
+
+/// An account-wide action's glyph by its id; the destructive one keeps its
+/// own (drawn as the row's red button says).
+fn data_icon(id: &str) -> Option<IconName> {
+    Some(match id {
+        "data-export" => IconName::FileDown,
+        "data-import" => IconName::Upload,
+        "data-archive-all" => IconName::Archive,
+        "data-unarchive-all" => IconName::FolderOpen,
+        "data-unshare-all" => IconName::Unlink,
+        "data-delete-all" => IconName::Trash,
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
@@ -919,6 +944,10 @@ mod tests {
             share_id: None,
             url: None,
             audience: None,
+            unavailable: None,
+            confirmed: true,
+            can_publish: true,
+            audience_offered: true,
         });
         let temp = crate::temp_dir_for_test();
         let scratch = temp.path().to_path_buf();
@@ -1045,6 +1074,10 @@ mod tests {
             share_id: None,
             url: None,
             audience: None,
+            unavailable: None,
+            confirmed: true,
+            can_publish: true,
+            audience_offered: true,
         });
         let temp = crate::temp_dir_for_test();
         let scratch = temp.path().to_path_buf();

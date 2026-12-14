@@ -16,6 +16,7 @@ pub struct Strings {
     // Sidebar
     pub sidebar: SharedString,
     pub hide_sidebar: SharedString,
+    pub show_sidebar: SharedString,
     pub search: SharedString,
     pub search_chats: SharedString,
     pub settings: SharedString,
@@ -77,10 +78,14 @@ pub struct Strings {
     pub settings_sections: SharedString,
     pub palette_choice: SharedString,
     pub accounts: SharedString,
+    /// The sidebar footer's account button (it opens the account menu).
+    pub account: SharedString,
     pub active: SharedString,
     pub switch: SharedString,
     pub sign_in_again: SharedString,
     pub session_expired: SharedString,
+    /// A connection's state while its sign-in runs ("Signing in…").
+    pub signing_in: SharedString,
     /// `{name}`
     pub more_actions_for: SharedString,
     // Approval cards
@@ -160,6 +165,7 @@ impl Default for Strings {
         Self {
             sidebar: s("Sidebar"),
             hide_sidebar: s("Hide Sidebar"),
+            show_sidebar: s("Show Sidebar"),
             search: s("Search"),
             search_chats: s("Search chats"),
             settings: s("Settings"),
@@ -212,10 +218,12 @@ impl Default for Strings {
             settings_sections: s("Settings Sections"),
             palette_choice: s("Palette"),
             accounts: s("Accounts"),
+            account: s("Account"),
             active: s("Active"),
             switch: s("Switch"),
             sign_in_again: s("Sign In Again…"),
             session_expired: s("Session expired. Sign in to sync this account."),
+            signing_in: s("Signing in\u{2026}"),
             more_actions_for: s("More Actions for {name}"),
             allow: s("Allow"),
             allow_once: s("Allow Once"),
@@ -233,7 +241,7 @@ impl Default for Strings {
             open_webui_detail: s("Sign in to your server for synced chats, notes, and more."),
             direct: s("Connect Directly"),
             direct_detail: s(
-                "Chat through OpenAI, OpenRouter, or Ollama. Your key stays on this device.",
+                "Chat through OpenAI, OpenRouter, or Ollama. Your key stays on this computer.",
             ),
             hermes: s("Hermes Agent"),
             hermes_detail: s("Connect a self-hosted Hermes agent."),

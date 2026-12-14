@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart' as core;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart' as core;
@@ -24,6 +26,7 @@ import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/hermes_connection.dart';
 import 'package:conduit_services/src/hermes_rooms_service.dart';
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
@@ -549,6 +552,424 @@ void main() {
     expect(list.rooms.single.unread, isFalse);
   });
 
+  test(
+    'Mark All as Read reads every room up to what was said, kept at once: '
+    'a relaunch straight after finds it read',
+    () async {
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore(<String, Object?>{
+          'desktop_hermes_room_seen_v1': '{"room-1": 4}',
+        }),
+      );
+      addTearDown(PreferencesStore.debugReset);
+      final first = HermesRoomsService(container, events);
+      addTearDown(first.dispose);
+      script.state = _roomJson(latest: 7);
+      var list = await first.rooms('w1');
+      expect(list.rooms.single.unread, isTrue);
+
+      await first.markAllSeen();
+      list = await first.rooms('w1');
+      expect(list.rooms.single.unread, isFalse);
+
+      final again = HermesRoomsService(container, events);
+      addTearDown(again.dispose);
+      list = await again.rooms('w1');
+      expect(list.rooms.single.unread, isFalse, reason: 'after a relaunch');
+    },
+  );
+
+  test(
+    'Mark All as Read begun under one connection stops once another is in '
+    'use, asking nothing of it',
+    () async {
+      final persisting = Completer<void>();
+      final hold = Completer<void>();
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore(),
+        writeInterceptor: (_, key, _) async {
+          if (key == 'desktop_hermes_room_seen_v1' && !hold.isCompleted) {
+            if (!persisting.isCompleted) persisting.complete();
+            await hold.future;
+          }
+          return null;
+        },
+      );
+      addTearDown(PreferencesStore.debugReset);
+      await rooms.rooms('w1');
+      script.state = _roomJson(latest: 7);
+      await rooms.rooms('w1');
+
+      final marking = rooms.markAllSeen(began: rooms.connection.current);
+      await persisting.future;
+      container
+          .read(_connection.notifier)
+          .use(_gateway('https://other.example'));
+      _reached.clear();
+      hold.complete();
+
+      await expectLater(marking, throwsA(isA<RpcError>()));
+      expect(_reached, isNot(contains('other.example')));
+    },
+  );
+
+  test(
+    'Mark All as Read whose marks cannot be kept is refused, and the rooms '
+    'keep their dots',
+    () async {
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore(),
+        writeInterceptor: (_, key, _) async =>
+            key == 'desktop_hermes_room_seen_v1' ? false : null,
+      );
+      addTearDown(PreferencesStore.debugReset);
+      await rooms.rooms('w1');
+      script.state = _roomJson(latest: 7);
+      var list = await rooms.rooms('w1');
+      expect(list.rooms.single.unread, isTrue);
+
+      await expectLater(rooms.markAllSeen(), throwsA(isA<RpcError>()));
+      list = await rooms.rooms('w1');
+      expect(list.rooms.single.unread, isTrue);
+    },
+  );
+
+  test(
+    'Mark All as Read whose marks cannot be kept still keeps a read that was '
+    'waiting to be written',
+    () {
+      fakeAsync((async) {
+        final store = InMemoryKeyValueStore();
+        var failing = true;
+        PreferencesStore.debugOverride(
+          store,
+          writeInterceptor: (_, key, _) async =>
+              key == 'desktop_hermes_room_seen_v1' && failing ? false : null,
+        );
+        addTearDown(PreferencesStore.debugReset);
+        final service = HermesRoomsService(container, events);
+        addTearDown(service.dispose);
+        // First listed at 4: read up to there, its write waiting.
+        service.rooms('w1');
+        async.flushMicrotasks();
+        script.state = _roomJson(latest: 7);
+        service.rooms('w1');
+        async.flushMicrotasks();
+
+        Object? refused;
+        service.markAllSeen().catchError((Object e) => refused = e);
+        async.flushMicrotasks();
+        expect(refused, isA<RpcError>());
+
+        failing = false;
+        async.elapse(const Duration(seconds: 1));
+        expect(
+          store.get('desktop_hermes_room_seen_v1'),
+          '{"room-1":4}',
+          reason: 'the read waiting to be written',
+        );
+      });
+    },
+  );
+
+  test(
+    'Mark All as Read whose marks cannot be kept leaves a room read while it '
+    'waited',
+    () async {
+      final writing = Completer<void>();
+      final fail = Completer<void>();
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore(),
+        writeInterceptor: (_, key, _) async {
+          if (key != 'desktop_hermes_room_seen_v1' || fail.isCompleted) {
+            return null;
+          }
+          if (!writing.isCompleted) writing.complete();
+          await fail.future;
+          return false;
+        },
+      );
+      addTearDown(PreferencesStore.debugReset);
+      await rooms.rooms('w1');
+      script.state = _roomJson(latest: 7);
+      await rooms.rooms('w1');
+
+      final marking = rooms.markAllSeen();
+      await writing.future;
+      // Meanwhile the room is shown, and read up to what is said there now.
+      script.state = _roomJson(latest: 8);
+      await rooms.watch('w1', 'room-1');
+      rooms.unwatch('w1', 'room-1');
+      fail.complete();
+      await expectLater(marking, throwsA(isA<RpcError>()));
+
+      final list = await rooms.rooms('w1');
+      expect(list.rooms.single.unread, isFalse, reason: 'read while it waited');
+    },
+  );
+
+  test(
+    'Mark All as Read whose marks cannot be kept keeps a room only as far '
+    'as it was read while it waited',
+    () async {
+      final writing = Completer<void>();
+      final fail = Completer<void>();
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore(),
+        writeInterceptor: (_, key, _) async {
+          if (key != 'desktop_hermes_room_seen_v1' || fail.isCompleted) {
+            return null;
+          }
+          if (!writing.isCompleted) writing.complete();
+          await fail.future;
+          return false;
+        },
+      );
+      addTearDown(PreferencesStore.debugReset);
+      await rooms.rooms('w1');
+      script.state = _roomJson(latest: 7);
+      await rooms.rooms('w1');
+
+      final marking = rooms.markAllSeen();
+      await writing.future;
+      // An older read lands meanwhile: up to 5 of the 7.
+      script.state = _roomJson(latest: 5);
+      await rooms.watch('w1', 'room-1');
+      rooms.unwatch('w1', 'room-1');
+      script.state = _roomJson(latest: 7);
+      fail.complete();
+      await expectLater(marking, throwsA(isA<RpcError>()));
+
+      final list = await rooms.rooms('w1');
+      expect(list.rooms.single.unread, isTrue, reason: '6 and 7 were not read');
+    },
+  );
+
+  test('a read kept after Mark All as Read was refused is written, though '
+      'nothing was waiting to be', () {
+    fakeAsync((async) {
+      final store = InMemoryKeyValueStore();
+      Completer<void>? held;
+      PreferencesStore.debugOverride(
+        store,
+        writeInterceptor: (_, key, _) async {
+          final gate = held;
+          if (key != 'desktop_hermes_room_seen_v1' || gate == null) {
+            return null;
+          }
+          await gate.future;
+          return false;
+        },
+      );
+      addTearDown(PreferencesStore.debugReset);
+      final service = HermesRoomsService(container, events);
+      addTearDown(service.dispose);
+      // Read up to 4, and written.
+      service.rooms('w1');
+      async.flushMicrotasks();
+      async.elapse(const Duration(seconds: 1));
+      script.state = _roomJson(latest: 7);
+      service.rooms('w1');
+      async.flushMicrotasks();
+
+      final gate = held = Completer<void>();
+      Object? refused;
+      service.markAllSeen().catchError((Object e) => refused = e);
+      async.flushMicrotasks();
+      // Read up to 5 of the 7 while the write waits.
+      script.state = _roomJson(latest: 5);
+      service.watch('w1', 'room-1');
+      async.flushMicrotasks();
+      service.unwatch('w1', 'room-1');
+      held = null;
+      gate.complete();
+      async.flushMicrotasks();
+      expect(refused, isA<RpcError>());
+
+      async.elapse(const Duration(seconds: 1));
+      expect(
+        store.get('desktop_hermes_room_seen_v1'),
+        '{"room-1":5}',
+        reason: 'a relaunch finds the room read up to 5',
+      );
+    });
+  });
+
+  test("two windows' Mark All as Read: the second runs after the first, so a "
+      'refused first cannot undo what the second kept', () {
+    fakeAsync((async) {
+      final store = InMemoryKeyValueStore();
+      Completer<void>? held;
+      PreferencesStore.debugOverride(
+        store,
+        writeInterceptor: (_, key, _) async {
+          final gate = held;
+          if (key != 'desktop_hermes_room_seen_v1' || gate == null) {
+            return null;
+          }
+          held = null;
+          await gate.future;
+          return false;
+        },
+      );
+      addTearDown(PreferencesStore.debugReset);
+      final service = HermesRoomsService(container, events);
+      addTearDown(service.dispose);
+      service.rooms('w1');
+      async.flushMicrotasks();
+      async.elapse(const Duration(seconds: 1));
+      script.state = _roomJson(latest: 7);
+      service.rooms('w1');
+      async.flushMicrotasks();
+
+      // The first window's write is held, then refused.
+      final gate = held = Completer<void>();
+      Object? first;
+      service.markAllSeen().catchError((Object e) => first = e);
+      async.flushMicrotasks();
+      // A read to 5 meanwhile, then the second window marks all read.
+      script.state = _roomJson(latest: 5);
+      service.watch('w1', 'room-1');
+      async.flushMicrotasks();
+      service.unwatch('w1', 'room-1');
+      script.state = _roomJson(latest: 7);
+      var second = false;
+      service.markAllSeen().then((_) => second = true);
+      async.flushMicrotasks();
+      gate.complete();
+      async.flushMicrotasks();
+      async.elapse(const Duration(seconds: 1));
+      expect(first, isA<RpcError>());
+      expect(second, isTrue, reason: "the second window's write is kept");
+
+      late HermesRooms list;
+      service.rooms('w1').then((l) => list = l);
+      async.flushMicrotasks();
+      expect(list.rooms.single.unread, isFalse);
+      expect(store.get('desktop_hermes_room_seen_v1'), '{"room-1":7}');
+    });
+  });
+
+  /// The phone's room page reads the room itself, through the shared
+  /// container, and names it in `hermesOpenRoomProvider`: no window watches it.
+  test('the room the app shows is read for its row', () async {
+    var list = await rooms.rooms('w1');
+    script.state = _roomJson(latest: 7, working: true);
+    list = await rooms.rooms('w1');
+    expect(list.rooms.single.unread, isTrue);
+
+    container.read(core.hermesOpenRoomProvider.notifier).set('room-1');
+    await container.read(core.hermesRoomProvider('room-1').notifier).refresh();
+    await _sent();
+    list = await rooms.rooms('w1');
+    expect(list.rooms.single.unread, isFalse, reason: 'read where it shows');
+    expect(list.rooms.single.working, isTrue);
+    expect(changes(), isEmpty, reason: 'no window shows it');
+
+    // Left while its bots work: read until they stop, as a window's room.
+    container.read(core.hermesOpenRoomProvider.notifier).clear('room-1');
+    script.state = _roomJson(latest: 7);
+    await container.read(core.hermesRoomProvider('room-1').notifier).refresh();
+    await _sent();
+    list = await rooms.rooms('w1');
+    expect(list.rooms.single.working, isFalse);
+    expect(list.rooms.single.unread, isFalse);
+  });
+
+  /// Its page hidden behind another destination, the room is no longer the
+  /// app's: its bots' work is followed every five seconds until they stop.
+  test('the room the app stops showing is read until its bots stop', () {
+    fakeAsync((async) {
+      script.state = _roomJson(working: true);
+      final openRoom = container.read(core.hermesOpenRoomProvider.notifier);
+      openRoom.set('room-1');
+      container.read(core.hermesRoomProvider('room-1').notifier).refresh();
+      async.flushMicrotasks();
+      final read = script.reads;
+      async.elapse(kHermesRoomLingerInterval * 2);
+      expect(script.reads, read, reason: 'the page reads it, not the service');
+
+      openRoom.clear('room-1');
+      async.flushMicrotasks();
+      async.elapse(kHermesRoomLingerInterval);
+      async.flushMicrotasks();
+      expect(script.reads, read + 1, reason: 'read while its bots work');
+
+      script.state = _roomJson();
+      async.elapse(kHermesRoomLingerInterval);
+      async.flushMicrotasks();
+      final stopped = script.reads;
+      async.elapse(kHermesRoomLingerInterval * 3);
+      async.flushMicrotasks();
+      expect(script.reads, stopped, reason: 'not once they stop');
+    });
+  });
+
+  /// The page stays mounted across a switch away and back (or an identity
+  /// edit), and names the same room throughout.
+  test('the room the app shows stays read after a new client', () async {
+    container.read(core.hermesOpenRoomProvider.notifier).set('room-1');
+    await container.read(core.hermesRoomProvider('room-1').notifier).refresh();
+    await _sent();
+
+    container.read(_connection.notifier).use(null);
+    await _sent();
+    container
+        .read(_connection.notifier)
+        .use(_gateway('https://hermes.example'));
+    await _sent();
+    var list = await rooms.rooms('w1');
+    script.state = _roomJson(latest: 7, working: true);
+    await container.read(core.hermesRoomProvider('room-1').notifier).refresh();
+    await _sent();
+    list = await rooms.rooms('w1');
+    expect(list.rooms.single.unread, isFalse, reason: 'read where it shows');
+    expect(list.rooms.single.working, isTrue);
+  });
+
+  test('a window that stops following the list is read for no more', () {
+    fakeAsync((async) {
+      var reads = 0;
+      final counted = ProviderContainer(
+        overrides: [
+          hermesApiServiceProvider.overrideWith(
+            (ref) => ref.watch(_connection),
+          ),
+          hermesBotsProvider.overrideWith(
+            (ref) async => const <core.HermesBot>[],
+          ),
+          core.hermesRoomCapabilitiesProvider.overrideWith(
+            (ref) async => const core.HermesRoomCapabilities(driver: true),
+          ),
+          core.hermesRoomsProvider.overrideWith((ref) async {
+            reads++;
+            return <core.HermesRoom>[
+              core.HermesRoom.fromJson(script.state['room'])!,
+            ];
+          }),
+        ],
+      );
+      addTearDown(counted.dispose);
+      counted
+          .read(_connection.notifier)
+          .use(_gateway('https://hermes.example'));
+      final service = HermesRoomsService(counted, events);
+      addTearDown(service.dispose);
+
+      service.rooms('w1');
+      async.flushMicrotasks();
+      final listed = reads;
+      async.elapse(kHermesRoomListInterval);
+      async.flushMicrotasks();
+      expect(reads, listed + 1, reason: 'followed while listed');
+
+      service.unlist('w1');
+      async.elapse(kHermesRoomListInterval * 3);
+      async.flushMicrotasks();
+      expect(reads, listed + 1, reason: 'no reads once unlisted');
+    });
+  });
+
   test('a room left while its bots work stays read until they stop', () async {
     script.state = _roomJson(working: true);
     await rooms.watch('w1', 'room-1');
@@ -704,6 +1125,9 @@ void main() {
 
     final listed = await canonicalRooms.bots();
     expect(listed.bots.single.sessionId, 'bc-tip-4');
+    // Every id the gateway names the Bot Chat by: a chat under either is
+    // this bot's, as the phone's tint reads it.
+    expect(listed.bots.single.sessionIds.toSet(), {'bc-root', 'bc-tip-4'});
     expect(canonicalRooms.botOf('bc-tip-4')?.title, 'Fern');
     expect(canonicalRooms.botOf('bc-root')?.title, 'Fern');
     expect(canonicalRooms.botMetadataOf('bc-tip-4')['hermesBotTitle'], 'Fern');

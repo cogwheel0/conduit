@@ -67,8 +67,11 @@ final class _ChatVoiceModeFailure implements Exception {
   String toString() => message;
 }
 
-ChatVoiceModeError _errorKindOf(Object error) =>
-    error is _ChatVoiceModeFailure ? error.kind : ChatVoiceModeError.other;
+ChatVoiceModeError _errorKindOf(Object error) => switch (error) {
+  _ChatVoiceModeFailure(:final kind) => kind,
+  VoiceInputPowerSaveException() => ChatVoiceModeError.onDeviceSttPowerSave,
+  _ => ChatVoiceModeError.other,
+};
 
 /// Where a realtime call in [callChatId] stands once [nextChatId] is open.
 /// It follows only its own chat: the one its first send created

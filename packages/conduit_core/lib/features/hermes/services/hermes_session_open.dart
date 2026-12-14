@@ -9,12 +9,21 @@
 /// Hermes app owns, opened read-only).
 library;
 
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show
         HermesConfigController,
+        hermesActiveSessionProvider,
+        hermesApiServiceProvider,
         hermesCapabilitiesProvider,
-        hermesCopiedHistoryStoreProvider;
+        hermesConfigProvider,
+        hermesCopiedHistoryStoreProvider,
+        hermesSessionNavigationEpochProvider,
+        hermesSessionsProvider;
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show activeConversationProvider;
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
@@ -41,6 +50,76 @@ hermesSessionConnectionIdentity(
             principalId: principalId,
           ),
   );
+}
+
+/// Deletes Hermes session [sessionId] and leaves its chat where it is the
+/// open one, through [ref] (anything that reads providers), for every list
+/// that offers Delete: the phone's, its native drawer's and the desktop's.
+/// Says whether Hermes deleted it.
+///
+/// Leaving the chat keeps the next send from going on in a session that no
+/// longer exists. Unrelated chats are left as they are.
+Future<bool> deleteHermesSessionLeavingIt(dynamic ref, String sessionId) async {
+  // Supersede an older in-flight open immediately. A newer open is allowed to
+  // finish, but a successful delete below still tears down the same remote
+  // session when the endpoint/principal have not changed.
+  ref.read(hermesSessionNavigationEpochProvider.notifier).bump();
+  final configController =
+      ref.read(hermesConfigProvider.notifier) as HermesConfigController;
+  final admission = configController.captureSessionActionAdmission();
+  if (admission == null) {
+    throw StateError('Hermes connection is changing. Try again.');
+  }
+  final service = ref.read(hermesApiServiceProvider) as HermesBackendService?;
+  if (service == null) return false;
+  final principalId = configController.documentTrustPrincipalId();
+  final connection = hermesSessionConnectionIdentity(service, principalId);
+  final endpointIdentity = connection.endpointIdentity;
+  final connectionIdentity = connection.connectionIdentity;
+  final deleteCommitted =
+      await ref.read(hermesSessionsProvider.notifier).delete(sessionId) as bool;
+  if (!deleteCommitted) return false;
+
+  // An endpoint/principal replacement supersedes this completion. Transient
+  // service recreation does not: disabling and re-enabling the same connection
+  // while local trust cleanup settles must still tear down the remotely deleted
+  // session. Likewise, a same-identity open may have won its GET immediately
+  // before this DELETE committed and cannot preserve the now-stale binding.
+  final configuredEndpointIdentity = HermesConfigController.connectionEndpoint(
+    (ref.read(hermesConfigProvider) as HermesConfig).baseUrl,
+  );
+  // Narrow tests may inject a service without also seeding persisted config.
+  // Production config remains authoritative whenever it contains an endpoint.
+  final currentEndpointIdentity =
+      configuredEndpointIdentity ??
+      HermesConfigController.connectionEndpoint(
+        (ref.read(hermesApiServiceProvider) as HermesBackendService?)
+                ?.config
+                .baseUrl ??
+            '',
+      );
+  if (currentEndpointIdentity != endpointIdentity ||
+      configController.documentTrustPrincipalId() != principalId) {
+    return true;
+  }
+
+  if (ref.read(hermesActiveSessionProvider) == sessionId) {
+    ref.read(hermesActiveSessionProvider.notifier).set(null);
+  }
+
+  final activeConversation = ref.read(activeConversationProvider);
+  final activeConnectionIdentity =
+      activeConversation?.metadata[kHermesConnectionIdentityMetadataKey];
+  final belongsToDeletedSession =
+      isNativeHermesConversation(activeConversation) &&
+      (activeConversation!.id == 'local:hermes_$sessionId' ||
+          activeConversation.metadata['hermesSessionId'] == sessionId) &&
+      (activeConnectionIdentity == connectionIdentity ||
+          activeConnectionIdentity == null);
+  if (belongsToDeletedSession) {
+    ref.read(activeConversationProvider.notifier).clear();
+  }
+  return true;
 }
 
 /// The store a REST copy's earlier messages are kept in, for [service]:

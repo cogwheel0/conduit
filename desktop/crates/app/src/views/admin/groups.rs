@@ -32,6 +32,7 @@ use conduit_protocol::{
     AdminGroupShare, AdminReadFailure, AdminRefusal, AdminUserPage, AdminUserQuery, AdminUserSort,
 };
 
+use super::access::AccessPane;
 use super::defaults::DefaultsPane;
 use super::permissions::{PermissionsDraft, Switch};
 
@@ -134,6 +135,10 @@ pub struct GeneralDraft {
     /// The parent and sharing picked in the form now.
     pub parent_now: Option<String>,
     pub share_now: Option<AdminGroupShare>,
+    /// The default models the form began with, and as edited now (each id
+    /// once, in order).
+    pub models: Vec<String>,
+    pub models_now: Vec<String>,
 }
 
 impl GeneralDraft {
@@ -147,6 +152,8 @@ impl GeneralDraft {
             share: g.share,
             parent_now: g.parent_group_id.clone(),
             share_now: g.share,
+            models: g.default_models.clone(),
+            models_now: g.default_models.clone(),
         }
     }
 
@@ -157,6 +164,7 @@ impl GeneralDraft {
             || description != self.description
             || self.parent_now != self.parent
             || self.share_now != self.share
+            || self.models_now != self.models
     }
 
     /// Whether `g` shows what the form began from, `updated_at` aside.
@@ -166,6 +174,7 @@ impl GeneralDraft {
             && self.description == g.group_description
             && self.parent == g.parent_group_id
             && self.share == g.share
+            && self.models == g.default_models
     }
 }
 
@@ -188,6 +197,18 @@ pub struct Picker {
     /// The latest page read for `query` and `page`; None while the first
     /// is out.
     pub people: Option<AdminUserPage>,
+}
+
+impl Picker {
+    /// The person is in the group already, as the page shown says: marked,
+    /// and never chosen.
+    pub fn already_in(&self, user_id: &str) -> bool {
+        self.people.as_ref().is_some_and(|p| {
+            p.items
+                .iter()
+                .any(|u| u.id == user_id && u.group_ids.contains(&self.group_id))
+        })
+    }
 }
 
 /// What a failed read draws in place of what it would have shown.
@@ -291,6 +312,10 @@ pub struct GroupsState {
     pub member_page: usize,
     /// The direct member picked in the members list (for Remove).
     pub member: Option<String>,
+    /// Whether this server unassigns folder tasks when a group change
+    /// takes edit access away (moving a group, removing a member, deleting
+    /// a group), as the latest list read said; a failed read keeps it.
+    unassigns_tasks: bool,
     pub changing: Option<GroupChange>,
     /// The Users pane's change is out: no change here meanwhile.
     pub busy_elsewhere: bool,
@@ -300,6 +325,8 @@ pub struct GroupsState {
     pub permissions: Option<PermissionsDraft>,
     /// The Default Permissions pane, while it is shown in place of a group.
     pub defaults: Option<DefaultsPane>,
+    /// The Access tab, for the group shown.
+    pub access: Option<AccessPane>,
     pub creating: Option<CreateDraft>,
     pub picker: Option<Picker>,
     /// The name of the group just deleted, for the pane to say so.
@@ -325,6 +352,7 @@ impl GroupsState {
         Self {
             account_id,
             listing: GroupListing::Loading,
+            unassigns_tasks: false,
             query: String::new(),
             selected: None,
             shown: None,
@@ -339,6 +367,7 @@ impl GroupsState {
             general: None,
             permissions: None,
             defaults: None,
+            access: None,
             creating: None,
             picker: None,
             deleted: None,
@@ -360,12 +389,15 @@ impl GroupsState {
         self.list_generation += 1;
         self.detail_generation += 1;
         self.members_generation += 1;
-        self.people_generation += 1;
+        self.people_generation = self.next_read();
         if let Some(draft) = self.permissions.as_mut() {
             draft.forget_reads();
         }
         if let Some(pane) = self.defaults.as_mut() {
             pane.draft.forget_reads();
+        }
+        if let Some(pane) = self.access.as_mut() {
+            pane.forget_read();
         }
     }
 
@@ -389,9 +421,18 @@ impl GroupsState {
                 GroupListing::Failed(AdminReadFailure::NotAdmin)
             }
             Some(f) => GroupListing::Failed(f),
-            None => GroupListing::Groups(list.groups),
+            None => {
+                self.unassigns_tasks = list.unassigns_tasks;
+                GroupListing::Groups(list.groups)
+            }
         };
         true
+    }
+
+    /// Whether the parent picker, Remove Member and Delete Group's question
+    /// say that the change unassigns tasks from people who lose edit access.
+    pub fn unassigns_tasks(&self) -> bool {
+        self.unassigns_tasks
     }
 
     pub fn groups(&self) -> &[AdminGroup] {
@@ -733,8 +774,13 @@ impl GroupsState {
             (description != draft.description).then(|| description.trim().to_string());
         let moved = parent != draft.parent;
         let share = share.filter(|s| Some(*s) != draft.share);
+        let default_models = (draft.models_now != draft.models).then(|| draft.models_now.clone());
         if name.as_deref().is_some_and(str::is_empty)
-            || (name.is_none() && description.is_none() && !moved && share.is_none())
+            || (name.is_none()
+                && description.is_none()
+                && !moved
+                && share.is_none()
+                && default_models.is_none())
         {
             return None;
         }
@@ -748,6 +794,7 @@ impl GroupsState {
             parent_group_id: if moved { parent } else { None },
             share,
             permission_changes: vec![],
+            default_models,
         })
     }
 
@@ -765,6 +812,58 @@ impl GroupsState {
 
     pub fn cancel_general(&mut self) {
         self.general = None;
+    }
+
+    /// Whether the shown group's default models can be edited now: its
+    /// General form open, the group editable and nothing of it out.
+    pub fn models_editable(&self) -> bool {
+        self.general
+            .as_ref()
+            .is_some_and(|d| self.selected.as_deref() == Some(d.group_id.as_str()))
+            && self.can(GroupAction::Edit)
+    }
+
+    /// Adds `id` at the end of the form's default models, once.
+    pub fn add_model(&mut self, id: &str) -> bool {
+        self.edit_models(|ids| {
+            if ids.iter().any(|i| i == id) {
+                return false;
+            }
+            ids.push(id.to_string());
+            true
+        })
+    }
+
+    /// Moves `id` one place up (`by` −1) or down (+1), by the id.
+    pub fn move_model(&mut self, id: &str, by: isize) -> bool {
+        self.edit_models(|ids| {
+            let Some(from) = ids.iter().position(|i| i == id) else {
+                return false;
+            };
+            let Some(to) = from.checked_add_signed(by).filter(|to| *to < ids.len()) else {
+                return false;
+            };
+            ids.swap(from, to);
+            true
+        })
+    }
+
+    /// Removes `id` from the form's default models.
+    pub fn remove_model(&mut self, id: &str) -> bool {
+        self.edit_models(|ids| {
+            let before = ids.len();
+            ids.retain(|i| i != id);
+            ids.len() != before
+        })
+    }
+
+    fn edit_models(&mut self, edit: impl FnOnce(&mut Vec<String>) -> bool) -> bool {
+        if !self.models_editable() {
+            return false;
+        }
+        self.general
+            .as_mut()
+            .is_some_and(|d| edit(&mut d.models_now))
     }
 
     // ---- the Permissions tab ----
@@ -837,8 +936,8 @@ impl GroupsState {
         }
     }
 
-    /// The number of the next permissions read, of whichever draft: one
-    /// counter for the window, so an answer to a read of a draft since
+    /// The number of the next permissions, Access or Add Members read: one
+    /// counter for the window, so an answer to a read of a pane since
     /// closed never matches a later one's.
     pub(super) fn next_read(&mut self) -> u64 {
         self.reads += 1;
@@ -1005,15 +1104,16 @@ impl GroupsState {
             picker.page = page;
             picker.people = None;
         }
-        self.people_generation += 1;
+        let (query, page) = (picker.query.clone(), picker.page as i64);
+        self.people_generation = self.next_read();
         Some((
             self.people_generation,
             AdminUserQuery {
                 account_id: self.account_id.clone(),
-                query: picker.query.clone(),
+                query,
                 sort: AdminUserSort::Name,
                 descending: false,
-                page: picker.page as i64,
+                page,
             },
         ))
     }
@@ -1049,16 +1149,27 @@ impl GroupsState {
             picker.page = page.page.max(1) as usize;
         }
         picker.people = Some(page);
+        // One the page now marks is no longer chosen.
+        let marked: Vec<String> = picker
+            .chosen
+            .iter()
+            .filter(|id| picker.already_in(id))
+            .cloned()
+            .collect();
+        for id in marked {
+            picker.chosen.remove(&id);
+        }
         true
     }
 
     /// Choose or unchoose a person; not while a change is out, which would
-    /// not carry it.
+    /// not carry it, nor one already in the group.
     pub fn toggle_chosen(&mut self, user_id: &str) {
         if self.changing.is_some() {
             return;
         }
         if let Some(p) = self.picker.as_mut()
+            && !p.already_in(user_id)
             && !p.chosen.remove(user_id)
         {
             p.chosen.insert(user_id.to_string());
@@ -1148,6 +1259,10 @@ impl GroupsState {
             return true;
         }
         let made = result.outcome == AdminChangeOutcome::Made;
+        // What it reaches may have changed (a new parent): read again.
+        if result.outcome != AdminChangeOutcome::Refused {
+            self.access_behind(&result.group_id);
+        }
         if change.action == GroupAction::Create {
             if made {
                 self.creating = None;
@@ -1335,6 +1450,7 @@ impl GroupsState {
             return None;
         }
         let id = change.target?;
+        self.access_behind(&id);
         if self.selected.as_deref() != Some(id.as_str()) {
             return None;
         }
@@ -1380,8 +1496,9 @@ impl GroupsState {
         std::mem::take(&mut self.refresh)
     }
 
-    /// A draft lives only while its form is drawn: the General form and
-    /// the picker for the group drawn, New Group while the panel is.
+    /// A draft lives only while its form is drawn: the General form, the
+    /// picker and the Access tab for the group drawn, New Group while the
+    /// panel is.
     pub fn settle_drafts(&mut self) {
         let drawn = if self.not_admin || self.creating.is_some() {
             None
@@ -1397,6 +1514,9 @@ impl GroupsState {
         if self.permissions.as_ref().map(|p| &p.group_id) != drawn.as_ref() {
             self.permissions = None;
         }
+        if self.access.as_ref().map(|p| &p.group_id) != drawn.as_ref() {
+            self.access = None;
+        }
         if self.not_admin {
             self.creating = None;
             self.defaults = None;
@@ -1405,13 +1525,14 @@ impl GroupsState {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::views::admin::permissions::tests::sw;
+    use conduit_protocol::AdminUserRow;
 
     const ME: &str = "account-avery";
 
-    fn group(id: &str, parent: Option<&str>) -> AdminGroup {
+    pub(crate) fn group(id: &str, parent: Option<&str>) -> AdminGroup {
         AdminGroup {
             id: id.into(),
             name: format!("Group {id}"),
@@ -1421,10 +1542,11 @@ mod tests {
             member_count: 1,
             updated_at: 100,
             custom_permissions: false,
+            default_models: vec![],
         }
     }
 
-    fn detail(g: AdminGroup) -> AdminGroupDetail {
+    pub(crate) fn detail(g: AdminGroup) -> AdminGroupDetail {
         AdminGroupDetail {
             account_id: ME.into(),
             group_id: g.id.clone(),
@@ -1433,7 +1555,7 @@ mod tests {
         }
     }
 
-    fn result(
+    pub(crate) fn result(
         outcome: AdminChangeOutcome,
         id: &str,
         detail: Option<AdminGroupDetail>,
@@ -1451,7 +1573,7 @@ mod tests {
     }
 
     /// The list of `groups`, with `id` selected and read.
-    fn showing(groups: Vec<AdminGroup>, id: &str) -> GroupsState {
+    pub(crate) fn showing(groups: Vec<AdminGroup>, id: &str) -> GroupsState {
         let mut s = GroupsState::new(ME.into());
         let g = s.list_request();
         let read = groups.iter().find(|x| x.id == id).cloned().unwrap();
@@ -1460,6 +1582,7 @@ mod tests {
             AdminGroupList {
                 account_id: ME.into(),
                 groups,
+                unassigns_tasks: false,
                 failure: None,
             },
         );
@@ -1547,6 +1670,41 @@ mod tests {
             Some(GroupNotice::ChangedElsewhere)
         );
         assert!(s.take_refresh());
+
+        // Default models: edited by id, sent alone when they changed, and
+        // only while the form can be edited.
+        let mut lark = group("a", None);
+        lark.default_models = vec!["model-lark".into()];
+        let mut s = showing(vec![lark, group("b", None)], "a");
+        let d = s.begin_general().unwrap();
+        assert!(!s.add_model("model-lark"), "already there");
+        assert!(s.add_model("model-heron"));
+        assert!(s.move_model("model-heron", -1));
+        assert!(!s.move_model("model-kite", 1), "not in the list");
+        let typed = s.general.clone().unwrap();
+        assert!(typed.typed(&d.name, &d.description));
+        let edit = s
+            .edit_of(&d.name, &d.description, d.parent.clone(), d.share)
+            .unwrap();
+        assert_eq!(
+            edit.default_models,
+            Some(vec!["model-heron".to_string(), "model-lark".to_string()])
+        );
+        assert_eq!((edit.name, edit.share, edit.r#move), (None, None, false));
+        // Put back as stored: nothing to send.
+        assert!(s.remove_model("model-heron"));
+        assert!(
+            s.edit_of(&d.name, &d.description, d.parent.clone(), d.share)
+                .is_none()
+        );
+        // Cleared: sent as an empty list (the server's own then).
+        assert!(s.remove_model("model-lark"));
+        let cleared = s
+            .edit_request(&d.name, &d.description, d.parent.clone(), d.share)
+            .unwrap();
+        assert_eq!(cleared.default_models, Some(vec![]));
+        // The save out: nothing edits the list.
+        assert!(!s.add_model("model-wren"));
     }
 
     #[test]
@@ -1661,6 +1819,7 @@ mod tests {
         let list = |groups: Vec<AdminGroup>, failure| AdminGroupList {
             account_id: ME.into(),
             groups,
+            unassigns_tasks: false,
             failure,
         };
         let g = s.list_request();
@@ -1764,6 +1923,7 @@ mod tests {
                     AdminGroupList {
                         account_id: ME.into(),
                         groups: vec![],
+                        unassigns_tasks: false,
                         failure: Some(AdminReadFailure::Unreachable),
                     },
                 );
@@ -1953,6 +2113,56 @@ mod tests {
     }
 
     #[test]
+    fn people_already_in_the_group_are_marked_by_the_page_shown_and_never_chosen() {
+        fn person(id: &str, groups: &[&str]) -> AdminUserRow {
+            AdminUserRow {
+                id: id.into(),
+                name: String::new(),
+                email: String::new(),
+                role: "user".into(),
+                last_active_at: 0,
+                created_at: 0,
+                group_ids: groups.iter().map(|g| g.to_string()).collect(),
+            }
+        }
+        let page_of = |rows: Vec<AdminUserRow>| AdminUserPage {
+            items: rows,
+            ..people(1, 2, "", None)
+        };
+        let mut s = showing(vec![group("a", None), group("b", None)], "a");
+        assert!(s.begin_picker());
+        let (g1, _) = s.people_request("", 0).unwrap();
+        assert!(s.adopt_people(
+            g1,
+            page_of(vec![person("u-wren", &["a"]), person("u-nell", &["b"])])
+        ));
+        let picker = || s.picker.clone().unwrap();
+        assert!(picker().already_in("u-wren"));
+        assert!(!picker().already_in("u-nell"));
+        s.toggle_chosen("u-wren");
+        s.toggle_chosen("u-nell");
+        assert_eq!(
+            s.picker.as_ref().unwrap().chosen,
+            BTreeSet::from(["u-nell".to_string()])
+        );
+        // Read again after Nell joined elsewhere: marked, and no longer chosen.
+        let (g2, _) = s.people_again().unwrap();
+        assert!(s.adopt_people(
+            g2,
+            page_of(vec![
+                person("u-wren", &["a"]),
+                person("u-nell", &["a", "b"])
+            ])
+        ));
+        let p = s.picker.clone().unwrap();
+        assert!(p.already_in("u-nell"));
+        assert!(p.chosen.is_empty());
+        // An older answer that says otherwise changes nothing.
+        assert!(!s.adopt_people(g1, page_of(vec![person("u-nell", &["b"])])));
+        assert!(s.picker.as_ref().unwrap().already_in("u-nell"));
+    }
+
+    #[test]
     fn each_failed_read_draws_what_is_true_of_it() {
         use AdminReadFailure::{NotAdmin, NotFound, Unreachable};
         use GroupRead::{Group, List, Members, People};
@@ -1973,6 +2183,27 @@ mod tests {
         ];
         for (read, failure, drawn) in rows {
             assert_eq!(ReadFailed::of(read, failure), drawn, "{read:?} {failure:?}");
+        }
+        // Whether a group change unassigns tasks is what the latest list
+        // read said; one that fails keeps it.
+        let mut s = GroupsState::new(ME.into());
+        assert!(!s.unassigns_tasks(), "nothing read");
+        for (unassigns, failure, after) in [
+            (true, None, true),
+            (false, Some(Unreachable), true),
+            (false, None, false),
+        ] {
+            let g = s.list_request();
+            assert!(s.adopt_list(
+                g,
+                AdminGroupList {
+                    account_id: ME.into(),
+                    groups: vec![group("a", None)],
+                    unassigns_tasks: unassigns,
+                    failure,
+                },
+            ));
+            assert_eq!(s.unassigns_tasks(), after, "{unassigns} {failure:?}");
         }
         // Not-admin from any read replaces the panel.
         let mut s = showing(vec![group("a", None)], "a");
@@ -2101,6 +2332,7 @@ mod tests {
             AdminGroupList {
                 account_id: ME.into(),
                 groups: vec![],
+                unassigns_tasks: false,
                 failure: Some(AdminReadFailure::NotAdmin),
             },
         ));

@@ -771,6 +771,10 @@
   "recordingTranscriptionFailed": "Nie udało się utworzyć transkrypcji. Nagranie jest zapisane. Spróbuj ponownie lub wybierz inną metodę transkrypcji.",
   "recordingDiscardFailed": "Nie udało się odrzucić nagrania. Spróbuj ponownie.",
   "recordingCaptureInterrupted": "Nagrywanie przerwane. Zapisane nagranie może być niekompletne.",
+  "transcribeOnDeviceNeedsNewerIos": "Wymaga systemu iOS 26 lub nowszego",
+  "transcribeOnDeviceLanguageNotSupported": "Niedostępne dla tego języka",
+  "transcribeOnDeviceNotAvailable": "Niedostępne na tym urządzeniu",
+  "transcribeOnDeviceSpeechRecognitionOff": "Rozpoznawanie mowy jest wyłączone dla Conduit w Ustawieniach",
   "recordingLoadFailed": "Nie udało się wczytać nagrań. Ponów",
   "recordingSaveFailed": "Nie udało się zapisać nagrania na tym urządzeniu. Nie zamykaj aplikacji i spróbuj ponownie.",
   "transcribeOnServer": "Transkrypcja na serwerze",
@@ -1160,6 +1164,7 @@
   "@failedToUpdateArchive": {
     "description": "Error notice when archiving/unarchiving fails."
   },
+  "markAsRead": "Oznacz jako przeczytany",
   "markAsUnread": "Oznacz jako nieprzeczytany",
   "@markAsUnread": {
     "description": "Context action that marks a chat unread so it shows the unread dot again."
@@ -2407,6 +2412,10 @@
   "microphonePermissionDenied": "Odmowa dostępu do mikrofonu",
   "@microphonePermissionDenied": {
     "description": "Error when microphone access is denied."
+  },
+  "speechRecognitionPermissionDenied": "Odmowa dostępu do rozpoznawania mowy",
+  "@speechRecognitionPermissionDenied": {
+    "description": "Error when dictation cannot start because speech recognition is turned off for the app in the system's settings; shown with an Open Settings action."
   },
   "recordingFailed": "Nagrywanie nie powiodło się",
   "@recordingFailed": {
@@ -7150,7 +7159,7 @@
   "hermesRoomMessageHint": "Wiadomość do pokoju, @ wspomina bota",
   "hermesRoomScheduled": "Zaplanowane",
   "hermesRoomEveryone": "Wszyscy",
-  "hermesRoomBotCount": "{count, plural, =1{1 bot} few{{count} boty} many{{count} botów} other{{count} bota}}",
+  "hermesRoomBotCount": "{count, plural, one{{count} bot} few{{count} boty} many{{count} botów} other{{count} bota}}",
   "@hermesRoomBotCount": {
     "placeholders": {
       "count": {
@@ -7305,6 +7314,21 @@
   "hermesTurnSteer": "Skieruj",
   "hermesTurnSendNext": "Wyślij następne",
   "hermesSteerUncertain": "Hermes nie potwierdził instrukcji. Sprawdź odpowiedź, zanim ponownie wyślesz instrukcję.",
+  "hermesTurnRedirect": "Przekieruj",
+  "hermesTurnRedirectDetail": "Zmień teraz kierunek bieżącej tury, zachowując dotychczasową pracę",
+  "hermesTurnSteerDetail": "Po następnym kroku",
+  "hermesTurnSteerMenuHint": "Otwiera menu: Skieruj lub Przekieruj",
+  "hermesQueueEditMovesLast": "Edytowana wiadomość przechodzi na koniec kolejki.",
+  "hermesQueueEditStarted": "Ta wiadomość zaczęła się, zanim Twoja edycja została zapisana. Twoje słowa są w polu wiadomości.",
+  "hermesQueueEditGone": "Tej wiadomości nie było już w kolejce, więc Twoja edycja nie została zapisana. Twoje słowa są w polu wiadomości.",
+  "hermesQueueEditUnsupported": "Hermes nie może zmienić tej wiadomości, więc Twoja edycja nie została zapisana. Twoje słowa są w polu wiadomości.",
+  "hermesQueueEditStartedCopy": "Ta wiadomość zaczęła się, zanim Twoja edycja została zapisana. Skopiuj swoje słowa stąd.",
+  "hermesQueueEditGoneCopy": "Tej wiadomości nie było już w kolejce, więc Twoja edycja nie została zapisana. Skopiuj swoje słowa stąd.",
+  "hermesQueueEditUnsupportedCopy": "Hermes nie może zmienić tej wiadomości, więc Twoja edycja nie została zapisana. Skopiuj swoje słowa stąd.",
+  "hermesQueueEditUnknown": "Hermes nie odpowiedział, więc Twoja edycja mogła nie zostać zapisana. Zapisz ponownie, aby mieć pewność; nie zostanie wykonana dwa razy.",
+  "hermesQueueRemoveStarted": "Ta wiadomość już się zaczęła, więc Hermes ją zatrzymał.",
+  "hermesQueueRemoveGone": "Tej wiadomości nie było już w kolejce.",
+  "hermesQueueRemoveUnknown": "Hermes nie odpowiedział, więc wiadomość mogła nie zostać usunięta. Kolejka pokazuje to, co ma brama.",
   "hermesTurnControlsUnsupported": "Zaktualizuj Hermes, aby włączyć bezpieczne sterowanie turą.",
   "sidebarHermesTab": "Hermes",
   "@sidebarHermesTab": {
@@ -7367,6 +7391,7 @@
   ,"@directMcpContentResourceHeading": {"placeholders":{"serverName":{"type":"String"},"resourceUri":{"type":"String"}}}
   ,"directMcpContentRoleUser": "Użytkownik"
   ,"directMcpContentRoleAssistant": "Asystent"
+  ,"directMcpContentRoleSystem": "System"
   ,"directMcpContentRequestFailed": "Nie udało się wczytać tej zawartości MCP. Spróbuj ponownie."
   ,"directMcpContentUnsupported": "Ten element jest binarny lub nieobsługiwany. Wybierz prompt tekstowy lub zasób tekstowy."
   ,"directMcpContentChanged": "Ten element zmienił się na serwerze. Odśwież i wybierz go ponownie."
@@ -7667,6 +7692,7 @@
   "queuedDraftUploading": "Czekam na zakończenie przesyłania pliku",
   "queuedDraftFileFailed": "Nie udało się przesłać pliku. Spróbuj ponownie lub usuń go.",
   "queuedDraftsSendFailed": "Nie udało się wysłać wiadomości z kolejki. Nadal czekają w kolejce.",
+  "queuedDraftsHeldAfterFailure": "Odpowiedź się nie powiodła, więc wiadomości w kolejce czekają. Wyślij je, gdy będziesz gotowy.",
   "queuedDraftsSending": "Wysyłanie wiadomości z kolejki…",
   "@queuedDraftsCount": {"placeholders": {"count": {"type": "int"}}},
   "calendarTitle": "Kalendarz",
@@ -7945,7 +7971,7 @@
   "chatCompareChooseModel": "Wybierz model",
   "chatCompareStart": "Porównaj",
   "chatCompareErrorUnavailable": "Porównywanie modeli nie jest dostępne w tym czacie.",
-  "chatCompareErrorModelUnavailable": "{count, plural, =1{Model {models} jest niedostępny na tym serwerze.} other{Modele {models} są niedostępne na tym serwerze.}}",
+  "chatCompareErrorModelUnavailable": "{count, plural, one{Model {models} jest niedostępny na tym serwerze.} other{Modele {models} są niedostępne na tym serwerze.}}",
   "@chatCompareErrorModelUnavailable": {
     "placeholders": {
       "models": {
@@ -7956,7 +7982,7 @@
       }
     }
   },
-  "chatCompareErrorVision": "{count, plural, =1{Model {models} nie potrafi czytać obrazów. Usuń obraz lub wybierz inny model.} other{Modele {models} nie potrafią czytać obrazów. Usuń obraz lub wybierz inne modele.}}",
+  "chatCompareErrorVision": "{count, plural, one{Model {models} nie potrafi czytać obrazów. Usuń obraz lub wybierz inny model.} other{Modele {models} nie potrafią czytać obrazów. Usuń obraz lub wybierz inne modele.}}",
   "@chatCompareErrorVision": {
     "placeholders": {
       "models": {
@@ -7967,7 +7993,7 @@
       }
     }
   },
-  "chatCompareErrorTerminal": "{count, plural, =1{Model {models} nie może używać wybranego terminala. Wyłącz terminal lub wybierz inny model.} other{Modele {models} nie mogą używać wybranego terminala. Wyłącz terminal lub wybierz inne modele.}}",
+  "chatCompareErrorTerminal": "{count, plural, one{Model {models} nie może używać wybranego terminala. Wyłącz terminal lub wybierz inny model.} other{Modele {models} nie mogą używać wybranego terminala. Wyłącz terminal lub wybierz inne modele.}}",
   "@chatCompareErrorTerminal": {
     "placeholders": {
       "models": {
@@ -7978,7 +8004,7 @@
       }
     }
   },
-  "chatCompareErrorInterpreter": "{count, plural, =1{Model {models} nie może uruchamiać interpretera kodu. Wyłącz go lub wybierz inny model.} other{Modele {models} nie mogą uruchamiać interpretera kodu. Wyłącz go lub wybierz inne modele.}}",
+  "chatCompareErrorInterpreter": "{count, plural, one{Model {models} nie może uruchamiać interpretera kodu. Wyłącz go lub wybierz inny model.} other{Modele {models} nie mogą uruchamiać interpretera kodu. Wyłącz go lub wybierz inne modele.}}",
   "@chatCompareErrorInterpreter": {
     "placeholders": {
       "models": {
@@ -7989,7 +8015,7 @@
       }
     }
   },
-  "chatCompareErrorEffortOverride": "{count, plural, =1{Ten czat zapisuje poziom rozumowania, którego model {models} nie może używać. Usuń go w ustawieniach czatu lub wybierz inny model.} other{Ten czat zapisuje poziom rozumowania, którego modele {models} nie mogą używać. Usuń go w ustawieniach czatu lub wybierz inne modele.}}",
+  "chatCompareErrorEffortOverride": "{count, plural, one{Ten czat zapisuje poziom rozumowania, którego model {models} nie może używać. Usuń go w ustawieniach czatu lub wybierz inny model.} other{Ten czat zapisuje poziom rozumowania, którego modele {models} nie mogą używać. Usuń go w ustawieniach czatu lub wybierz inne modele.}}",
   "@chatCompareErrorEffortOverride": {
     "placeholders": {
       "models": {
@@ -8872,7 +8898,7 @@
   "@hermesClarifyRecommended": {
     "description": "Badge on the choice Hermes recommends in a question form."
   },
-  "hermesChangedFiles": "{count, plural, =1{Zmieniono 1 plik} few{Zmieniono {count} pliki} many{Zmieniono {count} plików} other{Zmieniono {count} pliku}}",
+  "hermesChangedFiles": "{count, plural, one{Zmieniono 1 plik} few{Zmieniono {count} pliki} many{Zmieniono {count} plików} other{Zmieniono {count} pliku}}",
   "@hermesChangedFiles": {
     "description": "Title of the card under a Hermes reply listing the files its tools edited.",
     "placeholders": {
@@ -8881,7 +8907,7 @@
       }
     }
   },
-  "hermesChangedFilesMore": "{count, plural, =1{Jeszcze 1 plik} few{Jeszcze {count} pliki} many{Jeszcze {count} plików} other{Jeszcze {count} pliku}}",
+  "hermesChangedFilesMore": "{count, plural, one{Jeszcze 1 plik} few{Jeszcze {count} pliki} many{Jeszcze {count} plików} other{Jeszcze {count} pliku}}",
   "@hermesChangedFilesMore": {
     "description": "Last row of the changed-files card under a Hermes reply when it lists only some files; opens the rest.",
     "placeholders": {
@@ -10004,6 +10030,110 @@
   "labsTitle": "Laboratorium",
   "labsArchivedChats": "Natywne zarchiwizowane czaty",
   "labsFooter": "Wypróbuj natywne wersje niektórych ekranów. Mogą się zmienić lub zniknąć. Sesje Hermes mają własną listę Archiwum.",
+  "labsChatList": "Natywna lista czatów",
+  "labsChatListFooter": "Ta lista czatów jest nowa.",
+  "labsChatPage": "Natywna strona czatu",
+  "labsChatPageFooter": "Pierwsze spojrzenie na natywną stronę czatu: pokazuje wiadomości otwartego czatu, a do wysyłania i wszystkiego, czego jeszcze nie pokazuje, otwiera zwykłą stronę czatu. Wymaga natywnej listy czatów.",
+  "nativeChatPageStepAside": "Otwórz na zwykłej stronie czatu",
+  "nativeChatPageSelectText": "Zaznacz tekst",
+  "nativeChatPageFormula": "Wzór",
+  "nativeChatPageDiagram": "Diagram",
+  "contextCompacted": "Kontekst skompaktowany",
+  "compactingContext": "Kompaktowanie kontekstu…",
+  "contextCompactionFailed": "Nie udało się skompaktować kontekstu",
+  "nativeChatPageSources": "{count, plural, one{{count} źródło} few{{count} źródła} many{{count} źródeł} other{{count} źródła}}",
+  "@nativeChatPageSources": {
+    "description": "Button under an answer on the native iPhone chat page that lists the web pages and documents the answer cites. {count} is how many.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "nativeChatPageLoadFailed": "Nie udało się wczytać tego czatu.",
+  "nativeChatPageNotSent": "Nie wysłano",
+  "nativeChatPageOpensStandardPage": "Otwiera zwykłą stronę czatu.",
+  "nativeChatPageEditing": "Edycja",
+  "nativeChatPageRemoveAttachment": "Usuń",
+  "nativeChatPageAttachmentWaiting": "Oczekuje na przesłanie",
+  "nativeChatPageAttachmentUploading": "Przesyłanie",
+  "nativeChatPageTrayChanged": "Załączniki się zmieniły. Sprawdź je i wyślij ponownie.",
+  "nativeChatPagePicksNotCopied": "{count, plural, one{Nie udało się dołączyć wybranego pliku.} few{Nie udało się dołączyć {count} wybranych plików.} many{Nie udało się dołączyć {count} wybranych plików.} other{Nie udało się dołączyć {count} wybranego pliku.}}",
+  "@nativeChatPagePicksNotCopied": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "nativeChatPageContextNotOffered": "Ten model nie przyjmuje stron internetowych ani wiedzy. Usuń je i wyślij ponownie.",
+  "attachmentOwnerChanged": "Czat, konto lub model zmienił się podczas wybierania. Nic nie zostało dołączone.",
+  "chatListSectionExpanded": "Rozwinięte",
+  "chatListSectionCollapsed": "Zwinięte",
   "archivedChatsEmpty": "Brak zarchiwizowanych czatów",
-  "memoryServerOff": "Wspomnienia są wyłączone na tym serwerze."
+  "chatShowEarlier": "Pokaż starsze",
+  "chatShowEarlierFailed": "Nie udało się wczytać wcześniejszych wiadomości. Spróbuj ponownie.",
+  "@chatShowEarlier": {
+    "description": "Button at the top of a chat transcript that loads an older page of messages."
+  },
+  "memoryServerOff": "Wspomnienia są wyłączone na tym serwerze.",
+  "ttsVoiceRequiresNetwork": "Wymaga sieci",
+  "@ttsVoiceRequiresNetwork": {
+    "description": "Subtitle badge in the Playback Voice picker when an Android text-to-speech voice requires a network connection."
+  },
+  "voiceCallPowerSaveBlocked": "Tryb oszczędzania energii może blokować rozpoznawanie mowy na urządzeniu. Wyłącz oszczędzanie energii lub przełącz zamianę mowy na tekst na Serwer.",
+  "@voiceCallPowerSaveBlocked": {
+    "description": "Error shown when an Android voice call fails with on-device speech recognition while Power saving mode is active."
+  },
+  "tailscaleTitle": "Tailscale",
+  "tailscaleSubtitle": "Łącz się z prywatnymi serwerami przez swój tailnet",
+  "tailscaleEnableLabel": "Wbudowany Tailscale",
+  "tailscaleEnableDescription": "Łącz się wewnątrz Conduit bez systemowej aplikacji Tailscale VPN.",
+  "tailscaleStatusConnected": "Połączono",
+  "tailscaleStatusConnecting": "Łączenie...",
+  "tailscaleStatusNeedsLogin": "Wymagane logowanie",
+  "tailscaleStatusDisabled": "Wyłączony",
+  "tailscaleStatusError": "Błąd połączenia",
+  "tailscaleStatusUnavailable": "Niedostępne w tej kompilacji",
+  "tailscaleUnavailableDescription": "Wbudowana biblioteka Tailscale nie jest dołączona do tej kompilacji.",
+  "tailscaleSignInButton": "Zaloguj się do Tailscale",
+  "tailscaleCopySignInUrl": "Kopiuj link logowania",
+  "tailscaleSignInUrlCopied": "Skopiowano link logowania",
+  "tailscaleSignOutButton": "Wyloguj i zresetuj węzeł",
+  "tailscaleSignOutConfirmMessage": "Odłączy to urządzenie od Twojego tailnetu i usunie zapisane klucze Tailscale.",
+  "tailscaleRoutingDescription": "Automatycznie kieruje *.ts.net, 100.64.0.0/10 i urządzenia tailnetu przez Tailscale.",
+  "tailscaleAuthSectionTitle": "Węzeł i uwierzytelnianie",
+  "tailscaleAuthKeyLabel": "Klucz uwierzytelniania (opcjonalny)",
+  "tailscaleAuthKeyHint": "tskey-auth-...",
+  "tailscaleAuthKeySaved": "Klucz uwierzytelniania zapisany w bezpiecznej pamięci",
+  "tailscaleClearAuthKey": "Wyczyść klucz uwierzytelniania",
+  "tailscaleControlUrlLabel": "URL serwera sterującego (opcjonalny)",
+  "tailscaleControlUrlHint": "https://controlplane.tailscale.com",
+  "tailscaleControlUrlHelper": "Pozostaw puste dla Tailscale lub wpisz URL serwera Headscale.",
+  "tailscaleHostnameLabel": "Nazwa urządzenia",
+  "tailscaleHostnameHint": "conduit",
+  "tailscaleSaveSettings": "Zapisz ustawienia",
+  "tailscaleSettingsSaved": "Zapisano ustawienia Tailscale",
+  "tailscaleDevicesSectionTitle": "Urządzenia tailnetu",
+  "tailscaleDevicesEmpty": "Nie znaleziono jeszcze innych urządzeń w Twoim tailnecie.",
+  "tailscaleDeviceOnline": "Online",
+  "tailscaleDeviceOffline": "Offline",
+  "tailscalePickDevice": "Wybierz z Tailscale",
+  "tailscalePickDeviceTitle": "Wybierz urządzenie Tailscale",
+  "tailscaleNotConnectedPrompt": "Połącz wbudowany Tailscale, aby przeglądać urządzenia w tailnecie.",
+  "tailscaleConfigureButton": "Skonfiguruj Tailscale",
+  "tailscaleServerRoutingLabel": "Routing Tailscale",
+  "tailscaleServerRoutingAuto": "Automatyczny",
+  "tailscaleServerRoutingAlways": "Zawsze",
+  "tailscaleServerRoutingNever": "Tylko bezpośrednio",
+  "tailscaleTailnetLabel": "Tailnet",
+  "tailscaleIpLabel": "IP Tailscale",
+  "tailscaleAddressCopied": "Skopiowano adres",
+  "tailscalePrivacyNote": "Po włączeniu Conduit łączy się z płaszczyzną sterowania i przekaźnikami DERP Tailscale (lub własnym serwerem Headscale). Logowanie telemetryczne Tailscale jest wyłączone, a klucze węzła pozostają w bezpiecznej pamięci urządzenia.",
+  "settingsRowNotAvailable": "Niedostępne w tej wersji",
+  "chatShareUnavailableOnDevice": "Ten czat jest przechowywany na tym urządzeniu, więc nie ma linku do udostępnienia.",
+  "chatShareUnavailableTemporary": "Czat tymczasowy nie jest zapisywany, więc nie ma linku do udostępnienia.",
+  "chatShareUnavailableHermes": "Czaty Hermes nie mają linków do udostępnienia.",
+  "chatShareUnavailableReadOnly": "Ten czat należy do kogoś innego, więc nie możesz go udostępnić.",
+  "chatContextNotTaken": "Ten model nie może używać notatek, wiedzy ani stron internetowych. Usuń je, aby wysłać."
 }

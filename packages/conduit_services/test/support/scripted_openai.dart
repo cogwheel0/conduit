@@ -8,6 +8,8 @@ import 'dart:io';
 /// * `fail` -- refuses with HTTP 500 and the message "scripted refusal";
 /// * `hold:<key> <words>` -- streams `<words>` a word at a time, then waits
 ///   for [release] of `<key>` before finishing;
+/// * a question in [replies] -- streams the next of its answers, then the
+///   default once they are used up, so a regeneration can answer anew;
 /// * anything else -- streams `Answer to: <question>` a word at a time.
 ///
 /// Every request's messages are kept, so a test can check what history a
@@ -18,6 +20,9 @@ final class ScriptedOpenAi {
   final HttpServer _server;
   final List<List<Map<String, dynamic>>> requests =
       <List<Map<String, dynamic>>>[];
+
+  /// Answers for a question, given in turn.
+  final Map<String, List<String>> replies = <String, List<String>>{};
   final Map<String, Completer<void>> _holds = <String, Completer<void>>{};
 
   /// Held answers by key: true once streamed to the end, false once the
@@ -130,7 +135,10 @@ final class ScriptedOpenAi {
     );
 
     String? hold;
-    var answer = 'Answer to: $question';
+    final replied = replies[question];
+    var answer = replied != null && replied.isNotEmpty
+        ? replied.removeAt(0)
+        : 'Answer to: $question';
     if (question.startsWith('hold:')) {
       final space = question.indexOf(' ');
       hold = space < 0 ? question.substring(5) : question.substring(5, space);

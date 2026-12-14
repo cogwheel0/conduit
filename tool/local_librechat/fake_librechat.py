@@ -40,6 +40,7 @@ Run: python3 fake_librechat.py --port 19213 [--host 127.0.0.1] [--log FILE]
 import argparse
 import base64
 import copy
+import hashlib
 import json
 import os
 import re
@@ -311,10 +312,12 @@ def parse_multipart(body, content_type):
     if not match:
         return fields, files
     boundary = ("--" + match.group(2)).encode()
-    for part in body.split(boundary):
-        part = part.strip(b"\r\n")
-        if not part or part == b"--":
-            continue
+    # The framing only: a file's own leading or trailing newlines are its.
+    for part in body.split(boundary)[1:]:
+        if part.startswith(b"--"):
+            break
+        if part.startswith(b"\r\n"):
+            part = part[2:]
         head, _, content = part.partition(b"\r\n\r\n")
         headers = head.decode("utf-8", "replace")
         name = re.search(r'name="([^"]*)"', headers)
@@ -2072,7 +2075,16 @@ def fake_state(h):
             "shares": STATE.shares,
             "turns": STATE.turns[-20:],
             "sessions": len(STATE.refresh),
-            "files": [dict((k, v) for k, v in f.items() if k != "data") for f in STATE.files.values()],
+            # A file's bytes as their SHA-256, and a small one's bytes too
+            # (base64), for a test to match what it sent.
+            "files": [
+                dict(
+                    [(k, v) for k, v in f.items() if k != "data"]
+                    + [("sha256", hashlib.sha256(f["data"]).hexdigest())]
+                    + ([("data", base64.b64encode(f["data"]).decode())] if len(f["data"]) <= 65536 else [])
+                )
+                for f in STATE.files.values()
+            ],
         }
     h.send(200, body)
 

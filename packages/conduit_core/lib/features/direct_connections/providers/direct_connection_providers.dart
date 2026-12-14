@@ -2036,6 +2036,34 @@ final effectiveDirectConnectionProfilesFutureProvider =
       }
     });
 
+/// The Direct profiles this device has without any Open WebUI account: its
+/// own and Apple's models. Those an account's server stores go with it.
+final deviceDirectConnectionProfilesFutureProvider =
+    FutureProvider<List<DirectConnectionProfile>>((ref) async {
+      final onDeviceOffered = ref.watch(appleOnDeviceOfferedProvider);
+      final pccEnabled =
+          ref.watch(applePccEnabledProvider) &&
+          ref.watch(applePrivateCloudComputeSupportedProvider);
+      final pccSupported = ref.watch(applePccPlatformSupportedProvider);
+      final localFuture = ref.watch(directConnectionProfilesProvider.future);
+      final onDeviceAnswer = onDeviceOffered != null
+          ? null
+          : ref
+                .watch(appleOnDeviceStatusProvider.future)
+                .then(
+                  (status) =>
+                      status.availability == PlatformPccAvailability.available,
+                  onError: (Object _) => false,
+                );
+      final local = await localFuture;
+      return _withAppleProfiles(
+        local,
+        onDeviceEnabled: onDeviceOffered ?? await onDeviceAnswer!,
+        pccEnabled: pccEnabled,
+        supported: pccSupported,
+      );
+    });
+
 List<DirectConnectionProfile> _withAppleProfiles(
   List<DirectConnectionProfile> profiles, {
   required bool onDeviceEnabled,

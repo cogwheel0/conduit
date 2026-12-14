@@ -661,7 +661,7 @@ impl Render for PromptCard {
         let card: AnyElement = div()
             .id("chat-prompt")
             .tab_group()
-            .tab_index(-1)
+            .tab_index(conduit_components::views::shell::CARD_TAB_GROUP)
             .tab_stop(false)
             .w_full()
             .child(card)

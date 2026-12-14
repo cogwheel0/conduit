@@ -13,25 +13,19 @@ forgets them. The new `SileroV5Context` in
 
 Smaller changes:
 
-- Native memory leaked on every frame (about 2.2 KB, or 4 MB per minute of
-  listening). `SileroV5Model.process` and `SileroV4Model.process` now
-  release the output tensors `OrtSession.run` hands them, after copying
-  their values, and `run` frees the name strings it allocates, in a
-  `finally`. Native handles across `SileroV5Model`, `SileroV4Model`,
-  `OrtSession`, `OrtValueTensor`, `OrtTensorTypeAndShapeInfo`, `OrtStatus`,
-  and `OrtEnv.init` (`logId` UTF-8 string) are released in `try/finally`
-  blocks so error paths cannot leak native allocations
-  (cogwheel0/conduit#895).
-- Per-frame Dart and FFI allocation churn on the hot path is eliminated:
+- Native ONNX Runtime inference (`SileroV5Model` and `SileroV4Model`) now uses
+  [`flutter_onnxruntime`](https://pub.dev/packages/flutter_onnxruntime)
+  instead of custom Dart FFI bindings, CocoaPods `onnxruntime-objc`, and
+  bundled Android Gradle wiring. This brings iOS Swift Package Manager support
+  (avoiding Microsoft's broken `download.onnxruntime.ai` CocoaPods host and
+  removing the last non-SPM iOS plugin), keeps ONNX Runtime memory management
+  in native code, and passes recurrent state tensors directly across frames
+  without copying them back through Dart.
+- Per-frame Dart allocation churn on the hot path is eliminated:
   `VadIterator` buffers PCM16 bytes in a reusable `Uint8List`, decodes
   straight into `Float32List`, emits an unmodifiable `Float32List` view on
   `frameProcessed`, and skips per-frame timestamp string formatting unless
-  `isDebug` is true. `OrtEnv` caches `.asFunction()` FFI bindings and the
-  default allocator's `OrtMemoryInfo`, `OrtValueTensor` adds typed
-  `Float32List`/`Int64List` input and flat float output paths, and
-  `SileroV5Model`/`SileroV4Model` reuse flat `Float32List` state tensors,
-  the sample-rate tensor, and `OrtPreparedRun` (`OrtRunOptions` and native
-  UTF-8 name arrays) across frames (cogwheel0/conduit#895).
+  `isDebug` is true.
 - `VadIterator.withInference` (and exporting `VadInference`/`VadModel` from
   `lib/vad.dart`) exposes dependency injection so pure-Dart unit tests can
   exercise framing and lifecycle without loading native ONNX Runtime.
@@ -54,14 +48,14 @@ were still talking and cut their last words from the recording
 
 ## What was left out
 
-Only what Conduit builds from is here: `lib/`, and the Android and iOS
-plugin files. The pub package's prebuilt onnxruntime libraries for Linux and
-Windows (about 60 MB), its macOS podspec, example, images, model copies and
-ffigen headers are not copied, and `pubspec.yaml` declares only Android,
-iOS and web. The web model (`lib/src/platform/web/`) is unchanged; Conduit
-does not build for the web.
+Only what Conduit builds from is here: `lib/`. The upstream FFI bindings,
+Android/iOS plugin glue, prebuilt onnxruntime libraries for Linux and Windows
+(about 60 MB), macOS podspec, example, images, model copies, and ffigen
+headers are omitted; native ONNX Runtime is supplied by `flutter_onnxruntime`.
+The web model (`lib/src/platform/web/`) is unchanged; Conduit does not build
+for the web.
 
 ## Updating
 
-If upstream ships the context fix, delete this directory and depend on the
-published package again.
+If upstream ships the context fix and SwiftPM/modern ONNX Runtime support,
+delete this directory and depend on the published package again.

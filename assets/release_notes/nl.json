@@ -395,6 +395,37 @@
           "icon": "polish"
         }
       ]
+    },
+    {
+      "version": "4.3.4",
+      "title": "Nieuw",
+      "intro": "Hoi! Open WebUI 0.14.0 wordt ondersteund. Een map verwijderen laat de chats en notities erin nu staan, en afmelden bij één account meldt de andere niet meer af. Lange Hermes-chats openen bij de nieuwste berichten, spraakoproepen krijgen een knop Stop met spreken en de app start sneller.",
+      "bullets": [
+        {
+          "text": "Open WebUI 0.14.0: de app werkt zonder compatibiliteitswaarschuwing. Antwoorden, Stoppen, titels, tags en takenlijsten werken met de nieuwe routes van de server, geplande taken kun je weer aanmaken en bewerken, en het antwoord van een model in een kanaal groeit terwijl het wordt geschreven. Meldingen van antwoorden hebben de nieuwste Conduit Push-functie nodig, die de pushinstellingen je beheerder als update aanbieden. Geabonneerde agenda's zijn alleen-lezen, zoals de server bepaalt.",
+          "icon": "direct"
+        },
+        {
+          "text": "Mappen en delen: een map verwijderen vanuit de zijbalk laat de chats en notities erin nu staan; eerder werden ze ook op de server verwijderd. Een chat die je schreef in een map die vóór het verzenden is verwijderd, komt buiten elke map op de server aan. Geopend vanuit de zijbalk toont het deelvenster de bestaande link van een chat, zodat Link kopiëren hem niet meer ongemerkt bijwerkt. Open WebUI-chats hebben Chat dupliceren in hun menu's.",
+          "icon": "direct"
+        },
+        {
+          "text": "Accounts en geheugen: afmelden wist het account eerst van dit apparaat, zodat wisselen van account of een server toevoegen in de tussentijd je andere accounts niet meer afmeldt en het verlaten account afgemeld blijft. Geheugen volgt de standaard van de server tot je zelf kiest, en de pagina Geheugen meldt wanneer de server herinneringen heeft uitgezet in plaats van eindeloos te laden. Een LibreChat-account houdt zijn tabblad Chats als Hermes ook is ingesteld.",
+          "icon": "direct"
+        },
+        {
+          "text": "Hermes: lange chats openen bij de nieuwste berichten, met Eerdere tonen voor oudere, en een botchat met een lange laatste beurt opent zonder lang wachten. Zoeken in het tabblad Hermes vindt nu chats en meldt wanneer alleen titels doorzocht kunnen worden. Een antwoord dat klaar is terwijl de chat opent, verschijnt in plaats van Denken... met Stoppen, en een onbereikbare gateway wordt meteen gemeld. Een verbinding die zich via het dashboard aanmeldt, kan Overschakelen naar Aanmelden met Hermes zonder te worden verwijderd.",
+          "icon": "hermes"
+        },
+        {
+          "text": "Spraak: oproepen hebben een knop Stop met spreken terwijl de assistent spreekt, en op Android blijven oproepen met spraakherkenning op de server luisteren na de eerste beurt. Onderbreken staat uit bij spraakherkenning op de server en legt uit dat het herkenning op het apparaat nodig heeft. Android markeert elke apparaatstem met Op dit apparaat of Vereist netwerk, en een oproep meldt wanneer de energiebesparingsmodus de spraakherkenning kan blokkeren.",
+          "icon": "polish"
+        },
+        {
+          "text": "Chats: de app start sneller, en lange antwoorden vragen minder rekenwerk tijdens het streamen en als ze klaar zijn. Een prompt die je deelt of vanuit Opdrachten verstuurt, komt in de nieuwe chat in plaats van het concept van een andere chat te vervangen. Directe verbindingen wachten tot 30 minuten tot een traag lokaal model begint te antwoorden. De tekst in het redeneervenster (Dacht …) kun je selecteren en kopiëren. Op de iPhone is het bijlagenpaneel even hoog als het toetsenbord en blijven de rijen leesbaar, en op sommige iPhones, zoals de 13 mini, laat de zijbalk geen gat meer naast je avatar. Op Android blijft de profielknop Instellingen openen.",
+          "icon": "polish"
+        }
+      ]
     }
   ]
 }

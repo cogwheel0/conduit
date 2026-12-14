@@ -17,6 +17,7 @@ import '../controllers/direct_connection_editor_form.dart';
 import '../controllers/direct_connection_editor_messages.dart';
 
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import '../../tailscale/widgets/tailscale_peer_picker.dart';
 
 part 'direct_connection_advanced_settings.dart';
 
@@ -338,6 +339,15 @@ final class DirectConnectionDetailsSection extends StatelessWidget {
         children: [
           if (form.policy.editsName) nameField,
           baseUrlField,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TailscalePeerPickerButton(
+                onPeerUrlSelected: (url) => form.baseUrl.text = url,
+              ),
+            ),
+          ),
           authenticationField,
           if (showsApiKey) apiKeyField,
         ],
@@ -355,6 +365,12 @@ final class DirectConnectionDetailsSection extends StatelessWidget {
             const SizedBox(height: Spacing.md),
           ],
           baseUrlField,
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TailscalePeerPickerButton(
+              onPeerUrlSelected: (url) => form.baseUrl.text = url,
+            ),
+          ),
           const SizedBox(height: Spacing.sm),
           Text(
             baseUrlDescription,

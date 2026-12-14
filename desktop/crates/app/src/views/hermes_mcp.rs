@@ -455,7 +455,7 @@ impl Render for AddMcpSheet {
                     forms::field(l.hermes_api_key_title(), &self.key, None, None, window, cx)
                         .into_any_element(),
                 ],
-                Some(l.desktop_hermes_mcp_key_help().into()),
+                Some(crate::l10n::hermes_mcp_key_help(&l).into()),
                 cx,
             ))
             .when_some(self.error.clone(), |d, e| {
@@ -641,7 +641,7 @@ impl Render for McpKeySheet {
                     forms::field(l.hermes_api_key_title(), &self.key, None, None, window, cx)
                         .into_any_element(),
                 ],
-                Some(l.desktop_hermes_mcp_key_help().into()),
+                Some(crate::l10n::hermes_mcp_key_help(&l).into()),
                 cx,
             ))
             .when_some(self.error.clone(), |d, e| {
@@ -1395,6 +1395,52 @@ mod tests {
         assert!(
             left_hermes_page(&stores, vcx),
             "the last connection's chat stayed open"
+        );
+    }
+
+    /// A chat Hermes moved to another session while it answered is still
+    /// the connection's it opened under: a switch closes it.
+    #[gpui_kit::test]
+    fn a_switch_closes_a_chat_hermes_moved_to_another_session(cx: &mut gpui_kit::TestAppContext) {
+        let (_daemon, stores, vcx) = bench(cx);
+        vcx.update(|_, cx| crate::stores::hermes_admin::follow_pages(&stores, cx));
+        use_connection(&stores, vcx, "a");
+        on_hermes_page(&stores, vcx);
+        vcx.update(|_, cx| {
+            stores.on_route_remap(
+                "local:hermes_sess-1".into(),
+                "local:hermes_sess-2".into(),
+                cx,
+            )
+        });
+        assert!(shows_session(&stores, vcx, "sess-2"));
+        use_connection(&stores, vcx, "b");
+        assert!(
+            left_hermes_page(&stores, vcx),
+            "the last connection's moved chat stayed open"
+        );
+    }
+
+    /// A new Hermes chat whose first answer names its session is that
+    /// connection's from then on: a switch closes it too.
+    #[gpui_kit::test]
+    fn a_switch_closes_a_new_chat_its_first_answer_made_a_session(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        let (_daemon, stores, vcx) = bench(cx);
+        vcx.update(|_, cx| crate::stores::hermes_admin::follow_pages(&stores, cx));
+        use_connection(&stores, vcx, "a");
+        stores
+            .navigation
+            .update(vcx, |n, cx| n.open("local:new", cx));
+        vcx.update(|_, cx| {
+            stores.on_route_remap("local:new".into(), "local:hermes_sess-9".into(), cx)
+        });
+        assert!(shows_session(&stores, vcx, "sess-9"));
+        use_connection(&stores, vcx, "b");
+        assert!(
+            left_hermes_page(&stores, vcx),
+            "the last connection's new chat stayed open"
         );
     }
 

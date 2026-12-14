@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases for the sidebar's sections (the core's sidebarChatSections). Chats and folders use the protocol's ChatSummary and FolderSummary field names; only the fields the rule reads are given, and absent ones take the protocol's defaults. Expected sections list chat ids in order; each folder lists its id, its chats and its subfolders. Every name and id is invented.",
+  "about": "Shared cases for the sidebar's sections (the core's sidebarChatSections). Chats and folders use the protocol's ChatSummary and FolderSummary field names; only the fields the rule reads are given, and absent ones take the protocol's defaults. Expected sections list chat ids in order; each folder lists its id, its chats and its subfolders. Folders whose parents loop are shown at the top level, and with folders off a chat filed in a folder is in Recent, so no chat is out of reach. Every name and id is invented.",
   "cases": [
     {
       "name": "an empty list has empty sections",
@@ -116,7 +116,7 @@
       }
     },
     {
-      "name": "folders that are each other's parent stop, and are left out with their chats",
+      "name": "folders that are each other's parent are top level, with their chats",
       "foldersEnabled": true,
       "chats": [
         { "id": "c1", "title": "Looped note", "folderId": "f-loop-a" },
@@ -131,8 +131,33 @@
       ],
       "expected": {
         "pinned": [],
-        "folders": [{ "id": "f-root", "chats": [], "children": [] }],
+        "folders": [
+          { "id": "f-loop-a", "chats": ["c1"], "children": [] },
+          { "id": "f-loop-b", "chats": [], "children": [] },
+          { "id": "f-root", "chats": [], "children": [] },
+          { "id": "f-self", "chats": ["c2"], "children": [] }
+        ],
         "recent": ["c3"],
+        "archived": []
+      }
+    },
+    {
+      "name": "a folder whose parents lead into a loop is top level too",
+      "foldersEnabled": true,
+      "chats": [{ "id": "c1", "title": "Tucked note", "folderId": "f-under" }],
+      "folders": [
+        { "id": "f-loop-a", "name": "Loop A", "parentId": "f-loop-b" },
+        { "id": "f-loop-b", "name": "Loop B", "parentId": "f-loop-a" },
+        { "id": "f-under", "name": "Under the loop", "parentId": "f-loop-a" }
+      ],
+      "expected": {
+        "pinned": [],
+        "folders": [
+          { "id": "f-loop-a", "chats": [], "children": [] },
+          { "id": "f-loop-b", "chats": [], "children": [] },
+          { "id": "f-under", "chats": ["c1"], "children": [] }
+        ],
+        "recent": [],
         "archived": []
       }
     },
@@ -184,6 +209,45 @@
         "folders": [],
         "recent": ["c1"],
         "archived": []
+      }
+    },
+    {
+      "name": "with folders off a chat filed in a folder is in Recent",
+      "foldersEnabled": false,
+      "chats": [
+        { "id": "c1", "title": "Filed recipe", "folderId": "f1" },
+        { "id": "c2", "title": "Loose note" }
+      ],
+      "folders": [{ "id": "f1", "name": "Kitchen" }],
+      "expected": {
+        "pinned": [],
+        "folders": [],
+        "recent": ["c1", "c2"],
+        "archived": []
+      }
+    },
+    {
+      "name": "with folders off a pinned chat filed in a folder stays in Pinned",
+      "foldersEnabled": false,
+      "chats": [{ "id": "c1", "title": "Pinned filed recipe", "pinned": true, "folderId": "f1" }],
+      "folders": [{ "id": "f1", "name": "Kitchen" }],
+      "expected": {
+        "pinned": ["c1"],
+        "folders": [],
+        "recent": [],
+        "archived": []
+      }
+    },
+    {
+      "name": "with folders off an archived chat filed in a folder stays in Archived",
+      "foldersEnabled": false,
+      "chats": [{ "id": "c1", "title": "Archived filed recipe", "archived": true, "folderId": "f1" }],
+      "folders": [{ "id": "f1", "name": "Kitchen" }],
+      "expected": {
+        "pinned": [],
+        "folders": [],
+        "recent": [],
+        "archived": ["c1"]
       }
     }
   ]
