@@ -87,6 +87,15 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
   bool _openFailed = false;
   bool _busy = false;
 
+  /// The heading and the footer (error line and buttons), measured after
+  /// each layout, and whether the heading scrolls with the fields because
+  /// the room left for them is short ([_measureAfterLayout]).
+  final GlobalKey _headingKey = GlobalKey();
+  final GlobalKey _footerKey = GlobalKey();
+  bool _headingScrolls = false;
+  double _room = double.infinity;
+  bool _measuring = false;
+
   OpenWebUiElicitation get _form => widget.prompt.elicitation!;
 
   @override
@@ -170,6 +179,28 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
     await _respond(const <String, dynamic>{'action': 'accept'});
   }
 
+  /// After this layout: the heading scrolls with the fields when they would
+  /// get less room than the heading itself takes (the largest text sizes,
+  /// or the keyboard up on a short screen). The heading and the footer are
+  /// the same height wherever the heading sits, so the answer does not
+  /// flip back and forth.
+  void _measureAfterLayout(double room) {
+    _room = room;
+    if (_measuring) return;
+    _measuring = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measuring = false;
+      if (!mounted) return;
+      final heading = _headingKey.currentContext?.size?.height;
+      final footer = _footerKey.currentContext?.size?.height;
+      if (heading == null || footer == null) return;
+      final scrolls = _room - heading - footer < heading;
+      if (scrolls != _headingScrolls) {
+        setState(() => _headingScrolls = scrolls);
+      }
+    });
+  }
+
   void _changed(VoidCallback change) => setState(() {
     change();
     _invalid = null;
@@ -187,27 +218,38 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
     final secondary = AppTypography.bodySmallStyle.copyWith(
       color: theme.textSecondary,
     );
+    final room = _roomAboveMessageBox(context);
+    _measureAfterLayout(room);
+    final heading = KeyedSubtree(
+      key: _headingKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            title,
+            style: AppTypography.standard.copyWith(
+              color: theme.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          if (widget.prompt.message.trim().isNotEmpty) ...[
+            const SizedBox(height: Spacing.xs),
+            Text(widget.prompt.message, style: secondary),
+          ],
+          const SizedBox(height: Spacing.sm),
+        ],
+      ),
+    );
     return ComposerPromptSurface(
       semanticsLabel: title,
       surfaceKey: const ValueKey('openwebui-elicitation-card'),
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: _roomAboveMessageBox(context)),
+        constraints: BoxConstraints(maxHeight: room),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              title,
-              style: AppTypography.standard.copyWith(
-                color: theme.textPrimary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            if (widget.prompt.message.trim().isNotEmpty) ...[
-              const SizedBox(height: Spacing.xs),
-              Text(widget.prompt.message, style: secondary),
-            ],
-            const SizedBox(height: Spacing.sm),
+            if (!_headingScrolls) heading,
             // The fields take what the heading and the buttons leave, and
             // scroll there; the focused one is scrolled into view.
             Flexible(
@@ -216,6 +258,7 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (_headingScrolls) heading,
                     if (url != null) ...[
                       Text(
                         l10n.openWebUiElicitationOpenLinkHint,
@@ -246,57 +289,68 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
                 ),
               ),
             ),
-            // The fields end at a hairline, not cut off by the buttons.
-            Container(height: BorderWidth.thin, color: theme.dividerColor),
-            if (_invalid != null || _openFailed) ...[
-              const SizedBox(height: Spacing.sm),
-              Text(
-                _openFailed
-                    ? l10n.openWebUiElicitationOpenLinkFailed
-                    : l10n.openWebUiElicitationInvalidValue(_invalid!),
-                key: const ValueKey('openwebui-elicitation-error'),
-                style: AppTypography.bodySmallStyle.copyWith(
-                  color: theme.error,
-                ),
-              ),
-            ],
-            const SizedBox(height: Spacing.sm),
-            Wrap(
-              spacing: Spacing.sm,
-              runSpacing: Spacing.xs,
-              alignment: WrapAlignment.end,
-              children: [
-                ConduitButton(
-                  text: l10n.cancel,
-                  isCompact: true,
-                  isSecondary: true,
-                  onPressed: _busy
-                      ? null
-                      : () => _respond(OpenWebUiElicitation.cancelled),
-                ),
-                ConduitButton(
-                  text: l10n.openWebUiElicitationDecline,
-                  isCompact: true,
-                  isSecondary: true,
-                  onPressed: _busy
-                      ? null
-                      : () => _respond(OpenWebUiElicitation.declined),
-                ),
-                if (url != null)
-                  ConduitButton(
-                    text: l10n.terminalOpenInBrowserAction,
-                    isCompact: true,
-                    isLoading: _busy,
-                    onPressed: _busy ? null : () => _open(url),
-                  )
-                else if (form.supported)
-                  ConduitButton(
-                    text: l10n.openWebUiPromptSubmit,
-                    isCompact: true,
-                    isLoading: _busy,
-                    onPressed: _busy ? null : _submit,
+            KeyedSubtree(
+              key: _footerKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // The fields end at a hairline, not cut off by the buttons.
+                  Container(
+                    height: BorderWidth.thin,
+                    color: theme.dividerColor,
                   ),
-              ],
+                  if (_invalid != null || _openFailed) ...[
+                    const SizedBox(height: Spacing.sm),
+                    Text(
+                      _openFailed
+                          ? l10n.openWebUiElicitationOpenLinkFailed
+                          : l10n.openWebUiElicitationInvalidValue(_invalid!),
+                      key: const ValueKey('openwebui-elicitation-error'),
+                      style: AppTypography.bodySmallStyle.copyWith(
+                        color: theme.error,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: Spacing.sm),
+                  Wrap(
+                    spacing: Spacing.sm,
+                    runSpacing: Spacing.xs,
+                    alignment: WrapAlignment.end,
+                    children: [
+                      ConduitButton(
+                        text: l10n.cancel,
+                        isCompact: true,
+                        isSecondary: true,
+                        onPressed: _busy
+                            ? null
+                            : () => _respond(OpenWebUiElicitation.cancelled),
+                      ),
+                      ConduitButton(
+                        text: l10n.openWebUiElicitationDecline,
+                        isCompact: true,
+                        isSecondary: true,
+                        onPressed: _busy
+                            ? null
+                            : () => _respond(OpenWebUiElicitation.declined),
+                      ),
+                      if (url != null)
+                        ConduitButton(
+                          text: l10n.terminalOpenInBrowserAction,
+                          isCompact: true,
+                          isLoading: _busy,
+                          onPressed: _busy ? null : () => _open(url),
+                        )
+                      else if (form.supported)
+                        ConduitButton(
+                          text: l10n.openWebUiPromptSubmit,
+                          isCompact: true,
+                          isLoading: _busy,
+                          onPressed: _busy ? null : _submit,
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ],
         ),
