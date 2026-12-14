@@ -101,6 +101,16 @@ final class ChatPromptsService {
     );
   }
 
+  /// The prompt saved in [chatId] as a chat followed as it changes now has
+  /// it ([pending]), or none: offered once, and its card goes once the chat
+  /// no longer has it (answered there, or on another device).
+  void followStored(String chatId, OpenWebUiPendingToolPrompt? pending) {
+    if (pending != null) return offerStored(chatId, pending);
+    if (_held[chatId]?.stored case final stored?) {
+      withdraw(chatId, stored.prompt.identity);
+    }
+  }
+
   /// [chatId]'s prompt [identity] is settled (answered, timed out,
   /// cancelled by the server): its card goes.
   void withdraw(String chatId, String identity) {
@@ -108,6 +118,11 @@ final class ChatPromptsService {
     if (held == null || held.prompt.identity != identity) return;
     _held.remove(chatId);
     _publish(chatId);
+  }
+
+  /// Whatever [chatId] has goes: it can no longer be answered from here.
+  void withdrawAny(String chatId) {
+    if (_held.remove(chatId) != null) _publish(chatId);
   }
 
   /// A chat's id changed under its prompt (a new chat saved by the server).

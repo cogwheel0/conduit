@@ -1,0 +1,321 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/database/database_provider.dart'
+    show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show
+        activeConversationProvider,
+        loadConversationProvider,
+        modelsProvider,
+        selectedModelProvider;
+import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/fake_owui_auth_server.dart';
+import 'support/window.dart';
+
+/// Open WebUI's questions and approvals in the chat the phone app has open,
+/// as its native page reads and answers them over `chatPrompts.*`: found in
+/// the app's own state, answered as the app's card answers them, once, and
+/// only while the app still has that chat open. Nothing answers one when
+/// the window goes.
+void main() {
+  late Directory temporary;
+  late CoreRuntime runtime;
+  late EventBus events;
+  late UiRequestsService ui;
+  late ChatPromptsService prompts;
+  late TurnsService turns;
+  late FakeOwuiAuthServer owui;
+  late List<EventEnvelope> heard;
+  late List<(bool Function(EventEnvelope), Completer<EventEnvelope>)> waiting;
+
+  setUp(() async {
+    heard = <EventEnvelope>[];
+    waiting = <(bool Function(EventEnvelope), Completer<EventEnvelope>)>[];
+    temporary = Directory.systemTemp.createTempSync('prompts-open-chat');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    runtime = await startTestCore(temporary);
+    addTearDown(runtime.dispose);
+    events = EventBus();
+    events.attach('window', (envelope) {
+      heard.add(envelope);
+      waiting.removeWhere((waiter) {
+        final (test, done) = waiter;
+        if (!test(envelope)) return false;
+        done.complete(envelope);
+        return true;
+      });
+    });
+    // As the phone's host builds them: one broker for the windows'
+    // answers, the prompts service, and turns that follow the app's chat.
+    ui = UiRequestsService(events);
+    prompts = ChatPromptsService(events);
+    turns = TurnsService(
+      runtime.container,
+      events,
+      uiRequests: ui,
+      chatPrompts: prompts,
+      followsAppChat: true,
+    );
+    addTearDown(turns.dispose);
+    owui = await FakeOwuiAuthServer.start(
+      users: const {
+        'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+      },
+    );
+    addTearDown(owui.close);
+    owui.models = const <String>['harbor-model'];
+    final accounts = AccountsService(
+      runtime.container,
+      events: events,
+      turns: turns,
+    );
+    addTearDown(accounts.dispose);
+    final auth = AuthService(runtime.container);
+    addTearDown(auth.dispose);
+    await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Lab', url: owui.url),
+        force: true,
+      ),
+    );
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    final id = (await accounts.list()).activeAccountId!;
+    final certified = Completer<void>();
+    final watch = runtime.container.listen<String?>(
+      openWebUiCertifiedDatabaseServerProvider,
+      (_, next) {
+        if (next == id && !certified.isCompleted) certified.complete();
+      },
+      fireImmediately: true,
+    );
+    await certified.future;
+    watch.close();
+  });
+
+  /// The first event the window heard, or hears next, that [test] takes.
+  Future<EventEnvelope> hears(bool Function(EventEnvelope) test) {
+    final already = heard.where(test).firstOrNull;
+    if (already != null) return Future<EventEnvelope>.value(already);
+    final done = Completer<EventEnvelope>();
+    waiting.add((test, done));
+    return done.future;
+  }
+
+  bool Function(EventEnvelope) prompted(
+    String chatId,
+    bool Function(ChatPromptDto? prompt) test,
+  ) => (e) =>
+      e.event == ConduitEvents.chatPromptsChanged &&
+      e.scope == chatId &&
+      test(ChatPromptState.fromJson(e.payload).prompt);
+
+  /// [chatId] on the server, its answer stopped on a tool waiting for
+  /// approval when [asking].
+  void seed(String chatId, {bool asking = false}) {
+    owui.chats.seed(chatId, userId: 'user-ada', title: 'Shelf');
+    if (!asking) return;
+    final chat = owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
+    final at = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final question = <String, dynamic>{
+      'id': 'q-shelf',
+      'parentId': null,
+      'childrenIds': <String>['a-shelf'],
+      'role': 'user',
+      'content': 'Shall I dust the shelf?',
+      'timestamp': at,
+    };
+    final answer = <String, dynamic>{
+      'id': 'a-shelf',
+      'parentId': 'q-shelf',
+      'childrenIds': <String>[],
+      'role': 'assistant',
+      'content': '',
+      'model': 'harbor-model',
+      'timestamp': at,
+      'done': true,
+      'output': <Object>[
+        <String, dynamic>{
+          'type': 'function_call',
+          'id': 'fc-dust',
+          'call_id': 'call-dust',
+          'name': 'dust_shelf',
+          'arguments': '{"room":"study"}',
+          'status': 'pending',
+        },
+      ],
+    };
+    chat['history'] = <String, dynamic>{
+      'messages': <String, dynamic>{'q-shelf': question, 'a-shelf': answer},
+      'currentId': 'a-shelf',
+    };
+    chat['messages'] = <Object>[question, answer];
+  }
+
+  /// The app opens [chatId] (stored on the server), and a window shows it
+  /// unless [show] is false.
+  Future<void> openInApp(String chatId, {bool show = true}) async {
+    await runtime.container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(chatId);
+    final models = await readSettled(runtime.container, modelsProvider.future);
+    runtime.container
+        .read(selectedModelProvider.notifier)
+        .set(models.firstWhere((m) => m.id == 'harbor-model'));
+    runtime.container
+        .read(activeConversationProvider.notifier)
+        .set(
+          await readSettled(
+            runtime.container,
+            loadConversationProvider(chatId).future,
+          ),
+        );
+    if (show) subscribeWindow(events, turns, 'window', <String>[chatId]);
+  }
+
+  /// A confirmation Open WebUI raised over the socket in [chatId], as the
+  /// app's core holds it; [answers] collects what it is answered.
+  void confirmationIn(String chatId, List<Object?> answers) => runtime
+      .container
+      .read(openWebUiLivePromptProvider.notifier)
+      .handleSocketRequest(
+        conversationId: chatId,
+        type: 'confirmation',
+        data: const {'title': 'Empty the bin?', 'message': 'It is full.'},
+        acknowledge: answers.add,
+      );
+
+  test('a prompt saved in the app\'s open chat is offered, and answered once '
+      'on the server, as the app\'s card answers it', () async {
+    const chatId = 'chat-shelf';
+    seed(chatId, asking: true);
+    await openInApp(chatId);
+
+    final offered = ChatPromptState.fromJson(
+      (await hears(prompted(chatId, (p) => p != null))).payload,
+    ).prompt!;
+    check(offered)
+      ..has((p) => p.kind, 'kind').equals(ChatPromptKind.toolApproval)
+      ..has((p) => p.title, 'title').equals('dust_shelf');
+    check(
+      (await prompts.get(const ChatPromptRef(chatId: chatId))).prompt?.id,
+    ).equals(offered.id);
+
+    final first = await prompts.decide(
+      ChatPromptDecision(chatId: chatId, promptId: offered.id, approved: true),
+    );
+    check(first.accepted).isTrue();
+    check(owui.chats.resolutions).deepEquals(<String>['$chatId/a-shelf']);
+    // The server stores the call as approved, as Open WebUI does; this fake
+    // resolves without touching the stored answer.
+    final stored = owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
+    final answer =
+        (stored['history'] as Map<String, dynamic>)['messages']['a-shelf']
+            as Map<String, dynamic>;
+    (answer['output'] as List).first
+      ..['status'] = 'queued'
+      ..['approved'] = true;
+    await hears(prompted(chatId, (p) => p == null));
+
+    // The same answer again does nothing more.
+    final again = await prompts.decide(
+      ChatPromptDecision(chatId: chatId, promptId: offered.id, approved: true),
+    );
+    check(again.accepted).isFalse();
+    check(owui.chats.resolutions).length.equals(1);
+    // The resumed answer runs in the app's own chat.
+    final ended = await hears(
+      (e) =>
+          (e.event == ConduitEvents.turnCompleted ||
+              e.event == ConduitEvents.turnFailed) &&
+          e.payload['messageId'] == 'a-shelf',
+    );
+    check(ended.event).equals(ConduitEvents.turnCompleted);
+    // The app marked the call answered: its card is not offered again.
+    check(prompts.current(chatId)).isNull();
+  });
+
+  test('a question raised live in the app\'s open chat is offered, answered '
+      'there once, and its card goes', () async {
+    const chatId = 'chat-bin';
+    seed(chatId);
+    await openInApp(chatId);
+    final answers = <Object?>[];
+    confirmationIn(chatId, answers);
+
+    final offered = ChatPromptState.fromJson(
+      (await hears(prompted(chatId, (p) => p != null))).payload,
+    ).prompt!;
+    check(offered)
+      ..has((p) => p.kind, 'kind').equals(ChatPromptKind.confirmation)
+      ..has((p) => p.title, 'title').equals('Empty the bin?')
+      ..has((p) => p.message, 'message').equals('It is full.');
+
+    final first = await prompts.decide(
+      ChatPromptDecision(chatId: chatId, promptId: offered.id, approved: true),
+    );
+    check(first.accepted).isTrue();
+    check(answers).deepEquals(<Object?>[true]);
+    check(runtime.container.read(openWebUiLivePromptProvider)).isNull();
+    await hears(prompted(chatId, (p) => p == null));
+
+    final again = await prompts.decide(
+      ChatPromptDecision(chatId: chatId, promptId: offered.id, approved: false),
+    );
+    check(again.accepted).isFalse();
+    check(answers).deepEquals(<Object?>[true]);
+  });
+
+  test('a prompt in a chat the app has left is not answered through it',
+      () async {
+    const left = 'chat-porch';
+    seed(left);
+    seed('chat-attic');
+    await openInApp(left);
+    final answers = <Object?>[];
+    confirmationIn(left, answers);
+    final offered = ChatPromptState.fromJson(
+      (await hears(prompted(left, (p) => p != null))).payload,
+    ).prompt!;
+
+    await openInApp('chat-attic', show: false);
+    await hears(prompted(left, (p) => p == null));
+
+    final decided = await prompts.decide(
+      ChatPromptDecision(chatId: left, promptId: offered.id, approved: true),
+    );
+    check(decided.accepted).isFalse();
+    check(answers).isEmpty();
+  });
+
+  test('nothing is answered when the window goes', () async {
+    const chatId = 'chat-gate';
+    seed(chatId);
+    await openInApp(chatId);
+    final answers = <Object?>[];
+    confirmationIn(chatId, answers);
+    await hears(prompted(chatId, (p) => p != null));
+
+    // The window closes as a session ends: the broker settles what it
+    // holds with its defaults, and the prompt is not among them.
+    events.detach('window');
+    ui.onWindowsChanged();
+
+    check(answers).isEmpty();
+    check(
+      runtime.container.read(openWebUiLivePromptProvider)?.prompt.title,
+    ).equals('Empty the bin?');
+  });
+}
