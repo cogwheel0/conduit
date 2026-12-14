@@ -28,6 +28,11 @@ const _server = ServerConfig(
 
 const _serverDefault = Model(id: 'server-default', name: 'Server default');
 
+const _remoteOnlyDefault = Model(
+  id: 'remote-only-default',
+  name: 'Remote-only default',
+);
+
 const _oldDefault = Model(id: 'old', name: 'Old default');
 
 final class _Storage implements OptimizedStorageService {
@@ -54,10 +59,14 @@ final class _Storage implements OptimizedStorageService {
 
 /// The server's default arrives when the test says, the first time.
 final class _DefaultModelApi extends ApiService {
-  _DefaultModelApi(WorkerManager workerManager, this.firstAnswer)
-    : super(serverConfig: _server, workerManager: workerManager);
+  _DefaultModelApi(
+    WorkerManager workerManager,
+    this.firstAnswer, {
+    this.modelsAnswer,
+  }) : super(serverConfig: _server, workerManager: workerManager);
 
   final Future<String?> firstAnswer;
+  final Future<List<Model>>? modelsAnswer;
   final asked = Completer<void>();
   var calls = 0;
 
@@ -72,7 +81,7 @@ final class _DefaultModelApi extends ApiService {
   Future<List<Model>> getModels({
     bool includeHidden = false,
     ApiAuthSnapshot? authSnapshot,
-  }) async => const [_serverDefault];
+  }) => modelsAnswer ?? Future.value(const [_serverDefault]);
 }
 
 final class _Models extends Models {
@@ -95,9 +104,14 @@ void main() {
     Future<String?> answer,
     _Storage storage, {
     String preference = '',
+    Future<List<Model>>? modelsAnswer,
   }) async {
     final workerManager = WorkerManager();
-    final api = _DefaultModelApi(workerManager, answer);
+    final api = _DefaultModelApi(
+      workerManager,
+      answer,
+      modelsAnswer: modelsAnswer,
+    );
     final container = ProviderContainer(
       overrides: [
         reviewerModeProvider.overrideWithValue(false),
@@ -160,6 +174,28 @@ void main() {
       clock.elapse(const Duration(seconds: 4));
       check(selected).equals(_oldDefault);
       answer.complete(_serverDefault.id);
+      clock.flushMicrotasks();
+      check(storage.cached).equals(_oldDefault);
+    });
+  });
+
+  test('a stalled model-list lookup during server-default resolution also falls back to cache within the deadline', () {
+    fakeAsync((clock) {
+      final models = Completer<List<Model>>();
+      final storage = _Storage()..cached = _oldDefault;
+      Model? selected;
+      signedIn(
+        Future.value(_remoteOnlyDefault.id),
+        storage,
+        modelsAnswer: models.future,
+      ).then((pair) async {
+        selected = await pair.$1.read(defaultModelProvider.future);
+      });
+      clock.flushMicrotasks();
+      check(selected).isNull();
+      clock.elapse(const Duration(seconds: 4));
+      check(selected).equals(_oldDefault);
+      models.complete(const [_remoteOnlyDefault]);
       clock.flushMicrotasks();
       check(storage.cached).equals(_oldDefault);
     });
