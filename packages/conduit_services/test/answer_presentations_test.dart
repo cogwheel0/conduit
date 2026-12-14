@@ -38,6 +38,8 @@ void main() {
               'parentId': row['parent'] ?? question.id,
               if (row['completionHeld'] == true) 'completionHeld': true,
               if (row['hidden'] == true) 'archivedVariant': true,
+              if (row['unfinished'] case final List unfinished)
+                kMessageUnfinishedAnswersMetadataKey: unfinished.cast<String>(),
             },
           ),
       ];
@@ -84,6 +86,8 @@ void main() {
         metadata: {
           if (held) 'completionHeld': true,
           if (row['voice'] == true) 'voice': {'model': 'm'},
+          if (row['unfinished'] case final List unfinished)
+            kMessageUnfinishedAnswersMetadataKey: unfinished.cast<String>(),
         },
       );
       final messages = [
@@ -103,6 +107,7 @@ void main() {
             models: models,
             lookup: chatModelLookup(models),
             chatModel: row['chatModel'] as String?,
+            terminalAgentChat: row['terminal'] == true,
             abilities: ChatAbilities(
               deleteMessages: !hermes && row['noDelete'] != true,
               merge: comparison,
@@ -147,134 +152,6 @@ void main() {
       }
     });
   }
-
-  test(
-    'unfinished comparison versions keep the transcript busy until cleared',
-    () {
-      final question = ChatMessage(
-        id: 'q1',
-        role: 'user',
-        content: 'Compare two glazes.',
-        timestamp: DateTime.utc(2026),
-        metadata: const {'authorUserId': 'owner'},
-      );
-      ChatMessage answerWith(List<String> unfinished) => ChatMessage(
-        id: 'a1',
-        role: 'assistant',
-        content: 'Celadon is translucent.',
-        model: 'm',
-        timestamp: DateTime.utc(2026),
-        isStreaming: false,
-        metadata: {
-          'parentId': 'q1',
-          if (unfinished.isNotEmpty)
-            kMessageUnfinishedAnswersMetadataKey: unfinished,
-        },
-      );
-
-      final unfinishedPresentation = AnswerPresentations(
-        messages: [
-          question,
-          answerWith(const ['a2']),
-        ],
-        models: models,
-        lookup: chatModelLookup(models),
-        abilities: const ChatAbilities(
-          deleteMessages: true,
-          merge: true,
-          fork: true,
-        ),
-        readOnly: false,
-        temporary: false,
-        currentUserId: 'owner',
-        botTitle: null,
-        chatModel: 'm',
-        mergeTarget: null,
-        answering: false,
-        includesLatest: true,
-      );
-      expect(unfinishedPresentation.questionActionsAt(0), const ['copy']);
-      final unfinishedAnswer = unfinishedPresentation.at(
-        1,
-        answerWith(const ['a2']),
-        queued: false,
-        retryWithoutEffort: false,
-        mergeable: true,
-      )!;
-      expect(
-        unfinishedAnswer.footerActions.where((a) => a.enabled).map((a) => a.id),
-        isNot(contains('delete')),
-      );
-
-      final settledAnswer = answerWith(const []);
-      final settledPresentation = AnswerPresentations(
-        messages: [question, settledAnswer],
-        models: models,
-        lookup: chatModelLookup(models),
-        abilities: const ChatAbilities(
-          deleteMessages: true,
-          merge: true,
-          fork: true,
-        ),
-        readOnly: false,
-        temporary: false,
-        currentUserId: 'owner',
-        botTitle: null,
-        chatModel: 'm',
-        mergeTarget: null,
-        answering: false,
-        includesLatest: true,
-      );
-      expect(settledPresentation.questionActionsAt(0), contains('edit'));
-      expect(settledPresentation.questionActionsAt(0), contains('delete'));
-    },
-  );
-
-  test('terminalAgentChat disables regeneration even when chatModel and answer use ordinary model ids', () {
-    final question = ChatMessage(
-      id: 'q1',
-      role: 'user',
-      content: 'Inspect the build.',
-      timestamp: DateTime.utc(2026),
-      metadata: const {'authorUserId': 'owner'},
-    );
-    final answer = ChatMessage(
-      id: 'a1',
-      role: 'assistant',
-      content: 'Build succeeded.',
-      model: 'm',
-      timestamp: DateTime.utc(2026),
-      metadata: const {'parentId': 'q1'},
-    );
-    final presentation = AnswerPresentations(
-      messages: [question, answer],
-      models: models,
-      lookup: chatModelLookup(models),
-      abilities: const ChatAbilities(deleteMessages: true),
-      readOnly: false,
-      temporary: false,
-      currentUserId: 'owner',
-      botTitle: null,
-      chatModel: 'm',
-      terminalAgentChat: true,
-      mergeTarget: null,
-      answering: false,
-      includesLatest: true,
-    );
-    expect(presentation.questionActionsAt(0), isNot(contains('edit')));
-    final footer = presentation.at(
-      1,
-      answer,
-      queued: false,
-      retryWithoutEffort: false,
-      mergeable: false,
-    )!;
-    expect(footer.canRegenerate, isFalse);
-    expect(
-      footer.footerActions.map((a) => a.id),
-      isNot(contains('regenerate')),
-    );
-  });
 }
 
 Iterable<Map<String, dynamic>> _cases(String name) {
