@@ -36,16 +36,30 @@ enum DiagramPainter {
   static let maxSide: CGFloat = 4_096
   static let maxPixels: CGFloat = 4_000_000
 
-  /// The picture's size in pixels for `scene` points drawn at `scale` on a
-  /// screen of `screen` pixels a point, or nil past the budget: the diagram
-  /// then shows as its code. Decided before anything is allocated.
-  static func raster(scene: CGSize, scale: CGFloat, screen: CGFloat) -> CGSize? {
-    let width = scene.width * scale * screen
-    let height = scene.height * scale * screen
-    guard width.isFinite, height.isFinite, width > 0, height > 0, width <= maxSide, height <= maxSide,
-      width * height <= maxPixels
-    else { return nil }
-    return CGSize(width: ceil(width), height: ceil(height))
+  /// A picture's pixels a point and its size in pixels.
+  struct Raster: Equatable {
+    var density: CGFloat
+    var pixels: CGSize
+  }
+
+  /// The fewest pixels a point a diagram is drawn at: below this its words
+  /// blur.
+  static let minDensity: CGFloat = 1
+
+  /// The picture for `scene` points drawn at `scale` on a screen of
+  /// `screen` pixels a point: at the screen's density, or fewer pixels a
+  /// point (down to `minDensity`) so that it stays within `maxSide` and
+  /// `maxPixels`. Nil past that: the diagram then shows as its code.
+  /// Decided before anything is allocated.
+  static func raster(scene: CGSize, scale: CGFloat, screen: CGFloat) -> Raster? {
+    let width = scene.width * scale
+    let height = scene.height * scale
+    guard width.isFinite, height.isFinite, width > 0, height > 0, screen > 0 else { return nil }
+    let most = min(screen, maxSide / width, maxSide / height, (maxPixels / (width * height)).squareRoot())
+    // In hundredths, down: the pixels it makes never round up past the cap.
+    let density = (most * 100).rounded(.down) / 100
+    guard density >= minDensity else { return nil }
+    return Raster(density: density, pixels: CGSize(width: ceil(width * density), height: ceil(height * density)))
   }
 
   /// The smallest a diagram is drawn: below this its words are too small
@@ -54,8 +68,8 @@ enum DiagramPainter {
 
   /// How a scene the core drew is shown at a width.
   enum Fit: Equatable {
-    /// Drawn at `scale`, a picture of `pixels`.
-    case picture(scale: CGFloat, pixels: CGSize)
+    /// Drawn at `scale`, a picture of `raster`.
+    case picture(scale: CGFloat, raster: Raster)
     /// Too large at this width: its code. The standard page is offered only
     /// when it fits at no width the page can have here (rotating or a
     /// narrower page would otherwise bring the picture back).
@@ -73,7 +87,7 @@ enum DiagramPainter {
   /// `narrowest` the narrowest the page can be on this device.
   static func fit(scene: CGSize, width: CGFloat, narrowest: CGFloat, screen: CGFloat) -> Fit {
     let size = scale(scene: scene, width: width)
-    if let pixels = raster(scene: scene, scale: size, screen: screen) { return .picture(scale: size, pixels: pixels) }
+    if let raster = raster(scene: scene, scale: size, screen: screen) { return .picture(scale: size, raster: raster) }
     let smallest = scale(scene: scene, width: min(width, narrowest))
     return .code(offersStandardPage: raster(scene: scene, scale: smallest, screen: screen) == nil)
   }

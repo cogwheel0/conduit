@@ -31,7 +31,7 @@
       for (range, key, font) in spans.reversed() {
         switch renderer.known(key) {
         case .picture(let picture)?:
-          guard let image = UIImage(data: picture.png, scale: CGFloat(key.scale)) else { continue }
+          guard let image = UIImage(data: picture.png, scale: CGFloat(picture.scale)) else { continue }
           let attachment = NSTextAttachment(image: image)
           let size = image.size
           // On the baseline: the picture's ascent above it, the rest below.

@@ -796,11 +796,11 @@
       if let row, Self.speaks(item.content, leads: leads) {
         // Worked out only when VoiceOver asks.
         cell.speak(
-          as: { [weak self] in
+          as: { [weak self, weak cell] in
             guard let self, let row = self.rows[item.row], let item = self.items[id] else { return "" }
             return TranscriptWords(self.strings).spoken(
               item, header: row.header, leads: leads, held: row.held, notSent: row.notSent,
-              style: self.renderer.style) ?? ""
+              style: self.renderer.style, drawn: { cell?.item?.id == id && cell?.drawn($0) == true }) ?? ""
           },
           header: leads && row.header != nil,
           actions: { [weak self] in self?.rows[row.id].map { self?.accessibilityActions($0) ?? [] } ?? [] })

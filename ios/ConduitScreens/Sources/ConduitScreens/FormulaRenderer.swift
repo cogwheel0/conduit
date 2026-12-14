@@ -18,10 +18,11 @@ import WebKit
 ///   (`callAsyncJavaScript`'s `arguments`), never built into HTML or script
 ///   text, and what comes back is a PNG and its size, never markup.
 /// - **One at a time, bounded.** Requests queue; the same one asked twice
-///   waits for the first. A source past `maxLength`, a picture past
-///   `maxPixels`, or a render past `limit` fails (the view is dropped at the
-///   limit). A failed formula keeps its source and the way to the standard
-///   page.
+///   waits for the first. A picture that would pass `maxPixels` on a side
+///   is drawn at fewer pixels a point, at the size asked. A source past
+///   `maxLength`, a picture past `maxPixels` even at `minScale`, or a
+///   render past `limit` fails (the view is dropped at the limit). A failed
+///   formula keeps its source and the way to the standard page.
 /// - **Dropped** when the page leaves (`drop()`), under memory pressure, and
 ///   when its web process ends. Pictures are kept by source, size, scale and
 ///   colour (up to `keptBytes` of PNG), so a formula scrolled back to costs
@@ -55,6 +56,9 @@ final class FormulaRenderer: NSObject {
     var height: Double
     /// How far it rises above its baseline, in points: the rest is below.
     var ascent: Double = 0
+    /// Pixels a point: the key's, or fewer for a formula too large to draw
+    /// at the key's.
+    var scale: Double = 1
   }
 
   enum Outcome: Equatable, Sendable {
@@ -65,6 +69,9 @@ final class FormulaRenderer: NSObject {
   nonisolated static let scheme = "conduit-math"
   static let maxLength = 4_000
   static let maxPixels = 4_096
+  /// The fewest pixels a point a formula is drawn at, when the key's would
+  /// pass `maxPixels`: below this it blurs, and fails instead.
+  static let minScale = 1.0
   static let keptBytes = 8 * 1024 * 1024
 
   /// Whether a formula shown as its source offers the standard page: only
@@ -250,10 +257,10 @@ final class FormulaRenderer: NSObject {
       // once it is dropped nothing keeps it, or its process, alive, even
       // when the page's thread never comes back to answer.
       webView.callAsyncJavaScript(
-        "return await Promise.race([conduitRender(tex, display, pxPerEm, maxPixels, color), window.conduitAborted]);",
+        "return await Promise.race([conduitRender(tex, display, pxPerEm, minPxPerEm, maxPixels, color), window.conduitAborted]);",
         arguments: [
-          "tex": key.tex, "display": key.display, "pxPerEm": pxPerEm, "maxPixels": Double(Self.maxPixels),
-          "color": key.color,
+          "tex": key.tex, "display": key.display, "pxPerEm": pxPerEm, "minPxPerEm": key.size * Self.minScale,
+          "maxPixels": Double(Self.maxPixels), "color": key.color,
         ],
         in: nil, in: .page
       ) { result in
@@ -297,7 +304,10 @@ final class FormulaRenderer: NSObject {
       let width = reply["width"] as? Double, let height = reply["height"] as? Double
     else { return .refused }
     let ascent = reply["ascent"] as? Double ?? height
-    return .picture(Picture(png: data, width: width / key.scale, height: height / key.scale, ascent: ascent / key.scale))
+    let scale = (reply["pxPerEm"] as? Double).map { $0 / key.size } ?? key.scale
+    guard scale.isFinite, scale > 0 else { return .refused }
+    return .picture(
+      Picture(png: data, width: width / scale, height: height / scale, ascent: ascent / scale, scale: scale))
   }
 
   // MARK: The web view
@@ -461,7 +471,7 @@ enum FormulaPage {
       window.conduitAborted = new Promise((settle) => { abort = settle; });
       window.conduitAbort = function () { abort(null); };
     })();
-    window.conduitRender = async function (tex, display, pxPerEm, maxPixels, color) {
+    window.conduitRender = async function (tex, display, pxPerEm, minPxPerEm, maxPixels, color) {
       if (typeof tex !== "string") return null;
       const text = window.MathJax.flutterTeXLiteDOM.math2SVG(tex, "teX", { display: display === true });
       if (!text || text.indexOf('data-mml-node="merror"') >= 0) return null;
@@ -469,8 +479,14 @@ enum FormulaPage {
       if (!svg || svg.nodeName !== "svg") return null;
       const box = (svg.getAttribute("viewBox") || "").trim().split(/\\s+/).map(Number);
       if (box.length !== 4 || box.some((n) => !Number.isFinite(n))) return null;
-      const width = box[2] / 1000 * pxPerEm, height = box[3] / 1000 * pxPerEm;
-      if (!(width > 0 && height > 0) || width > maxPixels || height > maxPixels) return null;
+      const ems = box[2] / 1000, emsHigh = box[3] / 1000;
+      if (!(ems > 0 && emsHigh > 0)) return null;
+      // At the size asked, with fewer pixels an em (down to minPxPerEm) when
+      // the screen's would pass maxPixels on a side; in hundredths, down,
+      // so its pixels never round up past it.
+      const perEm = Math.floor(Math.min(pxPerEm, maxPixels / ems, maxPixels / emsHigh) * 100) / 100;
+      if (!(perEm >= minPxPerEm)) return null;
+      const width = ems * perEm, height = emsHigh * perEm;
       svg.setAttribute("width", String(width));
       svg.setAttribute("height", String(height));
       svg.setAttribute("color", color);
@@ -483,8 +499,8 @@ enum FormulaPage {
       canvas.height = Math.ceil(height);
       canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
       // The baseline is the view box's y = 0: what is above it rises.
-      const ascent = Math.max(0, Math.min(canvas.height, -box[1] / 1000 * pxPerEm));
-      return { png: canvas.toDataURL("image/png"), width: canvas.width, height: canvas.height, ascent: ascent };
+      const ascent = Math.max(0, Math.min(canvas.height, -box[1] / 1000 * perEm));
+      return { png: canvas.toDataURL("image/png"), width: canvas.width, height: canvas.height, ascent: ascent, pxPerEm: perEm };
     };
     """
 }
