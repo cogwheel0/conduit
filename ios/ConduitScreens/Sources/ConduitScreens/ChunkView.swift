@@ -58,16 +58,21 @@
             self.select(in: piece, at: point)
           }
         case .code(let language, let code):
+          if let diagram = view as? DiagramView {
+            // Drawn once settled: a diagram still arriving shows as its code.
+            diagram.onLanded = { [weak self] in self?.setNeedsLayout() }
+            diagram.show(
+              code, strings: context?.strings, scenes: context?.diagrams, settled: settled,
+              onAside: context?.stepAside)
+            continue
+          }
           guard let box = view as? CodeBox else { continue }
           guard let context else {
             box.show(title: language ?? "code", text: code)
             continue
           }
-          let diagram = language?.lowercased() == "mermaid"
           box.show(
-            title: diagram ? context.strings.nativeChatPageDiagram : language ?? context.strings.code,
-            text: code, copy: context.strings.copy,
-            aside: diagram ? context.strings.nativeChatPageStepAside : nil,
+            title: language ?? context.strings.code, text: code, copy: context.strings.copy, aside: nil,
             onAside: context.stepAside)
         case .table(let rows):
           guard let box = view as? CodeBox else { continue }
@@ -132,6 +137,9 @@
 
     private func pieceHeight(_ index: Int, _ width: CGFloat) -> CGFloat {
       if pieces[index] is ChunkTextView { return textLayout(index, width)?.height ?? 0 }
+      // Its picture's height, or its code box's: changes when the scene
+      // lands, so never kept with the boxes'.
+      if let diagram = pieces[index] as? DiagramView { return diagram.height(for: width) }
       // Its picture's height, or its source box's: changes when the picture
       // lands, so never kept with the boxes'.
       if let formula = pieces[index] as? FormulaView { return formula.height(for: width) }
@@ -222,8 +230,8 @@
 
     // MARK: Reuse
 
-    /// The views for `next` in order; those left over are emptied, hidden
-    /// and kept, up to `maxSpares`.
+    /// The views for `next` in order; those left over are emptied, which
+    /// stops what they wait for, and up to `maxSpares` are hidden and kept.
     private func arrange(_ next: [Int]) {
       let have = pieces + spares
       let plan = SegmentViews.plan(have: have.map(Self.kind(of:)), next: next)
@@ -233,11 +241,11 @@
         if piece.superview !== self { addSubview(piece) }
       }
       let left = plan.left.map { have[$0] }
-      spares = Array(left.prefix(Self.maxSpares))
-      for view in spares {
+      for view in left {
         view.isHidden = true
         Self.empty(view)
       }
+      spares = Array(left.prefix(Self.maxSpares))
       for view in left.dropFirst(Self.maxSpares) { view.removeFromSuperview() }
       kinds = next
     }
@@ -245,6 +253,7 @@
     private func make(_ kind: Int) -> UIView {
       switch kind {
       case 0: ChunkTextView()
+      case 3: DiagramView()
       case 2: FormulaView()
       default: CodeBox()
       }
@@ -253,6 +262,7 @@
     private static func kind(of view: UIView) -> Int {
       switch view {
       case is ChunkTextView: 0
+      case is DiagramView: 3
       case is FormulaView: 2
       default: 1
       }
@@ -261,6 +271,7 @@
     static func kind(_ segment: TranscriptMarkdown.Segment) -> Int {
       switch segment {
       case .text: 0
+      case .code(let language, _) where language?.lowercased() == "mermaid": 3
       case .math: 2
       case .code, .table: 1
       }
@@ -269,6 +280,7 @@
     private static func empty(_ view: UIView) {
       (view as? ChunkTextView)?.release()
       (view as? CodeBox)?.show(title: "", text: "")
+      (view as? DiagramView)?.release()
       (view as? FormulaView)?.release()
     }
 
@@ -325,7 +337,7 @@
     // MARK: VoiceOver
 
     /// Whether a code, table or formula box is among its pieces.
-    var hasBoxes: Bool { pieces.contains { $0 is CodeBox || $0 is FormulaView } }
+    var hasBoxes: Bool { pieces.contains { $0 is CodeBox || $0 is DiagramView || $0 is FormulaView } }
 
     /// Its prose is said by the message it belongs to: hidden from
     /// VoiceOver. Its boxes say only their buttons.
@@ -333,6 +345,8 @@
       for view in pieces {
         if let box = view as? CodeBox {
           box.speaksBody = false
+        } else if let diagram = view as? DiagramView {
+          diagram.speaksBody = false
         } else if let formula = view as? FormulaView {
           formula.speaksBody = false
         } else {
@@ -355,7 +369,7 @@
       element.accessibilityTraits = message.header ? .header : .staticText
       element.frameView = first
       var elements: [Any] = [element]
-      for box in pieces where box is CodeBox || box is FormulaView { elements.append(box) }
+      for box in pieces where box is CodeBox || box is DiagramView || box is FormulaView { elements.append(box) }
       accessibilityElements = elements
     }
 
