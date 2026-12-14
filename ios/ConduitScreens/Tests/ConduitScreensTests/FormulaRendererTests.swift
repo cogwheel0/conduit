@@ -1,3 +1,4 @@
+import ImageIO
 import Network
 import WebKit
 import XCTest
@@ -86,6 +87,44 @@ final class FormulaRendererTests: XCTestCase {
     var sharper = light
     sharper.scale = 3
     XCTAssertFalse(sharper.sameLook(as: light))
+  }
+
+  /// A formula that never settles is given up at the deadline: the view
+  /// goes, a late answer from it is ignored, and the next formula draws.
+  func testAFormulaThatNeverSettlesDoesNotHoldTheNext() async throws {
+    guard let script = Self.mathJax else { throw XCTSkip("flutter_tex's MathJax is not in the pub cache") }
+    let deadline = Deadline()
+    let renderer = FormulaRenderer(script: script, limit: .seconds(3)) { _ in await deadline.wait() }
+    defer { renderer.drop() }
+    _ = await renderer.render(key("a"))
+    let view = try XCTUnwrap(renderer.webView)
+    _ = try await view.evaluateJavaScript("window.conduitRender = () => new Promise(() => {}); 1")
+    var hung: FormulaRenderer.Outcome?
+    Task { hung = await renderer.render(key("b")) }
+    for _ in 0..<1_000 where deadline.waiting < 2 { await Task.yield() }
+    XCTAssertEqual(deadline.waiting, 2)
+    deadline.pass()
+    for _ in 0..<1_000 where hung == nil { await Task.yield() }
+    guard hung != nil else { return XCTFail("the formula past its deadline was never given up") }
+    XCTAssertEqual(hung, .failed)
+    XCTAssertNil(renderer.webView)
+    guard case .picture = await renderer.render(key("c")) else { return XCTFail("the next formula did not draw") }
+  }
+
+  /// A picture is charged at its decoded size: a sparse formula compresses
+  /// to little and decodes to a lot.
+  func testAPictureIsChargedItsDecodedSize() throws {
+    let context = try XCTUnwrap(
+      CGContext(
+        data: nil, width: 2_000, height: 1_000, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    let image = try XCTUnwrap(context.makeImage())
+    let png = NSMutableData()
+    let destination = try XCTUnwrap(CGImageDestinationCreateWithData(png, "public.png" as CFString, 1, nil))
+    CGImageDestinationAddImage(destination, image, nil)
+    XCTAssertTrue(CGImageDestinationFinalize(destination))
+    XCTAssertLessThan(png.length, 100_000)
+    XCTAssertEqual(FormulaRenderer.decodedCost(png: png as Data), 2_000 * 1_000 * 4)
   }
 
   /// TeX that MathJax cannot read fails, and is not drawn again.
@@ -225,4 +264,17 @@ private final class Arrivals: @unchecked Sendable {
   private var taken = 0
   var count: Int { lock.withLock { taken } }
   func add() { lock.withLock { taken += 1 } }
+}
+
+/// A deadline the test passes when it chooses: no test waits on real time.
+@MainActor
+private final class Deadline {
+  private var waiters: [CheckedContinuation<Void, Never>] = []
+  var waiting: Int { waiters.count }
+  func wait() async { await withCheckedContinuation { waiters.append($0) } }
+  func pass() {
+    let all = waiters
+    waiters = []
+    all.forEach { $0.resume() }
+  }
 }
