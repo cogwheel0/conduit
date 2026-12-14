@@ -506,6 +506,22 @@ void main() {
           .contains('Approved and done.');
     });
 
+    test('one Hermes offered no choices for is put with none, and Deny '
+        'reaches Hermes', () async {
+      final (chatId: _, :request, :send) = await waitingInApp();
+
+      // The fake asks with no choices: the page offers Approve and Deny.
+      check(request.detail['choices']).isA<List<Object?>>().isEmpty();
+      check(
+        ui.respond(UiResponse(requestId: request.requestId, choice: 'deny')),
+      ).isTrue();
+      await send;
+      check(hermesServer.approvals.map((a) => a['choice']))
+          .deepEquals(<String>['deny']);
+      check(runtime.container.read(chatMessagesProvider).last.content)
+          .contains('Not approved.');
+    });
+
     test('the server no longer taking an approval\'s answer takes its '
         'request away, unanswered', () async {
       final (chatId: _, :request, :send) = await waitingInApp();

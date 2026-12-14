@@ -17531,7 +17531,9 @@ pub enum UiRequestKind {
     /// A Hermes run needs a decision before it continues. `messageCode`
     /// says which: `hermes.approval` (run a command or write a file:
     /// `messageArgs.summary`, `detail.choices` from `once`, `session`,
-    /// `always` and `deny`, and a paid tool's `detail.cost` `{price,
+    /// `always` and `deny` (for the app's open chat, none when Hermes offered
+    /// none: the card then offers Approve, answered `once`, and Deny), and a
+    /// paid tool's `detail.cost` `{price,
     /// approximate, note, spent, limit, server, overLimit}`), answered with
     /// `ui.respond`; or `hermes.mcpSetup` (set up an MCP server:
     /// `messageArgs.server`, `messageArgs.action`), answered with
