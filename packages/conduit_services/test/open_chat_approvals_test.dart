@@ -1,0 +1,639 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/database/database_provider.dart'
+    show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show
+        chatMessagesProvider,
+        durableSend,
+        pendingHermesApprovalOf,
+        resolveHermesApproval;
+import 'package:conduit_core/features/direct_connections/models/direct_completion.dart'
+    show DirectToolApprovalDecision;
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
+    show directModelDiscoveryProvider, directRunRegistryProvider;
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectMcpApprovalMetadataKey;
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesCapabilitiesProvider;
+import 'package:conduit_core/providers/app_providers.dart'
+    show
+        ActiveConversationRemapNamespace,
+        activeConversationInPlaceRemapProvider,
+        activeConversationProvider,
+        isManualModelSelectionProvider,
+        modelsProvider,
+        selectedModelProvider;
+import 'package:conduit_core/ports/ports.dart'
+    show InMemorySecureKeyValueStore, LogLevel, LogSink, NullLogSink;
+import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/fake_hermes_server.dart';
+import 'support/fake_openai.dart';
+import 'support/fake_owui_auth_server.dart';
+import 'support/mcp_fixture.dart';
+import 'support/window.dart';
+
+/// Hermes and Direct MCP approvals in the chat the phone app has open, as
+/// its native page reads them: a `ui.request` naming the chat, answered with
+/// `ui.respond` through what the app's own card runs. Nothing answers one by
+/// default; it goes, unanswered, once the app no longer holds it.
+void main() {
+  late Directory temporary;
+  late CoreRuntime runtime;
+  late _SaveGate store;
+  late EventBus events;
+  late UiRequestsService ui;
+  late TurnsService turns;
+  late List<EventEnvelope> heard;
+  late List<(bool Function(EventEnvelope), Completer<EventEnvelope>)> waiting;
+
+  setUp(() async {
+    heard = <EventEnvelope>[];
+    waiting = <(bool Function(EventEnvelope), Completer<EventEnvelope>)>[];
+    temporary = Directory.systemTemp.createTempSync('open-chat-approvals');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    runtime = await startTestCore(temporary, secureStore: store = _SaveGate());
+    addTearDown(runtime.dispose);
+    events = EventBus();
+    events.attach('window', (envelope) {
+      heard.add(envelope);
+      waiting.removeWhere((waiter) {
+        final (test, done) = waiter;
+        if (!test(envelope)) return false;
+        done.complete(envelope);
+        return true;
+      });
+    });
+    // As the phone's host builds them: one broker for the windows' answers,
+    // and turns that follow the app's chat.
+    ui = UiRequestsService(events);
+    turns = TurnsService(
+      runtime.container,
+      events,
+      uiRequests: ui,
+      followsAppChat: true,
+    );
+    addTearDown(turns.dispose);
+  });
+
+  /// The first event the window heard, or hears next, that [test] takes.
+  Future<EventEnvelope> hears(bool Function(EventEnvelope) test) {
+    final already = heard.where(test).firstOrNull;
+    if (already != null) return Future<EventEnvelope>.value(already);
+    final done = Completer<EventEnvelope>();
+    waiting.add((test, done));
+    return done.future;
+  }
+
+  Future<UiRequest> asked({String? besides}) async => UiRequest.fromJson(
+    (await hears(
+      (e) =>
+          e.event == ConduitEvents.uiRequest &&
+          e.payload['requestId'] != besides,
+    )).payload,
+  );
+
+  Future<void> settled(String requestId) => hears(
+    (e) =>
+        e.event == ConduitEvents.uiSettled &&
+        e.payload['requestId'] == requestId,
+  );
+
+  String? openInApp() => runtime.container.read(activeConversationProvider)?.id;
+
+  /// Ada signs in to an Open WebUI server: another account in charge.
+  Future<AccountsService> signInToOpenWebUi() async {
+    final owui = await FakeOwuiAuthServer.start(
+      users: const {
+        'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+      },
+    );
+    addTearDown(owui.close);
+    final accounts = AccountsService(
+      runtime.container,
+      events: events,
+      turns: turns,
+    );
+    addTearDown(accounts.dispose);
+    final auth = AuthService(runtime.container);
+    addTearDown(auth.dispose);
+    await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Lab', url: owui.url),
+        force: true,
+      ),
+    );
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    final id = (await accounts.list()).activeAccountId!;
+    final certified = Completer<void>();
+    final watch = runtime.container.listen<String?>(
+      openWebUiCertifiedDatabaseServerProvider,
+      (_, next) {
+        if (next == id && !certified.isCompleted) certified.complete();
+      },
+      fireImmediately: true,
+    );
+    await certified.future;
+    watch.close();
+    return accounts;
+  }
+
+  group('Direct MCP', () {
+    late FakeOpenAi provider;
+    late McpFixture mcpServer;
+    late String toolId;
+
+    setUp(() async {
+      provider = await FakeOpenAi.start();
+      addTearDown(provider.close);
+      mcpServer = await McpFixture.start(requiredToken: 'mcp-token');
+      addTearDown(mcpServer.close);
+      final direct = DirectService(runtime.container);
+      await direct.setHistory(localOnly: true);
+      final saved = await direct.save(
+        DirectConnectionEdit(
+          name: 'Fake',
+          kind: DirectKind.openai,
+          baseUrl: provider.baseUrl,
+          manualModelIds: const <String>['fake-model'],
+        ),
+      );
+      final model = DirectModelId.encode(
+        saved.connections.single.id,
+        'fake-model',
+      );
+      final servers = await McpService(runtime.container).save(
+        McpServerEdit(
+          name: 'Fixture',
+          endpoint: mcpServer.endpoint.toString(),
+          auth: McpAuth.bearer,
+          bearerToken: 'mcp-token',
+        ),
+      );
+      toolId = 'local_mcp:${servers.servers.single.id}';
+      // The app's composer on the Direct model, picked by hand.
+      final discovered = await readSettled(
+        runtime.container,
+        directModelDiscoveryProvider.future,
+      );
+      runtime.container.read(isManualModelSelectionProvider.notifier).set(true);
+      runtime.container
+          .read(selectedModelProvider.notifier)
+          .set(
+            discovered.models.firstWhere((m) => m.id == model),
+            allowHidden: true,
+          );
+    });
+
+    /// The app's chat, open and shown in a window, its next answer (sent
+    /// with the MCP tool, as the app's composer sends it) waiting on the
+    /// tool's approval: the request the window is asked, and the send.
+    Future<({String chatId, UiRequest request, Future<void> send})>
+    waitingInApp() async {
+      await durableSend(runtime.container, 'Hello', null);
+      final chatId = openInApp()!;
+      subscribeWindow(events, turns, 'window', <String>[chatId]);
+      final send = durableSend(
+        runtime.container,
+        'Echo hi',
+        null,
+        toolIds: <String>[toolId],
+      );
+      return (chatId: chatId, request: await asked(), send: send);
+    }
+
+    /// The approval the app's own card would answer now.
+    String? appApproval() {
+      for (final message in runtime.container.read(chatMessagesProvider)) {
+        final approval = message.metadata?[kDirectMcpApprovalMetadataKey];
+        if (approval is Map && approval['state'] == 'pending') {
+          final id = approval['id'] as String;
+          if (runtime.container
+              .read(directRunRegistryProvider)
+              .hasLiveMcpApproval(id)) {
+            return id;
+          }
+        }
+      }
+      return null;
+    }
+
+    test('is offered naming the chat, and a window\'s allow runs the tool, '
+        'once', () async {
+      final (:chatId, :request, :send) = await waitingInApp();
+
+      check(request)
+        ..has((r) => r.kind, 'kind').equals(UiRequestKind.mcpApproval)
+        ..has((r) => r.detail['chatId'], 'chatId').equals(chatId)
+        ..has((r) => r.messageArgs['serverName'], 'server').equals('Fixture');
+      check(request.detail['arguments'] as String).contains('"value":"hi"');
+      check(request.timeoutMs).isNull();
+
+      check(
+        ui.respond(UiResponse(requestId: request.requestId, choice: 'allow')),
+      ).isTrue();
+      await send;
+      check(mcpServer.calls).length.equals(1);
+      check(
+        ui.respond(UiResponse(requestId: request.requestId, choice: 'allow')),
+      ).isFalse();
+      check(runtime.container.read(chatMessagesProvider).last.content)
+          .contains('echoed: hi');
+    });
+
+    test('a window\'s "always" is remembered, as the app\'s card remembers '
+        'it', () async {
+      final (chatId: _, :request, :send) = await waitingInApp();
+
+      ui.respond(
+        UiResponse(requestId: request.requestId, choice: 'allowAlways'),
+      );
+      await send;
+
+      check(mcpServer.calls).length.equals(1);
+      final listed = await McpService(runtime.container).list();
+      check(listed.servers.single.approvals.map((a) => a.toolName))
+          .deepEquals(<String>['echo']);
+    });
+
+    test('answered on the app\'s own card, its request goes', () async {
+      final (chatId: _, :request, :send) = await waitingInApp();
+
+      check(
+        runtime.container
+            .read(directRunRegistryProvider)
+            .resolveMcpApprovalById(
+              appApproval()!,
+              DirectToolApprovalDecision.allowOnce,
+            ),
+      ).isTrue();
+
+      await settled(request.requestId);
+      check(
+        ui.respond(UiResponse(requestId: request.requestId, choice: 'deny')),
+      ).isFalse();
+      await send;
+      check(mcpServer.calls).length.equals(1);
+    });
+
+    test('nothing answers it when the window goes', () async {
+      final (chatId: _, :request, :send) = await waitingInApp();
+
+      events.detach('window');
+      ui.onWindowsChanged();
+      await pumpEventQueue();
+
+      final id = appApproval();
+      check(id).isNotNull();
+      check(ui.pending.map((r) => r.requestId)).contains(request.requestId);
+      check(mcpServer.calls).isEmpty();
+      // The run is the app's to end.
+      runtime.container
+          .read(directRunRegistryProvider)
+          .resolveMcpApprovalById(id!, DirectToolApprovalDecision.deny);
+      await send;
+    });
+
+    test('Stop denies it as the app does, and its request goes', () async {
+      final (:chatId, :request, :send) = await waitingInApp();
+
+      await turns.stop(chatId);
+
+      await settled(request.requestId);
+      await send.then((_) {}, onError: (Object _) {});
+      check(mcpServer.calls).isEmpty();
+      check(appApproval()).isNull();
+    });
+
+    test('the chat stored under a new id while it waits: the request goes '
+        'and comes back naming the new id, and its answer still runs the '
+        'tool', () async {
+      final (:chatId, :request, :send) = await waitingInApp();
+      final chat = runtime.container.read(activeConversationProvider)!;
+      final movedId = '$chatId-stored';
+
+      // As the app does when its chat gets its stored id: the chat stays
+      // open, under the new id.
+      runtime.container
+          .read(activeConversationInPlaceRemapProvider.notifier)
+          .mark(
+            fromId: chatId,
+            toId: movedId,
+            namespace: ActiveConversationRemapNamespace.direct,
+          );
+      runtime.container
+          .read(activeConversationProvider.notifier)
+          .set(chat.copyWith(id: movedId));
+
+      await settled(request.requestId);
+      // Taken back, not answered: the approval still waits.
+      check(appApproval()).isNotNull();
+      check(mcpServer.calls).isEmpty();
+      final again = await asked(besides: request.requestId);
+      check(again.detail['chatId']).equals(movedId);
+      check(ui.pending.map((r) => r.requestId))
+          .deepEquals(<String>[again.requestId]);
+      // The old request is settled before the new one is put: a window never
+      // holds both.
+      int at(String event, String requestId) => heard.indexWhere(
+        (e) => e.event == event && e.payload['requestId'] == requestId,
+      );
+      check(at(ConduitEvents.uiSettled, request.requestId))
+          .isLessThan(at(ConduitEvents.uiRequest, again.requestId));
+      ui.respond(UiResponse(requestId: again.requestId, choice: 'allow'));
+      await send;
+      check(mcpServer.calls).length.equals(1);
+    });
+
+    test('an "always" whose save fails after another account took charge '
+        'leaves one request, which goes with the approval', () async {
+      final (chatId: _, :request, :send) = await waitingInApp();
+      final failed = Completer<void>();
+      DebugLogger.sink = _OnRecord('mcp-approval-failed', failed.complete);
+      addTearDown(() => DebugLogger.sink = const NullLogSink());
+      final save = store.failNextServersWrite = Completer<void>();
+
+      ui.respond(
+        UiResponse(requestId: request.requestId, choice: 'allowAlways'),
+      );
+      await store.serversWriteAsked.future;
+      await signInToOpenWebUi();
+      // The device's chat stays open: its approval is asked again under the
+      // new account while the first answer's save still runs.
+      await asked(besides: request.requestId);
+      // Signing in moves the account more than once: the request put last
+      // is the one that stands.
+      final replacement = UiRequest.fromJson(
+        heard.lastWhere((e) => e.event == ConduitEvents.uiRequest).payload,
+      );
+      save.complete();
+      await failed.future;
+
+      // The failed save left that request alone, and put no other.
+      check(ui.pending.map((r) => r.requestId))
+          .deepEquals(<String>[replacement.requestId]);
+      check(mcpServer.calls).isEmpty();
+      // The app's card denies it: nothing is left waiting.
+      runtime.container
+          .read(directRunRegistryProvider)
+          .resolveMcpApprovalById(
+            appApproval()!,
+            DirectToolApprovalDecision.deny,
+          );
+      await settled(replacement.requestId);
+      await send;
+      check(ui.pending).isEmpty();
+    });
+
+    test('leaving the chat takes its request away, unanswered', () async {
+      final (chatId: _, :request, :send) = await waitingInApp();
+      final id = appApproval()!;
+
+      runtime.container.read(activeConversationProvider.notifier).set(null);
+
+      await settled(request.requestId);
+      check(
+        ui.respond(UiResponse(requestId: request.requestId, choice: 'allow')),
+      ).isFalse();
+      // The app's run still waits on its own card.
+      final registry = runtime.container.read(directRunRegistryProvider);
+      check(registry.hasLiveMcpApproval(id)).isTrue();
+      check(mcpServer.calls).isEmpty();
+      registry.resolveMcpApprovalById(id, DirectToolApprovalDecision.deny);
+      await send;
+    });
+
+    test('an account change takes its request away; the window\'s late '
+        'answer reaches nothing', () async {
+      final (chatId: _, :request, :send) = await waitingInApp();
+
+      await signInToOpenWebUi();
+
+      await settled(request.requestId);
+      check(
+        ui.respond(UiResponse(requestId: request.requestId, choice: 'allow')),
+      ).isFalse();
+      check(mcpServer.calls).isEmpty();
+      // The chat stays on this device, its run waiting on the app's card.
+      runtime.container
+          .read(directRunRegistryProvider)
+          .resolveMcpApprovalById(
+            appApproval()!,
+            DirectToolApprovalDecision.deny,
+          );
+      await send;
+    });
+  });
+
+  group('Hermes', () {
+    late FakeHermesServer hermesServer;
+
+    /// The app's composer on the Hermes agent.
+    Future<void> pickAgent() async {
+      final models = await readSettled(
+        runtime.container,
+        modelsProvider.future,
+      );
+      runtime.container
+          .read(selectedModelProvider.notifier)
+          .set(models.firstWhere((m) => m.id.startsWith('hermes:agent:')));
+    }
+
+    setUp(() async {
+      hermesServer = await FakeHermesServer.start();
+      addTearDown(hermesServer.close);
+      final hermes = HermesService(runtime.container, events: EventBus());
+      await hermes.saveSettings(
+        HermesSettingsEdit(
+          baseUrl: hermesServer.baseUrl,
+          apiKey: hermesServer.key,
+        ),
+      );
+      await pickAgent();
+    });
+
+    /// The app's new Hermes chat, shown in a window, its answer waiting on
+    /// an approval: the request the window is asked, and the send.
+    Future<({String chatId, UiRequest request, Future<void> send})>
+    waitingInApp() async {
+      final opened = Completer<String>();
+      final watch = runtime.container.listen(activeConversationProvider, (
+        _,
+        next,
+      ) {
+        if (next != null && !opened.isCompleted) opened.complete(next.id);
+      });
+      final send = durableSend(
+        runtime.container,
+        'Please approve the cleanup',
+        null,
+      );
+      final chatId = await opened.future;
+      watch.close();
+      subscribeWindow(events, turns, 'window', <String>[chatId]);
+      return (chatId: chatId, request: await asked(), send: send);
+    }
+
+    test('is offered naming the chat, and a window\'s choice reaches Hermes, '
+        'once', () async {
+      final (:chatId, :request, :send) = await waitingInApp();
+
+      check(request)
+        ..has((r) => r.kind, 'kind').equals(UiRequestKind.hermesDecision)
+        ..has((r) => r.messageCode, 'code').equals('hermes.approval')
+        ..has((r) => r.detail['chatId'], 'chatId').equals(chatId);
+
+      check(
+        ui.respond(UiResponse(requestId: request.requestId, choice: 'once')),
+      ).isTrue();
+      await send;
+      check(hermesServer.approvals.map((a) => a['choice']))
+          .deepEquals(<String>['once']);
+      check(runtime.container.read(chatMessagesProvider).last.content)
+          .contains('Approved and done.');
+    });
+
+    test('the server no longer taking an approval\'s answer takes its '
+        'request away, unanswered', () async {
+      final (chatId: _, :request, :send) = await waitingInApp();
+
+      // Hermes's capabilities read again, now without approvals, as the
+      // app's card reads them.
+      hermesServer.runApprovalResponse = false;
+      runtime.container.invalidate(hermesCapabilitiesProvider);
+
+      await settled(request.requestId);
+      check(hermesServer.approvals).isEmpty();
+      send.ignore();
+    });
+
+    test('answered on the app\'s own card, its request goes', () async {
+      final (chatId: _, :request, :send) = await waitingInApp();
+      final approval = runtime.container
+          .read(chatMessagesProvider)
+          .map((m) => pendingHermesApprovalOf(runtime.container, m))
+          .nonNulls
+          .single;
+
+      check(
+        await resolveHermesApproval(
+          runtime.container,
+          approval,
+          choice: 'once',
+        ),
+      ).isTrue();
+
+      await settled(request.requestId);
+      check(
+        ui.respond(UiResponse(requestId: request.requestId, choice: 'deny')),
+      ).isFalse();
+      await send;
+      check(hermesServer.approvals.map((a) => a['choice']))
+          .deepEquals(<String>['once']);
+    });
+
+    test('Stop takes its request away, unanswered', () async {
+      final (:chatId, :request, :send) = await waitingInApp();
+
+      await turns.stop(chatId);
+
+      await settled(request.requestId);
+      check(hermesServer.approvals).isEmpty();
+      await send.then((_) {}, onError: (Object _) {});
+    });
+
+    test('leaving the chat takes its request away, unanswered', () async {
+      final (chatId: _, :request, :send) = await waitingInApp();
+
+      runtime.container.read(activeConversationProvider.notifier).set(null);
+
+      await settled(request.requestId);
+      check(
+        ui.respond(UiResponse(requestId: request.requestId, choice: 'once')),
+      ).isFalse();
+      check(hermesServer.approvals).isEmpty();
+      // The run is the app's, left waiting on its own card.
+      send.ignore();
+    });
+
+    test('signing out takes its request away', () async {
+      final accounts = await signInToOpenWebUi();
+      await pickAgent();
+      final (chatId: _, :request, :send) = await waitingInApp();
+
+      await accounts.signOut(const AccountSignOut());
+
+      await settled(request.requestId);
+      check(hermesServer.approvals).isEmpty();
+      // The fake server holds the run until it closes.
+      send.ignore();
+    });
+
+    test('nothing answers it when the window goes', () async {
+      final (chatId: _, :request, :send) = await waitingInApp();
+
+      events.detach('window');
+      ui.onWindowsChanged();
+      await pumpEventQueue();
+
+      check(ui.pending.map((r) => r.requestId)).contains(request.requestId);
+      check(hermesServer.approvals).isEmpty();
+      send.ignore();
+    });
+  });
+}
+
+/// Secure storage that, while [failNextServersWrite] is set, holds the next
+/// write of the Direct MCP servers until it completes and then fails it, as
+/// storage that is locked; [serversWriteAsked] completes when it arrives.
+final class _SaveGate extends InMemorySecureKeyValueStore {
+  Completer<void>? failNextServersWrite;
+  final Completer<void> serversWriteAsked = Completer<void>();
+
+  @override
+  Future<void> write({required String key, required String? value}) async {
+    final gate = failNextServersWrite;
+    if (gate == null || key != 'direct_mcp_servers_v1') {
+      return super.write(key: key, value: value);
+    }
+    failNextServersWrite = null;
+    serversWriteAsked.complete();
+    await gate.future;
+    throw const FileSystemException('storage locked');
+  }
+}
+
+/// Runs [then] once a record naming [message] is written.
+final class _OnRecord implements LogSink {
+  _OnRecord(this.message, this.then);
+
+  final String message;
+  final void Function() then;
+
+  @override
+  bool get isVerbose => true;
+
+  @override
+  void write(
+    LogLevel level,
+    String message, {
+    String? scope,
+    Object? error,
+    StackTrace? stackTrace,
+  }) {
+    if (message.contains(this.message)) then();
+  }
+}

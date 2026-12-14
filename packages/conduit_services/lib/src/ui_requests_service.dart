@@ -21,7 +21,10 @@ import 'event_bus.dart';
 ///
 /// The conservative answer is the default everywhere a person does not
 /// answer: no window open, the last window closed, a timeout. A tool never
-/// runs, and a prompt never gets a value, by omission.
+/// runs, and a prompt never gets a value, by omission. The one exception is
+/// what the app's own open chat asks ([askAppHermesApproval],
+/// [askAppMcpApproval]): the app shows it on its own card too, so it waits
+/// for a person on either, and its request only goes.
 final class UiRequestsService implements UiRequestPort {
   UiRequestsService(this._events, {Duration? promptTimeout})
     : _promptTimeout = promptTimeout ?? const Duration(minutes: 5);
@@ -42,6 +45,9 @@ final class UiRequestsService implements UiRequestPort {
   /// the one who asked reads the answer.
   final Set<String> _answeredByWindow = <String>{};
 
+  /// Requests the app's own open chat asked: no default settles them.
+  final Set<String> _held = <String>{};
+
   /// Requests still waiting, for a window that connects after they were
   /// sent.
   List<UiRequest> get pending =>
@@ -51,6 +57,7 @@ final class UiRequestsService implements UiRequestPort {
   /// or another window answered first.
   bool respond(UiResponse response) {
     final entry = _pending.remove(response.requestId);
+    _held.remove(response.requestId);
     if (entry == null || entry.answer.isCompleted) return false;
     _answeredByWindow.add(response.requestId);
     entry.answer.complete(response);
@@ -62,6 +69,7 @@ final class UiRequestsService implements UiRequestPort {
   void onWindowsChanged() {
     if (_events.subscriberCount > 0) return;
     for (final id in _pending.keys.toList()) {
+      if (_held.contains(id)) continue;
       final entry = _pending.remove(id)!;
       entry.answer.complete(
         UiResponse(requestId: id, choice: entry.request.defaultChoice),
@@ -158,6 +166,25 @@ final class UiRequestsService implements UiRequestPort {
     );
     return response.choice;
   }
+
+  /// Asks, for the app's own open chat [chatId], whether an MCP tool may
+  /// run: [askMcpApproval]'s card, with the chat in `detail.chatId`. A
+  /// window's answer, or null once [until] completes first (the app no
+  /// longer holds the approval): never a default.
+  Future<String?> askAppMcpApproval({
+    required String chatId,
+    required String serverName,
+    required String toolName,
+    required String argumentsJson,
+    required Future<void> until,
+  }) => _askForAppChat(
+    UiRequestKind.mcpApproval,
+    chatId: chatId,
+    messageCode: 'mcp.approval',
+    args: <String, String>{'serverName': serverName, 'toolName': toolName},
+    detail: <String, dynamic>{'arguments': argumentsJson},
+    until: until,
+  );
 
   /// Asks whether an Open WebUI tool may run: a tool approval the server
   /// raised mid-turn. Unanswered, it is denied.
@@ -306,6 +333,29 @@ final class UiRequestsService implements UiRequestPort {
     return choices.contains(response.choice) ? response.choice : 'deny';
   }
 
+  /// Asks, for the app's own open chat [chatId], whether a Hermes agent may
+  /// go on: [askHermesApproval]'s card, with the chat in `detail.chatId`. A
+  /// window's choice (anything not in [choices] denies), or null once
+  /// [until] completes first: never a default.
+  Future<String?> askAppHermesApproval({
+    required String chatId,
+    required String summary,
+    required List<String> choices,
+    Map<String, dynamic>? cost,
+    required Future<void> until,
+  }) async {
+    final choice = await _askForAppChat(
+      UiRequestKind.hermesDecision,
+      chatId: chatId,
+      messageCode: 'hermes.approval',
+      args: <String, String>{'summary': summary},
+      detail: <String, dynamic>{'choices': choices, 'cost': ?cost},
+      until: until,
+    );
+    if (choice == null) return null;
+    return choices.contains(choice) ? choice : 'deny';
+  }
+
   /// Asks whether to switch Hermes chat [chatId] to [model], a model Hermes
   /// holds for the user's confirmation, and send the waiting message: true
   /// to switch, false to keep the current model. The question is that
@@ -433,8 +483,34 @@ final class UiRequestsService implements UiRequestPort {
     );
   }
 
+  /// A request of the app's own open chat [chatId]: it waits for a window,
+  /// with no window there yet or after the last one goes, and is taken back
+  /// only when [until] completes. The window's choice, or null then.
+  Future<String?> _askForAppChat(
+    UiRequestKind kind, {
+    required String chatId,
+    required String messageCode,
+    required Map<String, String> args,
+    required Map<String, dynamic> detail,
+    required Future<void> until,
+  }) async {
+    final open = _open(
+      kind,
+      args: args,
+      messageCode: messageCode,
+      detail: <String, dynamic>{...detail, 'chatId': chatId},
+      // Nothing is applied in a person's place.
+      defaultChoice: 'none',
+      until: until,
+      held: true,
+    );
+    final response = await open.answer;
+    return _answeredByWindow.remove(open.requestId) ? response.choice : null;
+  }
+
   /// [until]: what asked can stop (an MCP App, a turn); once it completes
-  /// the question goes, answered with [defaultChoice].
+  /// the question goes, answered with [defaultChoice]. [held]: no default
+  /// settles it otherwise ([_held]).
   ({String requestId, Future<UiResponse> answer}) _open(
     UiRequestKind kind, {
     required Map<String, String> args,
@@ -445,6 +521,7 @@ final class UiRequestsService implements UiRequestPort {
     UiInputType? inputType,
     List<UiInputOption>? options,
     Future<void>? until,
+    bool held = false,
   }) {
     final request = UiRequest(
       requestId: _uuid.v4(),
@@ -459,7 +536,7 @@ final class UiRequestsService implements UiRequestPort {
     );
     // Nobody to ask means the conservative answer, now. Waiting would hang
     // the turn on a question that cannot be seen.
-    if (_events.subscriberCount == 0) {
+    if (_events.subscriberCount == 0 && !held) {
       return (
         requestId: request.requestId,
         answer: Future<UiResponse>.value(
@@ -470,10 +547,12 @@ final class UiRequestsService implements UiRequestPort {
 
     final answer = Completer<UiResponse>();
     _pending[request.requestId] = (request: request, answer: answer);
+    if (held) _held.add(request.requestId);
     _events.emit(ConduitEventSpecs.uiRequest, request);
     // What asked is gone: the question goes with it, answered as refused.
     unawaited(
       until?.then((_) {
+        _held.remove(request.requestId);
         if (_pending.remove(request.requestId) == null) return;
         _publishSettled(request.requestId);
         if (!answer.isCompleted) {
