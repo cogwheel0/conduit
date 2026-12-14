@@ -735,7 +735,7 @@
       status = content.status
       // A chat shared by another user, or another app's Hermes session:
       // nothing can be sent, as Flutter's composer becomes a notice.
-      composer.isHidden = facts.readOnly
+      composer.isHidden = facts.readOnly || promptCard.typing
       composer.sendOnEnter = facts.sendOnEnter
       model?.regenerates = facts.regenerates
       editingLabel.text = strings.nativeChatPageEditing

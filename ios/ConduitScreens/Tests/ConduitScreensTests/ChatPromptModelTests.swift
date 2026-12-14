@@ -44,18 +44,80 @@ final class ChatPromptModelTests: XCTestCase {
     XCTAssertEqual(model.shown, .none)
   }
 
-  func testQuestionsAreLeftToTheStandardPageOnceEach() async {
+  func testQuestionsAreDrawnHereAndAFormIsLeftToTheStandardPageOnceEach() async {
     let questions = ChatPromptDto(
       id: "live:3", chatId: "chat-greenhouse", kind: .askUser,
       questions: [ChatPromptQuestionDto(id: "when", header: "Watering", question: "When?")])
     changed(questions)
-    XCTAssertEqual(model.shown, .standardPage)
-    XCTAssertEqual(model.takeArrival(), .standardPage)
+    XCTAssertEqual(model.shown, .card(questions))
+    XCTAssertEqual(model.takeArrival(), .card(questions))
     XCTAssertEqual(model.takeArrival(), .none)
 
-    changed(approval())
-    XCTAssertEqual(model.takeArrival(), .card(approval()))
+    // An MCP server's form, which the phone does not take today.
+    let form = ChatPromptDto(id: "live:4", chatId: "chat-greenhouse", kind: .elicitation, title: "Garden log")
+    changed(form)
+    XCTAssertEqual(model.takeArrival(), .standardPage)
     XCTAssertEqual(model.takeArrival(), .none)
+  }
+
+  func testAnAnswerGoesOnceForTheQuestionsShownWithEachChoice() async {
+    let questions = ChatPromptDto(
+      id: "live:5", chatId: "chat-greenhouse", kind: .askUser,
+      questions: [
+        ChatPromptQuestionDto(
+          id: "bed", header: "Bed", question: "Which bed?",
+          options: [ChatPromptOptionDto(label: "North"), ChatPromptOptionDto(label: "South")]),
+        ChatPromptQuestionDto(id: "rows", header: "Rows", question: "How many rows?"),
+      ])
+    changed(questions)
+    let items = [
+      ChatPromptAnswerItem(questionId: "bed", optionIndex: 1),
+      ChatPromptAnswerItem(questionId: "rows", text: "Three"),
+    ]
+    host.answer(Methods.ChatPromptsAnswer.self, AcceptedResult(accepted: true))
+    host.hold(Methods.ChatPromptsAnswer.self)
+    let first = Task { await model.answer(questions.id, items) }
+    let held = await host.untilHeld(Methods.ChatPromptsAnswer.self)
+    XCTAssertTrue(held)
+    XCTAssertEqual(model.deciding, questions.id)
+    // A second press while the first is out sends nothing (one sent would
+    // come straight back, not be held).
+    host.unhold(Methods.ChatPromptsAnswer.self)
+    let second = await model.answer(questions.id, items)
+    XCTAssertFalse(second)
+    host.release(Methods.ChatPromptsAnswer.self)
+    let took = await first.value
+    XCTAssertTrue(took)
+    XCTAssertEqual(
+      host.params(Methods.ChatPromptsAnswer.self),
+      [ChatPromptAnswer(chatId: "chat-greenhouse", promptId: questions.id, answers: items)])
+
+    // Cancel declines them.
+    host.answer(Methods.ChatPromptsDecide.self, AcceptedResult(accepted: true))
+    _ = await model.decide(questions.id, approved: false)
+    XCTAssertEqual(
+      host.params(Methods.ChatPromptsDecide.self),
+      [ChatPromptDecision(chatId: "chat-greenhouse", promptId: questions.id, approved: false)])
+  }
+
+  func testAnAnswerForQuestionsTheChatLeftSaysNothingThere() async {
+    let questions = ChatPromptDto(
+      id: "live:6", chatId: "chat-greenhouse", kind: .askUser,
+      questions: [ChatPromptQuestionDto(id: "bed", header: "Bed", question: "Which bed?")])
+    changed(questions)
+    host.fail(Methods.ChatPromptsAnswer.self, .serverError)
+    host.hold(Methods.ChatPromptsAnswer.self)
+    let pressed = Task {
+      await model.answer(questions.id, [ChatPromptAnswerItem(questionId: "bed", text: "By the gate")])
+    }
+    let held = await host.untilHeld(Methods.ChatPromptsAnswer.self)
+    XCTAssertTrue(held)
+    chatId = "chat-shed"
+    host.release(Methods.ChatPromptsAnswer.self)
+    let took = await pressed.value
+    XCTAssertFalse(took)
+    chatId = "chat-greenhouse"
+    XCTAssertFalse(model.failed, "a failure for the chat left is not said here")
   }
 
   func testAnotherChatsPromptIsNotShownHere() async {

@@ -616,3 +616,9 @@ hermesApprovalRequired
 confirm
 hermesApprovalDenyAction
 hermesApprovalApproveAction
+
+# Chat page: Open WebUI's questions above the message box
+# (lib/features/chat/widgets/openwebui_prompt_overlay.dart).
+openWebUiPromptOther
+openWebUiPromptAnswerHint
+openWebUiPromptSubmit

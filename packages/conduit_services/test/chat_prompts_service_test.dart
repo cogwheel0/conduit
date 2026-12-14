@@ -271,6 +271,175 @@ void main() {
     });
   });
 
+  group('a live prompt beside a saved one', () {
+    const saved = OpenWebUiPendingToolPrompt(
+      messageId: 'msg-b',
+      callId: 'call_5',
+      toolName: 'lock_shed',
+      prompt: OpenWebUiComposerPrompt(
+        identity: 'saved:msg-b:call_5',
+        kind: OpenWebUiComposerPromptKind.toolApproval,
+        title: 'lock_shed',
+        message: '{}',
+      ),
+    );
+    const live = OpenWebUiComposerPrompt(
+      identity: 'live:9',
+      kind: OpenWebUiComposerPromptKind.confirmation,
+      title: 'Water the beans?',
+    );
+    final app = Object();
+    final scope = Object();
+
+    test('waits behind the saved one, and is offered, still answerable, once '
+        'that has gone', () async {
+      prompts.followStored(chatId, saved, by: app);
+      final decided = <bool>[];
+      prompts.offerLive(
+        chatId,
+        live,
+        onAnswer: (_) => fail('a confirmation is decided'),
+        onDecide: decided.add,
+        by: scope,
+      );
+      expect(prompts.current(chatId)?.id, saved.prompt.identity);
+
+      prompts.withdraw(chatId, saved.prompt.identity);
+      expect(prompts.current(chatId)?.id, live.identity);
+      expect(changes().last.prompt?.id, live.identity);
+      final accepted = await prompts.decide(
+        const ChatPromptDecision(
+          chatId: chatId,
+          promptId: 'live:9',
+          approved: true,
+        ),
+      );
+      expect(accepted.accepted, isTrue);
+      expect(decided, <bool>[true]);
+    });
+
+    test('a saved prompt that arrives keeps the live one waiting behind it',
+        () {
+      prompts.offerLive(
+        chatId,
+        live,
+        onAnswer: (_) {},
+        onDecide: (_) {},
+        by: scope,
+      );
+      prompts.followStored(chatId, saved, by: app);
+      expect(prompts.current(chatId)?.id, saved.prompt.identity);
+      prompts.followStored(chatId, null, by: app);
+      expect(prompts.current(chatId)?.id, live.identity);
+    });
+
+    test('a saved answer in flight while the chat takes its server id '
+        'releases the card there, and the live one behind it is offered',
+        () async {
+      const local = 'local:beds';
+      const server = 'chat-beds';
+      final gate = Completer<void>();
+      prompts.resolveStored = (id, pending, action, answers) => gate.future;
+      prompts.offerStored(local, saved, by: app);
+      final deciding = prompts.decide(
+        ChatPromptDecision(
+          chatId: local,
+          promptId: saved.prompt.identity,
+          approved: true,
+        ),
+      );
+      prompts.offerLive(
+        local,
+        live,
+        onAnswer: (_) {},
+        onDecide: (_) {},
+        by: scope,
+      );
+      prompts.remap(local, server);
+      gate.complete();
+      await deciding;
+      expect(prompts.current(server)?.id, live.identity);
+    });
+
+    test('a saved answer that fails while the chat takes its server id can '
+        'be sent again there', () async {
+      const local = 'local:beds';
+      const server = 'chat-beds';
+      final gate = Completer<void>();
+      var sent = 0;
+      prompts.resolveStored = (id, pending, action, answers) async {
+        sent++;
+        if (sent == 1) {
+          await gate.future;
+          throw StateError('offline');
+        }
+      };
+      prompts.offerStored(local, saved, by: app);
+      final failing = prompts.decide(
+        ChatPromptDecision(
+          chatId: local,
+          promptId: saved.prompt.identity,
+          approved: true,
+        ),
+      );
+      prompts.remap(local, server);
+      gate.complete();
+      await expectLater(failing, throwsStateError);
+
+      final again = await prompts.decide(
+        ChatPromptDecision(
+          chatId: server,
+          promptId: saved.prompt.identity,
+          approved: true,
+        ),
+      );
+      expect(again.accepted, isTrue);
+      expect(sent, 2);
+    });
+
+    test('a read that finds the saved one gone answers with the live one '
+        'that waited', () async {
+      prompts.offerStored(chatId, saved, by: app);
+      prompts.offerLive(
+        chatId,
+        live,
+        onAnswer: (_) {},
+        onDecide: (_) {},
+        by: scope,
+      );
+      prompts.storedPrompt = (_) async => null;
+      final state = await prompts.get(const ChatPromptRef(chatId: chatId));
+      expect(state.prompt?.id, live.identity);
+      expect(prompts.current(chatId)?.id, live.identity);
+    });
+
+    test('one settled while it waits is not offered later', () {
+      prompts.followStored(chatId, saved, by: app);
+      prompts.offerLive(
+        chatId,
+        live,
+        onAnswer: (_) {},
+        onDecide: (_) {},
+        by: scope,
+      );
+      prompts.withdraw(chatId, live.identity);
+      prompts.withdraw(chatId, saved.prompt.identity);
+      expect(prompts.current(chatId), isNull);
+
+      prompts.followStored(chatId, saved, by: app);
+      prompts.offerLive(
+        chatId,
+        live,
+        onAnswer: (_) {},
+        onDecide: (_) {},
+        by: scope,
+      );
+      prompts.release(scope, keepStored: true);
+      prompts.withdraw(chatId, saved.prompt.identity);
+      expect(prompts.current(chatId), isNull);
+    });
+  });
+
   test('a live prompt goes with the session that offered it', () {
     final scope = Object();
     prompts.offerLive(
