@@ -15,10 +15,15 @@ class OpenWebUiLivePromptState {
   const OpenWebUiLivePromptState({
     required this.conversationId,
     required this.prompt,
+    required this.expiresAt,
   });
 
   final String conversationId;
   final OpenWebUiComposerPrompt prompt;
+
+  /// When the server stops waiting, fixed when the prompt arrived: the same
+  /// on every offer of it, however late the person comes back.
+  final DateTime expiresAt;
 }
 
 final openWebUiLivePromptProvider =
@@ -84,16 +89,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
               : 120000,
         ),
       );
-      _acknowledge = acknowledge;
-      _pendingKind = prompt.kind;
-      state = OpenWebUiLivePromptState(
-        conversationId: conversationId,
-        prompt: prompt,
-      );
-      _timeout = Timer(
-        debugOpenWebUiPromptTimeoutOverride ?? prompt.timeout,
-        cancel,
-      );
+      _hold(conversationId, prompt, acknowledge);
       final id = elicitation.interactionId;
       if (socket != null && id != null) {
         _stopWatchingEnd = socket.onInteractionDone(id, () => _ended(id));
@@ -111,16 +107,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
         });
         return;
       }
-      _acknowledge = acknowledge;
-      _pendingKind = prompt.kind;
-      state = OpenWebUiLivePromptState(
-        conversationId: conversationId,
-        prompt: prompt,
-      );
-      _timeout = Timer(
-        debugOpenWebUiPromptTimeoutOverride ?? prompt.timeout,
-        cancel,
-      );
+      _hold(conversationId, prompt, acknowledge);
       return;
     }
 
@@ -132,16 +119,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
         title: text.title,
         message: text.message,
       );
-      _acknowledge = acknowledge;
-      _pendingKind = prompt.kind;
-      state = OpenWebUiLivePromptState(
-        conversationId: conversationId,
-        prompt: prompt,
-      );
-      _timeout = Timer(
-        debugOpenWebUiPromptTimeoutOverride ?? prompt.timeout,
-        cancel,
-      );
+      _hold(conversationId, prompt, acknowledge);
       return;
     }
 
@@ -237,6 +215,22 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   void cancel() {
     if (state == null && _acknowledge == null) return;
     _settle(_cancelledAnswer(state?.prompt.kind));
+  }
+
+  void _hold(
+    String conversationId,
+    OpenWebUiComposerPrompt prompt,
+    void Function(dynamic response) acknowledge,
+  ) {
+    final wait = debugOpenWebUiPromptTimeoutOverride ?? prompt.timeout;
+    _acknowledge = acknowledge;
+    _pendingKind = prompt.kind;
+    state = OpenWebUiLivePromptState(
+      conversationId: conversationId,
+      prompt: prompt,
+      expiresAt: DateTime.now().add(wait),
+    );
+    _timeout = Timer(wait, cancel);
   }
 
   /// The server stopped waiting on the form [interactionId] (answered,

@@ -284,6 +284,25 @@ void main() {
       });
     });
 
+    test('keeps the server\'s deadline from when it arrived', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final before = DateTime.now();
+      container
+          .read(openWebUiLivePromptProvider.notifier)
+          .handleSocketRequest(
+            conversationId: 'chat-1',
+            type: 'request:elicitation',
+            data: request('i-1'),
+            acknowledge: (_) {},
+          );
+      final after = DateTime.now();
+      final expiresAt = container.read(openWebUiLivePromptProvider)!.expiresAt;
+      const wait = Duration(seconds: 120);
+      check(expiresAt.isBefore(before.add(wait))).isFalse();
+      check(expiresAt.isAfter(after.add(wait))).isFalse();
+    });
+
     test('nobody answering it, or the chat closing, cancels it', () {
       final container = ProviderContainer();
       final responses = <dynamic>[];

@@ -453,12 +453,14 @@ void main() {
     ).isFalse();
 
     await openInApp(chatId);
+    await hears((e) => offeredHere(e) && heard.where(offeredHere).length >= 2);
+    // The offer made on coming back: `hears` gives the first one heard.
     final again = ChatPromptState.fromJson(
-      (await hears(
-        (e) => offeredHere(e) && heard.where(offeredHere).length >= 2,
-      )).payload,
+      heard.where(offeredHere).last.payload,
     ).prompt!;
     check(again.id).equals(offered.id);
+    // Still the server's deadline from when the form arrived, not a new one.
+    check(again.expiresAtMs).equals(offered.expiresAtMs);
     check(
       elicit(chatId, again.id, ChatElicitationAction.accept, [
         const ChatElicitationValueDto(name: 'berth', choices: [1]),
