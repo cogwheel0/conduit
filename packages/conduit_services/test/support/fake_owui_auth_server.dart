@@ -520,8 +520,7 @@ final class FakeOwuiAuthServer {
               'id': id,
               'name': id,
               'object': 'model',
-              if (modelCapabilities[id] case final flags?)
-                'capabilities': flags,
+              'capabilities': ?modelCapabilities[id],
               'owned_by': 'openai',
             },
         ],
