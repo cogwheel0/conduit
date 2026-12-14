@@ -48,7 +48,11 @@ can omit events. A dependency does not require both events to be delivered.
   row. An `accounts.changed` that keeps both, such as one for removing an
   inactive account, only updates the account list.
   For a remapped chat, deliver old-ID frames before `route.remap` and new-ID
-  frames after it. Rewrite the route before applying new-ID frames.
+  frames after it. Rewrite the route before applying new-ID frames. A
+  `turn.delta` or `turn.blocks` an in-process session held back while its
+  client was behind is the one exception: it arrives after `route.remap`,
+  rewritten to the new ID in both its scope and `chatId`, unless a newer
+  frame of the same kind for that answer was held under the new ID.
 - **Turn** is one strictly ordered sequence per chat and message across all
   seven rows, including merge progress. Preserve the interleaving of deltas
   and blocks. Deliver `turn.finished` after stream and terminal frames even
