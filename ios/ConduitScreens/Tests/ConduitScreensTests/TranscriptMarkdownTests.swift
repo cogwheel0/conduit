@@ -79,4 +79,14 @@ final class TranscriptMarkdownTests: XCTestCase {
     let italic = text.attributes(at: (text.string as NSString).range(of: "b_2").location, effectiveRange: nil)[.font]
     XCTAssertEqual(italic as? MarkdownFont, TranscriptMarkdown.Style.standard.body)
   }
+
+  /// A segment's layout with its formulas drawn is kept for one look: the
+  /// same segment in dark is another layout, and neither is its words alone.
+  func testADrawnLayoutIsKeptForItsLook() {
+    let words = SegmentKey(chunk: "Speed is $v$.", segment: 0, width: 320, textSize: "large")
+    let light = InlineMath.drawnKey(words, look: "1 3.0")
+    XCTAssertNotEqual(light, words)
+    XCTAssertEqual(light, InlineMath.drawnKey(words, look: "1 3.0"))
+    XCTAssertNotEqual(light, InlineMath.drawnKey(words, look: "2 3.0"))
+  }
 }

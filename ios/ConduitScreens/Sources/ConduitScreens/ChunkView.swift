@@ -177,7 +177,7 @@
     private func mathLayout(
       _ text: NSAttributedString, _ key: SegmentKey, _ formulas: FormulaRenderer, _ renderer: ChunkRenderer
     ) -> ChunkTextLayout {
-      let drawn = SegmentKey(chunk: key.chunk + "\u{0}maths", segment: key.segment, width: key.width, textSize: key.textSize)
+      let drawn = InlineMath.drawnKey(key, look: Self.look(traitCollection))
       if let kept = renderer.layout(drawn) { return kept }
       let resolved = InlineMathPictures.resolve(text, renderer: formulas, traits: traitCollection) { [weak self] in
         self?.layouts = [:]
@@ -186,6 +186,22 @@
       let made = ChunkTextLayout(resolved.text, width: CGFloat(key.width))
       if resolved.complete { renderer.store(made, drawn) }
       return made
+    }
+
+    /// What a drawn formula's ink depends on besides the text size.
+    private static func look(_ traits: UITraitCollection) -> String {
+      "\(traits.userInterfaceStyle.rawValue) \(traits.accessibilityContrast.rawValue) \(traits.displayScale)"
+    }
+
+    /// A change of look or text size while it is on screen: its formulas
+    /// are drawn again in the new one (the layouts it holds keep the old ink).
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      guard let previous, shown != nil,
+        Self.look(previous) != Self.look(traitCollection) || Self.textSize(previous) != Self.textSize(traitCollection)
+      else { return }
+      layouts = [:]
+      setNeedsLayout()
     }
 
     private static func holdsInlineMath(_ text: NSAttributedString) -> Bool {

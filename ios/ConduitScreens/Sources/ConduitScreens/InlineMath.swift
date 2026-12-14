@@ -10,6 +10,13 @@ enum InlineMath {
   private static let open: Character = "\u{E000}"
   private static let close: Character = "\u{E001}"
 
+  /// Where a segment's layout with its formulas drawn is kept: apart from
+  /// the layout of its words alone, and apart for each look (light or dark,
+  /// contrast, scale), since its pictures hold their ink.
+  static func drawnKey(_ key: SegmentKey, look: String) -> SegmentKey {
+    SegmentKey(chunk: key.chunk + "\u{0}maths \(look)", segment: key.segment, width: key.width, textSize: key.textSize)
+  }
+
   /// `markdown` with each span a token, and the spans' TeX by token.
   static func lift(_ markdown: String) -> (text: String, tex: [String]) {
     guard markdown.contains("$") else { return (markdown, []) }
