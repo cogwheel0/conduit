@@ -6,6 +6,7 @@ import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
@@ -79,12 +80,6 @@ void main() {
     return container;
   }
 
-  Future<void> settle() async {
-    for (var i = 0; i < 20; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-    }
-  }
-
   test('activity for a stored chat outside the loaded list dates its row, '
       'and never adds a missing one', () async {
     final container = open();
@@ -107,7 +102,9 @@ void main() {
     final notifier = container.read(conversationsProvider.notifier);
     notifier.recordActivity(_active('harbour'));
     notifier.recordActivity(_active('lighthouse'));
-    await settle();
+    final locks = container.read(chatLocksProvider);
+    await locks.runExclusive('harbour', () async {});
+    await locks.runExclusive('lighthouse', () async {});
 
     final row = (await db.chatsDao.getChat('harbour'))!;
     check(row.updatedAt).equals(_activityAt.millisecondsSinceEpoch ~/ 1000);
