@@ -120,19 +120,29 @@ final class FormulaRenderer: NSObject {
     super.init()
     let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
     source.setEventHandler { [weak self] in
-      MainActor.assumeIsolated {
-        self?.pictures = [:]
-        self?.refused = []
-        self?.order = []
-        self?.bytes = 0
-        self?.drop()
-      }
+      MainActor.assumeIsolated { self?.relieve() }
     }
     source.resume()
     pressure = source
   }
 
   deinit { pressure?.cancel() }
+
+  /// Memory is short: pictures and refusals go, and the view with them.
+  func relieve() {
+    pictures = [:]
+    refused = []
+    order = []
+    bytes = 0
+    drop()
+  }
+
+  /// The picture to show once `render(key)` answered `outcome`.
+  func shown(after outcome: Outcome, for key: Key) -> Picture? {
+    // Its own picture, not the cache's: memory may have run short since.
+    if case .picture(let picture) = outcome { return picture }
+    return nil
+  }
 
   /// What is already known of `key`: its picture, or that it fails.
   func known(_ key: Key) -> Outcome? {
@@ -253,7 +263,13 @@ final class FormulaRenderer: NSObject {
       // page ever answers, and the view is dropped. The page is told to
       // settle the call; one whose thread is blocked never hears it, and
       // goes with the view.
-      if self.webView === webView { drop() }
+      // A view already dropped (memory short) failed nothing: the formula
+      // is asked again, not refused.
+      guard self.webView === webView else {
+        Self.abort(webView)
+        return .lost
+      }
+      drop()
       Self.abort(webView)
       return .refused
     }
