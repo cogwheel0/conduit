@@ -53,6 +53,11 @@ final class ChatPromptsService {
 
   final Map<String, _Held> _held = <String, _Held>{};
 
+  /// Live prompts waiting behind a saved one held for the same chat: the app's
+  /// page shows the saved one first, and the live one once that has gone,
+  /// still answerable ([_drop]).
+  final Map<String, _Held> _waiting = <String, _Held>{};
+
   /// Counts [clear]s: a stored chat read before one is another account's.
   int _clears = 0;
 
@@ -66,7 +71,8 @@ final class ChatPromptsService {
   /// `askUser` prompt's answers in Open WebUI's shape, [onDecide] the
   /// decision on the others (or that the questions were declined),
   /// [onElicit] an MCP server's request's answer in Open WebUI's shape.
-  /// [by] is the session that offers it ([release]).
+  /// [by] is the session that offers it ([release]). While a saved prompt
+  /// is held for [chatId] it waits behind it.
   void offerLive(
     String chatId,
     OpenWebUiComposerPrompt prompt, {
@@ -75,21 +81,19 @@ final class ChatPromptsService {
     void Function(Map<String, dynamic> response)? onElicit,
     Object? by,
   }) {
-    _hold(
-      chatId,
-      _Held(
-        prompt: prompt,
-        dto: _dto(
-          chatId,
-          prompt,
-          expiresAt: DateTime.now().add(prompt.timeout),
-        ),
-        onAnswer: onAnswer,
-        onDecide: onDecide,
-        onElicit: onElicit,
-        by: by,
-      ),
+    final held = _Held(
+      prompt: prompt,
+      dto: _dto(chatId, prompt, expiresAt: DateTime.now().add(prompt.timeout)),
+      onAnswer: onAnswer,
+      onDecide: onDecide,
+      onElicit: onElicit,
+      by: by,
     );
+    if (_held[chatId]?.stored != null) {
+      _waiting[chatId] = held;
+      return;
+    }
+    _hold(chatId, held);
   }
 
   /// A prompt the server saved in [chatId]'s answer. Offered again by the
@@ -105,6 +109,8 @@ final class ChatPromptsService {
       if (by != null) held.by = by;
       return;
     }
+    // A live prompt held now waits behind the saved one.
+    if (held != null && held.stored == null) _waiting[chatId] = held;
     _hold(
       chatId,
       _Held(
@@ -118,17 +124,25 @@ final class ChatPromptsService {
 
   /// The prompt saved in [chatId] as the chat [by] follows now has it
   /// ([pending]), or none: offered once, and its card goes once the chat
-  /// no longer has it (answered there, or on another device). A prompt a
-  /// session still open offered is that session's ([settleAnswered] still
-  /// takes it away once answered); one a read found ([get]), or whose
-  /// session has closed ([release]), is nobody's, and follows the chat.
+  /// no longer has it (answered there, or on another device). A saved
+  /// prompt a session still open offered is that session's
+  /// ([settleAnswered] still takes it away once answered); one a read found
+  /// ([get]), or whose session has closed ([release]), is nobody's, and
+  /// follows the chat. A live prompt held now waits behind the saved one.
   void followStored(
     String chatId,
     OpenWebUiPendingToolPrompt? pending, {
     required Object by,
   }) {
     final held = _held[chatId];
-    if (held != null && held.by != null && !identical(held.by, by)) return;
+    // Another open session's saved prompt is its own; a live one waits
+    // behind this saved one ([offerStored]).
+    if (held != null &&
+        held.stored != null &&
+        held.by != null &&
+        !identical(held.by, by)) {
+      return;
+    }
     if (pending != null) {
       if (held != null && held.prompt.identity == pending.prompt.identity) {
         held.by = by;
@@ -154,17 +168,19 @@ final class ChatPromptsService {
     if (answer == null) return;
     final waiting = findPendingOpenWebUiToolPrompt(<ChatMessage>[answer]);
     if (waiting?.prompt.identity == held.prompt.identity) return;
-    _held.remove(chatId);
-    _publish(chatId);
+    _drop(chatId);
   }
 
   /// [chatId]'s prompt [identity] is settled (answered, timed out,
   /// cancelled by the server): its card goes.
   void withdraw(String chatId, String identity) {
+    if (_waiting[chatId]?.prompt.identity == identity) {
+      _waiting.remove(chatId);
+      return;
+    }
     final held = _held[chatId];
     if (held == null || held.prompt.identity != identity) return;
-    _held.remove(chatId);
-    _publish(chatId);
+    _drop(chatId);
   }
 
   /// The session [by] has closed: what it offered is nobody's from now on.
@@ -173,23 +189,28 @@ final class ChatPromptsService {
   /// as the server still waits on it, unless [keepStored] is false (the
   /// app's open chat, left: not answered through it).
   void release(Object by, {required bool keepStored}) {
+    _waiting.removeWhere((_, held) => identical(held.by, by));
     for (final entry in _held.entries.toList()) {
       final held = entry.value;
       if (!identical(held.by, by)) continue;
       if (keepStored && held.stored != null) {
         held.by = null;
       } else {
-        _held.remove(entry.key);
-        _publish(entry.key);
+        _drop(entry.key);
       }
     }
   }
 
   /// A chat's id changed under its prompt (a new chat saved by the server).
   void remap(String fromId, String toId) {
+    // The same cards move, so an answer on its way finds its card under the
+    // new id ([_resolve]).
+    if (_waiting.remove(fromId) case final waiting?) {
+      _waiting[toId] = waiting..dto = waiting.dto.copyWith(chatId: toId);
+    }
     final held = _held.remove(fromId);
     if (held == null) return;
-    _held[toId] = held.copyWith(dto: held.dto.copyWith(chatId: toId));
+    _held[toId] = held..dto = held.dto.copyWith(chatId: toId);
     _publish(fromId);
     _publish(toId);
   }
@@ -199,6 +220,7 @@ final class ChatPromptsService {
     _clears++;
     final chats = _held.keys.toList();
     _held.clear();
+    _waiting.clear();
     for (final chatId in chats) {
       _publish(chatId);
     }
@@ -238,11 +260,9 @@ final class ChatPromptsService {
       return ChatPromptState(chatId: chatId, prompt: now.dto);
     }
     if (stored == null) {
-      if (now != null) {
-        _held.remove(chatId);
-        _publish(chatId);
-      }
-      return ChatPromptState(chatId: chatId);
+      if (now != null) _drop(chatId);
+      // A live prompt that waited behind the saved one is offered now.
+      return ChatPromptState(chatId: chatId, prompt: _held[chatId]?.dto);
     }
     offerStored(chatId, stored);
     return ChatPromptState(chatId: chatId, prompt: _held[chatId]?.dto);
@@ -286,8 +306,7 @@ final class ChatPromptsService {
         submission,
       );
     } else {
-      _held.remove(request.chatId);
-      _publish(request.chatId);
+      _drop(request.chatId);
       held.onAnswer?.call(submission);
     }
     return const AcceptedResult(accepted: true);
@@ -309,8 +328,7 @@ final class ChatPromptsService {
         null,
       );
     } else {
-      _held.remove(request.chatId);
-      _publish(request.chatId);
+      _drop(request.chatId);
       held.onDecide?.call(request.approved);
     }
     return const AcceptedResult(accepted: true);
@@ -368,8 +386,7 @@ final class ChatPromptsService {
         }
         response = answer;
     }
-    _held.remove(request.chatId);
-    _publish(request.chatId);
+    _drop(request.chatId);
     held.onElicit?.call(response);
     return const ChatPromptElicitResult(accepted: true);
   }
@@ -401,11 +418,18 @@ final class ChatPromptsService {
       held.resolving = false;
       rethrow;
     }
-    // The server has it; the resumed answer takes the card's place.
-    if (identical(_held[chatId], held)) {
-      _held.remove(chatId);
-      _publish(chatId);
-    }
+    // The server has it; the resumed answer takes the card's place, under
+    // whatever id the chat has now.
+    final now = _held.entries.where((e) => identical(e.value, held)).firstOrNull;
+    if (now != null) _drop(now.key);
+  }
+
+  /// [chatId]'s prompt goes; a live one that waited behind it takes its
+  /// place.
+  void _drop(String chatId) {
+    _held.remove(chatId);
+    if (_waiting.remove(chatId) case final waiting?) _held[chatId] = waiting;
+    _publish(chatId);
   }
 
   void _hold(String chatId, _Held held) {
@@ -529,7 +553,7 @@ final class _Held {
   });
 
   final OpenWebUiComposerPrompt prompt;
-  final ChatPromptDto dto;
+  ChatPromptDto dto;
 
   /// Set for a prompt saved in the answer.
   final OpenWebUiPendingToolPrompt? stored;
@@ -543,14 +567,4 @@ final class _Held {
 
   /// Its answer is on its way to the server.
   bool resolving = false;
-
-  _Held copyWith({required ChatPromptDto dto}) => _Held(
-    prompt: prompt,
-    dto: dto,
-    stored: stored,
-    onAnswer: onAnswer,
-    onDecide: onDecide,
-    onElicit: onElicit,
-    by: by,
-  )..resolving = resolving;
 }

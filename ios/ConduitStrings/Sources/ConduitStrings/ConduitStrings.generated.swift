@@ -525,6 +525,9 @@ extension ConduitStrings {
         "confirm": .text("Potvrdit"),
         "hermesApprovalDenyAction": .text("Zamítnout"),
         "hermesApprovalApproveAction": .text("Schválit"),
+        "openWebUiPromptOther": .text("Jiné"),
+        "openWebUiPromptAnswerHint": .text("Napište svou odpověď"),
+        "openWebUiPromptSubmit": .text("Odeslat"),
       ])
     case "de":
       return (.oneOther, [
@@ -1040,6 +1043,9 @@ extension ConduitStrings {
         "confirm": .text("Bestätigen"),
         "hermesApprovalDenyAction": .text("Ablehnen"),
         "hermesApprovalApproveAction": .text("Genehmigen"),
+        "openWebUiPromptOther": .text("Sonstiges"),
+        "openWebUiPromptAnswerHint": .text("Antwort eingeben"),
+        "openWebUiPromptSubmit": .text("Absenden"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -1555,6 +1561,9 @@ extension ConduitStrings {
         "confirm": .text("Confirmar"),
         "hermesApprovalDenyAction": .text("Denegar"),
         "hermesApprovalApproveAction": .text("Aprobar"),
+        "openWebUiPromptOther": .text("Otro"),
+        "openWebUiPromptAnswerHint": .text("Escribe tu respuesta"),
+        "openWebUiPromptSubmit": .text("Enviar"),
       ])
     case "fr":
       return (.french, [
@@ -2070,6 +2079,9 @@ extension ConduitStrings {
         "confirm": .text("Confirmer"),
         "hermesApprovalDenyAction": .text("Refuser"),
         "hermesApprovalApproveAction": .text("Approuver"),
+        "openWebUiPromptOther": .text("Autre"),
+        "openWebUiPromptAnswerHint": .text("Saisissez votre réponse"),
+        "openWebUiPromptSubmit": .text("Envoyer"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -2585,6 +2597,9 @@ extension ConduitStrings {
         "confirm": .text("Conferma"),
         "hermesApprovalDenyAction": .text("Rifiuta"),
         "hermesApprovalApproveAction": .text("Approva"),
+        "openWebUiPromptOther": .text("Altro"),
+        "openWebUiPromptAnswerHint": .text("Digita la risposta"),
+        "openWebUiPromptSubmit": .text("Invia"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -3100,6 +3115,9 @@ extension ConduitStrings {
         "confirm": .text("確認"),
         "hermesApprovalDenyAction": .text("拒否"),
         "hermesApprovalApproveAction": .text("承認"),
+        "openWebUiPromptOther": .text("その他"),
+        "openWebUiPromptAnswerHint": .text("回答を入力"),
+        "openWebUiPromptSubmit": .text("送信"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -3615,6 +3633,9 @@ extension ConduitStrings {
         "confirm": .text("확인"),
         "hermesApprovalDenyAction": .text("거부"),
         "hermesApprovalApproveAction": .text("승인"),
+        "openWebUiPromptOther": .text("기타"),
+        "openWebUiPromptAnswerHint": .text("답변 입력"),
+        "openWebUiPromptSubmit": .text("제출"),
       ])
     case "nl":
       return (.oneOther, [
@@ -4130,6 +4151,9 @@ extension ConduitStrings {
         "confirm": .text("Bevestigen"),
         "hermesApprovalDenyAction": .text("Weigeren"),
         "hermesApprovalApproveAction": .text("Goedkeuren"),
+        "openWebUiPromptOther": .text("Anders"),
+        "openWebUiPromptAnswerHint": .text("Typ je antwoord"),
+        "openWebUiPromptSubmit": .text("Indienen"),
       ])
     case "pl":
       return (.polish, [
@@ -4645,6 +4669,9 @@ extension ConduitStrings {
         "confirm": .text("Potwierdź"),
         "hermesApprovalDenyAction": .text("Odrzuć"),
         "hermesApprovalApproveAction": .text("Zatwierdź"),
+        "openWebUiPromptOther": .text("Inne"),
+        "openWebUiPromptAnswerHint": .text("Wpisz odpowiedź"),
+        "openWebUiPromptSubmit": .text("Prześlij"),
       ])
     case "ru":
       return (.russian, [
@@ -5160,6 +5187,9 @@ extension ConduitStrings {
         "confirm": .text("Подтвердить"),
         "hermesApprovalDenyAction": .text("Отклонить"),
         "hermesApprovalApproveAction": .text("Одобрить"),
+        "openWebUiPromptOther": .text("Другое"),
+        "openWebUiPromptAnswerHint": .text("Введите ответ"),
+        "openWebUiPromptSubmit": .text("Отправить"),
       ])
     case "sk":
       return (.czech, [
@@ -5675,6 +5705,9 @@ extension ConduitStrings {
         "confirm": .text("Potvrdiť"),
         "hermesApprovalDenyAction": .text("Zamietnuť"),
         "hermesApprovalApproveAction": .text("Schváliť"),
+        "openWebUiPromptOther": .text("Iné"),
+        "openWebUiPromptAnswerHint": .text("Napíšte svoju odpoveď"),
+        "openWebUiPromptSubmit": .text("Odoslať"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -6190,6 +6223,9 @@ extension ConduitStrings {
         "confirm": .text("确认"),
         "hermesApprovalDenyAction": .text("拒绝"),
         "hermesApprovalApproveAction": .text("批准"),
+        "openWebUiPromptOther": .text("其他"),
+        "openWebUiPromptAnswerHint": .text("输入你的回答"),
+        "openWebUiPromptSubmit": .text("提交"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -6705,6 +6741,9 @@ extension ConduitStrings {
         "confirm": .text("確認"),
         "hermesApprovalDenyAction": .text("拒絕"),
         "hermesApprovalApproveAction": .text("核准"),
+        "openWebUiPromptOther": .text("其他"),
+        "openWebUiPromptAnswerHint": .text("輸入你的回答"),
+        "openWebUiPromptSubmit": .text("提交"),
       ])
     default:
       return (.oneOther, [
@@ -7220,6 +7259,9 @@ extension ConduitStrings {
         "confirm": .text("Confirm"),
         "hermesApprovalDenyAction": .text("Deny"),
         "hermesApprovalApproveAction": .text("Approve"),
+        "openWebUiPromptOther": .text("Other"),
+        "openWebUiPromptAnswerHint": .text("Type your answer"),
+        "openWebUiPromptSubmit": .text("Submit"),
       ])
     }
   }
@@ -7691,6 +7733,9 @@ extension ConduitStrings {
     ("confirm", \.confirm),
     ("hermesApprovalDenyAction", \.hermesApprovalDenyAction),
     ("hermesApprovalApproveAction", \.hermesApprovalApproveAction),
+    ("openWebUiPromptOther", \.openWebUiPromptOther),
+    ("openWebUiPromptAnswerHint", \.openWebUiPromptAnswerHint),
+    ("openWebUiPromptSubmit", \.openWebUiPromptSubmit),
   ]
 
   /// Archived
@@ -10346,4 +10391,19 @@ extension ConduitStrings {
   ///
   /// Button that approves a Hermes request.
   public var hermesApprovalApproveAction: String { self.table.text("hermesApprovalApproveAction") }
+
+  /// Other
+  ///
+  /// Label for a free-form answer to an Open WebUI ask-user question.
+  public var openWebUiPromptOther: String { self.table.text("openWebUiPromptOther") }
+
+  /// Type your answer
+  ///
+  /// Placeholder for a free-form Open WebUI ask-user answer.
+  public var openWebUiPromptAnswerHint: String { self.table.text("openWebUiPromptAnswerHint") }
+
+  /// Submit
+  ///
+  /// Action that submits all answers to an Open WebUI ask-user prompt.
+  public var openWebUiPromptSubmit: String { self.table.text("openWebUiPromptSubmit") }
 }
