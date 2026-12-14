@@ -51,6 +51,9 @@ final class FakeHermesServer {
 
   /// Run (once) when `/v1/capabilities` is asked, before it is answered.
   Future<void> Function()? onCapabilities;
+
+  /// Whether `/v1/capabilities` says a run takes an approval's answer.
+  bool runApprovalResponse = true;
   /// Every request's headers (names in lower case), oldest first.
   final List<Map<String, String>> requestHeaders = [];
 
@@ -199,7 +202,7 @@ final class FakeHermesServer {
         await hook?.call();
         return json(<String, dynamic>{
           'features': <String, dynamic>{
-            'run_approval_response': true,
+            'run_approval_response': runApprovalResponse,
             'skills_api': true,
             'toolsets': true,
             'jobs': true,

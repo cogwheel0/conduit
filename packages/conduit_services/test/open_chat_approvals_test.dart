@@ -20,6 +20,8 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show kDirectMcpApprovalMetadataKey;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesCapabilitiesProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show
         ActiveConversationRemapNamespace,
@@ -495,6 +497,20 @@ void main() {
           .deepEquals(<String>['once']);
       check(runtime.container.read(chatMessagesProvider).last.content)
           .contains('Approved and done.');
+    });
+
+    test('the server no longer taking an approval\'s answer takes its '
+        'request away, unanswered', () async {
+      final (chatId: _, :request, :send) = await waitingInApp();
+
+      // Hermes's capabilities read again, now without approvals, as the
+      // app's card reads them.
+      hermesServer.runApprovalResponse = false;
+      runtime.container.invalidate(hermesCapabilitiesProvider);
+
+      await settled(request.requestId);
+      check(hermesServer.approvals).isEmpty();
+      send.ignore();
     });
 
     test('answered on the app\'s own card, its request goes', () async {

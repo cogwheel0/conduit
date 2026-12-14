@@ -28,6 +28,12 @@ extension OpenChatApprovals on TurnsService {
         activeConversationProvider,
         (_, _) => _hostAppApprovals(session),
       ),
+      // Whether Hermes takes an approval's answer, as the app's card reads
+      // it: once it says no, the card goes.
+      _container.listen<Object?>(
+        hermesCapabilitiesProvider,
+        (_, _) => _hostAppApprovals(session),
+      ),
       // Asked under one account, answered under none other.
       _container.listen<int>(accountSwitchCountProvider, (_, _) {
         _releaseAppApprovals(session);
