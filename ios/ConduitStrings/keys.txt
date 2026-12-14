@@ -622,3 +622,16 @@ hermesApprovalApproveAction
 openWebUiPromptOther
 openWebUiPromptAnswerHint
 openWebUiPromptSubmit
+
+# Chat page: a Hermes approval above the message box
+# (lib/features/hermes/widgets/hermes_approval_card.dart,
+# hermes_approval_cost_chip.dart).
+hermesApprovalFallback
+hermesApprovalAllowOnce
+hermesApprovalAllowSession
+hermesApprovalAlwaysAllow
+hermesApprovalCost
+hermesApprovalSpentOfLimit
+hermesApprovalSpent
+hermesApprovalSpendLimit
+hermesApprovalOverLimit

@@ -4794,7 +4794,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
     if (_nativePage?.composer?.holdsMentions ?? false) return true;
     final prompts = _watchComposerPrompts(watchRef);
-    return prompts.hermes != null ||
+    // A Hermes approval reaches the native page over `ui.request`, which
+    // draws it; a Hermes question (clarify, sudo, secret, MCP set-up) does
+    // not yet.
+    final hermes = prompts.hermes;
+    return (hermes != null && pendingHermesDecisionOf(hermes) != null) ||
         prompts.directMcp != null ||
         prompts.libreChatAction != null;
   }
