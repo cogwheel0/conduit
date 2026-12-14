@@ -172,7 +172,7 @@ class _AudioRecordingOverlayState extends ConsumerState<AudioRecordingOverlay>
     _amplitudeSub?.cancel();
     _pulseController.dispose();
     // Recording service dispose is async but Flutter's dispose() is sync.
-    // Fire-and-forget is acceptable here as the service handles its own cleanup.
+    // The handoff logs a failed cleanup itself and never rejects.
     unawaited(_handoff.dispose());
     super.dispose();
   }

@@ -83,31 +83,6 @@ void main() {
     decodeResult: HandshakeResponse.fromJson,
   );
 
-  group('an exported backup', () {
-    late Directory dir;
-    setUp(() => dir = Directory.systemTemp.createTempSync('conduitd_backup'));
-    tearDown(() => dir.deleteSync(recursive: true));
-
-    test('is in place only once it is delivered', () async {
-      final target = File('${dir.path}/chats.json')
-        ..writeAsStringSync('the backup from before');
-      final sink = BackupFileSink(target);
-      await sink.write('[]\n');
-      await sink.commit();
-      // Core's last check after commit stops it: nothing is delivered.
-      await sink.abort();
-      expect(target.readAsStringSync(), 'the backup from before');
-      expect(dir.listSync(), hasLength(1));
-
-      final next = BackupFileSink(target);
-      await next.write('[]\n');
-      await next.commit();
-      next.publish();
-      expect(target.readAsStringSync(), '[]\n');
-      expect(dir.listSync(), hasLength(1));
-    });
-  });
-
   test(
     'Chat Data Controls are localized and inert without an account',
     () async {

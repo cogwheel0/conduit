@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -367,8 +369,31 @@ void main() {
       final notifier = container.read(chatMessagesProvider.notifier);
       notifier.setMessages(active.messages);
 
+      final reloaded = Completer<void>();
+      ChatRow? persisted;
+      bool matchesPersisted(AsyncValue<List<Conversation>> value) {
+        final target = persisted;
+        if (target == null) return false;
+        final item = value.asData?.value.where((c) => c.id == id).firstOrNull;
+        return item != null &&
+            item.updatedAt.millisecondsSinceEpoch == target.updatedAt * 1000 &&
+            item.folderId == target.folderId;
+      }
+
+      final sub = container.listen(conversationsProvider, (_, next) {
+        if (matchesPersisted(next) && !reloaded.isCompleted) {
+          reloaded.complete();
+        }
+      });
+      addTearDown(sub.close);
+
       notifier.finishStreaming();
-      await _settle();
+      await container.read(chatLocksProvider).runExclusive(id, () async {});
+      final row = (await serverDb.chatsDao.getChat(id))!;
+      persisted = row;
+      if (!matchesPersisted(container.read(conversationsProvider))) {
+        await reloaded.future;
+      }
 
       // The list reloads from the row, which keeps whole seconds.
       final dated =
@@ -384,7 +409,6 @@ void main() {
       expect(listed.updatedAt.millisecondsSinceEpoch ~/ 1000, dated);
       expect(listed.folderId, 'confirmed');
       expect(listed.messages, isEmpty);
-      final row = (await serverDb.chatsDao.getChat(id))!;
       expect(row.updatedAt, dated);
       expect(row.folderId, 'confirmed');
     },

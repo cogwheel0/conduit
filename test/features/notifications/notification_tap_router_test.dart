@@ -16,6 +16,8 @@ import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/fake_time.dart';
+
 OpenWebUiAccountEntry _entry(
   String id, {
   bool active = false,
@@ -330,29 +332,33 @@ void main() {
       check(navigator.calls).deepEquals(['confirm', 'chat:c2']);
     });
 
-    test('an account that needs a sign-in opens it, not the chat', () async {
-      final router = build(
-        results: [OpenWebUiAccountChangeResult.needsSignIn],
-        authStatus: AuthStatus.unauthenticated,
-      );
-      await router.openTap(
-        tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
-      );
-      check(navigator.calls).deepEquals(['sign-in']);
+    // On fake time: the overtaken switch waits out the settlement timeout.
+    fakeTimeTest(
+      'an account that needs a sign-in opens it, not the chat',
+      () async {
+        final router = build(
+          results: [OpenWebUiAccountChangeResult.needsSignIn],
+          authStatus: AuthStatus.unauthenticated,
+        );
+        await router.openTap(
+          tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
+        );
+        check(navigator.calls).deepEquals(['sign-in']);
 
-      // A switch another sign-in overtook says the same, but acct-2 never
-      // came into use: the signed-out account in use gets no sign-in.
-      final overtaken = build(
-        controller: _FakeAccounts([
-          OpenWebUiAccountChangeResult.needsSignIn,
-        ], onSwitched: (_) {}),
-        authStatus: AuthStatus.unauthenticated,
-      );
-      await overtaken.openTap(
-        tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
-      );
-      check(navigator.calls).isEmpty();
-    });
+        // A switch another sign-in overtook says the same, but acct-2 never
+        // came into use: the signed-out account in use gets no sign-in.
+        final overtaken = build(
+          controller: _FakeAccounts([
+            OpenWebUiAccountChangeResult.needsSignIn,
+          ], onSwitched: (_) {}),
+          authStatus: AuthStatus.unauthenticated,
+        );
+        await overtaken.openTap(
+          tap(NotificationKind.chatCompletion, 'c2', scope: 'owui:acct-2'),
+        );
+        check(navigator.calls).isEmpty();
+      },
+    );
 
     test('a removed account says so and switches nowhere', () async {
       final router = build();
@@ -371,7 +377,7 @@ void main() {
       check(navigator.calls).deepEquals(['error']);
     });
 
-    test('a switch that never settles opens nothing', () async {
+    fakeTimeTest('a switch that never settles opens nothing', () async {
       final router = build(
         controller: _FakeAccounts([
           OpenWebUiAccountChangeResult.done,
@@ -465,7 +471,7 @@ void main() {
         check(navigator.calls).isEmpty();
       });
 
-      test(
+      fakeTimeTest(
         'another account taking over while auth loads opens nothing',
         () async {
           final router = build(
@@ -486,7 +492,7 @@ void main() {
         },
       );
 
-      test(
+      fakeTimeTest(
         'LibreChat taking the tab back while auth loads opens nothing',
         () async {
           final router = build(

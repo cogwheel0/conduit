@@ -53,6 +53,9 @@ void main() {
       },
       // Windows has no stop signal a child can catch: Process.kill ends it.
       skip: Platform.isWindows,
+      // Compiles and starts a real `bin/conduitd.dart` process from source;
+      // on a loaded shared CI runner that can exceed Dart's 30 s default.
+      timeout: const Timeout(Duration(minutes: 2)),
     );
   }
 
