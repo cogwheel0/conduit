@@ -412,6 +412,67 @@ void main() {
     expect(state.savedMarkdown, 'fruit');
   });
 
+  test('a queued save captured under an offline id persists after remap to server id', () async {
+    final state = NoteEditorPersistence()
+      ..dirty = true
+      ..savedMarkdown = 'seed';
+    var currentNoteId = 'local:tree';
+    var draft = (title: title, markdown: 'bud');
+    final persistedIds = <String>[];
+    var storedText = 'seed';
+    final releaseFirst = Completer<void>();
+
+    Future<NoteSaveResult> start(String text) {
+      final capturedId = currentNoteId;
+      return state.save(
+        write: NoteEditorWrite(
+          pageId: kNoteMainPageId,
+          draft: (title: title, markdown: text),
+          linkBase: 'seed',
+          untitled: 'Untitled',
+        ),
+        storedTitle: title,
+        auto: true,
+        access: NoteWriteAccess.allowed,
+        currentSession: () => true,
+        currentPage: () => state.sameNote(capturedId, currentNoteId),
+        readDraft: () => draft,
+        persist: (write) async {
+          if (write.draft.markdown == 'bud') {
+            await releaseFirst.future;
+          }
+          persistedIds.add(state.resolveNoteId(capturedId));
+          storedText = write.draft.markdown;
+          return note;
+        },
+        accept: (_) {},
+        readStored: () async => null,
+        missing: (_) {},
+      );
+    }
+
+    final first = start('bud');
+    draft = (title: title, markdown: 'leaf');
+    final queued = start('leaf');
+
+    // An attachment update remaps the offline note to its server id while
+    // the first save is still in flight.
+    state.noteRemapped(from: 'local:tree', to: 'tree');
+    currentNoteId = 'tree';
+    releaseFirst.complete();
+
+    expect(await first, NoteSaveResult.saved);
+    expect(await queued, NoteSaveResult.saved);
+    expect(persistedIds, ['tree', 'tree']);
+    expect(storedText, 'leaf');
+    expect(state.savedMarkdown, 'leaf');
+
+    // An unrelated note or a deleted note (null) is still rejected.
+    expect(state.sameNote('local:tree', 'elm'), isFalse);
+    expect(state.sameNote('local:tree', null), isFalse);
+    expect(state.sameNote('tree', 'elm'), isFalse);
+  });
+
   test('debounce, recovery retry and discard', () {
     for (final row in rows('debounce')) {
       fakeAsync((clock) {

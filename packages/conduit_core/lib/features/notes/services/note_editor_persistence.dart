@@ -86,6 +86,28 @@ final class NoteEditorPersistence {
   /// Null when idle so the first save starts immediately without yielding.
   Future<void>? _persistTail;
 
+  /// Offline-to-server id remaps observed for this open note, so a save
+  /// queued under `local:X` before a remap still recognizes server id `X` as
+  /// the same note and writes to `X`.
+  final Map<String, String> _remaps = <String, String>{};
+
+  /// Records that the open offline note [from] was remapped to server id [to].
+  void noteRemapped({required String from, required String to}) {
+    if (from == to || !from.startsWith('local:') || to.startsWith('local:')) {
+      return;
+    }
+    _remaps[from] = to;
+  }
+
+  /// Resolves [noteId] through any remap observed for this editor.
+  String resolveNoteId(String noteId) => _remaps[noteId] ?? noteId;
+
+  /// Whether [currentId] refers to the same logical note as [capturedId],
+  /// accounting for a `local:` to server-id remap while rejecting a null or
+  /// different note.
+  bool sameNote(String capturedId, String? currentId) =>
+      currentId != null && resolveNoteId(capturedId) == currentId;
+
   /// Completes once no save is between its ticket and its result.
   Future<void> _settled() => _saving == 0
       ? Future<void>.value()
