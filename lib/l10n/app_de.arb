@@ -5451,6 +5451,8 @@
   "nativeChatPageLoadFailed": "Dieser Chat konnte nicht geladen werden.",
   "nativeChatPageNotSent": "Nicht gesendet",
   "nativeChatPageOpensStandardPage": "Öffnet die normale Chatseite.",
+  "nativeChatPageOpensFile": "Öffnet die Datei.",
+  "nativeChatPageFileNotOpened": "Die Datei konnte nicht geöffnet werden.",
   "nativeChatPageEditing": "Bearbeitung",
   "nativeChatPageRemoveAttachment": "Entfernen",
   "nativeChatPageAttachmentWaiting": "Wartet auf Upload",

@@ -7276,6 +7276,8 @@
   "nativeChatPageLoadFailed": "このチャットを読み込めませんでした。",
   "nativeChatPageNotSent": "未送信",
   "nativeChatPageOpensStandardPage": "通常のチャットページを開きます。",
+  "nativeChatPageOpensFile": "ファイルを開きます。",
+  "nativeChatPageFileNotOpened": "ファイルを開けませんでした。",
   "nativeChatPageEditing": "編集中",
   "nativeChatPageRemoveAttachment": "削除",
   "nativeChatPageAttachmentWaiting": "アップロード待ち",
