@@ -250,9 +250,17 @@ final class NoteEditorPersistence {
           return NoteSaveResult.sessionChanged;
         }
         if (deferredUnchanged) {
-          if (!changed(write.draft, storedTitle) &&
-              (_savedTitle == null || write.title == _savedTitle)) {
-            dirty = write.editedSince(readDraft());
+          final current = readDraft();
+          final committedTitle = _savedTitle ?? storedTitle;
+          final currentDirty =
+              current.markdown != savedMarkdown ||
+              write.resolvedTitle(current.title) != committedTitle;
+          if (write.editedSince(current)) {
+            dirty = currentDirty;
+            return NoteSaveResult.stale;
+          }
+          if (!currentDirty) {
+            dirty = false;
             return NoteSaveResult.unchanged;
           }
           ticket = ++_write;
