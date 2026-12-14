@@ -22,6 +22,12 @@ extension OpenChatApprovals on TurnsService {
         chatMessagesProvider,
         (_, _) => _hostAppApprovals(session),
       ),
+      // The chat stored under a new id while it stays open: its requests
+      // are put again, naming that id.
+      _container.listen<Conversation?>(
+        activeConversationProvider,
+        (_, _) => _hostAppApprovals(session),
+      ),
       // Asked under one account, answered under none other.
       _container.listen<int>(accountSwitchCountProvider, (_, _) {
         _releaseAppApprovals(session);
@@ -44,7 +50,9 @@ extension OpenChatApprovals on TurnsService {
       account.isCurrent && identical(_appChat, session) && _stillOpen(session);
 
   /// Puts the approvals the app's card would show in [session]'s chat now,
-  /// each once, and takes back the ones it no longer would.
+  /// each once, and takes back the ones it no longer would. A request names
+  /// its chat, so one is put per chat id: the chat stored under a new id
+  /// takes its request back and puts it again.
   void _hostAppApprovals(_ChatSession session) {
     final ask = _uiRequests;
     if (ask == null) return;
@@ -67,7 +75,7 @@ extension OpenChatApprovals on TurnsService {
               serverName.isNotEmpty &&
               toolName.isNotEmpty &&
               registry.hasLiveMcpApproval(id)) {
-            found['mcp:$id'] = (until) => _askAppMcpApproval(
+            found['$chatId mcp:$id'] = (until) => _askAppMcpApproval(
               session,
               ask,
               until,
@@ -81,7 +89,7 @@ extension OpenChatApprovals on TurnsService {
         }
         final hermes = pendingHermesApprovalOf(_container, message);
         if (hermes != null && _appShowsHermesApproval(hermes)) {
-          found['hermes:${hermes.approvalId}'] = (until) =>
+          found['$chatId hermes:${hermes.approvalId}'] = (until) =>
               _askAppHermesApproval(session, ask, until, chatId, hermes);
         }
       }
@@ -150,7 +158,7 @@ extension OpenChatApprovals on TurnsService {
         error: error,
         stackTrace: stackTrace,
       );
-      session.appApprovals.remove('mcp:$id');
+      session.appApprovals.remove('$chatId mcp:$id');
       _hostAppApprovals(session);
     }
   }

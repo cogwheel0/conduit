@@ -22,6 +22,8 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_br
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
+        ActiveConversationRemapNamespace,
+        activeConversationInPlaceRemapProvider,
         activeConversationProvider,
         isManualModelSelectionProvider,
         modelsProvider,
@@ -313,6 +315,39 @@ void main() {
       await send.then((_) {}, onError: (Object _) {});
       check(mcpServer.calls).isEmpty();
       check(appApproval()).isNull();
+    });
+
+    test('the chat stored under a new id while it waits: the request goes '
+        'and comes back naming the new id, and its answer still runs the '
+        'tool', () async {
+      final (:chatId, :request, :send) = await waitingInApp();
+      final chat = runtime.container.read(activeConversationProvider)!;
+      final movedId = '$chatId-stored';
+
+      // As the app does when its chat gets its stored id: the chat stays
+      // open, under the new id.
+      runtime.container
+          .read(activeConversationInPlaceRemapProvider.notifier)
+          .mark(
+            fromId: chatId,
+            toId: movedId,
+            namespace: ActiveConversationRemapNamespace.direct,
+          );
+      runtime.container
+          .read(activeConversationProvider.notifier)
+          .set(chat.copyWith(id: movedId));
+
+      await settled(request.requestId);
+      // Taken back, not answered: the approval still waits.
+      check(appApproval()).isNotNull();
+      check(mcpServer.calls).isEmpty();
+      final again = await asked(besides: request.requestId);
+      check(again.detail['chatId']).equals(movedId);
+      check(ui.pending.map((r) => r.requestId))
+          .deepEquals(<String>[again.requestId]);
+      ui.respond(UiResponse(requestId: again.requestId, choice: 'allow'));
+      await send;
+      check(mcpServer.calls).length.equals(1);
     });
 
     test('leaving the chat takes its request away, unanswered', () async {
