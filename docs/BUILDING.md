@@ -104,61 +104,6 @@ search, server speech and file search need services the stack does not run;
 its README says what each needs. It also covers setup, the User-Agent ban
 LibreChat applies to non-browser clients, and recording stream fixtures.
 
-### Experimental Exact client
-
-After worktree setup, use Bun and a checkout of Expo Exact. Set `EXACT` to
-that checkout at the revision recorded in `apps/conduit-exact/exact.mjs`.
-Run the commands below from `apps/conduit-exact` with the Android SDK and
-NDK in `ANDROID_HOME` and `ANDROID_NDK_HOME`. The Android build embeds the
-headless core and installs separately as `app.conduit.exact` on arm64.
-
-```sh
-bun exact.mjs --help
-bun install --frozen-lockfile --ignore-scripts
-CONDUIT_PUSH_VARIANT=foss ./android.sh --no-install
-CONDUIT_PUSH_VARIANT=play ./android.sh --no-install
-```
-
-The local Android build defaults to FOSS. The two APKs in `target/android`
-are named `conduit-exact-foss.apk` and `conduit-exact-play.apk`. They use
-the same application ID and replace each other in place. Both include the
-UnifiedPush connector. Play adds Firebase Messaging and ML Kit speech
-recognition with their startup providers removed. Leave registration off
-and use no production credentials. Push delivery and speech still need
-host integration.
-
-Use `./android.sh` for both variants. It stages the selected variant's
-Gradle dependency locks in the app root. After changing Maven dependencies,
-run both commands with `--write-locks` and review the generated locks under
-`android/play` and `android/foss`. Rebuilding the local Dart core alone
-doesn't require new Maven checksums.
-
-On Apple Silicon with Xcode, use `./ios.sh --no-install` for the simulator
-and `./mac.sh` for macOS. The simulator needs the debug Flutter assets even
-when running the standalone Exact app. Pass `--device` for a physical iPhone.
-The scripts use Conduit's Apple development team (`X2662V5DT2`) and clear
-Exact's identity and profile overrides. Signed builds need an Apple
-Development identity for that team. Physical iPhones also need a matching
-provisioning profile for `app.conduit.exact`.
-The Mac bundle includes its own copy of the daemon and SQLite. Rebuild the
-native host after changing Dart or native code.
-
-On macOS, `bun prepare.ts` stages the desktop Foundation Models engine inside
-the Exact app. Accounts checks on-device availability. Private Cloud Compute
-is unavailable in this host. For synthetic turns set
-`CONDUIT_EXACT_TEST_APPLE=scripted` when launching the Exact Mac agent.
-Ordinary launches ignore that switch.
-
-For local verification, `bun prepare.ts` reads the translations and wire
-version from this worktree. Run `bun exact.mjs verify web` for the scripted
-UI. Build the daemon with `(cd ../daemon && dart build cli)` before running
-`bun test tests/chat.test.ts` against loopback fixtures. This keeps SQLite
-beside the executable. Rebuild it whenever the core or protocol changes.
-For the in-process core, use
-`(cd engine && flutter pub get && dart test test/client_test.dart)`.
-The web harness has no native core. Keep test data synthetic and do not use
-Exact's sharing or publishing commands.
-
 ## Verify
 
 ```bash

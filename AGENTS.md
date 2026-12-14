@@ -23,11 +23,10 @@ that sends anything anywhere new needs the maintainer's sign-off first.
 
 ### 2. Native on each platform
 
-iOS gets iOS controls and behavior, Android gets Android's, and macOS follows
-the Mac's conventions. The app does not paint one look on all of them:
-`apps/conduit-exact` describes each screen once in Exact Contract and lets each
-host draw native platform controls. In the legacy Flutter app, platform widgets
-are reached only through the platform UI seam, `lib/shared/widgets/platform_ui`.
+iOS gets iOS controls and behavior, and Android gets Android's. The app does
+not paint one look on both. Platform widgets are reached only through the
+platform UI seam, `lib/shared/widgets/platform_ui`. The Mac app is not a
+Flutter build: it is written in Rust on GPUI and follows the Mac's conventions.
 
 ### 3. Every backend counts
 
@@ -44,19 +43,18 @@ that touches the transcript, streaming, markdown, or lists.
 
 ## Where the UIs are going
 
-Conduit is moving to one shared Exact UI (`apps/conduit-exact`) shipping native
-iOS, Android (Play and FOSS), and signed macOS apps from a single Contract
-codebase, backed directly on native platforms by embeddable Rust core library
-crates (`rust-core/crates/*`) linked through Exact's `rust.data`
-(`apps/conduit-exact/data/`). Flutter's UI ships on a platform until Exact
-reaches full parity there, then is retired.
+Conduit keeps one core and is moving to three native UIs over it: Swift on
+the iPhone and then the iPad, Jetpack Compose on Android, and the Rust app on
+the desktop. Each reaches the core only through `conduit_protocol`. Flutter's
+UI ships on a platform until its replacement there is whole, and until then
+it gets every feature the other UIs get. Then it is deleted there, and the
+Flutter engine stays only to run the core.
 
-`conduitd` stays on Dart (used by Exact Web and as the behavioral reference
-oracle). Rust core work prioritizes embeddable library crates (with crate-level
-differential tests against Dart and `wasm32-unknown-unknown`-clean pure crates)
-over porting every `conduitd` JSON-RPC method. Standalone Swift
-(`ios/ConduitScreens`), Jetpack Compose, and GPUI (`desktop/`) UIs are parked
-and are not active priorities. `docs/parity/` tracks what Exact still owes.
+So new work on a phone goes toward that: behavior in the core, answers on the
+protocol, and a UI that only draws. Do not add a second way into the core, and
+do not grow the plumbing that shows a native screen over Flutter's when the
+screen could own its place instead. `docs/parity/` says what each UI still
+owes.
 
 ## How to work
 
@@ -90,14 +88,10 @@ tool writes one local file and makes no network call, and
   sit side by side.
 - **Direct connection** means a saved profile for a provider endpoint, with no
   server account.
-- **core** means the shared backend logic: `packages/conduit_core` in pure Dart
-  (the shipping reference) and its embeddable Rust port in `rust-core/crates/*`
-  for Exact native hosts.
+- **core** means `packages/conduit_core`: the logic, in pure Dart.
 - **host** means the program that runs the core and supplies what it cannot do
-  itself: Exact's native hosts (`apps/conduit-exact`, moving from `app.ts` +
-  Dart to direct `rust.data`), the Flutter app, and `conduitd`, the Dart
-  process that runs the core over `conduit_protocol` for Exact Web and desktop
-  tooling.
+  itself. There are two: the Flutter app, and `conduitd`, the Dart process that
+  runs the core for the Mac app and answers it over `conduit_protocol`.
 - **port** means an interface the core declares and the host implements, such
   as storage, the clipboard, or connectivity. The Flutter ones are in
   `lib/platform`, and `conduitd`'s in `apps/daemon`.
@@ -345,23 +339,20 @@ Most code changes need no documentation change. Agents can read the code.
   for any host: the session layer, the services and their composition, the
   byte routes, and the window-backed ports. Pure Dart, no Flutter, and it
   never imports `conduitd`.
-- `apps/conduit-exact` is the shared Exact UI for iOS, Android (Play and FOSS),
-  macOS, and Web: Contract views, TypeScript data adapters (retiring
-  incrementally into `apps/conduit-exact/data/` via `rust.data`), and thin
-  OS-native `ExactModule` hooks (such as Apple Intelligence).
-- `rust-core/` holds the embeddable Rust core library crates (checked
-  differentially against Dart) linked directly into Exact native hosts via
-  `rust.data`.
-- `apps/daemon` is `conduitd`: the Dart process, transport, and stores around
-  `conduit_services` (kept on Dart for Exact Web and reference testing).
-- `ios/` and `android/` hold the Flutter native integrations: bridges, widgets,
-  the share and notification extensions, and CarPlay. Swift in `ios/Runner`
-  reaches its host only through `ConduitBridgeHost`, unless it is marked
-  Flutter-host-only.
-- `desktop/` (GPUI Mac app) and `ios/ConduitScreens` (standalone Swift UI) are
-  parked; do not add new feature work there unless the maintainer asks.
-  `desktop/crates/protocol` still holds the generated Rust protocol types
-  shared with `rust-core`.
+- `apps/daemon` is `conduitd`: the desktop's process, transport and stores
+  around those services. `desktop/` is the Mac app, a Cargo workspace:
+  the app, its components, the design gallery, its link to `conduitd`, and the
+  generated protocol types in `crates/`; its packaging in `packaging/`; and
+  GPUI, with the patches its `PATCHES.md` lists, in `vendor/`.
+- `ios/` and `android/` hold the native code: bridges, widgets, the share and
+  notification extensions, and CarPlay. Swift in `ios/Runner` reaches its host
+  only through `ConduitBridgeHost`, unless it is marked Flutter-host-only.
+- `ios/ConduitScreens` holds the native iPhone screens and their models, over
+  the Swift client and generated types in `ios/ConduitProtocol`.
+  `ios/ConduitTheme` and `ios/ConduitStrings` are generated from the palettes
+  and the ARB files.
+  [docs/internals/phone-protocol-host.md](docs/internals/phone-protocol-host.md)
+  says how they reach the core and how they are shown.
 - `relay/` is the push relay (Rust). `server-plugins/` holds the Open WebUI
   function and the Hermes plugin that send pushes (Python). The relay, the
   plugins, and the Swift tests all check against `push/test-vectors`.
