@@ -10104,6 +10104,8 @@
   "nativeChatPageLoadFailed": "Nie udało się wczytać tego czatu.",
   "nativeChatPageNotSent": "Nie wysłano",
   "nativeChatPageOpensStandardPage": "Otwiera zwykłą stronę czatu.",
+  "nativeChatPageOpensFile": "Otwiera plik.",
+  "nativeChatPageFileNotOpened": "Nie udało się otworzyć pliku.",
   "nativeChatPageEditing": "Edycja",
   "nativeChatPageRemoveAttachment": "Usuń",
   "nativeChatPageAttachmentWaiting": "Oczekuje na przesłanie",

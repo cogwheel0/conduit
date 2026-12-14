@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
@@ -17,6 +18,7 @@ import 'package:conduit_core/providers/primary_account_providers.dart'
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/models/interface_settings.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:image/image.dart' as img;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -159,6 +161,36 @@ void main() {
     expect(api.bytes.last, photo);
   });
 
+  // `GET /files/{server}/{file}`, as the native chat page opens a
+  // question's file: by the account in use's id, through its client.
+  test('a file of the account in use is handed over with its type; another '
+      'account\'s is refused', () async {
+    final c = container();
+    await c.read(authStateManagerProvider.future);
+    final files = FilesService(c);
+    api.contents['file-tides'] = base64Encode(utf8.encode('%PDF-1.7 tides'));
+    api.contents['file-heron'] = 'data:image/png;base64,iVBORw0KGgo=';
+
+    final pdf = await files.download('server', 'file-tides');
+    expect(utf8.decode(pdf.bytes), '%PDF-1.7 tides');
+    expect(pdf.contentType, 'application/pdf');
+    final png = await files.download('server', 'file-heron');
+    expect(png.contentType, 'image/png');
+    expect(png.bytes.take(4), [0x89, 0x50, 0x4E, 0x47]);
+
+    await expectLater(
+      files.download('another-server', 'file-tides'),
+      throwsA(
+        isA<RpcError>().having(
+          (e) => e.code,
+          'code',
+          ConduitErrorCodes.notFound,
+        ),
+      ),
+    );
+    expect(api.asked, ['file-tides', 'file-heron']);
+  });
+
   test('a model\'s picture is not handed over once another account signs in '
       'while it loads', () async {
     final c = container();
@@ -260,6 +292,22 @@ final class _Api extends ApiService {
     avatarGate = null;
     if (gate != null) await gate;
     return const [0x89, 0x50, 0x4E, 0x47, 0, 0];
+  }
+
+  /// Each file's content as the core answers it: a data URL for an image,
+  /// bare base64 for anything else.
+  final contents = <String, String>{};
+  final asked = <String>[];
+
+  @override
+  Future<String> getFileContent(
+    String fileId, {
+    int? maxBytes,
+    ApiAuthSnapshot? authSnapshot,
+    CancelToken? cancelToken,
+  }) async {
+    asked.add(fileId);
+    return contents[fileId]!;
   }
 
   @override

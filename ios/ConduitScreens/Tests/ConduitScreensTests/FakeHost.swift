@@ -78,6 +78,18 @@ final class FakeHost: ScreenHostClient {
 
   func unhold(path: String) { held.remove(path) }
 
+  /// As `untilHeld(_:)` for a method: true once a fetch of `path` is held.
+  func untilHeld(path: String, limit: Int = 1_000) async -> Bool {
+    for _ in 0..<limit {
+      if holding(path: path) { return true }
+      await Task.yield()
+    }
+    return holding(path: path)
+  }
+
+  /// Whether a fetch of `path` is held.
+  func holding(path: String) -> Bool { !(waiting[path] ?? []).isEmpty }
+
   func answer<M: ConduitMethod>(_ method: M.Type, _ results: M.Result...) {
     answers[M.name] = results.map { .success($0) }
   }

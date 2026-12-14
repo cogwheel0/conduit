@@ -134,6 +134,8 @@ extension ConduitStrings {
         "nativeChatPageLoadFailed": .text("Tento chat se nepodařilo načíst."),
         "nativeChatPageNotSent": .text("Neodesláno"),
         "nativeChatPageOpensStandardPage": .text("Otevře běžnou stránku chatu."),
+        "nativeChatPageOpensFile": .text("Otevře soubor."),
+        "nativeChatPageFileNotOpened": .text("Soubor se nepodařilo otevřít."),
         "done": .text("Hotovo"),
         "markdownDetailsGroupUnnamedTool": .text("nástroj"),
         "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
@@ -236,6 +238,9 @@ extension ConduitStrings {
         "previousLabel": .text("Předchozí"),
         "file": .text("Soubor"),
         "unableToLoadImage": .text("Obrázek nelze načíst"),
+        "imageFileType": .text("Obrázek"),
+        "audioFileType": .text("Zvuk"),
+        "document": .text("Dokument"),
         "you": .text("Vy"),
         "messageHintText": .text("Zeptat se Conduitu"),
         "send": .text("Odeslat"),
@@ -640,6 +645,8 @@ extension ConduitStrings {
         "nativeChatPageLoadFailed": .text("Dieser Chat konnte nicht geladen werden."),
         "nativeChatPageNotSent": .text("Nicht gesendet"),
         "nativeChatPageOpensStandardPage": .text("Öffnet die normale Chatseite."),
+        "nativeChatPageOpensFile": .text("Öffnet die Datei."),
+        "nativeChatPageFileNotOpened": .text("Die Datei konnte nicht geöffnet werden."),
         "done": .text("Fertig"),
         "markdownDetailsGroupUnnamedTool": .text("Tool"),
         "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
@@ -742,6 +749,9 @@ extension ConduitStrings {
         "previousLabel": .text("Zurück"),
         "file": .text("Datei"),
         "unableToLoadImage": .text("Bild kann nicht geladen werden"),
+        "imageFileType": .text("Bild"),
+        "audioFileType": .text("Audio"),
+        "document": .text("Dokument"),
         "you": .text("Du"),
         "messageHintText": .text("Frag Conduit"),
         "send": .text("Senden"),
@@ -1146,6 +1156,8 @@ extension ConduitStrings {
         "nativeChatPageLoadFailed": .text("No se pudo cargar este chat."),
         "nativeChatPageNotSent": .text("No enviado"),
         "nativeChatPageOpensStandardPage": .text("Abre la página de chat estándar."),
+        "nativeChatPageOpensFile": .text("Abre el archivo."),
+        "nativeChatPageFileNotOpened": .text("No se pudo abrir el archivo."),
         "done": .text("Listo"),
         "markdownDetailsGroupUnnamedTool": .text("herramienta"),
         "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
@@ -1248,6 +1260,9 @@ extension ConduitStrings {
         "previousLabel": .text("Anterior"),
         "file": .text("Archivo"),
         "unableToLoadImage": .text("No se puede cargar la imagen"),
+        "imageFileType": .text("Imagen"),
+        "audioFileType": .text("Audio"),
+        "document": .text("Documento"),
         "you": .text("Tú"),
         "messageHintText": .text("Pregunta a Conduit"),
         "send": .text("Enviar"),
@@ -1652,6 +1667,8 @@ extension ConduitStrings {
         "nativeChatPageLoadFailed": .text("Impossible de charger cette discussion."),
         "nativeChatPageNotSent": .text("Non envoyé"),
         "nativeChatPageOpensStandardPage": .text("Ouvre la page de discussion standard."),
+        "nativeChatPageOpensFile": .text("Ouvre le fichier."),
+        "nativeChatPageFileNotOpened": .text("Impossible d’ouvrir le fichier."),
         "done": .text("Terminé"),
         "markdownDetailsGroupUnnamedTool": .text("outil"),
         "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
@@ -1754,6 +1771,9 @@ extension ConduitStrings {
         "previousLabel": .text("Précédent"),
         "file": .text("Fichier"),
         "unableToLoadImage": .text("Impossible de charger l'image"),
+        "imageFileType": .text("Image"),
+        "audioFileType": .text("Audio"),
+        "document": .text("Document"),
         "you": .text("Vous"),
         "messageHintText": .text("Demander à Conduit"),
         "send": .text("Envoyer"),
@@ -2158,6 +2178,8 @@ extension ConduitStrings {
         "nativeChatPageLoadFailed": .text("Impossibile caricare questa chat."),
         "nativeChatPageNotSent": .text("Non inviato"),
         "nativeChatPageOpensStandardPage": .text("Apre la pagina chat standard."),
+        "nativeChatPageOpensFile": .text("Apre il file."),
+        "nativeChatPageFileNotOpened": .text("Impossibile aprire il file."),
         "done": .text("Fatto"),
         "markdownDetailsGroupUnnamedTool": .text("strumento"),
         "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
@@ -2260,6 +2282,9 @@ extension ConduitStrings {
         "previousLabel": .text("Precedente"),
         "file": .text("File"),
         "unableToLoadImage": .text("Impossibile caricare l'immagine"),
+        "imageFileType": .text("Immagine"),
+        "audioFileType": .text("Audio"),
+        "document": .text("Documento"),
         "you": .text("Tu"),
         "messageHintText": .text("Chiedi a Conduit"),
         "send": .text("Invia"),
@@ -2664,6 +2689,8 @@ extension ConduitStrings {
         "nativeChatPageLoadFailed": .text("このチャットを読み込めませんでした。"),
         "nativeChatPageNotSent": .text("未送信"),
         "nativeChatPageOpensStandardPage": .text("通常のチャットページを開きます。"),
+        "nativeChatPageOpensFile": .text("ファイルを開きます。"),
+        "nativeChatPageFileNotOpened": .text("ファイルを開けませんでした。"),
         "done": .text("完了"),
         "markdownDetailsGroupUnnamedTool": .text("ツール"),
         "thinkingElapsedMinutes": .format("%1$ld分%2$@秒"),
@@ -2766,6 +2793,9 @@ extension ConduitStrings {
         "previousLabel": .text("前へ"),
         "file": .text("ファイル"),
         "unableToLoadImage": .text("画像を読み込めません"),
+        "imageFileType": .text("画像"),
+        "audioFileType": .text("音声"),
+        "document": .text("ドキュメント"),
         "you": .text("あなた"),
         "messageHintText": .text("Conduit に質問"),
         "send": .text("送信"),
@@ -3170,6 +3200,8 @@ extension ConduitStrings {
         "nativeChatPageLoadFailed": .text("이 채팅을 불러오지 못했습니다."),
         "nativeChatPageNotSent": .text("전송되지 않음"),
         "nativeChatPageOpensStandardPage": .text("일반 채팅 페이지를 엽니다."),
+        "nativeChatPageOpensFile": .text("파일을 엽니다."),
+        "nativeChatPageFileNotOpened": .text("파일을 열 수 없습니다."),
         "done": .text("완료"),
         "markdownDetailsGroupUnnamedTool": .text("도구"),
         "thinkingElapsedMinutes": .format("%1$ld분 %2$@초"),
@@ -3272,6 +3304,9 @@ extension ConduitStrings {
         "previousLabel": .text("이전"),
         "file": .text("파일"),
         "unableToLoadImage": .text("이미지를 불러올 수 없습니다"),
+        "imageFileType": .text("이미지"),
+        "audioFileType": .text("오디오"),
+        "document": .text("문서"),
         "you": .text("프로필"),
         "messageHintText": .text("Conduit에게 물어보기"),
         "send": .text("전송"),
@@ -3676,6 +3711,8 @@ extension ConduitStrings {
         "nativeChatPageLoadFailed": .text("Deze chat kon niet worden geladen."),
         "nativeChatPageNotSent": .text("Niet verzonden"),
         "nativeChatPageOpensStandardPage": .text("Opent de standaard chatpagina."),
+        "nativeChatPageOpensFile": .text("Opent het bestand."),
+        "nativeChatPageFileNotOpened": .text("Het bestand kon niet worden geopend."),
         "done": .text("Gereed"),
         "markdownDetailsGroupUnnamedTool": .text("tool"),
         "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
@@ -3778,6 +3815,9 @@ extension ConduitStrings {
         "previousLabel": .text("Vorige"),
         "file": .text("Bestand"),
         "unableToLoadImage": .text("Kan afbeelding niet laden"),
+        "imageFileType": .text("Afbeelding"),
+        "audioFileType": .text("Audio"),
+        "document": .text("Document"),
         "you": .text("Jij"),
         "messageHintText": .text("Vraag Conduit"),
         "send": .text("Verzenden"),
@@ -4182,6 +4222,8 @@ extension ConduitStrings {
         "nativeChatPageLoadFailed": .text("Nie udało się wczytać tego czatu."),
         "nativeChatPageNotSent": .text("Nie wysłano"),
         "nativeChatPageOpensStandardPage": .text("Otwiera zwykłą stronę czatu."),
+        "nativeChatPageOpensFile": .text("Otwiera plik."),
+        "nativeChatPageFileNotOpened": .text("Nie udało się otworzyć pliku."),
         "done": .text("Gotowe"),
         "markdownDetailsGroupUnnamedTool": .text("narzędzie"),
         "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
@@ -4284,6 +4326,9 @@ extension ConduitStrings {
         "previousLabel": .text("Poprzednia"),
         "file": .text("Plik"),
         "unableToLoadImage": .text("Nie można wczytać obrazu"),
+        "imageFileType": .text("Obraz"),
+        "audioFileType": .text("Audio"),
+        "document": .text("Dokument"),
         "you": .text("Ty"),
         "messageHintText": .text("Zapytaj Conduit"),
         "send": .text("Wyślij"),
@@ -4688,6 +4733,8 @@ extension ConduitStrings {
         "nativeChatPageLoadFailed": .text("Не удалось загрузить этот чат."),
         "nativeChatPageNotSent": .text("Не отправлено"),
         "nativeChatPageOpensStandardPage": .text("Открывает обычную страницу чата."),
+        "nativeChatPageOpensFile": .text("Открывает файл."),
+        "nativeChatPageFileNotOpened": .text("Не удалось открыть файл."),
         "done": .text("Готово"),
         "markdownDetailsGroupUnnamedTool": .text("инструмент"),
         "thinkingElapsedMinutes": .format("%1$ld мин %2$@ с"),
@@ -4790,6 +4837,9 @@ extension ConduitStrings {
         "previousLabel": .text("Назад"),
         "file": .text("Файл"),
         "unableToLoadImage": .text("Не удалось загрузить изображение"),
+        "imageFileType": .text("Изображение"),
+        "audioFileType": .text("Аудио"),
+        "document": .text("Документ"),
         "you": .text("Вы"),
         "messageHintText": .text("Спросите Conduit"),
         "send": .text("Отправить"),
@@ -5194,6 +5244,8 @@ extension ConduitStrings {
         "nativeChatPageLoadFailed": .text("Tento chat sa nepodarilo načítať."),
         "nativeChatPageNotSent": .text("Neodoslané"),
         "nativeChatPageOpensStandardPage": .text("Otvorí bežnú stránku chatu."),
+        "nativeChatPageOpensFile": .text("Otvorí súbor."),
+        "nativeChatPageFileNotOpened": .text("Súbor sa nepodarilo otvoriť."),
         "done": .text("Hotovo"),
         "markdownDetailsGroupUnnamedTool": .text("nástroj"),
         "thinkingElapsedMinutes": .format("%1$ld min %2$@ s"),
@@ -5296,6 +5348,9 @@ extension ConduitStrings {
         "previousLabel": .text("Predchádzajúce"),
         "file": .text("Súbor"),
         "unableToLoadImage": .text("Obrázok sa nedá načítať"),
+        "imageFileType": .text("Obrázok"),
+        "audioFileType": .text("Zvuk"),
+        "document": .text("Dokument"),
         "you": .text("Vy"),
         "messageHintText": .text("Opýtať sa Conduitu"),
         "send": .text("Odoslať"),
@@ -5700,6 +5755,8 @@ extension ConduitStrings {
         "nativeChatPageLoadFailed": .text("无法加载此聊天。"),
         "nativeChatPageNotSent": .text("未发送"),
         "nativeChatPageOpensStandardPage": .text("打开标准聊天页面。"),
+        "nativeChatPageOpensFile": .text("打开文件。"),
+        "nativeChatPageFileNotOpened": .text("无法打开文件。"),
         "done": .text("完成"),
         "markdownDetailsGroupUnnamedTool": .text("工具"),
         "thinkingElapsedMinutes": .format("%1$ld 分 %2$@ 秒"),
@@ -5802,6 +5859,9 @@ extension ConduitStrings {
         "previousLabel": .text("上一步"),
         "file": .text("文件"),
         "unableToLoadImage": .text("无法加载图像"),
+        "imageFileType": .text("图片"),
+        "audioFileType": .text("音频"),
+        "document": .text("文档"),
         "you": .text("你"),
         "messageHintText": .text("问 Conduit"),
         "send": .text("发送"),
@@ -6206,6 +6266,8 @@ extension ConduitStrings {
         "nativeChatPageLoadFailed": .text("無法載入此聊天。"),
         "nativeChatPageNotSent": .text("未傳送"),
         "nativeChatPageOpensStandardPage": .text("開啟標準聊天頁面。"),
+        "nativeChatPageOpensFile": .text("開啟檔案。"),
+        "nativeChatPageFileNotOpened": .text("無法開啟檔案。"),
         "done": .text("完成"),
         "markdownDetailsGroupUnnamedTool": .text("工具"),
         "thinkingElapsedMinutes": .format("%1$ld 分 %2$@ 秒"),
@@ -6308,6 +6370,9 @@ extension ConduitStrings {
         "previousLabel": .text("上一步"),
         "file": .text("文件"),
         "unableToLoadImage": .text("無法加載圖像"),
+        "imageFileType": .text("圖片"),
+        "audioFileType": .text("音訊"),
+        "document": .text("文檔"),
         "you": .text("你"),
         "messageHintText": .text("問 Conduit"),
         "send": .text("發送"),
@@ -6712,6 +6777,8 @@ extension ConduitStrings {
         "nativeChatPageLoadFailed": .text("This chat could not be loaded."),
         "nativeChatPageNotSent": .text("Not sent"),
         "nativeChatPageOpensStandardPage": .text("Opens the standard chat page."),
+        "nativeChatPageOpensFile": .text("Opens the file."),
+        "nativeChatPageFileNotOpened": .text("The file couldn't be opened."),
         "done": .text("Done"),
         "markdownDetailsGroupUnnamedTool": .text("tool"),
         "thinkingElapsedMinutes": .format("%1$ldm %2$@s"),
@@ -6814,6 +6881,9 @@ extension ConduitStrings {
         "previousLabel": .text("Prev"),
         "file": .text("File"),
         "unableToLoadImage": .text("Unable to load image"),
+        "imageFileType": .text("Image"),
+        "audioFileType": .text("Audio"),
+        "document": .text("Document"),
         "you": .text("You"),
         "messageHintText": .text("Ask Conduit"),
         "send": .text("Send"),
@@ -7217,6 +7287,8 @@ extension ConduitStrings {
     ("nativeChatPageLoadFailed", \.nativeChatPageLoadFailed),
     ("nativeChatPageNotSent", \.nativeChatPageNotSent),
     ("nativeChatPageOpensStandardPage", \.nativeChatPageOpensStandardPage),
+    ("nativeChatPageOpensFile", \.nativeChatPageOpensFile),
+    ("nativeChatPageFileNotOpened", \.nativeChatPageFileNotOpened),
     ("done", \.done),
     ("markdownDetailsGroupUnnamedTool", \.markdownDetailsGroupUnnamedTool),
     ("copy", \.copy),
@@ -7299,6 +7371,9 @@ extension ConduitStrings {
     ("previousLabel", \.previousLabel),
     ("file", \.file),
     ("unableToLoadImage", \.unableToLoadImage),
+    ("imageFileType", \.imageFileType),
+    ("audioFileType", \.audioFileType),
+    ("document", \.document),
     ("you", \.you),
     ("messageHintText", \.messageHintText),
     ("send", \.send),
@@ -8171,6 +8246,16 @@ extension ConduitStrings {
   /// Spoken by VoiceOver after a control on the native iPhone chat page that leaves it for the app's usual chat page (for content the native page cannot show yet). A short sentence.
   public var nativeChatPageOpensStandardPage: String { self.table.text("nativeChatPageOpensStandardPage") }
 
+  /// Opens the file.
+  ///
+  /// Spoken by VoiceOver after a file's chip on the native iPhone chat page that opens the file in the system's viewer (Quick Look). A short sentence.
+  public var nativeChatPageOpensFile: String { self.table.text("nativeChatPageOpensFile") }
+
+  /// The file couldn't be opened.
+  ///
+  /// Notice on the native iPhone chat page when a file in a message could not be fetched from the server or shown (offline, removed, too large).
+  public var nativeChatPageFileNotOpened: String { self.table.text("nativeChatPageFileNotOpened") }
+
   /// Done
   ///
   /// Ends editing, such as typing in a note, and hides the keyboard.
@@ -8720,6 +8805,21 @@ extension ConduitStrings {
   ///
   /// General failure to load an image.
   public var unableToLoadImage: String { self.table.text("unableToLoadImage") }
+
+  /// Image
+  ///
+  /// Label for image file type.
+  public var imageFileType: String { self.table.text("imageFileType") }
+
+  /// Audio
+  ///
+  /// Label for audio file type.
+  public var audioFileType: String { self.table.text("audioFileType") }
+
+  /// Document
+  ///
+  /// Generic document label used in UI.
+  public var document: String { self.table.text("document") }
 
   /// You
   ///

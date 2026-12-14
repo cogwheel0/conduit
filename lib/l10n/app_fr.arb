@@ -5451,6 +5451,8 @@
   "nativeChatPageLoadFailed": "Impossible de charger cette discussion.",
   "nativeChatPageNotSent": "Non envoyé",
   "nativeChatPageOpensStandardPage": "Ouvre la page de discussion standard.",
+  "nativeChatPageOpensFile": "Ouvre le fichier.",
+  "nativeChatPageFileNotOpened": "Impossible d’ouvrir le fichier.",
   "nativeChatPageEditing": "Modification",
   "nativeChatPageRemoveAttachment": "Retirer",
   "nativeChatPageAttachmentWaiting": "En attente d'envoi",

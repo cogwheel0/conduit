@@ -173,6 +173,8 @@ nativeChatPageSources
 nativeChatPageLoadFailed
 nativeChatPageNotSent
 nativeChatPageOpensStandardPage
+nativeChatPageOpensFile
+nativeChatPageFileNotOpened
 done
 markdownDetailsGroupUnnamedTool
 thinkingElapsedMinutes
@@ -286,6 +288,9 @@ nextLabel
 previousLabel
 file
 unableToLoadImage
+imageFileType
+audioFileType
+document
 you
 
 # The native chat page's composer: its field, its buttons, Regenerate, why a
