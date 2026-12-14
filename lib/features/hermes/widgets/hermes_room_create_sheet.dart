@@ -18,6 +18,40 @@ import '../../../shared/widgets/themed_sheets.dart';
 import 'hermes_room_avatars.dart';
 import 'hermes_rooms_section.dart';
 
+/// Bounds a Hermes text field by Unicode code points (`runes.length`) to match
+/// the gateway's Python `len()` limits, truncating on grapheme boundaries so
+/// multi-code-point emoji are never split mid-cluster.
+final class HermesCodePointLengthFormatter extends TextInputFormatter {
+  const HermesCodePointLengthFormatter(this.maxCodePoints);
+
+  final int maxCodePoints;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    if (newValue.text.runes.length <= maxCodePoints) return newValue;
+    if (oldValue.text.runes.length == maxCodePoints &&
+        newValue.text.runes.length > oldValue.text.runes.length) {
+      return oldValue;
+    }
+    final buffer = StringBuffer();
+    var count = 0;
+    for (final grapheme in newValue.text.characters) {
+      final next = count + grapheme.runes.length;
+      if (next > maxCodePoints) break;
+      buffer.write(grapheme);
+      count = next;
+    }
+    final truncated = buffer.toString();
+    return TextEditingValue(
+      text: truncated,
+      selection: TextSelection.collapsed(offset: truncated.length),
+    );
+  }
+}
+
 /// Asks for a name and two to six bots, creates the room, and opens it.
 Future<void> showHermesRoomCreateSheet(BuildContext context) async {
   final roomId = await ThemedSheets.showSurface<String>(
@@ -183,6 +217,9 @@ class _HermesRoomCreateSheetState extends ConsumerState<HermesRoomCreateSheet> {
                 controller: _name,
                 placeholder: l10n.hermesRoomNameHint,
                 maxLength: kMaxHermesRoomNameInput,
+                inputFormatters: const [
+                  HermesCodePointLengthFormatter(kMaxHermesRoomNameInput),
+                ],
                 textCapitalization: TextCapitalization.sentences,
                 textInputAction: TextInputAction.done,
                 enabled: !_creating,

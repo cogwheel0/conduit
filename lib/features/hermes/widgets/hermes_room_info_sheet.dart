@@ -17,6 +17,7 @@ import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/sheet_handle.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import 'hermes_room_avatars.dart';
+import 'hermes_room_create_sheet.dart' show HermesCodePointLengthFormatter;
 
 /// What the info sheet asks the room page to do once it closes.
 enum HermesRoomInfoAction { stop, disband }
@@ -247,6 +248,11 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
                 controller: _purpose,
                 placeholder: l10n.hermesRoomPurposeHint,
                 maxLength: kMaxHermesRoomPurposeCharacters,
+                inputFormatters: const [
+                  HermesCodePointLengthFormatter(
+                    kMaxHermesRoomPurposeCharacters,
+                  ),
+                ],
                 enabled: editable,
                 textCapitalization: TextCapitalization.sentences,
               ),
