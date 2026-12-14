@@ -652,6 +652,15 @@ void main() {
         final cases = <(Future<bool> Function(), ChatDataControlsFailure)>[
           (() async => false, ChatDataControlsFailure.serverRefused),
           (() async => throw _http(500), ChatDataControlsFailure.serverRefused),
+          // A gateway's error says nothing of what the server behind it did.
+          (
+            () async => throw _http(502),
+            ChatDataControlsFailure.outcomeUnknown,
+          ),
+          (
+            () async => throw _http(504),
+            ChatDataControlsFailure.outcomeUnknown,
+          ),
           (() async => throw _http(403), ChatDataControlsFailure.forbidden),
           (() async => throw _http(401), ChatDataControlsFailure.forbidden),
           (

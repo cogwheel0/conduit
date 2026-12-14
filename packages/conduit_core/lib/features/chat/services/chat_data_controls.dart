@@ -641,7 +641,9 @@ final class ChatDataControlsService {
     if (status == 401 || status == 403) {
       return const ChatDataControlsException(ChatDataControlsFailure.forbidden);
     }
-    if (status == null) {
+    // No answer, or a gateway's error (bad gateway, unavailable, timed out):
+    // the server behind it may have acted, so nothing says it did not.
+    if (status == null || status == 502 || status == 503 || status == 504) {
       return const ChatDataControlsException(
         ChatDataControlsFailure.outcomeUnknown,
       );
