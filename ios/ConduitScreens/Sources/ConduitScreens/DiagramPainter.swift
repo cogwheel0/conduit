@@ -29,6 +29,25 @@ enum DiagramPainter {
     }
   }
 
+  /// The most a diagram's picture may be: 4,096 pixels on a side (the
+  /// texture size every iPhone this runs on draws), and 4 million pixels
+  /// in all, 16 MB at four bytes a pixel, which leaves the 24 MB picture
+  /// cache room for others.
+  static let maxSide: CGFloat = 4_096
+  static let maxPixels: CGFloat = 4_000_000
+
+  /// The picture's size in pixels for `scene` points drawn at `scale` on a
+  /// screen of `screen` pixels a point, or nil past the budget: the diagram
+  /// then shows as its code. Decided before anything is allocated.
+  static func raster(scene: CGSize, scale: CGFloat, screen: CGFloat) -> CGSize? {
+    let width = scene.width * scale * screen
+    let height = scene.height * scale * screen
+    guard width.isFinite, height.isFinite, width > 0, height > 0, width <= maxSide, height <= maxSide,
+      width * height <= maxPixels
+    else { return nil }
+    return CGSize(width: ceil(width), height: ceil(height))
+  }
+
   /// `0xAARRGGBB` as a colour.
   static func color(_ argb: Int) -> CGColor {
     let value = UInt32(truncatingIfNeeded: argb)

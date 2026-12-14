@@ -134,6 +134,16 @@
       scroll.frame = bounds
       guard let shown, bounds.width > 0 else { return }
       let scale = Self.scale(shown.scene, width: bounds.width)
+      // Too large to draw (model-made sizes): its code, as a refused one.
+      guard
+        DiagramPainter.raster(
+          scene: CGSize(width: shown.scene.width, height: shown.scene.height), scale: scale,
+          screen: traitCollection.displayScale > 0 ? traitCollection.displayScale : 3) != nil
+      else {
+        showCode(refused: true, onAside: shownWith?.onAside)
+        onLanded?()
+        return
+      }
       let image = shown.scale == scale ? shown.image : paint(shown.scene, scale: scale)
       if picture.image !== image { picture.image = image }
       self.shown?.image = image

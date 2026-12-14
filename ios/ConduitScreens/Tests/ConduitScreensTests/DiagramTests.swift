@@ -91,6 +91,20 @@ final class DiagramPainterTests: XCTestCase {
     }
   }
 
+  /// A diagram's picture is sized before it is made, and one past the
+  /// budget (a side over 4,096 pixels, or over 4 million in all) is not made.
+  func testAPictureIsBoundedBeforeItIsMade() {
+    let fits = DiagramPainter.raster(scene: CGSize(width: 600, height: 400), scale: 1, screen: 3)
+    XCTAssertEqual(fits, CGSize(width: 1_800, height: 1_200))
+    // A long unbroken label: wide even at the smallest scale.
+    XCTAssertNil(DiagramPainter.raster(scene: CGSize(width: 3_000, height: 200), scale: 0.6, screen: 3))
+    // A tall chain.
+    XCTAssertNil(DiagramPainter.raster(scene: CGSize(width: 300, height: 2_500), scale: 1, screen: 3))
+    // Each side within, the whole not.
+    XCTAssertNil(DiagramPainter.raster(scene: CGSize(width: 1_300, height: 1_300), scale: 1, screen: 3))
+    XCTAssertNil(DiagramPainter.raster(scene: CGSize(width: CGFloat.infinity, height: 10), scale: 1, screen: 3))
+  }
+
   /// A label keeps the lines the core gave it: wrapped only between words,
   /// never inside one, and smaller rather than wrapped or clipped when the
   /// real font is wider than the core's measure. Widths here are ten points
@@ -164,5 +178,63 @@ final class DiagramPainterTests: XCTestCase {
       DiagramPainter.paint(scene, in: context)
     }
     return Pixels(bytes: bytes, width: width)
+  }
+}
+
+/// A host whose calls end when their task is cancelled, as `HostConnection`
+/// does (`RpcClient.call`): `FakeHost` waits on regardless.
+@MainActor
+private final class CancellingHost: ScreenHostClient {
+  var state: HostConnectionState = .connected
+  private(set) var calls = 0
+  private var waiting: [CheckedContinuation<Void, Never>] = []
+  var answer: Any?
+
+  func call<M: ConduitMethod>(_ method: M.Type, _ params: M.Params) async throws -> M.Result {
+    calls += 1
+    await withTaskCancellationHandler {
+      await withCheckedContinuation { waiting.append($0) }
+    } onCancel: {
+      Task { @MainActor in self.releaseAll() }
+    }
+    try Task.checkCancellation()
+    return answer as! M.Result
+  }
+
+  /// Lets every call waiting go on.
+  func releaseAll() {
+    let all = waiting
+    waiting = []
+    all.forEach { $0.resume() }
+  }
+
+  var holding: Bool { !waiting.isEmpty }
+  func watch(_ handler: @escaping (HostConnectionEvent) -> Void) -> AnyObject { NSObject() }
+  func reconnect() {}
+  func fetch(_ path: String, query: [String: String], limit: Int) async throws -> FetchedBytes {
+    throw CancellationError()
+  }
+}
+
+@MainActor
+final class DiagramScenesSharingTests: XCTestCase {
+  /// Two views wait on one diagram; the first leaves (its task is
+  /// cancelled): the second still gets the scene, from the one call.
+  func testAViewLeavingDropsOnlyItsOwnWait() async {
+    let host = CancellingHost()
+    host.answer = DiagramSceneDto(width: 80, height: 40)
+    let scenes = DiagramScenes(client: host)
+    let key = DiagramScenes.Key(code: "graph TD; Dock --> Ferry", dark: false)
+    let first = Task { await scenes.scene(key) }
+    let second = Task { await scenes.scene(key) }
+    for _ in 0..<1_000 where !host.holding { await Task.yield() }
+    XCTAssertTrue(host.holding)
+    first.cancel()
+    let left = await first.value
+    XCTAssertEqual(left, .unanswered)
+    host.releaseAll()
+    let stayed = await second.value
+    XCTAssertEqual(stayed, .scene(DiagramSceneDto(width: 80, height: 40)))
+    XCTAssertEqual(host.calls, 1)
   }
 }

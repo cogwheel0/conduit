@@ -25,7 +25,11 @@ final class DiagramScenes {
   private let client: ScreenHostClient?
   private var known: [Key: Outcome] = [:]
   private var order: [Key] = []
-  private var asking: [Key: [CheckedContinuation<Outcome, Never>]] = [:]
+  /// The call out for each key, owned here rather than by the view that
+  /// asked first, and who waits on it. A view leaving drops only its own
+  /// wait; the call is cancelled only once nobody waits.
+  private var asking:
+    [Key: (id: UUID, call: Task<Void, Never>, waiters: [UUID: CheckedContinuation<Outcome, Never>])] = [:]
   static let kept = 64
 
   init(client: ScreenHostClient?) {
@@ -35,24 +39,52 @@ final class DiagramScenes {
   /// What is already known of `key`: its scene, or that it is refused.
   func known(_ key: Key) -> Outcome? { known[key] }
 
+  /// A cancelled caller gets `.unanswered` at once; the call goes on for
+  /// the others.
   func scene(_ key: Key) async -> Outcome {
     if let known = known[key] { return known }
     guard let client else { return .unanswered }
-    if asking[key] != nil {
-      return await withCheckedContinuation { asking[key]?.append($0) }
+    let id = UUID()
+    return await withTaskCancellationHandler {
+      await withCheckedContinuation { (waiter: CheckedContinuation<Outcome, Never>) in
+        guard !Task.isCancelled else { return waiter.resume(returning: .unanswered) }
+        if asking[key] == nil {
+          let callID = UUID()
+          let call = Task { [weak self] in
+            let outcome: Outcome
+            do {
+              outcome = .scene(
+                try await client.call(Methods.DiagramsRender.self, DiagramQuery(code: key.code, dark: key.dark)))
+            } catch let error as RpcError where error.code == .invalidParams || error.code == .timeout {
+              outcome = .refused
+            } catch {
+              outcome = .unanswered
+            }
+            self?.answered(key, callID, outcome)
+          }
+          asking[key] = (callID, call, [:])
+        }
+        asking[key]?.waiters[id] = waiter
+      }
+    } onCancel: {
+      Task { @MainActor [weak self] in self?.leave(key, id) }
     }
-    asking[key] = []
-    let outcome: Outcome
-    do {
-      outcome = .scene(try await client.call(Methods.DiagramsRender.self, DiagramQuery(code: key.code, dark: key.dark)))
-    } catch let error as RpcError where error.code == .invalidParams || error.code == .timeout {
-      outcome = .refused
-    } catch {
-      outcome = .unanswered
-    }
+  }
+
+  /// A call that was given up (everyone left) and a newer one started for
+  /// the same key: its late answer is not the newer one's.
+  private func answered(_ key: Key, _ callID: UUID, _ outcome: Outcome) {
+    guard asking[key]?.id == callID, let waiters = asking.removeValue(forKey: key)?.waiters else { return }
     if outcome != .unanswered { keep(outcome, for: key) }
-    for waiter in asking.removeValue(forKey: key) ?? [] { waiter.resume(returning: outcome) }
-    return outcome
+    for waiter in waiters.values { waiter.resume(returning: outcome) }
+  }
+
+  private func leave(_ key: Key, _ id: UUID) {
+    guard let waiter = asking[key]?.waiters.removeValue(forKey: id) else { return }
+    waiter.resume(returning: .unanswered)
+    if asking[key]?.waiters.isEmpty == true {
+      asking.removeValue(forKey: key)?.call.cancel()
+    }
   }
 
   private func keep(_ outcome: Outcome, for key: Key) {
