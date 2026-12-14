@@ -151,6 +151,40 @@ final class FormulaRendererTests: XCTestCase {
     XCTAssertNil(blocked, "the blocked view is still alive")
   }
 
+  /// A view dropped while its formula draws (memory short) leaves that
+  /// formula unanswered, not refused: the deadline coming after does not
+  /// mark it, and it draws when asked again.
+  func testAFormulaWhoseViewWasDroppedIsAskedAgain() async throws {
+    guard let script = Self.mathJax else { throw XCTSkip("flutter_tex's MathJax is not in the pub cache") }
+    let deadline = Deadline()
+    let renderer = FormulaRenderer(script: script, limit: .seconds(3)) { _ in await deadline.wait() }
+    defer { renderer.drop() }
+    _ = await renderer.render(key("a"))
+    let view = try XCTUnwrap(renderer.webView)
+    _ = try await view.evaluateJavaScript("window.conduitRender = () => new Promise(() => {}); 1")
+    var hung: FormulaRenderer.Outcome?
+    Task { hung = await renderer.render(key("b")) }
+    for _ in 0..<1_000 where deadline.waiting < 2 { await Task.yield() }
+    XCTAssertEqual(deadline.waiting, 2)
+    renderer.relieve()
+    deadline.pass()
+    for _ in 0..<1_000 where hung == nil { await Task.yield() }
+    XCTAssertEqual(hung, .failed)
+    XCTAssertNil(renderer.known(key("b")))
+    guard case .picture = await renderer.render(key("b")) else { return XCTFail("it was not drawn when asked again") }
+  }
+
+  /// The picture `render` answered is the one shown, even when memory ran
+  /// short between its answer and the view reading it.
+  func testThePictureShownIsTheOneDrawn() async throws {
+    let renderer = try renderer()
+    defer { renderer.drop() }
+    let outcome = await renderer.render(key("x^2"))
+    guard case .picture(let drawn) = outcome else { return XCTFail("no picture") }
+    renderer.relieve()
+    XCTAssertEqual(renderer.shown(after: outcome, for: key("x^2")), drawn)
+  }
+
   /// A picture is charged at its decoded size: a sparse formula compresses
   /// to little and decodes to a lot.
   func testAPictureIsChargedItsDecodedSize() throws {

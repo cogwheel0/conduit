@@ -83,7 +83,8 @@
         guard let self, !Task.isCancelled, self.tex == key.tex else { return }
         switch outcome {
         case .picture:
-          guard let image = Self.image(for: key, renderer: renderer) else { return }
+          let drawn = renderer.shown(after: outcome, for: key)
+          guard let image = Self.image(for: key, renderer: renderer, drawn: drawn) else { return }
           self.showPicture(image, key)
           self.onLanded?()
         case .failed:
@@ -152,11 +153,21 @@
       return FormulaRenderer.Key(tex: tex, size: Double(font.pointSize * 1.1), scale: Double(scale), color: color)
     }
 
-    private static func image(for key: FormulaRenderer.Key, renderer: FormulaRenderer) -> UIImage? {
+    /// `key`'s picture: decoded before, or `drawn`, or the renderer's.
+    private static func image(
+      for key: FormulaRenderer.Key, renderer: FormulaRenderer, drawn: FormulaRenderer.Picture? = nil
+    ) -> UIImage? {
       let boxed = KeyBox(key)
       if let image = images.object(forKey: boxed) { return image }
-      guard case .picture(let made) = renderer.known(key), let image = UIImage(data: made.png, scale: CGFloat(key.scale))
-      else { return nil }
+      let picture: FormulaRenderer.Picture?
+      if let drawn {
+        picture = drawn
+      } else if case .picture(let known)? = renderer.known(key) {
+        picture = known
+      } else {
+        picture = nil
+      }
+      guard let made = picture, let image = UIImage(data: made.png, scale: CGFloat(key.scale)) else { return nil }
       images.setObject(image, forKey: boxed, cost: FormulaRenderer.decodedCost(png: made.png))
       return image
     }
