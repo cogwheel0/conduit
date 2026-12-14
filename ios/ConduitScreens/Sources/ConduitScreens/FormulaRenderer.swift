@@ -62,6 +62,13 @@ final class FormulaRenderer: NSObject {
   static let maxPixels = 4_096
   static let keptBytes = 8 * 1024 * 1024
 
+  /// Whether a formula shown as its source offers the standard page: only
+  /// once it was drawn and failed, never while its part of the answer is
+  /// still arriving (it was not asked for).
+  nonisolated static func offersStandardPage(_ outcome: Outcome?, settled: Bool) -> Bool {
+    settled && outcome == .failed
+  }
+
   /// What a picture costs decoded, for the page's picture cache: its
   /// pixels, read from the PNG's header, at four bytes each.
   nonisolated static func decodedCost(png: Data) -> Int {
@@ -223,7 +230,7 @@ final class FormulaRenderer: NSObject {
         do {
           result = .success(
             try await webView.callAsyncJavaScript(
-              "return await conduitRender(tex, pxPerEm, maxPixels, color);",
+              "return await Promise.race([conduitRender(tex, pxPerEm, maxPixels, color), window.conduitAborted]);",
               arguments: ["tex": key.tex, "pxPerEm": pxPerEm, "maxPixels": Double(Self.maxPixels), "color": key.color],
               in: nil, contentWorld: .page))
         } catch {
@@ -238,8 +245,11 @@ final class FormulaRenderer: NSObject {
     }
     guard let outcome else {
       // Past the limit: the view goes with what it held, and the formula is
-      // not tried again.
+      // not tried again. The call still out holds the view, and WebKit
+      // ends it only when the page's promise settles: the page is told to
+      // settle it, so the view and its process can go.
       if self.webView === webView { drop() }
+      _ = try? await webView.evaluateJavaScript("window.conduitAbort(); 1")
       return .refused
     }
     let reply: Any?
@@ -407,6 +417,13 @@ enum FormulaPage {
   /// PNG is what goes back.
   static let render = """
     "use strict";
+    // What every call races against: settled when Swift gives a formula up
+    // at its deadline, so a call that would never end does end.
+    (function () {
+      let abort;
+      window.conduitAborted = new Promise((settle) => { abort = settle; });
+      window.conduitAbort = function () { abort(null); };
+    })();
     window.conduitRender = async function (tex, pxPerEm, maxPixels, color) {
       if (typeof tex !== "string") return null;
       const text = window.MathJax.flutterTeXLiteDOM.math2SVG(tex, "teX", { display: true });

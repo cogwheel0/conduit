@@ -68,8 +68,12 @@ final class FormulaRendererTests: XCTestCase {
     let renderer = FormulaRenderer(script: script, limit: .seconds(3)) { _ in await deadline.wait() }
     defer { renderer.drop() }
     _ = await renderer.render(key("a"))
-    let view = try XCTUnwrap(renderer.webView)
-    _ = try await view.evaluateJavaScript("window.conduitRender = () => new Promise(() => {}); 1")
+    weak var timedOut: WKWebView?
+    do {
+      let view = try XCTUnwrap(renderer.webView)
+      timedOut = view
+      _ = try await view.evaluateJavaScript("window.conduitRender = () => new Promise(() => {}); 1")
+    }
     var hung: FormulaRenderer.Outcome?
     Task { hung = await renderer.render(key("b")) }
     for _ in 0..<1_000 where deadline.waiting < 2 { await Task.yield() }
@@ -80,6 +84,9 @@ final class FormulaRendererTests: XCTestCase {
     XCTAssertEqual(hung, .failed)
     XCTAssertNil(renderer.webView)
     guard case .picture = await renderer.render(key("c")) else { return XCTFail("the next formula did not draw") }
+    // The timed-out view goes too: nothing of it, nor its process, is kept.
+    for _ in 0..<1_000 where timedOut != nil { await Task.yield() }
+    XCTAssertNil(timedOut, "the view past its deadline is still alive")
   }
 
   /// A picture is charged at its decoded size: a sparse formula compresses
@@ -96,6 +103,13 @@ final class FormulaRendererTests: XCTestCase {
     XCTAssertTrue(CGImageDestinationFinalize(destination))
     XCTAssertLessThan(png.length, 100_000)
     XCTAssertEqual(FormulaRenderer.decodedCost(png: png as Data), 2_000 * 1_000 * 4)
+  }
+
+  /// Only a formula that was drawn and failed offers the standard page.
+  func testOnlyAFailedFormulaOffersTheStandardPage() {
+    XCTAssertFalse(FormulaRenderer.offersStandardPage(nil, settled: false))
+    XCTAssertFalse(FormulaRenderer.offersStandardPage(nil, settled: true))
+    XCTAssertTrue(FormulaRenderer.offersStandardPage(.failed, settled: true))
   }
 
   /// TeX that MathJax cannot read fails, and is not drawn again.

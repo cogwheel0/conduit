@@ -77,7 +77,7 @@
           // Drawn once settled: a formula still arriving shows as its source.
           piece.onLanded = { [weak self] in self?.setNeedsLayout() }
           piece.show(
-            formula, strings: context?.strings, renderer: settled ? context?.formulas : nil,
+            formula, strings: context?.strings, renderer: context?.formulas, settled: settled,
             onAside: context?.stepAside)
         }
       }

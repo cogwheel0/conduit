@@ -383,7 +383,10 @@
         let k = change.from + offset
         let item = TranscriptItem(
           id: TranscriptItems.chunkId(row.id, part: change.part, chunk: k), row: row.id,
-          content: .chunk(text, settled: k < change.count - 1))
+          content: .chunk(
+            text,
+            settled: TranscriptItems.settled(
+              chunk: k, of: change.count, live: true, finished: row.finished, caughtUp: paces[row.id]?.caughtUp)))
         guard let previous = items[item.id] else {
           added.append(item.id)
           items[item.id] = item
