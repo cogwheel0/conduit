@@ -5451,6 +5451,8 @@
   "nativeChatPageLoadFailed": "无法加载此聊天。",
   "nativeChatPageNotSent": "未发送",
   "nativeChatPageOpensStandardPage": "打开标准聊天页面。",
+  "nativeChatPageOpensFile": "打开文件。",
+  "nativeChatPageFileNotOpened": "无法打开文件。",
   "nativeChatPageEditing": "正在编辑",
   "nativeChatPageRemoveAttachment": "移除",
   "nativeChatPageAttachmentWaiting": "等待上传",

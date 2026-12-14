@@ -5451,6 +5451,8 @@
   "nativeChatPageLoadFailed": "No se pudo cargar este chat.",
   "nativeChatPageNotSent": "No enviado",
   "nativeChatPageOpensStandardPage": "Abre la página de chat estándar.",
+  "nativeChatPageOpensFile": "Abre el archivo.",
+  "nativeChatPageFileNotOpened": "No se pudo abrir el archivo.",
   "nativeChatPageEditing": "Editando",
   "nativeChatPageRemoveAttachment": "Quitar",
   "nativeChatPageAttachmentWaiting": "Esperando para subir",

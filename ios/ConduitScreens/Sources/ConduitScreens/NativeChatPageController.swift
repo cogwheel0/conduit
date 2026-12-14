@@ -477,7 +477,7 @@
     private let titleButton = UIButton(type: .system)
     var facts = ChatPageFacts()
     var strings: ConduitStrings
-    private var draft = SharedDraft()
+    var draft = SharedDraft()
     private var ink: UIColor = .label
     private var paper: UIColor = .systemBackground
     /// Under 26, the page's colour under the stack, so text that scrolls
@@ -489,7 +489,7 @@
     var refusedAsRunning = false
     /// A refused send's text on its way back into the field, kept until
     /// Flutter's composer, which keeps the draft, has taken it.
-    private var heldText: SendRecovery.HeldText?
+    var heldText: SendRecovery.HeldText?
     /// Sends of the draft, counted for the app to note each one's saved
     /// recordings: across every page, as the app's composer outlives one.
     private static var sends = 0
@@ -520,6 +520,9 @@
         temporary: { [weak self] in self?.facts.temporary ?? false }
     }
     let recordingsRow = ChatRecordingsRow()
+    /// The question or approval Open WebUI waits on (`ChatPagePrompt.swift`).
+    lazy var prompt: ChatPromptModel? = client.map { ChatPromptModel(client: $0) { [weak self] in self?.model?.chatId } }
+    let promptCard = ChatPromptCard()
 
     init(model: TranscriptModel?, client: ScreenHostClient?, strings: ConduitStrings) {
       self.model = model
@@ -683,6 +686,7 @@
         noticeBar.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
         stopReading.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
       ])
+      wirePrompt()
       titleButton.titleLabel?.adjustsFontForContentSizeCategory = true
       titleButton.addAction(
         UIAction { [weak self] _ in self?.handOff?(.pickModel) }, for: .primaryActionTriggered)
@@ -776,6 +780,7 @@
       showButton()
       showQueue()
       showRecordings()
+      showPrompt()
       showDictation()
       showTray()
       sayNotice()
@@ -1208,30 +1213,6 @@
     /// Puts a refused send's `text` back into the field of the chat
     /// `chatId` (nil: a new chat), once Flutter's composer holds that chat's
     /// draft, and again until the composer has taken it.
-    func putBack(_ text: String, chatId: String?) {
-      guard let model else { return }
-      heldText = .init(text: text, chatId: chatId, conversation: model.conversation)
-      putHeldTextBack()
-    }
-
-    private func putHeldTextBack() {
-      // The field is the edit's: a refused message's text waits for it.
-      guard editingQuestion == nil, var held = heldText, let model else { return }
-      switch held.now(
-        shownChat: draft.chatId, flutterChat: facts.draftChatId, flutterRead: facts.draftRead,
-        flutterDraft: facts.draft,
-        flutterRevision: facts.draftRevision, pageRevision: draft.revision,
-        conversation: model.conversation, field: composer.text)
-      {
-      case .wait: return
-      case .drop, .taken: heldText = nil
-      case .put(let text):
-        composer.text = text
-        held.sentAt = edited(text)
-        heldText = held
-      }
-    }
-
     /// A reply runs: the app says so (its own transcript, by the core's
     /// rule), or the services refused a send for one the app does not show.
     var answering: Bool {

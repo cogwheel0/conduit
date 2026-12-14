@@ -173,6 +173,8 @@ nativeChatPageSources
 nativeChatPageLoadFailed
 nativeChatPageNotSent
 nativeChatPageOpensStandardPage
+nativeChatPageOpensFile
+nativeChatPageFileNotOpened
 done
 markdownDetailsGroupUnnamedTool
 thinkingElapsedMinutes
@@ -269,6 +271,9 @@ nextLabel
 previousLabel
 file
 unableToLoadImage
+imageFileType
+audioFileType
+document
 you
 
 # The native chat page's composer: its field, its buttons, Regenerate, why a
@@ -587,3 +592,10 @@ transcribeOnDeviceNeedsNewerIos
 transcribeOnDeviceLanguageNotSupported
 transcribeOnDeviceNotAvailable
 transcribeOnDeviceSpeechRecognitionOff
+
+# Chat page: an Open WebUI tool approval or confirmation above the message box
+# (lib/features/chat/widgets/openwebui_prompt_overlay.dart).
+hermesApprovalRequired
+confirm
+hermesApprovalDenyAction
+hermesApprovalApproveAction
