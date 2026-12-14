@@ -156,6 +156,60 @@ void main() {
     expect(published, ['Ash']);
   });
 
+  for (final commitAfterRefresh in [false, true]) {
+    test(
+      'a save in flight across the refresh read keeps its edit '
+      '(commits ${commitAfterRefresh ? "after the refresh" : "during the read"})',
+      () async {
+        final state = NoteEditorPersistence()..savedMarkdown = 'seed';
+        final persisting = Completer<void>();
+        final committed = Completer<Note?>();
+        final draft = (title: title, markdown: 'bud');
+        final saving = state.save(
+          write: NoteEditorWrite(
+            pageId: kNoteMainPageId,
+            draft: draft,
+            linkBase: 'seed',
+            untitled: 'Untitled',
+          ),
+          storedTitle: title,
+          auto: true,
+          access: NoteWriteAccess.allowed,
+          currentSession: () => true,
+          currentPage: () => true,
+          readDraft: () => draft,
+          persist: (_) {
+            persisting.complete();
+            return committed.future;
+          },
+          accept: (_) {},
+          readStored: () async => null,
+          missing: (_) {},
+        );
+        await persisting.future;
+        final published = <Note?>[];
+        final refreshed = await state.refresh(
+          hadDraft: false,
+          current: () => true,
+          save: () async => fail('The editor was not dirty'),
+          pull: () async {},
+          reconcile: () async {},
+          read: () async {
+            if (!commitAfterRefresh) committed.complete(note);
+            return note;
+          },
+          recover: () async => fail('nothing to recover'),
+          publish: published.add,
+        );
+        if (commitAfterRefresh) committed.complete(note);
+        expect(await saving, NoteSaveResult.saved);
+        expect(refreshed, NoteRefreshResult.stale);
+        expect(published, isEmpty);
+        expect(state.savedMarkdown, 'bud');
+      },
+    );
+  }
+
   test('debounce, recovery retry and discard', () {
     for (final row in rows('debounce')) {
       fakeAsync((clock) {

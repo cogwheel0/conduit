@@ -64,6 +64,10 @@ final class NoteEditorPersistence {
   int _refresh = 0;
   int _write = 0;
 
+  /// Saves between their write ticket and their result. A refresh read that
+  /// overlaps one may return the row from before it commits.
+  int _saving = 0;
+
   bool readOnly(NoteWriteAccess? access) =>
       writeRefused || pageMissing || access != NoteWriteAccess.allowed;
 
@@ -161,6 +165,35 @@ final class NoteEditorPersistence {
       return NoteSaveResult.sessionChanged;
     }
     final ticket = ++_write;
+    _saving++;
+    try {
+      return await _persist(
+        ticket: ticket,
+        write: write,
+        currentSession: currentSession,
+        currentPage: currentPage,
+        readDraft: readDraft,
+        persist: persist,
+        accept: accept,
+        readStored: readStored,
+        missing: missing,
+      );
+    } finally {
+      _saving--;
+    }
+  }
+
+  Future<NoteSaveResult> _persist({
+    required int ticket,
+    required NoteEditorWrite write,
+    required bool Function() currentSession,
+    required bool Function() currentPage,
+    required NoteDraftSnapshot Function() readDraft,
+    required Future<Note?> Function(NoteEditorWrite) persist,
+    required void Function(Note) accept,
+    required Future<Note?> Function() readStored,
+    required void Function(Note?) missing,
+  }) async {
     NoteSaveResult? obsolete() {
       if (ticket != _write || !currentPage()) return NoteSaveResult.stale;
       if (!currentSession()) return NoteSaveResult.sessionChanged;
@@ -237,8 +270,11 @@ final class NoteEditorPersistence {
     }
     if (!active()) return NoteRefreshResult.stale;
     final beforeRead = _write;
+    final savingDuringRead = _saving > 0;
     final note = await read();
-    if (!active() || beforeRead != _write) return NoteRefreshResult.stale;
+    if (!active() || beforeRead != _write || savingDuringRead) {
+      return NoteRefreshResult.stale;
+    }
     if (note == null && (hadDraft || dirty)) {
       dirty = true;
       await recover();
