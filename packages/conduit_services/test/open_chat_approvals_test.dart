@@ -374,12 +374,17 @@ void main() {
       // The device's chat stays open: its approval is asked again under the
       // new account while the first answer's save still runs.
       await asked(besides: request.requestId);
+      // Signing in moves the account more than once: the request put last
+      // is the one that stands.
+      final replacement = UiRequest.fromJson(
+        heard.lastWhere((e) => e.event == ConduitEvents.uiRequest).payload,
+      );
       save.complete();
       await failed.future;
 
-      // One request for the approval, whichever was put last.
-      check(ui.pending).length.equals(1);
-      final waiting = ui.pending.single;
+      // The failed save left that request alone, and put no other.
+      check(ui.pending.map((r) => r.requestId))
+          .deepEquals(<String>[replacement.requestId]);
       check(mcpServer.calls).isEmpty();
       // The app's card denies it: nothing is left waiting.
       runtime.container
@@ -388,7 +393,7 @@ void main() {
             appApproval()!,
             DirectToolApprovalDecision.deny,
           );
-      await settled(waiting.requestId);
+      await settled(replacement.requestId);
       await send;
       check(ui.pending).isEmpty();
     });
