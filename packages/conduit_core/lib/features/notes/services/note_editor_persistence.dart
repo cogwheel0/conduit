@@ -82,6 +82,10 @@ final class NoteEditorPersistence {
   int _saving = 0;
   Completer<void>? _savesSettled;
 
+  /// Tail of the serialized persistence queue while any write is in flight.
+  /// Null when idle so the first save starts immediately without yielding.
+  Future<void>? _persistTail;
+
   /// Completes once no save is between its ticket and its result.
   Future<void> _settled() => _saving == 0
       ? Future<void>.value()
@@ -189,11 +193,24 @@ final class NoteEditorPersistence {
       return NoteSaveResult.sessionChanged;
     }
     final ticket = ++_write;
+    final ended = _ended;
     _saving++;
+    final previous = _persistTail;
+    final gate = Completer<void>();
+    _persistTail = gate.future;
     try {
+      if (previous != null) {
+        await previous;
+        if (ended != _ended || ticket != _write || !currentPage()) {
+          return NoteSaveResult.stale;
+        }
+        if (!currentSession()) {
+          return NoteSaveResult.sessionChanged;
+        }
+      }
       return await _persist(
         ticket: ticket,
-        ended: _ended,
+        ended: ended,
         write: write,
         currentSession: currentSession,
         currentPage: currentPage,
@@ -204,6 +221,10 @@ final class NoteEditorPersistence {
         missing: missing,
       );
     } finally {
+      if (identical(_persistTail, gate.future)) {
+        _persistTail = null;
+      }
+      gate.complete();
       if (--_saving == 0) {
         _savesSettled?.complete();
         _savesSettled = null;

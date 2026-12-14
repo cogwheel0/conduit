@@ -242,22 +242,22 @@ void main() {
     );
   }
 
-  // Each row: the order the two overlapping saves settle, how the second
-  // one ends, and what the editor must then hold as saved.
-  for (final (order, second, expected) in [
-    (['bud', 'leaf'], 'fails', ['saved', 'failed', 'bud']),
-    (['bud', 'leaf'], 'commits', ['saved', 'saved', 'leaf']),
-    (['leaf', 'bud'], 'commits', ['stale', 'saved', 'leaf']),
-    (['bud', 'leaf'], 'session', ['stale', 'sessionChanged', 'seed']),
+  // Each row: how the second queued save ends after the first commits, and
+  // what both storage and the editor must then hold as saved.
+  for (final (second, expected) in [
+    ('fails', ['saved', 'failed', 'bud']),
+    ('commits', ['saved', 'saved', 'leaf']),
+    ('session', ['stale', 'sessionChanged', 'seed']),
   ]) {
-    test('overlapping saves keep the last committed text '
-        '(${order.join(" then ")}, second $second)', () async {
+    test('overlapping saves serialize and keep the last committed text '
+        '(second $second)', () async {
       final state = NoteEditorPersistence()
         ..dirty = true
         ..savedMarkdown = 'seed';
       var session = true;
       var draft = (title: title, markdown: 'bud');
       final commits = {'bud': Completer<Note?>(), 'leaf': Completer<Note?>()};
+      final started = <String>[];
       final accepted = <String>[];
       Future<NoteSaveResult> start(String text) => state.save(
         write: NoteEditorWrite(
@@ -272,7 +272,10 @@ void main() {
         currentSession: () => session,
         currentPage: () => true,
         readDraft: () => draft,
-        persist: (_) => commits[text]!.future,
+        persist: (_) {
+          started.add(text);
+          return commits[text]!.future;
+        },
         accept: (_) => accepted.add(text),
         readStored: () async => null,
         missing: (_) {},
@@ -280,18 +283,21 @@ void main() {
       final first = start('bud');
       draft = (title: title, markdown: 'leaf');
       final next = start('leaf');
+      expect(started, ['bud']);
       if (second == 'session') session = false;
-      for (final text in order) {
-        commits[text]!.complete(
-          text == 'leaf' && second == 'fails' ? null : note,
-        );
-        await (text == 'bud' ? first : next);
+      commits['bud']!.complete(note);
+      expect((await first).name, expected[0]);
+      if (second != 'session') {
+        await pumpEventQueue();
+        expect(started, ['bud', 'leaf']);
+        commits['leaf']!.complete(second == 'fails' ? null : note);
       }
-      expect([(await first).name, (await next).name], expected.take(2));
+      expect((await next).name, expected[1]);
       expect(state.savedMarkdown, expected.last);
+      expect(started, second == 'session' ? ['bud'] : ['bud', 'leaf']);
       expect(accepted, [
-        for (final text in order)
-          if (expected[text == 'bud' ? 0 : 1] == 'saved') text,
+        if (expected[0] == 'saved') 'bud',
+        if (expected[1] == 'saved') 'leaf',
       ]);
       // The draft is back at the text before both saves. It differs from
       // the committed text, so autosave must write it again.
@@ -299,6 +305,112 @@ void main() {
       expect(state.changed(draft, title), expected.last != 'seed');
     });
   }
+
+  test('an older in-flight save cannot overwrite storage after a newer save commits', () async {
+    final state = NoteEditorPersistence()
+      ..dirty = true
+      ..savedMarkdown = 'seed';
+    var draft = (title: title, markdown: 'bud');
+    var storedText = 'seed';
+    var activePersists = 0;
+    var maxConcurrentPersists = 0;
+    final started = <String>[];
+    final releaseBud = Completer<void>();
+
+    Future<NoteSaveResult> start(String text) => state.save(
+      write: NoteEditorWrite(
+        pageId: kNoteMainPageId,
+        draft: (title: title, markdown: text),
+        linkBase: 'seed',
+        untitled: 'Untitled',
+      ),
+      storedTitle: title,
+      auto: true,
+      access: NoteWriteAccess.allowed,
+      currentSession: () => true,
+      currentPage: () => true,
+      readDraft: () => draft,
+      persist: (write) async {
+        started.add(write.draft.markdown);
+        activePersists++;
+        if (activePersists > maxConcurrentPersists) {
+          maxConcurrentPersists = activePersists;
+        }
+        try {
+          // The older save is slow; the newer save would commit first if
+          // both ran concurrently on an unserialized API-first path.
+          if (write.draft.markdown == 'bud') {
+            await releaseBud.future;
+          }
+          storedText = write.draft.markdown;
+          return note;
+        } finally {
+          activePersists--;
+        }
+      },
+      accept: (_) {},
+      readStored: () async => null,
+      missing: (_) {},
+    );
+
+    final first = start('bud');
+    draft = (title: title, markdown: 'leaf');
+    final next = start('leaf');
+    await pumpEventQueue();
+    expect(started, ['bud']);
+    releaseBud.complete();
+
+    expect(await next, NoteSaveResult.saved);
+    expect(await first, NoteSaveResult.saved);
+    expect(storedText, 'leaf');
+    expect(maxConcurrentPersists, 1);
+    expect(started, ['bud', 'leaf']);
+    expect(state.savedMarkdown, 'leaf');
+
+    // When two newer saves queue behind an in-flight write, the superseded
+    // middle save is skipped without calling persist and the newest wins.
+    final holdSecond = Completer<void>();
+    final queuedStarted = <String>[];
+    Future<NoteSaveResult> queue(String text) => state.save(
+      write: NoteEditorWrite(
+        pageId: kNoteMainPageId,
+        draft: (title: title, markdown: text),
+        linkBase: 'leaf',
+        untitled: 'Untitled',
+      ),
+      storedTitle: title,
+      auto: true,
+      access: NoteWriteAccess.allowed,
+      currentSession: () => true,
+      currentPage: () => true,
+      readDraft: () => draft,
+      persist: (write) async {
+        queuedStarted.add(write.draft.markdown);
+        if (write.draft.markdown == 'stem') {
+          await holdSecond.future;
+        }
+        storedText = write.draft.markdown;
+        return note;
+      },
+      accept: (_) {},
+      readStored: () async => null,
+      missing: (_) {},
+    );
+
+    draft = (title: title, markdown: 'stem');
+    final s1 = queue('stem');
+    draft = (title: title, markdown: 'petal');
+    final s2 = queue('petal');
+    draft = (title: title, markdown: 'fruit');
+    final s3 = queue('fruit');
+    holdSecond.complete();
+    expect(await s1, NoteSaveResult.saved);
+    expect(await s2, NoteSaveResult.stale);
+    expect(await s3, NoteSaveResult.saved);
+    expect(queuedStarted, ['stem', 'fruit']);
+    expect(storedText, 'fruit');
+    expect(state.savedMarkdown, 'fruit');
+  });
 
   test('debounce, recovery retry and discard', () {
     for (final row in rows('debounce')) {
