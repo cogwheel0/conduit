@@ -118,36 +118,52 @@ final class DiagramPainterTests: XCTestCase {
     }
   }
 
-  /// A diagram's picture is sized before it is made, and one past the
-  /// budget (a side over 4,096 pixels, or over 4 million in all) is not made.
+  /// A diagram's picture is sized before it is made: at the screen's
+  /// density when that is within the budget (4,096 pixels on a side, 4
+  /// million in all), else at fewer pixels a point, down to one; past that
+  /// it is not made.
   func testAPictureIsBoundedBeforeItIsMade() {
-    let fits = DiagramPainter.raster(scene: CGSize(width: 600, height: 400), scale: 1, screen: 3)
-    XCTAssertEqual(fits, CGSize(width: 1_800, height: 1_200))
-    // A long unbroken label: wide even at the smallest scale.
-    XCTAssertNil(DiagramPainter.raster(scene: CGSize(width: 3_000, height: 200), scale: 0.6, screen: 3))
-    // A tall chain.
-    XCTAssertNil(DiagramPainter.raster(scene: CGSize(width: 300, height: 2_500), scale: 1, screen: 3))
-    // Each side within, the whole not.
-    XCTAssertNil(DiagramPainter.raster(scene: CGSize(width: 1_300, height: 1_300), scale: 1, screen: 3))
+    XCTAssertEqual(
+      DiagramPainter.raster(scene: CGSize(width: 600, height: 400), scale: 1, screen: 3),
+      DiagramPainter.Raster(density: 3, pixels: CGSize(width: 1_800, height: 1_200)))
+    // A twenty-step `graph LR` at the smallest scale: 1,959 points wide,
+    // drawn at a little over two pixels a point.
+    let chain = DiagramPainter.raster(scene: CGSize(width: 3_265, height: 66), scale: 0.6, screen: 3)
+    XCTAssertEqual(chain?.density ?? 0, 2.09, accuracy: 0.001)
+    XCTAssertEqual(chain?.pixels, CGSize(width: 4_095, height: 83))
+    // A tall chain: the side bounds it (1.63 pixels a point).
+    XCTAssertEqual(
+      DiagramPainter.raster(scene: CGSize(width: 300, height: 2_500), scale: 1, screen: 3)?.pixels.height, 4_075)
+    // Each side within, the whole not: the area bounds it.
+    let square = DiagramPainter.raster(scene: CGSize(width: 1_300, height: 1_300), scale: 1, screen: 3)
+    XCTAssertLessThanOrEqual((square?.pixels.width ?? .infinity) * (square?.pixels.height ?? .infinity), 4_000_000)
+    // Past the budget even at one pixel a point.
+    XCTAssertNil(DiagramPainter.raster(scene: CGSize(width: 8_000, height: 100), scale: 0.6, screen: 3))
+    XCTAssertNil(DiagramPainter.raster(scene: CGSize(width: 2_100, height: 2_100), scale: 1, screen: 3))
     XCTAssertNil(DiagramPainter.raster(scene: CGSize(width: CGFloat.infinity, height: 10), scale: 1, screen: 3))
   }
 
-  /// Picture or code is chosen for the width each time: an 800 × 600 scene
-  /// is too large at a landscape width on a 3× screen, and draws again in
-  /// portrait; one too large at every width offers the standard page.
+  /// Picture or code is chosen for the width each time: a scene too large
+  /// at a wide page draws again at a narrow one; one too large at every
+  /// width offers the standard page.
   func testADiagramIsFittedToTheWidthItHas() {
-    let scene = CGSize(width: 800, height: 600)
-    XCTAssertEqual(
-      DiagramPainter.fit(scene: scene, width: 800, narrowest: 393, screen: 3), .code(offersStandardPage: false))
-    XCTAssertEqual(
-      DiagramPainter.fit(scene: scene, width: 393, narrowest: 393, screen: 3),
-      .picture(scale: 0.6, pixels: CGSize(width: 1_440, height: 1_080)))
+    // A twenty-step `graph LR` on a 393 pt iPhone: drawn at 60%, scrolling.
+    guard
+      case .picture(let scale, let raster) = DiagramPainter.fit(
+        scene: CGSize(width: 3_265, height: 66), width: 361, narrowest: 361, screen: 3)
+    else { return XCTFail("the wide diagram is not drawn") }
+    XCTAssertEqual(scale, 0.6)
+    XCTAssertEqual(raster.pixels, CGSize(width: 4_095, height: 83))
     XCTAssertEqual(
       DiagramPainter.fit(scene: CGSize(width: 300, height: 200), width: 393, narrowest: 393, screen: 3),
-      .picture(scale: 1, pixels: CGSize(width: 900, height: 600)))
-    // A long unbroken label: too wide even at the smallest scale.
+      .picture(scale: 1, raster: DiagramPainter.Raster(density: 3, pixels: CGSize(width: 900, height: 600))))
+    // At full size on a wide page, too many pixels even at one a point; at
+    // 60% on the narrowest page, within.
+    let large = CGSize(width: 3_000, height: 2_000)
     XCTAssertEqual(
-      DiagramPainter.fit(scene: CGSize(width: 3_000, height: 200), width: 393, narrowest: 393, screen: 3),
+      DiagramPainter.fit(scene: large, width: 3_000, narrowest: 393, screen: 3), .code(offersStandardPage: false))
+    XCTAssertEqual(
+      DiagramPainter.fit(scene: CGSize(width: 8_000, height: 100), width: 393, narrowest: 393, screen: 3),
       .code(offersStandardPage: true))
   }
 

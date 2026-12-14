@@ -39,9 +39,10 @@ public struct TranscriptWords {
   /// prose: a message is heard from whatever of it is on screen. The lead
   /// of an answer also says the model's name when the header shows; a
   /// question is one element, with its held state.
+  /// `drawn` says which of a chunk's segments show as a picture.
   public func spoken(
     _ item: TranscriptItem, header: String?, leads: Bool, held: Bool,
-    notSent: NotSent? = nil, style: TranscriptMarkdown.Style
+    notSent: NotSent? = nil, style: TranscriptMarkdown.Style, drawn: (Int) -> Bool = { _ in false }
   ) -> String? {
     func named(_ words: String) -> String {
       guard leads, let header, !header.isEmpty else { return words }
@@ -55,7 +56,19 @@ public struct TranscriptWords {
       ]
       .filter { !$0.isEmpty }.joined(separator: ", ")
     case .chunk(let text, _):
-      return named(TranscriptMarkdown.plainText(TranscriptMarkdown.segments(text, style: style)))
+      // A diagram or formula drawn as a picture says its own words: here,
+      // only its name.
+      let segments = TranscriptMarkdown.segments(text, style: style).enumerated().map { index, segment in
+        switch segment {
+        case .code(let language, _) where language?.lowercased() == "mermaid" && drawn(index):
+          TranscriptMarkdown.Segment.text(NSAttributedString(string: strings.nativeChatPageDiagram))
+        case .math where drawn(index):
+          TranscriptMarkdown.Segment.text(NSAttributedString(string: strings.nativeChatPageFormula))
+        default:
+          segment
+        }
+      }
+      return named(TranscriptMarkdown.plainText(segments))
     case .thinking:
       return named(strings.thinking)
     case .header(let name):
@@ -68,6 +81,22 @@ public struct TranscriptWords {
     default:
       return nil
     }
+  }
+
+  /// What a display formula drawn as a picture says as its own element:
+  /// its name, then its source, which the message does not say (`spoken`
+  /// says only its name). The element keeps the name though the message
+  /// said it: a finger that lands on the picture hears only the element.
+  public static func elementLabel(name: String, formula tex: String) -> String {
+    tex.isEmpty ? name : "\(name), \(tex)"
+  }
+
+  /// What a diagram drawn as a picture says as its own element: its name,
+  /// as a formula's, then its labels as drawn. A scene does not say which
+  /// label is which, so none is left out: a participant drawn at the top
+  /// and bottom is said twice, and so is a message sent twice.
+  public static func elementLabel(name: String, diagram labels: [String]) -> String {
+    ([name] + labels).joined(separator: ", ")
   }
 
   /// Why a question sent from the page did not go, in the app's words.

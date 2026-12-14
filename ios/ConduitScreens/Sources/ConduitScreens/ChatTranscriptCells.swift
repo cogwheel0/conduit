@@ -206,6 +206,9 @@
         top: top, leading: 16, bottom: bottom, trailing: 16)
     }
 
+    /// Whether its chunk's segment `index` shows as a picture.
+    func drawn(_ index: Int) -> Bool { (body as? ChunkView)?.drawn(index) ?? false }
+
     func showOlder(title: String, loading: Bool, tap: @escaping () -> Void) {
       released = false
       item = nil
