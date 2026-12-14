@@ -397,6 +397,22 @@ void main() {
       expect(sent, 2);
     });
 
+    test('a read that finds the saved one gone answers with the live one '
+        'that waited', () async {
+      prompts.offerStored(chatId, saved, by: app);
+      prompts.offerLive(
+        chatId,
+        live,
+        onAnswer: (_) {},
+        onDecide: (_) {},
+        by: scope,
+      );
+      prompts.storedPrompt = (_) async => null;
+      final state = await prompts.get(const ChatPromptRef(chatId: chatId));
+      expect(state.prompt?.id, live.identity);
+      expect(prompts.current(chatId)?.id, live.identity);
+    });
+
     test('one settled while it waits is not offered later', () {
       prompts.followStored(chatId, saved, by: app);
       prompts.offerLive(

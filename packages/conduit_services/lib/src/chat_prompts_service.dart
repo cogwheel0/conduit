@@ -261,7 +261,8 @@ final class ChatPromptsService {
     }
     if (stored == null) {
       if (now != null) _drop(chatId);
-      return ChatPromptState(chatId: chatId);
+      // A live prompt that waited behind the saved one is offered now.
+      return ChatPromptState(chatId: chatId, prompt: _held[chatId]?.dto);
     }
     offerStored(chatId, stored);
     return ChatPromptState(chatId: chatId, prompt: _held[chatId]?.dto);
