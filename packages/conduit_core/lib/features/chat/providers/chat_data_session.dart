@@ -150,9 +150,11 @@ final class ChatDataSession {
       ChatBulkChange.archive => service.archiveAll(),
       ChatBulkChange.unarchive => service.unarchiveAll(),
       ChatBulkChange.unshare => service.unshareAll(),
+      // The approval covers only the unsent work the confirmation showed.
       ChatBulkChange.delete => service.deleteAll(
         discardUnsyncedWork: discardUnsent && shown.hasWorkTheServerLacks,
         knownLocalOnlyChatIds: shown.localOnlyChatIds.toSet(),
+        confirmedUnsentWork: shown.unsentWork,
       ),
     };
     requireCurrent();

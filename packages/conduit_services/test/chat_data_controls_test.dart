@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_data_session.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -332,6 +333,26 @@ void main() {
   );
 
   test(
+    'a same-account refresh keeps the preview and the action in flight',
+    () async {
+      final data = DataService(container, files: files);
+      await data.summary();
+      api.hold = Completer<void>();
+      final archiving = data.archiveAll();
+      await api.reached.future;
+      final refreshed = data.summary();
+      expect((await data.unshareAll()).failure, 'failed');
+      api.hold!.complete();
+      expect((await archiving).failure, isNull);
+      await refreshed;
+      expect((await data.previewImport(_file)).count, 1);
+      await data.sync();
+      expect((await data.import(_file)).stored, 1);
+      expect(api.requests, ['archive', 'restore']);
+    },
+  );
+
+  test(
     'permissions returning across a switch cannot publish mixed summary counts',
     () async {
       requested = Completer<void>();
@@ -360,28 +381,36 @@ void main() {
     'delete refuses new unsent edits even if a stale caller asks to discard',
     () async {
       final data = DataService(container);
-      await db.chatsDao.upsertServerChat(
-        rows: parseChatRowsWorker({
-          'id': 'seed',
-          'user_id': 'owner',
-          'chat': {'title': 'Seed'},
-          'created_at': 1,
-          'updated_at': 1,
-        }),
-        userId: 'owner',
-      );
+      for (final id in ['seed', 'sprout']) {
+        await db.chatsDao.upsertServerChat(
+          rows: parseChatRowsWorker({
+            'id': id,
+            'user_id': 'owner',
+            'chat': {'title': 'Seed'},
+            'created_at': 1,
+            'updated_at': 1,
+          }),
+          userId: 'owner',
+        );
+      }
       final shown = await data.summary();
       expect(shown.unsent, 0);
-      await db.chatsDao.updateEnvelopeWithOutbox(
-        'seed',
+      Future<void> edit(String id) => db.chatsDao.updateEnvelopeWithOutbox(
+        id,
         title: const Value('Draft'),
         enqueue: true,
       );
+      await edit('seed');
       const discard = DataDeleteAll(discardUnsent: true);
       expect((await data.deleteAll(discard)).failure, 'pendingWork');
       expect(api.requests, isEmpty);
       expect((await data.summary()).unsent, 1);
-      expect((await data.deleteAll(discard)).count, 1);
+      // Approval to discard one chat's edit is not approval for another's.
+      await edit('sprout');
+      expect((await data.deleteAll(discard)).failure, 'pendingWork');
+      expect(api.requests, isEmpty);
+      expect((await data.summary()).unsent, 2);
+      expect((await data.deleteAll(discard)).count, 2);
       expect(await db.chatsDao.getChat('seed'), isNull);
       expect(api.requests, ['delete']);
     },
@@ -565,6 +594,64 @@ void main() {
       },
     );
 
+    for (final mode in const ['afterOpen', 'duringOpen', 'claimedAfterOpen']) {
+      test('delete follows queued response running state ($mode)', () async {
+        await db.chatsDao.upsertServerChat(
+          rows: parseChatRowsWorker({
+            'id': 'seed',
+            'user_id': 'owner',
+            'chat': {'title': 'Seed'},
+            'created_at': 1,
+            'updated_at': 1,
+          }),
+          userId: 'owner',
+        );
+        final seq = await db.transaction(
+          () => db.outboxDao.enqueue(
+            kind: OutboxKind.requestCompletion,
+            chatId: 'seed',
+            payload: const RequestCompletionPayload(
+              assistantMessageId: 'reply',
+              model: 'model',
+            ).toJson(),
+          ),
+        );
+        Future<void> markInFlight() =>
+            (db.update(db.outboxOps)..where((t) => t.seq.equals(seq))).write(
+              const OutboxOpsCompanion(status: Value(OutboxStatus.inFlight)),
+            );
+        if (mode != 'claimedAfterOpen') {
+          await markInFlight();
+        }
+        start(files);
+        if (mode == 'duringOpen') {
+          // End the response right after the initial scope query is queued,
+          // before a post-scope stream subscription can receive its first row.
+          events.attach(
+            'one',
+            (event) => latest['one'] = SettingsPage.fromJson(event.payload),
+          );
+          latest['one'] = pages.open('one', _open);
+          await db.outboxDao.markDone(seq);
+        } else if (mode == 'claimedAfterOpen') {
+          expect(_row(await open('one'), 'delete').disabled, isFalse);
+          await markInFlight();
+          await db.chatsDao.serverWideScope('owner');
+          await pumpEventQueue();
+          expect(_row(latest['one']!, 'delete').disabled, isTrue);
+          await db.outboxDao.markDone(seq);
+        } else {
+          expect(_row(await open('one'), 'delete').disabled, isTrue);
+          await db.outboxDao.markDone(seq);
+        }
+        await db.chatsDao.serverWideScope('owner');
+        await pumpEventQueue();
+        await db.chatsDao.serverWideScope('owner');
+        await pumpEventQueue();
+        expect(_row(latest['one']!, 'delete').disabled, isFalse);
+      });
+    }
+
     test(
       'a stale picker or confirmation cannot act on a reopened page',
       () async {
@@ -604,6 +691,31 @@ void main() {
       expect(destination.aborted, isTrue);
       expect(_rows(latest['one']!).single.kind, SettingsRowKind.info);
       expect(jsonEncode(latest['one']!.toJson()), isNot(contains('Orchid')));
+    });
+  });
+
+  group('an exported backup', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('conduitd_backup'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    test('is in place only once it is delivered', () async {
+      final target = File('${dir.path}/chats.json')
+        ..writeAsStringSync('the backup from before');
+      final sink = BackupFileSink(target);
+      await sink.write('[]\n');
+      await sink.commit();
+      // Core's last check after commit stops it: nothing is delivered.
+      await sink.abort();
+      expect(target.readAsStringSync(), 'the backup from before');
+      expect(dir.listSync(), hasLength(1));
+
+      final next = BackupFileSink(target);
+      await next.write('[]\n');
+      await next.commit();
+      next.publish();
+      expect(target.readAsStringSync(), '[]\n');
+      expect(dir.listSync(), hasLength(1));
     });
   });
 }

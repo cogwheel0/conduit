@@ -12,6 +12,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
+import 'package:conduit_core/voice/recorder_ownership.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit/features/chat/voice_call/presentation/voice_call_launcher.dart';
 import 'package:conduit/features/chat/voice_mode/chat_voice_mode_controller.dart';
@@ -26,13 +27,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../support/fake_time.dart';
+
 const _model = Model(id: 'test-model', name: 'Test Model');
 const _fallbackModel = Model(id: 'fallback-model', name: 'Fallback Model');
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('launcher starts voice mode for signed-out Hermes', () async {
+  // On fake time: with no router attached, each launch waits out its
+  // navigation delay.
+  fakeTimeTest('launcher starts voice mode for signed-out Hermes', () async {
     final input = _FakeVoiceInput();
     final audioSession = _FakeAudioSession();
     final container = ProviderContainer(
@@ -54,6 +59,24 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
+
+    // Dictation holding the microphone is said for this attempt.
+    final ownership = container.read(recorderOwnershipProvider);
+    final dictation = Object();
+    ownership.acquire(RecorderUse.dictation, dictation);
+    await expectLater(
+      container
+          .read(voiceCallLauncherProvider)
+          .launch(startNewConversation: false),
+      throwsA(
+        isA<VoiceCallStartException>().having(
+          (error) => error.kind,
+          'kind',
+          ChatVoiceModeError.inputUnavailable,
+        ),
+      ),
+    );
+    ownership.release(dictation);
 
     await container
         .read(voiceCallLauncherProvider)

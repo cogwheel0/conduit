@@ -206,6 +206,7 @@ final class ComposerDictation {
 
   String _expected;
   Future<void>? _writing;
+  Future<void>? _cancelling;
   bool _cancelled = false;
 
   Future<void> write(String transcript, String Function(String) snapshot) {
@@ -221,8 +222,11 @@ final class ComposerDictation {
 
   /// Shut down the microphone before waiting on storage. A write may
   /// already have changed the field while its save is still in progress.
-  Future<void> cancel(VoiceCapture voice) async {
-    if (_cancelled) return;
+  /// Every call waits for the same cancellation.
+  Future<void> cancel(VoiceCapture voice) => _cancelling ??= _cancel(voice);
+
+  Future<void> _cancel(VoiceCapture voice) async {
+    // Set before any await, so a transcript arriving now is not written.
     _cancelled = true;
     final session = recording;
     try {

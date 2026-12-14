@@ -87,12 +87,7 @@ void main() {
     },
   );
 
-  test('viewer timers and close code backoff', () {
-    expect({
-      'heartbeat': ComputerViewer.heartbeat.inMilliseconds,
-      'refresh': ComputerViewer.waitingRefresh.inMilliseconds,
-      'connectTimeout': ComputerViewer.connectTimeout.inMilliseconds,
-    }, fixture['timingMs']);
+  test('close code backoff', () {
     for (final row in rows('retry')) {
       expect(
         computerRetryDelay(

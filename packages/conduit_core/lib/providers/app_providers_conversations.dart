@@ -476,7 +476,12 @@ class Conversations extends _$Conversations {
     final index = current?.indexWhere(
       (c) => isSameStoredConversation(c, active),
     );
-    if (current == null || index == null || index < 0) return;
+    if (current == null || index == null || index < 0) {
+      // Not listed yet: the stored row still moves up, and nothing else of
+      // this copy is written.
+      _writeEnvelope(active, activityOnly: true);
+      return;
+    }
     final summary = current[index].copyWith(
       updatedAt: active.updatedAt,
       messages: const [],
@@ -1023,7 +1028,11 @@ class Conversations extends _$Conversations {
     state = AsyncData<List<Conversation>>(_sortByUpdatedAt(conversations));
   }
 
-  void _writeEnvelope(Conversation conversation, {Conversation? before}) {
+  void _writeEnvelope(
+    Conversation conversation, {
+    Conversation? before,
+    bool activityOnly = false,
+  }) {
     // A LibreChat chat's rows are written by its own sync and mutations, in
     // its account's database; never here, and never to Open WebUI's.
     if (isLibreChatConversation(conversation)) return;
@@ -1047,7 +1056,9 @@ class Conversations extends _$Conversations {
       locks
           .runExclusive(conversation.id, () async {
             if (before == null) {
-              if (directLocal || locks.generation != queuedGeneration) {
+              if (activityOnly ||
+                  directLocal ||
+                  locks.generation != queuedGeneration) {
                 return db.chatsDao.touchActivity(
                   conversation.id,
                   _epochSecondsOf(conversation.updatedAt),
