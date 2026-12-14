@@ -168,6 +168,20 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("Sloučení odpovědí se nezdařilo. Původní odpovědi zůstávají beze změny."),
         "chatMergeErrorNotMergeable": .text("Než půjde odpovědi sloučit, každá z nich musí skončit nějakým textem."),
         "chatMergeErrorOwnerChanged": .text("Účet nebo chat se změnil, proto bylo sloučení zastaveno."),
+        "chatBranchForkChat": .text("Rozvětvit do nového chatu"),
+        "chatBranchForkOpened": .text("Odtud byl otevřen nový chat"),
+        "chatBranchUnavailable": .text("Větve tohoto chatu zde nelze měnit."),
+        "chatBranchMessageMissing": .text("Tato verze už není dostupná."),
+        "chatForkOffline": .text("Pro rozvětvení tohoto chatu se připojte k internetu."),
+        "chatForkForbidden": .text("Váš účet nemůže rozvětvovat chaty."),
+        "chatForkSourceMissing": .text("Server už tento chat nemá."),
+        "chatForkUnsupported": .text("Tento server nemůže rozvětvovat chaty."),
+        "chatForkFailed": .text("Chat se nepodařilo rozvětvit. Zkuste to znovu."),
+        "hermesBranchFromHere": .text("Větvit odsud"),
+        "hermesBranchFailed": .text("Z tohoto chatu se nepodařilo vytvořit větev. Zkuste to znovu."),
+        "hermesUndoLastTurn": .text("Vrátit poslední výměnu zpráv"),
+        "hermesUndoLastTurnDone": .text("Poslední výměna zpráv byla vrácena."),
+        "hermesUndoLastTurnFailed": .text("Poslední výměnu zpráv se nepodařilo vrátit. Zkuste to znovu."),
         "chatCompareModelsAction": .text("Porovnat modely"),
         "chatCompareModelsDescription": .text("Odeslat dvěma modelům a porovnat odpovědi."),
         "chatCompareNeedsMessage": .text("Nejprve napište zprávu"),
@@ -660,6 +674,20 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("Das Zusammenführen der Antworten ist fehlgeschlagen. Die ursprünglichen Antworten bleiben unverändert."),
         "chatMergeErrorNotMergeable": .text("Jede Antwort muss mit etwas Text enden, bevor sie zusammengeführt werden können."),
         "chatMergeErrorOwnerChanged": .text("Das Konto oder der Chat hat sich geändert, daher wurde das Zusammenführen abgebrochen."),
+        "chatBranchForkChat": .text("In neuem Chat abzweigen"),
+        "chatBranchForkOpened": .text("Neuer Chat ab hier geöffnet"),
+        "chatBranchUnavailable": .text("Die Zweige dieses Chats können hier nicht geändert werden."),
+        "chatBranchMessageMissing": .text("Diese Version ist nicht mehr verfügbar."),
+        "chatForkOffline": .text("Geh online, um diesen Chat abzuzweigen."),
+        "chatForkForbidden": .text("Dein Konto kann keine Chats abzweigen."),
+        "chatForkSourceMissing": .text("Der Server hat diesen Chat nicht mehr."),
+        "chatForkUnsupported": .text("Dieser Server kann keine Chats abzweigen."),
+        "chatForkFailed": .text("Der Chat konnte nicht abgezweigt werden. Versuche es erneut."),
+        "hermesBranchFromHere": .text("Ab hier abzweigen"),
+        "hermesBranchFailed": .text("Von diesem Chat konnte nicht abgezweigt werden. Versuche es erneut."),
+        "hermesUndoLastTurn": .text("Letzten Nachrichtenaustausch rückgängig machen"),
+        "hermesUndoLastTurnDone": .text("Letzter Nachrichtenaustausch rückgängig gemacht."),
+        "hermesUndoLastTurnFailed": .text("Der letzte Nachrichtenaustausch konnte nicht rückgängig gemacht werden. Versuche es erneut."),
         "chatCompareModelsAction": .text("Modelle vergleichen"),
         "chatCompareModelsDescription": .text("An zwei Modelle senden und Antworten vergleichen."),
         "chatCompareNeedsMessage": .text("Schreibe zuerst eine Nachricht"),
@@ -1152,6 +1180,20 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("Falló la combinación de las respuestas. Las respuestas originales no han cambiado."),
         "chatMergeErrorNotMergeable": .text("Todas las respuestas deben terminar con algo de texto antes de poder combinarse."),
         "chatMergeErrorOwnerChanged": .text("La cuenta o el chat cambió, así que se detuvo la combinación."),
+        "chatBranchForkChat": .text("Bifurcar en un chat nuevo"),
+        "chatBranchForkOpened": .text("Se abrió un chat nuevo desde aquí"),
+        "chatBranchUnavailable": .text("Las ramas de este chat no se pueden cambiar aquí."),
+        "chatBranchMessageMissing": .text("Esa versión ya no está disponible."),
+        "chatForkOffline": .text("Conéctate a internet para bifurcar este chat."),
+        "chatForkForbidden": .text("Tu cuenta no puede bifurcar chats."),
+        "chatForkSourceMissing": .text("El servidor ya no tiene este chat."),
+        "chatForkUnsupported": .text("Este servidor no puede bifurcar chats."),
+        "chatForkFailed": .text("No se pudo bifurcar este chat. Inténtalo de nuevo."),
+        "hermesBranchFromHere": .text("Ramificar desde aquí"),
+        "hermesBranchFailed": .text("No se pudo ramificar este chat. Inténtalo de nuevo."),
+        "hermesUndoLastTurn": .text("Deshacer el último turno"),
+        "hermesUndoLastTurnDone": .text("Se deshizo el último turno."),
+        "hermesUndoLastTurnFailed": .text("No se pudo deshacer el último turno. Inténtalo de nuevo."),
         "chatCompareModelsAction": .text("Comparar modelos"),
         "chatCompareModelsDescription": .text("Envía a dos modelos y compara las respuestas."),
         "chatCompareNeedsMessage": .text("Escribe primero un mensaje"),
@@ -1644,6 +1686,20 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("La fusion des réponses a échoué. Les réponses d'origine restent inchangées."),
         "chatMergeErrorNotMergeable": .text("Chaque réponse doit se terminer par du texte avant de pouvoir être fusionnée."),
         "chatMergeErrorOwnerChanged": .text("Le compte ou le chat a changé, la fusion a donc été arrêtée."),
+        "chatBranchForkChat": .text("Créer une branche dans un nouveau chat"),
+        "chatBranchForkOpened": .text("Nouveau chat ouvert à partir d'ici"),
+        "chatBranchUnavailable": .text("Les branches de ce chat ne peuvent pas être modifiées ici."),
+        "chatBranchMessageMissing": .text("Cette version n'est plus disponible."),
+        "chatForkOffline": .text("Connectez-vous à Internet pour créer une branche de ce chat."),
+        "chatForkForbidden": .text("Votre compte ne peut pas créer de branches de chats."),
+        "chatForkSourceMissing": .text("Le serveur n'a plus ce chat."),
+        "chatForkUnsupported": .text("Ce serveur ne peut pas créer de branches de chats."),
+        "chatForkFailed": .text("Impossible de créer une branche de ce chat. Réessayez."),
+        "hermesBranchFromHere": .text("Créer une branche ici"),
+        "hermesBranchFailed": .text("Impossible de créer une branche de cette conversation. Réessayez."),
+        "hermesUndoLastTurn": .text("Annuler le dernier échange"),
+        "hermesUndoLastTurnDone": .text("Dernier échange annulé."),
+        "hermesUndoLastTurnFailed": .text("Impossible d’annuler le dernier échange. Réessayez."),
         "chatCompareModelsAction": .text("Comparer des modèles"),
         "chatCompareModelsDescription": .text("Envoyer à deux modèles et comparer les réponses."),
         "chatCompareNeedsMessage": .text("Écrivez d'abord un message"),
@@ -2136,6 +2192,20 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("L'unione delle risposte non è riuscita. Le risposte originali restano invariate."),
         "chatMergeErrorNotMergeable": .text("Ogni risposta deve terminare con del testo prima di poter essere unita."),
         "chatMergeErrorOwnerChanged": .text("L'account o la chat sono cambiati, quindi l'unione è stata interrotta."),
+        "chatBranchForkChat": .text("Crea un ramo in una nuova chat"),
+        "chatBranchForkOpened": .text("Aperta una nuova chat da qui"),
+        "chatBranchUnavailable": .text("I rami di questa chat non possono essere modificati qui."),
+        "chatBranchMessageMissing": .text("Quella versione non è più disponibile."),
+        "chatForkOffline": .text("Connettiti a internet per creare un ramo di questa chat."),
+        "chatForkForbidden": .text("Il tuo account non può creare rami delle chat."),
+        "chatForkSourceMissing": .text("Il server non ha più questa chat."),
+        "chatForkUnsupported": .text("Questo server non può creare rami delle chat."),
+        "chatForkFailed": .text("Impossibile creare un ramo di questa chat. Riprova."),
+        "hermesBranchFromHere": .text("Dirama da qui"),
+        "hermesBranchFailed": .text("Impossibile diramare questa chat. Riprova."),
+        "hermesUndoLastTurn": .text("Annulla l’ultimo scambio"),
+        "hermesUndoLastTurnDone": .text("Ultimo scambio annullato."),
+        "hermesUndoLastTurnFailed": .text("Impossibile annullare l’ultimo scambio. Riprova."),
         "chatCompareModelsAction": .text("Confronta modelli"),
         "chatCompareModelsDescription": .text("Invia a due modelli e confronta le risposte."),
         "chatCompareNeedsMessage": .text("Scrivi prima un messaggio"),
@@ -2628,6 +2698,20 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("応答の統合に失敗しました。元の応答は変更されていません。"),
         "chatMergeErrorNotMergeable": .text("統合するには、すべての応答がテキストで終わっている必要があります。"),
         "chatMergeErrorOwnerChanged": .text("アカウントまたはチャットが変更されたため、統合を中止しました。"),
+        "chatBranchForkChat": .text("新しいチャットに分岐"),
+        "chatBranchForkOpened": .text("ここから新しいチャットを開きました"),
+        "chatBranchUnavailable": .text("このチャットのブランチはここでは変更できません。"),
+        "chatBranchMessageMissing": .text("そのバージョンは利用できなくなりました。"),
+        "chatForkOffline": .text("このチャットを分岐するにはオンラインにしてください。"),
+        "chatForkForbidden": .text("このアカウントではチャットを分岐できません。"),
+        "chatForkSourceMissing": .text("サーバーにこのチャットがなくなりました。"),
+        "chatForkUnsupported": .text("このサーバーではチャットを分岐できません。"),
+        "chatForkFailed": .text("このチャットを分岐できませんでした。もう一度お試しください。"),
+        "hermesBranchFromHere": .text("ここから分岐"),
+        "hermesBranchFailed": .text("このチャットを分岐できませんでした。もう一度お試しください。"),
+        "hermesUndoLastTurn": .text("最後のやり取りを取り消す"),
+        "hermesUndoLastTurnDone": .text("最後のやり取りを取り消しました。"),
+        "hermesUndoLastTurnFailed": .text("最後のやり取りを取り消せませんでした。もう一度お試しください。"),
         "chatCompareModelsAction": .text("モデルを比較"),
         "chatCompareModelsDescription": .text("2つのモデルに送信して応答を比較します。"),
         "chatCompareNeedsMessage": .text("先にメッセージを入力してください"),
@@ -3120,6 +3204,20 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("응답을 병합하지 못했습니다. 원래 응답은 변경되지 않았습니다."),
         "chatMergeErrorNotMergeable": .text("병합하려면 모든 응답이 텍스트로 끝나야 합니다."),
         "chatMergeErrorOwnerChanged": .text("계정 또는 채팅이 변경되어 병합이 중지되었습니다."),
+        "chatBranchForkChat": .text("새 채팅으로 분기"),
+        "chatBranchForkOpened": .text("여기서 새 채팅을 열었습니다"),
+        "chatBranchUnavailable": .text("이 채팅의 분기는 여기서 변경할 수 없습니다."),
+        "chatBranchMessageMissing": .text("해당 버전은 더 이상 사용할 수 없습니다."),
+        "chatForkOffline": .text("이 채팅을 분기하려면 온라인 상태여야 합니다."),
+        "chatForkForbidden": .text("이 계정으로는 채팅을 분기할 수 없습니다."),
+        "chatForkSourceMissing": .text("서버에 더 이상 이 채팅이 없습니다."),
+        "chatForkUnsupported": .text("이 서버에서는 채팅을 분기할 수 없습니다."),
+        "chatForkFailed": .text("이 채팅을 분기하지 못했습니다. 다시 시도하세요."),
+        "hermesBranchFromHere": .text("여기서 분기"),
+        "hermesBranchFailed": .text("이 채팅을 분기할 수 없습니다. 다시 시도하세요."),
+        "hermesUndoLastTurn": .text("마지막 주고받은 메시지 취소"),
+        "hermesUndoLastTurnDone": .text("마지막으로 주고받은 메시지를 취소했습니다."),
+        "hermesUndoLastTurnFailed": .text("마지막으로 주고받은 메시지를 취소할 수 없습니다. 다시 시도하세요."),
         "chatCompareModelsAction": .text("모델 비교"),
         "chatCompareModelsDescription": .text("두 모델에 보내 응답을 비교합니다."),
         "chatCompareNeedsMessage": .text("먼저 메시지를 입력하세요"),
@@ -3612,6 +3710,20 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("Het samenvoegen van de reacties is mislukt. De oorspronkelijke reacties zijn ongewijzigd."),
         "chatMergeErrorNotMergeable": .text("Elke reactie moet met tekst eindigen voordat ze kunnen worden samengevoegd."),
         "chatMergeErrorOwnerChanged": .text("Het account of de chat is gewijzigd, dus het samenvoegen is gestopt."),
+        "chatBranchForkChat": .text("Vertakken naar nieuwe chat"),
+        "chatBranchForkOpened": .text("Nieuwe chat vanaf hier geopend"),
+        "chatBranchUnavailable": .text("De takken van deze chat kunnen hier niet worden gewijzigd."),
+        "chatBranchMessageMissing": .text("Die versie is niet meer beschikbaar."),
+        "chatForkOffline": .text("Ga online om deze chat te vertakken."),
+        "chatForkForbidden": .text("Je account kan geen chats vertakken."),
+        "chatForkSourceMissing": .text("De server heeft deze chat niet meer."),
+        "chatForkUnsupported": .text("Deze server kan geen chats vertakken."),
+        "chatForkFailed": .text("Kon deze chat niet vertakken. Probeer het opnieuw."),
+        "hermesBranchFromHere": .text("Vanaf hier vertakken"),
+        "hermesBranchFailed": .text("Deze chat kon niet worden vertakt. Probeer het opnieuw."),
+        "hermesUndoLastTurn": .text("Laatste beurt ongedaan maken"),
+        "hermesUndoLastTurnDone": .text("Laatste beurt ongedaan gemaakt."),
+        "hermesUndoLastTurnFailed": .text("De laatste beurt kon niet ongedaan worden gemaakt. Probeer het opnieuw."),
         "chatCompareModelsAction": .text("Modellen vergelijken"),
         "chatCompareModelsDescription": .text("Stuur naar twee modellen en vergelijk de reacties."),
         "chatCompareNeedsMessage": .text("Typ eerst een bericht"),
@@ -4104,6 +4216,20 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("Nie udało się scalić odpowiedzi. Oryginalne odpowiedzi pozostały bez zmian."),
         "chatMergeErrorNotMergeable": .text("Każda odpowiedź musi kończyć się tekstem, aby można je było scalić."),
         "chatMergeErrorOwnerChanged": .text("Konto lub czat zostały zmienione, więc scalanie zostało zatrzymane."),
+        "chatBranchForkChat": .text("Rozgałęź do nowego czatu"),
+        "chatBranchForkOpened": .text("Otwarto nowy czat od tego miejsca"),
+        "chatBranchUnavailable": .text("Gałęzi tego czatu nie można tutaj zmieniać."),
+        "chatBranchMessageMissing": .text("Ta wersja nie jest już dostępna."),
+        "chatForkOffline": .text("Połącz się z internetem, aby rozgałęzić ten czat."),
+        "chatForkForbidden": .text("Twoje konto nie może rozgałęziać czatów."),
+        "chatForkSourceMissing": .text("Serwer nie ma już tego czatu."),
+        "chatForkUnsupported": .text("Ten serwer nie może rozgałęziać czatów."),
+        "chatForkFailed": .text("Nie udało się rozgałęzić tego czatu. Spróbuj ponownie."),
+        "hermesBranchFromHere": .text("Rozgałęź od tego miejsca"),
+        "hermesBranchFailed": .text("Nie można rozgałęzić tego czatu. Spróbuj ponownie."),
+        "hermesUndoLastTurn": .text("Cofnij ostatnią wymianę"),
+        "hermesUndoLastTurnDone": .text("Cofnięto ostatnią wymianę."),
+        "hermesUndoLastTurnFailed": .text("Nie można cofnąć ostatniej wymiany. Spróbuj ponownie."),
         "chatCompareModelsAction": .text("Porównaj modele"),
         "chatCompareModelsDescription": .text("Wyślij do dwóch modeli i porównaj odpowiedzi."),
         "chatCompareNeedsMessage": .text("Najpierw wpisz wiadomość"),
@@ -4596,6 +4722,20 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("Не удалось объединить ответы. Исходные ответы не изменены."),
         "chatMergeErrorNotMergeable": .text("Чтобы объединить ответы, каждый из них должен завершаться текстом."),
         "chatMergeErrorOwnerChanged": .text("Аккаунт или чат изменился, поэтому объединение остановлено."),
+        "chatBranchForkChat": .text("Ветка в новом чате"),
+        "chatBranchForkOpened": .text("Открыт новый чат отсюда"),
+        "chatBranchUnavailable": .text("Ветки этого чата нельзя изменить здесь."),
+        "chatBranchMessageMissing": .text("Эта версия больше недоступна."),
+        "chatForkOffline": .text("Подключитесь к интернету, чтобы создать ветку этого чата."),
+        "chatForkForbidden": .text("Ваша учётная запись не может создавать ветки чатов."),
+        "chatForkSourceMissing": .text("На сервере больше нет этого чата."),
+        "chatForkUnsupported": .text("Этот сервер не может создавать ветки чатов."),
+        "chatForkFailed": .text("Не удалось создать ветку этого чата. Попробуйте ещё раз."),
+        "hermesBranchFromHere": .text("Ответвить отсюда"),
+        "hermesBranchFailed": .text("Не удалось создать ответвление этого чата. Повторите попытку."),
+        "hermesUndoLastTurn": .text("Отменить последний обмен"),
+        "hermesUndoLastTurnDone": .text("Последний обмен отменён."),
+        "hermesUndoLastTurnFailed": .text("Не удалось отменить последний обмен. Повторите попытку."),
         "chatCompareModelsAction": .text("Сравнить модели"),
         "chatCompareModelsDescription": .text("Отправить двум моделям и сравнить ответы."),
         "chatCompareNeedsMessage": .text("Сначала введите сообщение"),
@@ -5088,6 +5228,20 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("Zlúčenie odpovedí zlyhalo. Pôvodné odpovede zostávajú nezmenené."),
         "chatMergeErrorNotMergeable": .text("Skôr než sa odpovede dajú zlúčiť, každá z nich musí končiť nejakým textom."),
         "chatMergeErrorOwnerChanged": .text("Účet alebo chat sa zmenil, preto sa zlúčenie zastavilo."),
+        "chatBranchForkChat": .text("Rozvetviť do nového chatu"),
+        "chatBranchForkOpened": .text("Odtiaľto sa otvoril nový chat"),
+        "chatBranchUnavailable": .text("Vetvy tohto chatu tu nemožno meniť."),
+        "chatBranchMessageMissing": .text("Táto verzia už nie je dostupná."),
+        "chatForkOffline": .text("Na rozvetvenie tohto chatu sa pripojte k internetu."),
+        "chatForkForbidden": .text("Váš účet nemôže rozvetvovať chaty."),
+        "chatForkSourceMissing": .text("Server už tento chat nemá."),
+        "chatForkUnsupported": .text("Tento server nemôže rozvetvovať chaty."),
+        "chatForkFailed": .text("Chat sa nepodarilo rozvetviť. Skúste to znova."),
+        "hermesBranchFromHere": .text("Rozvetviť odtiaľto"),
+        "hermesBranchFailed": .text("Z tohto chatu sa nepodarilo vytvoriť vetvu. Skúste to znova."),
+        "hermesUndoLastTurn": .text("Vrátiť poslednú výmenu správ"),
+        "hermesUndoLastTurnDone": .text("Posledná výmena správ bola vrátená."),
+        "hermesUndoLastTurnFailed": .text("Poslednú výmenu správ sa nepodarilo vrátiť. Skúste to znova."),
         "chatCompareModelsAction": .text("Porovnať modely"),
         "chatCompareModelsDescription": .text("Odoslať dvom modelom a porovnať odpovede."),
         "chatCompareNeedsMessage": .text("Najprv napíšte správu"),
@@ -5580,6 +5734,20 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("合并回复失败。原始回复未更改。"),
         "chatMergeErrorNotMergeable": .text("每条回复都必须以文本结尾，才能合并。"),
         "chatMergeErrorOwnerChanged": .text("账户或聊天已更改，因此合并已停止。"),
+        "chatBranchForkChat": .text("在新聊天中分支"),
+        "chatBranchForkOpened": .text("已从这里打开新聊天"),
+        "chatBranchUnavailable": .text("无法在此处更改此聊天的分支。"),
+        "chatBranchMessageMissing": .text("该版本已不可用。"),
+        "chatForkOffline": .text("请联网后再为此聊天创建分支。"),
+        "chatForkForbidden": .text("你的账户无法为聊天创建分支。"),
+        "chatForkSourceMissing": .text("服务器上已没有此聊天。"),
+        "chatForkUnsupported": .text("此服务器无法为聊天创建分支。"),
+        "chatForkFailed": .text("无法为此聊天创建分支，请重试。"),
+        "hermesBranchFromHere": .text("从此处分支"),
+        "hermesBranchFailed": .text("无法为此聊天创建分支。请重试。"),
+        "hermesUndoLastTurn": .text("撤销上一轮对话"),
+        "hermesUndoLastTurnDone": .text("已撤销上一轮对话。"),
+        "hermesUndoLastTurnFailed": .text("无法撤销上一轮对话。请重试。"),
         "chatCompareModelsAction": .text("比较模型"),
         "chatCompareModelsDescription": .text("发送给两个模型并比较回复。"),
         "chatCompareNeedsMessage": .text("请先输入消息"),
@@ -6072,6 +6240,20 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("合併回覆失敗。原始回覆未變更。"),
         "chatMergeErrorNotMergeable": .text("每則回覆都必須以文字結尾，才能合併。"),
         "chatMergeErrorOwnerChanged": .text("帳戶或聊天已變更，因此合併已停止。"),
+        "chatBranchForkChat": .text("在新聊天中分支"),
+        "chatBranchForkOpened": .text("已從這裡開啟新聊天"),
+        "chatBranchUnavailable": .text("無法在此處變更此聊天的分支。"),
+        "chatBranchMessageMissing": .text("該版本已無法使用。"),
+        "chatForkOffline": .text("請連線後再為此聊天建立分支。"),
+        "chatForkForbidden": .text("你的帳戶無法為聊天建立分支。"),
+        "chatForkSourceMissing": .text("伺服器上已沒有此聊天。"),
+        "chatForkUnsupported": .text("此伺服器無法為聊天建立分支。"),
+        "chatForkFailed": .text("無法為此聊天建立分支，請再試一次。"),
+        "hermesBranchFromHere": .text("從此處分支"),
+        "hermesBranchFailed": .text("無法為此聊天建立分支。請再試一次。"),
+        "hermesUndoLastTurn": .text("復原上一輪對話"),
+        "hermesUndoLastTurnDone": .text("已復原上一輪對話。"),
+        "hermesUndoLastTurnFailed": .text("無法復原上一輪對話。請再試一次。"),
         "chatCompareModelsAction": .text("比較模型"),
         "chatCompareModelsDescription": .text("傳送給兩個模型並比較回覆。"),
         "chatCompareNeedsMessage": .text("請先輸入訊息"),
@@ -6564,6 +6746,20 @@ extension ConduitStrings {
         "chatMergeErrorFailed": .text("Merging the responses failed. The original responses are unchanged."),
         "chatMergeErrorNotMergeable": .text("Every response needs to finish with some text before they can be merged."),
         "chatMergeErrorOwnerChanged": .text("The account or chat changed, so the merge was stopped."),
+        "chatBranchForkChat": .text("Branch in New Chat"),
+        "chatBranchForkOpened": .text("Opened a new chat from here"),
+        "chatBranchUnavailable": .text("This chat's branches can't be changed here."),
+        "chatBranchMessageMissing": .text("That version is no longer available."),
+        "chatForkOffline": .text("Go online to branch this chat."),
+        "chatForkForbidden": .text("Your account can't branch chats."),
+        "chatForkSourceMissing": .text("The server no longer has this chat."),
+        "chatForkUnsupported": .text("This server can't branch chats."),
+        "chatForkFailed": .text("Couldn't branch this chat. Try again."),
+        "hermesBranchFromHere": .text("Branch from Here"),
+        "hermesBranchFailed": .text("Couldn't branch this chat. Try again."),
+        "hermesUndoLastTurn": .text("Undo Last Turn"),
+        "hermesUndoLastTurnDone": .text("Last turn undone."),
+        "hermesUndoLastTurnFailed": .text("Couldn't undo the last turn. Try again."),
         "chatCompareModelsAction": .text("Compare Models"),
         "chatCompareModelsDescription": .text("Send to two models and compare responses."),
         "chatCompareNeedsMessage": .text("Type a message first"),
@@ -7049,6 +7245,20 @@ extension ConduitStrings {
     ("chatMergeErrorFailed", \.chatMergeErrorFailed),
     ("chatMergeErrorNotMergeable", \.chatMergeErrorNotMergeable),
     ("chatMergeErrorOwnerChanged", \.chatMergeErrorOwnerChanged),
+    ("chatBranchForkChat", \.chatBranchForkChat),
+    ("chatBranchForkOpened", \.chatBranchForkOpened),
+    ("chatBranchUnavailable", \.chatBranchUnavailable),
+    ("chatBranchMessageMissing", \.chatBranchMessageMissing),
+    ("chatForkOffline", \.chatForkOffline),
+    ("chatForkForbidden", \.chatForkForbidden),
+    ("chatForkSourceMissing", \.chatForkSourceMissing),
+    ("chatForkUnsupported", \.chatForkUnsupported),
+    ("chatForkFailed", \.chatForkFailed),
+    ("hermesBranchFromHere", \.hermesBranchFromHere),
+    ("hermesBranchFailed", \.hermesBranchFailed),
+    ("hermesUndoLastTurn", \.hermesUndoLastTurn),
+    ("hermesUndoLastTurnDone", \.hermesUndoLastTurnDone),
+    ("hermesUndoLastTurnFailed", \.hermesUndoLastTurnFailed),
     ("chatCompareModelsAction", \.chatCompareModelsAction),
     ("chatCompareModelsDescription", \.chatCompareModelsDescription),
     ("chatCompareNeedsMessage", \.chatCompareNeedsMessage),
@@ -8142,6 +8352,76 @@ extension ConduitStrings {
   ///
   /// Shown when the account, server or chat changed while a merge was running, so the merge was stopped without saving.
   public var chatMergeErrorOwnerChanged: String { self.table.text("chatMergeErrorOwnerChanged") }
+
+  /// Branch in New Chat
+  ///
+  /// Response action that copies the chat up to this response into a new chat and opens it (Open WebUI's fork).
+  public var chatBranchForkChat: String { self.table.text("chatBranchForkChat") }
+
+  /// Opened a new chat from here
+  ///
+  /// Confirmation shown after the chat was branched into a new chat from a response and that new chat was opened.
+  public var chatBranchForkOpened: String { self.table.text("chatBranchForkOpened") }
+
+  /// This chat's branches can't be changed here.
+  ///
+  /// Shown when a chat's branches cannot be changed from the app, such as a temporary chat or another user's chat.
+  public var chatBranchUnavailable: String { self.table.text("chatBranchUnavailable") }
+
+  /// That version is no longer available.
+  ///
+  /// Shown when the chosen message version no longer exists in the chat.
+  public var chatBranchMessageMissing: String { self.table.text("chatBranchMessageMissing") }
+
+  /// Go online to branch this chat.
+  ///
+  /// Shown when the user tries to fork a chat without a connection; forking needs the server.
+  public var chatForkOffline: String { self.table.text("chatForkOffline") }
+
+  /// Your account can't branch chats.
+  ///
+  /// Shown when the server refuses to fork a chat because the account may not import chats.
+  public var chatForkForbidden: String { self.table.text("chatForkForbidden") }
+
+  /// The server no longer has this chat.
+  ///
+  /// Shown when the server no longer has the chat that was to be forked.
+  public var chatForkSourceMissing: String { self.table.text("chatForkSourceMissing") }
+
+  /// This server can't branch chats.
+  ///
+  /// Shown when the connected server does not offer the fork-a-chat feature.
+  public var chatForkUnsupported: String { self.table.text("chatForkUnsupported") }
+
+  /// Couldn't branch this chat. Try again.
+  ///
+  /// Generic failure shown when forking a chat did not work.
+  public var chatForkFailed: String { self.table.text("chatForkFailed") }
+
+  /// Branch from Here
+  ///
+  /// Hermes reply menu action that opens a new chat continuing the conversation up to this reply.
+  public var hermesBranchFromHere: String { self.table.text("hermesBranchFromHere") }
+
+  /// Couldn't branch this chat. Try again.
+  ///
+  /// Error shown when branching a Hermes chat from a reply fails.
+  public var hermesBranchFailed: String { self.table.text("hermesBranchFailed") }
+
+  /// Undo Last Turn
+  ///
+  /// Hermes reply menu action that removes the last message and its reply from the chat and from the Hermes server.
+  public var hermesUndoLastTurn: String { self.table.text("hermesUndoLastTurn") }
+
+  /// Last turn undone.
+  ///
+  /// Confirmation shown after the last turn of a Hermes chat is undone.
+  public var hermesUndoLastTurnDone: String { self.table.text("hermesUndoLastTurnDone") }
+
+  /// Couldn't undo the last turn. Try again.
+  ///
+  /// Error shown when undoing the last turn of a Hermes chat fails.
+  public var hermesUndoLastTurnFailed: String { self.table.text("hermesUndoLastTurnFailed") }
 
   /// Compare Models
   ///

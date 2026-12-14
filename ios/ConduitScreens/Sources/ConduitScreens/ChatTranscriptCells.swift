@@ -41,6 +41,8 @@
       var stopAnswer: (String) -> Void
       var merge: () -> Void
       var stopMerge: () -> Void
+      /// Retry Without Reasoning Effort, Fork, Branch from Here, Undo Last Turn.
+      var history: (AnswerAction) -> Void
     }
 
     /// The gap above a question's bubble within its item.
@@ -986,9 +988,10 @@
       case .delete: ("trash", strings.delete)
       case .merge: ("arrow.triangle.merge", strings.chatMergeResponsesAction)
       case .stopMerge: ("stop.circle", strings.chatMergeStopAction)
-      // Not served here (`BarActions.served`): never in a bar.
-      case .retryWithoutEffort, .fork, .hermesBranch, .hermesUndo:
-        ("arrow.up.forward.app", strings.nativeChatPageStepAside)
+      case .retryWithoutEffort: ("slash.circle", strings.retryWithoutReasoningEffort)
+      case .fork: ("arrow.triangle.branch", strings.chatBranchForkChat)
+      case .hermesBranch: ("arrow.triangle.branch", strings.hermesBranchFromHere)
+      case .hermesUndo: ("arrow.uturn.backward", strings.hermesUndoLastTurn)
       }
     }
 
@@ -1007,7 +1010,7 @@
       case .delete: actions.delete()
       case .merge: actions.merge()
       case .stopMerge: actions.stopMerge()
-      case .retryWithoutEffort, .fork, .hermesBranch, .hermesUndo: actions.stepAside()
+      case .retryWithoutEffort, .fork, .hermesBranch, .hermesUndo: actions.history(state.action)
       }
     }
   }

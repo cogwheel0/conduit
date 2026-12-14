@@ -209,6 +209,23 @@ chatMergeErrorUnavailable
 chatMergeErrorFailed
 chatMergeErrorNotMergeable
 chatMergeErrorOwnerChanged
+# An answer's Fork, Branch from Here and Undo Last Turn
+# (lib/features/chat/widgets/chat_branch_actions.dart,
+# lib/features/hermes/widgets/hermes_history_actions.dart).
+chatBranchForkChat
+chatBranchForkOpened
+chatBranchUnavailable
+chatBranchMessageMissing
+chatForkOffline
+chatForkForbidden
+chatForkSourceMissing
+chatForkUnsupported
+chatForkFailed
+hermesBranchFromHere
+hermesBranchFailed
+hermesUndoLastTurn
+hermesUndoLastTurnDone
+hermesUndoLastTurnFailed
 # Starting Compare Models: the setup sheet and why the core refused one
 # (lib/features/chat/widgets/chat_comparison_widgets.dart).
 chatCompareModelsAction

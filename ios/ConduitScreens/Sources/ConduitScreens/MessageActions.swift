@@ -267,18 +267,13 @@ public struct BarActions: Equatable, Sendable {
     self.more = more
   }
 
-  /// What the native page does itself; the rest of the rule's actions
-  /// (Retry without reasoning effort, Fork, the Hermes history) are the
-  /// standard page's, reached from More.
-  public static let served: Set<AnswerAction> = [
-    .copy, .tts, .regenerate, .retry, .merge, .stopMerge, .usage, .share, .delete,
-  ]
-
-  /// The rule's actions for `facts`, those the page serves, laid out as
-  /// `preferred` says.
-  public static func choose(_ facts: FooterFacts, preferred: [String]?) -> BarActions {
-    let states = FooterActions.choose(facts, rejectsReasoningEffort: { false })
-      .filter { served.contains($0.action) }
+  /// The rule's actions for `facts`, laid out as `preferred` says.
+  /// `rejectsReasoningEffort`: the core read the answer's error as the
+  /// model refusing the effort sent (`ChatMessageDto.retryWithoutEffort`).
+  public static func choose(
+    _ facts: FooterFacts, preferred: [String]?, rejectsReasoningEffort: Bool = false
+  ) -> BarActions {
+    let states = FooterActions.choose(facts, rejectsReasoningEffort: { rejectsReasoningEffort })
     let layout = ActionLayout.layout(states.map(\.action.rawValue), preferred: preferred)
     func pick(_ ids: [String]) -> [AnswerActionState] {
       ids.compactMap { id in states.first { $0.action.rawValue == id } }
