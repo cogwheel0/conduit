@@ -334,9 +334,11 @@ final class UiRequestsService implements UiRequestPort {
   }
 
   /// Asks, for the app's own open chat [chatId], whether a Hermes agent may
-  /// go on: [askHermesApproval]'s card, with the chat in `detail.chatId`. A
-  /// window's choice (anything not in [choices] denies), or null once
-  /// [until] completes first: never a default.
+  /// go on: [askHermesApproval]'s card, with the chat in `detail.chatId`.
+  /// [choices] are the ones offered, none when Hermes offered none (then the
+  /// card offers Approve, `once`, and Deny). A window's choice (anything
+  /// not offered denies), or null once [until] completes first: never a
+  /// default.
   Future<String?> askAppHermesApproval({
     required String chatId,
     required String summary,
@@ -353,7 +355,8 @@ final class UiRequestsService implements UiRequestPort {
       until: until,
     );
     if (choice == null) return null;
-    return choices.contains(choice) ? choice : 'deny';
+    final offered = choices.isEmpty ? const <String>['once', 'deny'] : choices;
+    return offered.contains(choice) ? choice : 'deny';
   }
 
   /// Asks whether to switch Hermes chat [chatId] to [model], a model Hermes

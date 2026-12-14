@@ -221,7 +221,9 @@ extension OpenChatApprovals on TurnsService {
     final choice = await ask.askAppHermesApproval(
       chatId: chatId,
       summary: approval.summary ?? '',
-      choices: _hermesApprovalChoices(approval),
+      // As the core worked them out; none when Hermes offered none, which
+      // the cards show as Approve (`once`) and Deny.
+      choices: approval.choices,
       cost: _hermesApprovalCost(approval),
       until: until,
     );
@@ -238,6 +240,9 @@ extension OpenChatApprovals on TurnsService {
     }
   }
 
+  /// A scope's Hermes approval's choices, as the Mac's card takes them:
+  /// once and deny when Hermes offered none. The app's open chat sends the
+  /// offered list as it is ([_askAppHermesApproval]).
   static List<String> _hermesApprovalChoices(HermesPendingApproval approval) =>
       approval.choices.isEmpty
       ? const <String>['once', 'deny']

@@ -275,6 +275,29 @@ void main() {
       );
     });
 
+    test('with no choices offered, is put with none and still takes Approve '
+        '(once) and Deny', () async {
+      openWindow();
+      for (final choice in <String>['once', 'deny']) {
+        final hermes = broker.askAppHermesApproval(
+          chatId: 'chat-kiln',
+          summary: 'rm -r build',
+          choices: const <String>[],
+          until: Completer<void>().future,
+        );
+        await pumpEventQueue();
+        final request = lastRequest();
+        expect(request.detail['choices'], isEmpty);
+        expect(
+          broker.respond(
+            UiResponse(requestId: request.requestId, choice: choice),
+          ),
+          isTrue,
+        );
+        expect(await hermes, choice);
+      }
+    });
+
     test('beside a scope\'s approvals, which still take their default when '
         'the last window goes', () async {
       openWindow();
