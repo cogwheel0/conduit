@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_data_session.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -592,6 +593,38 @@ void main() {
         expect(api.body, contains('Clockwork garden'));
       },
     );
+
+    test('delete unblocks once the running response ends', () async {
+      await db.chatsDao.upsertServerChat(
+        rows: parseChatRowsWorker({
+          'id': 'seed',
+          'user_id': 'owner',
+          'chat': {'title': 'Seed'},
+          'created_at': 1,
+          'updated_at': 1,
+        }),
+        userId: 'owner',
+      );
+      final seq = await db.transaction(
+        () => db.outboxDao.enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: 'seed',
+          payload: const RequestCompletionPayload(
+            assistantMessageId: 'reply',
+            model: 'model',
+          ).toJson(),
+        ),
+      );
+      await db.customStatement(
+        "UPDATE outbox_ops SET status = 'inFlight' WHERE seq = $seq",
+      );
+      start(files);
+      expect(_row(await open('one'), 'delete').disabled, isTrue);
+      await db.outboxDao.markDone(seq);
+      await db.chatsDao.serverWideScope('owner');
+      await pumpEventQueue();
+      expect(_row(latest['one']!, 'delete').disabled, isFalse);
+    });
 
     test(
       'a stale picker or confirmation cannot act on a reopened page',
