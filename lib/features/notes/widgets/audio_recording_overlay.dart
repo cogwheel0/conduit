@@ -143,7 +143,20 @@ class _AudioRecordingOverlayState extends ConsumerState<AudioRecordingOverlay>
     if (_cancelling) return;
     setState(() => _cancelling = true);
     ConduitHaptics.lightImpact();
-    await _handoff.cancel();
+    try {
+      await _handoff.cancel();
+    } catch (_) {
+      // Native stop failed; let the user retry the cleanup.
+      if (mounted) {
+        setState(() => _cancelling = false);
+        AdaptiveSnackBar.show(
+          context,
+          message: AppLocalizations.of(context)!.recordingFailed,
+          type: AdaptiveSnackBarType.error,
+        );
+      }
+      return;
+    }
     if (mounted) widget.onCancel();
   }
 
