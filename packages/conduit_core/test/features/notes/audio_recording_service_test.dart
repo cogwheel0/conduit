@@ -13,21 +13,28 @@ void main() {
       () async {
         final events = <String>[];
         final ownership = RecorderOwnership();
+        final enteredDirectory = Completer<void>();
         final directory = Completer<Directory>();
         final service = AudioRecordingService(
           recorder: _FakeNoteAudioRecorder(events: events),
           ownership: ownership,
-          temporaryDirectoryProvider: () => directory.future,
+          temporaryDirectoryProvider: () {
+            enteredDirectory.complete();
+            return directory.future;
+          },
         );
+        addTearDown(service.dispose);
         final starting = service.startRecording();
         expect(ownership.acquire(RecorderUse.call, Object()), isFalse);
+        // Past the permission check: only the one after the directory read
+        // can stop the start now.
+        await enteredDirectory.future;
         final cancelled = service.cancelRecording();
         directory.complete(Directory.current);
         await expectLater(starting, throwsStateError);
         await cancelled;
         expect(ownership.use, isNull);
         expect(events, isEmpty);
-        await service.dispose();
       },
     );
 
