@@ -2277,13 +2277,15 @@ void main() {
     };
     var n = 0;
     for (final MapEntry(key: how, value: end) in ends.entries) {
-      // A named pipe: the daemon's read waits on it, really, until the
-      // test writes; the test's own open returns once that read began.
+      // Attach the reject check before closing the FIFO so it cannot race.
       final path = '${dir.path}/people-${n++}.csv';
       check((await Process.run('mkfifo', [path])).exitCode).equals(0);
       final reading = admin.importPreview(
         window: 'window-2',
         AdminImportFile(accountId: _account, path: path),
+      );
+      final rejected = check(because: how, reading).throws<RpcError>(
+        (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
       );
       final writer = await File(path).open(mode: FileMode.writeOnly);
       await end();
@@ -2292,9 +2294,7 @@ void main() {
         'Nell Brightwater,nell@example.test,tide-lamp-0303,user\n',
       );
       await writer.close();
-      await check(because: how, reading).throws<RpcError>(
-        (e) => e.has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound),
-      );
+      await rejected;
     }
   }, skip: Platform.isWindows ? 'no named pipes there' : false);
 
