@@ -366,6 +366,14 @@ final class TranscriptItemsTests: XCTestCase {
     XCTAssertFalse(ChunkSelection.stays(segment: 0, text: selected, in: changed))
     XCTAssertFalse(ChunkSelection.stays(segment: 1, text: selected, in: grown))
     XCTAssertFalse(ChunkSelection.stays(segment: 5, text: selected, in: grown))
+    // With maths in a sentence: shown again as the same segment (parsed
+    // again when the row is reconfigured), the selection stays; a changed
+    // formula ends it.
+    let maths = "Speed $v = 1$ and $v = 1$ here.\n\nThen"
+    guard case .text(let held) = TranscriptMarkdown.segments(maths, style: style)[0] else { return XCTFail("text") }
+    XCTAssertTrue(ChunkSelection.stays(segment: 0, text: held, in: TranscriptMarkdown.segments(maths, style: style)))
+    let other = TranscriptMarkdown.segments("Speed $v = 2$ and $v = 1$ here.\n\nThen", style: style)
+    XCTAssertFalse(ChunkSelection.stays(segment: 0, text: held, in: other))
   }
 
   /// A chunk with more text segments than the layout cache holds is not laid

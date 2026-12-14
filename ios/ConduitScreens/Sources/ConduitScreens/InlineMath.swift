@@ -316,6 +316,7 @@ enum InlineMath {
 
   /// One span's mark: its TeX, and which span it is, so two of the same
   /// formula side by side stay two (attributes that compare equal merge).
+  /// Equal by both, so the same segment parsed again compares equal.
   final class Span: NSObject {
     let tex: String
     let index: Int
@@ -323,6 +324,13 @@ enum InlineMath {
       self.tex = tex
       self.index = index
     }
+
+    override func isEqual(_ object: Any?) -> Bool {
+      guard let other = object as? Span else { return false }
+      return other.tex == tex && other.index == index
+    }
+
+    override var hash: Int { tex.hashValue ^ index }
   }
 
   /// Each token put back: a formula as `$tex$`, in the token's attributes,

@@ -285,7 +285,16 @@
       textView.frame = piece.frame
       addSubview(textView)
       piece.isHidden = true
-      selecting = (textView, piece, layout.text)
+      // The segment as parsed, not as laid out: its formulas drawn as
+      // pictures are object characters there, and it is what the next
+      // `show` compares with.
+      let source = pieces.firstIndex { $0 === piece }.flatMap { index -> NSAttributedString? in
+        guard let shown, shown.segments.indices.contains(index), case .text(let text) = shown.segments[index] else {
+          return nil
+        }
+        return text
+      }
+      selecting = (textView, piece, source ?? layout.text)
       textView.layoutIfNeeded()
       guard textView.becomeFirstResponder(), let position = textView.closestPosition(to: point) else { return }
       textView.selectedTextRange =
