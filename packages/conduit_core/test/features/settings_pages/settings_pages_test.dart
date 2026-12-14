@@ -23,6 +23,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_theme/conduit_theme.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -343,8 +344,15 @@ void main() {
       const SettingsValue.text('tangerine'),
     );
     await c.pump();
-    expect(tiles().options.first.swatches, isNot(old.swatches));
-    expect(tiles().options.first.darkSwatches, isNot(old.darkSwatches));
+    final tangerine = kConduitPalettes.singleWhere((p) => p.id == 'tangerine');
+    List<int> preview(ThemeVariant v) => [
+      v.background,
+      v.foreground,
+      v.card,
+      v.border,
+    ];
+    expect(tiles().options.first.swatches, preview(tangerine.light));
+    expect(tiles().options.first.darkSwatches, preview(tangerine.dark));
     await pages.act(
       'appearance',
       'theme-palette',
