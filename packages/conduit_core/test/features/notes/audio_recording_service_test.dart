@@ -123,6 +123,46 @@ void main() {
       },
     );
 
+    for (final staged in [false, true]) {
+      test(
+        'a cancellation during Confirm\'s stage waits for it, then '
+        '${staged ? "leaves the staged file to the attachment store" : "discards the file the stage left"}',
+        () async {
+          final directory = await _createTempDir();
+          final events = <String>[];
+          final service = AudioRecordingService(
+            recorder: _FakeNoteAudioRecorder(events: events),
+            ownership: RecorderOwnership(),
+            temporaryDirectoryProvider: () async => directory,
+          );
+          final handoff = NoteRecordingHandoff(service);
+          final stage = Completer<bool>();
+          addTearDown(() async {
+            if (!stage.isCompleted) stage.complete(false);
+            await handoff.dispose();
+            await _deleteTempDir(directory);
+          });
+          final path = await service.startRecording();
+          final staging = Completer<void>();
+          final confirmed = handoff.confirm((_) {
+            staging.complete();
+            return stage.future;
+          });
+          await staging.future;
+          var cancelled = false;
+          final cancelling = handoff.cancel().then((_) => cancelled = true);
+          await pumpEventQueue();
+          check(cancelled, because: 'the stage has not settled').isFalse();
+          stage.complete(staged);
+          check(await confirmed).equals(staged);
+          await cancelling;
+          check(handoff.canConfirm).isFalse();
+          check(File(path).existsSync()).equals(staged);
+          check(events).deepEquals(['recorder-start', 'recorder-stop']);
+        },
+      );
+    }
+
     test('a cancellation during a stop discards the stopped file', () async {
       final directory = await _createTempDir();
       final ownership = RecorderOwnership();
