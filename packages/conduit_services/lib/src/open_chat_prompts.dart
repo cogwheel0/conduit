@@ -12,14 +12,19 @@ part of 'turns_service.dart';
 /// root, and only while the root still has that chat open for the account
 /// that was asked; nothing here answers one by itself.
 extension OpenChatPrompts on TurnsService {
-  /// Follows the root's live prompt for [session] until it closes.
+  /// Follows the root's live prompt for [session] until it closes, and its
+  /// saved one again once the chat has loaded.
   void _followAppChatPrompts(_ChatSession session) {
-    session.subscriptions.add(
+    session.subscriptions.addAll(<ProviderSubscription<Object?>>[
       _container.listen<OpenWebUiLivePromptState?>(
         openWebUiLivePromptProvider,
         (previous, next) => _hostAppLivePrompt(session, previous, next),
       ),
-    );
+      _container.listen<bool>(
+        isLoadingConversationProvider,
+        (_, _) => _hostAppSavedPrompt(session),
+      ),
+    ]);
     _hostAppLivePrompt(
       session,
       null,
@@ -28,16 +33,20 @@ extension OpenChatPrompts on TurnsService {
   }
 
   /// The saved prompt the app's page would show for [session] now, offered
-  /// once; its card goes once the chat no longer has it.
+  /// once; its card goes once the chat no longer has it. While the chat
+  /// loads (the app selecting it again) its card stays as it was, and is
+  /// looked at again once it has loaded.
   void _hostAppSavedPrompt(_ChatSession session) {
     final prompts = _chatPrompts;
     final chatId = session.chatId;
-    if (prompts == null || chatId == null) return;
+    if (prompts == null || chatId == null || !_stillOpen(session)) return;
+    final loading = _container.read(isLoadingConversationProvider);
+    if (loading) return;
     final conversation = _container.read(activeConversationProvider);
     final shown =
         conversation != null &&
         canUsePersistedOpenWebUiPrompt(
-          isLoadingConversation: _container.read(isLoadingConversationProvider),
+          isLoadingConversation: loading,
           ownerConversationId: chatId,
           activeConversationId: conversation.id,
         ) &&
@@ -46,14 +55,24 @@ extension OpenChatPrompts on TurnsService {
     prompts.followStored(
       chatId,
       shown ? findPendingOpenWebUiToolPrompt(session.scope.messages) : null,
+      by: session,
     );
+    // A live prompt waited behind the saved one: it comes back once that
+    // has gone.
+    if (prompts.current(chatId) == null) {
+      _hostAppLivePrompt(
+        session,
+        null,
+        _container.read(openWebUiLivePromptProvider),
+      );
+    }
   }
 
   /// [session] no longer follows the app's chat: its prompts are not
   /// answered through it.
   void _leaveAppChatPrompts(_ChatSession session) {
     final chatId = session.chatId;
-    if (chatId != null) _chatPrompts?.withdrawAny(chatId);
+    if (chatId != null) _chatPrompts?.withdrawBy(chatId, session);
   }
 
   void _hostAppLivePrompt(
@@ -68,8 +87,12 @@ extension OpenChatPrompts on TurnsService {
       prompts.withdraw(previous.conversationId, previous.prompt.identity);
     }
     final chatId = session.chatId;
-    // The app's page shows only its open chat's.
-    if (next == null || chatId == null || next.conversationId != chatId) {
+    // The app's page shows only its open chat's, and a saved prompt before
+    // a live one.
+    if (next == null ||
+        chatId == null ||
+        next.conversationId != chatId ||
+        prompts.holdsStored(chatId)) {
       return;
     }
     final identity = next.prompt.identity;
@@ -105,6 +128,7 @@ extension OpenChatPrompts on TurnsService {
         }
       },
       onElicit: (response) => live()?.respondElicitation(identity, response),
+      by: session,
     );
   }
 }

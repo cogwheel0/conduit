@@ -4986,7 +4986,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         session.asked.add('openwebui:${toolPrompt.callId}')) {
       // Docked above the chat's composer until answered there (or on
       // another device).
-      _chatPrompts?.offerStored(promptChat, toolPrompt);
+      _chatPrompts?.offerStored(promptChat, toolPrompt, by: session);
     }
     final hermes = pendingHermesApprovalOf(session.scope.container, answer);
     if (hermes != null &&
@@ -5201,6 +5201,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       },
       onElicit: (response) =>
           notifier()?.respondElicitation(identity, response),
+      by: session,
     );
   }
 

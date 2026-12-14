@@ -7,13 +7,17 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatSessionRegistryProvider;
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
+import 'package:conduit_core/features/navigation/providers/conversation_selection.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
         activeConversationProvider,
         loadConversationProvider,
         modelsProvider,
         selectedModelProvider;
+import 'package:riverpod/riverpod.dart' show NotifierProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -298,6 +302,123 @@ void main() {
     );
     check(decided.accepted).isFalse();
     check(answers).isEmpty();
+  });
+
+  test('a saved prompt stays offered when the app selects its chat again '
+      'from the list', () async {
+    const chatId = 'chat-shelf';
+    seed(chatId, asking: true);
+    await openInApp(chatId);
+    final offered = ChatPromptState.fromJson(
+      (await hears(prompted(chatId, (p) => p != null))).payload,
+    ).prompt!;
+
+    // As the sidebar does: the chat loads again, and is published while it
+    // is still loading.
+    final selection =
+        NotifierProvider<
+          ConversationSelectionController,
+          ConversationSelectionState
+        >(ConversationSelectionController.new);
+    final summary = runtime.container.read(activeConversationProvider)!;
+    final result = await runtime.container
+        .read(selection.notifier)
+        .select(summary);
+    check(result.disposition).equals(ConversationSelectionDisposition.committed);
+
+    check(prompts.current(chatId)?.id).equals(offered.id);
+  });
+
+  test('a live prompt of a turn a window started stays when the app opens '
+      'that chat and leaves it', () async {
+    const chatId = 'chat-loft';
+    seed(chatId);
+    seed('chat-cellar');
+    await openInApp('chat-cellar', show: false);
+    // A window's turn in the chat, in a scope of its own, held running.
+    subscribeWindow(events, turns, 'window', const <String>[chatId]);
+    final stream = owui.chats.holdStream = Completer<void>();
+    final sent = await turns.send(
+      const SendTurn(chatId: chatId, model: 'harbor-model', text: 'Sweep?'),
+    );
+    addTearDown(() async {
+      if (!stream.isCompleted) stream.complete();
+      await hears(
+        (e) =>
+            (e.event == ConduitEvents.turnCompleted ||
+                e.event == ConduitEvents.turnFailed) &&
+            e.payload['messageId'] == sent.assistantMessageId,
+      );
+    });
+    await hears((e) => e.event == ConduitEvents.turnStarted);
+    final scope = runtime.container
+        .read(chatSessionRegistryProvider)
+        .scopes
+        .singleWhere((s) => s.conversation?.id == chatId);
+    final answers = <Object?>[];
+    scope.container
+        .read(openWebUiLivePromptProvider.notifier)
+        .handleSocketRequest(
+          conversationId: chatId,
+          type: 'confirmation',
+          data: const {'title': 'Sweep the loft?', 'message': ''},
+          acknowledge: answers.add,
+        );
+    final offered = ChatPromptState.fromJson(
+      (await hears(prompted(chatId, (p) => p != null))).payload,
+    ).prompt!;
+
+    await openInApp(chatId);
+    await openInApp('chat-cellar', show: false);
+
+    check(prompts.current(chatId)?.id).equals(offered.id);
+    final decided = await prompts.decide(
+      ChatPromptDecision(chatId: chatId, promptId: offered.id, approved: true),
+    );
+    check(decided.accepted).isTrue();
+    check(answers).deepEquals(<Object?>[true]);
+  });
+
+  test('a saved prompt is offered before a live one, and the live one once '
+      'the saved one is answered', () async {
+    const chatId = 'chat-shelf';
+    seed(chatId, asking: true);
+    await openInApp(chatId);
+    final saved = ChatPromptState.fromJson(
+      (await hears(prompted(chatId, (p) => p != null))).payload,
+    ).prompt!;
+    final answers = <Object?>[];
+    confirmationIn(chatId, answers);
+    // The app's page shows the saved one first.
+    check(prompts.current(chatId)?.id).equals(saved.id);
+
+    await prompts.decide(
+      ChatPromptDecision(chatId: chatId, promptId: saved.id, approved: true),
+    );
+    final stored = owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
+    final answer =
+        (stored['history'] as Map<String, dynamic>)['messages']['a-shelf']
+            as Map<String, dynamic>;
+    (answer['output'] as List).first
+      ..['status'] = 'queued'
+      ..['approved'] = true;
+    final live = ChatPromptState.fromJson(
+      (await hears(
+        prompted(chatId, (p) => p?.kind == ChatPromptKind.confirmation),
+      )).payload,
+    ).prompt!;
+    check(live.title).equals('Empty the bin?');
+    await hears(
+      (e) =>
+          (e.event == ConduitEvents.turnCompleted ||
+              e.event == ConduitEvents.turnFailed) &&
+          e.payload['messageId'] == 'a-shelf',
+    );
+    final decided = await prompts.decide(
+      ChatPromptDecision(chatId: chatId, promptId: live.id, approved: false),
+    );
+    check(decided.accepted).isTrue();
+    check(answers).deepEquals(<Object?>[false]);
   });
 
   test('nothing is answered when the window goes', () async {

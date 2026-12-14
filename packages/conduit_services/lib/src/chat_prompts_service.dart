@@ -58,16 +58,21 @@ final class ChatPromptsService {
   /// The prompt [chatId] has now, if any.
   ChatPromptDto? current(String chatId) => _held[chatId]?.dto;
 
+  /// Whether [chatId]'s prompt is one saved in an answer.
+  bool holdsStored(String chatId) => _held[chatId]?.stored != null;
+
   /// A prompt raised over the socket in [chatId]: [onAnswer] takes an
   /// `askUser` prompt's answers in Open WebUI's shape, [onDecide] the
   /// decision on the others (or that the questions were declined),
   /// [onElicit] an MCP server's request's answer in Open WebUI's shape.
+  /// [by] is the session that offers it ([withdrawBy]).
   void offerLive(
     String chatId,
     OpenWebUiComposerPrompt prompt, {
     required void Function(Map<String, dynamic> answers) onAnswer,
     required void Function(bool approved) onDecide,
     void Function(Map<String, dynamic> response)? onElicit,
+    Object? by,
   }) {
     _hold(
       chatId,
@@ -81,12 +86,17 @@ final class ChatPromptsService {
         onAnswer: onAnswer,
         onDecide: onDecide,
         onElicit: onElicit,
+        by: by,
       ),
     );
   }
 
   /// A prompt the server saved in [chatId]'s answer.
-  void offerStored(String chatId, OpenWebUiPendingToolPrompt pending) {
+  void offerStored(
+    String chatId,
+    OpenWebUiPendingToolPrompt pending, {
+    Object? by,
+  }) {
     final held = _held[chatId];
     if (held != null && held.prompt.identity == pending.prompt.identity) {
       return;
@@ -97,16 +107,31 @@ final class ChatPromptsService {
         prompt: pending.prompt,
         dto: _dto(chatId, pending.prompt),
         stored: pending,
+        by: by,
       ),
     );
   }
 
-  /// The prompt saved in [chatId] as a chat followed as it changes now has
-  /// it ([pending]), or none: offered once, and its card goes once the chat
-  /// no longer has it (answered there, or on another device).
-  void followStored(String chatId, OpenWebUiPendingToolPrompt? pending) {
-    if (pending != null) return offerStored(chatId, pending);
-    if (_held[chatId]?.stored case final stored?) {
+  /// The prompt saved in [chatId] as the chat [by] follows now has it
+  /// ([pending]), or none: offered once, and its card goes once the chat
+  /// no longer has it (answered there, or on another device). A prompt
+  /// another session offered is left as it is; one a read found
+  /// ([get]) is nobody's, and follows the chat.
+  void followStored(
+    String chatId,
+    OpenWebUiPendingToolPrompt? pending, {
+    required Object by,
+  }) {
+    final held = _held[chatId];
+    if (held != null && held.by != null && !identical(held.by, by)) return;
+    if (pending != null) {
+      if (held != null && held.prompt.identity == pending.prompt.identity) {
+        _held[chatId] = held.copyWith(dto: held.dto, by: by);
+        return;
+      }
+      return offerStored(chatId, pending, by: by);
+    }
+    if (held?.stored case final stored?) {
       withdraw(chatId, stored.prompt.identity);
     }
   }
@@ -120,9 +145,13 @@ final class ChatPromptsService {
     _publish(chatId);
   }
 
-  /// Whatever [chatId] has goes: it can no longer be answered from here.
-  void withdrawAny(String chatId) {
-    if (_held.remove(chatId) != null) _publish(chatId);
+  /// The prompt [by] offered in [chatId] goes: it can no longer be answered
+  /// through it. Another session's stays.
+  void withdrawBy(String chatId, Object by) {
+    final held = _held[chatId];
+    if (held == null || !identical(held.by, by)) return;
+    _held.remove(chatId);
+    _publish(chatId);
   }
 
   /// A chat's id changed under its prompt (a new chat saved by the server).
@@ -465,6 +494,7 @@ final class _Held {
     this.onAnswer,
     this.onDecide,
     this.onElicit,
+    this.by,
   });
 
   final OpenWebUiComposerPrompt prompt;
@@ -476,15 +506,19 @@ final class _Held {
   final void Function(bool approved)? onDecide;
   final void Function(Map<String, dynamic> response)? onElicit;
 
+  /// The session that offered it; null for one a read found.
+  final Object? by;
+
   /// Its answer is on its way to the server.
   bool resolving = false;
 
-  _Held copyWith({required ChatPromptDto dto}) => _Held(
+  _Held copyWith({required ChatPromptDto dto, Object? by}) => _Held(
     prompt: prompt,
     dto: dto,
     stored: stored,
     onAnswer: onAnswer,
     onDecide: onDecide,
     onElicit: onElicit,
+    by: by ?? this.by,
   )..resolving = resolving;
 }
