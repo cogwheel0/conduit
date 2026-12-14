@@ -219,6 +219,31 @@ final class FormulaRendererTests: XCTestCase {
     XCTAssertEqual(renderer.rendered, 1)
   }
 
+  /// At the largest text size (58 points an em on a 3× screen) a wide
+  /// formula that draws at the default size is drawn at fewer pixels a
+  /// point, within 4,096 on a side, at the size asked; one too wide even
+  /// at one pixel a point fails.
+  func testAWideFormulaAtTheLargestTextSizeIsDrawnAtFewerPixels() async throws {
+    let renderer = try renderer()
+    defer { renderer.drop() }
+    let terms = (1...18).map { "a_{\($0)} x^{\($0)}" }.joined(separator: " + ")
+    let large = FormulaRenderer.Key(tex: "P(x) = \(terms)", size: 58.3, scale: 3, color: "rgba(10,20,30,1)")
+    guard case .picture(let picture) = await renderer.render(large) else {
+      return XCTFail("the wide formula is not drawn at the largest text size")
+    }
+    XCTAssertLessThan(picture.scale, 3)
+    XCTAssertGreaterThanOrEqual(picture.scale, 1)
+    XCTAssertLessThanOrEqual(picture.width * picture.scale, 4_096)
+    var normal = large
+    normal.size = 18.7
+    guard case .picture(let small) = await renderer.render(normal) else { return XCTFail("not drawn at default") }
+    XCTAssertEqual(picture.width / small.width, 58.3 / 18.7, accuracy: 0.05)
+    let longest = (1...200).map { "a_{\($0)} x^{\($0)}" }.joined(separator: " + ")
+    let tooWide = FormulaRenderer.Key(tex: longest, size: 58.3, scale: 3, color: "rgba(10,20,30,1)")
+    let outcome = await renderer.render(tooWide)
+    XCTAssertEqual(outcome, .failed)
+  }
+
   /// A source that would be markup or script, were it built into the page,
   /// is only ever a formula's text: nothing in it runs.
   func testASourceIsDataNotScript() async throws {

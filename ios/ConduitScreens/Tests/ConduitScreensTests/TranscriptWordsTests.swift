@@ -50,6 +50,20 @@ final class TranscriptWordsTests: XCTestCase {
       "First the moon.")
   }
 
+  /// A diagram or display formula drawn as a picture is said by its own
+  /// element: the message says its name in place of its source. One shown
+  /// as its source is said as its source.
+  func testADrawnDiagramOrFormulaIsNamedNotRead() {
+    let chunk = item(
+      "a1/p1/c0", "a1",
+      .chunk("Ferry route:\n\n```mermaid\ngraph LR; Dock --> Isle\n```\n\n$$a^2 + b^2$$\n\nDone.", settled: true))
+    let drawn = words.spoken(
+      chunk, header: nil, leads: false, held: false, style: .standard, drawn: { $0 == 1 || $0 == 2 })
+    XCTAssertEqual(drawn, "Ferry route:\n\nDiagram\n\nFormula\n\nDone.")
+    let source = words.spoken(chunk, header: nil, leads: false, held: false, style: .standard)
+    XCTAssertEqual(source, "Ferry route:\n\ngraph LR; Dock --> Isle\n\na^2 + b^2\n\nDone.")
+  }
+
   func testAQuestionOfFilesAloneIsHeardByItsFiles() {
     let words = TranscriptWords(ConduitStrings(languageTag: "en"))
     let files = [ChatFileDto(name: "shore.png", image: true), ChatFileDto(name: "tides.pdf")]

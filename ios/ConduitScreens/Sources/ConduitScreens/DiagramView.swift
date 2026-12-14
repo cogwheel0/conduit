@@ -64,6 +64,8 @@
     func show(
       _ code: String, strings: ConduitStrings?, scenes: DiagramScenes?, settled: Bool, onAside: (() -> Void)?
     ) {
+      // Another diagram in a reused view starts at its leading edge.
+      if code != self.code { scroll.contentOffset = .zero }
       self.code = code
       self.strings = strings
       shownWith = (scenes, settled, onAside)
@@ -115,6 +117,9 @@
       box.show(title: "", text: "")
     }
 
+    /// Whether it shows its picture, not its code.
+    var drawn: Bool { shown != nil && !scroll.isHidden }
+
     func height(for width: CGFloat) -> CGFloat {
       if let shown, case .picture(let scale, _) = fit(shown.scene, width: width) {
         return ceil(CGFloat(shown.scene.height) * scale + Self.padding * 2)
@@ -154,9 +159,11 @@
       // scene kept for a width it fits. The standard page only when it fits
       // at no width the page can have here.
       let scale: CGFloat
+      let density: CGFloat
       switch fit(shown.scene, width: bounds.width) {
-      case .picture(let fitted, _):
+      case .picture(let fitted, let raster):
         scale = fitted
+        density = raster.density
         if !box.isHidden {
           box.isHidden = true
           scroll.isHidden = false
@@ -177,7 +184,9 @@
         }
         return
       }
-      let image = shown.scale == scale ? shown.image : paint(shown.scene, scale: scale)
+      let image =
+        shown.scale == scale && shown.image.scale == density
+        ? shown.image : paint(shown.scene, scale: scale, density: density)
       if picture.image !== image { picture.image = image }
       self.shown?.image = image
       self.shown?.scale = scale
@@ -196,12 +205,15 @@
       setNeedsLayout()
     }
 
-    private func paint(_ scene: DiagramSceneDto, scale: CGFloat) -> UIImage {
+    /// At `density` pixels a point: the screen's, or fewer for a diagram
+    /// too large to draw at the screen's (`DiagramPainter.raster`).
+    private func paint(_ scene: DiagramSceneDto, scale: CGFloat, density: CGFloat) -> UIImage {
       let dark = traitCollection.userInterfaceStyle == .dark
-      let name = "\(dark) \(scale) \(traitCollection.displayScale) \(code)" as NSString
+      let name = "\(dark) \(scale) \(density) \(code)" as NSString
       if let image = Self.images.object(forKey: name) { return image }
       let size = CGSize(width: CGFloat(scene.width) * scale, height: CGFloat(scene.height) * scale)
       let format = UIGraphicsImageRendererFormat(for: traitCollection)
+      format.scale = density
       // On the page's own background, with no panel of its own: Mermaid's
       // light theme paints white, its dark theme nothing.
       var plain = scene
@@ -229,8 +241,12 @@
 
     private func updateAccessibility() {
       let name = strings?.nativeChatPageDiagram ?? "diagram"
+      // A label drawn twice in a row (a sequence diagram's participant, at
+      // its top and bottom) is said once.
       let words = shown.map { scene in
-        scene.scene.ops.compactMap { $0.kind == .text ? $0.text : nil }.joined(separator: ", ")
+        scene.scene.ops.compactMap { $0.kind == .text ? $0.text : nil }
+          .reduce(into: [String]()) { said, label in if said.last != label { said.append(label) } }
+          .joined(separator: ", ")
       }
       // Always its words: the message speaks the answer's text, where a
       // diagram is its Mermaid code, never the labels it draws.
