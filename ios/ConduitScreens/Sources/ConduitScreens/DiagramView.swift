@@ -12,7 +12,7 @@
   final class DiagramView: UIView, UIContextMenuInteractionDelegate {
     static let padding: CGFloat = 8
     /// Below this a diagram's words are too small to read: it scrolls.
-    static let minScale: CGFloat = 0.6
+    static let minScale = DiagramPainter.minScale
     private let box = CodeBox()
     private let scroll = UIScrollView()
     private let picture = UIImageView()
@@ -21,6 +21,9 @@
     private var shown: (scene: DiagramSceneDto, image: UIImage, scale: CGFloat)?
     private var asking: Task<Void, Never>?
     private var boxHeight: (width: CGFloat, height: CGFloat)?
+    /// Whether the code shown for a scene too large here offers the
+    /// standard page.
+    private var codeOffers: Bool?
     /// What it was last shown with, to show it again in the other theme.
     private var shownWith: (scenes: DiagramScenes?, settled: Bool, onAside: (() -> Void)?)?
     /// The scene came, or was refused: the chunk lays out again.
@@ -113,8 +116,8 @@
     }
 
     func height(for width: CGFloat) -> CGFloat {
-      if let shown {
-        return ceil(CGFloat(shown.scene.height) * Self.scale(shown.scene, width: width) + Self.padding * 2)
+      if let shown, case .picture(let scale, _) = fit(shown.scene, width: width) {
+        return ceil(CGFloat(shown.scene.height) * scale + Self.padding * 2)
       }
       if let boxHeight, boxHeight.width == width { return boxHeight.height }
       box.frame.size.width = width
@@ -127,9 +130,19 @@
       return height
     }
 
-    static func scale(_ scene: DiagramSceneDto, width: CGFloat) -> CGFloat {
-      guard scene.width > 0, width > 0 else { return 1 }
-      return min(1, max(minScale, width / CGFloat(scene.width)))
+    /// Picture or code for the scene at `width`: chosen each layout, since
+    /// the width changes (rotation) and a scene too large at one width may
+    /// fit at another. The core's scene is kept either way.
+    private func fit(_ scene: DiagramSceneDto, width: CGFloat) -> DiagramPainter.Fit {
+      let screen = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
+      // The page is narrowest across the screen's shorter side, less the
+      // margins it has now.
+      let margins = max(0, (window?.bounds.width ?? width) - width)
+      let screenSize = window?.screen.bounds.size ?? CGSize(width: width, height: width)
+      let narrowest = min(width, min(screenSize.width, screenSize.height) - margins)
+      return DiagramPainter.fit(
+        scene: CGSize(width: scene.width, height: scene.height), width: width, narrowest: max(1, narrowest),
+        screen: screen)
     }
 
     override func layoutSubviews() {
@@ -137,15 +150,31 @@
       box.frame = bounds
       scroll.frame = bounds
       guard let shown, bounds.width > 0 else { return }
-      let scale = Self.scale(shown.scene, width: bounds.width)
-      // Too large to draw (model-made sizes): its code, as a refused one.
-      guard
-        DiagramPainter.raster(
-          scene: CGSize(width: shown.scene.width, height: shown.scene.height), scale: scale,
-          screen: traitCollection.displayScale > 0 ? traitCollection.displayScale : 3) != nil
-      else {
-        showCode(refused: true, onAside: shownWith?.onAside)
-        onLanded?()
+      // Too large to draw at this width (model-made sizes): its code, the
+      // scene kept for a width it fits. The standard page only when it fits
+      // at no width the page can have here.
+      let scale: CGFloat
+      switch fit(shown.scene, width: bounds.width) {
+      case .picture(let fitted, _):
+        scale = fitted
+        if !box.isHidden {
+          box.isHidden = true
+          scroll.isHidden = false
+          onLanded?()
+        }
+      case .code(let offersStandardPage):
+        if box.isHidden || codeOffers != offersStandardPage {
+          codeOffers = offersStandardPage
+          box.isHidden = false
+          scroll.isHidden = true
+          picture.image = nil
+          box.show(
+            title: strings?.nativeChatPageDiagram ?? "diagram", text: code, copy: strings?.copy,
+            aside: offersStandardPage ? strings?.nativeChatPageStepAside : nil,
+            onAside: offersStandardPage ? shownWith?.onAside : nil)
+          boxHeight = nil
+          onLanded?()
+        }
         return
       }
       let image = shown.scale == scale ? shown.image : paint(shown.scene, scale: scale)

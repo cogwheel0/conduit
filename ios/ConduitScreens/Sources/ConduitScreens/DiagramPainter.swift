@@ -48,6 +48,36 @@ enum DiagramPainter {
     return CGSize(width: ceil(width), height: ceil(height))
   }
 
+  /// The smallest a diagram is drawn: below this its words are too small
+  /// to read, and it scrolls sideways instead.
+  static let minScale: CGFloat = 0.6
+
+  /// How a scene the core drew is shown at a width.
+  enum Fit: Equatable {
+    /// Drawn at `scale`, a picture of `pixels`.
+    case picture(scale: CGFloat, pixels: CGSize)
+    /// Too large at this width: its code. The standard page is offered only
+    /// when it fits at no width the page can have here (rotating or a
+    /// narrower page would otherwise bring the picture back).
+    case code(offersStandardPage: Bool)
+  }
+
+  /// The scale for `scene` at `width`: to fit, never larger, never below
+  /// `minScale`.
+  static func scale(scene: CGSize, width: CGFloat) -> CGFloat {
+    guard scene.width > 0, width > 0 else { return 1 }
+    return min(1, max(minScale, width / scene.width))
+  }
+
+  /// Picture or code for `scene` at `width`, decided each layout, with
+  /// `narrowest` the narrowest the page can be on this device.
+  static func fit(scene: CGSize, width: CGFloat, narrowest: CGFloat, screen: CGFloat) -> Fit {
+    let size = scale(scene: scene, width: width)
+    if let pixels = raster(scene: scene, scale: size, screen: screen) { return .picture(scale: size, pixels: pixels) }
+    let smallest = scale(scene: scene, width: min(width, narrowest))
+    return .code(offersStandardPage: raster(scene: scene, scale: smallest, screen: screen) == nil)
+  }
+
   /// `0xAARRGGBB` as a colour.
   static func color(_ argb: Int) -> CGColor {
     let value = UInt32(truncatingIfNeeded: argb)

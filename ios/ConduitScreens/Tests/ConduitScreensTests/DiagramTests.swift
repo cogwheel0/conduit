@@ -132,6 +132,25 @@ final class DiagramPainterTests: XCTestCase {
     XCTAssertNil(DiagramPainter.raster(scene: CGSize(width: CGFloat.infinity, height: 10), scale: 1, screen: 3))
   }
 
+  /// Picture or code is chosen for the width each time: an 800 × 600 scene
+  /// is too large at a landscape width on a 3× screen, and draws again in
+  /// portrait; one too large at every width offers the standard page.
+  func testADiagramIsFittedToTheWidthItHas() {
+    let scene = CGSize(width: 800, height: 600)
+    XCTAssertEqual(
+      DiagramPainter.fit(scene: scene, width: 800, narrowest: 393, screen: 3), .code(offersStandardPage: false))
+    XCTAssertEqual(
+      DiagramPainter.fit(scene: scene, width: 393, narrowest: 393, screen: 3),
+      .picture(scale: 0.6, pixels: CGSize(width: 1_440, height: 1_080)))
+    XCTAssertEqual(
+      DiagramPainter.fit(scene: CGSize(width: 300, height: 200), width: 393, narrowest: 393, screen: 3),
+      .picture(scale: 1, pixels: CGSize(width: 900, height: 600)))
+    // A long unbroken label: too wide even at the smallest scale.
+    XCTAssertEqual(
+      DiagramPainter.fit(scene: CGSize(width: 3_000, height: 200), width: 393, narrowest: 393, screen: 3),
+      .code(offersStandardPage: true))
+  }
+
   /// A label keeps the lines the core gave it: wrapped only between words,
   /// never inside one, and smaller rather than wrapped or clipped when the
   /// real font is wider than the core's measure. Widths here are ten points

@@ -4,9 +4,10 @@ import Foundation
 /// The scenes of the page's Mermaid diagrams, laid out by the core
 /// (`diagrams.render`): one call per source and theme, kept for the page's
 /// life. A diagram the core refuses (a syntax error, a kind it does not
-/// draw, too large, too slow) is remembered as refused and not asked again;
-/// one that could not be asked (no host, the connection down) is asked
-/// again when it shows again.
+/// draw, too large, too slow) is remembered as refused and not asked again
+/// while it is among the last `keptRefusals` refused; one evicted past that
+/// is asked again when it shows again, as is one that could not be asked
+/// (no host, the connection down).
 @MainActor
 final class DiagramScenes {
   struct Key: Hashable, Sendable {
