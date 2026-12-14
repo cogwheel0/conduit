@@ -60,4 +60,23 @@ final class TranscriptMarkdownTests: XCTestCase {
     let open = "```\n    ```\n$$\nh = 2\n$$\n```"
     XCTAssertEqual(split(open), ["text: " + open])
   }
+
+  /// Maths inside a sentence is shown as written, its `_` and `*` not read
+  /// as emphasis, and marked with its TeX; a price, a code span and code
+  /// are not maths.
+  func testInlineMathIsKeptAsWrittenAndMarked() throws {
+    let markdown = "Fares rose \\$5 while $a_1*b_2*c$ held, not `$x$`.\n\n    $y$ in code"
+    let segments = TranscriptMarkdown.segments(markdown, style: .standard)
+    guard case .text(let text) = try XCTUnwrap(segments.first) else { return XCTFail("no text") }
+    XCTAssertTrue(text.string.hasPrefix("Fares rose $5 while $a_1*b_2*c$ held, not $x$."), text.string)
+    var marked: [String] = []
+    text.enumerateAttribute(InlineMath.key, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+      guard let tex = value as? String else { return }
+      marked.append(tex)
+      XCTAssertEqual((text.string as NSString).substring(with: range), "$\(tex)$")
+    }
+    XCTAssertEqual(marked, ["a_1*b_2*c"])
+    let italic = text.attributes(at: (text.string as NSString).range(of: "b_2").location, effectiveRange: nil)[.font]
+    XCTAssertEqual(italic as? MarkdownFont, TranscriptMarkdown.Style.standard.body)
+  }
 }

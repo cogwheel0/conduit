@@ -43,6 +43,21 @@ final class FormulaRendererTests: XCTestCase {
     XCTAssertEqual(renderer.known(key("\\frac{a}{b} + \\sqrt{x^2}")), .picture(picture))
   }
 
+  /// Maths inside a sentence is drawn smaller than the same formula on its
+  /// own, and says where its baseline is: part above, part below.
+  func testInlineMathKnowsItsBaseline() async throws {
+    let renderer = try renderer()
+    defer { renderer.drop() }
+    var inline = key("\\frac{a}{b}")
+    inline.display = false
+    guard case .picture(let line) = await renderer.render(inline),
+      case .picture(let alone) = await renderer.render(key("\\frac{a}{b}"))
+    else { return XCTFail("no pictures") }
+    XCTAssertLessThan(line.height, alone.height)
+    XCTAssertGreaterThan(line.ascent, 0)
+    XCTAssertLessThan(line.ascent, line.height)
+  }
+
   /// TeX that MathJax cannot read fails, and is not drawn again.
   func testTeXItCannotReadFails() async throws {
     let renderer = try renderer()

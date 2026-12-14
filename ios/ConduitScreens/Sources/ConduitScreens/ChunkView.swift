@@ -157,10 +157,47 @@
         let key = key(index, width)
       else { return nil }
       if let made = layouts[key] { return made }
+      if shown.settled, let formulas = context?.formulas, Self.holdsInlineMath(text) {
+        let made = mathLayout(text, key, formulas, shown.renderer)
+        layouts[key] = made
+        return made
+      }
       let made = (shown.settled ? shown.renderer.layout(key) : nil) ?? ChunkTextLayout(text, width: width)
       if shown.settled { shown.renderer.store(made, key) }
       layouts[key] = made
       return made
+    }
+
+    // MARK: Maths inside a sentence
+
+    /// A segment with maths in a sentence, its formulas drawn as pictures
+    /// where they are made. Kept by the renderer under a key of its own once
+    /// every picture is in (a layout made ahead holds the TeX as written);
+    /// until then laid out again when a picture lands.
+    private func mathLayout(
+      _ text: NSAttributedString, _ key: SegmentKey, _ formulas: FormulaRenderer, _ renderer: ChunkRenderer
+    ) -> ChunkTextLayout {
+      let drawn = SegmentKey(chunk: key.chunk + "\u{0}maths", segment: key.segment, width: key.width, textSize: key.textSize)
+      if let kept = renderer.layout(drawn) { return kept }
+      let resolved = InlineMathPictures.resolve(text, renderer: formulas, traits: traitCollection) { [weak self] in
+        self?.layouts = [:]
+        self?.setNeedsLayout()
+      }
+      let made = ChunkTextLayout(resolved.text, width: CGFloat(key.width))
+      if resolved.complete { renderer.store(made, drawn) }
+      return made
+    }
+
+    private static func holdsInlineMath(_ text: NSAttributedString) -> Bool {
+      guard text.string.contains("$") else { return false }
+      var found = false
+      text.enumerateAttribute(InlineMath.key, in: NSRange(location: 0, length: text.length)) { value, _, stop in
+        if value != nil {
+          found = true
+          stop.pointee = true
+        }
+      }
+      return found
     }
 
     static func textSize(_ traits: UITraitCollection) -> String {
