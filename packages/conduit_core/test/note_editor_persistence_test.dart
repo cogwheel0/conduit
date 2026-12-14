@@ -536,22 +536,22 @@ void main() {
       final skipped = await state.save(
         write: NoteEditorWrite(
           pageId: kNoteMainPageId,
-          draft: (title: title, markdown: 'bud'),
+          draft: (title: title, markdown: 'petal'),
           linkBase: 'seed',
           untitled: 'Untitled',
         ),
         storedTitle: title,
         auto: true,
-        access: NoteWriteAccess.allowed,
+        access: NoteWriteAccess.denied,
         currentSession: () => true,
         currentPage: () => true,
         readDraft: () => draft,
-        persist: (_) async => fail('unchanged save should not persist'),
+        persist: (_) async => fail('blocked save should not persist'),
         accept: (_) {},
         readStored: () async => null,
         missing: (_) {},
       );
-      expect(skipped, NoteSaveResult.unchanged);
+      expect(skipped, NoteSaveResult.blocked);
       expect(state.isSaving, isTrue);
 
       gates['leaf']!.complete();
@@ -559,6 +559,92 @@ void main() {
       expect(state.isSaving, isFalse);
     },
   );
+
+  for (final autosaveBeforeLeave in [true, false]) {
+    test(
+      'restoring earlier text while a save is in flight and leaving writes the restored text '
+      '(${autosaveBeforeLeave ? "after autosave" : "directly on leave"})',
+      () async {
+        final state = NoteEditorPersistence()
+          ..dirty = true
+          ..savedMarkdown = 'A';
+        var draft = (title: title, markdown: 'B');
+        var storedText = 'A';
+        final releaseB = Completer<void>();
+
+        NoteEditorWrite snapshot() => NoteEditorWrite(
+          pageId: kNoteMainPageId,
+          draft: draft,
+          linkBase: state.savedMarkdown,
+          untitled: 'Untitled',
+        );
+
+        Future<NoteSaveResult> autoSave() => state.save(
+          write: snapshot(),
+          storedTitle: title,
+          auto: true,
+          access: NoteWriteAccess.allowed,
+          currentSession: () => true,
+          currentPage: () => true,
+          readDraft: () => draft,
+          persist: (write) async {
+            if (write.draft.markdown == 'B') {
+              await releaseB.future;
+            }
+            storedText = write.draft.markdown;
+            return note;
+          },
+          accept: (_) {},
+          readStored: () async => null,
+          missing: (_) {},
+        );
+
+        // Save of B starts and stays in flight.
+        final savingB = autoSave();
+        await pumpEventQueue();
+
+        // User restores the original text A while B is still in flight.
+        draft = (title: title, markdown: 'A');
+        Future<NoteSaveResult>? autosaveA;
+        if (autosaveBeforeLeave) {
+          autosaveA = autoSave();
+        }
+
+        // User leaves the editor while B is still in flight.
+        var left = false;
+        final leaving = state
+            .flush(
+              open: () => true,
+              unsavedText: () => state.unsaved(snapshot(), title),
+              save: () async {
+                await autoSave();
+              },
+              retry: () => fail('should save restored text before leaving'),
+            )
+            .then((value) {
+              left = value;
+              return value;
+            });
+
+        await pumpEventQueue();
+        expect(
+          left,
+          isFalse,
+          reason: 'cannot leave while the in-flight save of B has not settled',
+        );
+
+        releaseB.complete();
+        expect(await savingB, NoteSaveResult.saved);
+        if (autosaveA != null) {
+          expect(await autosaveA, NoteSaveResult.saved);
+        }
+        expect(await leaving, isTrue);
+        expect(storedText, 'A');
+        expect(state.savedMarkdown, 'A');
+        expect(state.dirty, isFalse);
+      },
+    );
+  }
 
   test('debounce, recovery retry and discard', () {
     for (final row in rows('debounce')) {
