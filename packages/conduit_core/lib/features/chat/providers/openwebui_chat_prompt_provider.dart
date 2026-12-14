@@ -42,7 +42,8 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   OpenWebUiComposerPromptKind? _pendingKind;
 
   /// Open WebUI's id for the request held (`interaction_id`), which the
-  /// server's end of it names.
+  /// server's end of it names; for one from an Open WebUI older than those
+  /// ids, a key of our own, which only the socket going ends.
   String? _interaction;
 
   /// Stops listening for the end of the request held on the socket it came
@@ -244,8 +245,8 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       expiresAt: clock.now().add(wait),
     );
     _timeout = Timer(wait, cancel);
-    final id = data['interaction_id'];
-    if (id is! String) return;
+    final named = data['interaction_id'];
+    final id = named is String ? named : 'conduit:${prompt.identity}';
     _interaction = id;
     if (socket == null) return;
     // A socket being replaced ends it from inside the build that replaces

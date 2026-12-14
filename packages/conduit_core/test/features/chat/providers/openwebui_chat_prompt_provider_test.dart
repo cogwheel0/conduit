@@ -278,6 +278,13 @@ void main() {
             {..._questionData(), 'interaction_id': 'i-1'},
             false,
           ),
+          (
+            // As an Open WebUI older than its interaction ids sends it.
+            'a legacy confirmation with no id',
+            'confirmation',
+            {'title': 'Continue?', 'message': 'Run the tool?'},
+            false,
+          ),
         ]) {
       test('$label ends without an answer when its socket is replaced, as '
           'nothing could carry one any more', () async {
