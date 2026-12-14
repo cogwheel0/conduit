@@ -14,6 +14,10 @@ import 'package:conduit_core/features/web_search/models/web_search_preferences.d
 import 'package:conduit_core/models/animation_settings.dart';
 import 'package:conduit_ddgs/conduit_ddgs.dart' show SafeSearch;
 
+import 'tts_speed.dart';
+
+export 'tts_speed.dart';
+
 part 'settings_service.g.dart';
 
 /// Speech-to-text preference selection.
@@ -953,28 +957,6 @@ const messageActionIds = <String>[
 const defaultInlineMessageActions = ['copy', 'tts', 'regenerate'];
 
 /// Data class for app settings
-/// The speech speeds offered, as multiples of the voice's own pace.
-const List<double> ttsSpeedPresets = [
-  0.25,
-  0.5,
-  0.75,
-  1.0,
-  1.25,
-  1.5,
-  1.75,
-  2.0,
-];
-
-/// The offered speed nearest [speed], the faster one when two are as near.
-double nearestTtsSpeed(double speed) => ttsSpeedPresets.reduce(
-  (best, next) => (next - speed).abs() <= (best - speed).abs() ? next : best,
-);
-
-/// The speed for the device engine [rate] an older install saved, where 0.5
-/// was the voice's own pace; the voice's own pace when none was saved.
-double ttsSpeedFromLegacyRate(double? rate) =>
-    rate == null ? 1.0 : nearestTtsSpeed(rate * 2);
-
 class AppSettings {
   final bool reduceMotion;
   final double animationSpeed;
