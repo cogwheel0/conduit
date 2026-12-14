@@ -77,17 +77,27 @@ void main() {
           'data': <String, dynamic>{'type': type, 'data': data},
         }, asks ? acked.add : null);
 
-    // The send buffers what comes before its stream attaches: a form, a
-    // question and a confirmation the server asks this connection, and the
+    // The send buffers what comes before its stream attaches: a form, two
+    // questions and a confirmation the server asks this connection, large
+    // enough together to nearly fill the buffer (2 MiB a send), and the
     // answer's text.
+    // About 480 KB each, as the buffer counts two bytes a character.
+    final long = 'b' * 240000;
     service.startBuffering('chat-1', messageId: 'answer-1');
     arrives('request:elicitation', <String, dynamic>{
       'mode': 'form',
-      'message': 'Pick one',
+      'message': long,
       'interaction_id': 'i-1',
     });
-    arrives('request:user_input', <String, dynamic>{'interaction_id': 'i-2'});
-    arrives('confirmation', <String, dynamic>{'title': 'Go?'});
+    arrives('request:user_input', <String, dynamic>{
+      'interaction_id': 'i-2',
+      'note': long,
+    });
+    arrives('request:user_input', <String, dynamic>{
+      'interaction_id': 'i-3',
+      'note': long,
+    });
+    arrives('confirmation', <String, dynamic>{'title': 'Go?', 'message': long});
     arrives('chat:completion', <String, dynamic>{
       'content': 'Checking the berths.',
     }, asks: false);
@@ -95,6 +105,9 @@ void main() {
     sockets.single
       ..connected = false
       ..emitReserved('disconnect', 'transport close');
+    // More of the answer's text: it fits only once the dropped requests'
+    // room is given back.
+    arrives('chat:completion', <String, dynamic>{'content': long}, asks: false);
 
     final replayed = <String>[];
     service.addChatEventHandler(
@@ -105,7 +118,7 @@ void main() {
           replayed.add((event['data'] as Map)['type'] as String),
     );
 
-    check(replayed).deepEquals(['chat:completion']);
+    check(replayed).deepEquals(['chat:completion', 'chat:completion']);
     check(acked).isEmpty();
   });
 }

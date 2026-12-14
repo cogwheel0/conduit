@@ -50,7 +50,20 @@ extension _SocketForms on SocketService {
   /// dropped; the rest of the buffer stays for the stream to replay.
   void _endAllInteractions() {
     for (final scope in _bufferScopes) {
-      scope.events.removeWhere((event) => event.$2 != null);
+      scope.events.removeWhere((event) {
+        if (event.$2 == null) return false;
+        // Its room back: an event admitted is within the per-event bound,
+        // so this is what it was counted as.
+        scope.estimatedBytes = math.max(
+          0,
+          scope.estimatedBytes -
+              _estimateRetainedPayloadBytes(
+                event.$1,
+                stopAfter: SocketService.maxBufferedEventBytes,
+              ),
+        );
+        return true;
+      });
     }
     final waiting = [for (final ends in _interactionEnds.values) ...ends];
     _interactionEnds.clear();
