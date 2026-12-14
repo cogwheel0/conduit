@@ -91,6 +91,32 @@ final class DiagramPainterTests: XCTestCase {
     }
   }
 
+  /// A label keeps the lines the core gave it: wrapped only between words,
+  /// never inside one, and smaller rather than wrapped or clipped when the
+  /// real font is wider than the core's measure. Widths here are ten points
+  /// a character at size 10.
+  func testALabelKeepsItsLinesAndShrinksToFit() {
+    let width: (String) -> Double = { Double($0.count) * 10 }
+    // One line in the core's box, a little too narrow for "Question".
+    let question = DiagramPainter.label("Question", box: CGSize(width: 70, height: 12), size: 10, width: width)
+    XCTAssertEqual(question.lines, ["Question"])
+    XCTAssertEqual(question.size, 70.0 / 80.0 * 10, accuracy: 0.01)
+    // Two words on one line stay on one line.
+    let model = DiagramPainter.label("Fake model", box: CGSize(width: 90, height: 12), size: 10, width: width)
+    XCTAssertEqual(model.lines, ["Fake model"])
+    XCTAssertLessThan(model.size, 10)
+    // Two lines in the box: wrapped between words, at full size.
+    let two = DiagramPainter.label("Harbour ferry", box: CGSize(width: 80, height: 24), size: 10, width: width)
+    XCTAssertEqual(two.lines, ["Harbour", "ferry"])
+    XCTAssertEqual(two.size, 10)
+    // A line break the core kept is kept.
+    let broken = DiagramPainter.label("Tide\nTable", box: CGSize(width: 60, height: 24), size: 10, width: width)
+    XCTAssertEqual(broken.lines, ["Tide", "Table"])
+    // Never larger than given.
+    let small = DiagramPainter.label("Dock", box: CGSize(width: 400, height: 12), size: 10, width: width)
+    XCTAssertEqual(small.size, 10)
+  }
+
   /// A scene's background, box, ellipse, line and text land where it says,
   /// in the colours it gives.
   func testASceneIsPaintedWhereItSays() throws {

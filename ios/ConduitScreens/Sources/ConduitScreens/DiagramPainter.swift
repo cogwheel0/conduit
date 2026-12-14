@@ -119,53 +119,102 @@ enum DiagramPainter {
     }
   }
 
+  /// A label's lines and size: the lines the core gave it (its line
+  /// breaks, else as many lines as its box is tall), wrapped only between
+  /// words, at `size`, or smaller when the real font is wider than the
+  /// core's measure. Never larger, never broken inside a word. `width` is a
+  /// line's width at `size`.
+  static func label(
+    _ text: String, box: CGSize, size: Double, width: (String) -> Double
+  ) -> (lines: [String], size: Double) {
+    let paragraphs = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    let lineHeight = size * 1.2
+    let fits = max(paragraphs.count, Int((Double(box.height) / lineHeight).rounded()))
+    let boxWidth = Double(box.width)
+    var scale = 1.0
+    var lines = paragraphs
+    for _ in 0..<12 {
+      lines = paragraphs.flatMap { wrap($0, width: boxWidth / scale, measure: width) }
+      let widest = lines.map(width).max() ?? 0
+      if lines.count <= fits, widest * scale <= boxWidth + 0.5 { break }
+      // Too wide for one word, or more lines than the box holds: smaller.
+      let next = lines.count > fits ? scale * 0.92 : min(scale * 0.98, boxWidth / max(widest, 1))
+      scale = max(next, 0.4)
+      if scale == 0.4 { break }
+    }
+    return (lines, size * scale)
+  }
+
+  /// `paragraph` in lines no wider than `width`, broken between words only.
+  private static func wrap(_ paragraph: String, width: Double, measure: (String) -> Double) -> [String] {
+    var lines: [String] = []
+    var line = ""
+    for word in paragraph.split(separator: " ") {
+      let candidate = line.isEmpty ? String(word) : "\(line) \(word)"
+      if !line.isEmpty, measure(candidate) > width {
+        lines.append(line)
+        line = String(word)
+      } else {
+        line = candidate
+      }
+    }
+    lines.append(line)
+    return lines
+  }
+
   private static func text(_ op: DiagramOpDto, in context: CGContext) {
     guard let words = op.text, !words.isEmpty, let fill = op.fill else { return }
     let box = CGRect(x: op.x ?? 0, y: op.y ?? 0, width: op.width ?? 0, height: op.height ?? 0)
     guard box.width > 0 else { return }
-    let size = CGFloat(op.fontSize ?? 14)
-    var traits: CTFontSymbolicTraits = []
-    if (op.fontWeight ?? 400) >= 600 { traits.insert(.traitBold) }
-    if op.italic { traits.insert(.traitItalic) }
-    let base = CTFontCreateUIFontForLanguage(.system, size, nil) ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
-    let font = CTFontCreateCopyWithSymbolicTraits(base, size, nil, traits, traits) ?? base
-    var alignment: CTTextAlignment =
-      switch op.align ?? .center {
-      case .left: .left
-      case .right: .right
-      case .center, .unknown: .center
+    let given = CGFloat(op.fontSize ?? 14)
+    func font(_ size: CGFloat) -> CTFont {
+      var traits: CTFontSymbolicTraits = []
+      if (op.fontWeight ?? 400) >= 600 { traits.insert(.traitBold) }
+      if op.italic { traits.insert(.traitItalic) }
+      let base = CTFontCreateUIFontForLanguage(.system, size, nil) ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
+      return CTFontCreateCopyWithSymbolicTraits(base, size, nil, traits, traits) ?? base
+    }
+    func attributed(_ string: String, _ size: CGFloat) -> NSAttributedString {
+      var attributes: [NSAttributedString.Key: Any] = [
+        NSAttributedString.Key(kCTFontAttributeName as String): font(size),
+        NSAttributedString.Key(kCTForegroundColorAttributeName as String): color(fill),
+      ]
+      if op.underline {
+        attributes[NSAttributedString.Key(kCTUnderlineStyleAttributeName as String)] = CTUnderlineStyle.single.rawValue
       }
-    let paragraph = withUnsafeMutablePointer(to: &alignment) { pointer in
-      var setting = CTParagraphStyleSetting(
-        spec: .alignment, valueSize: MemoryLayout<CTTextAlignment>.size, value: UnsafeRawPointer(pointer))
-      return CTParagraphStyleCreate(&setting, 1)
+      return NSAttributedString(string: string, attributes: attributes)
     }
-    var attributes: [NSAttributedString.Key: Any] = [
-      NSAttributedString.Key(kCTFontAttributeName as String): font,
-      NSAttributedString.Key(kCTForegroundColorAttributeName as String): color(fill),
-      NSAttributedString.Key(kCTParagraphStyleAttributeName as String): paragraph,
-    ]
-    if op.underline {
-      attributes[NSAttributedString.Key(kCTUnderlineStyleAttributeName as String)] = CTUnderlineStyle.single.rawValue
+    let laid = label(words, box: box.size, size: Double(given)) { line in
+      Double(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(attributed(line, given)), nil, nil, nil))
     }
-    let string = NSAttributedString(string: words, attributes: attributes)
-    let setter = CTFramesetterCreateWithAttributedString(string)
-    let fitted = CTFramesetterSuggestFrameSizeWithConstraints(
-      setter, CFRange(location: 0, length: 0), nil, CGSize(width: box.width, height: .greatestFiniteMagnitude), nil)
-    // Centred in its box's height; Core Text draws y up, so the frame is
-    // drawn flipped about its own middle.
-    let frameBox = CGRect(
-      x: box.minX, y: box.midY - fitted.height / 2, width: box.width, height: ceil(fitted.height))
-    let frame = CTFramesetterCreateFrame(setter, CFRange(location: 0, length: 0), CGPath(rect: frameBox, transform: nil), nil)
+    let size = CGFloat(laid.size)
+    let lineHeight = size * 1.2
     if let degrees = op.rotation, degrees != 0 {
       context.translateBy(x: box.midX, y: box.midY)
       context.rotate(by: CGFloat(degrees) * .pi / 180)
       context.translateBy(x: -box.midX, y: -box.midY)
     }
-    context.translateBy(x: 0, y: frameBox.midY)
-    context.scaleBy(x: 1, y: -1)
-    context.translateBy(x: 0, y: -frameBox.midY)
-    context.textMatrix = .identity
-    CTFrameDraw(frame, context)
+    var top = box.midY - lineHeight * CGFloat(laid.lines.count) / 2
+    for string in laid.lines {
+      let line = CTLineCreateWithAttributedString(attributed(string, size))
+      var ascent: CGFloat = 0
+      var descent: CGFloat = 0
+      let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
+      let x: CGFloat =
+        switch op.align ?? .center {
+        case .left: box.minX
+        case .right: box.maxX - width
+        case .center, .unknown: box.midX - width / 2
+        }
+      // Core Text draws y up: each line is drawn flipped about its baseline.
+      let baseline = top + (lineHeight + ascent - descent) / 2
+      context.saveGState()
+      context.translateBy(x: x, y: baseline)
+      context.scaleBy(x: 1, y: -1)
+      context.textPosition = .zero
+      CTLineDraw(line, context)
+      context.restoreGState()
+      top += lineHeight
+    }
   }
 }

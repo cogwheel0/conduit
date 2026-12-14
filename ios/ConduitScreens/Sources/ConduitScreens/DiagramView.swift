@@ -21,6 +21,8 @@
     private var shown: (scene: DiagramSceneDto, image: UIImage, scale: CGFloat)?
     private var asking: Task<Void, Never>?
     private var boxHeight: (width: CGFloat, height: CGFloat)?
+    /// What it was last shown with, to show it again in the other theme.
+    private var shownWith: (scenes: DiagramScenes?, onAside: (() -> Void)?)?
     /// The scene came, or was refused: the chunk lays out again.
     var onLanded: (() -> Void)?
     /// Whether it says what the diagram holds, or only that it is one.
@@ -55,6 +57,7 @@
     func show(_ code: String, strings: ConduitStrings?, scenes: DiagramScenes?, onAside: (() -> Void)?) {
       self.code = code
       self.strings = strings
+      shownWith = (scenes, onAside)
       asking?.cancel()
       asking = nil
       let key = DiagramScenes.Key(code: code, dark: traitCollection.userInterfaceStyle == .dark)
@@ -85,7 +88,19 @@
       }
     }
 
+    /// Light and dark are two scenes (Mermaid's two themes): a change of
+    /// look asks for the other, whenever UIKit tells this view of it.
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      guard previous?.userInterfaceStyle != traitCollection.userInterfaceStyle, !code.isEmpty,
+        let shownWith
+      else { return }
+      show(code, strings: strings, scenes: shownWith.scenes, onAside: shownWith.onAside)
+      onLanded?()
+    }
+
     func release() {
+      shownWith = nil
       asking?.cancel()
       asking = nil
       shown = nil
@@ -144,9 +159,13 @@
       if let image = Self.images.object(forKey: name) { return image }
       let size = CGSize(width: CGFloat(scene.width) * scale, height: CGFloat(scene.height) * scale)
       let format = UIGraphicsImageRendererFormat(for: traitCollection)
+      // On the page's own background, with no panel of its own: Mermaid's
+      // light theme paints white, its dark theme nothing.
+      var plain = scene
+      plain.background = nil
       let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
         context.cgContext.scaleBy(x: scale, y: scale)
-        DiagramPainter.paint(scene, in: context.cgContext)
+        DiagramPainter.paint(plain, in: context.cgContext)
       }
       let pixels = size.width * size.height * format.scale * format.scale * 4
       Self.images.setObject(image, forKey: name, cost: Int(pixels))
