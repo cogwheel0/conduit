@@ -489,7 +489,7 @@ void main() {
       ),
       authToken: 'token-lab',
       allowWebsocketUpgrade: false,
-    );
+    )..answersElicitation = true;
     addTearDown(socket.dispose);
     await openInApp(chatId);
     final answers = <Object?>[];

@@ -214,7 +214,7 @@ void main() {
           ),
           authToken: 'token-1',
           allowWebsocketUpgrade: false,
-        );
+        )..answersElicitation = true;
         addTearDown(socket.dispose);
         final container = ProviderContainer();
         addTearDown(container.dispose);
@@ -271,7 +271,7 @@ void main() {
         ),
         authToken: 'token-1',
         allowWebsocketUpgrade: false,
-      );
+      )..answersElicitation = true;
       // As `SocketServiceManager.build` replaces the socket on a new token
       // (an account's token renewed, another account) or another route to
       // the server: inside a provider's build.

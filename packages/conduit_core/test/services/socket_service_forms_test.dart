@@ -34,7 +34,7 @@ void main() {
           sockets.add(socket);
           return socket;
         },
-      );
+      )..answersElicitation = true;
       addTearDown(service.dispose);
       await service.connect();
       final ended = <String>[];
