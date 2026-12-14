@@ -20,6 +20,7 @@ import '../mappers/chat_blob_mapper.dart';
 import '../mappers/conversation_assembler.dart';
 import '../tables/chats.dart';
 import '../tables/messages.dart';
+import 'chats_dao_bulk_scope.dart';
 import 'outbox_dao.dart';
 import 'server_chat_bulk_scope.dart';
 
@@ -2697,71 +2698,13 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
 
   /// Counts what an action for [accountId] would reach and what it would
   /// discard. Reads one snapshot.
-  Future<ServerChatBulkScope> serverWideScope(String accountId) {
-    return transaction(() async {
-      final chatRows = await customSelect(
-        'SELECT id, dirty, deleted, updated_at FROM chats '
-        'WHERE $_serverWideReach',
-        variables: [Variable.withString(accountId)],
-        readsFrom: {chats},
-      ).get();
-      final opRows = await customSelect(
-        "SELECT seq, chat_id, kind, status FROM outbox_ops "
-        "WHERE kind IN ('createChat', 'updateChat', 'requestCompletion') "
-        'AND chat_id IN (SELECT id FROM chats WHERE $_serverWideReach) '
-        'ORDER BY seq',
-        variables: [Variable.withString(accountId)],
-        readsFrom: {_outboxDao.outboxOps, chats},
-      ).get();
-      final localRows = await customSelect(
-        "SELECT id FROM chats WHERE id LIKE 'local:%' AND deleted = 0 "
-        'ORDER BY id',
-        readsFrom: {chats},
-      ).get();
-
-      var serverChats = 0;
-      var pendingDeletes = 0;
-      final live = <String, String>{};
-      final unsynced = <String>{};
-      for (final row in chatRows) {
-        final id = row.read<String>('id');
-        if (row.read<bool>('deleted')) {
-          pendingDeletes++;
-          continue;
-        }
-        serverChats++;
-        live[id] = '$id@${row.read<int>('updated_at')}';
-        if (row.read<bool>('dirty')) unsynced.add(id);
-      }
-      final queued = <String>{};
-      final running = <String>{};
-      for (final row in opRows) {
-        final id = row.read<String>('chat_id');
-        if (!live.containsKey(id)) continue;
-        live[id] = '${live[id]}:${row.read<int>('seq')}';
-        if (row.read<String>('kind') == OutboxKind.requestCompletion.name) {
-          queued.add(id);
-          if (row.read<String>('status') == OutboxStatus.inFlight) {
-            running.add(id);
-          }
-        } else {
-          unsynced.add(id);
-        }
-      }
-      return ServerChatBulkScope(
-        serverChats: serverChats,
-        unsyncedEdits: unsynced.length,
-        queuedResponses: queued.length,
-        chatsWithUnsentWork: {...unsynced, ...queued}.length,
-        runningResponses: running.length,
-        pendingDeletes: pendingDeletes,
-        localOnlyChatIds: [for (final row in localRows) row.read<String>('id')],
-        unsentWork: {
-          for (final id in {...unsynced, ...queued}) live[id]!,
-        },
+  Future<ServerChatBulkScope> serverWideScope(String accountId) =>
+      readServerWideBulkScope(
+        this,
+        accountId,
+        reachSql: _serverWideReach,
+        batchSize: _bulkBatchSize,
       );
-    });
-  }
 
   /// After the server archived (or unarchived) every chat of [accountId]: sets
   /// the flag on each reached row. Dirty rows take it too, so a queued edit

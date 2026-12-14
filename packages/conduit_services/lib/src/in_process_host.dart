@@ -565,9 +565,11 @@ final class InProcessSession {
 /// A held frame is never sent after a newer state for the same answer, by
 /// any path: whatever else reaches the client for that chat, published or
 /// sent straight to the session (a catch-up), goes after what is held for
-/// it, and a frame of the same kind for the same answer replaces it. A chat
-/// the client stops watching is owed nothing held, and frames held under an
-/// id a chat leaves (`route.remap`) move to its new one.
+/// it, and a frame of the same kind for the same answer replaces it. That
+/// includes `turn.finished`, which is unscoped and names its chat only in
+/// its payload. A chat the client stops watching is owed nothing held, and
+/// frames held under an id a chat leaves (`route.remap`) move to its new
+/// one.
 final class _HeldFrames implements EventGate {
   _HeldFrames(this._session, this._events);
 
@@ -591,21 +593,34 @@ final class _HeldFrames implements EventGate {
     Map<String, dynamic> payload,
   ) => '$event $scope ${payload['messageId'] ?? ''}';
 
+  /// The chat [event] belongs to: its scope, or for an unscoped
+  /// `turn.finished` the chat its payload names.
+  static String? _chatOf(
+    String event,
+    String? scope,
+    Map<String, dynamic> payload,
+  ) => switch ((scope, payload['chatId'])) {
+    (final String scoped, _) => scoped,
+    (null, final String chat) when event == ConduitEvents.turnFinished => chat,
+    _ => null,
+  };
+
   void clear() => _held.clear();
 
   @override
   bool admit(String event, String? scope, Map<String, dynamic> payload) {
     if (_session._closed) return true;
+    final chat = _chatOf(event, scope, payload);
     if (event == ConduitEvents.routeRemap) {
       _move(payload);
-    } else if (scope != null) {
-      if (_intermediate(event) && _session._behind) {
+    } else if (chat != null) {
+      if (scope != null && _intermediate(event) && _session._behind) {
         final key = _key(event, scope, payload);
         _held.remove(key);
         _held[key] = (event: event, scope: scope, payload: payload);
         return false;
       }
-      _before(event, scope, payload);
+      _before(event, chat, payload);
     }
     _session._countAhead();
     return true;
@@ -614,7 +629,8 @@ final class _HeldFrames implements EventGate {
   @override
   void direct(String event, String? scope, Map<String, dynamic> payload) {
     if (_session._closed) return;
-    if (!_releasing && scope != null) _before(event, scope, payload);
+    final chat = _chatOf(event, scope, payload);
+    if (!_releasing && chat != null) _before(event, chat, payload);
     _session._countAhead();
   }
 
