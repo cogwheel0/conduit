@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import WebKit
 
 /// Draws display formulas as pictures with the MathJax the app already
@@ -61,6 +62,17 @@ final class FormulaRenderer: NSObject {
   static let maxPixels = 4_096
   static let keptBytes = 8 * 1024 * 1024
 
+  /// What a picture costs decoded, for the page's picture cache: its
+  /// pixels, read from the PNG's header, at four bytes each.
+  nonisolated static func decodedCost(png: Data) -> Int {
+    guard let source = CGImageSourceCreateWithData(png as CFData, nil),
+      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+      let width = properties[kCGImagePropertyPixelWidth] as? Int,
+      let height = properties[kCGImagePropertyPixelHeight] as? Int
+    else { return png.count * 4 }
+    return width * height * 4
+  }
+
   /// Where the app keeps `flutter_tex`'s MathJax, if it does.
   nonisolated static var bundledScript: URL? {
     let url = Bundle.main.bundleURL
@@ -70,6 +82,8 @@ final class FormulaRenderer: NSObject {
 
   private let script: URL?
   private let limit: Duration
+  /// Waits out `limit` (a test's own clock in a test).
+  private let sleep: @Sendable (Duration) async -> Void
   private(set) var webView: WKWebView?
   private var ready: Task<WKWebView?, Never>?
   private var loaded: CheckedContinuation<Bool, Never>?
@@ -89,9 +103,13 @@ final class FormulaRenderer: NSObject {
   /// Renders done by the web view: what a cached request does not add to.
   private(set) var rendered = 0
 
-  init(script: URL? = FormulaRenderer.bundledScript, limit: Duration = .seconds(3)) {
+  init(
+    script: URL? = FormulaRenderer.bundledScript, limit: Duration = .seconds(3),
+    sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+  ) {
     self.script = script
     self.limit = limit
+    self.sleep = sleep
     super.init()
     let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
     source.setEventHandler { [weak self] in
@@ -195,25 +213,40 @@ final class FormulaRenderer: NSObject {
   private func draw(_ key: Key) async -> Drawn {
     guard let webView = await view() else { return .lost }
     let pxPerEm = key.size * key.scale
-    let job = Task { @MainActor () -> Any? in
-      try await webView.callAsyncJavaScript(
-        "return await conduitRender(tex, pxPerEm, maxPixels, color);",
-        arguments: ["tex": key.tex, "pxPerEm": pxPerEm, "maxPixels": Double(Self.maxPixels), "color": key.color],
-        in: nil, contentWorld: .page)
+    // The call and the deadline race; whichever ends first settles it.
+    // Cancelling does not stop WebKit's call, so the deadline must end the
+    // wait itself, and an answer after it is dropped with the view.
+    let settled = Settled()
+    let outcome: Result<Any?, Error>? = await withCheckedContinuation { continuation in
+      Task { @MainActor in
+        let result: Result<Any?, Error>
+        do {
+          result = .success(
+            try await webView.callAsyncJavaScript(
+              "return await conduitRender(tex, pxPerEm, maxPixels, color);",
+              arguments: ["tex": key.tex, "pxPerEm": pxPerEm, "maxPixels": Double(Self.maxPixels), "color": key.color],
+              in: nil, contentWorld: .page))
+        } catch {
+          result = .failure(error)
+        }
+        if settled.settle() { continuation.resume(returning: result) }
+      }
+      Task { @MainActor [limit, sleep] in
+        await sleep(limit)
+        if settled.settle() { continuation.resume(returning: nil) }
+      }
     }
-    let timer = Task { [limit] in
-      try await Task.sleep(for: limit)
-      job.cancel()
-    }
-    defer { timer.cancel() }
-    let reply: Any?
-    do {
-      reply = try await job.value
-    } catch {
-      guard self.webView === webView else { return .lost }
+    guard let outcome else {
       // Past the limit: the view goes with what it held, and the formula is
-      // not tried again. Any other failure is the formula's.
-      if job.isCancelled { drop() }
+      // not tried again.
+      if self.webView === webView { drop() }
+      return .refused
+    }
+    let reply: Any?
+    switch outcome {
+    case .success(let value): reply = value
+    case .failure:
+      guard self.webView === webView else { return .lost }
       return .refused
     }
     guard self.webView === webView else { return .lost }
@@ -305,6 +338,18 @@ extension FormulaRenderer: WKNavigationDelegate {
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
     guard webView === self.webView else { return }
     drop()
+  }
+}
+
+/// Which of a call and its deadline ended first.
+@MainActor
+private final class Settled {
+  private var done = false
+  /// True the first time only.
+  func settle() -> Bool {
+    guard !done else { return false }
+    done = true
+    return true
   }
 }
 

@@ -149,7 +149,7 @@
       if let image = images.object(forKey: boxed) { return image }
       guard case .picture(let made) = renderer.known(key), let image = UIImage(data: made.png, scale: CGFloat(key.scale))
       else { return nil }
-      images.setObject(image, forKey: boxed, cost: made.png.count * 4)
+      images.setObject(image, forKey: boxed, cost: FormulaRenderer.decodedCost(png: made.png))
       return image
     }
 
