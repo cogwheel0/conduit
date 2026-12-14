@@ -1,4 +1,5 @@
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -299,19 +300,23 @@ void main() {
       check(responses).isEmpty();
     });
 
-    test('kept after its chat is left, it ends at the server\'s deadline '
-        'though nothing says so', () {
+    test('kept after its chat is left, it ends at the server\'s deadline, '
+        'fixed when it arrived, though nothing says so', () {
       fakeAsync((time) {
         final container = ProviderContainer();
         addTearDown(container.dispose);
         final responses = <dynamic>[];
         final notifier = container.read(openWebUiLivePromptProvider.notifier);
+        final arrived = clock.now();
         notifier.handleSocketRequest(
           conversationId: 'chat-1',
           type: 'request:elicitation',
           data: request('i-1'),
           acknowledge: responses.add,
         );
+        check(
+          container.read(openWebUiLivePromptProvider)!.expiresAt,
+        ).equals(arrived.add(const Duration(seconds: 120)));
         notifier.leftConversation('chat-1');
 
         time.elapse(const Duration(seconds: 119));
@@ -323,25 +328,6 @@ void main() {
           {'action': 'cancel'},
         ]);
       });
-    });
-
-    test('keeps the server\'s deadline from when it arrived', () {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      final before = DateTime.now();
-      container
-          .read(openWebUiLivePromptProvider.notifier)
-          .handleSocketRequest(
-            conversationId: 'chat-1',
-            type: 'request:elicitation',
-            data: request('i-1'),
-            acknowledge: (_) {},
-          );
-      final after = DateTime.now();
-      final expiresAt = container.read(openWebUiLivePromptProvider)!.expiresAt;
-      const wait = Duration(seconds: 120);
-      check(expiresAt.isBefore(before.add(wait))).isFalse();
-      check(expiresAt.isAfter(after.add(wait))).isFalse();
     });
 
     test('nobody answering it, or the chat closing, cancels it', () {

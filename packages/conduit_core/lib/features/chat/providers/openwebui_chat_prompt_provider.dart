@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:meta/meta.dart';
 
@@ -236,7 +237,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     state = OpenWebUiLivePromptState(
       conversationId: conversationId,
       prompt: prompt,
-      expiresAt: DateTime.now().add(wait),
+      expiresAt: clock.now().add(wait),
     );
     _timeout = Timer(wait, cancel);
   }
