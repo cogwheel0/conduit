@@ -47,4 +47,65 @@ void main() {
       check(ended).deepEquals(['i-1']);
     });
   }
+
+  test('a request buffered for a send before its stream attaches does not '
+      'outlive the connection it came over', () async {
+    final sockets = <io.Socket>[];
+    final service = SocketService(
+      serverConfig: const ServerConfig(
+        id: 'server-1',
+        name: 'Harbour',
+        url: 'https://owui.example',
+      ),
+      socketFactory: (base, builder, serverConfig) {
+        final socket = io.io('http://localhost:19000', <String, dynamic>{
+          'autoConnect': false,
+          'forceNew': true,
+          'reconnection': false,
+        });
+        sockets.add(socket);
+        return socket;
+      },
+    );
+    addTearDown(service.dispose);
+    await service.connect();
+    final acked = <Object?>[];
+    void arrives(String type, Map<String, dynamic> data, {bool asks = true}) =>
+        service.debugHandleChatEvent(<String, dynamic>{
+          'chat_id': 'chat-1',
+          'message_id': 'answer-1',
+          'data': <String, dynamic>{'type': type, 'data': data},
+        }, asks ? acked.add : null);
+
+    // The send buffers what comes before its stream attaches: a form, a
+    // question and a confirmation the server asks this connection, and the
+    // answer's text.
+    service.startBuffering('chat-1', messageId: 'answer-1');
+    arrives('request:elicitation', <String, dynamic>{
+      'mode': 'form',
+      'message': 'Pick one',
+      'interaction_id': 'i-1',
+    });
+    arrives('request:user_input', <String, dynamic>{'interaction_id': 'i-2'});
+    arrives('confirmation', <String, dynamic>{'title': 'Go?'});
+    arrives('chat:completion', <String, dynamic>{
+      'content': 'Checking the berths.',
+    }, asks: false);
+
+    sockets.single
+      ..connected = false
+      ..emitReserved('disconnect', 'transport close');
+
+    final replayed = <String>[];
+    service.addChatEventHandler(
+      conversationId: 'chat-1',
+      messageId: 'answer-1',
+      requireFocus: false,
+      handler: (event, _) =>
+          replayed.add((event['data'] as Map)['type'] as String),
+    );
+
+    check(replayed).deepEquals(['chat:completion']);
+    check(acked).isEmpty();
+  });
 }
