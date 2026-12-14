@@ -333,6 +333,70 @@ void main() {
       expect(prompts.current(chatId)?.id, live.identity);
     });
 
+    test('a saved answer in flight while the chat takes its server id '
+        'releases the card there, and the live one behind it is offered',
+        () async {
+      const local = 'local:beds';
+      const server = 'chat-beds';
+      final gate = Completer<void>();
+      prompts.resolveStored = (id, pending, action, answers) => gate.future;
+      prompts.offerStored(local, saved, by: app);
+      final deciding = prompts.decide(
+        ChatPromptDecision(
+          chatId: local,
+          promptId: saved.prompt.identity,
+          approved: true,
+        ),
+      );
+      prompts.offerLive(
+        local,
+        live,
+        onAnswer: (_) {},
+        onDecide: (_) {},
+        by: scope,
+      );
+      prompts.remap(local, server);
+      gate.complete();
+      await deciding;
+      expect(prompts.current(server)?.id, live.identity);
+    });
+
+    test('a saved answer that fails while the chat takes its server id can '
+        'be sent again there', () async {
+      const local = 'local:beds';
+      const server = 'chat-beds';
+      final gate = Completer<void>();
+      var sent = 0;
+      prompts.resolveStored = (id, pending, action, answers) async {
+        sent++;
+        if (sent == 1) {
+          await gate.future;
+          throw StateError('offline');
+        }
+      };
+      prompts.offerStored(local, saved, by: app);
+      final failing = prompts.decide(
+        ChatPromptDecision(
+          chatId: local,
+          promptId: saved.prompt.identity,
+          approved: true,
+        ),
+      );
+      prompts.remap(local, server);
+      gate.complete();
+      await expectLater(failing, throwsStateError);
+
+      final again = await prompts.decide(
+        ChatPromptDecision(
+          chatId: server,
+          promptId: saved.prompt.identity,
+          approved: true,
+        ),
+      );
+      expect(again.accepted, isTrue);
+      expect(sent, 2);
+    });
+
     test('one settled while it waits is not offered later', () {
       prompts.followStored(chatId, saved, by: app);
       prompts.offerLive(

@@ -203,14 +203,14 @@ final class ChatPromptsService {
 
   /// A chat's id changed under its prompt (a new chat saved by the server).
   void remap(String fromId, String toId) {
+    // The same cards move, so an answer on its way finds its card under the
+    // new id ([_resolve]).
     if (_waiting.remove(fromId) case final waiting?) {
-      _waiting[toId] = waiting.copyWith(
-        dto: waiting.dto.copyWith(chatId: toId),
-      );
+      _waiting[toId] = waiting..dto = waiting.dto.copyWith(chatId: toId);
     }
     final held = _held.remove(fromId);
     if (held == null) return;
-    _held[toId] = held.copyWith(dto: held.dto.copyWith(chatId: toId));
+    _held[toId] = held..dto = held.dto.copyWith(chatId: toId);
     _publish(fromId);
     _publish(toId);
   }
@@ -417,8 +417,10 @@ final class ChatPromptsService {
       held.resolving = false;
       rethrow;
     }
-    // The server has it; the resumed answer takes the card's place.
-    if (identical(_held[chatId], held)) _drop(chatId);
+    // The server has it; the resumed answer takes the card's place, under
+    // whatever id the chat has now.
+    final now = _held.entries.where((e) => identical(e.value, held)).firstOrNull;
+    if (now != null) _drop(now.key);
   }
 
   /// [chatId]'s prompt goes; a live one that waited behind it takes its
@@ -550,7 +552,7 @@ final class _Held {
   });
 
   final OpenWebUiComposerPrompt prompt;
-  final ChatPromptDto dto;
+  ChatPromptDto dto;
 
   /// Set for a prompt saved in the answer.
   final OpenWebUiPendingToolPrompt? stored;
@@ -564,14 +566,4 @@ final class _Held {
 
   /// Its answer is on its way to the server.
   bool resolving = false;
-
-  _Held copyWith({required ChatPromptDto dto}) => _Held(
-    prompt: prompt,
-    dto: dto,
-    stored: stored,
-    onAnswer: onAnswer,
-    onDecide: onDecide,
-    onElicit: onElicit,
-    by: by,
-  )..resolving = resolving;
 }
