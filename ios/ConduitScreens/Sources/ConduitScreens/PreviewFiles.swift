@@ -16,6 +16,9 @@ final class PreviewFiles {
   private let root: URL
   /// The file a preview shows now.
   private(set) var current: File?
+  /// The page's turn: another chat showing, or the page stopping, ends it.
+  /// A file asked for in an earlier turn is the earlier chat's.
+  private(set) var turn = 0
 
   init(root: URL = FileManager.default.temporaryDirectory) {
     self.root = root
@@ -27,6 +30,17 @@ final class PreviewFiles {
 
   /// `data` as `name` in a new folder. Throws when it cannot be written;
   /// nothing is left behind then.
+  /// Another chat shows, or the page stops: what was asked for until now
+  /// is not written.
+  func leave() { turn += 1 }
+
+  /// `data` as `name`, for a show asked for in `turn` (now when nil). Nil,
+  /// with nothing written, when that turn has ended.
+  func write(_ data: Data, name: String, turn asked: Int?) throws -> File? {
+    guard asked ?? turn == turn else { return nil }
+    return try write(data, name: name)
+  }
+
   func write(_ data: Data, name: String) throws -> File {
     if let current { ended(current) }
     let folder = root.appendingPathComponent("conduit-preview-\(UUID().uuidString)", isDirectory: true)

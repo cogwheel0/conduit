@@ -74,6 +74,9 @@
     /// let go (the host is told at once), and a preview of the last chat's
     /// goes with its file once its dismissal completes.
     func leave() {
+      // A show still waiting on a closing sheet was for this chat: it is
+      // not written over the next one.
+      previewFiles.leave()
       task?.task.cancel()
       task = nil
       guard let source else { return }
@@ -92,7 +95,8 @@
       if self.source === source { self.source = nil }
     }
 
-    private func show(_ data: Data, name: String, contentType: String?) {
+    private func show(_ data: Data, name: String, contentType: String?, turn asked: Int? = nil) {
+      let turn = asked ?? previewFiles.turn
       // The page is not on screen: nothing is written that could not show.
       guard let host, host.viewIfLoaded?.window != nil else { return }
       // A sheet opened while the file arrived (an embed, a diff): the file
@@ -105,13 +109,17 @@
       // waits for that dismissal to end, then tries again.
       if let closing = presenter.presentedViewController, let coordinator = closing.transitionCoordinator {
         coordinator.animate(alongsideTransition: nil) { [weak self] _ in
-          self?.show(data, name: name, contentType: contentType)
+          self?.show(data, name: name, contentType: contentType, turn: turn)
         }
         return
       }
       let file: PreviewFiles.File
       do {
-        file = try previewFiles.write(data, name: Self.fileName(name, contentType: contentType, fallback: strings.file))
+        guard
+          let written = try previewFiles.write(
+            data, name: Self.fileName(name, contentType: contentType, fallback: strings.file), turn: turn)
+        else { return }
+        file = written
       } catch {
         say(strings.nativeChatPageFileNotOpened)
         return

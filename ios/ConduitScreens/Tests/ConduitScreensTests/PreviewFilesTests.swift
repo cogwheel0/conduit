@@ -74,4 +74,17 @@ final class PreviewFilesTests: XCTestCase {
     XCTAssertTrue(exists(ferry))
     XCTAssertEqual(files.current, ferry)
   }
+
+  /// A file asked for before another chat showed is not written for the
+  /// new one (a show waiting on a closing sheet); one asked for now is.
+  func testAFileAskedForInAnEarlierTurnIsNotWritten() throws {
+    let files = PreviewFiles(root: root)
+    let asked = files.turn
+    files.leave()
+    XCTAssertNil(try files.write(Data("tides".utf8), name: "tide-table.pdf", turn: asked))
+    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), [])
+    XCTAssertNil(files.current)
+    let now = try XCTUnwrap(files.write(Data("ferry".utf8), name: "ferry-times.pdf", turn: files.turn))
+    XCTAssertTrue(exists(now))
+  }
 }
