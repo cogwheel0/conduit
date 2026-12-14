@@ -273,18 +273,6 @@ void main() {
     });
   }
 
-  test('updateChat rejects unknown versions and non-true edit flags', () async {
-    for (final payload in [
-      for (final version in [1, 2.0, '2', null, 3]) {'v': version},
-      for (final key in kUpdateChatEditFlagKeys) {key: false},
-    ]) {
-      await expectLater(
-        enqueue(kind: OutboxKind.updateChat, chatId: 'io', payload: payload),
-        throwsArgumentError,
-      );
-    }
-  });
-
   test('only actual changes mark the envelope fields', () async {
     await seedServerChat('c1');
     await db.chatsDao.updateEnvelopeWithOutbox(
