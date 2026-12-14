@@ -82,6 +82,9 @@ final class NoteEditorPersistence {
   int _saving = 0;
   Completer<void>? _savesSettled;
 
+  /// Whether at least one save is currently queued or persisting.
+  bool get isSaving => _saving > 0;
+
   /// Tail of the serialized persistence queue while any write is in flight.
   /// Null when idle so the first save starts immediately without yielding.
   Future<void>? _persistTail;

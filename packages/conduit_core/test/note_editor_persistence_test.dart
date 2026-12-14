@@ -473,6 +473,83 @@ void main() {
     expect(state.sameNote('tree', 'elm'), isFalse);
   });
 
+  test(
+    'isSaving stays true across queued handoff until the active write finishes',
+    () async {
+      final state = NoteEditorPersistence()
+        ..dirty = true
+        ..savedMarkdown = 'seed';
+      var draft = (title: title, markdown: 'bud');
+      final gates = {'bud': Completer<void>(), 'leaf': Completer<void>()};
+      final leafStarted = Completer<void>();
+
+      Future<NoteSaveResult> start(String text) => state.save(
+        write: NoteEditorWrite(
+          pageId: kNoteMainPageId,
+          draft: (title: title, markdown: text),
+          linkBase: 'seed',
+          untitled: 'Untitled',
+        ),
+        storedTitle: title,
+        auto: true,
+        access: NoteWriteAccess.allowed,
+        currentSession: () => true,
+        currentPage: () => true,
+        readDraft: () => draft,
+        persist: (write) async {
+          if (write.draft.markdown == 'leaf' && !leafStarted.isCompleted) {
+            leafStarted.complete();
+          }
+          await gates[write.draft.markdown]!.future;
+          return note;
+        },
+        accept: (_) {},
+        readStored: () async => null,
+        missing: (_) {},
+      );
+
+      expect(state.isSaving, isFalse);
+      final first = start('bud');
+      expect(state.isSaving, isTrue);
+      draft = (title: title, markdown: 'leaf');
+      final next = start('leaf');
+      expect(state.isSaving, isTrue);
+
+      // Completing the first write hands off to the queued write: isSaving
+      // must remain true even after the first save's continuation runs.
+      gates['bud']!.complete();
+      expect(await first, NoteSaveResult.saved);
+      await leafStarted.future;
+      expect(state.isSaving, isTrue);
+
+      // An early-returning save does not clear the active write's indicator.
+      final skipped = await state.save(
+        write: NoteEditorWrite(
+          pageId: kNoteMainPageId,
+          draft: (title: title, markdown: 'bud'),
+          linkBase: 'seed',
+          untitled: 'Untitled',
+        ),
+        storedTitle: title,
+        auto: true,
+        access: NoteWriteAccess.allowed,
+        currentSession: () => true,
+        currentPage: () => true,
+        readDraft: () => draft,
+        persist: (_) async => fail('unchanged save should not persist'),
+        accept: (_) {},
+        readStored: () async => null,
+        missing: (_) {},
+      );
+      expect(skipped, NoteSaveResult.unchanged);
+      expect(state.isSaving, isTrue);
+
+      gates['leaf']!.complete();
+      expect(await next, NoteSaveResult.saved);
+      expect(state.isSaving, isFalse);
+    },
+  );
+
   test('debounce, recovery retry and discard', () {
     for (final row in rows('debounce')) {
       fakeAsync((clock) {

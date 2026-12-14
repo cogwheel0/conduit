@@ -200,7 +200,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   final _persistence = NoteEditorPersistence();
   bool _isLoading = true;
-  bool _isSaving = false;
+  bool get _isSaving => _persistence.isSaving || _removingFile;
   bool _isGeneratingTitle = false;
   bool _isEnhancing = false;
   bool _isRecording = false;
@@ -893,7 +893,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             _persistence.sameNote(note.id, _note?.id),
         readDraft: _draftSnapshot,
         persist: (edit) {
-          setState(() => _isSaving = true);
+          if (mounted) setState(() {});
           return persistNoteUpdate(
             ref,
             noteId: widget.noteId,
@@ -921,7 +921,6 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       );
       if (!mounted) return;
       setState(() {
-        _isSaving = false;
         if (result == NoteSaveResult.sessionChanged) _sessionChanged = true;
       });
       if (result == NoteSaveResult.sessionChanged) {
@@ -929,7 +928,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _isSaving = false);
+        setState(() {});
         _showError(e.toString());
       }
     }
@@ -2725,11 +2724,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       return;
     }
 
-    setState(() => _isSaving = true);
     // The file comes out of the page shown now; the editor stays on it until
     // the removal is done ([_showPage] waits for this).
     final pageId = _pageId;
-    _removingFile = true;
+    setState(() => _removingFile = true);
 
     try {
       // The stored note decides what is removed: its list on a server
@@ -2742,7 +2740,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           final onPage = shownInText && _pageId == pageId;
           setState(() {
             _setNote(updatedNote);
-            _isSaving = false;
+            _removingFile = false;
             final controller = _contentController;
             if (onPage && controller != null) {
               // Dictation rewrites its text by place, which this moves.
@@ -2774,12 +2772,12 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
             duration: const Duration(seconds: 2),
           );
         } else {
-          setState(() => _isSaving = false);
+          setState(() => _removingFile = false);
         }
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _isSaving = false);
+        setState(() => _removingFile = false);
         _showError(e.toString());
       }
     } finally {
