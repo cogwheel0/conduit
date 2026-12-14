@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
+import 'package:conduit_core/models/chat_comparison.dart'
+    show kMessageUnfinishedAnswersMetadataKey;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -145,6 +147,88 @@ void main() {
       }
     });
   }
+
+  test(
+    'unfinished comparison versions keep the transcript busy until cleared',
+    () {
+      final question = ChatMessage(
+        id: 'q1',
+        role: 'user',
+        content: 'Compare two glazes.',
+        timestamp: DateTime.utc(2026),
+        metadata: const {'authorUserId': 'owner'},
+      );
+      ChatMessage answerWith(List<String> unfinished) => ChatMessage(
+        id: 'a1',
+        role: 'assistant',
+        content: 'Celadon is translucent.',
+        model: 'm',
+        timestamp: DateTime.utc(2026),
+        isStreaming: false,
+        metadata: {
+          'parentId': 'q1',
+          if (unfinished.isNotEmpty)
+            kMessageUnfinishedAnswersMetadataKey: unfinished,
+        },
+      );
+
+      final unfinishedPresentation = AnswerPresentations(
+        messages: [
+          question,
+          answerWith(const ['a2']),
+        ],
+        models: models,
+        lookup: chatModelLookup(models),
+        abilities: const ChatAbilities(
+          deleteMessages: true,
+          merge: true,
+          fork: true,
+        ),
+        readOnly: false,
+        temporary: false,
+        currentUserId: 'owner',
+        botTitle: null,
+        chatModel: 'm',
+        mergeTarget: null,
+        answering: false,
+        includesLatest: true,
+      );
+      expect(unfinishedPresentation.questionActionsAt(0), const ['copy']);
+      final unfinishedAnswer = unfinishedPresentation.at(
+        1,
+        answerWith(const ['a2']),
+        queued: false,
+        retryWithoutEffort: false,
+        mergeable: true,
+      )!;
+      expect(
+        unfinishedAnswer.footerActions.where((a) => a.enabled).map((a) => a.id),
+        isNot(contains('delete')),
+      );
+
+      final settledAnswer = answerWith(const []);
+      final settledPresentation = AnswerPresentations(
+        messages: [question, settledAnswer],
+        models: models,
+        lookup: chatModelLookup(models),
+        abilities: const ChatAbilities(
+          deleteMessages: true,
+          merge: true,
+          fork: true,
+        ),
+        readOnly: false,
+        temporary: false,
+        currentUserId: 'owner',
+        botTitle: null,
+        chatModel: 'm',
+        mergeTarget: null,
+        answering: false,
+        includesLatest: true,
+      );
+      expect(settledPresentation.questionActionsAt(0), contains('edit'));
+      expect(settledPresentation.questionActionsAt(0), contains('delete'));
+    },
+  );
 }
 
 Iterable<Map<String, dynamic>> _cases(String name) {
