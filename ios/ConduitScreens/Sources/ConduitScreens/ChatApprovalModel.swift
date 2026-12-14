@@ -88,6 +88,9 @@ public final class ChatApprovalModel {
   private let current: () -> String?
   private var token: AnyObject?
   private var accounts = 0
+  /// The active account as the last `accounts.changed` named it; the outer
+  /// nil until one has.
+  private var activeAccount: String??
   /// The requests waiting, oldest first, each with the account it came under.
   private var waiting: [(approval: Approval, accounts: Int)] = []
   /// The requests a choice is out for, each its own.
@@ -174,7 +177,15 @@ public final class ChatApprovalModel {
       // subscribes.
       waiting = []
       onChange?()
-    case .event(_, .success(.accountsChanged)):
+    case .event(_, .success(.accountsChanged(let changed))):
+      // Sent for any change to the account list (another account removed
+      // or signed in) too. The services take a request back themselves
+      // when the account in charge changes (`ui.settled`) and put it again
+      // if it still waits; nothing sends one that stays, so only a change of
+      // the active account clears here.
+      let before = activeAccount
+      activeAccount = changed.activeAccountId
+      guard let before, before != changed.activeAccountId else { return }
       accounts += 1
       waiting = []
       failedFor = nil

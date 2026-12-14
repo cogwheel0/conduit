@@ -118,9 +118,24 @@ final class ChatApprovalModelTests: XCTestCase {
     _ = await pressed.value
     chatId = "chat-orchard"
     XCTAssertFalse(model.failed, "a failure for the chat left is not said here")
+  }
 
+  func testAnAccountsChangeThatKeepsTheAccountInChargeKeepsTheApproval() async {
+    host.send(.accountsChanged(AccountsChanged(activeAccountId: "a")), named: "accounts.changed")
+    asked("r-1")
+    // Another account removed or signed in: the one in charge is the same,
+    // and the services still hold the request.
+    host.send(.accountsChanged(AccountsChanged(activeAccountId: "a")), named: "accounts.changed")
+    XCTAssertEqual(model.approval?.requestId, "r-1")
+    host.answer(Methods.UiRespond.self, AcceptedResult(accepted: true))
+    let took = await model.choose("r-1", "once")
+    XCTAssertTrue(took, "its answer still goes out")
+    XCTAssertEqual(host.params(Methods.UiRespond.self), [UiResponse(requestId: "r-1", choice: "once")])
+
+    // Another account in charge: its approval goes at once.
+    asked("r-2")
     host.send(.accountsChanged(AccountsChanged(activeAccountId: "b")), named: "accounts.changed")
-    XCTAssertNil(model.approval, "another account's approval goes at once")
+    XCTAssertNil(model.approval)
   }
 
   func testAFailedChoiceSaysSoAndPressingAgainTriesAgain() async {
