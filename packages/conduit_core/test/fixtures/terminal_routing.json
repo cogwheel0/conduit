@@ -9,7 +9,8 @@
   "machines":[
     {"servers":["a","b"],"choice":"a","match":"a","fixed":true,"folder":"b","explain":["b"]},
     {"servers":["a","b"],"choice":"gone","match":null,"fixed":true,"folder":null,"explain":["a","b"]},
-    {"servers":["a","a"],"choice":"a","match":null,"fixed":false,"folder":"a","explain":[]}
+    {"servers":["a","a"],"choice":"a","match":null,"fixed":false,"folder":"a","explain":[]},
+    {"servers":["https://terminal.example","https://terminal.example/"],"choice":"https://terminal.example/","match":"https://terminal.example/","fixed":false,"folder":null,"explain":[]}
   ],
   "scopes":[
     {"id":" new-chat ","saved":true,"proxy":"new-chat"},
