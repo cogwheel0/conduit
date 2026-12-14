@@ -20,6 +20,7 @@ import '../mappers/chat_blob_mapper.dart';
 import '../mappers/conversation_assembler.dart';
 import '../tables/chats.dart';
 import '../tables/messages.dart';
+import 'chats_dao_bulk_scope.dart';
 import 'outbox_dao.dart';
 
 part 'chats_dao.g.dart';
@@ -175,7 +176,9 @@ class ServerChatBulkScope {
   /// Chats that exist only on this device. The action never reaches them.
   final List<String> localOnlyChatIds;
 
-  /// One opaque entry per reached chat with unsent work: its revision and ops.
+  /// Opaque entries representing unsent work on reached chats: each unsynced
+  /// chat's content digest and each pending outbox op's identity and payload
+  /// digest.
   final Set<String> unsentWork;
 
   /// Whether deleting the reached chats would discard work not on the server.
@@ -383,8 +386,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
 
   /// The server holds chat [chatId]'s stored list now, as a copy fetched
   /// after it was written shows: it need not be held over the server's.
-  void confirmModelList(String chatId) =>
-      _unconfirmedModelLists.remove(chatId);
+  void confirmModelList(String chatId) => _unconfirmedModelLists.remove(chatId);
 
   int _readStateClock = 0;
   final _readStateTouchedAt = <String, int>{};
@@ -1441,7 +1443,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     if (const DeepCollectionEquality().equals(local['models'], models)) return;
     await (update(chats)..where((t) => t.id.equals(existing.id))).write(
       ChatsCompanion(
-        rawExtra: Value(jsonEncode(<String, dynamic>{...local, 'models': models})),
+        rawExtra: Value(
+          jsonEncode(<String, dynamic>{...local, 'models': models}),
+        ),
       ),
     );
   }
@@ -1460,11 +1464,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     Map<String, String> summaries,
   ) async {
     if (summaries.isEmpty) return 0;
-    final rows =
-        await (select(messages)..where(
-              (t) => t.chatId.equals(chatId) & t.id.isIn(summaries.keys),
-            ))
-            .get();
+    final rows = await (select(
+      messages,
+    )..where((t) => t.chatId.equals(chatId) & t.id.isIn(summaries.keys))).get();
     var changed = 0;
     for (final row in rows) {
       final Object? decoded;
@@ -1476,19 +1478,18 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       if (decoded is! Map) continue;
       final summary = summaries[row.id]!;
       if (decoded['contextSummary'] == summary) continue;
-      await (update(messages)..where(
-            (t) => t.chatId.equals(chatId) & t.id.equals(row.id),
-          ))
-          .write(
-            MessagesCompanion(
-              payload: Value(
-                jsonEncode(<String, dynamic>{
-                  for (final e in decoded.entries) e.key.toString(): e.value,
-                  'contextSummary': summary,
-                }),
-              ),
-            ),
-          );
+      await (update(
+        messages,
+      )..where((t) => t.chatId.equals(chatId) & t.id.equals(row.id))).write(
+        MessagesCompanion(
+          payload: Value(
+            jsonEncode(<String, dynamic>{
+              for (final e in decoded.entries) e.key.toString(): e.value,
+              'contextSummary': summary,
+            }),
+          ),
+        ),
+      );
       changed++;
     }
     return changed;
@@ -2240,8 +2241,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       final row = await getChat(chatId);
       if (row == null || row.deleted) return false;
       final message =
-          await (select(messages)
-                ..where((t) => t.chatId.equals(chatId) & t.id.equals(messageId)))
+          await (select(
+                messages,
+              )..where((t) => t.chatId.equals(chatId) & t.id.equals(messageId)))
               .getSingleOrNull();
       if (message == null || message.role != 'assistant') return false;
 
@@ -2251,9 +2253,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       } else {
         payload['merged'] = merged;
       }
-      await (update(messages)
-            ..where((t) => t.chatId.equals(chatId) & t.id.equals(messageId)))
-          .write(
+      await (update(
+        messages,
+      )..where((t) => t.chatId.equals(chatId) & t.id.equals(messageId))).write(
         MessagesCompanion(
           payload: Value(jsonEncode(payload)),
           dirty: const Value(true),
@@ -2282,9 +2284,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       final found = await _storedAnswer(chatId, messageId);
       if (found == null) return AnswerTextSave.unavailable;
       final payload = _decodeJsonObject(found.message.payload);
-      final edited = _withoutRecoveryMarks(
-        withEditedAnswerText(payload, text),
-      );
+      final edited = _withoutRecoveryMarks(withEditedAnswerText(payload, text));
       if (edited == null) return AnswerTextSave.structured;
       if (edited['content'] == payload['content'] &&
           jsonEncode(edited['output']) == jsonEncode(payload['output'])) {
@@ -2292,9 +2292,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       }
       final old = payload['content'];
       if (old is String) edited['originalContent'] = old;
-      await (update(messages)
-            ..where((t) => t.chatId.equals(chatId) & t.id.equals(messageId)))
-          .write(
+      await (update(
+        messages,
+      )..where((t) => t.chatId.equals(chatId) & t.id.equals(messageId))).write(
         MessagesCompanion(
           content: Value(_contentColumn(edited['content'])),
           payload: Value(jsonEncode(edited)),
@@ -2372,9 +2372,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         ..remove('annotation')
         ..remove('feedbackId')
         ..remove('originalContent');
-      final edited = _withoutRecoveryMarks(
-        withEditedAnswerText(payload, text),
-      );
+      final edited = _withoutRecoveryMarks(withEditedAnswerText(payload, text));
       if (edited == null) return AnswerTextSave.structured;
       edited
         ..['id'] = copyId
@@ -2519,9 +2517,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       if (children is List) ...children.where((id) => id != childId),
       childId,
     ];
-    await (update(messages)
-          ..where((t) => t.chatId.equals(chatId) & t.id.equals(parentId)))
-        .write(
+    await (update(
+      messages,
+    )..where((t) => t.chatId.equals(chatId) & t.id.equals(parentId))).write(
       MessagesCompanion(
         payload: Value(jsonEncode(payload)),
         dirty: const Value(true),
@@ -2610,8 +2608,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       final row = await getChat(chatId);
       if (row == null || row.deleted) return false;
       final message =
-          await (select(messages)
-                ..where((t) => t.chatId.equals(chatId) & t.id.equals(messageId)))
+          await (select(
+                messages,
+              )..where((t) => t.chatId.equals(chatId) & t.id.equals(messageId)))
               .getSingleOrNull();
       if (message == null) return false;
 
@@ -2621,9 +2620,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         if (meta is Map) ...Map<String, dynamic>.from(meta),
         'voice': voice,
       };
-      await (update(messages)
-            ..where((t) => t.chatId.equals(chatId) & t.id.equals(messageId)))
-          .write(
+      await (update(
+        messages,
+      )..where((t) => t.chatId.equals(chatId) & t.id.equals(messageId))).write(
         MessagesCompanion(
           payload: Value(jsonEncode(payload)),
           dirty: Value(enqueueUpdate || message.dirty),
@@ -2742,69 +2741,13 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
 
   /// Counts what an action for [accountId] would reach and what it would
   /// discard. Reads one snapshot.
-  Future<ServerChatBulkScope> serverWideScope(String accountId) {
-    return transaction(() async {
-      final chatRows = await customSelect(
-        'SELECT id, dirty, deleted, updated_at FROM chats '
-        'WHERE $_serverWideReach',
-        variables: [Variable.withString(accountId)],
-        readsFrom: {chats},
-      ).get();
-      final opRows = await customSelect(
-        "SELECT seq, chat_id, kind, status FROM outbox_ops "
-        "WHERE kind IN ('createChat', 'updateChat', 'requestCompletion') "
-        'AND chat_id IN (SELECT id FROM chats WHERE $_serverWideReach) '
-        'ORDER BY seq',
-        variables: [Variable.withString(accountId)],
-        readsFrom: {_outboxDao.outboxOps, chats},
-      ).get();
-      final localRows = await customSelect(
-        "SELECT id FROM chats WHERE id LIKE 'local:%' AND deleted = 0 "
-        'ORDER BY id',
-        readsFrom: {chats},
-      ).get();
-
-      var serverChats = 0;
-      var pendingDeletes = 0;
-      final live = <String, String>{};
-      final unsynced = <String>{};
-      for (final row in chatRows) {
-        final id = row.read<String>('id');
-        if (row.read<bool>('deleted')) {
-          pendingDeletes++;
-          continue;
-        }
-        serverChats++;
-        live[id] = '$id@${row.read<int>('updated_at')}';
-        if (row.read<bool>('dirty')) unsynced.add(id);
-      }
-      final queued = <String>{};
-      final running = <String>{};
-      for (final row in opRows) {
-        final id = row.read<String>('chat_id');
-        if (!live.containsKey(id)) continue;
-        live[id] = '${live[id]}:${row.read<int>('seq')}';
-        if (row.read<String>('kind') == OutboxKind.requestCompletion.name) {
-          queued.add(id);
-          if (row.read<String>('status') == OutboxStatus.inFlight) {
-            running.add(id);
-          }
-        } else {
-          unsynced.add(id);
-        }
-      }
-      return ServerChatBulkScope(
-        serverChats: serverChats,
-        unsyncedEdits: unsynced.length,
-        queuedResponses: queued.length,
-        chatsWithUnsentWork: {...unsynced, ...queued}.length,
-        runningResponses: running.length,
-        pendingDeletes: pendingDeletes,
-        localOnlyChatIds: [for (final row in localRows) row.read<String>('id')],
-        unsentWork: {for (final id in {...unsynced, ...queued}) live[id]!},
+  Future<ServerChatBulkScope> serverWideScope(String accountId) =>
+      readServerWideBulkScope(
+        this,
+        accountId,
+        reachSql: _serverWideReach,
+        batchSize: _bulkBatchSize,
       );
-    });
-  }
 
   /// After the server archived (or unarchived) every chat of [accountId]: sets
   /// the flag on each reached row. Dirty rows take it too, so a queued edit
@@ -3098,13 +3041,13 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         if (payload is! Map<String, dynamic> || payload['stopped'] == true) {
           continue;
         }
-        await (update(_outboxDao.outboxOps)
-              ..where((t) => t.seq.equals(op.seq)))
-            .write(
-              OutboxOpsCompanion(
-                payload: Value(jsonEncode({...payload, 'stopped': true})),
-              ),
-            );
+        await (update(
+          _outboxDao.outboxOps,
+        )..where((t) => t.seq.equals(op.seq))).write(
+          OutboxOpsCompanion(
+            payload: Value(jsonEncode({...payload, 'stopped': true})),
+          ),
+        );
       }
       final pending =
           await (select(_outboxDao.outboxOps)..where(
@@ -3575,9 +3518,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       // op that owns them all, and with it every sibling placeholder.
       final matchingOps = [
         for (final op in queued)
-          if (_requestCompletionAssistantIds(
-            op.payload,
-          ).contains(assistantMessageId))
+          if (_requestCompletionAssistantIds(op.payload)
+              .contains(assistantMessageId))
             op,
       ];
       if (matchingOps.isEmpty) return 0;
