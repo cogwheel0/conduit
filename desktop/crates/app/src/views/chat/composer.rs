@@ -168,7 +168,7 @@ enum Pick {
     /// A Desktop Gateway's completion for a command's words: what goes in,
     /// and where (a UTF-16 offset into the text).
     Arg(String, Option<i64>),
-    Model(ModelSummary),
+    Model(Box<ModelSummary>),
     Person(Person),
     Channel(Person),
     Skill(SkillSummary),
@@ -1521,7 +1521,7 @@ impl ChatComposer {
                         icon: IconName::Sparkles,
                         title: model_label(m),
                         detail: m.description.clone().unwrap_or_default(),
-                        pick: Pick::Model(m.clone()),
+                        pick: Pick::Model(Box::new(m.clone())),
                     });
                 }
                 if c.options.mentions {
@@ -1846,7 +1846,7 @@ impl ChatComposer {
             Pick::Model(model) => {
                 self.take_trigger(window, cx);
                 self.composer
-                    .update(cx, |c, cx| c.set_mention(Some(model), cx));
+                    .update(cx, |c, cx| c.set_mention(Some(*model), cx));
             }
             Pick::Person(p) => self.insert_mention(MentionTarget::User(p.id), &p.name, window, cx),
             Pick::Channel(p) => {
