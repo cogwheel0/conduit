@@ -360,28 +360,36 @@ void main() {
     'delete refuses new unsent edits even if a stale caller asks to discard',
     () async {
       final data = DataService(container);
-      await db.chatsDao.upsertServerChat(
-        rows: parseChatRowsWorker({
-          'id': 'seed',
-          'user_id': 'owner',
-          'chat': {'title': 'Seed'},
-          'created_at': 1,
-          'updated_at': 1,
-        }),
-        userId: 'owner',
-      );
+      for (final id in ['seed', 'sprout']) {
+        await db.chatsDao.upsertServerChat(
+          rows: parseChatRowsWorker({
+            'id': id,
+            'user_id': 'owner',
+            'chat': {'title': 'Seed'},
+            'created_at': 1,
+            'updated_at': 1,
+          }),
+          userId: 'owner',
+        );
+      }
       final shown = await data.summary();
       expect(shown.unsent, 0);
-      await db.chatsDao.updateEnvelopeWithOutbox(
-        'seed',
+      Future<void> edit(String id) => db.chatsDao.updateEnvelopeWithOutbox(
+        id,
         title: const Value('Draft'),
         enqueue: true,
       );
+      await edit('seed');
       const discard = DataDeleteAll(discardUnsent: true);
       expect((await data.deleteAll(discard)).failure, 'pendingWork');
       expect(api.requests, isEmpty);
       expect((await data.summary()).unsent, 1);
-      expect((await data.deleteAll(discard)).count, 1);
+      // Approval to discard one chat's edit is not approval for another's.
+      await edit('sprout');
+      expect((await data.deleteAll(discard)).failure, 'pendingWork');
+      expect(api.requests, isEmpty);
+      expect((await data.summary()).unsent, 2);
+      expect((await data.deleteAll(discard)).count, 2);
       expect(await db.chatsDao.getChat('seed'), isNull);
       expect(api.requests, ['delete']);
     },

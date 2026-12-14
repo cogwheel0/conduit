@@ -554,10 +554,14 @@ final class ChatDataControlsService {
   /// true; otherwise their presence refuses the action before anything is
   /// sent. [knownLocalOnlyChatIds] are the device-only chats the user was shown;
   /// if one of them reached the server while the action waited for sync to
-  /// settle, the action is refused rather than delete it.
+  /// settle, the action is refused rather than delete it. With
+  /// [confirmedUnsentWork], the [ServerChatBulkScope.unsentWork] the user
+  /// agreed to discard, unsent work outside it refuses the action too; work
+  /// that reached the server meanwhile does not.
   Future<ChatBulkOutcome> deleteAll({
     required bool discardUnsyncedWork,
     Set<String> knownLocalOnlyChatIds = const <String>{},
+    Set<String>? confirmedUnsentWork,
   }) => _runBulk(
     precheck: (scope) {
       // Runs after the barrier wait and the scope read, in the same synchronous
@@ -569,7 +573,10 @@ final class ChatDataControlsService {
           scope: scope,
         );
       }
-      if (scope.hasWorkTheServerLacks && !discardUnsyncedWork) {
+      if (scope.hasWorkTheServerLacks &&
+          (!discardUnsyncedWork ||
+              confirmedUnsentWork != null &&
+                  !confirmedUnsentWork.containsAll(scope.unsentWork))) {
         throw ChatDataControlsException(
           ChatDataControlsFailure.pendingWork,
           scope: scope,

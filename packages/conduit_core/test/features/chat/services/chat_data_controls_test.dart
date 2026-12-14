@@ -695,6 +695,33 @@ void main() {
       check(await chatIds()).contains('s3');
     });
 
+    test('delete all discards only the unsent work the user confirmed, '
+        'even if some of it reached the server meanwhile', () async {
+      await seedLibrary();
+      final confirmed = (await service().scope()).unsentWork;
+      await makeDirty('s1');
+
+      await expectFailure(
+        service().deleteAll(
+          discardUnsyncedWork: true,
+          confirmedUnsentWork: confirmed,
+        ),
+        ChatDataControlsFailure.pendingWork,
+      );
+      check(api.calls).isEmpty();
+
+      final shown = await service().scope();
+      final queued = await (db.select(
+        db.outboxOps,
+      )..where((t) => t.chatId.equals('s4'))).getSingle();
+      await db.outboxDao.markDone(queued.seq);
+      await service().deleteAll(
+        discardUnsyncedWork: true,
+        confirmedUnsentWork: shown.unsentWork,
+      );
+      check(api.calls).deepEquals(['delete']);
+    });
+
     test(
       'delete all removes the account\'s server chats and their queued work, '
       'and keeps the rest',
