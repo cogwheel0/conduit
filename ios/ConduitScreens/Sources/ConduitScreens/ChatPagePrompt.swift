@@ -102,6 +102,7 @@
       last = (prompt, deciding, failed, strings)
       let asks = prompt.kind == .askUser
       decision.isHidden = asks
+      if !asks { questions.endTyping() }
       questions.isHidden = !asks
       if asks {
         questions.show(prompt, deciding: deciding, failed: failed, strings: strings)

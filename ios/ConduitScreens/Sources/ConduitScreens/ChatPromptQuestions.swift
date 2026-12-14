@@ -421,6 +421,8 @@ enum PromptButtonRows {
           options.addArrangedSubview(optionButton(option, index, selected: answers.isSelected(current.id, option: index)))
         }
       }
+      // A hidden field would keep the keyboard, and the page its room.
+      if !current.allowOther { endTyping() }
       other.isHidden = !current.allowOther
       other.isEnabled = !deciding
       back.isHidden = !answers.canGoPrevious
