@@ -14,6 +14,8 @@ import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachmentDestination;
+import 'package:conduit_core/features/chat/composer/openwebui_prompt_answers.dart'
+    show canUsePersistedOpenWebUiPrompt;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
@@ -130,6 +132,7 @@ import 'settled.dart';
 import 'temporary_chats.dart';
 import 'ui_requests_service.dart';
 
+part 'open_chat_prompts.dart';
 part 'open_chat_send.dart';
 part 'queue_service.dart';
 
@@ -173,8 +176,11 @@ part 'queue_service.dart';
 /// answer. Every turn running there is followed, whoever started it (the
 /// app's composer, an intent, a notification), while a window shows the
 /// chat; the follow ends when the app opens another chat or an account
-/// change ends this one. The app's own turns, approvals and prompts stay the
-/// app's: nothing here stops, answers or stores them.
+/// change ends this one. Open WebUI's questions and approvals there are
+/// offered on `chatPrompts.*` as the app's page shows them, and answered as
+/// it answers them, never by default ([OpenChatPrompts]). The app's other
+/// turns and approvals stay the app's: nothing here stops, answers or
+/// stores them.
 final class TurnsService implements ChatTurns, AddressReplies {
   TurnsService(
     this._container,
@@ -1028,6 +1034,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         (_, _) => _publishQueue(session),
       ),
     ]);
+    _followAppChatPrompts(session);
     return session;
   }
 
@@ -3743,6 +3750,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       _reconcileAppChat();
       return;
     }
+    if (session.root) _hostAppSavedPrompt(session);
     final messages = session.scope.messages;
     final pending = session.pending;
     if (pending != null && !pending.started.isCompleted) {
@@ -4978,7 +4986,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
         session.asked.add('openwebui:${toolPrompt.callId}')) {
       // Docked above the chat's composer until answered there (or on
       // another device).
-      _chatPrompts?.offerStored(promptChat, toolPrompt);
+      _chatPrompts?.offerStored(promptChat, toolPrompt, by: session);
+    }
+    if (promptChat != null) {
+      _chatPrompts?.settleAnswered(promptChat, <ChatMessage>[answer]);
     }
     final hermes = pendingHermesApprovalOf(session.scope.container, answer);
     if (hermes != null &&
@@ -5193,6 +5204,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       },
       onElicit: (response) =>
           notifier()?.respondElicitation(identity, response),
+      by: session,
     );
   }
 
@@ -5828,6 +5840,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   void _close(_ChatSession session, {bool afterRead = false}) {
     session.linger?.cancel();
     if (identical(_appChat, session)) _appChat = null;
+    _releasePrompts(session);
     final turn = session.turn;
     // The app's answer runs on, followed no more: nothing of it is sent or
     // settled from here.

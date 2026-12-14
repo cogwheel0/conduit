@@ -78,11 +78,12 @@
           guard let box = view as? CodeBox else { continue }
           box.show(title: context == nil ? "table (grid not in M1)" : nil, text: Self.grid(rows))
         case .math(let formula):
-          guard let box = view as? CodeBox else { continue }
-          let strings = context?.strings
-          box.show(
-            title: strings?.nativeChatPageFormula ?? "formula", text: formula, copy: strings?.copy,
-            aside: strings?.nativeChatPageStepAside, onAside: context?.stepAside)
+          guard let piece = view as? FormulaView else { continue }
+          // Drawn once settled: a formula still arriving shows as its source.
+          piece.onLanded = { [weak self] in self?.setNeedsLayout() }
+          piece.show(
+            formula, strings: context?.strings, renderer: context?.formulas, settled: settled,
+            onAside: context?.stepAside)
         }
       }
       if bounds.width > 0 { place() }
@@ -139,6 +140,9 @@
       // Its picture's height, or its code box's: changes when the scene
       // lands, so never kept with the boxes'.
       if let diagram = pieces[index] as? DiagramView { return diagram.height(for: width) }
+      // Its picture's height, or its source box's: changes when the picture
+      // lands, so never kept with the boxes'.
+      if let formula = pieces[index] as? FormulaView { return formula.height(for: width) }
       guard let shown, let key = key(index, width) else { return 0 }
       if let height = boxHeights[key] { return height }
       // A box measures itself once per content and width; its content is
@@ -197,6 +201,7 @@
       switch kind {
       case 0: ChunkTextView()
       case 3: DiagramView()
+      case 2: FormulaView()
       default: CodeBox()
       }
     }
@@ -205,6 +210,7 @@
       switch view {
       case is ChunkTextView: 0
       case is DiagramView: 3
+      case is FormulaView: 2
       default: 1
       }
     }
@@ -213,7 +219,8 @@
       switch segment {
       case .text: 0
       case .code(let language, _) where language?.lowercased() == "mermaid": 3
-      case .code, .table, .math: 1
+      case .math: 2
+      case .code, .table: 1
       }
     }
 
@@ -221,6 +228,7 @@
       (view as? ChunkTextView)?.release()
       (view as? CodeBox)?.show(title: "", text: "")
       (view as? DiagramView)?.release()
+      (view as? FormulaView)?.release()
     }
 
     // MARK: Selecting
@@ -267,7 +275,7 @@
     // MARK: VoiceOver
 
     /// Whether a code, table or formula box is among its pieces.
-    var hasBoxes: Bool { pieces.contains { $0 is CodeBox || $0 is DiagramView } }
+    var hasBoxes: Bool { pieces.contains { $0 is CodeBox || $0 is DiagramView || $0 is FormulaView } }
 
     /// Its prose is said by the message it belongs to: hidden from
     /// VoiceOver. Its boxes say only their buttons.
@@ -277,6 +285,8 @@
           box.speaksBody = false
         } else if let diagram = view as? DiagramView {
           diagram.speaksBody = false
+        } else if let formula = view as? FormulaView {
+          formula.speaksBody = false
         } else {
           view.accessibilityElementsHidden = true
         }
@@ -297,7 +307,7 @@
       element.accessibilityTraits = message.header ? .header : .staticText
       element.frameView = first
       var elements: [Any] = [element]
-      for box in pieces where box is CodeBox || box is DiagramView { elements.append(box) }
+      for box in pieces where box is CodeBox || box is DiagramView || box is FormulaView { elements.append(box) }
       accessibilityElements = elements
     }
 
