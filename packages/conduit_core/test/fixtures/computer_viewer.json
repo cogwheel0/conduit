@@ -1,5 +1,4 @@
 {
-  "timingMs":{"heartbeat":45000,"refresh":3000,"connectTimeout":20000},
   "sessions":[
     {"mode":null,"status":"empty","attach":false,"activate":false,"refresh":true,"control":true},
     {"mode":"proxy","status":"inactive","attach":false,"activate":true,"refresh":true,"control":false},

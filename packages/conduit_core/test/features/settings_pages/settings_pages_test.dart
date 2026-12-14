@@ -200,6 +200,10 @@ void main() {
           .read(settingsPagesProvider)
           .act('privacy', row.id, const SettingsValue.flag(true));
       expect(c.read(appSettingsProvider).temporaryChatByDefault, isFalse);
+      expect(
+        (await SettingsService.loadSettings()).temporaryChatByDefault,
+        isFalse,
+      );
     },
   );
 
@@ -228,6 +232,9 @@ void main() {
       );
       expect(c.read(appSettingsProvider).temporaryChatByDefault, isFalse);
       expect(c.read(appSettingsProvider).socketTransportMode, 'ws');
+      final stored = await SettingsService.loadSettings();
+      expect(stored.temporaryChatByDefault, isFalse);
+      expect(stored.socketTransportMode, 'ws');
     },
   );
 
@@ -272,6 +279,7 @@ void main() {
           .read(settingsPagesProvider)
           .act('data', 'transport-mode', const SettingsValue.text('polling'));
       expect(c.read(appSettingsProvider).socketTransportMode, 'ws');
+      expect((await SettingsService.loadSettings()).socketTransportMode, 'ws');
     },
   );
 

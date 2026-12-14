@@ -27,7 +27,7 @@
   "rebind": [
     {"account": "red", "chat": "b", "preserve": true, "visible": "Sapphire"},
     {"account": "blue", "chat": "a", "preserve": true, "visible": "Onyx"},
-    {"account": "red", "chat": "b", "remap": true, "visible": "Sapphire"},
+    {"account": "red", "chat": "b", "remap": true, "visible": "Sapphire", "stored": {"a": null, "b": "Sapphire"}},
     {"account": "blue", "chat": "b", "remap": true, "visible": "Onyx"},
     {"account": "red", "chat": "b", "visible": "Opal"},
     {"account": "red", "chat": "a", "temporary": true, "visible": "Sapphire", "persisted": ""}

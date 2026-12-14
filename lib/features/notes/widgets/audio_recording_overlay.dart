@@ -118,7 +118,7 @@ class _AudioRecordingOverlayState extends ConsumerState<AudioRecordingOverlay>
   }
 
   Future<void> _confirmRecording() async {
-    if (!mounted || !_handoff.canConfirm) return;
+    if (!mounted || _cancelling || !_handoff.canConfirm) return;
     ConduitHaptics.mediumImpact();
     try {
       final staged = _handoff.confirm(widget.onConfirm);
@@ -141,9 +141,22 @@ class _AudioRecordingOverlayState extends ConsumerState<AudioRecordingOverlay>
 
   Future<void> _cancelRecording() async {
     if (_cancelling) return;
-    _cancelling = true;
+    setState(() => _cancelling = true);
     ConduitHaptics.lightImpact();
-    await _handoff.cancel();
+    try {
+      await _handoff.cancel();
+    } catch (_) {
+      // Native stop failed; let the user retry the cleanup.
+      if (mounted) {
+        setState(() => _cancelling = false);
+        AdaptiveSnackBar.show(
+          context,
+          message: AppLocalizations.of(context)!.recordingFailed,
+          type: AdaptiveSnackBarType.error,
+        );
+      }
+      return;
+    }
     if (mounted) widget.onCancel();
   }
 
@@ -337,7 +350,8 @@ class _AudioRecordingOverlayState extends ConsumerState<AudioRecordingOverlay>
                     width: double.infinity,
                     height: 56,
                     child: AdaptiveButton.child(
-                      onPressed: !_handoff.canConfirm || _hasError
+                      onPressed:
+                          !_handoff.canConfirm || _hasError || _cancelling
                           ? null
                           : _confirmRecording,
                       color: Colors.red,

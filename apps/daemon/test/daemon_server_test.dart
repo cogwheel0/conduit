@@ -246,14 +246,18 @@ void main() {
     final watcher = await connect();
     addTearDown(actor.close);
     addTearDown(watcher.close);
+    // Recorded per window and checked after each call: the sink drops what
+    // its callback throws, so an expect inside it would never fail the test.
     final seen = <SettingsPage>[];
+    final actorSaw = <SettingsPage>[];
     for (final peer in [actor, watcher]) {
       registerEventSink(
         peer,
         onEvent: (event) {
           if (event.event == ConduitEvents.settingsPagesChanged) {
-            expect(peer, watcher);
-            seen.add(SettingsPage.fromJson(event.payload));
+            (identical(peer, watcher) ? seen : actorSaw).add(
+              SettingsPage.fromJson(event.payload),
+            );
           }
         },
       );
@@ -293,7 +297,9 @@ void main() {
         decodeResult: SettingsPage.fromJson,
       );
       await watcher.sendRequest(ConduitMethods.systemPing);
+      await actor.sendRequest(ConduitMethods.systemPing);
       expect(seen, [answer], reason: id);
+      expect(actorSaw, isEmpty, reason: id);
       expect(
         answer.sections
             .expand((s) => s.rows)
@@ -317,8 +323,12 @@ void main() {
       ).toJson(),
     );
     await watcher.sendRequest(ConduitMethods.systemPing);
-    expect(seen.single.sections.first.rows.single.value?.text, 'light');
-    expect(seen.single.sections[1].rows.first.value?.text, 'claude');
+    await actor.sendRequest(ConduitMethods.systemPing);
+    // Not a page act, so both open Appearance pages hear of it.
+    for (final pages in [seen, actorSaw]) {
+      expect(pages.single.sections.first.rows.single.value?.text, 'light');
+      expect(pages.single.sections[1].rows.first.value?.text, 'claude');
+    }
   });
 
   group('auth gate', () {

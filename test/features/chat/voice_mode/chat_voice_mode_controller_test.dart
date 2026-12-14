@@ -12,6 +12,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
+import 'package:conduit_core/voice/recorder_ownership.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit/features/chat/voice_call/presentation/voice_call_launcher.dart';
 import 'package:conduit/features/chat/voice_mode/chat_voice_mode_controller.dart';
@@ -54,6 +55,24 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
+
+    // Dictation holding the microphone is said for this attempt.
+    final ownership = container.read(recorderOwnershipProvider);
+    final dictation = Object();
+    ownership.acquire(RecorderUse.dictation, dictation);
+    await expectLater(
+      container
+          .read(voiceCallLauncherProvider)
+          .launch(startNewConversation: false),
+      throwsA(
+        isA<VoiceCallStartException>().having(
+          (error) => error.kind,
+          'kind',
+          ChatVoiceModeError.inputUnavailable,
+        ),
+      ),
+    );
+    ownership.release(dictation);
 
     await container
         .read(voiceCallLauncherProvider)

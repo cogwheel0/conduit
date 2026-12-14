@@ -2396,20 +2396,17 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   Future<void> _refreshNote() async {
     ConduitHaptics.lightImpact();
     final db = _openDb;
-    final pageId = _pageId;
     final note = _note;
-    final id = note?.id ?? widget.noteId;
+    // Read after the flush: its save may resolve an offline note's id.
+    String currentId() => _note?.id ?? widget.noteId;
+    var id = currentId();
     var resolvedId = id;
     try {
       await _persistence.refresh(
         hadDraft:
             note != null && _persistence.changed(_draftSnapshot(), note.title),
-        current: () =>
-            mounted &&
-            db != null &&
-            _isOpenSessionCurrent &&
-            _pageId == pageId &&
-            (_note?.id ?? widget.noteId) == id,
+        session: () => mounted && db != null && _isOpenSessionCurrent,
+        target: () => (currentId(), _pageId),
         save: _autoSave,
         pull: () async {
           await ref
@@ -2418,6 +2415,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
         },
         reconcile: () => ref.read(syncEngineProvider.notifier).reconcileNow(),
         read: () async {
+          id = currentId();
           resolvedId = await db!.notesDao.resolveNoteRemapTarget(id);
           return readLocalNote(db, resolvedId);
         },

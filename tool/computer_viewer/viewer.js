@@ -1,5 +1,5 @@
 import RFB from '@novnc/novnc';
-import {patchHeader, remotePoint, canSendInput} from './protocol.js';
+import {patchHeader, remotePoint, canSendInput, lostDelayMs} from './protocol.js';
 import {createPointer} from './pointer.js';
 import {createAudio} from './audio.js';
 import {createTrackpad} from './trackpad.js';
@@ -95,13 +95,14 @@ function close() {
 async function lost(code = 1006) {
   if (disposed || !visible) return;
   close();
-  const epoch = generation;
+  const epoch = generation, attempt = retries++;
   let decision;
-  try { decision = await report('lost', {code, attempt: retries++}); } catch {}
+  try { decision = await report('lost', {code, attempt}); } catch {}
   if (epoch !== generation || disposed || !visible) return;
-  if (!Number.isFinite(decision?.delayMs)) { report('unavailable'); return; }
+  const delayMs = lostDelayMs(decision, code, attempt);
+  if (!Number.isFinite(delayMs)) { report('unavailable'); return; }
   report('reconnecting');
-  retryTimer = setTimeout(connect, decision.delayMs);
+  retryTimer = setTimeout(connect, delayMs);
 }
 function attachVnc(ws, epoch) {
   canvas.style.display = 'none';

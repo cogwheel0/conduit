@@ -43,9 +43,23 @@ final _visit = Provider.autoDispose
       );
     });
 
-final _scope = FutureProvider.autoDispose.family(
-  (Ref ref, ChatDataSession session) => session.scope(),
-);
+/// A snapshot, so a confirmation acts on the counts it showed. While a
+/// response runs, Delete is blocked; the queue changing then reads it again,
+/// so the block lifts when the response ends.
+final _scope = FutureProvider.autoDispose.family((
+  Ref ref,
+  ChatDataSession session,
+) async {
+  final scope = await session.scope();
+  if (scope.runningResponses > 0 && ref.mounted) {
+    final queue = session.owner!.database.outboxDao
+        .watchPendingCount()
+        .skip(1)
+        .listen((_) => ref.invalidateSelf());
+    ref.onDispose(queue.cancel);
+  }
+  return scope;
+});
 
 final _result = NotifierProvider.autoDispose
     .family<_Notice, _Result, ChatDataSession>(_Notice.new);
@@ -103,8 +117,8 @@ SettingsPage? chatDataSettingsPage(
   final local = scope.localOnlyChatIds.length;
   final unsent = scope.chatsWithUnsentWork;
   final discard = scope.hasWorkTheServerLacks;
-  final running =
-      scope.runningResponses > 0 || ref.watch(activeChatIdsProvider).isNotEmpty;
+  final active = ref.watch(activeChatIdsProvider).isNotEmpty;
+  final running = scope.runningResponses > 0 || active;
 
   SettingsRow action(
     String key,

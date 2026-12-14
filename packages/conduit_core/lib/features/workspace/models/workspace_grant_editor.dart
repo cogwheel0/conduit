@@ -228,6 +228,12 @@ final class WorkspaceGrantEditor {
       return false;
     }
     _grants = upsertWorkspacePrincipalGrant(grants, type, id);
+    // Without Can edit, a recipient removed and added back regains the write
+    // it held; only a new one is read-only.
+    if (!rules.write &&
+        _baselineWrite[workspacePrincipalKey(type, id)] == true) {
+      _grants = setWorkspacePrincipalWrite(grants, type, id, true);
+    }
     return true;
   }
 

@@ -322,6 +322,10 @@ class AttachmentUploadQueue {
   final int _maxRetries;
   final List<QueuedAttachment> _queue = [];
   final Set<String> _initialPersistencePendingIds = <String>{};
+
+  /// The first durable insert of each enqueued row, which a durable-key join
+  /// waits for before it can acknowledge anything.
+  final Map<String, Future<void>> _initialInserts = <String, Future<void>>{};
   final Map<String, int> _consecutiveTransportFailures = <String, int>{};
   Timer? _retryTimer;
   bool _isProcessing = false;
@@ -460,6 +464,14 @@ class AttachmentUploadQueue {
             data: {'id': existing.id},
           );
         }
+        final insert = _initialInserts[existing.id];
+        if (insert != null) {
+          // Not durable yet: the join is accepted only once the row is, and
+          // fails with its insert.
+          await insert;
+          final current = _queue.where((item) => item.id == existing.id);
+          return (item: current.firstOrNull ?? existing, inserted: false);
+        }
         return (item: existing, inserted: false);
       }
     }
@@ -480,9 +492,12 @@ class AttachmentUploadQueue {
     _queue.add(item);
     if (holdForOwner) _ownerHeldIds.add(item.id);
     _initialPersistencePendingIds.add(item.id);
+    final insert = Completer<void>();
+    _initialInserts[item.id] = insert.future..ignore();
     try {
       await _persist(item);
-    } catch (_) {
+      insert.complete();
+    } catch (error, stackTrace) {
       // A row must never remain runnable in memory when its first durable
       // insert fails. Remove only this exact enqueue snapshot: a concurrent
       // mutation may already have superseded it.
@@ -490,7 +505,10 @@ class AttachmentUploadQueue {
       _ownerHeldIds.remove(item.id);
       _initialPersistencePendingIds.remove(item.id);
       _scheduleNextProcessing();
+      insert.completeError(error, stackTrace);
       rethrow;
+    } finally {
+      _initialInserts.remove(item.id);
     }
     _initialPersistencePendingIds.remove(item.id);
     _notify();

@@ -37,9 +37,12 @@ uses the named scope, all others are unscoped unless directed to one session.
 Preserve publication order within each dependency below. Subscription filters
 can omit events. A dependency does not require both events to be delivered.
 
-- **Boundary** starts a new epoch. After `accounts.changed`, discard all
-  pending events from the old account epoch and clear cached
-  `settingsPages.changed` snapshots and turn state. This applies to every row.
+- **Boundary** starts a new epoch. An `accounts.changed` whose active
+  account ID or primary backend differs from the last one the client saw
+  starts a new account epoch: discard all pending events from the old epoch
+  and clear cached `settingsPages.changed` snapshots and turn state. This
+  applies to every row. An `accounts.changed` that keeps both, such as one
+  for removing an inactive account, only updates the account list.
   For a remapped chat, deliver old-ID frames before `route.remap` and new-ID
   frames after it. Rewrite the route before applying new-ID frames.
 - **Turn** is one strictly ordered sequence per chat and message across all

@@ -139,7 +139,12 @@ class ComputerService {
       await _json('browser/sessions', method: 'POST', data: {'url': ''}),
     );
     try {
-      return await _connectBrowser(session);
+      final connection = await _connectBrowser(session);
+      // An activation that still answers a proxy did not start Chrome.
+      if (connection.requiresBrowserActivation) {
+        throw const ComputerBrowserUnavailable();
+      }
+      return connection;
     } catch (_) {
       // Failed Chrome startup must not consume the server's tab limit.
       try {
