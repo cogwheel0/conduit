@@ -234,8 +234,11 @@ class HermesRoomContext {
 
   bool get notesTooLong =>
       hermesRoomNotesBytes(notes) > kMaxHermesRoomNotesBytes;
+
+  /// Hermes counts the purpose in Unicode characters, not UTF-16 units.
   bool get tooLong =>
-      notesTooLong || purpose.trim().length > kMaxHermesRoomPurposeCharacters;
+      notesTooLong ||
+      purpose.trim().runes.length > kMaxHermesRoomPurposeCharacters;
   bool get missingLead =>
       routing == HermesRoomRouting.lead && leadMemberId == null;
 

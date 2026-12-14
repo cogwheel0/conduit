@@ -49,6 +49,7 @@
     {"routing":"auto","lead":"m","expected":{"canSave":true,"lead":null}},
     {"notes":"é","repeat":2048,"expected":{"canSave":true,"lead":null}},
     {"notes":"é","repeat":2049,"expected":{"canSave":false,"lead":null}},
+    {"purpose":"😀","repeat":500,"expected":{"canSave":true,"lead":null}},
     {"purpose":"p","repeat":501,"expected":{"canSave":false,"lead":null}}
   ],
   "settled":[
