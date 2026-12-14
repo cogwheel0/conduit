@@ -290,14 +290,58 @@ final class ChatRecordingsModelTests: XCTestCase {
   }
 
   /// A result counts only against a list read after it arrived: a read that
-  /// fails says nothing of whether its recording is still there.
-  func testAResultWithNoFreshListDoesNothing() async {
+  /// fails says nothing of whether its recording is still there, so the
+  /// result is dropped and the line says the action failed.
+  func testAResultWithNoFreshListShowsTheActionFailed() async {
     listing(recording("red"))
     await model.refresh()
     host.fetchAnswers["/recordings/red"] = [.success(FetchedBytes(body: Data([1]), contentType: "audio/wav"))]
     host.fail(Methods.RecordingsList.self, .serverError)
     let bytes = await model.export("red")
     XCTAssertNil(bytes)
+    XCTAssertEqual(model.problem?.id, "red")
+    XCTAssertEqual(model.problem?.problem, .export)
+
+    host.answer(Methods.RecordingsTranscribe.self, VoiceTranscript(text: "Words said here."))
+    let words = await model.transcribe("red", onDevice: false)
+    XCTAssertNil(words)
+    XCTAssertEqual(model.problem?.id, "red")
+    XCTAssertEqual(model.problem?.problem, .transcription)
+
+    // For a conversation the page left, nothing.
+    listing(recording("blue"))
+    await model.refresh()
+    host.fetchAnswers["/recordings/blue"] = [.success(FetchedBytes(body: Data([1]), contentType: "audio/wav"))]
+    host.fail(Methods.RecordingsList.self, .serverError)
+    host.hold(Methods.RecordingsList.self)
+    defer { host.unhold(Methods.RecordingsList.self) }
+    let exporting = Task { await model.export("blue") }
+    let checking = await host.untilHeld(Methods.RecordingsList.self)
+    XCTAssertTrue(checking)
+    conversation += 1
+    host.release(Methods.RecordingsList.self)
+    let other = await exporting.value
+    XCTAssertNil(other)
+    XCTAssertNil(model.problem)
+  }
+
+  /// Discarding one recording leaves another's newer error showing.
+  func testADiscardKeepsAnotherRecordingsError() async {
+    listing(recording("red"), recording("blue"))
+    await model.refresh()
+    host.answer(Methods.RecordingsDiscard.self, RecordingList(recordings: [recording("blue")]))
+    host.hold(Methods.RecordingsDiscard.self)
+    defer { host.unhold(Methods.RecordingsDiscard.self) }
+    let discarding = Task { await model.discard("red") }
+    let held = await host.untilHeld(Methods.RecordingsDiscard.self)
+    XCTAssertTrue(held)
+    _ = await model.export("blue")
+    XCTAssertEqual(model.problem?.problem, .export)
+    host.release(Methods.RecordingsDiscard.self)
+    await discarding.value
+    XCTAssertEqual(model.recordings.map(\.id), ["blue"])
+    XCTAssertEqual(model.problem?.id, "blue")
+    XCTAssertEqual(model.problem?.problem, .export)
   }
 
   func testAnExportThatWorksClearsItsEarlierError() async {
