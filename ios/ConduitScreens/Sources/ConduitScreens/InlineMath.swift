@@ -60,6 +60,13 @@ enum InlineMath {
         backslashes = 0
         continue
       }
+      if character == "$", backslashes % 2 == 0, line[line.index(after: index)...].first == "$" {
+        // `$$` in a line is not inline maths: kept as written.
+        out += "$$"
+        index = line.index(index, offsetBy: 2)
+        backslashes = 0
+        continue
+      }
       if character == "$", backslashes % 2 == 0 {
         let start = line.index(after: index)
         if start < line.endIndex, line[start] != "$", let end = closing(line, from: start) {

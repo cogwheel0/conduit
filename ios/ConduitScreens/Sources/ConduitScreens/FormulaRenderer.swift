@@ -213,8 +213,10 @@ final class FormulaRenderer: NSObject {
     } catch {
       guard self.webView === webView else { return .lost }
       // Past the limit: the view goes with what it held, and the formula is
-      // not tried again. Any other failure is the formula's.
-      if job.isCancelled { drop() }
+      // not tried again. The page throwing is not the formula's fault (a
+      // TeX error answers null): it is tried again when it shows again.
+      guard job.isCancelled else { return .lost }
+      drop()
       return .refused
     }
     guard self.webView === webView else { return .lost }
@@ -364,6 +366,12 @@ enum FormulaPage {
   /// PNG is what goes back.
   static let render = """
     "use strict";
+    // MathJax breaks maths inside a sentence at its relations into several
+    // pictures, for the browser to wrap: one picture is wanted here.
+    (function () {
+      const output = window.MathJax && window.MathJax.flutterTeXLiteDOM && window.MathJax.flutterTeXLiteDOM.outputJax;
+      if (output && output.options && output.options.linebreaks) output.options.linebreaks.inline = false;
+    })();
     window.conduitRender = async function (tex, display, pxPerEm, maxPixels, color) {
       if (typeof tex !== "string") return null;
       const text = window.MathJax.flutterTeXLiteDOM.math2SVG(tex, "teX", { display: display === true });

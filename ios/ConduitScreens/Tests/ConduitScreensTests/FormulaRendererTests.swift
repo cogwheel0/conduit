@@ -58,6 +58,20 @@ final class FormulaRendererTests: XCTestCase {
     XCTAssertLessThan(line.ascent, line.height)
   }
 
+  /// Maths inside a sentence with a relation in it (`=`, where MathJax
+  /// would break a line) is one picture, as each formula of this answer is.
+  func testEveryInlineFormulaOfAnAnswerIsAPicture() async throws {
+    let renderer = try renderer()
+    defer { renderer.drop() }
+    for tex in ["v = \\sqrt{GM/r}", "r", "T", "2\\sqrt{2}", "a + b = c"] {
+      var inline = key(tex)
+      inline.display = false
+      let outcome = await renderer.render(inline)
+      guard case .picture(let picture) = outcome else { return XCTFail("\(tex): \(outcome)") }
+      XCTAssertGreaterThan(picture.width, 0, tex)
+    }
+  }
+
   /// TeX that MathJax cannot read fails, and is not drawn again.
   func testTeXItCannotReadFails() async throws {
     let renderer = try renderer()
