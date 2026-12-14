@@ -25,6 +25,7 @@ Future<void> includeRootQuestions(
   final roots = await database.messagesDao.rootQuestionVersions(chatId);
   if (roots.length < 2) return;
   final history = <String, Map<String, dynamic>>{};
+  final contents = <String, String>{};
   final timestamps = <String, int>{};
   for (final row in roots) {
     if (row.id.trim() != row.id || row.id.isEmpty) continue;
@@ -39,6 +40,7 @@ Future<void> includeRootQuestions(
       continue;
     }
     history[row.id] = raw;
+    contents[row.id] = _questionContent(raw['content']);
     timestamps[row.id] = row.createdAt * 1000;
   }
   final graph = ChatBranchGraph.fromEnvelope({
@@ -55,11 +57,28 @@ Future<void> includeRootQuestions(
         if (id != first.id)
           ChatMessageVersionDto(
             id: id,
-            content: group.previews[id] ?? '',
+            content: contents[id] ?? '',
             timestampMs: timestamps[id]!,
           ),
     ],
   );
+}
+
+String _questionContent(Object? content) {
+  if (content is String) return content;
+  if (content is List) {
+    final buffer = StringBuffer();
+    for (final part in content) {
+      if (part is Map && part['type'] == 'text') {
+        final text = part['text']?.toString();
+        if (text != null && text.isNotEmpty) {
+          buffer.write(text);
+        }
+      }
+    }
+    return buffer.toString();
+  }
+  return content?.toString() ?? '';
 }
 
 /// [message] and its versions, by id, in the order the server keeps them:

@@ -41,17 +41,36 @@ Map<String, String> _agentNames(Conversation? conversation) {
   };
 }
 
+Future<List<DirectConnectionProfile>> _directProfiles(
+  ProviderContainer container,
+) async {
+  try {
+    return await readSettled(
+      container,
+      directConnectionProfilesProvider.future,
+    );
+  } on Object {
+    return container.read(directConnectionProfilesProvider).value ??
+        const <DirectConnectionProfile>[];
+  }
+}
+
 /// The capability names the server reported, as a flat list.
 ///
 /// `capabilities` is a free-form map on the server's side and gains keys
 /// without warning, so this reports the ones that are true rather than
 /// mapping them onto a fixed struct that would silently drop the rest.
-ModelSummary Function(core.Model) _summarizer(ProviderContainer container) {
+ModelSummary Function(core.Model) _summarizer(
+  ProviderContainer container, {
+  List<DirectConnectionProfile>? profiles,
+}) {
   final registry = container.read(directModelRegistryProvider);
-  late final profiles =
-      container.read(directConnectionProfilesProvider).value ?? const [];
+  late final resolvedProfiles =
+      profiles ??
+      container.read(directConnectionProfilesProvider).value ??
+      const <DirectConnectionProfile>[];
   return (model) {
-    final binding = registry.ollamaForPicker(model, profiles);
+    final binding = registry.ollamaForPicker(model, resolvedProfiles);
     return ModelSummary(
       id: model.id,
       name: model.name,

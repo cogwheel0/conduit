@@ -150,6 +150,7 @@ class ServerChatBulkScope {
     required this.runningResponses,
     required this.pendingDeletes,
     required this.localOnlyChatIds,
+    this.unsentWork = const <String>{},
   });
 
   /// Stored chats the action reaches: server ids this account owns.
@@ -173,6 +174,9 @@ class ServerChatBulkScope {
 
   /// Chats that exist only on this device. The action never reaches them.
   final List<String> localOnlyChatIds;
+
+  /// One opaque entry per reached chat with unsent work: its revision and ops.
+  final Set<String> unsentWork;
 
   /// Whether deleting the reached chats would discard work not on the server.
   bool get hasWorkTheServerLacks => unsyncedEdits > 0 || queuedResponses > 0;
@@ -2741,14 +2745,16 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   Future<ServerChatBulkScope> serverWideScope(String accountId) {
     return transaction(() async {
       final chatRows = await customSelect(
-        'SELECT id, dirty, deleted FROM chats WHERE $_serverWideReach',
+        'SELECT id, dirty, deleted, updated_at FROM chats '
+        'WHERE $_serverWideReach',
         variables: [Variable.withString(accountId)],
         readsFrom: {chats},
       ).get();
       final opRows = await customSelect(
-        "SELECT chat_id, kind, status FROM outbox_ops "
+        "SELECT seq, chat_id, kind, status FROM outbox_ops "
         "WHERE kind IN ('createChat', 'updateChat', 'requestCompletion') "
-        'AND chat_id IN (SELECT id FROM chats WHERE $_serverWideReach)',
+        'AND chat_id IN (SELECT id FROM chats WHERE $_serverWideReach) '
+        'ORDER BY seq',
         variables: [Variable.withString(accountId)],
         readsFrom: {_outboxDao.outboxOps, chats},
       ).get();
@@ -2760,7 +2766,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
 
       var serverChats = 0;
       var pendingDeletes = 0;
-      final live = <String>{};
+      final live = <String, String>{};
       final unsynced = <String>{};
       for (final row in chatRows) {
         final id = row.read<String>('id');
@@ -2769,14 +2775,15 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
           continue;
         }
         serverChats++;
-        live.add(id);
+        live[id] = '$id@${row.read<int>('updated_at')}';
         if (row.read<bool>('dirty')) unsynced.add(id);
       }
       final queued = <String>{};
       final running = <String>{};
       for (final row in opRows) {
         final id = row.read<String>('chat_id');
-        if (!live.contains(id)) continue;
+        if (!live.containsKey(id)) continue;
+        live[id] = '${live[id]}:${row.read<int>('seq')}';
         if (row.read<String>('kind') == OutboxKind.requestCompletion.name) {
           queued.add(id);
           if (row.read<String>('status') == OutboxStatus.inFlight) {
@@ -2794,6 +2801,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         runningResponses: running.length,
         pendingDeletes: pendingDeletes,
         localOnlyChatIds: [for (final row in localRows) row.read<String>('id')],
+        unsentWork: {for (final id in {...unsynced, ...queued}) live[id]!},
       );
     });
   }
