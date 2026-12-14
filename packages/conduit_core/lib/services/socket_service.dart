@@ -1276,7 +1276,7 @@ class SocketService {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _interactionEnds.clear();
+    _endAllInteractions();
     _retireToolCalls();
     _stopHeartbeat();
     _clearPendingResumeReconnect();
@@ -1624,8 +1624,10 @@ class SocketService {
     // Reset latency info on disconnect
     _lastHeartbeatLatencyMs = -1;
 
-    // A call still running belongs to the connection that just ended.
+    // A call still running belongs to the connection that just ended, and
+    // so does a request the server waits on.
     _retireToolCalls();
+    _endAllInteractions();
 
     // Fail any pending connection waiters
     _connectionCompleter?.completeError(

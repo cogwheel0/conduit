@@ -92,7 +92,15 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       _hold(conversationId, prompt, acknowledge);
       final id = elicitation.interactionId;
       if (socket != null && id != null) {
-        _stopWatchingEnd = socket.onInteractionDone(id, () => _ended(id));
+        // A socket being replaced ends it from inside the build that
+        // replaces it, where no other provider may change: it goes just
+        // after.
+        _stopWatchingEnd = socket.onInteractionDone(
+          id,
+          () => scheduleMicrotask(() {
+            if (ref.mounted) _ended(id);
+          }),
+        );
       }
       return;
     }

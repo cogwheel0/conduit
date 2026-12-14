@@ -204,7 +204,7 @@ void main() {
       test('kept after its chat is left, it ends when the socket says the '
           'server stopped waiting, with no stream following that chat '
           '(${otherChatStreaming ? 'another chat streaming' : 'an idle chat open'})',
-          () {
+          () async {
         final socket = SocketService(
           serverConfig: const ServerConfig(
             id: 'server-1',
@@ -248,15 +248,56 @@ void main() {
           },
         });
         ended('i-2');
+        await Future<void>.value();
         check(container.read(openWebUiLivePromptProvider)).isNotNull();
 
         ended('i-1');
+        await Future<void>.value();
 
         check(container.read(openWebUiLivePromptProvider)).isNull();
         check(responses).isEmpty();
         check(otherChat).isEmpty();
       });
     }
+
+    test('kept after its chat is left, it ends without an answer when its '
+        'socket is replaced, as nothing could carry one any more', () async {
+      final socket = SocketService(
+        serverConfig: const ServerConfig(
+          id: 'server-1',
+          name: 'Harbour',
+          url: 'https://owui.example',
+        ),
+        authToken: 'token-1',
+        allowWebsocketUpgrade: false,
+      );
+      // As `SocketServiceManager.build` replaces the socket on a new token
+      // (an account's token renewed, another account) or another route to
+      // the server: inside a provider's build.
+      final replacing = Provider<int>((ref) {
+        socket.dispose();
+        return 0;
+      });
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final responses = <dynamic>[];
+      final notifier = container.read(openWebUiLivePromptProvider.notifier);
+      notifier.takeFromStream(
+        owned: true,
+        conversationId: 'chat-1',
+        type: 'request:elicitation',
+        data: request('i-1'),
+        acknowledge: responses.add,
+        socket: socket,
+      );
+      notifier.leftConversation('chat-1');
+
+      container.read(replacing);
+      await Future<void>.value();
+
+      check(container.read(openWebUiLivePromptProvider)).isNull();
+      check(responses).isEmpty();
+    });
 
     test('kept after its chat is left, it ends at the server\'s deadline '
         'though nothing says so', () {
