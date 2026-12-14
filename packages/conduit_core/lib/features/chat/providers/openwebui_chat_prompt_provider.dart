@@ -5,6 +5,7 @@ import 'package:meta/meta.dart';
 
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/openwebui_elicitation.dart';
+import 'package:conduit_core/services/socket_service.dart';
 
 @visibleForTesting
 Duration? debugOpenWebUiPromptTimeoutOverride;
@@ -34,10 +35,16 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   /// kind's terms, and `state` cannot be read while disposing.
   OpenWebUiComposerPromptKind? _pendingKind;
 
+  /// Stops listening for the server's end of the form held, on the socket
+  /// it came over: kept apart from any answer's stream, which goes when the
+  /// person leaves the form's chat.
+  void Function()? _stopWatchingEnd;
+
   @override
   OpenWebUiLivePromptState? build() {
     ref.onDispose(() {
       _timeout?.cancel();
+      _unwatchEnd();
       _respondToAbandonedPrompt();
     });
     return null;
@@ -48,19 +55,11 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     required String type,
     required Map<String, dynamic> data,
     required void Function(dynamic response) acknowledge,
+    SocketService? socket,
   }) {
-    // The server stopped waiting (answered, timed out, or its session
-    // went): the form goes without an answer, which nobody would read.
     if (type == 'request:interaction:done') {
       final id = data['interaction_id'];
-      final held = state?.prompt.elicitation?.interactionId;
-      if (id is String && held != null && id == held) {
-        _acknowledge = null;
-        _pendingKind = null;
-        _timeout?.cancel();
-        _timeout = null;
-        state = null;
-      }
+      if (id is String) _ended(id);
       return;
     }
     cancel();
@@ -95,6 +94,10 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
         debugOpenWebUiPromptTimeoutOverride ?? prompt.timeout,
         cancel,
       );
+      final id = elicitation.interactionId;
+      if (socket != null && id != null) {
+        _stopWatchingEnd = socket.onInteractionDone(id, () => _ended(id));
+      }
       return;
     }
     if (type == 'request:user_input') {
@@ -189,6 +192,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     required String type,
     required Map<String, dynamic> data,
     required void Function(dynamic response) acknowledge,
+    SocketService? socket,
   }) {
     if (type == 'request:interaction:done') {
       handleSocketRequest(
@@ -212,6 +216,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       type: type,
       data: data,
       acknowledge: acknowledge,
+      socket: socket,
     );
   }
 
@@ -234,7 +239,27 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     _settle(_cancelledAnswer(state?.prompt.kind));
   }
 
+  /// The server stopped waiting on the form [interactionId] (answered,
+  /// timed out, or its session went): it goes without an answer, which
+  /// nobody would read.
+  void _ended(String interactionId) {
+    if (state?.prompt.elicitation?.interactionId != interactionId) return;
+    _acknowledge = null;
+    _pendingKind = null;
+    _timeout?.cancel();
+    _timeout = null;
+    _unwatchEnd();
+    state = null;
+  }
+
+  void _unwatchEnd() {
+    final stop = _stopWatchingEnd;
+    _stopWatchingEnd = null;
+    stop?.call();
+  }
+
   void _settle(dynamic response) {
+    _unwatchEnd();
     final acknowledge = _acknowledge;
     _acknowledge = null;
     _pendingKind = null;

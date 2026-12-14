@@ -1,6 +1,9 @@
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/services/socket_service.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -195,6 +198,76 @@ void main() {
 
       check(container.read(openWebUiLivePromptProvider)).isNull();
       check(responses).isEmpty();
+    });
+
+    test('kept after its chat is left, it ends when the socket says the '
+        'server stopped waiting, with no stream following that chat', () {
+      final socket = SocketService(
+        serverConfig: const ServerConfig(
+          id: 'server-1',
+          name: 'Harbour',
+          url: 'https://owui.example',
+        ),
+        authToken: 'token-1',
+        allowWebsocketUpgrade: false,
+      );
+      addTearDown(socket.dispose);
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final responses = <dynamic>[];
+      final notifier = container.read(openWebUiLivePromptProvider.notifier);
+      notifier.takeFromStream(
+        owned: true,
+        conversationId: 'chat-1',
+        type: 'request:elicitation',
+        data: request('i-1'),
+        acknowledge: responses.add,
+        socket: socket,
+      );
+      // The person opens an idle chat: the stream that brought the form
+      // stops following chat-1, and nothing else listens there.
+      notifier.leftConversation('chat-1');
+      void ended(String interaction) => socket.debugHandleChatEvent({
+        'chat_id': 'chat-1',
+        'message_id': 'answer-1',
+        'data': {
+          'type': 'request:interaction:done',
+          'data': {'interaction_id': interaction},
+        },
+      });
+      ended('i-2');
+      check(container.read(openWebUiLivePromptProvider)).isNotNull();
+
+      ended('i-1');
+
+      check(container.read(openWebUiLivePromptProvider)).isNull();
+      check(responses).isEmpty();
+    });
+
+    test('kept after its chat is left, it ends at the server\'s deadline '
+        'though nothing says so', () {
+      fakeAsync((time) {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final responses = <dynamic>[];
+        final notifier = container.read(openWebUiLivePromptProvider.notifier);
+        notifier.handleSocketRequest(
+          conversationId: 'chat-1',
+          type: 'request:elicitation',
+          data: request('i-1'),
+          acknowledge: responses.add,
+        );
+        notifier.leftConversation('chat-1');
+
+        time.elapse(const Duration(seconds: 119));
+        check(container.read(openWebUiLivePromptProvider)).isNotNull();
+        time.elapse(const Duration(seconds: 1));
+
+        check(container.read(openWebUiLivePromptProvider)).isNull();
+        check(responses).deepEquals([
+          {'action': 'cancel'},
+        ]);
+      });
     });
 
     test('nobody answering it, or the chat closing, cancels it', () {

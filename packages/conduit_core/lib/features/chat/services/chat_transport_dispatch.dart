@@ -560,6 +560,7 @@ Future<bool> dispatchChatTransport({
           type: type,
           data: data,
           acknowledge: acknowledge,
+          socket: socketService,
         ),
     onRemoteMessageBound: (remoteMessageId) {
       if (!ownsConversation() || slot != null) return;

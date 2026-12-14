@@ -14,6 +14,8 @@ import 'package:conduit_core/features/chat/providers/openwebui_prompt_resolution
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/features/navigation/providers/conversation_selection.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
         activeConversationProvider,
@@ -212,9 +214,11 @@ void main() {
     String chatId,
     List<Object?> answers, {
     String interaction = 'i-berth',
+    SocketService? socket,
   }) => runtime.container
       .read(openWebUiLivePromptProvider.notifier)
       .handleSocketRequest(
+        socket: socket,
         conversationId: chatId,
         type: 'request:elicitation',
         data: <String, dynamic>{
@@ -466,6 +470,50 @@ void main() {
         'content': {'berth': 's'},
       },
     ]);
+  });
+
+  test('an MCP server\'s form the server stops waiting on while the app shows '
+      'an idle chat is not offered when the app comes back', () async {
+    const chatId = 'chat-berth';
+    seed(chatId);
+    seed('chat-galley');
+    final socket = SocketService(
+      serverConfig: const ServerConfig(
+        id: 'server-lab',
+        name: 'Lab',
+        url: 'https://owui.example',
+      ),
+      authToken: 'token-lab',
+      allowWebsocketUpgrade: false,
+    );
+    addTearDown(socket.dispose);
+    await openInApp(chatId);
+    final answers = <Object?>[];
+    formIn(chatId, answers, socket: socket);
+    await hears(prompted(chatId, (p) => p != null));
+
+    runtime.container
+        .read(openWebUiLivePromptProvider.notifier)
+        .leftConversation(chatId);
+    await openInApp('chat-galley', show: false);
+    await hears(prompted(chatId, (p) => p == null));
+    // No answer's stream follows the left chat: only the socket hears the
+    // server stop waiting.
+    socket.debugHandleChatEvent({
+      'chat_id': chatId,
+      'message_id': 'answer-berth',
+      'data': {
+        'type': 'request:interaction:done',
+        'data': {'interaction_id': 'i-berth'},
+      },
+    });
+
+    await openInApp(chatId);
+    check(runtime.container.read(openWebUiLivePromptProvider)).isNull();
+    check(
+      (await prompts.get(const ChatPromptRef(chatId: chatId))).prompt,
+    ).isNull();
+    check(answers).isEmpty();
   });
 
   test('an MCP server\'s form the server stopped waiting on goes, '

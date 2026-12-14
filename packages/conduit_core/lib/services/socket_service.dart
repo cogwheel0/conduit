@@ -21,6 +21,8 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'socket_tls_override.dart';
 
+part 'socket_service_forms.dart';
+
 typedef SocketChatEventHandler = void Function(
   Map<String, dynamic> event,
   void Function(dynamic response)? ack,
@@ -661,6 +663,11 @@ class SocketService {
 
   static const String _takenKey = 'conduit:interaction_taken';
 
+  /// Who waits for the server's end of an interactive request, by its id
+  /// ([SocketInteractionDone.onInteractionDone]).
+  final Map<String, Set<void Function()>> _interactionEnds =
+      <String, Set<void Function()>>{};
+
   /// Called by the handler that answers an interactive request [event]
   /// handed to it: the stream of the answer whose tool asked, by its own
   /// reading of the event's ids (a server id it has bound included). A
@@ -671,34 +678,6 @@ class SocketService {
   /// Whether a handler took the interactive request [event].
   static bool interactionTaken(Map<String, dynamic> event) =>
       event[_takenKey] == true;
-
-  /// Answers `cancel` to an MCP form for this session that no handler has
-  /// taken, and marks it taken so that it is answered once. Whether it was.
-  bool _cancelUnownedForm(
-    Map<String, dynamic> event,
-    void Function(dynamic)? ack,
-  ) {
-    final data = event['data'];
-    if (ack == null ||
-        data is! Map ||
-        data['type'] != 'request:elicitation' ||
-        interactionTaken(event)) {
-      return false;
-    }
-    final session = _extractSessionId(event);
-    if (session != null && session != sessionId) return false;
-    markInteractionTaken(event);
-    ack(const <String, dynamic>{'action': 'cancel'});
-    return true;
-  }
-
-  void _cancelUnownedForms(
-    Iterable<(Map<String, dynamic>, void Function(dynamic)?)> events,
-  ) {
-    for (final (event, ack) in events) {
-      _cancelUnownedForm(event, ack);
-    }
-  }
 
   /// Told when the user's Tether devices change what they offer (Open
   /// WebUI's `terminals:changed`, sent to the account rather than a chat).
@@ -1297,6 +1276,7 @@ class SocketService {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _interactionEnds.clear();
     _retireToolCalls();
     _stopHeartbeat();
     _clearPendingResumeReconnect();
@@ -1755,6 +1735,7 @@ class SocketService {
       ackFn(unsupported);
       return;
     }
+    if (type == 'request:interaction:done') _endInteraction(event);
     // Says an interactive request was answered or timed out on the server.
     // Conduit's prompts keep their own deadline; only an MCP form, which a
     // host that draws them holds, is taken down by it.
