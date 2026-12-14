@@ -19,7 +19,8 @@
     private var shown: (key: FormulaRenderer.Key, image: UIImage)?
     private var asking: Task<Void, Never>?
     /// What it was last shown with and for, to show it again in a new look.
-    private var shownWith: (key: FormulaRenderer.Key?, renderer: FormulaRenderer?, onAside: (() -> Void)?)?
+    private var shownWith:
+      (key: FormulaRenderer.Key?, renderer: FormulaRenderer?, settled: Bool, onAside: (() -> Void)?)?
     /// The source box's height at a width, measured once per content.
     private var boxHeight: (width: CGFloat, height: CGFloat)?
     /// Whether it says the formula's source, or only that it is one (inside
@@ -55,21 +56,28 @@
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    func show(_ tex: String, strings: ConduitStrings?, renderer: FormulaRenderer?, onAside: (() -> Void)?) {
+    /// A formula in a part of the answer still arriving (`settled` false)
+    /// is its source until that part settles: it was not asked for, so it
+    /// has not failed and offers no standard page.
+    func show(
+      _ tex: String, strings: ConduitStrings?, renderer: FormulaRenderer?, settled: Bool, onAside: (() -> Void)?
+    ) {
       self.tex = tex
       self.strings = strings
       asking?.cancel()
       asking = nil
-      shownWith = (key(), renderer, onAside)
-      guard let renderer, let key = key(), renderer.known(key) != .failed else {
-        showSource(failed: true, onAside: onAside)
+      shownWith = (key(), renderer, settled, onAside)
+      guard settled, let renderer, let key = key() else {
+        showSource(failed: false, onAside: onAside)
         return
       }
+      let known = renderer.known(key)
       if let image = Self.image(for: key, renderer: renderer) {
         showPicture(image, key)
         return
       }
-      showSource(failed: false, onAside: onAside)
+      showSource(failed: FormulaRenderer.offersStandardPage(known, settled: settled), onAside: onAside)
+      guard known != .failed else { return }
       asking = Task { [weak self] in
         let outcome = await renderer.render(key)
         guard let self, !Task.isCancelled, self.tex == key.tex else { return }
@@ -79,7 +87,7 @@
           self.showPicture(image, key)
           self.onLanded?()
         case .failed:
-          self.showSource(failed: true, onAside: onAside)
+          self.showSource(failed: FormulaRenderer.offersStandardPage(outcome, settled: settled), onAside: onAside)
           self.onLanded?()
         }
       }
@@ -91,7 +99,7 @@
       super.traitCollectionDidChange(previous)
       guard let shownWith, let now = key() else { return }
       if let was = shownWith.key, now.sameLook(as: was) { return }
-      show(tex, strings: strings, renderer: shownWith.renderer, onAside: shownWith.onAside)
+      show(tex, strings: strings, renderer: shownWith.renderer, settled: shownWith.settled, onAside: shownWith.onAside)
       onLanded?()
     }
 

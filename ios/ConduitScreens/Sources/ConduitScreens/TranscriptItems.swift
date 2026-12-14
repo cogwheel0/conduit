@@ -45,6 +45,15 @@ public struct TranscriptItem: Equatable, Sendable, Identifiable {
 }
 
 public enum TranscriptItems {
+  /// Whether chunk `k` of `count` in an answer's text can no longer change.
+  /// Every chunk but the last is. The last is once the answer is not live,
+  /// or once it has finished and its paced text has caught up (`caughtUp`
+  /// nil when it is not paced): `live` also means "not read back from the
+  /// server yet", which may never come.
+  static func settled(chunk k: Int, of count: Int, live: Bool, finished: Bool, caughtUp: Bool?) -> Bool {
+    !live || k < count - 1 || (finished && caughtUp != false)
+  }
+
   /// The items of `rows`, in order. A live row's paced part shows the chunks
   /// `paced` gives for it (what the pace has released); every other
   /// markdown part is chunked whole. A block whose item id is in `open`
@@ -112,7 +121,12 @@ public enum TranscriptItems {
             chunks = chunker(text)
           }
           for (k, chunk) in chunks.enumerated() {
-            add("p\(index)/c\(k)", .chunk(chunk, settled: !row.live || k < chunks.count - 1))
+            let caughtUp = row.live ? paced[row.id].map { $0.part == index ? $0.caughtUp : true } : nil
+            add(
+              "p\(index)/c\(k)",
+              .chunk(
+                chunk, settled: settled(chunk: k, of: chunks.count, live: row.live, finished: row.finished, caughtUp: caughtUp)
+              ))
           }
         }
       }
