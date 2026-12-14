@@ -141,7 +141,11 @@ void main() {
         await run.write(row['transcript'] as String, (text) => text);
         expect(draft, row['written']);
         if (row['edit'] case final String edit) draft = edit;
+        final first = run.cancel(voice);
+        // A repeated Cancel settles only once the first one's rollback has.
         await run.cancel(voice);
+        expect(draft, row['afterCancel']);
+        await first;
         await run.write('late', (text) => text);
         expect(draft, row['afterCancel']);
       }
