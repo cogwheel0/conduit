@@ -161,45 +161,39 @@ void main() {
     },
   );
 
-  test('a stalled request falls back before the host deadline and cannot overwrite the result', () {
-    fakeAsync((clock) {
-      final answer = Completer<String?>();
-      final storage = _Storage()..cached = _oldDefault;
-      Model? selected;
-      signedIn(answer.future, storage).then((pair) async {
-        selected = await pair.$1.read(defaultModelProvider.future);
-      });
-      clock.flushMicrotasks();
-      check(selected).isNull();
-      clock.elapse(const Duration(seconds: 4));
-      check(selected).equals(_oldDefault);
-      answer.complete(_serverDefault.id);
-      clock.flushMicrotasks();
-      check(storage.cached).equals(_oldDefault);
-    });
-  });
-
-  test('a stalled model-list lookup during server-default resolution also falls back to cache within the deadline', () {
-    fakeAsync((clock) {
-      final models = Completer<List<Model>>();
-      final storage = _Storage()..cached = _oldDefault;
-      Model? selected;
-      signedIn(
-        Future.value(_remoteOnlyDefault.id),
-        storage,
-        modelsAnswer: models.future,
-      ).then((pair) async {
-        selected = await pair.$1.read(defaultModelProvider.future);
-      });
-      clock.flushMicrotasks();
-      check(selected).isNull();
-      clock.elapse(const Duration(seconds: 4));
-      check(selected).equals(_oldDefault);
-      models.complete(const [_remoteOnlyDefault]);
-      clock.flushMicrotasks();
-      check(storage.cached).equals(_oldDefault);
-    });
-  });
+  for (final stage in const ['default-model', 'model-list']) {
+    test(
+      'a stalled $stage lookup falls back before the host deadline and cannot overwrite the result',
+      () {
+        fakeAsync((clock) {
+          final defaultAnswer = Completer<String?>();
+          final modelsAnswer = Completer<List<Model>>();
+          final storage = _Storage()..cached = _oldDefault;
+          Model? selected;
+          signedIn(
+            stage == 'default-model'
+                ? defaultAnswer.future
+                : Future.value(_remoteOnlyDefault.id),
+            storage,
+            modelsAnswer: stage == 'model-list' ? modelsAnswer.future : null,
+          ).then((pair) async {
+            selected = await pair.$1.read(defaultModelProvider.future);
+          });
+          clock.flushMicrotasks();
+          check(selected).isNull();
+          clock.elapse(const Duration(seconds: 4));
+          check(selected).equals(_oldDefault);
+          if (stage == 'default-model') {
+            defaultAnswer.complete(_serverDefault.id);
+          } else {
+            modelsAnswer.complete(const [_remoteOnlyDefault]);
+          }
+          clock.flushMicrotasks();
+          check(storage.cached).equals(_oldDefault);
+        });
+      },
+    );
+  }
 
   test(
     'an explicit preference still wins without looking up a server default',
