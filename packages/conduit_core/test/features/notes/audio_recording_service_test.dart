@@ -177,11 +177,12 @@ void main() {
       addTearDown(() => _deleteTempDir(directory));
       final events = <String>[];
       final ownership = RecorderOwnership();
+      final recorder = _FakeNoteAudioRecorder(
+        events: events,
+        stopError: StateError('native stop failed'),
+      );
       final service = AudioRecordingService(
-        recorder: _FakeNoteAudioRecorder(
-          events: events,
-          stopError: StateError('native stop failed'),
-        ),
+        recorder: recorder,
         ownership: ownership,
         temporaryDirectoryProvider: () async => directory,
       );
@@ -190,6 +191,7 @@ void main() {
       await handoff.dispose();
       check(events).deepEquals(['recorder-start', 'recorder-stop']);
       check(ownership.use).isNull();
+      check(recorder.disposeCalls).equals(1);
     });
 
     test('a cancellation during Confirm\'s native stop discards the recording without staging', () async {
@@ -523,6 +525,7 @@ class _FakeNoteAudioRecorder implements NoteAudioRecorder {
   final String fileExtension;
 
   String? startedPath;
+  int disposeCalls = 0;
 
   @override
   Future<bool> hasPermission() async => hasPermissionResult;
@@ -554,7 +557,9 @@ class _FakeNoteAudioRecorder implements NoteAudioRecorder {
       const Stream<double>.empty();
 
   @override
-  Future<void> dispose() async {}
+  Future<void> dispose() async {
+    disposeCalls += 1;
+  }
 }
 
 class _FakeBackgroundCoordinator
