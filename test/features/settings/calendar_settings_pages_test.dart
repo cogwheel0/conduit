@@ -5,9 +5,13 @@ import 'package:conduit/core/utils/native_sheet_utils.dart';
 import 'package:conduit/features/settings/pages/calendar_page_ids.dart';
 import 'package:conduit/features/settings/pages/calendar_settings_page_builders.dart';
 import 'package:conduit/features/settings/pages/calendar_settings_pages.dart';
+import 'package:conduit/features/settings/pages/scheduled_task_settings_pages.dart'
+    show scheduledTaskPageId;
 import 'package:conduit/features/settings/settings_page_module.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/features/calendar/calendar_time.dart';
+import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:conduit_core/features/calendar/providers/calendar_providers.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:flutter/widgets.dart';
@@ -875,6 +879,43 @@ void main() {
       expect(rig.closed, contains(calendarNewCalendarPageId));
     });
   });
+
+  test(
+    'a scheduled entry with a padded task id leads to the page it opens',
+    () {
+      const zone = FixedCalendarZone();
+      const day = CalendarWallTime(2026, 10, 6);
+      const month = CalendarWallTime(2026, 10, 1);
+      final noon = DateTime.utc(2026, 10, 6, 16).microsecondsSinceEpoch * 1000;
+      final built = buildCalendarMonthPage(
+        _l10n,
+        (locale: 'en', use24Hour: false),
+        zone,
+        CalendarMonthState(
+          available: true,
+          month: month,
+          selectedDay: day,
+          today: day,
+          scheduledTasksOpen: true,
+          data: CalendarAgendaData(
+            range: CalendarRange.days(month, 31, zone: zone),
+            items: [
+              ScheduledTaskCalendarEntry(
+                id: 'auto_ferns',
+                title: 'Water the ferns',
+                startAtNs: noon,
+                automationId: ' task-1 ',
+              ),
+            ],
+          ),
+        ),
+      );
+      expect(
+        built.leadsTo.map((page) => page.id),
+        contains(scheduledTaskPageId('task-1')),
+      );
+    },
+  );
 
   test('a month calendar sends days as yyyy-MM-dd', () {
     expect(calendarDayFromKey('2026-02-30'), isNull);

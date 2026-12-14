@@ -97,6 +97,16 @@
       "name": "Older Hermes page cannot undo the latest turn",
       "hermes": true, "older": true, "canRegenerate": true,
       "enabled": ["copy", "regenerate", "hermes-branch", "share"], "disabled": ["tts"]
+    },
+    {
+      "name": "Unfinished comparison sibling keeps footer busy",
+      "comparison": true, "unfinished": ["a2"], "canRegenerate": false,
+      "enabled": ["copy", "usage", "share"], "disabled": ["tts", "regenerate"]
+    },
+    {
+      "name": "Ordinary model in a terminal-agent chat",
+      "chatModel": "m", "terminal": true, "canRegenerate": false,
+      "enabled": ["copy", "share", "delete"], "disabled": ["tts"]
     }
   ]
 }

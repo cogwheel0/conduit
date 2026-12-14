@@ -9,7 +9,8 @@
   "machines":[
     {"servers":["a","b"],"choice":"a","match":"a","fixed":true,"folder":"b","explain":["b"]},
     {"servers":["a","b"],"choice":"gone","match":null,"fixed":true,"folder":null,"explain":["a","b"]},
-    {"servers":["a","a"],"choice":"a","match":null,"fixed":false,"folder":"a","explain":[]}
+    {"servers":["a","a"],"choice":"a","match":null,"fixed":false,"folder":"a","explain":[]},
+    {"servers":["https://terminal.example","https://terminal.example/"],"choice":"https://terminal.example/","match":"https://terminal.example/","fixed":false,"folder":null,"explain":[]}
   ],
   "scopes":[
     {"id":" new-chat ","saved":true,"proxy":"new-chat"},
@@ -35,7 +36,11 @@
   "addresses":[
     {"typed":" localhost:8100/a ","url":"https://localhost:8100/a"},
     {"typed":"about:blank","url":"about:blank"},
-    {"typed":"http://lab.test","url":"http://lab.test"}
+    {"typed":"http://lab.test","url":"http://lab.test"},
+    {"typed":" example.com/path ","url":"https://example.com/path"},
+    {"typed":"http://192.168.1.4:8080","url":"http://192.168.1.4:8080"},
+    {"typed":"localhost:3000","url":"https://localhost:3000"},
+    {"typed":"example.com:8080/board","url":"https://example.com:8080/board"}
   ],
   "base":"https://box.test/root",
   "preview":[

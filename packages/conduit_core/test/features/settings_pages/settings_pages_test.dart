@@ -23,6 +23,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_theme/conduit_theme.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -200,6 +201,10 @@ void main() {
           .read(settingsPagesProvider)
           .act('privacy', row.id, const SettingsValue.flag(true));
       expect(c.read(appSettingsProvider).temporaryChatByDefault, isFalse);
+      expect(
+        (await SettingsService.loadSettings()).temporaryChatByDefault,
+        isFalse,
+      );
     },
   );
 
@@ -228,6 +233,9 @@ void main() {
       );
       expect(c.read(appSettingsProvider).temporaryChatByDefault, isFalse);
       expect(c.read(appSettingsProvider).socketTransportMode, 'ws');
+      final stored = await SettingsService.loadSettings();
+      expect(stored.temporaryChatByDefault, isFalse);
+      expect(stored.socketTransportMode, 'ws');
     },
   );
 
@@ -272,6 +280,7 @@ void main() {
           .read(settingsPagesProvider)
           .act('data', 'transport-mode', const SettingsValue.text('polling'));
       expect(c.read(appSettingsProvider).socketTransportMode, 'ws');
+      expect((await SettingsService.loadSettings()).socketTransportMode, 'ws');
     },
   );
 
@@ -335,8 +344,15 @@ void main() {
       const SettingsValue.text('tangerine'),
     );
     await c.pump();
-    expect(tiles().options.first.swatches, isNot(old.swatches));
-    expect(tiles().options.first.darkSwatches, isNot(old.darkSwatches));
+    final tangerine = kConduitPalettes.singleWhere((p) => p.id == 'tangerine');
+    List<int> preview(ThemeVariant v) => [
+      v.background,
+      v.foreground,
+      v.card,
+      v.border,
+    ];
+    expect(tiles().options.first.swatches, preview(tangerine.light));
+    expect(tiles().options.first.darkSwatches, preview(tangerine.dark));
     await pages.act(
       'appearance',
       'theme-palette',
