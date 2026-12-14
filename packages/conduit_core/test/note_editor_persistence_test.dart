@@ -646,6 +646,71 @@ void main() {
     );
   }
 
+  test('a deferred unchanged autosave does not overwrite B with A after the user types B again', () async {
+    final state = NoteEditorPersistence()
+      ..dirty = true
+      ..savedMarkdown = 'A';
+    var draft = (title: title, markdown: 'B');
+    var storedText = 'A';
+    final releaseB = Completer<void>();
+
+    NoteEditorWrite snapshot() => NoteEditorWrite(
+      pageId: kNoteMainPageId,
+      draft: draft,
+      linkBase: state.savedMarkdown,
+      untitled: 'Untitled',
+    );
+
+    Future<NoteSaveResult> autoSave() => state.save(
+      write: snapshot(),
+      storedTitle: title,
+      auto: true,
+      access: NoteWriteAccess.allowed,
+      currentSession: () => true,
+      currentPage: () => true,
+      readDraft: () => draft,
+      persist: (write) async {
+        if (write.draft.markdown == 'B') {
+          await releaseB.future;
+        }
+        storedText = write.draft.markdown;
+        return note;
+      },
+      accept: (_) {},
+      readStored: () async => null,
+      missing: (_) {},
+    );
+
+    // Save of B is in flight.
+    final savingB = autoSave();
+    await pumpEventQueue();
+
+    // User briefly restores A (queuing the deferred unchanged autosave),
+    // then types B again before B commits.
+    draft = (title: title, markdown: 'A');
+    final deferredA = autoSave();
+    draft = (title: title, markdown: 'B');
+
+    releaseB.complete();
+    expect(await savingB, NoteSaveResult.saved);
+    expect(await deferredA, NoteSaveResult.stale);
+    expect(storedText, 'B');
+    expect(state.savedMarkdown, 'B');
+    expect(state.dirty, isFalse);
+
+    // Leaving sees no unsaved changes and keeps B stored.
+    final left = await state.flush(
+      open: () => true,
+      unsavedText: () => state.unsaved(snapshot(), title),
+      save: () async {
+        await autoSave();
+      },
+      retry: () => fail('nothing left to retry'),
+    );
+    expect(left, isTrue);
+    expect(storedText, 'B');
+  });
+
   test('debounce, recovery retry and discard', () {
     for (final row in rows('debounce')) {
       fakeAsync((clock) {
