@@ -26,6 +26,11 @@ dependencies:
   drift: ^2.34.0
   json_rpc_2: ^4.1.0
   mcp_dart: ^2.4.0
+  # Lays out an answer's Mermaid diagrams (`diagrams.render`): the engine
+  # the phone's Flutter page draws with. Pure Dart; pinned by the root's
+  # dependency override.
+  mermaid_core:
+    path: ../../third_party/mermaid/packages/mermaid_core
   riverpod: ^3.4.3
   stream_channel: ^2.1.2
   uuid: ^4.5.1

@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-ea8c5cfbd1e6";
+pub const PROTOCOL_VERSION: &str = "wire-6de9df22c246";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -8086,6 +8086,134 @@ fn default_connection_health_allow_polling() -> bool {
 
 fn default_connection_health_allow_websocket() -> bool {
     true
+}
+
+/// Params for `diagrams.render`: a Mermaid diagram's source, as a fenced
+/// `mermaid` block in an answer carries it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagramQuery {
+    pub code: String,
+    /// In Mermaid's dark theme, as the phone draws a diagram in dark mode.
+    #[serde(default)]
+    pub dark: bool,
+}
+
+/// Reply to `diagrams.render`: the diagram laid out by the engine the
+/// phone's Flutter page draws with (`third_party/mermaid`), resolved to
+/// shapes and text in points, y down, to draw in `ops`' order. A host draws
+/// what it is told: no layout or styling is left to it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagramSceneDto {
+    pub width: f64,
+    pub height: f64,
+    /// The diagram's own background, as 0xAARRGGBB, when it sets one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<i64>,
+    #[serde(default)]
+    pub ops: Vec<DiagramOpDto>,
+}
+
+/// What a `DiagramOpDto` draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DiagramOpKind {
+    /// A rectangle in its box, with corner radii.
+    #[serde(rename = "rect")]
+    Rect,
+    /// An ellipse filling its box (a circle when it is square).
+    #[serde(rename = "ellipse")]
+    Ellipse,
+    /// A path (`DiagramOpDto.path`).
+    #[serde(rename = "path")]
+    Path,
+    /// Text, wrapped to its box's width and drawn inside the box.
+    #[serde(rename = "text")]
+    Text,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DiagramTextAlign {
+    #[serde(rename = "left")]
+    Left,
+    #[serde(rename = "center")]
+    Center,
+    #[serde(rename = "right")]
+    Right,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// One thing a diagram draws. One flat record for every `DiagramOpKind`:
+/// `kind` says which fields are set. Colours are 0xAARRGGBB.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagramOpDto {
+    pub kind: DiagramOpKind,
+    /// `rect`, `ellipse`, `text`: its box.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<f64>,
+    /// `rect`: its corner radii.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rx: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ry: Option<f64>,
+    /// `path`: SVG path data in absolute `M`, `L`, `C`, `Q` and `Z`
+    /// commands only, numbers separated by spaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// A shape's fill, or the colour of `text`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<i64>,
+    /// A shape's fill as a linear gradient, over `fill`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gradient: Option<DiagramGradientDto>,
+    /// A shape's outline: its colour, width and dash pattern (on, off, ...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_width: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dash: Option<Vec<f64>>,
+    /// `text`: what it says (may hold line breaks) and how.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_weight: Option<i64>,
+    #[serde(default)]
+    pub italic: bool,
+    #[serde(default)]
+    pub underline: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align: Option<DiagramTextAlign>,
+    /// `text`: degrees clockwise about its box's centre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<f64>,
+}
+
+/// A linear gradient from (x1, y1) to (x2, y2), its colours evenly spaced.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagramGradientDto {
+    pub x1: f64,
+    pub y1: f64,
+    pub x2: f64,
+    pub y2: f64,
+    pub colors: Vec<i64>,
 }
 
 /// Params for `dictation.status`: what dictation is for. The model names
@@ -23496,6 +23624,21 @@ pub mod methods {
         type Result = super::EmbedDocument;
     }
 
+    /// A diagram's scene (`DiagramSceneDto`), with the engine the phone's
+    /// Flutter page draws with. Refused `rpc.invalidParams` with
+    /// `args.reason` `syntax` (with `line` when known), `unsupported` or
+    /// `tooLarge`, and `rpc.timeout` when it takes too long to lay out.
+    ///
+    /// `diagrams.render`: DiagramQuery -> DiagramSceneDto.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct DiagramsRender;
+
+    impl RpcMethod for DiagramsRender {
+        const NAME: &'static str = "diagrams.render";
+        type Params = super::DiagramQuery;
+        type Result = super::DiagramSceneDto;
+    }
+
     /// The reading now, with its sentences.
     ///
     /// `speech.get`: no params -> SpeechState.
@@ -27952,6 +28095,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("EmbedDocument"),
     },
     MethodSpec {
+        name: "diagrams.render",
+        params: Some("DiagramQuery"),
+        result: Some("DiagramSceneDto"),
+    },
+    MethodSpec {
         name: "speech.get",
         params: None,
         result: Some("SpeechState"),
@@ -30522,6 +30670,10 @@ pub mod conformance {
         "DeleteMessages",
         "DeletedResult",
         "DiagnosticsExport",
+        "DiagramGradientDto",
+        "DiagramOpDto",
+        "DiagramQuery",
+        "DiagramSceneDto",
         "DictationStatus",
         "DictationTarget",
         "DiffLineDto",
@@ -31371,6 +31523,10 @@ pub mod conformance {
             "DeleteMessages" => roundtrip::<super::DeleteMessages>(json),
             "DeletedResult" => roundtrip::<super::DeletedResult>(json),
             "DiagnosticsExport" => roundtrip::<super::DiagnosticsExport>(json),
+            "DiagramGradientDto" => roundtrip::<super::DiagramGradientDto>(json),
+            "DiagramOpDto" => roundtrip::<super::DiagramOpDto>(json),
+            "DiagramQuery" => roundtrip::<super::DiagramQuery>(json),
+            "DiagramSceneDto" => roundtrip::<super::DiagramSceneDto>(json),
             "DictationStatus" => roundtrip::<super::DictationStatus>(json),
             "DictationTarget" => roundtrip::<super::DictationTarget>(json),
             "DiffLineDto" => roundtrip::<super::DiffLineDto>(json),

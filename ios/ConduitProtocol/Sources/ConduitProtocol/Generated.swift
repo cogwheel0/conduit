@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-ea8c5cfbd1e6"
+public let protocolVersion = "wire-6de9df22c246"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -19165,6 +19165,364 @@ public struct ConnectionHealth: Codable, Equatable, Sendable {
     try container.encode(self.reconnects, forKey: .reconnects)
     try container.encode(self.allowPolling, forKey: .allowPolling)
     try container.encode(self.allowWebsocket, forKey: .allowWebsocket)
+  }
+}
+
+/// Params for `diagrams.render`: a Mermaid diagram's source, as a fenced
+/// `mermaid` block in an answer carries it.
+public struct DiagramQuery: Codable, Equatable, Sendable {
+  public var code: String
+  /// In Mermaid's dark theme, as the phone draws a diagram in dark mode.
+  public var dark: Bool
+
+  public init(
+    code: String,
+    dark: Bool = false
+  ) {
+    self.code = code
+    self.dark = dark
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case code
+    case dark
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.code = try container.decode(String.self, forKey: .code)
+    self.dark = try container.decodeIfPresent(Bool.self, forKey: .dark) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.code, forKey: .code)
+    try container.encode(self.dark, forKey: .dark)
+  }
+}
+
+/// Reply to `diagrams.render`: the diagram laid out by the engine the
+/// phone's Flutter page draws with (`third_party/mermaid`), resolved to
+/// shapes and text in points, y down, to draw in [ops]' order. A host draws
+/// what it is told: no layout or styling is left to it.
+public struct DiagramSceneDto: Codable, Equatable, Sendable {
+  public var width: Double
+  public var height: Double
+  /// The diagram's own background, as 0xAARRGGBB, when it sets one.
+  public var background: Int?
+  public var ops: [DiagramOpDto]
+
+  public init(
+    width: Double,
+    height: Double,
+    background: Int? = nil,
+    ops: [DiagramOpDto] = []
+  ) {
+    self.width = width
+    self.height = height
+    self.background = background
+    self.ops = ops
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case width
+    case height
+    case background
+    case ops
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.width = try container.decode(Double.self, forKey: .width)
+    self.height = try container.decode(Double.self, forKey: .height)
+    self.background = try container.decodeIfPresent(Int.self, forKey: .background)
+    self.ops = try container.decodeIfPresent([DiagramOpDto].self, forKey: .ops) ?? []
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.width, forKey: .width)
+    try container.encode(self.height, forKey: .height)
+    try container.encodeIfPresent(self.background, forKey: .background)
+    try container.encode(self.ops, forKey: .ops)
+  }
+}
+
+/// What a [DiagramOpDto] draws.
+public enum DiagramOpKind: Codable, Hashable, Sendable {
+  /// A rectangle in its box, with corner radii.
+  case rect
+  /// An ellipse filling its box (a circle when it is square).
+  case ellipse
+  /// A path ([DiagramOpDto.path]).
+  case path
+  /// Text, wrapped to its box's width and drawn inside the box.
+  case text
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "rect": self = .rect
+    case "ellipse": self = .ellipse
+    case "path": self = .path
+    case "text": self = .text
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .rect: return "rect"
+    case .ellipse: return "ellipse"
+    case .path: return "path"
+    case .text: return "text"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+public enum DiagramTextAlign: Codable, Hashable, Sendable {
+  case left
+  case center
+  case right
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "left": self = .left
+    case "center": self = .center
+    case "right": self = .right
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .left: return "left"
+    case .center: return "center"
+    case .right: return "right"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// One thing a diagram draws. One flat record for every [DiagramOpKind]:
+/// [kind] says which fields are set. Colours are 0xAARRGGBB.
+public struct DiagramOpDto: Codable, Equatable, Sendable {
+  public var kind: DiagramOpKind
+  /// `rect`, `ellipse`, `text`: its box.
+  public var x: Double?
+  public var y: Double?
+  public var width: Double?
+  public var height: Double?
+  /// `rect`: its corner radii.
+  public var rx: Double?
+  public var ry: Double?
+  /// `path`: SVG path data in absolute `M`, `L`, `C`, `Q` and `Z`
+  /// commands only, numbers separated by spaces.
+  public var path: String?
+  /// A shape's fill, or the colour of `text`.
+  public var fill: Int?
+  /// A shape's fill as a linear gradient, over [fill].
+  public var gradient: DiagramGradientDto?
+  /// A shape's outline: its colour, width and dash pattern (on, off, ...).
+  public var stroke: Int?
+  public var strokeWidth: Double?
+  public var dash: [Double]?
+  /// `text`: what it says (may hold line breaks) and how.
+  public var text: String?
+  public var fontSize: Double?
+  public var fontWeight: Int?
+  public var italic: Bool
+  public var underline: Bool
+  public var align: DiagramTextAlign?
+  /// `text`: degrees clockwise about its box's centre.
+  public var rotation: Double?
+
+  public init(
+    kind: DiagramOpKind,
+    x: Double? = nil,
+    y: Double? = nil,
+    width: Double? = nil,
+    height: Double? = nil,
+    rx: Double? = nil,
+    ry: Double? = nil,
+    path: String? = nil,
+    fill: Int? = nil,
+    gradient: DiagramGradientDto? = nil,
+    stroke: Int? = nil,
+    strokeWidth: Double? = nil,
+    dash: [Double]? = nil,
+    text: String? = nil,
+    fontSize: Double? = nil,
+    fontWeight: Int? = nil,
+    italic: Bool = false,
+    underline: Bool = false,
+    align: DiagramTextAlign? = nil,
+    rotation: Double? = nil
+  ) {
+    self.kind = kind
+    self.x = x
+    self.y = y
+    self.width = width
+    self.height = height
+    self.rx = rx
+    self.ry = ry
+    self.path = path
+    self.fill = fill
+    self.gradient = gradient
+    self.stroke = stroke
+    self.strokeWidth = strokeWidth
+    self.dash = dash
+    self.text = text
+    self.fontSize = fontSize
+    self.fontWeight = fontWeight
+    self.italic = italic
+    self.underline = underline
+    self.align = align
+    self.rotation = rotation
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind
+    case x
+    case y
+    case width
+    case height
+    case rx
+    case ry
+    case path
+    case fill
+    case gradient
+    case stroke
+    case strokeWidth
+    case dash
+    case text
+    case fontSize
+    case fontWeight
+    case italic
+    case underline
+    case align
+    case rotation
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try container.decode(DiagramOpKind.self, forKey: .kind)
+    self.x = try container.decodeIfPresent(Double.self, forKey: .x)
+    self.y = try container.decodeIfPresent(Double.self, forKey: .y)
+    self.width = try container.decodeIfPresent(Double.self, forKey: .width)
+    self.height = try container.decodeIfPresent(Double.self, forKey: .height)
+    self.rx = try container.decodeIfPresent(Double.self, forKey: .rx)
+    self.ry = try container.decodeIfPresent(Double.self, forKey: .ry)
+    self.path = try container.decodeIfPresent(String.self, forKey: .path)
+    self.fill = try container.decodeIfPresent(Int.self, forKey: .fill)
+    self.gradient = try container.decodeIfPresent(DiagramGradientDto.self, forKey: .gradient)
+    self.stroke = try container.decodeIfPresent(Int.self, forKey: .stroke)
+    self.strokeWidth = try container.decodeIfPresent(Double.self, forKey: .strokeWidth)
+    self.dash = try container.decodeIfPresent([Double].self, forKey: .dash)
+    self.text = try container.decodeIfPresent(String.self, forKey: .text)
+    self.fontSize = try container.decodeIfPresent(Double.self, forKey: .fontSize)
+    self.fontWeight = try container.decodeIfPresent(Int.self, forKey: .fontWeight)
+    self.italic = try container.decodeIfPresent(Bool.self, forKey: .italic) ?? false
+    self.underline = try container.decodeIfPresent(Bool.self, forKey: .underline) ?? false
+    self.align = try container.decodeIfPresent(DiagramTextAlign.self, forKey: .align)
+    self.rotation = try container.decodeIfPresent(Double.self, forKey: .rotation)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.kind, forKey: .kind)
+    try container.encodeIfPresent(self.x, forKey: .x)
+    try container.encodeIfPresent(self.y, forKey: .y)
+    try container.encodeIfPresent(self.width, forKey: .width)
+    try container.encodeIfPresent(self.height, forKey: .height)
+    try container.encodeIfPresent(self.rx, forKey: .rx)
+    try container.encodeIfPresent(self.ry, forKey: .ry)
+    try container.encodeIfPresent(self.path, forKey: .path)
+    try container.encodeIfPresent(self.fill, forKey: .fill)
+    try container.encodeIfPresent(self.gradient, forKey: .gradient)
+    try container.encodeIfPresent(self.stroke, forKey: .stroke)
+    try container.encodeIfPresent(self.strokeWidth, forKey: .strokeWidth)
+    try container.encodeIfPresent(self.dash, forKey: .dash)
+    try container.encodeIfPresent(self.text, forKey: .text)
+    try container.encodeIfPresent(self.fontSize, forKey: .fontSize)
+    try container.encodeIfPresent(self.fontWeight, forKey: .fontWeight)
+    try container.encode(self.italic, forKey: .italic)
+    try container.encode(self.underline, forKey: .underline)
+    try container.encodeIfPresent(self.align, forKey: .align)
+    try container.encodeIfPresent(self.rotation, forKey: .rotation)
+  }
+}
+
+/// A linear gradient from (x1, y1) to (x2, y2), its colours evenly spaced.
+public struct DiagramGradientDto: Codable, Equatable, Sendable {
+  public var x1: Double
+  public var y1: Double
+  public var x2: Double
+  public var y2: Double
+  public var colors: [Int]
+
+  public init(
+    x1: Double,
+    y1: Double,
+    x2: Double,
+    y2: Double,
+    colors: [Int]
+  ) {
+    self.x1 = x1
+    self.y1 = y1
+    self.x2 = x2
+    self.y2 = y2
+    self.colors = colors
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case x1
+    case y1
+    case x2
+    case y2
+    case colors
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.x1 = try container.decode(Double.self, forKey: .x1)
+    self.y1 = try container.decode(Double.self, forKey: .y1)
+    self.x2 = try container.decode(Double.self, forKey: .x2)
+    self.y2 = try container.decode(Double.self, forKey: .y2)
+    self.colors = try container.decode([Int].self, forKey: .colors)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.x1, forKey: .x1)
+    try container.encode(self.y1, forKey: .y1)
+    try container.encode(self.x2, forKey: .x2)
+    try container.encode(self.y2, forKey: .y2)
+    try container.encode(self.colors, forKey: .colors)
   }
 }
 
@@ -50806,6 +51164,18 @@ public enum Methods {
     public typealias Result = ConduitProtocol.EmbedDocument
   }
 
+  /// A diagram's scene ([DiagramSceneDto]), with the engine the phone's
+  /// Flutter page draws with. Refused `rpc.invalidParams` with
+  /// `args.reason` `syntax` (with `line` when known), `unsupported` or
+  /// `tooLarge`, and `rpc.timeout` when it takes too long to lay out.
+  ///
+  /// `diagrams.render`: DiagramQuery -> DiagramSceneDto.
+  public enum DiagramsRender: ConduitMethod {
+    public static let name = "diagrams.render"
+    public typealias Params = ConduitProtocol.DiagramQuery
+    public typealias Result = ConduitProtocol.DiagramSceneDto
+  }
+
   /// The reading now, with its sentences.
   ///
   /// `speech.get`: no params -> SpeechState.
@@ -53445,6 +53815,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "mcpApps.context", params: "McpAppContext", result: "OkResult"),
   MethodSpec(name: "mcpApps.close", params: "McpAppRef", result: "OkResult"),
   MethodSpec(name: "embeds.document", params: "EmbedDocumentQuery", result: "EmbedDocument"),
+  MethodSpec(name: "diagrams.render", params: "DiagramQuery", result: "DiagramSceneDto"),
   MethodSpec(name: "speech.get", params: nil, result: "SpeechState"),
   MethodSpec(name: "speech.toggle", params: "SpeechToggle", result: "SpeechState"),
   MethodSpec(name: "speech.pause", params: nil, result: "SpeechState"),
@@ -54700,6 +55071,10 @@ public enum Conformance {
     "DeleteMessages",
     "DeletedResult",
     "DiagnosticsExport",
+    "DiagramGradientDto",
+    "DiagramOpDto",
+    "DiagramQuery",
+    "DiagramSceneDto",
     "DictationStatus",
     "DictationTarget",
     "DiffLineDto",
@@ -55535,6 +55910,10 @@ public enum Conformance {
     case "DeleteMessages": return try json.roundTrip(DeleteMessages.self)
     case "DeletedResult": return try json.roundTrip(DeletedResult.self)
     case "DiagnosticsExport": return try json.roundTrip(DiagnosticsExport.self)
+    case "DiagramGradientDto": return try json.roundTrip(DiagramGradientDto.self)
+    case "DiagramOpDto": return try json.roundTrip(DiagramOpDto.self)
+    case "DiagramQuery": return try json.roundTrip(DiagramQuery.self)
+    case "DiagramSceneDto": return try json.roundTrip(DiagramSceneDto.self)
     case "DictationStatus": return try json.roundTrip(DictationStatus.self)
     case "DictationTarget": return try json.roundTrip(DictationTarget.self)
     case "DiffLineDto": return try json.roundTrip(DiffLineDto.self)

@@ -592,6 +592,15 @@ void main() {
         reason: method,
       );
     }
+    // What it does not keep back it serves: a diagram, as the phone's
+    // native chat page asks for one.
+    final scene = DiagramSceneDto.fromJson(
+      await window.sendRequest(
+        ConduitMethods.diagramsRender,
+        const DiagramQuery(code: 'graph TD; Dock --> Ferry').toJson(),
+      ) as Map<String, dynamic>,
+    );
+    expect(scene.ops.map((op) => op.text), containsAll(['Dock', 'Ferry']));
 
     await built.closeTransports();
     await built.dispose();

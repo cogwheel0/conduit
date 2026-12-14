@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "wire-ea8c5cfbd1e6",
+  "protocolVersion": "wire-6de9df22c246",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -1291,6 +1291,11 @@
       "name": "embeds.document",
       "params": "EmbedDocumentQuery",
       "result": "EmbedDocument"
+    },
+    {
+      "name": "diagrams.render",
+      "params": "DiagramQuery",
+      "result": "DiagramSceneDto"
     },
     {
       "name": "speech.get",
