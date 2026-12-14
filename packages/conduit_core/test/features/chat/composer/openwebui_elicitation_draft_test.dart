@@ -12,7 +12,8 @@ OpenWebUiElicitation _form() => parseOpenWebUiElicitation(<String, dynamic>{
     'properties': <String, dynamic>{
       'vessel': {'type': 'string', 'title': 'Vessel'},
       'note': {'type': 'string', 'default': 'Late arrival'},
-      'crew': {'type': 'integer', 'default': 2, 'minimum': 1},
+      // A whole number as JSON may carry it.
+      'crew': {'type': 'integer', 'default': 2.0, 'minimum': 1},
       'draught': {'type': 'number'},
       'pilot': {'type': 'boolean', 'default': false},
       'berth': {
@@ -40,6 +41,17 @@ void main() {
     check(draft.boolean('pilot')).equals(false);
     check(draft.choices('berth')).deepEquals([1]);
     check(draft.choices('extras')).isEmpty();
+
+    draft.type('vessel', 'Kite');
+    check(
+      draft.check().answer?['content'] as Map<String, dynamic>?,
+    ).isNotNull().deepEquals({
+      'vessel': 'Kite',
+      'note': 'Late arrival',
+      'crew': 2,
+      'pilot': false,
+      'berth': 's',
+    });
   });
 
   test('picking again lets a choice or a Yes go, and several choices '
