@@ -16,7 +16,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         terminalAgentSelectionGuardProvider;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart'
-    show kOllamaAdapterKey;
+    show DirectConnectionProfile, kOllamaAdapterKey;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directConnectionProfilesProvider, directModelRegistryProvider;
 import 'package:conduit_core/features/direct_connections/services/model_logo_catalog.dart';
@@ -501,6 +501,7 @@ final class ModelsService {
       temporary: query.temporary,
       waitForLibreChat: false,
     );
+    final profiles = await _directProfiles(_container);
     // Checked right before the answer is put together, after its last
     // wait: the account it was asked for, and the terminal its agents came
     // from, are still the ones in charge.
@@ -534,7 +535,7 @@ final class ModelsService {
             !models.any((m) => m.id == selected.id)
         ? selected
         : null;
-    final summarize = _summarizer(_container);
+    final summarize = _summarizer(_container, profiles: profiles);
     final plain = ModelList(
       showImageGenerationModel: showImageGenerationModel(models),
       models: [...models, ?hidden].map(summarize).toList(growable: false),

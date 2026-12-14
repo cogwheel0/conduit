@@ -1,11 +1,24 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
+    show
+        DirectConnectionProfilesController,
+        directConnectionProfilesProvider,
+        directModelRegistryProvider;
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/models/model.dart' as core;
+import 'package:conduit_core/providers/app_providers.dart'
+    show Models, modelsProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
@@ -337,4 +350,63 @@ void main() {
       );
     });
   });
+
+  test('models.list waits for reloading direct profiles so Ollama references are not dropped', () async {
+    final profile = DirectConnectionProfile(
+      id: 'ollama-bench',
+      name: 'Bench Ollama',
+      adapterKey: kOllamaAdapterKey,
+      baseUrl: 'http://127.0.0.1:11434',
+      enabled: true,
+      manualModelIds: const <String>['llama3.2'],
+    );
+    final registry = DirectModelRegistry();
+    final minted = registry.replaceProfileModels(profile, [
+      DirectRemoteModel(id: 'llama3.2', name: 'Llama 3.2'),
+    ]);
+    final reload = Completer<List<DirectConnectionProfile>>();
+    final container = ProviderContainer(
+      overrides: [
+        directModelRegistryProvider.overrideWithValue(registry),
+        directConnectionProfilesProvider.overrideWith(
+          () => _ReloadingDirectProfiles(reload.future),
+        ),
+        modelsProvider.overrideWith(() => _FixedModels(minted)),
+      ],
+      retry: (_, _) => null,
+    );
+    addTearDown(container.dispose);
+
+    final listing = ModelsService(container).list();
+    await Future<void>.delayed(Duration.zero);
+    reload.complete(<DirectConnectionProfile>[profile]);
+
+    final list = await listing;
+    expect(
+      list.models.single.ollama,
+      const OllamaModelRef(
+        profileId: 'ollama-bench',
+        remoteModelId: 'llama3.2',
+      ),
+    );
+  });
+}
+
+final class _ReloadingDirectProfiles
+    extends DirectConnectionProfilesController {
+  _ReloadingDirectProfiles(this._future);
+
+  final Future<List<DirectConnectionProfile>> _future;
+
+  @override
+  Future<List<DirectConnectionProfile>> build() => _future;
+}
+
+final class _FixedModels extends Models {
+  _FixedModels(this._models);
+
+  final List<core.Model> _models;
+
+  @override
+  Future<List<core.Model>> build() async => _models;
 }
