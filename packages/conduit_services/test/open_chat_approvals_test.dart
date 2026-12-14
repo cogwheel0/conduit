@@ -346,6 +346,13 @@ void main() {
       check(again.detail['chatId']).equals(movedId);
       check(ui.pending.map((r) => r.requestId))
           .deepEquals(<String>[again.requestId]);
+      // The old request is settled before the new one is put: a window never
+      // holds both.
+      int at(String event, String requestId) => heard.indexWhere(
+        (e) => e.event == event && e.payload['requestId'] == requestId,
+      );
+      check(at(ConduitEvents.uiSettled, request.requestId))
+          .isLessThan(at(ConduitEvents.uiRequest, again.requestId));
       ui.respond(UiResponse(requestId: again.requestId, choice: 'allow'));
       await send;
       check(mcpServer.calls).length.equals(1);

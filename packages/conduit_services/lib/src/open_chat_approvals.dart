@@ -108,7 +108,9 @@ extension OpenChatApprovals on TurnsService {
     }
     for (final MapEntry(:key, value: put) in found.entries) {
       if (asked.containsKey(key)) continue;
-      final until = asked[key] = Completer<void>();
+      // Completed synchronously: a request taken back is settled before
+      // the next is put, so a window never holds both.
+      final until = asked[key] = Completer<void>.sync();
       unawaited(put(until.future));
     }
   }
