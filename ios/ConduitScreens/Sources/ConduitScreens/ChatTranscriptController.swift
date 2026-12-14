@@ -63,6 +63,8 @@
     private var collectionView: TranscriptCollectionView!
     private var dataSource: UICollectionViewDiffableDataSource<Int, String>!
     private var renderer = ChunkRenderer()
+    /// The page's one formula renderer: its web view goes when the page stops.
+    private lazy var formulas = FormulaRenderer()
     private var rows: [String: TranscriptRow] = [:]
     private var items: [String: TranscriptItem] = [:]
     private var rowItems: [String: [String]] = [:]
@@ -157,6 +159,7 @@
 
     func stop() {
       stopped = true
+      formulas.drop()
       displayLink?.invalidate()
       displayLink = nil
       landingFallback?.cancel()
@@ -746,7 +749,7 @@
       let context = ChunkContext(
         strings: strings,
         openLink: { [weak self] url in self?.openLink(url, row: item.row) ?? false },
-        stepAside: { [weak self] in self?.handOff?(.stepAside) })
+        stepAside: { [weak self] in self?.handOff?(.stepAside) }, formulas: formulas)
       cell.show(
         item, row: row, renderer: renderer, context: context, open: open.contains(id),
         actions: actions(for: item.row))

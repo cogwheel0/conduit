@@ -1,0 +1,382 @@
+import Foundation
+import WebKit
+
+/// Draws display formulas as pictures with the MathJax the app already
+/// ships (Flutter's `flutter_tex` bundle), in one web view for the whole
+/// chat page that is never put on screen.
+///
+/// - **Nothing but the bundle loads.** The page, MathJax and the one script
+///   that calls it are served by a scheme handler of its own
+///   (`conduit-math:`) that answers three fixed paths and refuses the rest.
+///   A content rule list blocks every load but that scheme's (and the
+///   `data:` picture the script draws), and the navigation policy allows
+///   the first load of the page and refuses every navigation after it. The
+///   page's content security policy allows scripts from the scheme only.
+///   The store is not persistent.
+/// - **A formula is data.** Its source is an argument to a fixed function
+///   (`callAsyncJavaScript`'s `arguments`), never built into HTML or script
+///   text, and what comes back is a PNG and its size, never markup.
+/// - **One at a time, bounded.** Requests queue; the same one asked twice
+///   waits for the first. A source past `maxLength`, a picture past
+///   `maxPixels`, or a render past `limit` fails (the view is dropped at the
+///   limit). A failed formula keeps its source and the way to the standard
+///   page.
+/// - **Dropped** when the page leaves (`drop()`), under memory pressure, and
+///   when its web process ends. Pictures are kept by source, size, scale and
+///   colour (up to `keptBytes` of PNG), so a formula scrolled back to costs
+///   nothing; memory pressure lets go of them too.
+@MainActor
+final class FormulaRenderer: NSObject {
+  struct Key: Hashable, Sendable {
+    var tex: String
+    /// Points per em: the text size the formula is drawn at.
+    var size: Double
+    /// Pixels per point.
+    var scale: Double
+    /// CSS colour, made here from the text colour's components.
+    var color: String
+  }
+
+  struct Picture: Equatable, Sendable {
+    var png: Data
+    /// In points.
+    var width: Double
+    var height: Double
+  }
+
+  enum Outcome: Equatable, Sendable {
+    case picture(Picture)
+    case failed
+  }
+
+  nonisolated static let scheme = "conduit-math"
+  static let maxLength = 4_000
+  static let maxPixels = 4_096
+  static let keptBytes = 8 * 1024 * 1024
+
+  /// Where the app keeps `flutter_tex`'s MathJax, if it does.
+  nonisolated static var bundledScript: URL? {
+    let url = Bundle.main.bundleURL
+      .appendingPathComponent("Frameworks/App.framework/flutter_assets/packages/flutter_tex/core/mathjax_core.js")
+    return FileManager.default.fileExists(atPath: url.path) ? url : nil
+  }
+
+  private let script: URL?
+  private let limit: Duration
+  private(set) var webView: WKWebView?
+  private var ready: Task<WKWebView?, Never>?
+  private var loaded: CheckedContinuation<Bool, Never>?
+  private var pageLoaded = false
+  private var pictures: [Key: Picture] = [:]
+  /// Formulas MathJax could not draw, or that took too long: not asked
+  /// again. A formula that waited while the view was dropped is not here.
+  private var refused: Set<Key> = []
+  private var order: [Key] = []
+  private var bytes = 0
+  private var waiting: [Key: [CheckedContinuation<Outcome, Never>]] = [:]
+  private var queue: [Key] = []
+  private var running = false
+  /// The formula the web view is drawing: its waiters are told when it ends.
+  private var current: Key?
+  private nonisolated(unsafe) var pressure: DispatchSourceMemoryPressure?
+  /// Renders done by the web view: what a cached request does not add to.
+  private(set) var rendered = 0
+
+  init(script: URL? = FormulaRenderer.bundledScript, limit: Duration = .seconds(3)) {
+    self.script = script
+    self.limit = limit
+    super.init()
+    let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+    source.setEventHandler { [weak self] in
+      MainActor.assumeIsolated {
+        self?.pictures = [:]
+        self?.refused = []
+        self?.order = []
+        self?.bytes = 0
+        self?.drop()
+      }
+    }
+    source.resume()
+    pressure = source
+  }
+
+  deinit { pressure?.cancel() }
+
+  /// What is already known of `key`: its picture, or that it fails.
+  func known(_ key: Key) -> Outcome? {
+    if let picture = pictures[key] { return .picture(picture) }
+    return refused.contains(key) ? .failed : nil
+  }
+
+  func render(_ key: Key) async -> Outcome {
+    if let known = known(key) { return known }
+    guard script != nil, !key.tex.isEmpty, key.tex.count <= Self.maxLength else { return .failed }
+    return await withCheckedContinuation { continuation in
+      if waiting[key] != nil {
+        waiting[key]?.append(continuation)
+        return
+      }
+      waiting[key] = [continuation]
+      queue.append(key)
+      next()
+    }
+  }
+
+  /// The web view goes, and its process with it; what waits fails, and is
+  /// asked again when it shows again.
+  func drop() {
+    ready?.cancel()
+    ready = nil
+    loaded?.resume(returning: false)
+    loaded = nil
+    webView?.stopLoading()
+    webView?.navigationDelegate = nil
+    webView = nil
+    pageLoaded = false
+    // What waits is told it failed; it is not remembered as refused, so it
+    // is asked again when it shows again.
+    let left = waiting.filter { key, _ in !(running && key == current) }
+    for key in left.keys { waiting[key] = nil }
+    queue = []
+    for continuations in left.values { continuations.forEach { $0.resume(returning: .failed) } }
+  }
+
+  private func next() {
+    guard !running, !queue.isEmpty else { return }
+    running = true
+    let key = queue.removeFirst()
+    current = key
+    Task { [weak self] in
+      guard let self else { return }
+      let drawn = await self.draw(key)
+      self.running = false
+      let outcome: Outcome
+      switch drawn {
+      case .picture(let picture):
+        self.keep(picture, for: key)
+        outcome = .picture(picture)
+      case .refused:
+        if self.refused.count > 512 { self.refused = [] }
+        self.refused.insert(key)
+        outcome = .failed
+      case .lost:
+        outcome = .failed
+      }
+      for continuation in self.waiting.removeValue(forKey: key) ?? [] { continuation.resume(returning: outcome) }
+      self.next()
+    }
+  }
+
+  private func keep(_ picture: Picture, for key: Key) {
+    pictures[key] = picture
+    order.append(key)
+    bytes += picture.png.count
+    while bytes > Self.keptBytes, let oldest = order.first {
+      order.removeFirst()
+      bytes -= pictures.removeValue(forKey: oldest)?.png.count ?? 0
+    }
+  }
+
+  private enum Drawn {
+    case picture(Picture)
+    /// MathJax could not draw it, or it took too long: it is not asked again.
+    case refused
+    /// The view went (dropped, its process ended, it would not load).
+    case lost
+  }
+
+  private func draw(_ key: Key) async -> Drawn {
+    guard let webView = await view() else { return .lost }
+    let pxPerEm = key.size * key.scale
+    let job = Task { @MainActor () -> Any? in
+      try await webView.callAsyncJavaScript(
+        "return await conduitRender(tex, pxPerEm, maxPixels, color);",
+        arguments: ["tex": key.tex, "pxPerEm": pxPerEm, "maxPixels": Double(Self.maxPixels), "color": key.color],
+        in: nil, contentWorld: .page)
+    }
+    let timer = Task { [limit] in
+      try await Task.sleep(for: limit)
+      job.cancel()
+    }
+    defer { timer.cancel() }
+    let reply: Any?
+    do {
+      reply = try await job.value
+    } catch {
+      guard self.webView === webView else { return .lost }
+      // Past the limit: the view goes with what it held, and the formula is
+      // not tried again. Any other failure is the formula's.
+      if job.isCancelled { drop() }
+      return .refused
+    }
+    guard self.webView === webView else { return .lost }
+    rendered += 1
+    guard let reply = reply as? [String: Any], let png = reply["png"] as? String,
+      let comma = png.firstIndex(of: ","), png.hasPrefix("data:image/png;base64"),
+      let data = Data(base64Encoded: String(png[png.index(after: comma)...])),
+      let width = reply["width"] as? Double, let height = reply["height"] as? Double
+    else { return .refused }
+    return .picture(Picture(png: data, width: width / key.scale, height: height / key.scale))
+  }
+
+  // MARK: The web view
+
+  private func view() async -> WKWebView? {
+    if let ready { return await ready.value }
+    let task = Task { @MainActor [weak self] () -> WKWebView? in
+      guard let self, let script = self.script else { return nil }
+      return await self.build(script)
+    }
+    ready = task
+    let view = await task.value
+    if view == nil, ready == task { ready = nil }
+    return view
+  }
+
+  private func build(_ script: URL) async -> WKWebView? {
+    let configuration = WKWebViewConfiguration()
+    configuration.websiteDataStore = .nonPersistent()
+    configuration.setURLSchemeHandler(BundleSchemeHandler(script: script), forURLScheme: Self.scheme)
+    configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+    configuration.suppressesIncrementalRendering = true
+    guard
+      let rules = try? await WKContentRuleListStore.default().compileContentRuleList(
+        forIdentifier: "conduit-math-only", encodedContentRuleList: Self.rules),
+      !Task.isCancelled
+    else { return nil }
+    configuration.userContentController.add(rules)
+    // Never added to a window: nothing of it is seen, touched or read by
+    // VoiceOver.
+    let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: configuration)
+    view.navigationDelegate = self
+    webView = view
+    let ok = await withCheckedContinuation { continuation in
+      loaded = continuation
+      view.load(URLRequest(url: Self.page))
+    }
+    guard ok, webView === view else { return nil }
+    return view
+  }
+
+  nonisolated static let page = URL(string: "\(scheme)://local/page.html")!
+
+  /// Every load blocked but the scheme's own and the `data:` picture the
+  /// script draws.
+  static let rules = """
+    [{"trigger":{"url-filter":".*"},"action":{"type":"block"}},
+     {"trigger":{"url-filter":"^\(scheme):"},"action":{"type":"ignore-previous-rules"}},
+     {"trigger":{"url-filter":"^data:image/svg\\\\+xml"},"action":{"type":"ignore-previous-rules"}}]
+    """
+}
+
+extension FormulaRenderer: WKNavigationDelegate {
+  func webView(
+    _ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+    decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
+  ) {
+    let first = !pageLoaded && navigationAction.request.url == Self.page && navigationAction.targetFrame?.isMainFrame == true
+    decisionHandler(first ? .allow : .cancel)
+  }
+
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    guard webView === self.webView, !pageLoaded else { return }
+    pageLoaded = true
+    loaded?.resume(returning: true)
+    loaded = nil
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    guard webView === self.webView else { return }
+    drop()
+  }
+
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    guard webView === self.webView else { return }
+    drop()
+  }
+
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    guard webView === self.webView else { return }
+    drop()
+  }
+}
+
+/// Answers `conduit-math://local/` with the page, MathJax and the script
+/// that calls it, and nothing else.
+private final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
+  let script: URL
+  init(script: URL) { self.script = script }
+
+  func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+    let body: Data?
+    let type: String
+    switch task.request.url?.absoluteString {
+    case FormulaRenderer.page.absoluteString:
+      body = Data(FormulaPage.html.utf8)
+      type = "text/html"
+    case "\(FormulaRenderer.scheme)://local/mathjax.js":
+      body = try? Data(contentsOf: script)
+      type = "text/javascript"
+    case "\(FormulaRenderer.scheme)://local/render.js":
+      body = Data(FormulaPage.render.utf8)
+      type = "text/javascript"
+    default:
+      body = nil
+      type = ""
+    }
+    guard let body, let url = task.request.url else {
+      task.didFailWithError(URLError(.fileDoesNotExist))
+      return
+    }
+    task.didReceive(
+      URLResponse(url: url, mimeType: type, expectedContentLength: body.count, textEncodingName: "utf-8"))
+    task.didReceive(body)
+    task.didFinish()
+  }
+
+  func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+}
+
+/// The renderer's page and its one function.
+enum FormulaPage {
+  static let html = """
+    <!DOCTYPE html>
+    <html><head><meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; \
+    script-src \(FormulaRenderer.scheme):; img-src data:; style-src 'unsafe-inline'">
+    <script src="\(FormulaRenderer.scheme)://local/mathjax.js"></script>
+    <script src="\(FormulaRenderer.scheme)://local/render.js"></script>
+    </head><body></body></html>
+    """
+
+  /// `tex` arrives as a string argument. MathJax's lite DOM turns it into
+  /// SVG text, which is parsed as SVG (never as HTML), sized from its view
+  /// box (in thousandths of an em), coloured, and drawn onto a canvas whose
+  /// PNG is what goes back.
+  static let render = """
+    "use strict";
+    window.conduitRender = async function (tex, pxPerEm, maxPixels, color) {
+      if (typeof tex !== "string") return null;
+      const text = window.MathJax.flutterTeXLiteDOM.math2SVG(tex, "teX", { display: true });
+      if (!text || text.indexOf('data-mml-node="merror"') >= 0) return null;
+      const svg = new DOMParser().parseFromString(text, "image/svg+xml").documentElement;
+      if (!svg || svg.nodeName !== "svg") return null;
+      const box = (svg.getAttribute("viewBox") || "").trim().split(/\\s+/).map(Number);
+      if (box.length !== 4 || box.some((n) => !Number.isFinite(n))) return null;
+      const width = box[2] / 1000 * pxPerEm, height = box[3] / 1000 * pxPerEm;
+      if (!(width > 0 && height > 0) || width > maxPixels || height > maxPixels) return null;
+      svg.setAttribute("width", String(width));
+      svg.setAttribute("height", String(height));
+      svg.setAttribute("color", color);
+      svg.removeAttribute("style");
+      const image = new Image();
+      image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.ceil(width);
+      canvas.height = Math.ceil(height);
+      canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+      return { png: canvas.toDataURL("image/png"), width: canvas.width, height: canvas.height };
+    };
+    """
+}

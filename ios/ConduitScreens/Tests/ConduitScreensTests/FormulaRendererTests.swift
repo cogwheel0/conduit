@@ -1,0 +1,183 @@
+import Network
+import WebKit
+import XCTest
+
+@testable import ConduitScreens
+
+/// The formula renderer on the Mac's WebKit, over the MathJax the app
+/// ships (`flutter_tex`'s, from the pub cache the app builds from): skipped
+/// where that file is not.
+@MainActor
+final class FormulaRendererTests: XCTestCase {
+  private static var mathJax: URL? {
+    let cache = FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent(".pub-cache/hosted/pub.dev/flutter_tex-5.3.0/lib/core/mathjax_core.js")
+    return FileManager.default.fileExists(atPath: cache.path) ? cache : nil
+  }
+
+  private func renderer() throws -> FormulaRenderer {
+    guard let script = Self.mathJax else { throw XCTSkip("flutter_tex's MathJax is not in the pub cache") }
+    return FormulaRenderer(script: script)
+  }
+
+  private func key(_ tex: String) -> FormulaRenderer.Key {
+    FormulaRenderer.Key(tex: tex, size: 18, scale: 2, color: "rgba(10,20,30,1)")
+  }
+
+  private static let pngSignature = Data([0x89, 0x50, 0x4E, 0x47])
+
+  /// A formula comes back as a PNG and its size in points; asked again, it
+  /// is not drawn again.
+  func testAFormulaIsAPictureAndIsKept() async throws {
+    let renderer = try renderer()
+    defer { renderer.drop() }
+    guard case .picture(let picture) = await renderer.render(key("\\frac{a}{b} + \\sqrt{x^2}")) else {
+      return XCTFail("no picture")
+    }
+    XCTAssertEqual(picture.png.prefix(4), Self.pngSignature)
+    XCTAssertGreaterThan(picture.width, 10)
+    XCTAssertGreaterThan(picture.height, 10)
+    let again = await renderer.render(key("\\frac{a}{b} + \\sqrt{x^2}"))
+    XCTAssertEqual(again, .picture(picture))
+    XCTAssertEqual(renderer.rendered, 1)
+    XCTAssertEqual(renderer.known(key("\\frac{a}{b} + \\sqrt{x^2}")), .picture(picture))
+  }
+
+  /// TeX that MathJax cannot read fails, and is not drawn again.
+  func testTeXItCannotReadFails() async throws {
+    let renderer = try renderer()
+    defer { renderer.drop() }
+    let first = await renderer.render(key("\\frac{a}{"))
+    XCTAssertEqual(first, .failed)
+    let again = await renderer.render(key("\\frac{a}{"))
+    XCTAssertEqual(again, .failed)
+    XCTAssertEqual(renderer.rendered, 1)
+  }
+
+  /// A source that would be markup or script, were it built into the page,
+  /// is only ever a formula's text: nothing in it runs.
+  func testASourceIsDataNotScript() async throws {
+    let renderer = try renderer()
+    defer { renderer.drop() }
+    for tex in [
+      "\" + (window.ran = 1) + \"",
+      "\"); window.ran = 1; (\"",
+      "`; window.ran = 1; `",
+      "</script><script>window.ran = 1</script>",
+      "<img src=x onerror=\"window.ran = 1\">",
+      "\\text{<svg onload=\"window.ran=1\">}",
+    ] {
+      _ = await renderer.render(key(tex))
+    }
+    let view = try XCTUnwrap(renderer.webView)
+    let ran = try await view.evaluateJavaScript("typeof window.ran")
+    XCTAssertEqual(ran as? String, "undefined")
+  }
+
+  /// The web view is never in a window, and nothing reaches the network:
+  /// a fetch or picture from a listener on this Mac never arrives, nor does
+  /// a fetch of another path of the bundle's scheme, and a navigation away
+  /// is refused.
+  func testNoNetworkAndNoWindow() async throws {
+    let renderer = try renderer()
+    defer { renderer.drop() }
+    _ = await renderer.render(key("x"))
+    let view = try XCTUnwrap(renderer.webView)
+    XCTAssertNil(view.window)
+    XCTAssertNil(view.superview)
+
+    let listener = try NWListener(using: .tcp, on: .any)
+    let arrived = Arrivals()
+    listener.newConnectionHandler = { connection in
+      arrived.add()
+      connection.cancel()
+    }
+    let started = AsyncStream<UInt16> { continuation in
+      listener.stateUpdateHandler = { state in
+        if case .ready = state, let port = listener.port?.rawValue { continuation.yield(port) }
+      }
+    }
+    listener.start(queue: .main)
+    defer { listener.cancel() }
+    var ports = started.makeAsyncIterator()
+    let next = await ports.next()
+    let port = try XCTUnwrap(next)
+
+    let outcomes = try await view.callAsyncJavaScript(
+      """
+      const tries = [
+        fetch(local).then(() => "loaded", () => "refused"),
+        new Promise((done) => { const image = new Image(); image.onload = () => done("loaded");
+          image.onerror = () => done("refused"); image.src = local + "/picture.png"; }),
+        fetch("\(FormulaRenderer.scheme)://local/secret").then(() => "loaded", () => "refused"),
+        // What the page did load: the one function, and nothing else.
+        Promise.resolve(typeof window.conduitRender),
+      ];
+      return await Promise.all(tries);
+      """, arguments: ["local": "http://127.0.0.1:\(port)"], in: nil, contentWorld: .page)
+    XCTAssertEqual(outcomes as? [String], ["refused", "refused", "refused", "function"])
+    XCTAssertEqual(arrived.count, 0)
+
+    _ = try await view.evaluateJavaScript("location.href = 'http://127.0.0.1:\(port)/'; 1")
+    let still = try await view.evaluateJavaScript("location.href")
+    XCTAssertEqual(still as? String, FormulaRenderer.page.absoluteString)
+    XCTAssertEqual(arrived.count, 0)
+  }
+
+  /// Dropped (the page left): the web view goes, and the next formula
+  /// makes a new one; pictures made before are still there.
+  func testDroppedAndBuiltAgain() async throws {
+    let renderer = try renderer()
+    defer { renderer.drop() }
+    _ = await renderer.render(key("a"))
+    let first = try XCTUnwrap(renderer.webView)
+    renderer.drop()
+    XCTAssertNil(renderer.webView)
+    XCTAssertNotNil(renderer.known(key("a")))
+    _ = await renderer.render(key("b"))
+    XCTAssertNotNil(renderer.webView)
+    XCTAssertFalse(renderer.webView === first)
+  }
+
+  /// Too long a source is refused without the web view.
+  func testTooLongASourceIsRefusedUnasked() async {
+    let renderer = FormulaRenderer(script: URL(fileURLWithPath: "/nonexistent"))
+    let outcome = await renderer.render(key(String(repeating: "x", count: FormulaRenderer.maxLength + 1)))
+    XCTAssertEqual(outcome, .failed)
+    XCTAssertNil(renderer.webView)
+  }
+
+  /// Forty formulas, as a long maths chat holds: how long they take and
+  /// what the pictures weigh. Measured only when asked
+  /// (`CONDUIT_FORMULA_BENCH=1`), since it measures this machine.
+  func testFortyFormulasCost() async throws {
+    guard ProcessInfo.processInfo.environment["CONDUIT_FORMULA_BENCH"] == "1" else {
+      throw XCTSkip("set CONDUIT_FORMULA_BENCH=1 to measure")
+    }
+    let renderer = try renderer()
+    defer { renderer.drop() }
+    let clock = ContinuousClock()
+    let start = clock.now
+    _ = await renderer.render(key("x"))
+    let ready = clock.now - start
+    var bytes = 0
+    let formulas = (0..<40).map { "\\sum_{k=0}^{\($0 + 2)} \\binom{n}{k} x^k = \\int_0^{\($0)} e^{-t^2}\\,dt" }
+    let drawStart = clock.now
+    for tex in formulas {
+      if case .picture(let picture) = await renderer.render(key(tex)) { bytes += picture.png.count }
+    }
+    let drawn = clock.now - drawStart
+    let againStart = clock.now
+    for tex in formulas { _ = await renderer.render(key(tex)) }
+    let again = clock.now - againStart
+    print("FORMULA-BENCH ready=\(ready) forty=\(drawn) again=\(again) png=\(bytes) bytes rendered=\(renderer.rendered)")
+  }
+}
+
+/// Connections a listener took, from its queue.
+private final class Arrivals: @unchecked Sendable {
+  private let lock = NSLock()
+  private var taken = 0
+  var count: Int { lock.withLock { taken } }
+  func add() { lock.withLock { taken += 1 } }
+}
