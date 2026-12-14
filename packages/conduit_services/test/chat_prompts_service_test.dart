@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/openwebui_elicitation.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -208,6 +209,82 @@ void main() {
       expect(changes().last.prompt, isNull);
     },
   );
+
+  group('a saved prompt\'s card', () {
+    const pending = OpenWebUiPendingToolPrompt(
+      messageId: 'msg-a',
+      callId: 'call_4',
+      toolName: 'tide_table',
+      prompt: OpenWebUiComposerPrompt(
+        identity: 'saved:msg-a:call_4',
+        kind: OpenWebUiComposerPromptKind.toolApproval,
+        title: 'tide_table',
+        message: '{}',
+      ),
+    );
+    ChatMessage answer(String status) => ChatMessage(
+      id: 'msg-a',
+      role: 'assistant',
+      content: '',
+      timestamp: DateTime.utc(2026, 12, 14),
+      output: <Map<String, dynamic>>[
+        <String, dynamic>{
+          'type': 'function_call',
+          'call_id': 'call_4',
+          'name': 'tide_table',
+          'arguments': '{}',
+          'status': status,
+        },
+      ],
+    );
+    final scope = Object();
+    final appChat = Object();
+
+    test('goes once a transcript shows it answered, whoever offered it, '
+        'and stays while the transcript does not hold its answer yet', () {
+      prompts.offerStored(chatId, pending, by: scope);
+      prompts.settleAnswered(chatId, const <ChatMessage>[]);
+      expect(prompts.current(chatId), isNotNull);
+      prompts.settleAnswered(chatId, <ChatMessage>[answer('pending')]);
+      expect(prompts.current(chatId), isNotNull);
+      prompts.settleAnswered(chatId, <ChatMessage>[answer('completed')]);
+      expect(prompts.current(chatId), isNull);
+      expect(changes().last.prompt, isNull);
+    });
+
+    test('outlives the session that offered it as nobody\'s, and the app\'s '
+        'chat then follows it', () {
+      prompts.offerStored(chatId, pending, by: scope);
+      // The scope is still open: the app's chat leaves its card alone.
+      prompts.followStored(chatId, null, by: appChat);
+      expect(prompts.current(chatId), isNotNull);
+      prompts.release(scope, keepStored: true);
+      expect(prompts.current(chatId), isNotNull);
+      prompts.followStored(chatId, null, by: appChat);
+      expect(prompts.current(chatId), isNull);
+    });
+
+    test('goes with the app\'s chat when that is left', () {
+      prompts.followStored(chatId, pending, by: appChat);
+      prompts.release(appChat, keepStored: false);
+      expect(prompts.current(chatId), isNull);
+    });
+  });
+
+  test('a live prompt goes with the session that offered it', () {
+    final scope = Object();
+    prompts.offerLive(
+      chatId,
+      askUser,
+      onAnswer: (_) => fail('nothing answers it'),
+      onDecide: (_) => fail('nothing decides it'),
+      by: scope,
+    );
+    prompts.release(Object(), keepStored: true);
+    expect(prompts.current(chatId), isNotNull);
+    prompts.release(scope, keepStored: true);
+    expect(prompts.current(chatId), isNull);
+  });
 
   test('a saved prompt found after the account changed is dropped', () async {
     const pending = OpenWebUiPendingToolPrompt(
