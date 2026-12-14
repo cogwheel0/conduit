@@ -1,0 +1,136 @@
+part of 'turns_service.dart';
+
+// ---------------------------------------------------------------------------
+// chatPrompts.* for the app's open chat -- Open WebUI's questions and
+// approvals as the app's composer shows them
+// ---------------------------------------------------------------------------
+
+/// Open WebUI's prompts in the chat the app has open (`followsAppChat`),
+/// offered to the windows as the app's own page finds them, from the
+/// root's state: the prompt saved in an answer, and the one raised over the
+/// socket during a turn. An answer runs what the app's card runs, on the
+/// root, and only while the root still has that chat open for the account
+/// that was asked; nothing here answers one by itself.
+extension OpenChatPrompts on TurnsService {
+  /// Follows the root's live prompt for [session] until it closes, and its
+  /// saved one again once the chat has loaded.
+  void _followAppChatPrompts(_ChatSession session) {
+    session.subscriptions.addAll(<ProviderSubscription<Object?>>[
+      _container.listen<OpenWebUiLivePromptState?>(
+        openWebUiLivePromptProvider,
+        (previous, next) => _hostAppLivePrompt(session, previous, next),
+      ),
+      _container.listen<bool>(
+        isLoadingConversationProvider,
+        (_, _) => _hostAppSavedPrompt(session),
+      ),
+    ]);
+    _hostAppLivePrompt(
+      session,
+      null,
+      _container.read(openWebUiLivePromptProvider),
+    );
+  }
+
+  /// The saved prompt the app's page would show for [session] now, offered
+  /// once; its card goes once the chat no longer has it. While the chat
+  /// loads (the app selecting it again) its card stays as it was, and is
+  /// looked at again once it has loaded.
+  void _hostAppSavedPrompt(_ChatSession session) {
+    final prompts = _chatPrompts;
+    final chatId = session.chatId;
+    if (prompts == null || chatId == null || !_stillOpen(session)) return;
+    final loading = _container.read(isLoadingConversationProvider);
+    if (loading) return;
+    final conversation = _container.read(activeConversationProvider);
+    final shown =
+        conversation != null &&
+        canUsePersistedOpenWebUiPrompt(
+          isLoadingConversation: loading,
+          ownerConversationId: chatId,
+          activeConversationId: conversation.id,
+        ) &&
+        conversationUsesOpenWebUiStorage(conversation) &&
+        !isTemporaryChat(conversation.id);
+    final messages = session.scope.messages;
+    prompts
+      ..settleAnswered(chatId, messages)
+      ..followStored(
+        chatId,
+        shown ? findPendingOpenWebUiToolPrompt(messages) : null,
+        by: session,
+      );
+    // A live prompt waited behind the saved one: it comes back once that
+    // has gone.
+    if (prompts.current(chatId) == null) {
+      _hostAppLivePrompt(
+        session,
+        null,
+        _container.read(openWebUiLivePromptProvider),
+      );
+    }
+  }
+
+  /// [session] has closed: what it offered is nobody's. The app's open chat,
+  /// left, takes its prompts with it (they are not answered through it); a
+  /// scope's saved prompt stays offered for whoever follows its chat next.
+  void _releasePrompts(_ChatSession session) =>
+      _chatPrompts?.release(session, keepStored: !session.root);
+
+  void _hostAppLivePrompt(
+    _ChatSession session,
+    OpenWebUiLivePromptState? previous,
+    OpenWebUiLivePromptState? next,
+  ) {
+    final prompts = _chatPrompts;
+    if (prompts == null) return;
+    if (previous != null &&
+        (next == null || next.prompt.identity != previous.prompt.identity)) {
+      prompts.withdraw(previous.conversationId, previous.prompt.identity);
+    }
+    final chatId = session.chatId;
+    // The app's page shows only its open chat's, and a saved prompt before
+    // a live one.
+    if (next == null ||
+        chatId == null ||
+        next.conversationId != chatId ||
+        prompts.holdsStored(chatId)) {
+      return;
+    }
+    final identity = next.prompt.identity;
+    final kind = next.prompt.kind;
+    final account = AccountScope.capture(_container);
+    // The root's notifier, while it still holds this very prompt for this
+    // chat, under the account that was asked.
+    OpenWebUiLivePromptNotifier? live() {
+      if (!account.isCurrent ||
+          !identical(_appChat, session) ||
+          !_stillOpen(session)) {
+        return null;
+      }
+      final now = _container.read(openWebUiLivePromptProvider);
+      if (now?.prompt.identity != identity || now?.conversationId != chatId) {
+        return null;
+      }
+      return _container.read(openWebUiLivePromptProvider.notifier);
+    }
+
+    prompts.offerLive(
+      chatId,
+      next.prompt,
+      onAnswer: (answers) => live()?.answer(identity, answers),
+      onDecide: (approved) {
+        final notifier = live();
+        if (notifier == null) return;
+        if (kind == OpenWebUiComposerPromptKind.confirmation) {
+          notifier.decide(identity, approved);
+        } else {
+          // Questions declined, as the app's card declines them.
+          notifier.cancel();
+        }
+      },
+      onElicit: (response) => live()?.respondElicitation(identity, response),
+      by: session,
+    );
+  }
+}
