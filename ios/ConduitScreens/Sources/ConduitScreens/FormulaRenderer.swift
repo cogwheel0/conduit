@@ -38,6 +38,13 @@ final class FormulaRenderer: NSObject {
     /// A display formula, or maths inside a sentence (smaller limits and
     /// fractions, as TeX sets it in a line).
     var display = true
+
+    /// Whether a picture made for `other` looks right where this key is
+    /// asked for: the same ink, size and scale. One that does not (the look
+    /// changed while it was on screen) is asked for again.
+    func sameLook(as other: Key) -> Bool {
+      color == other.color && size == other.size && scale == other.scale
+    }
   }
 
   struct Picture: Equatable, Sendable {

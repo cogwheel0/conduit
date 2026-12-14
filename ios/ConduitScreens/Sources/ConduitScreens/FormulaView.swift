@@ -18,6 +18,8 @@
     private var strings: ConduitStrings?
     private var shown: (key: FormulaRenderer.Key, image: UIImage)?
     private var asking: Task<Void, Never>?
+    /// What it was last shown with and for, to show it again in a new look.
+    private var shownWith: (key: FormulaRenderer.Key?, renderer: FormulaRenderer?, onAside: (() -> Void)?)?
     /// The source box's height at a width, measured once per content.
     private var boxHeight: (width: CGFloat, height: CGFloat)?
     /// Whether it says the formula's source, or only that it is one (inside
@@ -58,6 +60,7 @@
       self.strings = strings
       asking?.cancel()
       asking = nil
+      shownWith = (key(), renderer, onAside)
       guard let renderer, let key = key(), renderer.known(key) != .failed else {
         showSource(failed: true, onAside: onAside)
         return
@@ -82,8 +85,19 @@
       }
     }
 
+    /// Light and dark, and the text size, are in the picture: a change of
+    /// either while it is on screen asks for the picture in the new look.
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      guard let shownWith, let now = key() else { return }
+      if let was = shownWith.key, now.sameLook(as: was) { return }
+      show(tex, strings: strings, renderer: shownWith.renderer, onAside: shownWith.onAside)
+      onLanded?()
+    }
+
     /// Lets go of what it shows and stops asking.
     func release() {
+      shownWith = nil
       asking?.cancel()
       asking = nil
       shown = nil

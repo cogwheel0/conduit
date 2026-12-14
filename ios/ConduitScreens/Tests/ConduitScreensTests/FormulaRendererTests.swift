@@ -72,6 +72,22 @@ final class FormulaRendererTests: XCTestCase {
     }
   }
 
+  /// A picture drawn in one look is not the one to show in another: dark
+  /// ink on a dark page, or the text size before a change.
+  func testAPictureIsForTheLookItWasDrawnIn() {
+    let light = key("x^2")
+    XCTAssertTrue(light.sameLook(as: key("y")))
+    var dark = light
+    dark.color = "rgba(255,255,255,1)"
+    XCTAssertFalse(dark.sameLook(as: light))
+    var larger = light
+    larger.size = 28
+    XCTAssertFalse(larger.sameLook(as: light))
+    var sharper = light
+    sharper.scale = 3
+    XCTAssertFalse(sharper.sameLook(as: light))
+  }
+
   /// TeX that MathJax cannot read fails, and is not drawn again.
   func testTeXItCannotReadFails() async throws {
     let renderer = try renderer()
