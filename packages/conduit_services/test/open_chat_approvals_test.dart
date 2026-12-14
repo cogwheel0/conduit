@@ -487,40 +487,34 @@ void main() {
       return (chatId: chatId, request: await asked(), send: send);
     }
 
-    test('is offered naming the chat, and a window\'s choice reaches Hermes, '
-        'once', () async {
-      final (:chatId, :request, :send) = await waitingInApp();
+    // The fake asks with no choices: the page offers Approve (once) and Deny.
+    for (final (choice, reply) in [
+      ('once', 'Approved and done.'),
+      ('deny', 'Not approved.'),
+    ]) {
+      test('is offered naming the chat with no choices, and a window\'s '
+          '$choice reaches Hermes, once', () async {
+        final (:chatId, :request, :send) = await waitingInApp();
 
-      check(request)
-        ..has((r) => r.kind, 'kind').equals(UiRequestKind.hermesDecision)
-        ..has((r) => r.messageCode, 'code').equals('hermes.approval')
-        ..has((r) => r.detail['chatId'], 'chatId').equals(chatId);
+        check(request)
+          ..has((r) => r.kind, 'kind').equals(UiRequestKind.hermesDecision)
+          ..has((r) => r.messageCode, 'code').equals('hermes.approval')
+          ..has((r) => r.detail['chatId'], 'chatId').equals(chatId)
+          ..has(
+            (r) => r.detail['choices'],
+            'choices',
+          ).isA<List<Object?>>().isEmpty();
 
-      check(
-        ui.respond(UiResponse(requestId: request.requestId, choice: 'once')),
-      ).isTrue();
-      await send;
-      check(hermesServer.approvals.map((a) => a['choice']))
-          .deepEquals(<String>['once']);
-      check(runtime.container.read(chatMessagesProvider).last.content)
-          .contains('Approved and done.');
-    });
-
-    test('one Hermes offered no choices for is put with none, and Deny '
-        'reaches Hermes', () async {
-      final (chatId: _, :request, :send) = await waitingInApp();
-
-      // The fake asks with no choices: the page offers Approve and Deny.
-      check(request.detail['choices']).isA<List<Object?>>().isEmpty();
-      check(
-        ui.respond(UiResponse(requestId: request.requestId, choice: 'deny')),
-      ).isTrue();
-      await send;
-      check(hermesServer.approvals.map((a) => a['choice']))
-          .deepEquals(<String>['deny']);
-      check(runtime.container.read(chatMessagesProvider).last.content)
-          .contains('Not approved.');
-    });
+        check(
+          ui.respond(UiResponse(requestId: request.requestId, choice: choice)),
+        ).isTrue();
+        await send;
+        check(hermesServer.approvals.map((a) => a['choice']))
+            .deepEquals(<String>[choice]);
+        check(runtime.container.read(chatMessagesProvider).last.content)
+            .contains(reply);
+      });
+    }
 
     test('the server no longer taking an approval\'s answer takes its '
         'request away, unanswered', () async {
