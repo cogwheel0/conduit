@@ -149,12 +149,32 @@ final class DiagramsService {
     if (ops.length > maxOps) {
       throw _refused('tooLarge', 'over $maxOps things to draw');
     }
+    // The engine reads sizes from the source (`stroke-width: 9…9px`), and
+    // one too large for a double is not a number JSON can carry.
+    if (![scene.size.width, scene.size.height].every(_finite) ||
+        !ops.every(_sendable)) {
+      throw _refused('syntax', 'a size that is not a number');
+    }
     return DiagramSceneDto(
       width: scene.size.width,
       height: scene.size.height,
       background: scene.background?.value,
       ops: ops,
     );
+  }
+
+  static bool _finite(double? value) => value == null || value.isFinite;
+
+  static final RegExp _notPath = RegExp('[^MLCQZ0-9. -]');
+
+  static bool _sendable(DiagramOpDto op) {
+    final gradient = op.gradient;
+    return [
+          op.x, op.y, op.width, op.height, op.rx, op.ry, //
+          op.strokeWidth, op.fontSize, op.rotation, ...?op.dash,
+          gradient?.x1, gradient?.y1, gradient?.x2, gradient?.y2,
+        ].every(_finite) &&
+        !(op.path?.contains(_notPath) ?? false);
   }
 
   static DiagramOpDto _shape(
