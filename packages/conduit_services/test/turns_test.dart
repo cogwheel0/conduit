@@ -788,6 +788,26 @@ void main() {
     await until(() => ended('prompted', accepted.assistantMessageId));
   });
 
+  test('a prompt the root container holds is not offered by a host that '
+      'follows no app chat', () {
+    // conduitd's root has no app chat: a prompt held there, as the phone's
+    // app holds one for its open chat, is no window's to answer here.
+    open('root');
+    subscribeWindow(events, turns, 'root', const <String>['chat-root-only']);
+    final answers = <Object?>[];
+    final live = runtime.container.read(openWebUiLivePromptProvider.notifier);
+    live.handleSocketRequest(
+      conversationId: 'chat-root-only',
+      type: 'confirmation',
+      data: const {'title': 'Water the fern?', 'message': ''},
+      acknowledge: answers.add,
+    );
+    addTearDown(live.cancel);
+    expect(prompts.current('chat-root-only'), isNull);
+    expect(of('root', ConduitEvents.chatPromptsChanged), isEmpty);
+    expect(answers, isEmpty);
+  });
+
   test('a finished chat lets its scope go', () async {
     open('linger');
     final accepted = await turns.send(SendTurn(model: model, text: 'brief'));
