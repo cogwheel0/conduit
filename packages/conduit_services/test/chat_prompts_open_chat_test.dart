@@ -425,6 +425,64 @@ void main() {
     check(answers).deepEquals(<Object?>[false]);
   });
 
+  test('a saved prompt the app offered first stays with the window\'s turn '
+      'that waits on it when the app leaves the chat', () async {
+    const chatId = 'chat-loft';
+    seed(chatId);
+    seed('chat-cellar');
+    await openInApp('chat-cellar', show: false);
+    subscribeWindow(events, turns, 'window', const <String>[chatId]);
+    final stream = owui.chats.holdStream = Completer<void>();
+    final sent = await turns.send(
+      const SendTurn(chatId: chatId, model: 'harbor-model', text: 'Sweep?'),
+    );
+    addTearDown(() async {
+      if (!stream.isCompleted) stream.complete();
+      await hears(
+        (e) =>
+            (e.event == ConduitEvents.turnCompleted ||
+                e.event == ConduitEvents.turnFailed) &&
+            e.payload['messageId'] == sent.assistantMessageId,
+      );
+    });
+    await hears((e) => e.event == ConduitEvents.turnStarted);
+    final call = <String, dynamic>{
+      'type': 'function_call',
+      'id': 'fc-sweep',
+      'call_id': 'call-sweep',
+      'name': 'sweep_loft',
+      'arguments': '{}',
+      'status': 'pending',
+    };
+    // The server has saved the tool's request; the app opens the chat and
+    // offers it first.
+    final stored = owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
+    final answer =
+        (stored['history'] as Map<String, dynamic>)['messages'][sent
+                .assistantMessageId]
+            as Map<String, dynamic>;
+    answer['output'] = <Object>[Map<String, dynamic>.of(call)];
+    await openInApp(chatId);
+    final offered = ChatPromptState.fromJson(
+      (await hears(prompted(chatId, (p) => p != null))).payload,
+    ).prompt!;
+    // Then the window's turn hears of it too.
+    runtime.container
+        .read(chatSessionRegistryProvider)
+        .scopes
+        .singleWhere((s) => s.conversation?.id == chatId)
+        .container
+        .read(chatMessagesProvider.notifier)
+        .updateMessageById(
+          sent.assistantMessageId,
+          (m) => m.copyWith(output: <Map<String, dynamic>>[call]),
+        );
+
+    await openInApp('chat-cellar', show: false);
+
+    check(prompts.current(chatId)?.id).equals(offered.id);
+  });
+
   test('a saved prompt a closed session offered goes once the app answers '
       'it on its own card', () async {
     const chatId = 'chat-porch';
