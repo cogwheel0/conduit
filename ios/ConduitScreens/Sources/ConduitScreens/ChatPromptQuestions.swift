@@ -227,6 +227,20 @@ enum PromptButtonRows {
     }
   }
 
+  /// The questions' scrolling window, which says when its height changes,
+  /// however it was changed.
+  final class PromptWindow: UIScrollView {
+    var onHeight: (() -> Void)?
+    private var height: CGFloat = -1
+
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      guard bounds.height != height else { return }
+      height = bounds.height
+      onHeight?()
+    }
+  }
+
   /// Open WebUI's questions above the queue's line, one at a time, as
   /// Flutter's card asks them: the question's header and its place ("1/2"),
   /// the question, its options (the recommended one first, each with what it
@@ -253,7 +267,7 @@ enum PromptButtonRows {
     private let question = UILabel()
     private let options = UIStackView()
     private let other = UITextField()
-    private let scroll = UIScrollView()
+    private let scroll = PromptWindow()
     private let body = UIStackView()
     private let problem = UILabel()
     private let cancel = UIButton(configuration: .plain())
@@ -338,6 +352,10 @@ enum PromptButtonRows {
       body.translatesAutoresizingMaskIntoConstraints = false
       for view in [options, other] as [UIView] { body.addArrangedSubview(view) }
       scroll.addSubview(body)
+      // The keyboard moves the page's stack inside UIKit's own keyboard
+      // animation, which sets this window's frame without this view's own
+      // layout running: the window says when its height changes.
+      scroll.onHeight = { [weak self] in self?.setNeedsLayout() }
       for view in [headerRow, question, scroll, problem, buttons] { column.addArrangedSubview(view) }
       column.axis = .vertical
       column.spacing = 4
@@ -454,13 +472,16 @@ enum PromptButtonRows {
       let width = scroll.bounds.width
       guard width > 0 else { return }
       // Sizes are read as laid out: an option's wrapped title and meaning
-      // measure true only then (fitting a button reports about one line).
+      // measure true only then (fitting a button reports about one line),
+      // and the rows only once the content stack has laid them out too.
       scroll.layoutIfNeeded()
+      body.layoutIfNeeded()
       let fits = body.bounds.height
       if scrollHeight.constant != fits {
         scrollHeight.constant = fits
         super.layoutSubviews()
         scroll.layoutIfNeeded()
+        body.layoutIfNeeded()
       }
       // The room the card has for the header, the question and the window
       // together, as laid out now (the same whichever of them scroll).
