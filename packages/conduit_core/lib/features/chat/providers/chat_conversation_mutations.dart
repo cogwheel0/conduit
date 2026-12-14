@@ -842,6 +842,7 @@ Future<void> renameDirectLocalConversation(
   _readProvider(ref, conversationsProvider.notifier).updateConversation(
     selectionId,
     (conversation) => conversation.copyWith(title: title, updatedAt: now),
+    alreadyStored: true,
   );
   final active = _readProvider(ref, activeConversationProvider);
   if (_activeConversationMatchesSelection(active, selectionId)) {
@@ -1026,6 +1027,7 @@ Future<void> pinConversation(
       conversationId,
       (conversation) =>
           conversation.copyWith(pinned: pinned, updatedAt: DateTime.now()),
+      alreadyStored: true,
     );
     final active = _readProvider(ref, activeConversationProvider);
     if (_activeConversationMatchesSelection(active, conversationId)) {
@@ -1317,6 +1319,7 @@ Future<void> archiveConversation(
       conversationId,
       (conversation) =>
           conversation.copyWith(archived: archived, updatedAt: DateTime.now()),
+      alreadyStored: true,
     );
     if (_activeConversationMatchesSelection(
       activeConversation,
