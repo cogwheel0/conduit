@@ -61,6 +61,7 @@ final class NoteEditorPersistence {
   bool writeRefused = false;
   bool pageMissing = false;
   String savedMarkdown = '';
+  String? _savedTitle;
   int _refresh = 0;
 
   /// Moves on each save started and each change that ends every save under
@@ -151,6 +152,7 @@ final class NoteEditorPersistence {
     _endSaves();
     _refresh++;
     savedMarkdown = markdown;
+    _savedTitle = null;
     pageMissing = false;
     writeRefused = false;
     dirty = edited;
@@ -161,6 +163,7 @@ final class NoteEditorPersistence {
     forgetRetry();
     _endSaves();
     _refresh++;
+    _savedTitle = null;
     dirty = false;
     pageMissing = false;
   }
@@ -180,16 +183,23 @@ final class NoteEditorPersistence {
     required void Function() retry,
   }) async {
     cancel();
-    // Each write only covers the snapshot it started with.
+    // Wait for any save already in flight before deciding nothing is left to
+    // write: a commit landing now can move `savedMarkdown` away from the
+    // current draft (for example, after the user restored earlier text).
     for (
       var round = 0;
-      round < 3 && open() && (dirty || unsavedText());
+      round < 3 && open() && (_saving > 0 || dirty || unsavedText());
       round++
     ) {
+      if (_saving > 0) {
+        await _settled();
+        if (!open()) return false;
+        if (!dirty && !unsavedText()) break;
+      }
       await save();
     }
     if (!open()) return false;
-    if (!dirty && !unsavedText()) return true;
+    if (_saving == 0 && !dirty && !unsavedText()) return true;
     retry();
     return false;
   }
@@ -208,7 +218,10 @@ final class NoteEditorPersistence {
     required void Function(Note?) missing,
   }) async {
     if (pageMissing) return NoteSaveResult.blocked;
-    if (auto && !changed(write.draft, storedTitle)) {
+    final deferredUnchanged = auto && !changed(write.draft, storedTitle);
+    // Only short-circuit an unchanged autosave when no save is in flight: a
+    // running write can commit different text and make this draft dirty again.
+    if (deferredUnchanged && _saving == 0) {
       dirty = false;
       return NoteSaveResult.unchanged;
     }
@@ -217,7 +230,11 @@ final class NoteEditorPersistence {
       cancel();
       return NoteSaveResult.sessionChanged;
     }
-    final ticket = ++_write;
+    // A deferred unchanged check waits for the in-flight write without
+    // advancing `_write`, so an in-flight write that hits denied/missingPage
+    // is not marked obsolete before this check learns whether it committed.
+    final seenWrite = _write;
+    var ticket = deferredUnchanged ? seenWrite : ++_write;
     final ended = _ended;
     _saving++;
     final previous = _persistTail;
@@ -231,6 +248,14 @@ final class NoteEditorPersistence {
         }
         if (!currentSession()) {
           return NoteSaveResult.sessionChanged;
+        }
+        if (deferredUnchanged) {
+          if (!changed(write.draft, storedTitle) &&
+              (_savedTitle == null || write.title == _savedTitle)) {
+            dirty = write.editedSince(readDraft());
+            return NoteSaveResult.unchanged;
+          }
+          ticket = ++_write;
         }
       }
       return await _persist(
@@ -321,6 +346,7 @@ final class NoteEditorPersistence {
     if (stored == null) return NoteSaveResult.failed;
     _committed = ticket;
     savedMarkdown = write.draft.markdown;
+    _savedTitle = write.title;
     dirty = write.editedSince(readDraft());
     accept(stored);
     return NoteSaveResult.saved;
