@@ -3,13 +3,15 @@
   import ConduitStrings
   import UIKit
 
-  /// A tool's approval or a confirmation Open WebUI waits on, above the
-  /// queue's line, as Flutter's composer shows it: the tool's name (or the
-  /// server's title), its arguments in monospace (or the server's words),
-  /// what went wrong if the last answer failed, and Deny and Approve (Cancel
-  /// and Confirm). Plain, on the page's own background.
+  /// A tool's approval, a confirmation or questions Open WebUI waits on,
+  /// above the queue's line, as Flutter's composer shows them: for an
+  /// approval, the tool's name (or the server's title), its arguments in
+  /// monospace (or the server's words), what went wrong if the last answer
+  /// failed, and Deny and Approve (Cancel and Confirm); for questions,
+  /// `ChatPromptQuestionsView`. Plain, on the page's own background.
   final class ChatPromptCard: UIView {
     var onDecide: ((String, Bool) -> Void)?
+    var onAnswer: ((String, [ChatPromptAnswerItem]) -> Void)?
 
     private let title = UILabel()
     private let message = UILabel()
@@ -17,8 +19,14 @@
     private let problem = UILabel()
     private let refuse = UIButton(configuration: .plain())
     private let approve = UIButton(configuration: .plain())
+    private let buttons = UIStackView()
+    private let decision = UIStackView()
+    private let questions = ChatPromptQuestionsView()
     private var scrollHeight: NSLayoutConstraint!
     private var shownId: String?
+    /// What was shown last, drawn again when the text size changes (the
+    /// monospace font and the buttons' arrangement do not follow it).
+    private var last: (prompt: ChatPromptDto, deciding: Bool, failed: Bool, strings: ConduitStrings)?
 
     override init(frame: CGRect) {
       super.init(frame: frame)
@@ -41,12 +49,15 @@
       }
       refuse.addAction(UIAction { [weak self] _ in self?.decide(false) }, for: .primaryActionTriggered)
       approve.addAction(UIAction { [weak self] _ in self?.decide(true) }, for: .primaryActionTriggered)
-      let buttons = UIStackView(arrangedSubviews: [UIView(), refuse, approve])
-      buttons.axis = .horizontal
+      for view in [UIView(), refuse, approve] { buttons.addArrangedSubview(view) }
       buttons.spacing = 8
-      let column = UIStackView(arrangedSubviews: [title, scroll, problem, buttons])
+      for view in [title, scroll, problem, buttons] { decision.addArrangedSubview(view) }
+      decision.axis = .vertical
+      decision.spacing = 4
+      questions.onAnswer = { [weak self] id, answers in self?.onAnswer?(id, answers) }
+      questions.onDecline = { [weak self] id in self?.onDecide?(id, false) }
+      let column = UIStackView(arrangedSubviews: [decision, questions])
       column.axis = .vertical
-      column.spacing = 4
       column.translatesAutoresizingMaskIntoConstraints = false
       addSubview(column)
       scrollHeight = scroll.heightAnchor.constraint(equalToConstant: 0)
@@ -67,8 +78,21 @@
     required init?(coder: NSCoder) { nil }
 
     func show(_ prompt: ChatPromptDto, deciding: Bool, failed: Bool, strings: ConduitStrings) {
+      last = (prompt, deciding, failed, strings)
+      let asks = prompt.kind == .askUser
+      decision.isHidden = asks
+      questions.isHidden = !asks
+      if asks {
+        questions.show(prompt, deciding: deciding, failed: failed, strings: strings)
+        return
+      }
       let approval = prompt.kind == .toolApproval
       shownId = prompt.id
+      // The buttons go under each other at the largest text sizes.
+      let large = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+      buttons.axis = large ? .vertical : .horizontal
+      buttons.alignment = large ? .leading : .fill
+      buttons.arrangedSubviews.first?.isHidden = large
       title.text = prompt.title.isEmpty ? (approval ? strings.hermesApprovalRequired : strings.confirm) : prompt.title
       let footnote = UIFont.preferredFont(forTextStyle: .footnote)
       message.font =
@@ -98,6 +122,13 @@
       }
     }
 
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      guard previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory, let last
+      else { return }
+      show(last.prompt, deciding: last.deciding, failed: last.failed, strings: last.strings)
+    }
+
     private func decide(_ approved: Bool) {
       guard let shownId else { return }
       onDecide?(shownId, approved)
@@ -117,21 +148,29 @@
         guard let prompt = self?.prompt else { return }
         Task { await prompt.decide(id, approved: approved) }
       }
+      promptCard.onAnswer = { [weak self] id, answers in
+        guard let prompt = self?.prompt else { return }
+        Task { await prompt.answer(id, answers) }
+      }
       prompt?.onChange = { [weak self] in self?.showPrompt() }
     }
 
-    /// The card while an approval or confirmation waits in the chat shown
-    /// (none in a read-only chat, whose box is not offered). A prompt the
-    /// page does not draw steps it aside to Flutter's page, once.
+    /// The card while an approval, a confirmation or questions wait in the
+    /// chat shown (none in a read-only chat, whose box is not offered). A
+    /// prompt the page does not draw steps it aside to Flutter's page, once.
     func showPrompt() {
       guard let prompt else { return }
       switch prompt.takeArrival() {
       case .card(let arrived):
         let approval = arrived.kind == .toolApproval
         let words =
-          arrived.title.isEmpty
-          ? (approval ? strings.hermesApprovalRequired : strings.confirm)
-          : (approval ? "\(strings.hermesApprovalRequired), \(arrived.title)" : arrived.title)
+          if let first = arrived.questions.first, arrived.kind == .askUser {
+            "\(first.header), \(first.question)"
+          } else if arrived.title.isEmpty {
+            approval ? strings.hermesApprovalRequired : strings.confirm
+          } else {
+            approval ? "\(strings.hermesApprovalRequired), \(arrived.title)" : arrived.title
+          }
         UIAccessibility.post(notification: .announcement, argument: words)
       case .standardPage:
         handOff?(.stepAside)

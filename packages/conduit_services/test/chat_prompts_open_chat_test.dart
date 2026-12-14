@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
@@ -131,8 +132,8 @@ void main() {
       test(ChatPromptState.fromJson(e.payload).prompt);
 
   /// [chatId] on the server, its answer stopped on a tool waiting for
-  /// approval when [asking].
-  void seed(String chatId, {bool asking = false}) {
+  /// approval when [asking] (or on [call], `ask_user`'s questions say).
+  void seed(String chatId, {bool asking = false, Map<String, dynamic>? call}) {
     owui.chats.seed(chatId, userId: 'user-ada', title: 'Shelf');
     if (!asking) return;
     final chat = owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
@@ -155,14 +156,15 @@ void main() {
       'timestamp': at,
       'done': true,
       'output': <Object>[
-        <String, dynamic>{
-          'type': 'function_call',
-          'id': 'fc-dust',
-          'call_id': 'call-dust',
-          'name': 'dust_shelf',
-          'arguments': '{"room":"study"}',
-          'status': 'pending',
-        },
+        call ??
+            <String, dynamic>{
+              'type': 'function_call',
+              'id': 'fc-dust',
+              'call_id': 'call-dust',
+              'name': 'dust_shelf',
+              'arguments': '{"room":"study"}',
+              'status': 'pending',
+            },
       ],
     };
     chat['history'] = <String, dynamic>{
@@ -599,6 +601,168 @@ void main() {
     await hears(prompted(chatId, (p) => p == null));
     check(prompts.current(chatId)).isNull();
     check(owui.chats.resolutions).isEmpty();
+  });
+
+  group('a question in the app\'s open chat', () {
+    const questions = <String, dynamic>{
+      'questions': <Object>[
+        <String, dynamic>{
+          'id': 'bed',
+          'header': 'Bed',
+          'question': 'Which bed gets the seeds?',
+          'options': <Object>[
+            <String, dynamic>{'label': 'North', 'description': 'More sun'},
+            <String, dynamic>{'label': 'South', 'description': 'Less wind'},
+          ],
+        },
+        <String, dynamic>{
+          'id': 'rows',
+          'header': 'Rows',
+          'question': 'How many rows?',
+          'options': <Object>[
+            <String, dynamic>{'label': 'Two', 'description': 'A short bed'},
+            <String, dynamic>{'label': 'Four', 'description': 'A full bed'},
+          ],
+        },
+      ],
+      'allow_other': true,
+    };
+
+    void asked(String chatId, List<Object?> answers) => runtime.container
+        .read(openWebUiLivePromptProvider.notifier)
+        .handleSocketRequest(
+          conversationId: chatId,
+          type: 'request:user_input',
+          data: questions,
+          acknowledge: answers.add,
+        );
+
+    test('asked live is answered once, with an option and the person\'s own '
+        'words, as the app\'s card answers it', () async {
+      const chatId = 'chat-beds';
+      seed(chatId);
+      await openInApp(chatId);
+      final answers = <Object?>[];
+      asked(chatId, answers);
+      final offered = ChatPromptState.fromJson(
+        (await hears(prompted(chatId, (p) => p != null))).payload,
+      ).prompt!;
+      check(offered.kind).equals(ChatPromptKind.askUser);
+      check(offered.questions.map((q) => q.id)).deepEquals(['bed', 'rows']);
+
+      final first = await prompts.answer(
+        ChatPromptAnswer(
+          chatId: chatId,
+          promptId: offered.id,
+          answers: const <ChatPromptAnswerItem>[
+            ChatPromptAnswerItem(questionId: 'bed', optionIndex: 1),
+            ChatPromptAnswerItem(questionId: 'rows', text: ' Three '),
+          ],
+        ),
+      );
+      check(first.accepted).isTrue();
+      check(answers).length.equals(1);
+      final sent = answers.single! as Map;
+      check(sent['status']).equals('answered');
+      check((sent['answers'] as Map)['bed']['option_index']).equals(1);
+      check((sent['answers'] as Map)['rows']['text']).equals('Three');
+      await hears(prompted(chatId, (p) => p == null));
+
+      final again = await prompts.answer(
+        ChatPromptAnswer(
+          chatId: chatId,
+          promptId: offered.id,
+          answers: const <ChatPromptAnswerItem>[
+            ChatPromptAnswerItem(questionId: 'bed', optionIndex: 0),
+            ChatPromptAnswerItem(questionId: 'rows', optionIndex: 0),
+          ],
+        ),
+      );
+      check(again.accepted).isFalse();
+      check(answers).length.equals(1);
+    });
+
+    test('asked live and declined is cancelled', () async {
+      const chatId = 'chat-beds';
+      seed(chatId);
+      await openInApp(chatId);
+      final answers = <Object?>[];
+      asked(chatId, answers);
+      final offered = ChatPromptState.fromJson(
+        (await hears(prompted(chatId, (p) => p != null))).payload,
+      ).prompt!;
+
+      final declined = await prompts.decide(
+        ChatPromptDecision(
+          chatId: chatId,
+          promptId: offered.id,
+          approved: false,
+        ),
+      );
+      check(declined.accepted).isTrue();
+      check((answers.single! as Map)['status']).equals('cancelled');
+      await hears(prompted(chatId, (p) => p == null));
+    });
+
+    test('saved in the answer is answered once on the server', () async {
+      const chatId = 'chat-beds';
+      seed(
+        chatId,
+        asking: true,
+        call: <String, dynamic>{
+          'type': 'function_call',
+          'id': 'fc-ask',
+          'call_id': 'call-ask',
+          'name': 'ask_user',
+          'arguments': jsonEncode(questions),
+          'status': 'pending',
+        },
+      );
+      await openInApp(chatId);
+      final offered = ChatPromptState.fromJson(
+        (await hears(prompted(chatId, (p) => p != null))).payload,
+      ).prompt!;
+      check(offered.kind).equals(ChatPromptKind.askUser);
+
+      final first = await prompts.answer(
+        ChatPromptAnswer(
+          chatId: chatId,
+          promptId: offered.id,
+          answers: const <ChatPromptAnswerItem>[
+            ChatPromptAnswerItem(questionId: 'bed', optionIndex: 0),
+            ChatPromptAnswerItem(questionId: 'rows', optionIndex: 1),
+          ],
+        ),
+      );
+      check(first.accepted).isTrue();
+      check(owui.chats.resolutions).deepEquals(<String>['$chatId/a-shelf']);
+      final stored =
+          owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
+      final answer =
+          (stored['history'] as Map<String, dynamic>)['messages']['a-shelf']
+              as Map<String, dynamic>;
+      (answer['output'] as List).first['status'] = 'completed';
+      await hears(prompted(chatId, (p) => p == null));
+      final again = await prompts.answer(
+        ChatPromptAnswer(
+          chatId: chatId,
+          promptId: offered.id,
+          answers: const <ChatPromptAnswerItem>[
+            ChatPromptAnswerItem(questionId: 'bed', optionIndex: 0),
+            ChatPromptAnswerItem(questionId: 'rows', optionIndex: 1),
+          ],
+        ),
+      );
+      check(again.accepted).isFalse();
+      check(owui.chats.resolutions).length.equals(1);
+      // The resumed answer ends before the test does.
+      await hears(
+        (e) =>
+            (e.event == ConduitEvents.turnCompleted ||
+                e.event == ConduitEvents.turnFailed) &&
+            e.payload['messageId'] == 'a-shelf',
+      );
+    });
   });
 
   test('nothing is answered when the window goes', () async {
