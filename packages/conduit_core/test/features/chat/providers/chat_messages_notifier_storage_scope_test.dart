@@ -336,6 +336,60 @@ void main() {
     }
   }
 
+  test(
+    'finishStreaming dates the chat and keeps its confirmed folder',
+    () async {
+      const id = 'kelp';
+      await serverDb.chatsDao.upsertServerChat(
+        rows: ChatBlobMapper.blobToRows(
+          chatId: id,
+          title: id,
+          folderId: 'confirmed',
+          createdAt: 1,
+          updatedAt: 1,
+          blob: {
+            'title': id,
+            'history': {'messages': {}},
+          },
+        ),
+      );
+      final container = containerFor(_CountingApi(), _CountingSocket());
+      final summary = (await container.read(conversationsProvider.future))
+          .singleWhere((c) => c.id == id);
+      expect(summary.folderId, 'confirmed');
+      final active = _conversation(
+        id,
+        ChatStorageKind.openWebUi,
+        'Fronds',
+        streaming: true,
+      ).copyWith(folderId: 'unconfirmed');
+      container.read(activeConversationProvider.notifier).set(active);
+      final notifier = container.read(chatMessagesProvider.notifier);
+      notifier.setMessages(active.messages);
+
+      notifier.finishStreaming();
+      await _settle();
+
+      // The list reloads from the row, which keeps whole seconds.
+      final dated =
+          container
+              .read(activeConversationProvider)!
+              .updatedAt
+              .millisecondsSinceEpoch ~/
+          1000;
+      final listed = container
+          .read(conversationsProvider)
+          .requireValue
+          .singleWhere((c) => c.id == id);
+      expect(listed.updatedAt.millisecondsSinceEpoch ~/ 1000, dated);
+      expect(listed.folderId, 'confirmed');
+      expect(listed.messages, isEmpty);
+      final row = (await serverDb.chatsDao.getChat(id))!;
+      expect(row.updatedAt, dated);
+      expect(row.folderId, 'confirmed');
+    },
+  );
+
   test('a queued list stub never undoes committed on-device edits', () async {
     const id = 'globe';
     final stale = _conversation(id, ChatStorageKind.directLocal, 'Maps');
