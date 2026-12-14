@@ -6189,7 +6189,11 @@ mod tests {
             });
             // Each chat's list answers with a model to name.
             daemon.returns::<methods::ModelsList>(conduit_protocol::ModelList {
-                models: vec![crate::chat_fixture::model("k", "Kestrel", false)],
+                // As the daemon sends it: the fields it leaves out take their defaults.
+                models: vec![
+                    serde_json::from_value(serde_json::json!({"id": "k", "name": "Kestrel"}))
+                        .unwrap(),
+                ],
                 selected_id: Some("k".into()),
                 ..Default::default()
             });
