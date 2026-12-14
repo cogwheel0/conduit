@@ -192,6 +192,43 @@ void main() {
       check(ownership.use).isNull();
     });
 
+    test('a cancellation during Confirm\'s native stop discards the recording without staging', () async {
+      final directory = await _createTempDir();
+      final ownership = RecorderOwnership();
+      final events = <String>[];
+      final stopGate = Completer<void>();
+      final service = AudioRecordingService(
+        recorder: _FakeNoteAudioRecorder(
+          events: events,
+          stopGate: stopGate.future,
+        ),
+        ownership: ownership,
+        temporaryDirectoryProvider: () async => directory,
+      );
+      final handoff = NoteRecordingHandoff(service);
+      addTearDown(() async {
+        if (!stopGate.isCompleted) stopGate.complete();
+        await handoff.dispose();
+        await _deleteTempDir(directory);
+      });
+      final path = await service.startRecording();
+      var staged = false;
+      final confirmed = handoff.confirm((_) async {
+        staged = true;
+        return true;
+      });
+      await pumpEventQueue();
+      final cancelling = handoff.cancel();
+      stopGate.complete();
+      check(await confirmed).isFalse();
+      await cancelling;
+      check(staged).isFalse();
+      check(File(path).existsSync()).isFalse();
+      check(handoff.canConfirm).isFalse();
+      check(ownership.use).isNull();
+      check(events).deepEquals(['recorder-start', 'recorder-stop']);
+    });
+
     test('a cancellation during a stop discards the stopped file', () async {
       final directory = await _createTempDir();
       final ownership = RecorderOwnership();

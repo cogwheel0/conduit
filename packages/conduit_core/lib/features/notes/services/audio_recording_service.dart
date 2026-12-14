@@ -440,7 +440,7 @@ final class NoteRecordingHandoff {
   Future<bool> _confirm(Future<bool> Function(File) stage) async {
     final file = _pending ??= await recorder.stopRecording();
     if (file == null) throw AudioRecordingException('No audio captured');
-    if (_disposed || !await stage(file)) return false;
+    if (_disposed || _cancelling != null || !await stage(file)) return false;
     _pending = null;
     return true;
   }
