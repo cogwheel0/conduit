@@ -172,6 +172,15 @@ public final class AnswerHistoryActions {
   }
 }
 
+extension PageNotices {
+  /// What the page says when the app could not open what it handed over
+  /// under the transcript's chat counter `asked`: a notice about that chat
+  /// only, dropped once the page shows another; nothing without a counter.
+  public static func cannotOpen(_ text: String, asked conversation: Int?) -> Notice? {
+    conversation.map { Notice(text: text, conversation: $0) }
+  }
+}
+
 #if os(iOS)
   extension NativeChatPageController {
     /// The transcript's chat counter now: what a hand-off whose outcome
@@ -182,8 +191,8 @@ public final class AnswerHistoryActions {
     /// session): said while the page still shows the chat it was asked from.
     /// Flutter says why under the page, where it is not seen.
     public func sayCannotOpen(asked conversation: Int?) {
-      guard let conversation else { return }
-      page.say(page.strings.errorMessage, conversation: conversation)
+      guard let notice = PageNotices.cannotOpen(page.strings.errorMessage, asked: conversation) else { return }
+      page.say(notice.text, conversation: notice.conversation)
     }
   }
 #endif
