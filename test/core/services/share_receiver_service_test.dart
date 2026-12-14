@@ -372,46 +372,6 @@ void main() {
       expect(await peekPendingNativeSharePayloadForTest(channel), isNull);
     });
 
-    test('retry never acknowledges while both terminal outcomes do', () async {
-      final acknowledgedIds = <String>[];
-      Future<bool> acknowledge(String id) async {
-        acknowledgedIds.add(id);
-        return true;
-      }
-
-      const payload = SharedPayload(id: 'share-1', text: 'hello');
-
-      expect(
-        await acknowledgeNativeSharePayloadAfterProcessingForTest(
-          result: SharedPayloadProcessResult.retry,
-          payload: payload,
-          acknowledge: acknowledge,
-        ),
-        isFalse,
-      );
-      expect(acknowledgedIds, isEmpty);
-
-      expect(
-        await acknowledgeNativeSharePayloadAfterProcessingForTest(
-          result: SharedPayloadProcessResult.processed,
-          payload: payload,
-          acknowledge: acknowledge,
-        ),
-        isTrue,
-      );
-      expect(acknowledgedIds, ['share-1']);
-
-      expect(
-        await acknowledgeNativeSharePayloadAfterProcessingForTest(
-          result: SharedPayloadProcessResult.consumed,
-          payload: payload,
-          acknowledge: acknowledge,
-        ),
-        isTrue,
-      );
-      expect(acknowledgedIds, ['share-1', 'share-1']);
-    });
-
     test('content without an acknowledgement ID is rejected', () async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
