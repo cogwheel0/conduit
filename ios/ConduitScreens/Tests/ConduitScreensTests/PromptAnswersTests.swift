@@ -17,16 +17,34 @@ final class PromptAnswersTests: XCTestCase {
     .deletingLastPathComponent()
     .appendingPathComponent("packages/conduit_core/test/fixtures/transcript/prompt_answers.json")
 
-  /// The card's buttons fill as few rows as the width takes: one row at the
-  /// usual sizes; at the largest, Cancel and Next share a row above Submit
-  /// (the widths are about the largest text's), rather than one a row.
-  func testTheButtonsFillAsFewRowsAsTheWidthTakes() {
-    XCTAssertEqual(PromptButtonRows.pack([70, 50, 70], width: 354, spacing: 8), [[0, 1, 2]])
-    XCTAssertEqual(PromptButtonRows.pack([180, 130, 185], width: 354, spacing: 8), [[0, 1], [2]])
-    XCTAssertEqual(PromptButtonRows.pack([180, 120, 130, 185], width: 354, spacing: 8), [[0, 1], [2, 3]])
-    // One wider than the row has a row of its own.
-    XCTAssertEqual(PromptButtonRows.pack([400, 100], width: 354, spacing: 8), [[0], [1]])
-    XCTAssertEqual(PromptButtonRows.pack([], width: 354, spacing: 8), [])
+  /// The card's buttons fill as few rows as the width takes, each title on
+  /// one line as it measures at the current font, plus the button's own
+  /// room. The widths are about the titles' at the largest text sizes, in
+  /// the card's 354 points.
+  func testTitlesThatDoNotFitOneRowAreNotPackedIntoOne() {
+    // Cancel, Next and Submit at accessibility-extra-extra-extra-large:
+    // Cancel and Next share a row, Submit has the next, none shrunk.
+    let largest = PromptButtonRows.layout(textWidths: [155, 101, 158], width: 354, insets: 20, spacing: 8)
+    XCTAssertEqual(largest.rows, [[0, 1], [2]])
+    XCTAssertEqual(largest.scales, [1, 1, 1])
+    // Three whose titles alone would fit one row, but whose buttons do not.
+    XCTAssertEqual(PromptButtonRows.layout(textWidths: [150, 90, 80], width: 354, insets: 20, spacing: 8).rows, [[0, 1], [2]])
+    // At accessibility-large they fit one row, unbroken.
+    XCTAssertEqual(PromptButtonRows.layout(textWidths: [97, 63, 98], width: 354, insets: 20, spacing: 8).rows, [[0, 1, 2]])
+    // At the usual sizes, one row.
+    XCTAssertEqual(PromptButtonRows.layout(textWidths: [50, 32, 52], width: 354, insets: 20, spacing: 8).rows, [[0, 1, 2]])
+  }
+
+  /// Only a title wider than a whole row shrinks, on a row of its own, and
+  /// not below the least scale; it is never broken.
+  func testOnlyATitleWiderThanTheRowShrinks() {
+    let wide = PromptButtonRows.layout(textWidths: [400, 60], width: 354, insets: 20, spacing: 8)
+    XCTAssertEqual(wide.rows, [[0], [1]])
+    XCTAssertEqual(wide.scales[0], (354 - 20) / 400, accuracy: 0.0001)
+    XCTAssertEqual(wide.scales[1], 1)
+    XCTAssertEqual(
+      PromptButtonRows.layout(textWidths: [1000], width: 354, insets: 20, spacing: 8).scales, [PromptButtonRows.minimumScale])
+    XCTAssertEqual(PromptButtonRows.layout(textWidths: [], width: 354, insets: 20, spacing: 8).rows, [])
   }
 
   func testTheCoresCasesHold() throws {

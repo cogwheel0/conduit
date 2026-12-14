@@ -87,8 +87,31 @@ struct PromptAnswers: Equatable {
 /// How a prompt card's buttons fill their width: in order, as many to a
 /// row as fit, a new row when the next does not. One row at the usual text
 /// sizes; at the largest, two short rows rather than one button a row, so
-/// the options above keep room.
+/// the options above keep room. A title is one line: never wrapped or
+/// broken.
 enum PromptButtonRows {
+  /// How far a title wider than a whole row may shrink.
+  static let minimumScale = 0.6
+
+  struct Layout: Equatable {
+    /// The rows, as indexes into the titles.
+    var rows: [[Int]]
+    /// Each title's font scale: 1, or less for one wider than a whole row.
+    var scales: [Double]
+  }
+
+  /// The rows for titles whose one-line widths at the current font are
+  /// `textWidths`, each button `insets` wider than its title, in a row
+  /// `width` wide.
+  static func layout(textWidths: [Double], width: Double, insets: Double, spacing: Double) -> Layout {
+    let natural = textWidths.map { $0.rounded(.up) + insets }
+    let scales = textWidths.indices.map { index in
+      natural[index] > width && textWidths[index] > 0
+        ? max(minimumScale, (width - insets) / textWidths[index]) : 1
+    }
+    return Layout(rows: pack(natural, width: width, spacing: spacing), scales: scales)
+  }
+
   /// The rows, as indexes into `widths`. A button wider than the row has a
   /// row of its own.
   static func pack(_ widths: [Double], width: Double, spacing: Double) -> [[Int]] {
@@ -112,16 +135,34 @@ enum PromptButtonRows {
   import UIKit
 
   /// A prompt card's buttons, at the trailing edge, on as few rows as the
-  /// width takes (`PromptButtonRows`): nothing is shrunk at the largest
-  /// text sizes.
+  /// width takes (`PromptButtonRows`), each title on one line at the text
+  /// size's own font: only a title wider than a whole row shrinks.
   final class PromptButtons: UIView {
+    /// Each button's own room around its title: the measure adds it.
+    static let insets = NSDirectionalEdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10)
     private let rows = UIStackView()
     private let buttons: [UIButton]
     private var packed: [[Int]] = []
+    private var measured: (width: CGFloat, titles: [String], size: UIContentSizeCategory)?
+    private var scales: [ObjectIdentifier: Double] = [:]
 
     init(_ buttons: [UIButton]) {
       self.buttons = buttons
       super.init(frame: .zero)
+      for button in buttons {
+        button.configuration?.titleLineBreakMode = .byTruncatingTail
+        button.configuration?.contentInsets = Self.insets
+        button.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+          [weak self, weak button] in
+          var attributes = $0
+          let scale = button.flatMap { self?.scales[ObjectIdentifier($0)] } ?? 1
+          attributes.font = Self.titleFont(scale: scale)
+          return attributes
+        }
+        button.setContentHuggingPriority(.required, for: .horizontal)
+        button.setContentCompressionResistancePriority(UILayoutPriority(999), for: .horizontal)
+        button.setContentCompressionResistancePriority(UILayoutPriority(800), for: .vertical)
+      }
       rows.axis = .vertical
       rows.alignment = .trailing
       rows.spacing = 0
@@ -138,9 +179,16 @@ enum PromptButtonRows {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
+    /// The titles' font: the body text style at the current size, scaled
+    /// down only for a title wider than a whole row.
+    static func titleFont(scale: Double) -> UIFont {
+      let body = UIFont.preferredFont(forTextStyle: .body)
+      return scale < 1 ? body.withSize(body.pointSize * scale) : body
+    }
+
     /// A button was shown, hidden or retitled: the rows are worked out again.
     func refresh() {
-      packed = []
+      measured = nil
       setNeedsLayout()
     }
 
@@ -148,9 +196,24 @@ enum PromptButtonRows {
       super.layoutSubviews()
       guard bounds.width > 0 else { return }
       let shown = buttons.indices.filter { !buttons[$0].isHidden }
-      let packing = PromptButtonRows.pack(
-        shown.map { Double(buttons[$0].intrinsicContentSize.width) }, width: Double(bounds.width), spacing: 8
-      ).map { $0.map { shown[$0] } }
+      let titles = shown.map { buttons[$0].configuration?.title ?? "" }
+      let size = traitCollection.preferredContentSizeCategory
+      // Measured from the titles themselves, one line at the current font,
+      // never from the buttons as they are laid out (a squeezed button
+      // reports its wrapped width).
+      guard measured.map({ $0.width != bounds.width || $0.titles != titles || $0.size != size }) ?? true
+      else { return }
+      measured = (bounds.width, titles, size)
+      let font = Self.titleFont(scale: 1)
+      let layout = PromptButtonRows.layout(
+        textWidths: titles.map { Double(($0 as NSString).size(withAttributes: [.font: font]).width) },
+        width: Double(bounds.width), insets: Double(Self.insets.leading + Self.insets.trailing), spacing: 8)
+      for (place, index) in shown.enumerated() {
+        let id = ObjectIdentifier(buttons[index])
+        scales[id] = layout.scales[place]
+        buttons[index].setNeedsUpdateConfiguration()
+      }
+      let packing = layout.rows.map { $0.map { shown[$0] } }
       guard packing != packed else { return }
       packed = packing
       rows.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -187,10 +250,22 @@ enum PromptButtonRows {
     private let forward = UIButton(configuration: .plain())
     private let submit = UIButton(configuration: .plain())
     private lazy var buttons = PromptButtons([cancel, back, forward, submit])
-    /// The options' window: as tall as they are, and shorter (down to one
-    /// option) when the page has no more room above the message box.
+    private let headerRow = UIStackView()
+    private let column = UIStackView()
+    /// The window: as tall as what it holds, and shorter when the page has
+    /// no more room above the message box (the page caps the card,
+    /// `wirePrompt`). Only the window gives way; the rest keeps its height.
     private var scrollHeight: NSLayoutConstraint!
-    private var scrollAtLeast: NSLayoutConstraint!
+
+    /// What the window holds, in the order things give way when the room is
+    /// short: first the options and the field scroll; then the question
+    /// scrolls with them, so the window keeps at least one whole option;
+    /// then the header too, with the buttons always below.
+    private enum Tier { case options, question, all }
+    private var tier = Tier.options
+    /// What the window's start was last set for: set again only when one of
+    /// these changes, so the person's own scrolling stays.
+    private var startedFor: (tier: Tier, height: CGFloat, question: Int)?
     private var promptId: String?
     private var answers = PromptAnswers([])
     private var deciding = false
@@ -220,7 +295,8 @@ enum PromptButtonRows {
       question.numberOfLines = 0
       // The options' window gives way first; the question only when even
       // one option has no room (the largest text with the keyboard up).
-      question.setContentCompressionResistancePriority(UILayoutPriority(745), for: .vertical)
+      question.setContentCompressionResistancePriority(UILayoutPriority(760), for: .vertical)
+      header.setContentCompressionResistancePriority(UILayoutPriority(760), for: .vertical)
       options.axis = .vertical
       options.alignment = .fill
       other.font = .preferredFont(forTextStyle: .body)
@@ -242,26 +318,23 @@ enum PromptButtonRows {
       back.addAction(UIAction { [weak self] _ in self?.step(forward: false) }, for: .primaryActionTriggered)
       forward.addAction(UIAction { [weak self] _ in self?.step(forward: true) }, for: .primaryActionTriggered)
       submit.addAction(UIAction { [weak self] _ in self?.submitted() }, for: .primaryActionTriggered)
-      let top = UIStackView(arrangedSubviews: [header, progress])
-      top.axis = .horizontal
-      top.alignment = .firstBaseline
-      top.spacing = 8
+      for view in [header, progress] { headerRow.addArrangedSubview(view) }
+      headerRow.axis = .horizontal
+      headerRow.alignment = .firstBaseline
+      headerRow.spacing = 8
       body.axis = .vertical
       body.spacing = 4
       body.translatesAutoresizingMaskIntoConstraints = false
       for view in [options, other] as [UIView] { body.addArrangedSubview(view) }
       scroll.addSubview(body)
-      let column = UIStackView(arrangedSubviews: [top, question, scroll, problem, buttons])
+      for view in [headerRow, question, scroll, problem, buttons] { column.addArrangedSubview(view) }
       column.axis = .vertical
       column.spacing = 4
       column.translatesAutoresizingMaskIntoConstraints = false
       addSubview(column)
       scrollHeight = scroll.heightAnchor.constraint(equalToConstant: 0)
       scrollHeight.priority = UILayoutPriority(700)
-      scrollAtLeast = scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 0)
-      scrollAtLeast.priority = UILayoutPriority(740)
       NSLayoutConstraint.activate([
-        scrollAtLeast,
         column.leadingAnchor.constraint(equalTo: leadingAnchor),
         column.trailingAnchor.constraint(equalTo: trailingAnchor),
         column.topAnchor.constraint(equalTo: topAnchor),
@@ -367,24 +440,71 @@ enum PromptButtonRows {
 
     override func layoutSubviews() {
       super.layoutSubviews()
-      // The options' window is as tall as the options and the field, and at
-      // least one option tall; the page caps it by the room between the
-      // navigation bar and the message box (`wirePrompt`).
       let width = scroll.bounds.width
       guard width > 0 else { return }
-      func fitting(_ view: UIView) -> CGFloat {
-        view.systemLayoutSizeFitting(
+      func height(_ view: UIView) -> CGFloat {
+        if let label = view as? UILabel {
+          return label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        }
+        return view.systemLayoutSizeFitting(
           CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
           withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel
         ).height
       }
-      let fits = fitting(body)
-      let row = options.arrangedSubviews.first.map(fitting) ?? fits
-      if scrollHeight.constant != fits || scrollAtLeast.constant != min(fits, row) {
+      let fits = height(body)
+      if scrollHeight.constant != fits {
         scrollHeight.constant = fits
-        scrollAtLeast.constant = min(fits, row)
         super.layoutSubviews()
       }
+      // The room the card has for the header, the question and the window
+      // together, as laid out now (the same whichever of them scroll).
+      let gap = column.spacing
+      var room = scroll.bounds.height
+      if tier != .all { room += headerRow.bounds.height + gap }
+      if tier == .options { room += question.bounds.height + gap }
+      let headerHeight = height(headerRow)
+      let questionHeight = height(question)
+      let choices = height(options) + (other.isHidden ? 0 : body.spacing + height(other))
+      let oneOption = min(choices, options.arrangedSubviews.first.map(height) ?? choices)
+      let wanted: Tier =
+        room + 0.5 >= headerHeight + gap + questionHeight + gap + oneOption
+        ? .options : room + 0.5 >= headerHeight + gap + oneOption ? .question : .all
+      if wanted != tier {
+        hold(wanted)
+        return
+      }
+      // The window starts with the first option whole in view when it fits,
+      // and at its top when not even it does.
+      let now = (tier: tier, height: scroll.bounds.height, question: answers.questionIndex)
+      guard startedFor.map({ $0.tier != now.tier || $0.height != now.height || $0.question != now.question }) ?? true
+      else { return }
+      startedFor = now
+      var start: CGFloat = 0
+      if tier != .options, let first = options.arrangedSubviews.first {
+        let frame = first.convert(first.bounds, to: body)
+        if frame.maxY > scroll.bounds.height { start = min(frame.minY, frame.maxY - scroll.bounds.height) }
+      }
+      scroll.contentOffset.y = min(max(0, start), max(0, scroll.contentSize.height - scroll.bounds.height))
+    }
+
+    /// Puts the header and the question where `tier` has them: above the
+    /// window, or in it.
+    private func hold(_ tier: Tier) {
+      self.tier = tier
+      startedFor = nil
+      for view in [headerRow, question] { view.removeFromSuperview() }
+      switch tier {
+      case .options:
+        column.insertArrangedSubview(headerRow, at: 0)
+        column.insertArrangedSubview(question, at: 1)
+      case .question:
+        column.insertArrangedSubview(headerRow, at: 0)
+        body.insertArrangedSubview(question, at: 0)
+      case .all:
+        body.insertArrangedSubview(headerRow, at: 0)
+        body.insertArrangedSubview(question, at: 1)
+      }
+      setNeedsLayout()
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
