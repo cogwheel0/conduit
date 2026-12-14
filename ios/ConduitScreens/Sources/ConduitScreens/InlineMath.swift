@@ -17,91 +17,146 @@ enum InlineMath {
     SegmentKey(chunk: key.chunk + "\u{0}maths \(look)", segment: key.segment, width: key.width, textSize: key.textSize)
   }
 
-  /// `markdown` with each span a token, and the spans' TeX by token.
+  /// `markdown` with each span a token, and the spans' TeX by token. Read
+  /// a paragraph at a time, as the markdown parser reads it: a code span
+  /// may run onto the next line, and is code there too.
   static func lift(_ markdown: String) -> (text: String, tex: [String]) {
     guard markdown.contains("$") else { return (markdown, []) }
     var tex: [String] = []
-    var lines: [String] = []
+    var out: [String] = []
+    var paragraph: [Substring] = []
     var fence: (Character, Int)?
+    func flush() {
+      guard !paragraph.isEmpty else { return }
+      out.append(liftParagraph(paragraph.joined(separator: "\n")[...], into: &tex))
+      paragraph = []
+    }
     for line in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
       let trimmed = line.drop { $0 == " " || $0 == "\t" }
       if let marker = trimmed.first, marker == "`" || marker == "~" {
         let run = trimmed.prefix { $0 == marker }.count
         if let (character, length) = fence {
           if marker == character, run >= length, trimmed.allSatisfy({ $0 == marker || $0 == " " }) { fence = nil }
-          lines.append(String(line))
+          out.append(String(line))
           continue
         }
         if run >= 3 {
+          flush()
           fence = (marker, run)
-          lines.append(String(line))
+          out.append(String(line))
           continue
         }
       }
-      if fence != nil || TranscriptMarkdown.indentation(line) >= 4 {
-        lines.append(String(line))
+      if fence != nil || trimmed.isEmpty || TranscriptMarkdown.indentation(line) >= 4 {
+        flush()
+        out.append(String(line))
         continue
       }
-      lines.append(liftLine(line, into: &tex))
+      paragraph.append(line)
     }
-    return (lines.joined(separator: "\n"), tex)
+    flush()
+    return (out.joined(separator: "\n"), tex)
   }
 
-  private static func liftLine(_ line: Substring, into tex: inout [String]) -> String {
+  private static func liftParagraph(_ text: Substring, into tex: inout [String]) -> String {
     var out = ""
-    var index = line.startIndex
+    var index = text.startIndex
     var backslashes = 0
-    while index < line.endIndex {
-      let character = line[index]
+    func copy(to end: Substring.Index) {
+      out += text[index..<end]
+      index = end
+      backslashes = 0
+    }
+    while index < text.endIndex {
+      let character = text[index]
+      let next = text.index(after: index)
       if character == "`" {
-        // A code span runs to the next run of as many backticks.
-        let run = line[index...].prefix { $0 == "`" }
-        let after = line.index(index, offsetBy: run.count)
-        if let end = line[after...].range(of: String(run)) {
-          out += line[index..<end.upperBound]
-          index = end.upperBound
-        } else {
-          out += run
-          index = after
-        }
-        backslashes = 0
+        // A code span runs to the next run of as many backticks, lines and
+        // all.
+        let run = text[index...].prefix { $0 == "`" }
+        let after = text.index(index, offsetBy: run.count)
+        copy(to: text[after...].range(of: String(run))?.upperBound ?? after)
         continue
       }
-      if character == "$", backslashes % 2 == 0, line[line.index(after: index)...].first == "$" {
+      if character == "<", let end = autolinkEnd(text, from: index) {
+        copy(to: end)
+        continue
+      }
+      if character == "]", next < text.endIndex, text[next] == "(", let end = destinationEnd(text, from: next) {
+        copy(to: end)
+        continue
+      }
+      if character == "$", backslashes % 2 == 0, next < text.endIndex, text[next] == "$" {
         // `$$` in a line is not inline maths: kept as written.
-        out += "$$"
-        index = line.index(index, offsetBy: 2)
-        backslashes = 0
+        copy(to: text.index(after: next))
         continue
       }
-      if character == "$", backslashes % 2 == 0 {
-        let start = line.index(after: index)
-        if start < line.endIndex, line[start] != "$", let end = closing(line, from: start) {
-          tex.append(String(line[start..<end]))
-          out += "\(open)\(tex.count - 1)\(close)"
-          index = line.index(after: end)
-          backslashes = 0
-          continue
-        }
+      if character == "$", backslashes % 2 == 0, next < text.endIndex, let end = closing(text, from: next) {
+        tex.append(String(text[next..<end]))
+        out += "\(open)\(tex.count - 1)\(close)"
+        index = text.index(after: end)
+        backslashes = 0
+        continue
       }
       backslashes = character == "\\" ? backslashes + 1 : 0
       out.append(character)
-      index = line.index(after: index)
+      index = next
     }
     return out
   }
 
-  /// The next unescaped `$` after `start`, past at least one character.
-  private static func closing(_ line: Substring, from start: Substring.Index) -> Substring.Index? {
+  /// Past an angle autolink at `start` (`<scheme:…>` or `<name@host>`):
+  /// its address is the link's, never maths.
+  private static func autolinkEnd(_ text: Substring, from start: Substring.Index) -> Substring.Index? {
+    let body = text[text.index(after: start)...].prefix { $0 != ">" && $0 != "<" && !$0.isWhitespace }
+    let end = body.endIndex
+    guard end < text.endIndex, text[end] == ">", body.contains(":") || body.contains("@") else { return nil }
+    return text.index(after: end)
+  }
+
+  /// Past an inline link's destination, `(` at `start` to its matching `)`
+  /// on the same line.
+  private static func destinationEnd(_ text: Substring, from start: Substring.Index) -> Substring.Index? {
+    var depth = 0
     var index = start
-    var backslashes = 0
-    while index < line.endIndex {
-      let character = line[index]
-      if character == "$", backslashes % 2 == 0 { return index == start ? nil : index }
-      backslashes = character == "\\" ? backslashes + 1 : 0
-      index = line.index(after: index)
+    while index < text.endIndex {
+      switch text[index] {
+      case "(": depth += 1
+      case ")":
+        depth -= 1
+        if depth == 0 { return text.index(after: index) }
+      case "\n": return nil
+      default: break
+      }
+      index = text.index(after: index)
     }
     return nil
+  }
+
+  /// The next unescaped `$` after `start`, past at least one character and
+  /// on the same line.
+  private static func closing(_ text: Substring, from start: Substring.Index) -> Substring.Index? {
+    var index = start
+    var backslashes = 0
+    while index < text.endIndex {
+      let character = text[index]
+      if character == "\n" { return nil }
+      if character == "$", backslashes % 2 == 0 { return index == start ? nil : index }
+      backslashes = character == "\\" ? backslashes + 1 : 0
+      index = text.index(after: index)
+    }
+    return nil
+  }
+
+  /// One span's mark: its TeX, and which span it is, so two of the same
+  /// formula side by side stay two (attributes that compare equal merge).
+  final class Span: NSObject {
+    let tex: String
+    let index: Int
+    init(tex: String, index: Int) {
+      self.tex = tex
+      self.index = index
+    }
   }
 
   /// Each token put back as `$tex$`, in the token's attributes, marked with
@@ -111,7 +166,7 @@ enum InlineMath {
     let result = NSMutableAttributedString(attributedString: text)
     for (range, index) in tokens(in: result.string).reversed() where tex.indices.contains(index) {
       var attributes = result.attributes(at: range.location, effectiveRange: nil)
-      attributes[key] = tex[index]
+      attributes[key] = Span(tex: tex[index], index: index)
       result.replaceCharacters(in: range, with: NSAttributedString(string: "$\(tex[index])$", attributes: attributes))
     }
     return result

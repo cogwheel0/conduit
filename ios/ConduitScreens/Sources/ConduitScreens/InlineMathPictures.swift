@@ -16,7 +16,7 @@
     ) -> (text: NSAttributedString, complete: Bool) {
       var spans: [(NSRange, FormulaRenderer.Key, UIFont)] = []
       text.enumerateAttribute(InlineMath.key, in: NSRange(location: 0, length: text.length)) { value, range, _ in
-        guard let tex = value as? String else { return }
+        guard let tex = (value as? InlineMath.Span)?.tex else { return }
         let attributes = text.attributes(at: range.location, effectiveRange: nil)
         let font = attributes[.font] as? UIFont ?? .preferredFont(forTextStyle: .body)
         let color = (attributes[.foregroundColor] as? UIColor ?? .label).resolvedColor(with: traits)
