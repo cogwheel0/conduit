@@ -204,6 +204,10 @@ void main() {
         await persisting.future;
         final events = <String>[];
         final read = Completer<void>();
+        final preCommit = note.copyWith(title: 'Before save');
+        final postCommit = note.copyWith(title: 'After save');
+        var readCount = 0;
+        Note? published;
         final refreshing = state.refresh(
           hadDraft: true,
           session: () => true,
@@ -213,21 +217,26 @@ void main() {
           pull: () async {},
           reconcile: () async {},
           read: () async {
+            readCount++;
             events.add('read');
             if (!read.isCompleted) read.complete();
             if (!commitAfterRead && !committed.isCompleted) {
-              committed.complete(note);
+              committed.complete(postCommit);
             }
-            return purged ? null : note;
+            if (readCount == 1) return preCommit;
+            return purged ? null : postCommit;
           },
           recover: () async {
             expect(state.dirty, isTrue);
             events.add('recover');
           },
-          publish: (stored) => events.add(stored == null ? 'clear' : 'load'),
+          publish: (stored) {
+            published = stored;
+            events.add(stored == null ? 'clear' : 'load');
+          },
         );
         await read.future;
-        if (commitAfterRead) committed.complete(purged ? null : note);
+        if (commitAfterRead) committed.complete(purged ? null : postCommit);
         expect(
           await saving,
           purged ? NoteSaveResult.failed : NoteSaveResult.saved,
@@ -237,6 +246,7 @@ void main() {
           purged ? NoteRefreshResult.recovering : NoteRefreshResult.loaded,
         );
         expect(events, ['read', 'read', if (purged) 'recover' else 'load']);
+        expect(published?.title, purged ? null : 'After save');
         expect(state.savedMarkdown, purged ? 'seed' : 'bud');
       },
     );
