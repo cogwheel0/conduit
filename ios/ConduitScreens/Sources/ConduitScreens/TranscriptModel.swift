@@ -430,14 +430,6 @@ public final class TranscriptModel {
     _ = try await client.call(Methods.TurnsStop.self, StopTurn(chatId: chatId))
   }
 
-  /// Runs the turn of `messageId`'s answer again; the answer it replaces
-  /// stays as a version.
-  public func regenerate(_ messageId: String) async throws {
-    guard let chatId else { return }
-    _ = try await client.call(
-      Methods.TurnsRegenerate.self, RegenerateTurn(chatId: chatId, messageId: messageId))
-  }
-
   /// What a message's Copy, Share and Read aloud name: a question, the
   /// version shown in an answer's place, or a response's answers in order.
   /// Nil for a row the app's transcript does not hold by its id (a
@@ -1296,26 +1288,30 @@ public final class TranscriptModel {
         let shared =
           row.version != nil ? row.text : placement.group.map { built[$0].text }.joined(separator: "\n\n")
         let reading = messageFacts.readAloudMessageId == row.id
+        var facts = FooterFacts(
+          responseCompleted: row.finished, uiStreaming: !row.finished, rowStreaming: row.live,
+          chatStreaming: chatStreaming, readOnly: readOnly,
+          // `turns.regenerate` names the transcript's message: another
+          // column's answer is not this page's to redo.
+          allowsRegenerate: RegenerateOffer.allows(chatRegenerates: regenerates, answerModel: model)
+            && row.columns.map { $0.columns.isEmpty || $0.columns[$0.shown].answerId == row.id } ?? true,
+          regenerateAvailable: !readOnly, deleteAvailable: messageFacts.deletes,
+          hasError: row.parts.contains { if case .block(let b) = $0 { b.kind == .error } else { false } },
+          // The response reads as one, as Copy takes it: its text may be
+          // on an earlier row than the one with the bar.
+          hasText: !shared.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+          textLooksLikeError: TranscriptRules.contentLooksLikeError(row.text),
+          ttsAvailable: messageFacts.readAloudUsable, ttsActiveHere: reading,
+          ttsPlaying: reading && [.preparing, .speaking].contains(messageFacts.readAloud),
+          mergeRunningHere: merge.running, canMerge: merge.offered,
+          hasUsageReport: row.usage != nil, previewingVersion: row.version != nil,
+          hasShareableText: !shared.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        Self.offerHistory(
+          &facts, message, version: row.version, idle: !chatStreaming && !merges.values.contains { $0.progress.running })
+        // The core reads the refusal for the message, never for a version.
         built[index].bar = BarActions.choose(
-          FooterFacts(
-            responseCompleted: row.finished, uiStreaming: !row.finished, rowStreaming: row.live,
-            chatStreaming: chatStreaming, readOnly: readOnly,
-            // `turns.regenerate` names the transcript's message: another
-            // column's answer is not this page's to redo.
-            allowsRegenerate: RegenerateOffer.allows(chatRegenerates: regenerates, answerModel: model)
-              && row.columns.map { $0.columns.isEmpty || $0.columns[$0.shown].answerId == row.id } ?? true,
-            deleteAvailable: messageFacts.deletes,
-            hasError: row.parts.contains { if case .block(let b) = $0 { b.kind == .error } else { false } },
-            // The response reads as one, as Copy takes it: its text may be
-            // on an earlier row than the one with the bar.
-            hasText: !shared.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            textLooksLikeError: TranscriptRules.contentLooksLikeError(row.text),
-            ttsAvailable: messageFacts.readAloudUsable, ttsActiveHere: reading,
-            ttsPlaying: reading && [.preparing, .speaking].contains(messageFacts.readAloud),
-            mergeRunningHere: merge.running, canMerge: merge.offered,
-            hasUsageReport: row.usage != nil, previewingVersion: row.version != nil,
-            hasShareableText: !shared.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty),
-          preferred: messageFacts.inlineActions)
+          facts, preferred: messageFacts.inlineActions,
+          rejectsReasoningEffort: row.version == nil && message?.retryWithoutEffort == true)
       }
       // Only the last answer can offer them.
       guard placement.followUps else { continue }

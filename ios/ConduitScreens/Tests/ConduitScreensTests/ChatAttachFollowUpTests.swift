@@ -40,6 +40,18 @@ final class PageNoticesTests: XCTestCase {
     notices.page("The edit could not be sent.", conversation: 4)
     XCTAssertEqual(notices.next(canPresent: true, conversation: 4)?.text, "The edit could not be sent.")
   }
+
+  /// A branch's session the app could not open is said on the chat the
+  /// branch was asked from, never on another the page moved to meanwhile.
+  func testAFailedOpenIsSaidOnlyOnTheChatItWasAskedFrom() throws {
+    var notices = PageNotices()
+    let notice = try XCTUnwrap(PageNotices.cannotOpen("Something went wrong.", asked: 3))
+    notices.page(notice.text, conversation: notice.conversation)
+    XCTAssertEqual(notices.next(canPresent: true, conversation: 3)?.text, "Something went wrong.")
+    notices.page(notice.text, conversation: notice.conversation)
+    XCTAssertNil(notices.next(canPresent: true, conversation: 4), "the page shows another chat")
+    XCTAssertNil(PageNotices.cannotOpen("Something went wrong.", asked: nil), "never one said on any chat")
+  }
 }
 
 final class WebPageRefusalTests: XCTestCase {

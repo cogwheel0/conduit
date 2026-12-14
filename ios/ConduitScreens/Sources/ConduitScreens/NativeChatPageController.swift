@@ -30,9 +30,9 @@
       /// Open Computer: Flutter's page over the chat, which the page leaves
       /// the screen to while it is up.
       case openComputer
-      /// Open the chat with this id (a copy the page made), as the sidebar
-      /// does.
-      case openChat(String)
+      /// Open the chat (a copy the page made) as the sidebar does, or the
+      /// Hermes session (a branch) as its list does, with this id.
+      case openChat(String), openHermesSession(String)
       case stepAside
       /// The composer now holds `text` for the chat `chatId` (nil: a new
       /// chat); `revision` counts the page's edits.
@@ -107,7 +107,7 @@
     let opened = OpenedPresentations()
 
     public private(set) var facts: ChatPageFacts
-    private let page: ChatPageContentController
+    let page: ChatPageContentController
     /// The app's open chat, from the page's first view until it has gone.
     private let model: TranscriptModel?
     private var dragging = false
@@ -147,7 +147,7 @@
       case .stepAside, .attach, .openComputer:
         page.cancelEdit()
         view.endEditing(true)
-      case .sidebar, .pickModel, .newChat, .openSettings, .openChat, .voiceCall:
+      case .sidebar, .pickModel, .newChat, .openSettings, .openChat, .openHermesSession, .voiceCall:
         view.endEditing(true)
       }
       onHandOff?(request)
