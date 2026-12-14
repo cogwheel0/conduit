@@ -14,23 +14,31 @@ void main() {
         final events = <String>[];
         final ownership = RecorderOwnership();
         final enteredDirectory = Completer<void>();
-        final directory = Completer<Directory>();
+        final directory = await _createTempDir();
+        final directoryRead = Completer<Directory>();
         final service = AudioRecordingService(
           recorder: _FakeNoteAudioRecorder(events: events),
           ownership: ownership,
           temporaryDirectoryProvider: () {
             enteredDirectory.complete();
-            return directory.future;
+            return directoryRead.future;
           },
         );
-        addTearDown(service.dispose);
         final starting = service.startRecording();
+        // A failed check below must not leave the start, and so the
+        // disposal that joins it, waiting on the directory for ever.
+        addTearDown(() async {
+          if (!directoryRead.isCompleted) directoryRead.complete(directory);
+          await starting.then((_) {}, onError: (_) {});
+          await service.dispose();
+          await _deleteTempDir(directory);
+        });
         expect(ownership.acquire(RecorderUse.call, Object()), isFalse);
         // Past the permission check: only the one after the directory read
         // can stop the start now.
         await enteredDirectory.future;
         final cancelled = service.cancelRecording();
-        directory.complete(Directory.current);
+        directoryRead.complete(directory);
         await expectLater(starting, throwsStateError);
         await cancelled;
         expect(ownership.use, isNull);
