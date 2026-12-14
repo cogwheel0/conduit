@@ -82,6 +82,25 @@ final class AnswerHistoryTests: XCTestCase {
     XCTAssertFalse(actions(other.rows[1]).contains(.retryWithoutEffort), "another error")
   }
 
+  /// The core reads the effort refusal for the message only, not for each
+  /// version: an earlier version shown offers no Retry Without Reasoning
+  /// Effort, whatever the message's own error was.
+  func testAnEarlierVersionShownOffersNoRetryWithoutReasoningEffort() async {
+    var failed = Self.answer(offered: [], effortRefused: true)
+    failed.blocks = [MessageBlockDto(kind: .error, error: "reasoning_effort is not supported")]
+    failed.versions = [
+      ChatMessageVersionDto(
+        id: "a0", content: "", timestampMs: 0,
+        blocks: [MessageBlockDto(kind: .error, error: "The server is busy.")], errorCode: "serverError")
+    ]
+    let model = await shown([Self.question, failed])
+    XCTAssertTrue(actions(model.rows[1]).contains(.retryWithoutEffort), "the message itself")
+    model.showVersion(of: "a1", step: -1)
+    XCTAssertEqual(model.rows[1].version, 0)
+    XCTAssertTrue(actions(model.rows[1]).contains(.retry), "\(actions(model.rows[1]))")
+    XCTAssertFalse(actions(model.rows[1]).contains(.retryWithoutEffort), "another version's error")
+  }
+
   func testAVersionShownForksFromItOnlyWhereTheServerKeepsIt() {
     var answer = Self.answer(offered: ["fork"])
     answer.versions = [

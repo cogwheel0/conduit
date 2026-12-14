@@ -1308,8 +1308,10 @@ public final class TranscriptModel {
           hasShareableText: !shared.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         Self.offerHistory(
           &facts, message, version: row.version, idle: !chatStreaming && !merges.values.contains { $0.progress.running })
+        // The core reads the refusal for the message, never for a version.
         built[index].bar = BarActions.choose(
-          facts, preferred: messageFacts.inlineActions, rejectsReasoningEffort: message?.retryWithoutEffort == true)
+          facts, preferred: messageFacts.inlineActions,
+          rejectsReasoningEffort: row.version == nil && message?.retryWithoutEffort == true)
       }
       // Only the last answer can offer them.
       guard placement.followUps else { continue }
