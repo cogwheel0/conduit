@@ -1,6 +1,10 @@
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/services/socket_service.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -128,6 +132,204 @@ void main() {
       check(responses).isEmpty();
     });
 
+    test('waits when the person leaves its chat, until it is answered', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final responses = <dynamic>[];
+      final notifier = container.read(openWebUiLivePromptProvider.notifier);
+      notifier.handleSocketRequest(
+        conversationId: 'chat-1',
+        type: 'request:elicitation',
+        data: request('i-1'),
+        acknowledge: responses.add,
+      );
+      final identity = container
+          .read(openWebUiLivePromptProvider)!
+          .prompt
+          .identity;
+
+      notifier.leftConversation('chat-1');
+
+      check(responses).isEmpty();
+      check(
+        container.read(openWebUiLivePromptProvider)?.conversationId,
+      ).equals('chat-1');
+      notifier.respondElicitation(identity, const {'action': 'decline'});
+      check(responses).deepEquals([
+        {'action': 'decline'},
+      ]);
+    });
+
+    test('a stream hands it over only while its chat is open, and the '
+        'server\'s end of it whichever chat is open', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final refused = <dynamic>[];
+      final responses = <dynamic>[];
+      final notifier = container.read(openWebUiLivePromptProvider.notifier);
+      notifier.takeFromStream(
+        owned: false,
+        conversationId: 'chat-1',
+        type: 'request:elicitation',
+        data: request('i-1'),
+        acknowledge: refused.add,
+      );
+      check(refused).deepEquals([
+        {'action': 'cancel'},
+      ]);
+      check(container.read(openWebUiLivePromptProvider)).isNull();
+
+      notifier.takeFromStream(
+        owned: true,
+        conversationId: 'chat-1',
+        type: 'request:elicitation',
+        data: request('i-2'),
+        acknowledge: responses.add,
+      );
+      notifier.leftConversation('chat-1');
+      // The person is in another chat now: the stream no longer owns its
+      // chat, and the server stops waiting.
+      notifier.takeFromStream(
+        owned: false,
+        conversationId: 'chat-1',
+        type: 'request:interaction:done',
+        data: const {'interaction_id': 'i-2'},
+        acknowledge: responses.add,
+      );
+
+      check(container.read(openWebUiLivePromptProvider)).isNull();
+      check(responses).isEmpty();
+    });
+
+    for (final otherChatStreaming in [false, true]) {
+      test('kept after its chat is left, it ends when the socket says the '
+          'server stopped waiting, with no stream following that chat '
+          '(${otherChatStreaming ? 'another chat streaming' : 'an idle chat open'})',
+          () async {
+        final socket = SocketService(
+          serverConfig: const ServerConfig(
+            id: 'server-1',
+            name: 'Harbour',
+            url: 'https://owui.example',
+          ),
+          authToken: 'token-1',
+          allowWebsocketUpgrade: false,
+        )..answersElicitation = true;
+        addTearDown(socket.dispose);
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final responses = <dynamic>[];
+        final notifier = container.read(openWebUiLivePromptProvider.notifier);
+        notifier.takeFromStream(
+          owned: true,
+          conversationId: 'chat-1',
+          type: 'request:elicitation',
+          data: request('i-1'),
+          acknowledge: responses.add,
+          socket: socket,
+        );
+        // The person opens another chat: the stream that brought the form
+        // stops following chat-1. One following chat-2 drops what names
+        // chat-1, as an answer's stream does.
+        notifier.leftConversation('chat-1');
+        final otherChat = <String?>[];
+        if (otherChatStreaming) {
+          socket.addChatEventHandler(
+            conversationId: 'chat-2',
+            requireFocus: false,
+            handler: (event, _) => otherChat.add(event['chat_id'] as String?),
+          );
+        }
+        void ended(String interaction) => socket.debugHandleChatEvent({
+          'chat_id': 'chat-1',
+          'message_id': 'answer-1',
+          'data': {
+            'type': 'request:interaction:done',
+            'data': {'interaction_id': interaction},
+          },
+        });
+        ended('i-2');
+        await Future<void>.value();
+        check(container.read(openWebUiLivePromptProvider)).isNotNull();
+
+        ended('i-1');
+        await Future<void>.value();
+
+        check(container.read(openWebUiLivePromptProvider)).isNull();
+        check(responses).isEmpty();
+        check(otherChat).isEmpty();
+      });
+    }
+
+    test('kept after its chat is left, it ends without an answer when its '
+        'socket is replaced, as nothing could carry one any more', () async {
+      final socket = SocketService(
+        serverConfig: const ServerConfig(
+          id: 'server-1',
+          name: 'Harbour',
+          url: 'https://owui.example',
+        ),
+        authToken: 'token-1',
+        allowWebsocketUpgrade: false,
+      )..answersElicitation = true;
+      // As `SocketServiceManager.build` replaces the socket on a new token
+      // (an account's token renewed, another account) or another route to
+      // the server: inside a provider's build.
+      final replacing = Provider<int>((ref) {
+        socket.dispose();
+        return 0;
+      });
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final responses = <dynamic>[];
+      final notifier = container.read(openWebUiLivePromptProvider.notifier);
+      notifier.takeFromStream(
+        owned: true,
+        conversationId: 'chat-1',
+        type: 'request:elicitation',
+        data: request('i-1'),
+        acknowledge: responses.add,
+        socket: socket,
+      );
+      notifier.leftConversation('chat-1');
+
+      container.read(replacing);
+      await Future<void>.value();
+
+      check(container.read(openWebUiLivePromptProvider)).isNull();
+      check(responses).isEmpty();
+    });
+
+    test('kept after its chat is left, it ends at the server\'s deadline, '
+        'fixed when it arrived, though nothing says so', () {
+      fakeAsync((time) {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final responses = <dynamic>[];
+        final notifier = container.read(openWebUiLivePromptProvider.notifier);
+        final arrived = clock.now();
+        notifier.handleSocketRequest(
+          conversationId: 'chat-1',
+          type: 'request:elicitation',
+          data: request('i-1'),
+          acknowledge: responses.add,
+        );
+        check(
+          container.read(openWebUiLivePromptProvider)!.expiresAt,
+        ).equals(arrived.add(const Duration(seconds: 120)));
+        notifier.leftConversation('chat-1');
+
+        time.elapse(const Duration(seconds: 119));
+        check(container.read(openWebUiLivePromptProvider)).isNotNull();
+        time.elapse(const Duration(seconds: 1));
+
+        check(container.read(openWebUiLivePromptProvider)).isNull();
+        check(responses).deepEquals([
+          {'action': 'cancel'},
+        ]);
+      });
+    });
+
     test('nobody answering it, or the chat closing, cancels it', () {
       final container = ProviderContainer();
       final responses = <dynamic>[];
@@ -146,7 +348,7 @@ void main() {
     });
   });
 
-  test('replacement and ownership changes cancel each request once', () {
+  test('replacement, and leaving the chat, cancel each question once', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final first = <dynamic>[];
@@ -164,8 +366,8 @@ void main() {
       data: _questionData(),
       acknowledge: second.add,
     );
-    notifier.cancelForConversation('chat-1');
-    notifier.cancelForConversation('chat-2');
+    notifier.leftConversation('chat-1');
+    notifier.leftConversation('chat-2');
 
     check(first).deepEquals([
       {'status': 'cancelled', 'answers': {}},

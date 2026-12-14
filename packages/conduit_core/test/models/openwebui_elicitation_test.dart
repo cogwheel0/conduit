@@ -131,6 +131,63 @@ void main() {
     check(form.fields.single.description.length).equals(1000);
   });
 
+  test('a default is kept only when it is a short value of the field\'s '
+      'kind', () {
+    final form = _parse(
+      _form({
+        'note': {'type': 'string', 'default': 'N' * 4001},
+        'name': {'type': 'string', 'default': 'Kite'},
+        'crew': {'type': 'integer', 'default': '6'},
+        'pilot': {'type': 'boolean', 'default': 'yes'},
+        'extras': {
+          'type': 'array',
+          'items': {
+            'enum': ['fuel'],
+          },
+          'default': List<String>.filled(201, 'fuel'),
+        },
+      }),
+    );
+    check(
+      form.fields.map((f) => f.defaultValue).toList(),
+    ).deepEquals([null, 'Kite', null, null, null]);
+  });
+
+  test('a form too large to draw is unsupported: a key too long to send '
+      'back, or too many choices in all', () {
+    check(
+      _parse(
+        _form({
+          'k' * 201: {'type': 'string'},
+        }),
+      ).supported,
+    ).isFalse();
+    check(
+      _parse(
+        _form({
+          'k' * 200: {'type': 'string'},
+        }),
+      ).supported,
+    ).isTrue();
+    Map<String, dynamic> choices(int count) => {
+      'type': 'string',
+      'enum': [for (var i = 0; i < count; i++) 'c$i'],
+    };
+    check(
+      _parse(
+        _form({for (var f = 0; f < 5; f++) 'f$f': choices(200)}),
+      ).supported,
+    ).isTrue();
+    check(
+      _parse(
+        _form({
+          for (var f = 0; f < 5; f++) 'f$f': choices(200),
+          'one': choices(1),
+        }),
+      ).supported,
+    ).isFalse();
+  });
+
   group('checking the values', () {
     final form = _parse(
       _form(
@@ -139,6 +196,7 @@ void main() {
           'contact': {'type': 'string', 'format': 'email'},
           'link': {'type': 'string', 'format': 'uri'},
           'day': {'type': 'string', 'format': 'date'},
+          'eta': {'type': 'string', 'format': 'date-time'},
           'crew': {'type': 'integer', 'minimum': 1, 'maximum': 12},
           'draft': {'type': 'number'},
           'pilot': {'type': 'boolean'},
@@ -260,6 +318,33 @@ void main() {
           OpenWebUiElicitationValue(name: 'day', text: '2026-02-30'),
         ]),
       ).equals('day');
+      // As RFC 3339, which Open WebUI checks the answer against when its
+      // server has the checker: otherwise the server cancels the form.
+      for (final eta in [
+        '2026-12-15',
+        '2026-12-15 08:30:00Z',
+        '2026-12-15T08:30Z',
+        '2026-12-15T24:00:00Z',
+        '2026-12-15T08:30:60Z',
+        '2026-02-30T08:30:00Z',
+        '2026-12-15T08:30:00',
+        '2026-12-15T08:30:00+2:00',
+      ]) {
+        check(
+          because: eta,
+          invalid([OpenWebUiElicitationValue(name: 'eta', text: eta)]),
+        ).equals('eta');
+      }
+      for (final eta in [
+        '2026-12-15T08:30:00Z',
+        '2026-12-15t08:30:00.25z',
+        '2028-02-29T23:59:59-05:30',
+      ]) {
+        check(
+          because: eta,
+          invalid([OpenWebUiElicitationValue(name: 'eta', text: eta)]),
+        ).isNull();
+      }
       check(
         invalid(const [OpenWebUiElicitationValue(name: 'crew', text: '2.5')]),
       ).equals('crew');

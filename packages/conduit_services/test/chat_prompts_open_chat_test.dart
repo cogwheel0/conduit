@@ -15,6 +15,8 @@ import 'package:conduit_core/features/chat/providers/openwebui_prompt_resolution
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/features/navigation/providers/conversation_selection.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
         activeConversationProvider,
@@ -207,6 +209,62 @@ void main() {
         acknowledge: answers.add,
       );
 
+  /// An MCP server's form Open WebUI sent over the socket in [chatId]
+  /// (`request:elicitation`), as the app's core holds it once its socket
+  /// hands forms on; [answers] collects what it is answered.
+  void formIn(
+    String chatId,
+    List<Object?> answers, {
+    String interaction = 'i-berth',
+    SocketService? socket,
+  }) => runtime.container
+      .read(openWebUiLivePromptProvider.notifier)
+      .handleSocketRequest(
+        socket: socket,
+        conversationId: chatId,
+        type: 'request:elicitation',
+        data: <String, dynamic>{
+          'mode': 'form',
+          'message': 'Which berth tonight?',
+          'server_name': 'Harbour Desk',
+          'interaction_id': interaction,
+          'requestedSchema': <String, dynamic>{
+            'type': 'object',
+            'properties': <String, dynamic>{
+              'berth': <String, dynamic>{
+                'type': 'string',
+                'title': 'Berth',
+                'enum': <String>['n', 's'],
+                'enumNames': <String>['North Mole', 'South Quay'],
+                'default': 's',
+              },
+              'crew': <String, dynamic>{
+                'type': 'integer',
+                'title': 'Crew',
+                'minimum': 1,
+                'maximum': 12,
+              },
+            },
+            'required': <String>['berth'],
+          },
+        },
+        acknowledge: answers.add,
+      );
+
+  ChatPromptElicitResult elicit(
+    String chatId,
+    String promptId,
+    ChatElicitationAction action, [
+    List<ChatElicitationValueDto> values = const <ChatElicitationValueDto>[],
+  ]) => prompts.elicit(
+    ChatPromptElicitation(
+      chatId: chatId,
+      promptId: promptId,
+      action: action,
+      values: values,
+    ),
+  );
+
   test('a prompt saved in the app\'s open chat is offered, and answered once '
       'on the server, as the app\'s card answers it', () async {
     const chatId = 'chat-shelf';
@@ -286,6 +344,169 @@ void main() {
     );
     check(again.accepted).isFalse();
     check(answers).deepEquals(<Object?>[true]);
+  });
+
+  test('an MCP server\'s form in the app\'s open chat is offered, and '
+      'answered there once', () async {
+    const chatId = 'chat-berth';
+    seed(chatId);
+    await openInApp(chatId);
+    final answers = <Object?>[];
+    formIn(chatId, answers);
+
+    final offered = ChatPromptState.fromJson(
+      (await hears(prompted(chatId, (p) => p != null))).payload,
+    ).prompt!;
+    check(offered)
+      ..has((p) => p.kind, 'kind').equals(ChatPromptKind.elicitation)
+      ..has((p) => p.title, 'title').equals('Harbour Desk')
+      ..has((p) => p.message, 'message').equals('Which berth tonight?')
+      ..has((p) => p.expiresAtMs, 'expiresAtMs').isNotNull();
+    final fields = offered.elicitation!.fields;
+    check(
+      fields.map((f) => (f.name, f.kind, f.required)).toList(),
+    ).deepEquals([
+      ('berth', ChatElicitationFieldKind.choice, true),
+      ('crew', ChatElicitationFieldKind.number, false),
+    ]);
+    check(fields.first.options).deepEquals(['North Mole', 'South Quay']);
+    check(fields.first.defaultChoices).deepEquals([1]);
+
+    final sent = elicit(chatId, offered.id, ChatElicitationAction.accept, [
+      const ChatElicitationValueDto(name: 'berth', choices: [0]),
+      const ChatElicitationValueDto(name: 'crew', text: '3'),
+    ]);
+    check(sent.accepted).isTrue();
+    check(answers).deepEquals(<Object?>[
+      {
+        'action': 'accept',
+        'content': {'berth': 'n', 'crew': 3},
+      },
+    ]);
+    await hears(prompted(chatId, (p) => p == null));
+    check(
+      elicit(chatId, offered.id, ChatElicitationAction.decline).accepted,
+    ).isFalse();
+    check(answers).length.equals(1);
+  });
+
+  test('an MCP server\'s form waits while the app shows another chat, and '
+      'is offered again when it comes back', () async {
+    const chatId = 'chat-berth';
+    seed(chatId);
+    seed('chat-galley');
+    await openInApp(chatId);
+    final answers = <Object?>[];
+    formIn(chatId, answers);
+    bool offeredHere(EventEnvelope e) =>
+        prompted(chatId, (p) => p != null)(e);
+    final offered = ChatPromptState.fromJson(
+      (await hears(offeredHere)).payload,
+    ).prompt!;
+
+    // As the app's page does when it shows another chat.
+    runtime.container
+        .read(openWebUiLivePromptProvider.notifier)
+        .leftConversation(chatId);
+    await openInApp('chat-galley', show: false);
+    await hears(prompted(chatId, (p) => p == null));
+    check(answers).isEmpty();
+    // Not answered through a chat the app has left.
+    check(
+      elicit(chatId, offered.id, ChatElicitationAction.decline).accepted,
+    ).isFalse();
+
+    await openInApp(chatId);
+    await hears((e) => offeredHere(e) && heard.where(offeredHere).length >= 2);
+    // The offer made on coming back: `hears` gives the first one heard.
+    final again = ChatPromptState.fromJson(
+      heard.where(offeredHere).last.payload,
+    ).prompt!;
+    check(again.id).equals(offered.id);
+    // Still the server's deadline from when the form arrived, not a new one.
+    check(again.expiresAtMs).equals(offered.expiresAtMs);
+    check(
+      elicit(chatId, again.id, ChatElicitationAction.accept, [
+        const ChatElicitationValueDto(name: 'berth', choices: [1]),
+      ]).accepted,
+    ).isTrue();
+    check(answers).deepEquals(<Object?>[
+      {
+        'action': 'accept',
+        'content': {'berth': 's'},
+      },
+    ]);
+  });
+
+  test('an MCP server\'s form the server stops waiting on while the app shows '
+      'an idle chat is not offered when the app comes back', () async {
+    const chatId = 'chat-berth';
+    seed(chatId);
+    seed('chat-galley');
+    final socket = SocketService(
+      serverConfig: const ServerConfig(
+        id: 'server-lab',
+        name: 'Lab',
+        url: 'https://owui.example',
+      ),
+      authToken: 'token-lab',
+      allowWebsocketUpgrade: false,
+    )..answersElicitation = true;
+    addTearDown(socket.dispose);
+    await openInApp(chatId);
+    final answers = <Object?>[];
+    formIn(chatId, answers, socket: socket);
+    await hears(prompted(chatId, (p) => p != null));
+
+    runtime.container
+        .read(openWebUiLivePromptProvider.notifier)
+        .leftConversation(chatId);
+    await openInApp('chat-galley', show: false);
+    await hears(prompted(chatId, (p) => p == null));
+    // No answer's stream follows the left chat: only the socket hears the
+    // server stop waiting.
+    socket.debugHandleChatEvent({
+      'chat_id': chatId,
+      'message_id': 'answer-berth',
+      'data': {
+        'type': 'request:interaction:done',
+        'data': {'interaction_id': 'i-berth'},
+      },
+    });
+
+    await openInApp(chatId);
+    check(runtime.container.read(openWebUiLivePromptProvider)).isNull();
+    check(
+      (await prompts.get(const ChatPromptRef(chatId: chatId))).prompt,
+    ).isNull();
+    check(answers).isEmpty();
+  });
+
+  test('an MCP server\'s form the server stopped waiting on goes, '
+      'unanswered', () async {
+    const chatId = 'chat-berth';
+    seed(chatId);
+    await openInApp(chatId);
+    final answers = <Object?>[];
+    formIn(chatId, answers);
+    final offered = ChatPromptState.fromJson(
+      (await hears(prompted(chatId, (p) => p != null))).payload,
+    ).prompt!;
+
+    runtime.container
+        .read(openWebUiLivePromptProvider.notifier)
+        .handleSocketRequest(
+          conversationId: chatId,
+          type: 'request:interaction:done',
+          data: const {'interaction_id': 'i-berth'},
+          acknowledge: answers.add,
+        );
+
+    await hears(prompted(chatId, (p) => p == null));
+    check(
+      elicit(chatId, offered.id, ChatElicitationAction.decline).accepted,
+    ).isFalse();
+    check(answers).isEmpty();
   });
 
   test('a prompt in a chat the app has left is not answered through it',
@@ -765,22 +986,51 @@ void main() {
     });
   });
 
-  test('nothing is answered when the window goes', () async {
-    const chatId = 'chat-gate';
+  test('signing out takes a waiting MCP server\'s form away, unanswered '
+      'through the windows', () async {
+    const chatId = 'chat-berth';
     seed(chatId);
     await openInApp(chatId);
     final answers = <Object?>[];
-    confirmationIn(chatId, answers);
-    await hears(prompted(chatId, (p) => p != null));
+    formIn(chatId, answers);
+    final offered = ChatPromptState.fromJson(
+      (await hears(prompted(chatId, (p) => p != null))).payload,
+    ).prompt!;
 
-    // The window closes as a session ends: the broker settles what it
-    // holds with its defaults, and the prompt is not among them.
-    events.detach('window');
-    ui.onWindowsChanged();
+    await accounts.signOut(const AccountSignOut());
 
-    check(answers).isEmpty();
+    await hears(prompted(chatId, (p) => p == null));
     check(
-      runtime.container.read(openWebUiLivePromptProvider)?.prompt.title,
-    ).equals('Empty the bin?');
+      elicit(chatId, offered.id, ChatElicitationAction.accept, [
+        const ChatElicitationValueDto(name: 'berth', choices: [0]),
+      ]).accepted,
+    ).isFalse();
+    check(answers).isEmpty();
   });
+
+  // One live prompt at a time: each kind in its own run.
+  for (final (kind, ask)
+      in <(OpenWebUiComposerPromptKind, void Function(String, List<Object?>))>[
+        (OpenWebUiComposerPromptKind.confirmation, confirmationIn),
+        (OpenWebUiComposerPromptKind.elicitation, formIn),
+      ]) {
+    test('the window going answers no prompt (${kind.name})', () async {
+      const chatId = 'chat-gate';
+      seed(chatId);
+      await openInApp(chatId);
+      final answers = <Object?>[];
+      ask(chatId, answers);
+      await hears(prompted(chatId, (p) => p != null));
+
+      // The window closes as a session ends: the broker settles what it
+      // holds with its defaults, and the prompt is not among them.
+      events.detach('window');
+      ui.onWindowsChanged();
+
+      check(answers).isEmpty();
+      check(
+        runtime.container.read(openWebUiLivePromptProvider)?.prompt.kind,
+      ).equals(kind);
+    });
+  }
 }
