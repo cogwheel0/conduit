@@ -1,0 +1,505 @@
+{
+  "about": "Shared cases for a Hermes clarify form's answers (the core's HermesClarifyDraft.answerFor and settles, and hermesClarifyAnswers; Hermes only). A case gives its questions (an id, the choices as Hermes sent them, whether several may be picked, whether it is locked) and what the person gave for each (the choices picked in order, the own words as typed, whether skipped). expected is what each open question sends (a bare choice, own words trimmed, a JSON array string for a multi-select question, or null), whether each open question settles (answered or skipped), and whether the form may be sent: ready, when some question is open and every open one settles, as Flutter's HermesClarifyFormCard has it. Locked questions are left out of both. The core's tests and the native iPhone page's (ConduitScreens) read this file.",
+  "cases": [
+    {
+      "name": "a picked choice",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "Teal",
+            "Amber"
+          ],
+          "multiSelect": false,
+          "locked": false
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [
+            "Amber"
+          ],
+          "text": "",
+          "skipped": false
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": "Amber"
+        },
+        "settles": {
+          "q0": true
+        },
+        "ready": true
+      }
+    },
+    {
+      "name": "the recommended label is not sent",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "Teal (Recommended)",
+            "Amber"
+          ],
+          "multiSelect": false,
+          "locked": false
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [
+            "Teal (Recommended)"
+          ],
+          "text": "",
+          "skipped": false
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": "Teal"
+        },
+        "settles": {
+          "q0": true
+        },
+        "ready": true
+      }
+    },
+    {
+      "name": "the recommended label in any case",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "Teal (recommended)"
+          ],
+          "multiSelect": false,
+          "locked": false
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [
+            "Teal (recommended)"
+          ],
+          "text": "",
+          "skipped": false
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": "Teal"
+        },
+        "settles": {
+          "q0": true
+        },
+        "ready": true
+      }
+    },
+    {
+      "name": "own words, trimmed",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "Teal"
+          ],
+          "multiSelect": false,
+          "locked": false
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [],
+          "text": "  Violet  ",
+          "skipped": false
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": "Violet"
+        },
+        "settles": {
+          "q0": true
+        },
+        "ready": true
+      }
+    },
+    {
+      "name": "own words with no choices offered",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [],
+          "multiSelect": false,
+          "locked": false
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [],
+          "text": "A shed by the pond",
+          "skipped": false
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": "A shed by the pond"
+        },
+        "settles": {
+          "q0": true
+        },
+        "ready": true
+      }
+    },
+    {
+      "name": "a choice wins over own words on a single-select question",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "Teal"
+          ],
+          "multiSelect": false,
+          "locked": false
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [
+            "Teal"
+          ],
+          "text": "Violet",
+          "skipped": false
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": "Teal"
+        },
+        "settles": {
+          "q0": true
+        },
+        "ready": true
+      }
+    },
+    {
+      "name": "nothing given",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "Teal"
+          ],
+          "multiSelect": false,
+          "locked": false
+        }
+      ],
+      "drafts": {},
+      "expected": {
+        "answers": {
+          "q0": null
+        },
+        "settles": {
+          "q0": false
+        },
+        "ready": false
+      }
+    },
+    {
+      "name": "only spaces typed",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "Teal"
+          ],
+          "multiSelect": false,
+          "locked": false
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [],
+          "text": "   ",
+          "skipped": false
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": null
+        },
+        "settles": {
+          "q0": false
+        },
+        "ready": false
+      }
+    },
+    {
+      "name": "skipped, whatever was picked",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "Teal"
+          ],
+          "multiSelect": false,
+          "locked": false
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [
+            "Teal"
+          ],
+          "text": "Violet",
+          "skipped": true
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": null
+        },
+        "settles": {
+          "q0": true
+        },
+        "ready": true
+      }
+    },
+    {
+      "name": "several choices and own words, as a JSON array",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "Small",
+            "Large (Recommended)"
+          ],
+          "multiSelect": true,
+          "locked": false
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [
+            "Large (Recommended)",
+            "Small"
+          ],
+          "text": "  Huge ",
+          "skipped": false
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": "[\"Large\",\"Small\",\"Huge\"]"
+        },
+        "settles": {
+          "q0": true
+        },
+        "ready": true
+      }
+    },
+    {
+      "name": "only own words on a multi-select question",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "Small"
+          ],
+          "multiSelect": true,
+          "locked": false
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [],
+          "text": "Huge",
+          "skipped": false
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": "[\"Huge\"]"
+        },
+        "settles": {
+          "q0": true
+        },
+        "ready": true
+      }
+    },
+    {
+      "name": "a JSON array keeps slashes, quotes and accents as typed",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "Clay/terracotta"
+          ],
+          "multiSelect": true,
+          "locked": false
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [
+            "Clay/terracotta"
+          ],
+          "text": "say \"café\"",
+          "skipped": false
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": "[\"Clay/terracotta\",\"say \\\"café\\\"\"]"
+        },
+        "settles": {
+          "q0": true
+        },
+        "ready": true
+      }
+    },
+    {
+      "name": "nothing given on a multi-select question",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "Small"
+          ],
+          "multiSelect": true,
+          "locked": false
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [],
+          "text": " ",
+          "skipped": false
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": null
+        },
+        "settles": {
+          "q0": false
+        },
+        "ready": false
+      }
+    },
+    {
+      "name": "every open question needs an answer or a skip",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "Teal"
+          ],
+          "multiSelect": false,
+          "locked": false
+        },
+        {
+          "id": "q1",
+          "choices": [
+            "Small"
+          ],
+          "multiSelect": true,
+          "locked": false
+        },
+        {
+          "id": "q2",
+          "choices": [],
+          "multiSelect": false,
+          "locked": false
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [
+            "Teal"
+          ],
+          "text": "",
+          "skipped": false
+        },
+        "q2": {
+          "choices": [],
+          "text": "",
+          "skipped": true
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": "Teal",
+          "q1": null,
+          "q2": null
+        },
+        "settles": {
+          "q0": true,
+          "q1": false,
+          "q2": true
+        },
+        "ready": false
+      }
+    },
+    {
+      "name": "a locked question is left out and needs nothing",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "Teal"
+          ],
+          "multiSelect": false,
+          "locked": true
+        },
+        {
+          "id": "q1",
+          "choices": [],
+          "multiSelect": false,
+          "locked": false
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [],
+          "text": "ignored",
+          "skipped": false
+        },
+        "q1": {
+          "choices": [],
+          "text": "Yes",
+          "skipped": false
+        }
+      },
+      "expected": {
+        "answers": {
+          "q1": "Yes"
+        },
+        "settles": {
+          "q1": true
+        },
+        "ready": true
+      }
+    },
+    {
+      "name": "with every question locked there is nothing to send",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "Teal"
+          ],
+          "multiSelect": false,
+          "locked": true
+        }
+      ],
+      "drafts": {},
+      "expected": {
+        "answers": {},
+        "settles": {},
+        "ready": false
+      }
+    }
+  ]
+}

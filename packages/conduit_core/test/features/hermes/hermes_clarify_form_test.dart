@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart';
@@ -175,6 +176,58 @@ void main() {
       check(const HermesClarifyDraft().settles(questions[0])).isFalse();
       check(const HermesClarifyDraft(skipped: true).settles(questions[0]))
           .isTrue();
+    });
+
+    // The rule the native iPhone page copies for its Hermes question card
+    // (`HermesClarifyDraft` in ConduitScreens), whose tests read the same
+    // cases.
+    test('the shared clarify answer cases hold', () {
+      final file = jsonDecode(
+        File('test/fixtures/hermes_clarify_answers.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final cases = (file['cases'] as List).cast<Map<String, dynamic>>();
+      check(cases).length.equals(16);
+      for (final testCase in cases) {
+        final name = testCase['name'] as String;
+        final questions = <HermesClarifyQuestion>[
+          for (final q in (testCase['questions'] as List).cast<Map>())
+            HermesClarifyQuestion(
+              id: q['id'] as String,
+              text: q['id'] as String,
+              choices: (q['choices'] as List).cast<String>(),
+              multiSelect: q['multiSelect'] as bool,
+              locked: q['locked'] as bool,
+            ),
+        ];
+        final drafts = <String, HermesClarifyDraft>{
+          for (final MapEntry(:key, :value)
+              in (testCase['drafts'] as Map).cast<String, Map>().entries)
+            key: HermesClarifyDraft(
+              choices: (value['choices'] as List).cast<String>(),
+              text: value['text'] as String,
+              skipped: value['skipped'] as bool,
+            ),
+        };
+        final open = questions.where((q) => !q.locked).toList();
+        final settles = <String, bool>{
+          for (final question in open)
+            question.id: (drafts[question.id] ?? const HermesClarifyDraft())
+                .settles(question),
+        };
+        final expected = testCase['expected'] as Map<String, dynamic>;
+        check(
+          because: name,
+          hermesClarifyAnswers(questions, drafts),
+        ).deepEquals((expected['answers'] as Map).cast<String, String?>());
+        check(
+          because: name,
+          settles,
+        ).deepEquals((expected['settles'] as Map).cast<String, bool>());
+        check(
+          because: name,
+          open.isNotEmpty && settles.values.every((settled) => settled),
+        ).equals(expected['ready'] as bool);
+      }
     });
 
     test('the recommended label is presentation only', () {

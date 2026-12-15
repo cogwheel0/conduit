@@ -201,4 +201,202 @@ final class ChatApprovalModelTests: XCTestCase {
     let notOffered = await model.choose("r-3", "once")
     XCTAssertFalse(notOffered)
   }
+
+  // MARK: Hermes questions
+
+  private func question(
+    _ id: String, _ kind: UiRequestKind, code: String, in chat: String = "chat-orchard",
+    args: [String: String] = [:], detail: [String: JSONValue] = [:]
+  ) {
+    var all = detail
+    all["chatId"] = .string(chat)
+    host.send(
+      .uiRequest(
+        UiRequest(
+          requestId: id, kind: kind, messageCode: code, messageArgs: args, detail: all, timeoutMs: 300_000,
+          defaultChoice: "none")),
+      named: "ui.request")
+  }
+
+  private func secret(_ id: String, in chat: String = "chat-orchard") {
+    question(id, .hermesSecret, code: "hermes.secret", in: chat, args: ["prompt": "Enter your Demo Weather API key"])
+  }
+
+  private func form(_ id: String) {
+    question(
+      id, .hermesClarify, code: "hermes.clarify", args: ["prompt": ""],
+      detail: [
+        "questions": .array([
+          .object([
+            "id": .string("q1"), "text": .string("Which pots?"),
+            "choices": .array([
+              .object(["value": .string("Clay"), "label": .string("Clay"), "recommended": .bool(true)]),
+              .object(["value": .string("Plastic"), "label": .string("Plastic"), "recommended": .bool(false)]),
+            ]),
+            "multiSelect": .bool(true), "locked": .bool(false),
+          ]),
+          .object([
+            "id": .string("q2"), "text": .string("Which paint?"), "choices": .array([]),
+            "multiSelect": .bool(false), "locked": .bool(true), "lockedAnswer": .string("Teal"),
+          ]),
+        ])
+      ])
+  }
+
+  func testEachHermesQuestionIsReadAsTheRequestPutsIt() {
+    form("q-form")
+    XCTAssertEqual(
+      model.question,
+      ChatApprovalModel.Question(
+        requestId: "q-form", chatId: "chat-orchard", prompt: "",
+        kind: .clarify([
+          .init(
+            id: "q1", text: "Which pots?",
+            choices: [
+              .init(value: "Clay", label: "Clay", recommended: true),
+              .init(value: "Plastic", label: "Plastic", recommended: false),
+            ], multiSelect: true, locked: false, lockedAnswer: nil),
+          .init(id: "q2", text: "Which paint?", choices: [], multiSelect: false, locked: true, lockedAnswer: "Teal"),
+        ])))
+    question("q-sudo", .hermesSudo, code: "hermes.sudo", args: ["prompt": "Password for the demo box"])
+    XCTAssertEqual(model.question?.kind, .sudo)
+    XCTAssertEqual(model.question?.prompt, "Password for the demo box")
+    secret("q-secret")
+    XCTAssertEqual(model.question?.kind, .secret)
+    question(
+      "q-setup", .hermesDecision, code: "hermes.mcpSetup", args: ["server": "Demo Notes", "action": "Connect"])
+    XCTAssertEqual(model.question?.kind, .mcpSetup(server: "Demo Notes", action: "Connect"))
+    // Another chat's, and a Hermes approval's request, are not questions.
+    secret("q-shed", in: "chat-shed")
+    XCTAssertEqual(model.question?.requestId, "q-setup")
+  }
+
+  func testAQuestionShowsOnlyOnceNoApprovalWaitsInTheChat() {
+    secret("q-1")
+    asked("r-1")
+    XCTAssertEqual(model.approval?.requestId, "r-1")
+    XCTAssertNil(model.question, "the approval first, as on Flutter's card")
+    settled("r-1")
+    XCTAssertEqual(model.question?.requestId, "q-1")
+    XCTAssertEqual(model.takeArrival()?.requestId, "q-1")
+    XCTAssertNil(model.takeArrival())
+    settled("q-1")
+    XCTAssertNil(model.question)
+  }
+
+  func testAnAnswerGoesOnceForTheQuestionShownAndAcceptedEvenIfItSettlesFirst() async {
+    secret("q-1")
+    host.answer(Methods.HermesDecisionsAnswer.self, HermesDecisionResult(status: .answered))
+    host.hold(Methods.HermesDecisionsAnswer.self)
+    let first = Task { await model.answer("q-1", value: "demo-secret-7f") }
+    let held = await host.untilHeld(Methods.HermesDecisionsAnswer.self)
+    XCTAssertTrue(held)
+    XCTAssertEqual(model.deciding, "q-1")
+    host.unhold(Methods.HermesDecisionsAnswer.self)
+    let second = await model.answer("q-1", value: "")
+    XCTAssertEqual(second, .ignored, "nothing while one is out")
+    // The services settle a request before they say they took its answer.
+    settled("q-1")
+    host.release(Methods.HermesDecisionsAnswer.self)
+    let took = await first.value
+    XCTAssertEqual(took, .taken)
+    XCTAssertEqual(
+      host.params(Methods.HermesDecisionsAnswer.self),
+      [HermesDecisionAnswer(requestId: "q-1", answers: [], value: "demo-secret-7f")])
+    XCTAssertNil(model.deciding)
+  }
+
+  func testEachKindIsAnsweredOnlyInItsOwnShapeAndSkipIsAnEmptyValue() async {
+    host.answer(Methods.HermesDecisionsAnswer.self, HermesDecisionResult(status: .failed))
+    secret("q-secret")
+    let noValue = await model.answer("q-secret", answers: [HermesClarifyAnswer(questionId: "q0", answer: "x")])
+    XCTAssertEqual(noValue, .ignored)
+    let skipped = await model.answer("q-secret", value: "")
+    XCTAssertEqual(skipped, .failed)
+
+    question("q-setup", .hermesDecision, code: "hermes.mcpSetup", args: ["server": "Demo Notes"])
+    let maybe = await model.answer("q-setup", value: "maybe")
+    XCTAssertEqual(maybe, .ignored)
+    _ = await model.answer("q-setup", value: "decline")
+
+    form("q-form")
+    let asValue = await model.answer("q-form", value: "Clay")
+    XCTAssertEqual(asValue, .ignored)
+    let nothing = await model.answer("q-form", answers: [])
+    XCTAssertEqual(nothing, .ignored)
+    let notShown = await model.answer("q-secret", value: "")
+    XCTAssertEqual(notShown, .ignored, "the newest is the one shown")
+    _ = await model.answer("q-form", answers: [HermesClarifyAnswer(questionId: "q1", answer: #"["Clay"]"#)])
+
+    XCTAssertEqual(
+      host.params(Methods.HermesDecisionsAnswer.self),
+      [
+        HermesDecisionAnswer(requestId: "q-secret", answers: [], value: ""),
+        HermesDecisionAnswer(requestId: "q-setup", answers: [], value: "decline"),
+        HermesDecisionAnswer(
+          requestId: "q-form", answers: [HermesClarifyAnswer(questionId: "q1", answer: #"["Clay"]"#)], value: nil),
+      ])
+  }
+
+  func testWhatAnAnswerCameToIsShown() async {
+    secret("q-1")
+    host.answer(Methods.HermesDecisionsAnswer.self, HermesDecisionResult(status: .failed))
+    let failed = await model.answer("q-1", value: "demo-secret-7f")
+    XCTAssertEqual(failed, .failed)
+    XCTAssertTrue(model.failed)
+    XCTAssertFalse(model.sent)
+
+    host.answer(Methods.HermesDecisionsAnswer.self, HermesDecisionResult(status: .answered))
+    let took = await model.answer("q-1", value: "demo-secret-7f")
+    XCTAssertEqual(took, .taken)
+    XCTAssertFalse(model.failed)
+    XCTAssertTrue(model.sent, "Response Sent until its ui.settled")
+    settled("q-1")
+    XCTAssertNil(model.question)
+
+    // Answered elsewhere, or expired, first: it goes, and the page says so.
+    secret("q-2")
+    host.answer(Methods.HermesDecisionsAnswer.self, HermesDecisionResult(status: .settled))
+    let late = await model.answer("q-2", value: "demo-secret-7f")
+    XCTAssertEqual(late, .settledElsewhere)
+    XCTAssertNil(model.question)
+  }
+
+  func testAReplyOnceThePageShowsAnotherChatChangesNothing() async {
+    secret("q-1")
+    host.fail(Methods.HermesDecisionsAnswer.self, .serverError)
+    host.hold(Methods.HermesDecisionsAnswer.self)
+    let pressed = Task { await model.answer("q-1", value: "demo-secret-7f") }
+    let held = await host.untilHeld(Methods.HermesDecisionsAnswer.self)
+    XCTAssertTrue(held)
+    chatId = "chat-shed"
+    host.release(Methods.HermesDecisionsAnswer.self)
+    let reply = await pressed.value
+    XCTAssertEqual(reply, .ignored)
+    chatId = "chat-orchard"
+    XCTAssertFalse(model.failed, "a failure for the chat left is not said here")
+  }
+
+  func testATypedPasswordOrSecretIsNotKept() async {
+    let typed = "demo-secret-7f"
+    secret("q-1")
+    host.answer(
+      Methods.HermesDecisionsAnswer.self, HermesDecisionResult(status: .failed),
+      HermesDecisionResult(status: .answered))
+    _ = await model.answer("q-1", value: typed)
+    XCTAssertFalse(Self.holds(model as ChatApprovalModel, typed), "after a failed answer")
+    _ = await model.answer("q-1", value: typed)
+    XCTAssertFalse(Self.holds(model as ChatApprovalModel, typed), "after a taken one")
+    XCTAssertFalse(String(describing: model).contains(typed))
+    XCTAssertFalse(String(reflecting: model).contains(typed))
+  }
+
+  /// Whether `value`, or anything it holds, is or contains `text`. The fake
+  /// host is left out: it keeps every call's params, as a test's record.
+  private static func holds(_ value: Any, _ text: String, depth: Int = 0) -> Bool {
+    if value is FakeHost { return false }
+    if let string = value as? String, string.contains(text) { return true }
+    guard depth < 8 else { return false }
+    return Mirror(reflecting: value).children.contains { holds($0.value, text, depth: depth + 1) }
+  }
 }
