@@ -782,6 +782,57 @@ void main() {
       });
     });
 
+    test('a form whose deadline passed while it waited is answered as an '
+        'expired one is and forgotten when the place frees, and the next '
+        'is offered', () {
+      fakeAsync((time) {
+        final soon = DateTime.fromMillisecondsSinceEpoch(
+          clock.now().add(const Duration(seconds: 20)).millisecondsSinceEpoch,
+        );
+        final later = soon.add(const Duration(seconds: 80));
+        prefs.setString(
+          PreferenceKeys.openWebUiWaitingForms,
+          jsonEncode({
+            'chat-a': later.millisecondsSinceEpoch,
+            'chat-c': soon.millisecondsSinceEpoch,
+          }),
+        );
+        final socket = signedIn(time);
+        final c = container(socket: socket.service);
+        c.read(openWebUiWaitingFormsProvider);
+        socket.answerLast(true);
+        socket.answerLast(true);
+        final notifier = c.read(openWebUiLivePromptProvider.notifier);
+        notifier.handleSocketRequest(
+          conversationId: 'chat-b',
+          type: 'confirmation',
+          data: const {'title': 'Empty the bin?'},
+          acknowledge: (_) {},
+          socket: socket.service,
+        );
+        final overA = resend(socket.service, 'chat-a', 'i-a');
+        final overC = resend(socket.service, 'chat-c', 'i-c');
+
+        // The clock passes C's deadline before any timer runs (timers
+        // dispatched late), and B is answered.
+        time.elapseBlocking(const Duration(seconds: 25));
+        notifier.decide(
+          c.read(openWebUiLivePromptProvider)!.prompt.identity,
+          true,
+        );
+        time.flushMicrotasks();
+        check(overC).deepEquals([
+          {'action': 'cancel'},
+        ]);
+        check(c.read(openWebUiWaitingFormsProvider).keys)
+            .deepEquals(['chat-a']);
+        final offered = c.read(openWebUiLivePromptProvider)!;
+        check(offered.conversationId).equals('chat-a');
+        check(offered.expiresAt).equals(later);
+        check(overA).isEmpty();
+      });
+    });
+
     test('a kept chat\'s form sent again through the open chat\'s own '
         'answer takes the live place, and another chat\'s kept form waits '
         'behind it', () {

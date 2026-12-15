@@ -119,7 +119,9 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     void Function(dynamic response) acknowledge,
     SocketService? socket,
   ) {
-    if (!state.containsKey(chatId)) {
+    // Past its deadline (its timer not run yet): Open WebUI has stopped
+    // waiting, and it is answered as an expired form is.
+    if (deadlineFor(chatId) == null) {
       _cancelSafely(acknowledge);
       return;
     }
@@ -167,6 +169,12 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     if (!ref.mounted || _parked.isEmpty) return;
     final live = _live();
     if (live == null || ref.read(openWebUiLivePromptProvider) != null) return;
+    // One whose deadline passed while it waited (its timer not run yet) is
+    // answered as an expired form is, and let go; the next is offered.
+    for (final chat in _parked.keys.toList()) {
+      if (deadlineFor(chat) == null) forget(chat);
+    }
+    if (_parked.isEmpty) return;
     final far = DateTime.utc(9999);
     final chat = _parked.keys.reduce(
       (a, b) => (state[b] ?? far).isBefore(state[a] ?? far) ? b : a,
