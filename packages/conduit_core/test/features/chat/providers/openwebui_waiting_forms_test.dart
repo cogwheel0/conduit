@@ -10,6 +10,7 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show socketServiceProvider;
 import 'package:conduit_core/services/socket_service.dart';
@@ -168,8 +169,8 @@ void main() {
     });
   });
 
-  test('a waiting form\'s chat is kept by its id and deadline only, '
-      'and let go once it is answered', () {
+  test('a waiting form\'s chat is kept by its id and deadline only, marked '
+      'in the chat list, and let go once it is answered', () {
     fakeAsync((time) {
       final c = container();
       final notifier = c.read(openWebUiLivePromptProvider.notifier);
@@ -188,6 +189,7 @@ void main() {
         jsonDecode(prefs.getString(PreferenceKeys.openWebUiWaitingForms)!)
             as Map,
       ).deepEquals({'chat-1': deadline.millisecondsSinceEpoch});
+      check(c.read(awaitingApprovalChatIdsProvider)).contains('chat-1');
 
       notifier.respondElicitation(
         c.read(openWebUiLivePromptProvider)!.prompt.identity,
@@ -197,6 +199,9 @@ void main() {
 
       check(c.read(openWebUiWaitingFormsProvider)).isEmpty();
       check(prefs.getString(PreferenceKeys.openWebUiWaitingForms)).isNull();
+      check(c.read(awaitingApprovalChatIdsProvider)).not(
+        (it) => it.contains('chat-1'),
+      );
     });
   });
 
@@ -222,6 +227,7 @@ void main() {
         'chat-1',
         'chat-2',
       ]);
+      check(c.read(awaitingApprovalChatIdsProvider)).contains('chat-2');
 
       socket.service.connect();
       time.flushMicrotasks();
@@ -255,6 +261,9 @@ void main() {
 
       time.elapse(kOpenWebUiFormResendWait);
       check(c.read(openWebUiWaitingFormsProvider).keys).deepEquals(['chat-1']);
+      check(c.read(awaitingApprovalChatIdsProvider)).not(
+        (it) => it.contains('chat-2'),
+      );
     });
   });
 
