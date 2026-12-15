@@ -657,6 +657,9 @@ class SocketService {
 
   static const String _takenKey = 'conduit:interaction_taken';
 
+  /// The signed-in person, as Open WebUI's answer to `user-join` names them.
+  String? _signedInUserId;
+
   /// Who waits for the server's end of an interactive request, by its id
   /// ([SocketInteractionDone.onInteractionDone]).
   final Map<String, Set<void Function()>> _interactionEnds =
@@ -1031,9 +1034,7 @@ class SocketService {
         _authToken != null &&
         _authToken!.isNotEmpty) {
       try {
-        _socket!.emit('user-join', {
-          'auth': {'token': _authToken},
-        });
+        _signIn();
       } catch (_) {}
     }
   }
@@ -1431,11 +1432,7 @@ class SocketService {
       data: {'sessionId': _socket?.id, 'transport': currentTransport},
     );
 
-    if (_authToken != null && _authToken!.isNotEmpty) {
-      _socket?.emit('user-join', {
-        'auth': {'token': _authToken},
-      });
-    }
+    _signIn();
 
     // Start the required OpenWebUI heartbeat only while this transport has a
     // foreground or active-stream reason to stay alive.
@@ -1518,11 +1515,7 @@ class SocketService {
       return;
     }
 
-    if (_authToken != null && _authToken!.isNotEmpty) {
-      _socket?.emit('user-join', {
-        'auth': {'token': _authToken},
-      });
-    }
+    _signIn();
 
     _startHeartbeat();
 
@@ -1679,7 +1672,7 @@ class SocketService {
     }
 
     final map = _coerceToMap(effectiveData);
-    if (map == null) return;
+    if (map == null || _isOwnSharedCopy(map)) return;
 
     final ackFn = _wrapAck(effectiveAck);
     final sessionId = _extractSessionId(map);

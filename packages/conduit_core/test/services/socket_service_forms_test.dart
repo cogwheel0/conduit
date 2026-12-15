@@ -121,4 +121,72 @@ void main() {
     check(replayed).deepEquals(['chat:completion', 'chat:completion']);
     check(acked).isEmpty();
   });
+
+  test('a shared copy of the signed-in person\'s own answer event reaches a '
+      'stream once; another person\'s, and a shared chat:messages, still '
+      'pass', () async {
+    final sockets = <io.Socket>[];
+    final service = SocketService(
+      serverConfig: const ServerConfig(
+        id: 'server-1',
+        name: 'Harbour',
+        url: 'https://owui.example',
+      ),
+      authToken: 'token-ada',
+      socketFactory: (base, builder, serverConfig) {
+        final socket = io.io('http://localhost:19000', <String, dynamic>{
+          'autoConnect': false,
+          'forceNew': true,
+          'reconnection': false,
+        });
+        sockets.add(socket);
+        return socket;
+      },
+    );
+    addTearDown(service.dispose);
+    await service.connect();
+    // Left unconnected, the fake socket keeps what is sent in its buffer and
+    // still registers each acknowledgement.
+    final socket = sockets.single
+      ..id = 'session-1'
+      ..emitReserved('connect');
+    // Open WebUI answers `user-join` with who signed in.
+    socket.onack(<String, dynamic>{
+      'id': socket.acks.keys.first,
+      'data': <Object>[
+        <String, dynamic>{'id': 'user-ada', 'name': 'Ada'},
+      ],
+    });
+
+    final seen = <String>[];
+    service.addChatEventHandler(
+      conversationId: 'chat-1',
+      requireFocus: false,
+      handler: (event, _) => seen.add(
+        '${(event['data'] as Map)['type']}'
+        '${event['shared'] == true ? ' shared by ${event['user_id']}' : ''}',
+      ),
+    );
+    void arrives(String type, {String? sharedBy}) =>
+        service.debugHandleChatEvent(<String, dynamic>{
+          'chat_id': 'chat-1',
+          'message_id': 'answer-1',
+          'user_id': ?sharedBy,
+          if (sharedBy != null) 'shared': true,
+          'data': <String, dynamic>{
+            'type': type,
+            'data': <String, dynamic>{'content': 'Checking the berths.'},
+          },
+        });
+    arrives('chat:completion');
+    arrives('chat:completion', sharedBy: 'user-ada');
+    arrives('chat:completion', sharedBy: 'user-bo');
+    arrives('chat:messages', sharedBy: 'user-ada');
+
+    check(seen).deepEquals([
+      'chat:completion',
+      'chat:completion shared by user-bo',
+      'chat:messages shared by user-ada',
+    ]);
+  });
 }

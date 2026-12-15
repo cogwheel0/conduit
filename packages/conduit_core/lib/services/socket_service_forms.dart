@@ -3,6 +3,38 @@ part of 'socket_service.dart';
 // An MCP server's forms on the socket: one no handler takes, and the
 // server's end of one a held form waits for.
 extension _SocketForms on SocketService {
+  /// Signs this connection in (`user-join`), when it has a token, and keeps
+  /// who Open WebUI says that is. Its answer may come after other events.
+  void _signIn() {
+    final token = _authToken;
+    final socket = _socket;
+    if (socket == null || token == null || token.isEmpty) return;
+    socket.emitWithAck(
+      'user-join',
+      <String, dynamic>{
+        'auth': <String, dynamic>{'token': token},
+      },
+      ack: ([dynamic reply]) {
+        if (!identical(socket, _socket)) return;
+        final user = reply is List && reply.isNotEmpty ? reply.first : reply;
+        final id = user is Map ? user['id'] : null;
+        if (id is String && id.isNotEmpty) _signedInUserId = id;
+      },
+    );
+  }
+
+  /// A copy Open WebUI sends a chat's room (`shared: true`) of an event of
+  /// the signed-in person's own, which already came in their own room. The
+  /// web client drops these too, all but `chat:messages`.
+  bool _isOwnSharedCopy(Map<String, dynamic> map) {
+    final me = _signedInUserId;
+    if (me == null || map['shared'] != true || map['user_id'] != me) {
+      return false;
+    }
+    final data = map['data'];
+    return !(data is Map && data['type'] == 'chat:messages');
+  }
+
   /// Answers `cancel` to an MCP form for this session that no handler has
   /// taken, and marks it taken so that it is answered once. Whether it was.
   bool _cancelUnownedForm(
