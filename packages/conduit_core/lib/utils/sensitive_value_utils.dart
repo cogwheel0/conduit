@@ -96,12 +96,12 @@ List<(RegExp, String Function(Match))> _credentialLabelPasses({
 /// The labels are redacted exactly as [redactCredentialLabels] does (the
 /// same passes, on the original text), and where a secret's characters
 /// survive that (a label's word, which a label keeps, included), each run
-/// of them becomes one `[REDACTED]`. So a secret is found whole even when a
-/// label's value (which ends at a comma), a blank line or a quote would
-/// part it; a label's quoted value goes whole even when a secret begins
-/// inside it; and no marker is ever matched as a secret, one already in
-/// [text] included, so redacting the result again changes nothing. With no
-/// secret in a label, this is `redactCredentialLabels` with each secret
+/// of them becomes one `[REDACTED]`, or none beside a marker. So a secret
+/// is found whole even when a label's value (which ends at a comma), a
+/// blank line or a quote would part it; a label's quoted value goes whole
+/// even when a secret begins inside it; and no marker is ever matched as a
+/// secret or changed, one already in [text] included, so redacting the
+/// result again changes nothing. With no secret in a label, this is `redactCredentialLabels` with each secret
 /// then redacted, character for character. Nothing is cut. Null when
 /// [sensitiveValues] exceed their budgets ([sensitiveValuesExceedBudgets]):
 /// the caller fails closed.
@@ -176,21 +176,33 @@ String? redactSecretsAndCredentialLabels(
     secret.fillRange(at, at + _redacted.length, false);
   }
 
+  // Each run of a secret's characters becomes one marker, unless a marker
+  // (a label's, or one already in [text]) is beside it: then that one
+  // stands for both. Nothing else touches a marker.
   final out = StringBuffer();
-  var hiding = false;
+  int? run;
+  void endRun(int next) {
+    final start = run;
+    run = null;
+    if (start == null) return;
+    final besideMarker =
+        (start >= _redacted.length &&
+            working.startsWith(_redacted, start - _redacted.length)) ||
+        working.startsWith(_redacted, next);
+    if (!besideMarker) out.write(_redacted);
+  }
+
   for (var index = 0; index < working.length; index++) {
     final source = origin[index];
     if (source >= 0 && secret[source]) {
-      if (!hiding) out.write(_redacted);
-      hiding = true;
+      run ??= index;
       continue;
     }
-    hiding = false;
+    endRun(index);
     out.writeCharCode(working.codeUnitAt(index));
   }
-  // A secret ending where a label's marker begins, or the reverse, shows
-  // one marker.
-  return out.toString().replaceAll('$_redacted$_redacted', _redacted);
+  endRun(working.length);
+  return out.toString();
 }
 
 bool _sameLetter(int a, int b) {

@@ -479,6 +479,8 @@ void main() {
         ('/srv/${'a' * 245}tok-SYNTHETIC1234', '/srv/${'a' * 234}…'),
         // A bracket that starts no marker is kept by the cut.
         ('/srv/[notes${'a' * 240}', '/srv/[notes${'a' * 228}…'),
+        // Markers already in the name are its text: kept as they are.
+        ('/srv/[REDACTED][REDACTED]/notes', '/srv/[REDACTED][REDACTED]/notes'),
         // A secret holding a label's word hides that word too.
         ('/srv/synth-password=value/notes', '/srv/[REDACTED]: [REDACTED]'),
         // A label's redaction, longer than its value, cuts nothing after it.
