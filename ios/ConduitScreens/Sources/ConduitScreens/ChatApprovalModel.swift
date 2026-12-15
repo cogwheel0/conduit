@@ -228,8 +228,11 @@ public final class ChatApprovalModel {
   private var failedFor: Owned?
   /// The request the page last announced, while it is shown.
   private var arrived: Owned?
-  /// Which LibreChat card each waiting request puts (its kind, title and
-  /// place): one put again after a failed send is the same card.
+  /// Which LibreChat card each waiting request puts: its kind, title and
+  /// place, and what it asks (a call's arguments as offered; a question's
+  /// text and options). One put again (after a failed send, or to a new
+  /// session) is the same card; another call or question never is. No id
+  /// that outlives a re-ask reaches the page, so what it asks is the id.
   private var cards: [String: String] = [:]
   /// The last answer the page sent to a LibreChat card, to put back if the
   /// services put that card again after a failed send.
@@ -580,7 +583,20 @@ public final class ChatApprovalModel {
   /// typed only with a refusal).
   private func againAfterFailing(_ shown: Shown, _ request: UiRequest) -> Shown {
     guard request.kind == .libreChatToolCall || request.kind == .libreChatQuestion else { return shown }
-    let card = [String(describing: request.kind), request.messageArgs["title"] ?? "", request.messageArgs["progress"] ?? ""]
+    func text(_ key: String) -> String {
+      if case .string(let value) = request.detail[key] { return value }
+      return ""
+    }
+    var asks = [text("editableArguments"), text("arguments"), text("question"), text("description")]
+    if case .array(let options) = request.detail["options"] {
+      for case .object(let option) in options {
+        for key in ["label", "value"] {
+          if case .string(let value) = option[key] { asks.append(value) } else { asks.append("") }
+        }
+      }
+    }
+    if case .bool(let several) = request.detail["multiSelect"] { asks.append(several ? "several" : "one") }
+    let card = ([String(describing: request.kind), request.messageArgs["title"] ?? "", request.messageArgs["progress"] ?? ""] + asks)
       .joined(separator: "\u{0}")
     cards[request.requestId] = card
     let again: LibreChatAgain

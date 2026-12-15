@@ -254,6 +254,37 @@ final class ChatApprovalLibreChatTests: XCTestCase {
     XCTAssertNil(model.question?.libreChat?.again, "another account in charge")
   }
 
+  /// What was kept comes back only onto a card that asks the very same
+  /// thing: a later call in the same chat, with the same tool at the same
+  /// place but other arguments, opens with its own arguments, and another
+  /// question opens clean.
+  func testWhatWasTypedComesBackOnlyOntoTheSameCall() async {
+    host.fail(Methods.UiRespond.self, .daemonUnavailable)
+    tool("t-1", progress: "1/2")
+    _ = await model.decide("t-1", "edit", text: #"{"harbour":"Gull Haven"}"#)
+    newSession()
+    let otherCall: [String: JSONValue] = [
+      "arguments": .string(#"{"harbour":"Fern Cove"}"#),
+      "editableArguments": .string("{\n  \"harbour\": \"Fern Cove\"\n}"),
+    ]
+    tool("t-2", progress: "1/2", marks: otherCall)
+    XCTAssertNil(model.libreChatTool?.again, "another call: Edit opens with its own arguments")
+    XCTAssertEqual(model.libreChatTool?.editable, "{\n  \"harbour\": \"Fern Cove\"\n}")
+    newSession()
+    tool("t-1b", progress: "1/2")
+    XCTAssertEqual(model.libreChatTool?.again, Again(choice: "edit", text: #"{"harbour":"Gull Haven"}"#))
+    settled("t-1b")
+
+    question("q-1")
+    _ = await model.answerLibreChat("q-1", places: [], words: "Fern Cove")
+    newSession()
+    question("q-2", text: "Which pier?")
+    XCTAssertNil(model.question?.libreChat?.again, "another question")
+    newSession()
+    question("q-1b")
+    XCTAssertEqual(model.question?.libreChat?.again, Again(choice: "answer", text: "Fern Cove"))
+  }
+
   func testOneAnswerIsOutAtATimeAcrossKinds() async {
     tool("t-1")
     host.hold(Methods.UiRespond.self)
