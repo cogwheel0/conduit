@@ -667,6 +667,43 @@ void main() {
         check(overA2).isEmpty();
       });
     });
+
+    test('a form waiting without an id of Open WebUI\'s ends with its '
+        'connection, as a held one does, and is never offered after it', () {
+      fakeAsync((time) {
+        final socket = signedIn(time);
+        final c = container(socket: socket.service);
+        final notifier = c.read(openWebUiLivePromptProvider.notifier);
+        final overA = <Object?>[];
+        notifier.handleSocketRequest(
+          conversationId: 'chat-a',
+          type: 'request:elicitation',
+          data: _form('unused')..remove('interaction_id'),
+          acknowledge: overA.add,
+          socket: socket.service,
+        );
+        socket.answerLast(true);
+        // Another chat's prompt takes the live place: A waits behind it.
+        notifier.handleSocketRequest(
+          conversationId: 'chat-b',
+          type: 'confirmation',
+          data: const {'title': 'Empty the bin?'},
+          acknowledge: (_) {},
+          socket: socket.service,
+        );
+        check(c.read(openWebUiLivePromptProvider)?.conversationId)
+            .equals('chat-b');
+
+        // The connection goes, and B's prompt with it.
+        socket.service.dispose();
+        time.flushMicrotasks();
+        check(c.read(openWebUiLivePromptProvider)).isNull();
+        check(overA).isEmpty();
+        // Still kept: Open WebUI may send it again over the next one.
+        check(c.read(openWebUiWaitingFormsProvider).keys)
+            .deepEquals(['chat-a']);
+      });
+    });
   });
 
   test('another account lets every waiting form go', () {

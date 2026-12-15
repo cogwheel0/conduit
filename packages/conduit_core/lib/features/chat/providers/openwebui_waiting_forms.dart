@@ -130,10 +130,14 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
       _letParkedGo(chatId, answer: true);
     }
     final parked = _Parked(data, acknowledge, socket);
-    final id = data['interaction_id'];
-    if (socket != null && id is String) {
+    // Known on the socket as a held form is: by Open WebUI's id, or a key
+    // of our own, so its connection going ends it either way.
+    if (socket != null) {
       parked.stopWatching = socket.onInteractionDone(
-        id,
+        openWebUiInteractionKey(
+          data,
+          'parked:$chatId:${clock.now().microsecondsSinceEpoch}',
+        ),
         (why) => scheduleMicrotask(() {
           if (!ref.mounted || !identical(_parked[chatId], parked)) return;
           _letParkedGo(chatId, answer: false);

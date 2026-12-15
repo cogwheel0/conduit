@@ -43,6 +43,15 @@ class OpenWebUiLivePromptState {
       );
 }
 
+/// What a live request is known by on the socket it came over
+/// ([SocketService.onInteractionDone]): Open WebUI's `interaction_id`, or,
+/// from a server that sends none, a key of our own made from [fallback],
+/// which only that socket going ends.
+String openWebUiInteractionKey(Map<String, dynamic> data, String fallback) {
+  final named = data['interaction_id'];
+  return named is String ? named : 'conduit:$fallback';
+}
+
 /// How long after the connection goes a form waits to be sent again: Open
 /// WebUI waits that long for a joined session once it notices.
 const Duration kOpenWebUiFormReconnectWait = Duration(seconds: 60);
@@ -412,8 +421,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       expiresAt: expiresAt,
     );
     _timeout = Timer(expiresAt.difference(clock.now()), cancel);
-    final named = data['interaction_id'];
-    _interaction = named is String ? named : 'conduit:${prompt.identity}';
+    _interaction = openWebUiInteractionKey(data, prompt.identity);
     _watchEnd(socket);
     if (waiting != null) {
       waiting
