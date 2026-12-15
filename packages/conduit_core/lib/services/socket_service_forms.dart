@@ -3,6 +3,61 @@ part of 'socket_service.dart';
 // An MCP server's forms on the socket: one no handler takes, and the
 // server's end of one a held form waits for.
 extension _SocketForms on SocketService {
+  /// Signs this connection in (`user-join`), when it has a token, and keeps
+  /// who Open WebUI says that is. Its answer may come after other events.
+  void _signIn() {
+    final token = _authToken;
+    final socket = _socket;
+    if (socket == null || token == null || token.isEmpty) return;
+    socket.emitWithAck(
+      'user-join',
+      <String, dynamic>{
+        'auth': <String, dynamic>{'token': token},
+      },
+      ack: ([dynamic reply]) {
+        if (!identical(socket, _socket)) return;
+        final user = reply is List && reply.isNotEmpty ? reply.first : reply;
+        final id = user is Map ? user['id'] : null;
+        if (id is! String || id.isEmpty) return;
+        _signedInUserId = id;
+        // Open WebUI handles a connection's events at once, so a join sent
+        // before the sign-in is answered may meet an unknown session.
+        for (final chat in _joinedChats) {
+          _sendJoin(socket, chat);
+        }
+      },
+    );
+  }
+
+  void _sendJoin(io.Socket socket, String chatId) {
+    socket.emitWithAck(
+      'events:chat',
+      <String, dynamic>{
+        'chat_id': chatId,
+        'data': <String, dynamic>{'type': 'join'},
+      },
+      ack: ([dynamic reply]) {
+        if (!identical(socket, _socket)) return;
+        final joined =
+            reply == true || (reply is List && reply.firstOrNull == true);
+        if (!joined) _joinedChats.remove(chatId);
+        chatJoinedHandler?.call(chatId, joined);
+      },
+    );
+  }
+
+  /// A copy Open WebUI sends a chat's room (`shared: true`) of an event of
+  /// the signed-in person's own, which already came in their own room. The
+  /// web client drops these too, all but `chat:messages`.
+  bool _isOwnSharedCopy(Map<String, dynamic> map) {
+    final me = _signedInUserId;
+    if (me == null || map['shared'] != true || map['user_id'] != me) {
+      return false;
+    }
+    final data = map['data'];
+    return !(data is Map && data['type'] == 'chat:messages');
+  }
+
   /// Answers `cancel` to an MCP form for this session that no handler has
   /// taken, and marks it taken so that it is answered once. Whether it was.
   bool _cancelUnownedForm(
@@ -19,6 +74,8 @@ extension _SocketForms on SocketService {
     final session = _extractSessionId(event);
     if (session != null && session != sessionId) return false;
     SocketService.markInteractionTaken(event);
+    // A form for a chat a form waits in, sent again after a reconnect.
+    if (unownedFormHandler?.call(event, ack) ?? false) return true;
     ack(const <String, dynamic>{'action': 'cancel'});
     return true;
   }
@@ -38,7 +95,7 @@ extension _SocketForms on SocketService {
     final id = done is Map ? done['interaction_id'] : null;
     if (id is! String) return;
     for (final ended in [...?_interactionEnds.remove(id)]) {
-      ended();
+      ended(SocketInteractionEnd.server);
     }
   }
 
@@ -49,6 +106,9 @@ extension _SocketForms on SocketService {
   /// buffers for its stream (one asked with an acknowledgement), which is
   /// dropped; the rest of the buffer stays for the stream to replay.
   void _endAllInteractions() {
+    // A new connection signs in again before it joins anything.
+    _signedInUserId = null;
+    chatJoinsLostHandler?.call();
     for (final scope in _bufferScopes) {
       scope.events.removeWhere((event) {
         if (event.$2 == null) return false;
@@ -68,8 +128,44 @@ extension _SocketForms on SocketService {
     final waiting = [for (final ends in _interactionEnds.values) ...ends];
     _interactionEnds.clear();
     for (final ended in waiting) {
-      ended();
+      ended(SocketInteractionEnd.connection);
     }
+  }
+}
+
+/// Why an interactive request ended for this socket.
+enum SocketInteractionEnd {
+  /// Open WebUI said so (`request:interaction:done`).
+  server,
+
+  /// The connection it came over went. Open WebUI sends it again to another
+  /// session of the person's that has joined its chat, if one comes in time.
+  connection,
+}
+
+/// Joining a chat's room on Open WebUI's socket (`events:chat` with
+/// `join`/`leave`), which is what lets Open WebUI send a waiting form again
+/// after a reconnect. While joined, the person shows as present in that chat
+/// to anyone else viewing it.
+extension SocketChatJoins on SocketService {
+  /// Joins [chatId]: now if this connection is signed in, and again after
+  /// every sign-in until [leaveChat]. Open WebUI's answer goes to
+  /// [SocketService.chatJoinedHandler]; a chat it refuses is let go.
+  void joinChat(String chatId) {
+    if (!_joinedChats.add(chatId)) return;
+    final socket = _socket;
+    if (socket != null && _signedInUserId != null) _sendJoin(socket, chatId);
+  }
+
+  /// Leaves [chatId], if it was joined.
+  void leaveChat(String chatId) {
+    if (!_joinedChats.remove(chatId)) return;
+    final socket = _socket;
+    if (socket == null || _signedInUserId == null) return;
+    socket.emit('events:chat', <String, dynamic>{
+      'chat_id': chatId,
+      'data': <String, dynamic>{'type': 'leave'},
+    });
   }
 }
 
@@ -83,11 +179,11 @@ extension SocketInteractionDone on SocketService {
   /// returned function stops listening.
   void Function() onInteractionDone(
     String interactionId,
-    void Function() ended,
+    void Function(SocketInteractionEnd why) ended,
   ) {
     final listeners = _interactionEnds.putIfAbsent(
       interactionId,
-      () => <void Function()>{},
+      () => <void Function(SocketInteractionEnd)>{},
     );
     listeners.add(ended);
     return () {

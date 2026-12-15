@@ -20,6 +20,7 @@ class OpenWebUiPromptOverlay extends StatefulWidget {
     this.onAnswer,
     this.onDecision,
     this.onElicit,
+    this.reconnecting = false,
   });
 
   final OpenWebUiComposerPrompt prompt;
@@ -28,6 +29,9 @@ class OpenWebUiPromptOverlay extends StatefulWidget {
 
   /// An MCP server's form answered, in Open WebUI's shape.
   final FutureOr<void> Function(Map<String, dynamic> response)? onElicit;
+
+  /// The form waits for its connection to come back ([OpenWebUiElicitationCard]).
+  final bool reconnecting;
 
   @override
   State<OpenWebUiPromptOverlay> createState() => _OpenWebUiPromptOverlayState();
@@ -109,6 +113,7 @@ class _OpenWebUiPromptOverlayState extends State<OpenWebUiPromptOverlay> {
         widget.prompt.elicitation != null) {
       return OpenWebUiElicitationCard(
         prompt: widget.prompt,
+        reconnecting: widget.reconnecting,
         onRespond: (response) => widget.onElicit?.call(response),
       );
     }

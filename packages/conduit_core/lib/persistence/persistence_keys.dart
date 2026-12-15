@@ -292,6 +292,11 @@ final class PreferenceKeys {
   /// `caches` box (it needs a synchronous read). Combined with a safe-encoded
   /// server id: `transport_options:<safeServerId>`.
   static const String transportOptionsPrefix = 'transport_options';
+
+  /// The chats an Open WebUI MCP server's form waits in, by when the server
+  /// stops waiting (chat id to milliseconds since the epoch), so a relaunch
+  /// can join them again in time.
+  static const String openWebUiWaitingForms = 'openwebui_waiting_forms';
 }
 
 /// The light or dark choice stored under [PreferenceKeys.themeMode].
