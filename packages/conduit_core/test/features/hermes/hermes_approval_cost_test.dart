@@ -327,15 +327,22 @@ void main() {
       addTearDown(PreferencesStore.debugReset);
       final container = ProviderContainer();
       addTearDown(container.dispose);
-      for (final (payload, kind, access, summary) in [
+      const risk = 'Hermes could read these files.';
+      Map<String, Object?> folder(String path, [String access = 'read']) => {
+        'kind': 'access',
+        'path': path,
+        'access': access,
+        'risk': risk,
+        'choices': ['once', 'session', 'always', 'deny'],
+      };
+      var i = 0;
+      for (final (payload, secrets, kind, access, summary) in [
         (
           {
-            'kind': 'access',
-            'path': '/srv/demo  notes',
-            'access': 'read_write',
+            ...folder('/srv/demo  notes', 'read_write'),
             'risk': 'Hermes could change these files.',
-            'choices': ['once', 'session', 'always', 'deny'],
           },
+          const <String>[],
           'access',
           'read_write',
           '/srv/demo  notes\n\nHermes could change these files.',
@@ -345,24 +352,47 @@ void main() {
             'command': 'rm -r shed/old',
             'choices': ['once', 'session', 'always', 'deny'],
           },
+          const <String>[],
           null,
           null,
           'rm -r shed/old',
         ),
+        // Saved as shown live, though made longer by markers.
+        (
+          folder('/srv/${'\u2003' * 70}notes'),
+          const <String>[],
+          'access',
+          'read',
+          '/srv/${'\u27E8U+2003\u27E9' * 29}…\n\n$risk',
+        ),
+        (
+          folder('/srv/${'abcx' * 60}'),
+          const ['abc'],
+          'access',
+          'read',
+          '/srv/${'[REDACTED]x' * 21}…\n\n$risk',
+        ),
+        // Saving redacts again, never inside a marker it made.
+        (
+          folder('/srv/REDACTED/notes'),
+          const ['REDACTED'],
+          'access',
+          'read',
+          '/srv/[REDACTED]/notes\n\n$risk',
+        ),
       ]) {
+        final request = 'srq-${i++}';
         await HermesPendingDecisionStore.upsert(
           origin: 'https://hermes.example',
           storedSessionId: 'stored-1',
           runtimeId: 'runtime-1',
-          requestId: 'srq-$kind',
+          requestId: request,
           kind: HermesPendingDesktopDecisionKind.approval,
           prompt:
-              hermesSandboxApprovalSummary(
-                payload,
-                sensitiveValues: const [],
-              ) ??
+              hermesSandboxApprovalSummary(payload, sensitiveValues: secrets) ??
               hermesApprovalSummary(payload),
           choices: payload['choices'] as List,
+          sensitiveValues: secrets,
           approval: hermesApprovalTarget(payload),
         );
         final saved = await HermesPendingDecisionStore.forSession(
@@ -370,7 +400,7 @@ void main() {
           storedSessionId: 'stored-1',
         );
         final message = hermesPendingDesktopDecisionMessages([
-          saved.singleWhere((record) => record.requestId == 'srq-$kind'),
+          saved.singleWhere((record) => record.requestId == request),
         ], modelId: 'hermes').single;
         final pending = pendingHermesApprovalOf(container, message)!;
         check(because: '$kind', pending.kind).equals(kind);
@@ -387,6 +417,8 @@ void main() {
     // be another folder.
     test('is shown by its exact name, with what does not show made '
         'visible', () {
+      String marked(int rune) =>
+          '\u27E8U+${rune.toRadixString(16).toUpperCase().padLeft(4, '0')}\u27E9';
       for (final (name, shown) in [
         ('/srv/demo  notes', '/srv/demo  notes'),
         ('/srv/demo\tnotes\nold', '/srv/demo\u2409notes\u240Aold'),
@@ -394,10 +426,37 @@ void main() {
         ('Demo\u2003Tides', 'Demo\u27E8U+2003\u27E9Tides'),
         ('/srv/tok-7f3/notes', '/srv/[REDACTED]/notes'),
         ('C:\\docs', 'C:\\docs'),
+        // Every Cc, Cf, Cs, Zl, Zp and Zs other than a space is made
+        // visible: one of each, the bidi overrides and isolates first.
+        for (final rune in [
+          0x202A, 0x202E, 0x2066, 0x2069, 0x061C, 0x200B, 0x00AD, 0xE0041, //
+          0x0085, 0x00A0, 0x3000, 0x2028, 0x2029,
+        ])
+          ('/srv/a${String.fromCharCode(rune)}b', '/srv/a${marked(rune)}b'),
+        ('/srv/a\u007Fb', '/srv/a\u2421b'),
+        // Past the bound once made visible: cut on a whole character.
+        ('/srv/${'\u2003' * 70}notes', '/srv/${marked(0x2003) * 29}…'),
+        // A secret is redacted whole before the name is cut.
+        ('/srv/${'a' * 245}tok-SYNTHETIC1234', '/srv/${'a' * 234}…'),
+        // A label's redaction, longer than its value, cuts nothing after it.
+        ('password=a /srv/docs', 'password: [REDACTED] /srv/docs'),
+        ('/srv/password=x', '/srv/password: [REDACTED]'),
+        // A secret with a comma, redacted whole before the labels.
+        (
+          '/srv/password=synthetic-first-part,synthetic-tail/notes',
+          '/srv/password: [REDACTED]',
+        ),
       ]) {
         check(
           because: name,
-          hermesApprovalSubjectText(name, sensitiveValues: const ['tok-7f3']),
+          hermesApprovalSubjectText(
+            name,
+            sensitiveValues: const [
+              'tok-7f3',
+              'tok-SYNTHETIC1234',
+              'synthetic-first-part,synthetic-tail',
+            ],
+          ),
         ).equals(shown);
       }
 
@@ -496,85 +555,6 @@ void main() {
         ..startsWith('/srv/demo-notes\n\n')
         ..contains('echo [REDACTED]')
         ..not((it) => it.contains('tok-SYNTHETIC1234'));
-    });
-
-    // Every Cc, Cf, Cs, Zl, Zp and Zs other than a space is made visible:
-    // a sample of each, the bidi overrides and isolates first.
-    test('makes every invisible, bidi and control character in a name '
-        'visible, and bounds it after redaction and expansion', () {
-      String shown(String name, [List<String> secrets = const []]) =>
-          hermesApprovalSubjectText(name, sensitiveValues: secrets);
-      for (final (rune, visible) in [
-        (0x202A, '\u27E8U+202A\u27E9'), // LRE
-        (0x202E, '\u27E8U+202E\u27E9'), // RLO
-        (0x2066, '\u27E8U+2066\u27E9'), // LRI
-        (0x2069, '\u27E8U+2069\u27E9'), // PDI
-        (0x061C, '\u27E8U+061C\u27E9'), // Arabic letter mark (Cf)
-        (0x200B, '\u27E8U+200B\u27E9'), // zero width space (Cf)
-        (0x00AD, '\u27E8U+00AD\u27E9'), // soft hyphen (Cf)
-        (0xE0041, '\u27E8U+E0041\u27E9'), // tag letter (Cf)
-        (0x0085, '\u27E8U+0085\u27E9'), // next line (Cc, C1)
-        (0x0009, '\u2409'), // tab (Cc, C0)
-        (0x007F, '\u2421'), // delete (Cc)
-        (0x00A0, '\u27E8U+00A0\u27E9'), // no-break space (Zs)
-        (0x3000, '\u27E8U+3000\u27E9'), // ideographic space (Zs)
-        (0x2028, '\u27E8U+2028\u27E9'), // line separator (Zl)
-        (0x2029, '\u27E8U+2029\u27E9'), // paragraph separator (Zp)
-      ]) {
-        check(
-          because: rune.toRadixString(16),
-          shown('/srv/a${String.fromCharCode(rune)}b'),
-        ).equals('/srv/a${visible}b');
-      }
-
-      // Expanded past the bound: cut on a whole character, never inside a
-      // marker, and marked.
-      final wide = shown('/srv/${'\u2003' * 70}notes');
-      check(wide.runes.length).isLessOrEqual(241);
-      check(wide).endsWith('\u27E9…');
-      // A secret is redacted whole before the name is cut.
-      final long = shown('/srv/${'a' * 245}tok-SYNTHETIC1234', const [
-        'tok-SYNTHETIC1234',
-      ]);
-      check(long).not((it) => it.contains('tok-SY'));
-      check(long).endsWith('…');
-    });
-
-    test('saves for a restart the text it shows live, within the stored '
-        'bound', () async {
-      PreferencesStore.debugOverride(InMemoryKeyValueStore());
-      addTearDown(PreferencesStore.debugReset);
-      for (final (path, secrets) in [
-        ('/srv/${'\u2003' * 70}notes', const <String>[]),
-        ('/srv/${'abcx' * 60}', const ['abc']),
-      ]) {
-        final payload = {
-          'kind': 'access',
-          'path': path,
-          'access': 'read',
-          'risk': 'Hermes could read these files.',
-        };
-        final live = hermesSandboxApprovalSummary(
-          payload,
-          sensitiveValues: secrets,
-        )!;
-        check(live.runes.length).isLessOrEqual(512);
-        await HermesPendingDecisionStore.upsert(
-          origin: 'https://hermes.example',
-          storedSessionId: 'stored-1',
-          runtimeId: 'runtime-1',
-          requestId: 'srq-bound',
-          kind: HermesPendingDesktopDecisionKind.approval,
-          prompt: live,
-          sensitiveValues: secrets,
-          approval: hermesApprovalTarget(payload),
-        );
-        final saved = await HermesPendingDecisionStore.forSession(
-          origin: 'https://hermes.example',
-          storedSessionId: 'stored-1',
-        );
-        check(because: path, saved.single.prompt).equals(live);
-      }
     });
   });
 }

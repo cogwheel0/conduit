@@ -596,13 +596,20 @@ String? _sanitizePrompt(String? value, Iterable<String> sensitiveValues) {
 /// connection's secrets redacted and the stored bound kept; never folded.
 String? _exactPrompt(String? value, Iterable<String> sensitiveValues) {
   if (value == null || value.trim().isEmpty) return null;
-  final safe = redactSensitiveValuesInUnicodePrefix(
-    value,
-    sensitiveValues: sensitiveValues.where(
-      (secret) => secret.isNotEmpty && secret.length <= 8192,
-    ),
-    maxVisibleScalars: 512,
+  final secrets = sensitiveValues.where(
+    (secret) => secret.isNotEmpty && secret.length <= 8192,
   );
+  // The text was redacted once already: the text between its markers is
+  // redacted again, never a marker itself, so saving it again changes
+  // nothing. Nothing is cut here but by the marked bound below.
+  final safe = [
+    for (final part in value.split('[REDACTED]'))
+      redactSensitiveValuesInUnicodePrefix(
+        part,
+        sensitiveValues: secrets,
+        maxVisibleScalars: part.runes.length,
+      ),
+  ].join('[REDACTED]');
   // Replacement markers can outgrow what they replaced: the stored bound is
   // kept after them, as it is read back.
   return hermesApprovalBound(

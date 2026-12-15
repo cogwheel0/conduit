@@ -141,8 +141,8 @@ String hermesApprovalSummary(Map<Object?, Object?> payload) {
 /// A folder's path or a site's name as an approval card shows it, the same
 /// live and restored. What is approved is what is read, so nothing in it is
 /// folded or trimmed. In order, on the whole name:
-/// - a credential label's value (`password=…`) and each connection secret
-///   is `[REDACTED]`;
+/// - each connection secret, then a credential label's value
+///   (`password=…`), is `[REDACTED]`;
 /// - every character that shows as nothing or as a blank other than a space
 ///   (general categories Cc, Cf, Cs, Zl, Zp, and Zs other than U+0020: the
 ///   controls, the bidi overrides, isolates and marks, the zero-width and
@@ -155,10 +155,16 @@ String hermesApprovalSubjectText(
   String name, {
   Iterable<String> sensitiveValues = const [],
 }) {
-  final redacted = redactSensitiveValuesInUnicodePrefix(
-    redactCredentialLabels(name, keepLines: true),
-    sensitiveValues: sensitiveValues,
-    maxVisibleScalars: name.runes.length,
+  // Each secret whole, before a label's value (which ends at a comma) can
+  // split one; then the labels, on what that left. Neither cuts the name:
+  // the only cut is the marked one below.
+  final redacted = redactCredentialLabels(
+    redactSensitiveValuesInUnicodePrefix(
+      name,
+      sensitiveValues: sensitiveValues,
+      maxVisibleScalars: name.runes.length,
+    ),
+    keepLines: true,
   );
   final shown = StringBuffer();
   for (final rune in redacted.runes) {
