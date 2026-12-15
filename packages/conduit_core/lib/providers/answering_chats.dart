@@ -1,6 +1,7 @@
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -95,12 +96,16 @@ final answeringChatIdsProvider = Provider<Set<String>>((ref) {
   };
 });
 
-/// Every chat a chat list shows waiting for the user to approve a tool call:
-/// an Open WebUI chat as its server reports it, and a LibreChat reply this
-/// session runs that paused on one. A Direct or Apple approval is not listed.
+/// Every chat a chat list shows waiting for the user to approve a tool call
+/// or answer it: an Open WebUI chat as its server reports it (a call paused
+/// in the stored answer), one an MCP server's form waits in (which the
+/// server does not report: the app keeps it, [openWebUiWaitingFormsProvider]),
+/// and a LibreChat reply this session runs that paused on one. A Direct or
+/// Apple approval is not listed.
 final awaitingApprovalChatIdsProvider = Provider<Set<String>>((ref) {
   return <String>{
     ...ref.watch(pendingApprovalChatIdsProvider),
+    ...ref.watch(openWebUiWaitingFormsProvider).keys,
     for (final id in ref.watch(libreChatAwaitingApprovalProvider))
       _libreChatScoped(id),
   };
