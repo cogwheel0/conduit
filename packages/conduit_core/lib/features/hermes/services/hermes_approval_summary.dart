@@ -4,18 +4,32 @@ String? _sanitizeHermesApprovalSummary(
   String raw, {
   required Iterable<String> sensitiveValues,
 }) {
+  // Folds and bounds what is already redacted: no secret is matched again
+  // (one could match inside a marker), and the cut is the marked one.
   String? sanitize(String text, int maxCharacters) {
     final safe = sanitizeHermesProviderErrorMessage(
       text,
-      sensitiveValues: sensitiveValues,
-      maxCharacters: maxCharacters,
+      maxCharacters: text.runes.length + 1,
     );
-    return safe == 'Hermes run failed.' || safe == '[REDACTED]' ? null : safe;
+    return safe == 'Hermes run failed.' || safe == '[REDACTED]'
+        ? null
+        : hermesApprovalBound(safe, maxCharacters);
   }
 
-  // Credentials go first, across the whole text: a label and its value
-  // can sit on either side of the blank line split below, which stays.
-  raw = redactCredentialLabels(raw, keepParagraphs: true);
+  // Configured secrets first, each whole, on the raw text: a label's value
+  // (which ends at a comma) or the blank line split below could part one.
+  // Then credentials across the whole text: a label and its value can sit
+  // on either side of that split, which stays.
+  raw = redactCredentialLabels(
+    redactSensitiveValuesInUnicodePrefix(
+      raw,
+      sensitiveValues: sensitiveValues.where(
+        (secret) => secret.isNotEmpty && secret.length <= 8192,
+      ),
+      maxVisibleScalars: raw.runes.length,
+    ),
+    keepParagraphs: true,
+  );
   // Sanitizing folds whitespace: the opening paragraph (where Hermes states
   // a price) stays apart from the tool's input after it, which must never
   // read as a price.

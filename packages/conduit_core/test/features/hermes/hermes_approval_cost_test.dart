@@ -526,15 +526,67 @@ void main() {
             ).metadata![kHermesApprovalMeta]
             as Map;
 
-    test("redacts a credential in a folder approval's risk line", () {
-      final card = cardOf({
-        'kind': 'access',
-        'path': '/srv/demo-notes',
-        'risk': 'Reads password=synthetic-unknown-credential from the folder.',
-      });
-      check(card['summary'] as String)
-        ..startsWith('/srv/demo-notes')
-        ..not((it) => it.contains('synthetic-unknown-credential'));
+    // Configured secrets are matched on each field's raw text, before the
+    // labels, the paragraph split and any cut; nothing later alters a marker.
+    test("redacts a credential or secret in an approval's text, before "
+        'anything splits it', () {
+      for (final (payload, secrets, shown, hidden) in [
+        (
+          {
+            'kind': 'access',
+            'path': '/srv/demo-notes',
+            'risk':
+                'Reads password=synthetic-unknown-credential from the folder.',
+          },
+          const <String>[],
+          '/srv/demo-notes',
+          'synthetic-unknown-credential',
+        ),
+        // A secret with a blank line, in a risk line and in a command.
+        (
+          {
+            'kind': 'access',
+            'path': '/srv/demo-notes',
+            'risk': 'alpha123\n\nbeta456',
+          },
+          const ['alpha123\n\nbeta456'],
+          '/srv/demo-notes\n\n[REDACTED]',
+          'beta456',
+        ),
+        (
+          {'command': 'echo alpha123\n\nbeta456'},
+          const ['alpha123\n\nbeta456'],
+          'echo [REDACTED]',
+          'beta456',
+        ),
+        // A secret with a comma, which a label's value would part.
+        (
+          {
+            'kind': 'access',
+            'path': '/srv/demo-notes',
+            'risk': 'Reads synthetic-first,synthetic-tail files.',
+          },
+          const ['synthetic-first,synthetic-tail'],
+          'Reads [REDACTED] files.',
+          'synthetic-tail',
+        ),
+        // A secret that is a marker's own word leaves the marker alone.
+        (
+          {
+            'kind': 'access',
+            'path': '/srv/demo-notes',
+            'risk': 'Reads REDACTED files.',
+          },
+          const ['REDACTED'],
+          'Reads [REDACTED] files.',
+          '[[REDACTED]]',
+        ),
+      ]) {
+        final summary = cardOf(payload, secrets: secrets)['summary'] as String;
+        check(because: '$payload', summary)
+          ..contains(shown)
+          ..not((it) => it.contains(hidden));
+      }
     });
 
     // The contract's `kind` selects the card (server_requests.py), as
