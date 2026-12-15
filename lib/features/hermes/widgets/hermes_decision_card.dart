@@ -121,22 +121,22 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
                 ),
               ),
               const SizedBox(height: Spacing.sm),
-              Row(
+              Wrap(
+                spacing: Spacing.sm,
+                runSpacing: Spacing.sm,
                 children: [
                   ConduitButton(
                     text: l10n.hermesNotNow,
                     isCompact: true,
                     onPressed: _submitting ? null : () => _submit('decline'),
                   ),
-                  if (_canApprove) ...[
-                    const SizedBox(width: Spacing.sm),
+                  if (_canApprove)
                     ConduitButton(
                       text: l10n.hermesSetUp,
                       isCompact: true,
                       isLoading: _submitting,
                       onPressed: _submitting ? null : () => _submit('approve'),
                     ),
-                  ],
                 ],
               ),
             ] else ...[
