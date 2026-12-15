@@ -1091,8 +1091,18 @@ final class HermesCardsService {
     final turn = offer.turn;
     bool current() =>
         !offer.done && offer.turn == turn && (offer.holds?.call() ?? true);
+    // A question another surface locked keeps its lock, as the core's own
+    // answers leave it out (`hermesClarifyAnswers`): Hermes lays a form's
+    // answers over its locks, so one sent for it would replace it. A window
+    // may not know of the lock yet: a replay keeps its card as it was asked.
+    final locked = {
+      for (final question in decision.questions)
+        if (question.locked) question.id,
+    };
     final answers = <String, String?>{
-      for (final answer in request.answers) answer.questionId: answer.answer,
+      for (final answer in request.answers)
+        if (!locked.contains(answer.questionId))
+          answer.questionId: answer.answer,
     };
     // A plain reply (asked without question text) takes its one answer as
     // a value.
