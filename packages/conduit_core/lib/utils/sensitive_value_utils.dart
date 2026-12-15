@@ -156,12 +156,15 @@ String? redactSecretsAndCredentialLabels(
   final secret = List<bool>.filled(text.length, false);
   for (final value in sensitiveValues.toSet()) {
     if (value.isEmpty) continue;
+    // Occurrences can overlap: each position is written once.
+    var filled = 0;
     for (
       var at = text.indexOf(value);
       at >= 0;
       at = text.indexOf(value, at + 1)
     ) {
-      secret.fillRange(at, at + value.length, true);
+      secret.fillRange(at < filled ? filled : at, at + value.length, true);
+      filled = at + value.length;
     }
   }
   // A marker already in [text] (a pass before this one) stays as it is.

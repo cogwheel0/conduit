@@ -809,6 +809,11 @@ void main() {
                 pick(secretParts),
             ].join(),
         ];
+        // One case in ten has a secret that overlaps itself, repeated.
+        final repeated = run % 10 == 5
+            ? secretParts[run ~/ 10 % secretParts.length]
+            : null;
+        if (repeated != null) secrets.add(repeated * 2);
         // One case in ten is past a budget: the secret count, one secret's
         // length (the transport then passes that secret alone, its
         // fail-closed sentinel), or their total length.
@@ -839,6 +844,7 @@ void main() {
               4 => '${pick(secrets)}${labelled(pick(plainParts))}',
               _ => '${pick(plainParts)}${pick(secrets)}',
             },
+          if (repeated != null) repeated * 7,
         ].join(pick(const [' ', ' \n\n ', '\n']));
 
         // A secret's character [shown] shows, if any, with [secrets] the
