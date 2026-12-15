@@ -59,6 +59,9 @@
 
     private var shown: (question: ChatApprovalModel.Question, deciding: Bool, failed: Bool, sent: Bool)?
     private var strings: ConduitStrings?
+    /// The rows picked in each question, in the order picked: what the
+    /// drafts' choices are the values of.
+    private var picked: [String: [Int]] = [:]
     /// A form's answers as given so far, by question.
     private var drafts: [String: HermesClarifyDraft] = [:]
     /// Each open question's controls, by question: made once for the
@@ -171,6 +174,7 @@
       if shown?.question.requestId != question.requestId {
         forget()
         drafts = [:]
+        picked = [:]
         builtFor = nil
         scrollWindow.contentOffset = .zero
       }
@@ -266,8 +270,8 @@
       for (id, control) in controls {
         let draft = drafts[id] ?? HermesClarifyDraft()
         let active = !deciding && !draft.skipped
-        for choice in control.choices {
-          let selected = draft.choices.contains(choice.value)
+        for (row, choice) in control.choices.enumerated() {
+          let selected = picked[id]?.contains(row) == true
           choice.button.configuration?.image = UIImage(
             systemName: control.multiSelect
               ? (selected ? "checkmark.square.fill" : "square") : (selected ? "checkmark.circle.fill" : "circle"))
@@ -307,8 +311,8 @@
         stack.addArrangedSubview(answer)
         return stack
       }
-      let choices = question.choices.map { choice in
-        let button = choiceButton(choice, of: question, strings: strings)
+      let choices = question.choices.enumerated().map { row, choice in
+        let button = choiceButton(choice, row: row, of: question, strings: strings)
         stack.addArrangedSubview(button)
         return (value: choice.value, recommended: choice.recommended, button: button)
       }
@@ -335,7 +339,7 @@
     }
 
     private func choiceButton(
-      _ choice: ChatApprovalModel.ClarifyChoice, of question: ChatApprovalModel.ClarifyQuestion,
+      _ choice: ChatApprovalModel.ClarifyChoice, row: Int, of question: ChatApprovalModel.ClarifyQuestion,
       strings: ConduitStrings
     ) -> UIButton {
       var configuration = UIButton.Configuration.plain()
@@ -363,10 +367,10 @@
       button.accessibilityLabel = choice.label
       button.accessibilityValue = choice.recommended ? strings.hermesClarifyRecommended : nil
       let questionId = question.id
-      let value = choice.value
+      let values = question.choices.map(\.value)
       let multi = question.multiSelect
       button.addAction(
-        UIAction { [weak self] _ in self?.toggle(value, of: questionId, multiSelect: multi) },
+        UIAction { [weak self] _ in self?.toggle(row, of: questionId, values: values, multiSelect: multi) },
         for: .primaryActionTriggered)
       return button
     }
@@ -430,19 +434,15 @@
 
     // MARK: The person's answers
 
-    private func toggle(_ value: String, of questionId: String, multiSelect: Bool) {
+    private func toggle(_ row: Int, of questionId: String, values: [String], multiSelect: Bool) {
       guard shown?.deciding == false else { return }
       var draft = drafts[questionId] ?? HermesClarifyDraft()
-      if multiSelect {
-        if let index = draft.choices.firstIndex(of: value) {
-          draft.choices.remove(at: index)
-        } else {
-          draft.choices.append(value)
-        }
-      } else {
+      let rows = HermesClarifyDraft.picking(picked[questionId] ?? [], row, multiSelect: multiSelect)
+      picked[questionId] = rows
+      draft.choices = rows.map { values[$0] }
+      if !multiSelect {
         // One choice or own words, never both.
-        let picked = draft.choices.contains(value)
-        draft = HermesClarifyDraft(choices: picked ? [] : [value], text: "", skipped: draft.skipped)
+        draft.text = ""
         if controls[questionId]?.field === editing { endTyping() }
       }
       drafts[questionId] = draft
@@ -457,7 +457,10 @@
           questions.first { $0.id == questionId }?.multiSelect ?? false
         } else { false }
       // Typing replaces a single-select question's choice.
-      if !multi && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { draft.choices = [] }
+      if !multi && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        draft.choices = []
+        picked[questionId] = []
+      }
       draft.text = text
       drafts[questionId] = draft
       update()

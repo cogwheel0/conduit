@@ -33,6 +33,15 @@ struct HermesClarifyDraft: Equatable {
   /// Answered, or skipped on purpose.
   func settles(multiSelect: Bool) -> Bool { skipped || answer(multiSelect: multiSelect) != nil }
 
+  /// The rows picked once `row` is tapped, as Flutter's form toggles a
+  /// choice: several in the order picked, or the one tapped (none when it
+  /// was the one picked). Rows, not values: two rows the services send with
+  /// one value (`Teal` and `Teal (Recommended)`) are still two.
+  static func picking(_ rows: [Int], _ row: Int, multiSelect: Bool) -> [Int] {
+    if multiSelect { return rows.contains(row) ? rows.filter { $0 != row } : rows + [row] }
+    return rows.contains(row) ? [] : [row]
+  }
+
   /// What Dart's `String.trim()` takes off, exactly: Unicode's White_Space
   /// and the byte-order mark. Foundation's `.whitespacesAndNewlines` lacks
   /// U+FEFF and adds U+200B.

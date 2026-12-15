@@ -82,4 +82,17 @@ final class HermesClarifyDraftTests: XCTestCase {
       XCTAssertEqual(HermesClarifyDraft.ready(questions, drafts), testCase.expected.ready, name)
     }
   }
+
+  /// Rows are picked as rows: Hermes can offer `Teal` and `Teal
+  /// (Recommended)` in one question, which the services both send as `Teal`,
+  /// and Flutter's form toggles each by the choice as Hermes wrote it.
+  func testTwoRowsSentWithOneValueArePickedApart() {
+    // Several: in the order picked, each its own.
+    XCTAssertEqual(HermesClarifyDraft.picking([], 0, multiSelect: true), [0])
+    XCTAssertEqual(HermesClarifyDraft.picking([0], 1, multiSelect: true), [0, 1])
+    XCTAssertEqual(HermesClarifyDraft.picking([0, 1], 0, multiSelect: true), [1])
+    // One: the row tapped, or none when it was the one picked.
+    XCTAssertEqual(HermesClarifyDraft.picking([0], 1, multiSelect: false), [1])
+    XCTAssertEqual(HermesClarifyDraft.picking([1], 1, multiSelect: false), [])
+  }
 }
