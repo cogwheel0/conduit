@@ -4,7 +4,11 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/hermes/models/hermes_approval_cost.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
+import 'package:conduit_core/features/hermes/services/hermes_decision_projection.dart';
+import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -314,38 +318,125 @@ void main() {
     });
 
     // Once lasts until the sandbox is switched off and Always saves the
-    // rule (server_requests.py's contract); there is no session answer.
-    test('offers no session answer, and keeps its access', () {
+    // rule (server_requests.py's contract); there is no session answer. A
+    // card restored after a restart is the same card.
+    test('saved for a restart, keeps its kind, access, exact name and no '
+        'session answer', () async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
       final container = ProviderContainer();
       addTearDown(container.dispose);
-      for (final (kind, choices) in [
-        ('access', ['once', 'always', 'deny']),
-        (null, ['once', 'session', 'always', 'deny']),
+      for (final (payload, kind, access, summary) in [
+        (
+          {
+            'kind': 'access',
+            'path': '/srv/demo  notes',
+            'access': 'read_write',
+            'risk': 'Hermes could change these files.',
+            'choices': ['once', 'session', 'always', 'deny'],
+          },
+          'access',
+          'read_write',
+          '/srv/demo  notes\n\nHermes could change these files.',
+        ),
+        (
+          {
+            'command': 'rm -r shed/old',
+            'choices': ['once', 'session', 'always', 'deny'],
+          },
+          null,
+          null,
+          'rm -r shed/old',
+        ),
       ]) {
-        final message = ChatMessage(
-          id: 'restored-1',
+        await HermesPendingDecisionStore.upsert(
+          origin: 'https://hermes.example',
+          storedSessionId: 'stored-1',
+          runtimeId: 'runtime-1',
+          requestId: 'srq-$kind',
+          kind: HermesPendingDesktopDecisionKind.approval,
+          prompt: hermesApprovalSummary(payload),
+          choices: payload['choices'] as List,
+          approval: hermesApprovalTarget(payload),
+        );
+        final saved = await HermesPendingDecisionStore.forSession(
+          origin: 'https://hermes.example',
+          storedSessionId: 'stored-1',
+        );
+        final message = hermesPendingDesktopDecisionMessages([
+          saved.singleWhere((record) => record.requestId == 'srq-$kind'),
+        ], modelId: 'hermes').single;
+        final pending = pendingHermesApprovalOf(container, message)!;
+        check(because: '$kind', pending.kind).equals(kind);
+        check(because: '$kind', pending.access).equals(access);
+        check(because: '$kind', pending.summary).equals(summary);
+        check(
+          because: '$kind',
+          pending.choices,
+        ).deepEquals(['once', if (kind == null) 'session', 'always', 'deny']);
+      }
+    });
+
+    // The card names what is approved: a name it folded or trimmed could
+    // be another folder.
+    test('is shown by its exact name, with what does not show made '
+        'visible', () {
+      for (final (name, shown) in [
+        ('/srv/demo  notes', '/srv/demo  notes'),
+        ('/srv/demo\tnotes\nold', '/srv/demo\u2409notes\u240Aold'),
+        ('/srv/demo ', '"/srv/demo "'),
+        ('Demo\u2003Tides', 'Demo\u27E8U+2003\u27E9Tides'),
+        ('/srv/tok-7f3/notes', '/srv/[REDACTED]/notes'),
+        ('C:\\docs', 'C:\\docs'),
+      ]) {
+        check(
+          because: name,
+          hermesApprovalSubjectText(name, sensitiveValues: const ['tok-7f3']),
+        ).equals(shown);
+      }
+
+      const payload = {
+        'kind': 'access',
+        'path': '/srv/demo  notes\nold Costs about 5 credits.',
+        'access': 'read',
+        'risk': 'Hermes could read these files.',
+      };
+      final message = applyHermesRunEventForTest(
+        ChatMessage(
+          id: 'assistant-1',
           role: 'assistant',
           content: '',
           timestamp: DateTime.utc(2030),
+        ),
+        HermesApprovalRequested(
+          approvalId: 'srq-folder',
+          summary: hermesApprovalSummary(payload),
+          raw: payload,
+        ),
+        runId: 'runtime-1',
+      );
+      final approval = message.metadata![kHermesApprovalMeta] as Map;
+      const name = '/srv/demo  notes\u240Aold Costs about 5 credits.';
+      check(approval['subject']).equals(name);
+      check(approval['summary'])
+          .equals('$name\n\nHermes could read these files.');
+      // A name is not a price.
+      check(approval.containsKey('cost')).isFalse();
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final pending = pendingHermesApprovalOf(
+        container,
+        message.copyWith(
           metadata: {
+            ...message.metadata!,
             'transport': kHermesTransport,
             'restoredDesktopDecision': true,
-            kHermesApprovalMeta: {
-              'state': 'pending',
-              'approvalId': 'srq-folder',
-              'runId': 'runtime-1',
-              'storedSessionId': 'stored-1',
-              'summary': '/srv/demo-notes',
-              'choices': ['once', 'session', 'always', 'deny'],
-              'approvalKind': ?kind,
-              if (kind != null) 'access': 'read_write',
-            },
+            kHermesApprovalMeta: {...approval, 'storedSessionId': 'stored-1'},
           },
-        );
-        final pending = pendingHermesApprovalOf(container, message)!;
-        check(because: '$kind', pending.choices).deepEquals(choices);
-        check(pending.access).equals(kind == null ? null : 'read_write');
-      }
+        ),
+      )!;
+      check(pending.summary).equals('$name\n\nHermes could read these files.');
+      check(pending.cost).isNull();
     });
   });
 }

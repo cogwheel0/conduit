@@ -341,20 +341,20 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             payload['request_id'] ?? payload['id'],
           );
           if (requestId != null) {
-            final prompt = hermesApprovalSummary(payload);
             _persistPendingQuietly(
               _rememberPendingDecision(
                 binding,
                 requestId: requestId,
                 kind: HermesPendingDesktopDecisionKind.approval,
-                prompt: prompt,
+                prompt: hermesApprovalSummary(payload),
                 choices: _desktopDecisionChoices(payload['choices']),
+                approval: hermesApprovalTarget(payload),
               ),
             );
             controller.add(
               HermesApprovalRequested(
                 approvalId: requestId,
-                summary: prompt,
+                summary: hermesApprovalSummary(payload),
                 choices: _desktopDecisionChoices(payload['choices']),
                 raw: payload,
               ),
@@ -1115,6 +1115,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           : const [],
       sensitiveValues: config.sensitiveValues,
       profile: _sessionProfiles[storedId],
+      approval: hermesApprovalTarget(event.payload),
     );
   }
 
@@ -1133,6 +1134,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     Iterable<Object?> choices = const <Object?>[],
     bool multiSelect = false,
     Iterable<HermesClarifyQuestion> questions = const [],
+    ({String kind, String subject, String? access})? approval,
   }) => HermesPendingDecisionStore.upsert(
     origin: _origin,
     connectionId: config.connectionId,
@@ -1148,6 +1150,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     questions: questions,
     sensitiveValues: config.sensitiveValues,
     profile: _sessionProfiles[binding.storedId],
+    approval: approval,
   );
 
   Future<void> _applySessionOptions(

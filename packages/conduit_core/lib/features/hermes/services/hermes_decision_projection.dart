@@ -27,6 +27,8 @@ List<ChatMessage> hermesPendingDesktopDecisionMessages(
               'storedSessionId': record.storedSessionId,
               'summary': ?record.prompt,
               if (record.choices.isNotEmpty) 'choices': record.choices,
+              'approvalKind': ?record.approvalKind,
+              'access': ?record.access,
             }
           else
             kHermesDecisionMeta: <String, dynamic>{

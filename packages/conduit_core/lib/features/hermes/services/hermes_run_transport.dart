@@ -2034,7 +2034,12 @@ void _handleEvent(
         );
         break;
       }
-      final safeSummary = summary == null
+      // A sandbox's folder or site: the summary names it exactly, and is
+      // final (a sanitizer would fold its spaces), and holds no price.
+      final target = hermesApprovalTarget(raw);
+      final safeSummary = target != null
+          ? hermesApprovalSummary(raw, sensitiveValues: sensitiveValues)
+          : summary == null
           ? null
           : _sanitizeHermesApprovalSummary(
               summary,
@@ -2046,16 +2051,16 @@ void _handleEvent(
       // A paid MCP tool states its price in the approval's command; a REST
       // card shows the description instead, so the price is kept apart.
       final command = raw['command'];
-      // A sandbox's folder or site, which the summary names.
-      final target = hermesApprovalTarget(raw);
-      final cost = parseHermesApprovalCost([
-        safeSummary,
-        if (command is String)
-          _sanitizeHermesApprovalSummary(
-            command,
-            sensitiveValues: sensitiveValues,
-          ),
-      ]);
+      final cost = target != null
+          ? null
+          : parseHermesApprovalCost([
+              safeSummary,
+              if (command is String)
+                _sanitizeHermesApprovalSummary(
+                  command,
+                  sensitiveValues: sensitiveValues,
+                ),
+            ]);
       updateMessage((m) {
         final meta = Map<String, dynamic>.from(m.metadata ?? const {});
         meta[kHermesApprovalMeta] = {
@@ -2069,7 +2074,7 @@ void _handleEvent(
           if (cost != null) 'cost': cost.toJson(),
           if (target != null) ...{
             'approvalKind': target.kind,
-            'subject': ?_sanitizeHermesApprovalSummary(
+            'subject': hermesApprovalSubjectText(
               target.subject,
               sensitiveValues: sensitiveValues,
             ),

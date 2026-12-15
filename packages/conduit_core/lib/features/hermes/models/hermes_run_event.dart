@@ -1,4 +1,5 @@
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
+import 'package:conduit_core/utils/unicode_prefix.dart';
 
 /// Typed events emitted by the Hermes Agent runs stream
 /// (`GET /v1/runs/{id}/events`) and the chat-completions
@@ -104,8 +105,9 @@ final class HermesApprovalRequested extends HermesRunEvent {
 ({String kind, String subject, String? access})? hermesApprovalTarget(
   Map<Object?, Object?> payload,
 ) {
+  // Untrimmed: `/srv/demo ` and `/srv/demo` can be two folders.
   String? text(Object? value) =>
-      value is String && value.trim().isNotEmpty ? value.trim() : null;
+      value is String && value.trim().isNotEmpty ? value : null;
   return switch (payload['kind']) {
     'access' => switch (text(payload['path'])) {
       final path? => (
@@ -128,23 +130,81 @@ final class HermesApprovalRequested extends HermesRunEvent {
 
 /// An approval's text for its card: the command, else its description. A
 /// folder or site request has neither: it is named by its path, or by its
-/// site's label (else its host), as Hermes Desktop names it, with Hermes's
-/// one-line `risk` as a paragraph under it.
-String hermesApprovalSummary(Map<Object?, Object?> payload) {
+/// site's label (else its host), as Hermes Desktop names it, shown exactly
+/// ([hermesApprovalSubjectText]), with Hermes's one-line `risk` as a
+/// paragraph under it. That text is final: no sanitizer may fold it again.
+String hermesApprovalSummary(
+  Map<Object?, Object?> payload, {
+  Iterable<String> sensitiveValues = const [],
+}) {
   String text(Object? value) => value is String ? value.trim() : '';
   final command = text(payload['command']);
   if (command.isNotEmpty) return command;
   final target = hermesApprovalTarget(payload);
   if (target == null) return text(payload['description']);
-  final label = text(payload['label']);
-  final risk = text(payload['risk']);
-  // A paragraph: the approval's sanitizer keeps it apart, where it folds a
-  // single line break.
+  final label = payload['label'];
+  final name =
+      target.kind == 'network' && label is String && label.trim().isNotEmpty
+      ? label
+      : target.subject;
+  // Prose: one line, its secrets redacted.
+  final risk = redactSensitiveValuesInUnicodePrefix(
+    text(payload['risk']).replaceAll(RegExp(r'\s+'), ' '),
+    sensitiveValues: sensitiveValues,
+    maxVisibleScalars: 200,
+  );
   return [
-    if (target.kind == 'network' && label.isNotEmpty) label else target.subject,
+    hermesApprovalSubjectText(name, sensitiveValues: sensitiveValues),
     if (risk.isNotEmpty) risk,
   ].join('\n\n');
 }
+
+/// A folder's path or a site's name as an approval card shows it: exactly,
+/// since what is approved is what is read. A connection secret in it is
+/// `[REDACTED]`; a control character is shown by its Control Pictures
+/// symbol (a line break as ␊, a tab as ␉); a blank or invisible character
+/// other than a plain space as `⟨U+2003⟩`; a name with a space at either
+/// end is quoted; one past 256 characters ends in `…`.
+String hermesApprovalSubjectText(
+  String name, {
+  Iterable<String> sensitiveValues = const [],
+}) {
+  const limit = 256;
+  final redacted = redactSensitiveValuesInUnicodePrefix(
+    name,
+    sensitiveValues: sensitiveValues,
+    maxVisibleScalars: limit,
+  );
+  final shown = StringBuffer();
+  for (final rune in redacted.runes) {
+    if (rune < 0x20) {
+      shown.writeCharCode(0x2400 + rune);
+    } else if (rune == 0x7F) {
+      shown.writeCharCode(0x2421);
+    } else if (_hiddenInApprovalName(rune)) {
+      shown.write(
+        '\u27E8U+${rune.toRadixString(16).toUpperCase().padLeft(4, '0')}\u27E9',
+      );
+    } else {
+      shown.writeCharCode(rune);
+    }
+  }
+  var text = shown.toString();
+  if (text.startsWith(' ') || text.endsWith(' ')) text = '"$text"';
+  return name.runes.length > limit ? '$text…' : text;
+}
+
+/// A character that shows as nothing, or as a blank other than a space.
+bool _hiddenInApprovalName(int rune) =>
+    (rune >= 0x80 && rune <= 0x9F) ||
+    rune == 0xA0 ||
+    rune == 0xAD ||
+    rune == 0x1680 ||
+    (rune >= 0x2000 && rune <= 0x200F) ||
+    (rune >= 0x2028 && rune <= 0x202F) ||
+    (rune >= 0x205F && rune <= 0x206F) ||
+    rune == 0x3000 ||
+    rune == 0xFEFF;
 
 /// An approval or clarify prompt was answered, timed out, or was withdrawn.
 ///

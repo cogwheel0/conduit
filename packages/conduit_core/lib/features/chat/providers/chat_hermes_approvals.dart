@@ -149,14 +149,17 @@ HermesPendingApproval? pendingHermesApprovalOf(
     run = _hermesApprovalRunOf(ref, messageId: message.id, runId: runId);
     if (run == null) return null;
   }
-  final shown = hermesApprovalPresentation(
-    approval['summary'] is String ? approval['summary'] as String : null,
-    approval['cost'],
-  );
   final kind = switch (approval['approvalKind']) {
     'access' || 'network' => approval['approvalKind'] as String,
     _ => null,
   };
+  final summary = approval['summary'] is String
+      ? approval['summary'] as String
+      : null;
+  // A folder's or site's name is shown as it is, never read for a price.
+  final shown = kind != null
+      ? (summary: summary, cost: null)
+      : hermesApprovalPresentation(summary, approval['cost']);
   return HermesPendingApproval._(
     messageId: message.id,
     approvalId: approvalId,
