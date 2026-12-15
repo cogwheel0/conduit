@@ -386,6 +386,9 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
       for (final entry in state.entries.toList()) {
         if (!entry.value.isAfter(now)) _gaveUp(entry.key);
       }
+      // The timer runs on elapsed time and the check on the device clock:
+      // one set back meanwhile releases nothing, so look again.
+      _schedulePrune(state);
     });
   }
 }

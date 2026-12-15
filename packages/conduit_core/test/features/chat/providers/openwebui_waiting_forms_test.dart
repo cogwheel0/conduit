@@ -934,6 +934,52 @@ void main() {
             .deepEquals(['chat-a']);
       });
     });
+
+    test('a waiting form is let go at its deadline even when the device '
+        'clock moved back before its timer ran', () {
+      fakeAsync((time) {
+        final fake = clock;
+        var back = Duration.zero;
+        withClock(Clock(() => fake.now().subtract(back)), () {
+          final deadline = DateTime.fromMillisecondsSinceEpoch(
+            clock.now().add(const Duration(seconds: 30)).millisecondsSinceEpoch,
+          );
+          prefs.setString(
+            PreferenceKeys.openWebUiWaitingForms,
+            jsonEncode({'chat-a': deadline.millisecondsSinceEpoch}),
+          );
+          final socket = signedIn(time);
+          final c = container(socket: socket.service);
+          c.read(openWebUiWaitingFormsProvider);
+          socket.answerLast(true);
+          c
+              .read(openWebUiLivePromptProvider.notifier)
+              .handleSocketRequest(
+                conversationId: 'chat-b',
+                type: 'confirmation',
+                data: const {'title': 'Empty the bin?'},
+                acknowledge: (_) {},
+                socket: socket.service,
+              );
+          final overA = resend(socket.service, 'chat-a', 'i-a');
+
+          time.elapse(const Duration(seconds: 25));
+          // The device clock is set back 20 s: the record's timer fires at
+          // its time, when the clock still reads 10 s before the deadline.
+          back = const Duration(seconds: 20);
+          time.elapse(const Duration(seconds: 6));
+          check(c.read(openWebUiWaitingFormsProvider).keys)
+              .deepEquals(['chat-a']);
+          time.elapse(const Duration(seconds: 20));
+          check(c.read(openWebUiWaitingFormsProvider)).isEmpty();
+          check(c.read(awaitingApprovalChatIdsProvider))
+              .not((it) => it.contains('chat-a'));
+          check(overA).deepEquals([
+            {'action': 'cancel'},
+          ]);
+        });
+      });
+    });
   });
 
   test('a kept form sent again after its deadline, before its record is '
