@@ -36,14 +36,13 @@ OpenWebUiElicitation _form() => parseOpenWebUiElicitation(<String, dynamic>{
 })!;
 
 void main() {
-  test('starts from the server\'s defaults', () {
+  // What a draft holds and sends field by field is the shared cases' (below);
+  // these check what only the schema and the answer show.
+  test('starts from the schema\'s defaults and answers with its option '
+      'values and numbers', () {
     final draft = OpenWebUiElicitationDraft(_form());
-    check(draft.text('vessel')).equals('');
-    check(draft.text('note')).equals('Late arrival');
+    // A whole number as JSON may carry it.
     check(draft.text('crew')).equals('2');
-    check(draft.boolean('pilot')).equals(false);
-    check(draft.choices('berth')).deepEquals([1]);
-    check(draft.choices('extras')).isEmpty();
 
     draft.type('vessel', 'Kite');
     check(draft.check().answer?['content'] as Map<String, dynamic>?)
@@ -55,26 +54,6 @@ void main() {
           'pilot': false,
           'berth': 's',
         });
-  });
-
-  test('picking again lets a choice or a Yes go, and several choices '
-      'toggle each', () {
-    final draft = OpenWebUiElicitationDraft(_form())
-      ..pickBoolean('pilot', true)
-      ..pick('berth', 0)
-      ..pick('extras', 2)
-      ..pick('extras', 0);
-    check(draft.boolean('pilot')).equals(true);
-    check(draft.choices('berth')).deepEquals([0]);
-    check(draft.choices('extras')).deepEquals([0, 2]);
-
-    draft
-      ..pickBoolean('pilot', true)
-      ..pick('berth', 0)
-      ..pick('extras', 0);
-    check(draft.boolean('pilot')).isNull();
-    check(draft.choices('berth')).isEmpty();
-    check(draft.choices('extras')).deepEquals([2]);
   });
 
   test('sends what the web form sends: a field never set is left out, words '
