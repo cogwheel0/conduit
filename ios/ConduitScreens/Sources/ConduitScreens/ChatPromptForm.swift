@@ -21,6 +21,50 @@ enum PromptFormTiers {
     if room + 0.5 >= heading + gap + must { return .message }
     return .all
   }
+
+  /// Where the window starts so `target` (its top and bottom in the window's
+  /// content) is whole in view: no further than needed, its top first when it
+  /// is taller than the window, and never past the content's ends. With no
+  /// target, at the top.
+  static func start(target: ClosedRange<Double>?, window: Double, content: Double) -> Double {
+    var start = 0.0
+    if let target, target.upperBound > window {
+      start = min(target.lowerBound, target.upperBound - window)
+    }
+    return min(max(0, start), max(0, content - window))
+  }
+
+  /// Lets the tier change at most once a layout cycle, so a layout can never
+  /// keep moving the heading back and forth, and keeps a change it held back
+  /// so the card lays out once more as soon as the cycle ends: one cycle can
+  /// bring the tap on a field and the keyboard both.
+  struct Gate: Equatable {
+    private(set) var tier = Tier.fields
+    private var changed = false
+    private var heldBack = false
+
+    /// The tier to move to now, or nil to stay where it is.
+    mutating func offer(_ wanted: Tier?) -> Tier? {
+      guard let wanted, wanted != tier else { return nil }
+      guard !changed else {
+        heldBack = true
+        return nil
+      }
+      changed = true
+      tier = wanted
+      return wanted
+    }
+
+    /// The layout cycle ended: whether the card must lay out again for a
+    /// change held back in it.
+    mutating func cycleEnded() -> Bool {
+      defer {
+        changed = false
+        heldBack = false
+      }
+      return heldBack
+    }
+  }
 }
 
 #if os(iOS)
@@ -69,11 +113,9 @@ enum PromptFormTiers {
     /// the server's words scroll with them, so the window keeps one whole
     /// field; then the heading too, with the line and buttons always below.
     private typealias Tier = PromptFormTiers.Tier
-    private var tier = Tier.fields
-    /// The tier changed in this layout cycle: it changes at most once a
-    /// cycle, whatever the sizes say, so a layout can never keep moving the
-    /// heading back and forth.
-    private var tierChangedThisCycle = false
+    private var gate = PromptFormTiers.Gate()
+    private var tier: Tier { gate.tier }
+    private var lookingAgain = false
     private var startedFor: (tier: Tier, height: CGFloat, activeField: String?)?
 
     private var prompt: ChatPromptDto?
@@ -492,16 +534,21 @@ enum PromptFormTiers {
       body.layoutIfNeeded()
       let fits = body.bounds.height
       if scrollHeight.constant != fits {
-        // The card changes height with it: it is laid out again at its new
-        // size in this same cycle, and the room is measured then.
+        // The card changes height with it: the room is measured once it has
+        // its new size, on the next look.
         scrollHeight.constant = fits
         super.layoutSubviews()
-        setNeedsLayout()
+        lookAgain()
         return
       }
       // Nothing to place while hidden, before a form is shown, or before the
       // card has a size.
       guard !isHidden, prompt != nil, column.bounds.height > 0 else { return }
+      // The room as laid out now: the buttons settle their rows first (at
+      // the largest sizes they take three, and the window what is left),
+      // then the column places everything around them.
+      buttons.layoutIfNeeded()
+      column.layoutIfNeeded()
       let gap = column.spacing
       let unbounded = CGSize(width: width, height: .greatestFiniteMagnitude)
       let messageShown = !(message.text ?? "").isEmpty
@@ -515,10 +562,13 @@ enum PromptFormTiers {
         message: messageShown ? message.sizeThatFits(unbounded).height : 0,
         must: min(fits, (typedIn ?? first)?.bounds.height ?? fits),
         gap: gap)
-      if let wanted, wanted != tier, !tierChangedThisCycle {
-        tierChangedThisCycle = true
-        DispatchQueue.main.async { [weak self] in self?.tierChangedThisCycle = false }
-        hold(wanted)
+      if let next = gate.offer(wanted) {
+        DispatchQueue.main.async { [weak self] in
+          guard let self, self.gate.cycleEnded() else { return }
+          self.setNeedsLayout()
+        }
+        hold(next)
+        lookAgain()
         return
       }
       let window = scroll.bounds.height
@@ -527,16 +577,26 @@ enum PromptFormTiers {
         startedFor.map({ $0.tier != now.tier || $0.height != now.height || $0.activeField != now.activeField }) ?? true
       else { return }
       startedFor = now
-      var start: CGFloat = 0
-      if let target = typedIn ?? (tier != .fields ? first : nil) {
-        let frame = target.convert(target.bounds, to: body)
-        if frame.maxY > window { start = min(frame.minY, frame.maxY - window) }
+      let target = (typedIn ?? (tier != .fields ? first : nil)).map { view in
+        let frame = view.convert(view.bounds, to: body)
+        return Double(frame.minY)...Double(frame.maxY)
       }
-      scroll.contentOffset.y = min(max(0, start), max(0, fits - window))
+      scroll.contentOffset.y = PromptFormTiers.start(target: target, window: window, content: fits)
+    }
+
+    /// Lays the card out once more on the next turn of the run loop: a
+    /// request made from inside its own layout does not outlive that pass.
+    private func lookAgain() {
+      guard !lookingAgain else { return }
+      lookingAgain = true
+      DispatchQueue.main.async { [weak self] in
+        guard let self else { return }
+        self.lookingAgain = false
+        self.setNeedsLayout()
+      }
     }
 
     private func hold(_ tier: Tier) {
-      self.tier = tier
       startedFor = nil
       for view in [heading, message] { view.removeFromSuperview() }
       switch tier {

@@ -96,4 +96,44 @@ final class PromptFormTiersTests: XCTestCase {
     XCTAssertNil(PromptFormTiers.tier(room: 0, heading: 22, message: 18, must: 70, gap: 4))
     XCTAssertNil(PromptFormTiers.tier(room: 400, heading: 0, message: 0, must: 0, gap: 4))
   }
+
+  /// The largest text on an iPhone 17 Pro, as measured: the heading 62 pt,
+  /// the server's words 105, the field typed in 70; 397 pt above the line
+  /// before the keyboard, 87 with it.
+  func testATierChangeHeldBackWithinACycleIsMadeAsSoonAsTheCycleEnds() {
+    func tier(room: Double, must: Double) -> Tier? {
+      PromptFormTiers.tier(room: room, heading: 62, message: 105, must: must, gap: gap)
+    }
+    var gate = PromptFormTiers.Gate()
+    // Before the tap: the first field must show; the words scroll with it.
+    XCTAssertEqual(gate.offer(tier(room: 397, must: 300)), .message)
+    XCTAssertFalse(gate.cycleEnded())
+
+    // The tap and the keyboard in one cycle: the field typed in fits with
+    // everything above it, then, with the keyboard, only below the heading
+    // and words, which must go into the window.
+    XCTAssertEqual(gate.offer(tier(room: 397, must: 70)), .fields)
+    XCTAssertNil(gate.offer(tier(room: 87, must: 70)), "at most one change a cycle")
+    XCTAssertTrue(gate.cycleEnded(), "the card lays out again for the change held back")
+    XCTAssertEqual(gate.offer(tier(room: 87, must: 70)), .all)
+    XCTAssertEqual(gate.tier, .all)
+
+    // Nothing held back: nothing to lay out again, and the same sizes keep it.
+    XCTAssertFalse(gate.cycleEnded())
+    XCTAssertNil(gate.offer(tier(room: 87, must: 70)))
+    XCTAssertFalse(gate.cycleEnded())
+  }
+
+  /// The window starts where the field typed in is whole in view: at the
+  /// largest text on an iPhone 17 Pro, a 70 pt field at 611 to 681 in 2078 pt
+  /// of content and an 83 pt window. A window shorter than the field shows
+  /// its top. Before any field is typed in, the window starts at the top.
+  func testTheWindowStartsWhereTheFieldTypedInIsWholeInView() {
+    XCTAssertEqual(PromptFormTiers.start(target: 611...681, window: 83, content: 2078), 598)
+    XCTAssertEqual(PromptFormTiers.start(target: 611...681, window: 33, content: 2078), 611)
+    XCTAssertEqual(PromptFormTiers.start(target: 20...60, window: 83, content: 2078), 0)
+    XCTAssertEqual(PromptFormTiers.start(target: 2040...2078, window: 83, content: 2078), 1995)
+    XCTAssertEqual(PromptFormTiers.start(target: nil, window: 83, content: 2078), 0)
+    XCTAssertEqual(PromptFormTiers.start(target: 611...681, window: 0, content: 0), 0)
+  }
 }
