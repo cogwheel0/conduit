@@ -14,6 +14,12 @@
 #   it). Run package.sh first (it builds the app, conduitd and the notices);
 #   this script packs what it staged and builds nothing itself.
 #
+# Layout: usr/bin/conduit-desktop with conduitd at usr/bin/conduitd/, where
+# the app finds its daemon (paths::packaged_daemon_for) and its model logo
+# catalog and notices beside them; linuxdeploy deploys the linked libraries
+# into usr/lib and sets the rpaths ($ORIGIN/../lib), so the extracted or
+# mounted image runs with no wrapper and no LD_LIBRARY_PATH.
+#
 # The image carries the binaries' libraries as linuxdeploy finds them, plus
 # the ones the renderer dlopens at run time (Vulkan, the EGL/GL fallbacks,
 # the Wayland clients), taken from the build machine when present. It runs on
@@ -57,6 +63,7 @@ app_src="$stage/usr/lib/conduit"
 [ -x "$app_src/conduit-desktop" ] || die "no staged $app_src/conduit-desktop: run package.sh first (or pass --stage)"
 [ -x "$app_src/conduitd/bin/conduitd" ] || die "no staged $app_src/conduitd/bin/conduitd: run package.sh first (or pass --stage)"
 [ -f "$app_src/THIRD_PARTY_NOTICES.md" ] || die "no staged THIRD_PARTY_NOTICES.md in $app_src: run package.sh first (or pass --stage)"
+[ -d "$app_src/conduitd/model_logos" ] || die "no staged $app_src/conduitd/model_logos: run package.sh first (or pass --stage)"
 
 # A pinned tool, downloaded once and checked against tools.env; an
 # environment variable of the same name uses that instead.
@@ -84,15 +91,15 @@ tool() { # tool VERSION URL SHA256 NAME OVERRIDE
 linuxdeploy="$(tool "$LINUXDEPLOY_VERSION" "$LINUXDEPLOY_URL" "$LINUXDEPLOY_SHA256" linuxdeploy "${LINUXDEPLOY:-}")"
 appimagetool="$(tool "$APPIMAGETOOL_VERSION" "$APPIMAGETOOL_URL" "$APPIMAGETOOL_SHA256" appimagetool "${APPIMAGETOOL:-}")"
 
-# The AppDir, laid out as an installed system is: usr/lib/conduit (the app,
-# where it looks for conduitd beside itself), usr/bin's entry, the desktop
-# entry and icons where desktops find them.
+# The AppDir, laid out so the app's own lookup rules work inside it:
+# conduitd (and its library folder and model logos) beside the app.
 apkdir="$out/AppDir"
 move_aside "$apkdir"
-mkdir -p "$apkdir"
-cp -a "$stage/." "$apkdir/"
 mkdir -p "$apkdir/usr/bin" \
   "$apkdir/usr/share/applications" "$apkdir/usr/share/icons/hicolor"
+cp "$app_src/conduit-desktop" "$apkdir/usr/bin/conduit-desktop"
+cp -a "$app_src/conduitd" "$apkdir/usr/bin/conduitd"
+cp "$app_src/THIRD_PARTY_NOTICES.md" "$apkdir/usr/bin/THIRD_PARTY_NOTICES.md"
 for size in 16 24 32 48 64 128 256 512; do
   mkdir -p "$apkdir/usr/share/icons/hicolor/${size}x${size}/apps"
   cp "$here/icons/${size}x${size}/conduit-desktop.png" \
@@ -100,30 +107,31 @@ for size in 16 24 32 48 64 128 256 512; do
 done
 # The packaged entry names /usr/bin/conduit-desktop; inside the image the
 # bare name resolves through PATH once integrated, as a normal desktop entry
-# should. Same file otherwise.
+# should. Same file otherwise; the app's WM_CLASS comes from there.
 sed 's|^Exec=/usr/bin/conduit-desktop|Exec=conduit-desktop|' \
   "$here/conduit-desktop.desktop" >"$apkdir/usr/share/applications/conduit-desktop.desktop"
-cp "$apkdir/usr/share/applications/conduit-desktop.desktop" "$apkdir/conduit-desktop.desktop"
-cp "$here/icons/256x256/conduit-desktop.png" "$apkdir/conduit-desktop.png"
-ln -sfn ../lib/conduit/conduit-desktop "$apkdir/usr/bin/conduit-desktop"
 log "staged the AppDir at $apkdir"
 
-# The libraries the binaries need, at the layout's paths (rpaths get fixed
-# to match), then the ones the renderer dlopens, which no dependency scan
-# sees. A candidate missing from the build machine is skipped with a note;
-# the smoke test is what proves the image runs.
+# linuxdeploy deploys the linked libraries into AppDir/usr/lib and fixes the
+# rpaths of the binaries already in place. It also links the desktop file
+# and the icon at the root and AppRun -> usr/bin/conduit-desktop.
 export APPIMAGE_EXTRACT_AND_RUN=1
 log "linuxdeploy: the linked libraries"
 "$linuxdeploy" --appdir "$apkdir" \
-  --executable "$apkdir/usr/lib/conduit/conduit-desktop" \
-  --executable "$apkdir/usr/lib/conduit/conduitd/bin/conduitd" \
-  --desktop-file "$apkdir/conduit-desktop.desktop" \
-  --icon-file "$apkdir/conduit-desktop.png"
+  --deploy-deps-only "$apkdir/usr/bin/conduit-desktop" \
+  --deploy-deps-only "$apkdir/usr/bin/conduitd" \
+  --desktop-file "$apkdir/usr/share/applications/conduit-desktop.desktop" \
+  --icon-file "$here/icons/256x256/conduit-desktop.png"
+
+# The libraries the renderer dlopens, which no dependency scan sees. A
+# candidate missing from the build machine is skipped with a note; the
+# smoke test is what proves the image runs.
 mkdir -p "$apkdir/usr/lib"
+ldconfig_cache="$(ldconfig -p 2>/dev/null || true)"
 for so in libvulkan.so.1 libEGL.so.1 libGLESv2.so.2 libGL.so.1 \
           libwayland-client.so.0 libwayland-egl.so.1 libwayland-cursor.so.0 \
           libxkbcommon.so.0 libxkbcommon-x11.so.0; do
-  target="$(ldconfig -p 2>/dev/null | awk -v n="$so" '$1 == n { print $NF; exit }')"
+  target="$(awk -v n="$so" '$1 == n { print $NF; exit }' <<<"$ldconfig_cache")"
   if [ -z "$target" ] || [ ! -f "$target" ]; then
     warn "no $so on this system; not bundled (the renderer needs it at run time)"
     continue
@@ -131,18 +139,8 @@ for so in libvulkan.so.1 libEGL.so.1 libGLESv2.so.2 libGL.so.1 \
   [ -e "$apkdir/usr/lib/$so" ] || cp -L "$target" "$apkdir/usr/lib/$so"
 done
 
-# Our AppRun, after linuxdeploy's: point the loader at the bundled
-# libraries, then run the app by its real path (conduitd is found beside it).
-cat >"$apkdir/AppRun" <<'EOF'
-#!/bin/sh
-here="$(CDPATH= cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)"
-LD_LIBRARY_PATH="$here/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-export LD_LIBRARY_PATH
-exec "$here/usr/lib/conduit/conduit-desktop" "$@"
-EOF
-chmod 0755 "$apkdir/AppRun"
 if command -v desktop-file-validate >/dev/null; then
-  desktop-file-validate "$apkdir/conduit-desktop.desktop"
+  desktop-file-validate "$apkdir/usr/share/applications/conduit-desktop.desktop"
 fi
 
 image="$out/Conduit-$version-x86_64.AppImage"

@@ -77,10 +77,16 @@ ldd_path=""
 
 # Every library the package's binaries need is found.
 libraries_resolve() {
-  local f missing=""
-  for f in "$app" "$daemon" "$app_dir"/conduitd/lib/*.so*; do
-    missing+="$(LD_LIBRARY_PATH="${ldd_path:+$ldd_path${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}" ldd "$f" |
-      awk -v f="$f" '/not found/ {print "  " f ": " $1}')"
+  local f missing="" daemon_lib_dir
+  daemon_lib_dir="$(cd "$(dirname "$daemon")/.." && pwd)/lib"
+  local libs=("$app" "$daemon")
+  if [ -d "$daemon_lib_dir" ]; then
+    for f in "$daemon_lib_dir"/*.so*; do [ -e "$f" ] && libs+=("$f"); done
+  fi
+  for f in "${libs[@]}"; do
+    local out
+    out="$(LD_LIBRARY_PATH="${ldd_path:+$ldd_path${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}" ldd "$f" 2>&1 || true)"
+    missing+="$(printf '%s\n' "$out" | awk -v f="$f" '/not found/ {print "  " f ": " $1}')"
   done
   [ -z "$missing" ] || die "libraries not found:
 $missing"
@@ -257,16 +263,17 @@ if [ "${1:-}" = --appimage ]; then
   log "extracting $(basename "$image") (no FUSE, no install)"
   (cd "$work" && "$image" --appimage-extract >/dev/null)
   mv "$work/squashfs-root" "$root"
-  app_dir="$root/usr/lib/conduit"
-  app="$app_dir/conduit-desktop"
-  daemon="$app_dir/conduitd/bin/conduitd"
+  app_dir="$root/usr"
+  app="$root/usr/bin/conduit-desktop"
+  daemon="$root/usr/bin/conduitd/bin/conduitd"
   entry="$root/usr/share/applications/conduit-desktop.desktop"
-  lib_notices="$app_dir/THIRD_PARTY_NOTICES.md"
+  lib_notices="$root/usr/bin/THIRD_PARTY_NOTICES.md"
   app_binary="$app"
   ldd_path="$root/usr/lib"
   [ -x "$root/AppRun" ] || die "the AppDir has no executable AppRun"
-  [ -x "$app" ] || die "the AppDir carries no conduit-desktop at usr/lib/conduit/"
-  [ -x "$daemon" ] || die "the AppDir carries no conduitd"
+  [ -x "$app" ] || die "the AppDir carries no conduit-desktop at usr/bin/"
+  [ -x "$daemon" ] || die "the AppDir carries no conduitd at usr/bin/conduitd/bin/"
+  [ -f "$root/usr/bin/conduitd/model_logos/catalog.json" ] || die "the AppDir carries no model logo catalog"
   [ -f "$root/conduit-desktop.desktop" ] || die "no desktop file at the AppDir root"
   [ -f "$root/conduit-desktop.png" ] || die "no icon at the AppDir root"
   if command -v desktop-file-validate >/dev/null; then desktop-file-validate "$entry"; fi
