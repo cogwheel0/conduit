@@ -2,6 +2,7 @@ import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -38,7 +39,12 @@ final class DraftsService {
     if (store == null) return Draft(text: request.text, stored: false);
     try {
       await store.save(context.scope, context.chatId, request.text);
-    } on StateError {
+    } on StateError catch (error) {
+      DebugLogger.warning(
+        'draft-not-kept',
+        scope: 'daemon/drafts',
+        data: {'errorType': error.runtimeType.toString()},
+      );
       // The chat was deleted, here or elsewhere: nothing to keep it under.
       return Draft(text: request.text, stored: false);
     }
