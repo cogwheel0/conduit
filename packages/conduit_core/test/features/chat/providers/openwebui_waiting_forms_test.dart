@@ -1016,6 +1016,43 @@ void main() {
     });
   });
 
+  test('a paused form sent again with its own id after its deadline, before '
+      'its timers run, is ended as expired, never made answerable', () {
+    fakeAsync((time) {
+      final first = _socketService();
+      final c = container();
+      final notifier = c.read(openWebUiLivePromptProvider.notifier);
+      final overA = <Object?>[];
+      notifier.handleSocketRequest(
+        conversationId: 'chat-a',
+        type: 'request:elicitation',
+        data: _form('i-a'),
+        acknowledge: overA.add,
+        socket: first.service,
+      );
+      first.service.dispose();
+      time.flushMicrotasks();
+      check(c.read(openWebUiLivePromptProvider)?.reconnecting).equals(true);
+
+      // One tick past its deadline, no timer run yet.
+      time.elapseBlocking(const Duration(minutes: 2, milliseconds: 1));
+      final overResent = <Object?>[];
+      notifier.takeFromStream(
+        owned: true,
+        conversationId: 'chat-a',
+        type: 'request:elicitation',
+        data: _form('i-a'),
+        acknowledge: overResent.add,
+      );
+      check(overResent).deepEquals([
+        {'action': 'cancel'},
+      ]);
+      check(c.read(openWebUiLivePromptProvider)).isNull();
+      check(c.read(openWebUiWaitingFormsProvider)).isEmpty();
+      check(overA).isEmpty();
+    });
+  });
+
   test('another account lets every waiting form go', () {
     fakeAsync((time) {
       final c = container();

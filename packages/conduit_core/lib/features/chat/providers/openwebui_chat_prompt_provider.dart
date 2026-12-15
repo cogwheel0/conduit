@@ -133,6 +133,23 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       if (id is String) _ended(id);
       return;
     }
+    // A form for a chat whose kept form Open WebUI has stopped waiting on
+    // (its timers not run yet), by any route, sent again under its own id or
+    // not: answered as expired, never given a new deadline, and a form held
+    // for that chat ends with it.
+    if (type == 'request:elicitation' &&
+        ref.read(openWebUiFormsRejoinProvider) &&
+        (_waitingForms()?.expired(conversationId) ?? false)) {
+      _safeAcknowledge(acknowledge, OpenWebUiElicitation.cancelled);
+      final held = state;
+      if (held != null &&
+          held.conversationId == conversationId &&
+          held.prompt.kind == OpenWebUiComposerPromptKind.elicitation) {
+        cancel();
+      }
+      _waitingForms()?.forget(conversationId);
+      return;
+    }
     // Open WebUI sends a waiting form again, with its id, to the next
     // session that joins its chat: the same form, answered over the new
     // connection.
@@ -147,15 +164,6 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     if (type == 'request:elicitation' &&
         !open &&
         _waitBehind(conversationId, data, acknowledge, socket)) {
-      return;
-    }
-    // A form for a chat whose kept form Open WebUI has stopped waiting on,
-    // by any route: answered as expired, and never given a new deadline.
-    if (type == 'request:elicitation' &&
-        ref.read(openWebUiFormsRejoinProvider) &&
-        (_waitingForms()?.expired(conversationId) ?? false)) {
-      _safeAcknowledge(acknowledge, OpenWebUiElicitation.cancelled);
-      _waitingForms()?.forget(conversationId);
       return;
     }
     if (!_stepAsideFor(conversationId)) cancel();
