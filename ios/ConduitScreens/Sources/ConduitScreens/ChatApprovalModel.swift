@@ -290,6 +290,10 @@ public final class ChatApprovalModel {
     return owned.requestId
   }
 
+  /// A choice or an answer is out, for whichever request: nothing shown can
+  /// be answered until it is back, so the card's controls wait.
+  public var busy: Bool { !out.isEmpty }
+
   /// The last choice on the approval shown failed.
   public var failed: Bool { failedFor != nil && failedFor == owned }
 
@@ -322,7 +326,7 @@ public final class ChatApprovalModel {
   /// allow its tool; nil when it may not be asked now (another request
   /// shown, or an answer out). Nothing is sent until [confirmAlways].
   public func askAlways(_ requestId: String) -> McpApproval? {
-    guard case .mcp(let mcp) = shown, mcp.requestId == requestId, out.isEmpty else { return nil }
+    guard case .mcp(let mcp) = shown, mcp.requestId == requestId, !busy else { return nil }
     alwaysAsked = requestId
     return mcp
   }
@@ -343,7 +347,7 @@ public final class ChatApprovalModel {
   /// Sends `choice` for the request shown, once: one answer is out at a
   /// time, whichever request it is for.
   private func respond(_ requestId: String, _ choice: String) async -> Bool {
-    guard let owned, owned.requestId == requestId, out.isEmpty, out.insert(owned).inserted else { return false }
+    guard let owned, owned.requestId == requestId, !busy, out.insert(owned).inserted else { return false }
     if failedFor == owned { failedFor = nil }
     onChange?()
     defer {
@@ -379,7 +383,7 @@ public final class ChatApprovalModel {
       case .sudo, .secret: value != nil && answers.isEmpty
       case .mcpSetup: answers.isEmpty && (value == "decline" || (value == "approve" && question.canApprove))
       }
-    guard fits, !sentFor.contains(owned), out.isEmpty, out.insert(owned).inserted else { return .ignored }
+    guard fits, !sentFor.contains(owned), !busy, out.insert(owned).inserted else { return .ignored }
     if failedFor == owned { failedFor = nil }
     onChange?()
     defer {

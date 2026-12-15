@@ -4792,12 +4792,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final prompts = _watchComposerPrompts(watchRef);
     // A Hermes approval or question, and a Direct MCP approval, reach the
     // native page over `ui.request`, which draws them.
-    return <NativeChatPagePromptKind>[
-      if (prompts.hermes != null) NativeChatPagePromptKind.hermes,
-      if (prompts.directMcp != null) NativeChatPagePromptKind.directMcpApproval,
-      if (prompts.libreChatAction != null)
-        NativeChatPagePromptKind.libreChatAction,
-    ].any((kind) => !nativeChatPageDraws(kind));
+    return prompts.libreChatAction != null;
   }
 
   Widget _buildComposerSection(BuildContext context) {

@@ -374,14 +374,14 @@
           invalidField: prompt.invalidField, strings: strings)
         shown = true
       } else if let approval, let waiting = approval.approval, !facts.readOnly {
-        promptCard.show(waiting, deciding: approval.deciding != nil, failed: approval.failed, strings: strings)
+        promptCard.show(waiting, deciding: approval.busy, failed: approval.failed, strings: strings)
         shown = true
       } else if let approval, let waiting = approval.mcp, !facts.readOnly {
-        promptCard.show(waiting, deciding: approval.deciding != nil, failed: approval.failed, strings: strings)
+        promptCard.show(waiting, deciding: approval.busy, failed: approval.failed, strings: strings)
         shown = true
       } else if let approval, let waiting = approval.question, !facts.readOnly {
         promptCard.show(
-          waiting, deciding: approval.deciding != nil, failed: approval.failed, sent: approval.sent, strings: strings)
+          waiting, deciding: approval.busy, failed: approval.failed, sent: approval.sent, strings: strings)
         shown = true
       }
       // The card going takes the keyboard its field had (the message box

@@ -538,8 +538,12 @@ final class ChatApprovalModelTests: XCTestCase {
     mcp("m-2", tool: "delete_note")
     let other = await model.choose("m-2", "allow")
     XCTAssertFalse(other)
+    // Its card says so: it is not the one being answered, and it waits.
+    XCTAssertNil(model.deciding)
+    XCTAssertTrue(model.busy)
     host.release(Methods.UiRespond.self)
     _ = await first.value
+    XCTAssertFalse(model.busy)
     XCTAssertEqual(host.params(Methods.UiRespond.self), [UiResponse(requestId: "m-1", choice: "allow")])
   }
 
