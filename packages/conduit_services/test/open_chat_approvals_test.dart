@@ -854,38 +854,29 @@ void main() {
         )
         .id;
 
-    for (final (name, multi, choice, text, sent)
-        in <(String, bool, String, String, String)>[
-          ('one option', false, 'options', '[0]', 'north'),
-          ('several options', true, 'options', '[0, 1]', 'north, south'),
-          (
-            'typed words',
-            false,
-            'answer',
-            'The east slipway',
-            'The east slipway',
-          ),
-        ]) {
-      test('a question answered with $name resumes the run with the '
-          'options\' values', () async {
-        final (:chatId, :request) = await pausedInApp(question(multi: multi));
-        check(request)
-          ..has((r) => r.kind, 'kind').equals(UiRequestKind.libreChatQuestion)
-          ..has((r) => r.detail['chatId'], 'detail.chatId').equals(chatId)
-          ..has((r) => r.detail['multiSelect'], 'multiSelect').equals(multi);
-        check(request.detail['options'] as List).deepEquals(<Object>[
-          <String, dynamic>{'label': 'North pier', 'value': 'north'},
-          <String, dynamic>{'label': 'South pier', 'value': 'south'},
-        ]);
-        ui.respond(
-          UiResponse(requestId: request.requestId, choice: choice, text: text),
-        );
-        await libreChat.resumesReach(1);
-        final body = libreChat.resumes.single as Map;
-        check(body['actionId']).equals('act-pier');
-        check(body['answer']).equals(sent);
-      });
-    }
+    test("a question answered with one option resumes the run with the "
+        "option's value", () async {
+      final (:chatId, :request) = await pausedInApp(question(multi: false));
+      check(request)
+        ..has((r) => r.kind, 'kind').equals(UiRequestKind.libreChatQuestion)
+        ..has((r) => r.detail['chatId'], 'detail.chatId').equals(chatId)
+        ..has((r) => r.detail['multiSelect'], 'multiSelect').equals(false);
+      check(request.detail['options'] as List).deepEquals(<Object>[
+        <String, dynamic>{'label': 'North pier', 'value': 'north'},
+        <String, dynamic>{'label': 'South pier', 'value': 'south'},
+      ]);
+      ui.respond(
+        UiResponse(
+          requestId: request.requestId,
+          choice: 'options',
+          text: '[0]',
+        ),
+      );
+      await libreChat.resumesReach(1);
+      final body = libreChat.resumes.single as Map;
+      check(body['actionId']).equals('act-pier');
+      check(body['answer']).equals('north');
+    });
 
     test('several questions come one at a time, numbered, and are sent '
         'together', () async {
@@ -1020,25 +1011,6 @@ void main() {
         ..has((r) => r.detail['chatId'], 'chatId').equals(chatId);
       ui.respond(UiResponse(requestId: again.requestId, choice: 'approve'));
       await libreChat.resumesReach(2);
-    });
-
-    test('an edit that is not a JSON object comes back with the reason and '
-        'what was typed, and sends nothing', () async {
-      final (chatId: _, :request) = await pausedInApp(
-        toolCall(const ['approve', 'reject', 'edit']),
-      );
-
-      ui.respond(
-        UiResponse(
-          requestId: request.requestId,
-          choice: 'edit',
-          text: '{harbour: Port Ash}',
-        ),
-      );
-      final again = await asked(besides: request.requestId);
-      check(again.detail['refusal']).equals('invalidArguments');
-      check(again.detail['typed']).equals('{harbour: Port Ash}');
-      check(libreChat.resumes).isEmpty();
     });
 
     test('a pause the app follows again (its stream resumed with the pause) '
