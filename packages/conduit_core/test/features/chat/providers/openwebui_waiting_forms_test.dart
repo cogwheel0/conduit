@@ -169,6 +169,99 @@ void main() {
     });
   });
 
+  test('a connection that drops again before the form is sent again keeps '
+      'it waiting for the next one, with its first deadline', () {
+    fakeAsync((time) {
+      final socket = _socketService();
+      addTearDown(socket.service.dispose);
+      final c = container(socket: socket.service);
+      c.read(openWebUiWaitingFormsProvider);
+      socket.service.connect();
+      time.flushMicrotasks();
+      final io = socket.sockets.single;
+      void answerLast(Object? reply) => io.onack(<String, dynamic>{
+        'id': io.acks.keys.last,
+        'data': <Object?>[reply],
+      });
+      void connects() {
+        io.emitReserved('connect');
+        answerLast(<String, dynamic>{'id': 'user-ada', 'name': 'Ada'});
+      }
+
+      void drops() {
+        io
+          ..connected = false
+          ..emitReserved('disconnect', 'transport close');
+        time.flushMicrotasks();
+      }
+
+      connects();
+      final notifier = c.read(openWebUiLivePromptProvider.notifier);
+      notifier.handleSocketRequest(
+        conversationId: 'chat-1',
+        type: 'request:elicitation',
+        data: _form('i-1'),
+        acknowledge: (_) {},
+        socket: socket.service,
+      );
+      answerLast(true);
+      final first = c.read(openWebUiLivePromptProvider)!;
+
+      drops();
+      connects();
+      answerLast(true);
+      // Gone again before Open WebUI sends the form over this one.
+      time.elapse(const Duration(seconds: 2));
+      drops();
+      time.elapse(const Duration(seconds: 10));
+      check(c.read(openWebUiLivePromptProvider)?.reconnecting).equals(true);
+      check(c.read(openWebUiWaitingFormsProvider).keys).deepEquals(['chat-1']);
+
+      connects();
+      answerLast(true);
+      final replies = <Object?>[];
+      socket.service.debugHandleChatEvent(<String, dynamic>{
+        'chat_id': 'chat-1',
+        'message_id': 'answer-1',
+        'data': <String, dynamic>{
+          'type': 'request:elicitation',
+          'data': _form('i-1'),
+        },
+      }, replies.add);
+      final back = c.read(openWebUiLivePromptProvider)!;
+      check(back.reconnecting).isFalse();
+      check(back.prompt.identity).equals(first.prompt.identity);
+      check(back.expiresAt).equals(first.expiresAt);
+      notifier.respondElicitation(back.prompt.identity, const {
+        'action': 'decline',
+      });
+      check(replies).deepEquals([
+        {'action': 'decline'},
+      ]);
+
+      // The minute counts from the first drop, however many follow.
+      notifier.handleSocketRequest(
+        conversationId: 'chat-1',
+        type: 'request:elicitation',
+        data: _form('i-2'),
+        acknowledge: (_) {},
+        socket: socket.service,
+      );
+      answerLast(true);
+      drops();
+      time.elapse(const Duration(seconds: 30));
+      connects();
+      answerLast(true);
+      time.elapse(const Duration(seconds: 2));
+      drops();
+      time.elapse(const Duration(seconds: 27));
+      check(c.read(openWebUiLivePromptProvider)?.reconnecting).equals(true);
+      time.elapse(const Duration(seconds: 1));
+      check(c.read(openWebUiLivePromptProvider)).isNull();
+      check(c.read(openWebUiWaitingFormsProvider)).isEmpty();
+    });
+  });
+
   test('a waiting form\'s chat is kept by its id and deadline only, marked '
       'in the chat list, and let go once it is answered', () {
     fakeAsync((time) {
@@ -182,9 +275,8 @@ void main() {
         acknowledge: (_) {},
       );
       final deadline = arrived.add(const Duration(minutes: 2));
-      check(c.read(openWebUiWaitingFormsProvider)).deepEquals({
-        'chat-1': deadline,
-      });
+      check(c.read(openWebUiWaitingFormsProvider))
+          .deepEquals({'chat-1': deadline});
       check(
         jsonDecode(prefs.getString(PreferenceKeys.openWebUiWaitingForms)!)
             as Map,
@@ -199,9 +291,8 @@ void main() {
 
       check(c.read(openWebUiWaitingFormsProvider)).isEmpty();
       check(prefs.getString(PreferenceKeys.openWebUiWaitingForms)).isNull();
-      check(c.read(awaitingApprovalChatIdsProvider)).not(
-        (it) => it.contains('chat-1'),
-      );
+      check(c.read(awaitingApprovalChatIdsProvider))
+          .not((it) => it.contains('chat-1'));
     });
   });
 
@@ -223,10 +314,8 @@ void main() {
       final socket = _socketService();
       addTearDown(socket.service.dispose);
       final c = container(socket: socket.service);
-      check(c.read(openWebUiWaitingFormsProvider).keys).unorderedEquals([
-        'chat-1',
-        'chat-2',
-      ]);
+      check(c.read(openWebUiWaitingFormsProvider).keys)
+          .unorderedEquals(['chat-1', 'chat-2']);
       check(c.read(awaitingApprovalChatIdsProvider)).contains('chat-2');
 
       socket.service.connect();
@@ -261,9 +350,8 @@ void main() {
 
       time.elapse(kOpenWebUiFormResendWait);
       check(c.read(openWebUiWaitingFormsProvider).keys).deepEquals(['chat-1']);
-      check(c.read(awaitingApprovalChatIdsProvider)).not(
-        (it) => it.contains('chat-2'),
-      );
+      check(c.read(awaitingApprovalChatIdsProvider))
+          .not((it) => it.contains('chat-2'));
     });
   });
 

@@ -43,9 +43,6 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
   Map<String, DateTime> build() {
     ref.onDispose(() {
       _unbind();
-      for (final wait in _resendWaits.values) {
-        wait.cancel();
-      }
       _prune?.cancel();
     });
     // Another person or server: what waited was theirs. A first sign-in
@@ -104,6 +101,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     if (socket == null) return;
     socket
       ..chatJoinedHandler = _joined
+      ..chatJoinsLostHandler = _joinsLost
       ..unownedFormHandler = _unownedForm;
     for (final chat in chats) {
       socket.joinChat(chat);
@@ -111,10 +109,14 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
   }
 
   void _unbind() {
+    _joinsLost();
     final socket = _socket;
     _socket = null;
     if (socket == null) return;
     if (socket.chatJoinedHandler == _joined) socket.chatJoinedHandler = null;
+    if (socket.chatJoinsLostHandler == _joinsLost) {
+      socket.chatJoinsLostHandler = null;
+    }
     if (socket.unownedFormHandler == _unownedForm) {
       socket.unownedFormHandler = null;
     }
@@ -134,6 +136,16 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
       _resendWaits.remove(chatId);
       if (ref.mounted) _gaveUp(chatId);
     });
+  }
+
+  /// The connection a join was answered on went: what waits for the form
+  /// to be sent again starts over with the next one's join (the form's own
+  /// limits still hold: its deadline, and the minute from the first drop).
+  void _joinsLost() {
+    for (final wait in _resendWaits.values) {
+      wait.cancel();
+    }
+    _resendWaits.clear();
   }
 
   bool _unownedForm(Map<String, dynamic> event, void Function(dynamic) ack) {
@@ -181,7 +193,9 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
   }
 
   Map<String, DateTime> _read() {
-    final raw = PreferencesStore.getString(PreferenceKeys.openWebUiWaitingForms);
+    final raw = PreferencesStore.getString(
+      PreferenceKeys.openWebUiWaitingForms,
+    );
     if (raw == null) return const <String, DateTime>{};
     final now = clock.now();
     try {

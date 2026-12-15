@@ -108,6 +108,7 @@ extension _SocketForms on SocketService {
   void _endAllInteractions() {
     // A new connection signs in again before it joins anything.
     _signedInUserId = null;
+    chatJoinsLostHandler?.call();
     for (final scope in _bufferScopes) {
       scope.events.removeWhere((event) {
         if (event.$2 == null) return false;

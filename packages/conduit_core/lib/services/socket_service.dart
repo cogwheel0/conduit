@@ -672,6 +672,10 @@ class SocketService {
   /// Told when Open WebUI answers a join: whether it took it.
   void Function(String chatId, bool joined)? chatJoinedHandler;
 
+  /// Told when the connection goes: its joins went with it, and the next
+  /// connection makes them again once signed in.
+  void Function()? chatJoinsLostHandler;
+
   /// Offered an MCP form no stream takes before it is cancelled; true when
   /// it took the form.
   bool Function(Map<String, dynamic> event, void Function(dynamic) ack)?
