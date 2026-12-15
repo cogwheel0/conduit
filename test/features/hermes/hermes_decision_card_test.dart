@@ -353,61 +353,46 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('MCP setup uses explicit setup and decline actions', (
-    tester,
-  ) async {
-    final answers = <String>[];
-    await tester.pumpWidget(
-      CupertinoApp(
-        localizationsDelegates: conduitLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Theme(
-          data: AppTheme.light(TweakcnThemes.t3Chat),
-          child: HermesDecisionCard(
-            kind: HermesDecisionKind.mcpSetup,
-            mcpServer: 'github',
-            mcpAction: 'authorize',
-            onSubmit: (answer) async {
-              answers.add(answer);
-              return true;
-            },
+  testWidgets('MCP setup uses explicit setup and decline actions, and an '
+      'action the card does not name can only be declined', (tester) async {
+    // A named action is set up; one the card does not name (Hermes 1.0.1's
+    // remove, say) offers only Not Now.
+    for (final (action, label, tap, answer) in [
+      ('authorize', 'authorize github', 'Set Up', 'approve'),
+      (null, 'github', 'Not Now', 'decline'),
+    ]) {
+      final answers = <String>[];
+      await tester.pumpWidget(
+        CupertinoApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Theme(
+            data: AppTheme.light(TweakcnThemes.t3Chat),
+            child: HermesDecisionCard(
+              key: ValueKey(action),
+              kind: HermesDecisionKind.mcpSetup,
+              mcpServer: 'github',
+              mcpAction: action,
+              onSubmit: (answer) async {
+                answers.add(answer);
+                return true;
+              },
+            ),
           ),
         ),
-      ),
-    );
+      );
 
-    expect(find.byType(TextField), findsNothing);
-    expect(find.text('authorize github'), findsOneWidget);
-    await tester.tap(find.text('Set Up'));
-    await tester.pump();
-    expect(answers, ['approve']);
-  });
-
-  testWidgets('an MCP request whose action the card does not name can only '
-      'be declined', (tester) async {
-    final answers = <String>[];
-    await tester.pumpWidget(
-      CupertinoApp(
-        localizationsDelegates: conduitLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Theme(
-          data: AppTheme.light(TweakcnThemes.t3Chat),
-          child: HermesDecisionCard(
-            kind: HermesDecisionKind.mcpSetup,
-            mcpServer: 'github',
-            onSubmit: (answer) async {
-              answers.add(answer);
-              return true;
-            },
-          ),
-        ),
-      ),
-    );
-
-    expect(find.text('Set Up'), findsNothing);
-    await tester.tap(find.text('Not Now'));
-    await tester.pump();
-    expect(answers, ['decline']);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text(label), findsOneWidget);
+      expect(
+        find.text('Set Up'),
+        action == null ? findsNothing : findsOneWidget,
+      );
+      expect(find.text('Not Now'), findsOneWidget);
+      await tester.tap(find.text(tap));
+      await tester.pump();
+      expect(answers, [answer]);
+    }
   });
 
   testWidgets('keeps the answer when submission fails', (tester) async {
