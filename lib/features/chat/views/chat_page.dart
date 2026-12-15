@@ -1056,16 +1056,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       previous,
       next,
     ) {
-      if (!identical(previous, next)) {
-        _livePromptNotifier.cancel();
-        _scheduleViewportOwnerChanged();
-      }
+      // A live prompt ends with the socket it came over, which an account
+      // change replaces (`OpenWebUiLivePromptNotifier`).
+      if (!identical(previous, next)) _scheduleViewportOwnerChanged();
     });
     _apiOwnerSub = ref.listenManual(apiServiceProvider, (previous, next) {
-      if (!identical(previous, next)) {
-        _livePromptNotifier.cancel();
-        _scheduleViewportOwnerChanged();
-      }
+      if (!identical(previous, next)) _scheduleViewportOwnerChanged();
     });
     _databaseOwnerSub = ref.listenManual(appDatabaseProvider, (previous, next) {
       if (!identical(previous, next)) {
@@ -1165,7 +1161,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _appLifecycleSub?.cancel();
     _nativeScreenPushed.removeListener(_reportShownChat);
     scheduleMicrotask(() => _shownChats.show(_shownChatView, null));
-    _livePromptNotifier.cancel();
+    _livePromptNotifier.pageClosed();
     _screenContextSub?.close();
     _conversationLoadingSub?.close();
     _reviewerModeSub?.close();
@@ -4917,6 +4913,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                           notifier.cancel();
                         }
                       },
+                      onElicit: (response) => composerRef
+                          .read(openWebUiLivePromptProvider.notifier)
+                          .respondElicitation(
+                            matchingLivePrompt.prompt.identity,
+                            response,
+                          ),
                     );
                   } else if (pendingHermesPrompt != null) {
                     attachedOverlay = HermesComposerPromptOverlay(

@@ -95,7 +95,7 @@ void main() {
       expect(replies['request:terminal:state'], {'connected': false});
       expect(replies['request:elicitation'], {'action': 'cancel'});
 
-      // The server's note that such a request is over needs no handling.
+      // The server's note that such a request is over reaches the chat.
       var delivered = 0;
       service.addChatEventHandler(
         conversationId: 'background-chat',
@@ -109,19 +109,19 @@ void main() {
           'data': {'interaction_id': 'interaction-1'},
         },
       });
-      expect(delivered, 0);
+      expect(delivered, 1);
     },
   );
 
   test(
-    'a host that draws MCP forms gets the request in the answer that asked, '
-    'and cancels one no answer here takes',
+    'an MCP form reaches the answer that asked, and one no answer here takes '
+    'is cancelled',
     () async {
       final factory = _RecordingSocketFactory();
       final service = SocketService(
         serverConfig: _serverConfig,
         socketFactory: factory.create,
-      )..answersElicitation = true;
+      );
       addTearDown(service.dispose);
       await service.connect();
       factory.sockets.single.id = 'local-session';
@@ -248,7 +248,7 @@ void main() {
     final service = SocketService(
       serverConfig: _serverConfig,
       now: () => now,
-    )..answersElicitation = true;
+    );
     addTearDown(service.dispose);
     final replies = <String, List<dynamic>>{};
     void form(String chat) => service.debugHandleChatEvent({

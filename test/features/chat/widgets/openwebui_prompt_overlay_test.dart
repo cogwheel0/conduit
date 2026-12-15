@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
+import 'package:conduit_core/models/openwebui_elicitation.dart';
+import 'package:conduit/features/chat/widgets/openwebui_elicitation_card.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
@@ -49,6 +53,248 @@ void main() {
         'description': 'Use this chat only',
       },
       'detail': {'type': 'other', 'text': 'Only files'},
+    });
+  });
+
+  group('an MCP server\'s form', () {
+    testWidgets('sends the core\'s answer for each kind of field', (
+      tester,
+    ) async {
+      final sent = <Map<String, dynamic>>[];
+      await _pump(
+        tester,
+        OpenWebUiPromptOverlay(prompt: _berthForm, onElicit: sent.add),
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey('openwebui-elicitation-vessel-input')),
+        'Kite',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('openwebui-elicitation-crew-input')),
+        '3',
+      );
+      for (final row in ['pilot-0', 'berth-0', 'services-0', 'services-2']) {
+        await tester.ensureVisible(
+          find.byKey(ValueKey('openwebui-elicitation-$row')),
+        );
+        await tester.tap(find.byKey(ValueKey('openwebui-elicitation-$row')));
+        await tester.pump();
+      }
+      await tester.tap(find.text('Submit'));
+      await tester.pump();
+
+      expect(sent, [
+        {
+          'action': 'accept',
+          'content': {
+            'vessel': 'Kite',
+            'crew': 3,
+            'pilot': true,
+            'berth': 'n',
+            'services': ['water', 'power'],
+          },
+        },
+      ]);
+    });
+
+    testWidgets('its choices are radio and check rows a screen reader can '
+        'activate', (tester) async {
+      final handle = tester.ensureSemantics();
+      final sent = <Map<String, dynamic>>[];
+      await _pump(
+        tester,
+        OpenWebUiPromptOverlay(prompt: _berthForm, onElicit: sent.add),
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey('openwebui-elicitation-vessel-input')),
+        'Kite',
+      );
+      for (final label in ['Yes', 'North Mole', 'Fresh water', 'Shore power']) {
+        final row = find.semantics.byLabel(label);
+        await tester.ensureVisible(find.text(label));
+        tester.semantics.tap(row);
+        await tester.pump();
+      }
+      expect(
+        tester.getSemantics(find.text('North Mole')),
+        matchesSemantics(
+          label: 'North Mole',
+          hasCheckedState: true,
+          isChecked: true,
+          isInMutuallyExclusiveGroup: true,
+          hasTapAction: true,
+          hasEnabledState: true,
+          isEnabled: true,
+        ),
+      );
+      expect(
+        tester.getSemantics(find.text('Fuel')),
+        matchesSemantics(
+          label: 'Fuel',
+          hasCheckedState: true,
+          hasTapAction: true,
+          hasEnabledState: true,
+          isEnabled: true,
+        ),
+      );
+      // The fields and the buttons a screen reader reaches.
+      expect(
+        find.semantics.byLabel('Crew').evaluate(),
+        contains(isSemantics(label: 'Crew', isTextField: true)),
+      );
+      for (final button in ['Cancel', 'Decline', 'Submit']) {
+        expect(
+          find.semantics.byLabel(button).evaluate().single,
+          isSemantics(isButton: true, hasTapAction: true),
+        );
+      }
+      await tester.tap(find.text('Submit'));
+      await tester.pump();
+
+      expect(sent, [
+        {
+          'action': 'accept',
+          'content': {
+            'vessel': 'Kite',
+            'pilot': true,
+            'berth': 'n',
+            'services': ['water', 'power'],
+          },
+        },
+      ]);
+      handle.dispose();
+    });
+
+    testWidgets('names the first field that fails, and sends nothing', (
+      tester,
+    ) async {
+      final sent = <Map<String, dynamic>>[];
+      await _pump(
+        tester,
+        OpenWebUiPromptOverlay(prompt: _berthForm, onElicit: sent.add),
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey('openwebui-elicitation-vessel-input')),
+        'Kite',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('openwebui-elicitation-crew-input')),
+        '40',
+      );
+      await tester.tap(find.text('Submit'));
+      await tester.pump();
+
+      expect(find.text('Crew: Invalid value'), findsOneWidget);
+      expect(sent, isEmpty);
+    });
+
+    testWidgets('a form it can\'t show offers only Decline and Cancel', (
+      tester,
+    ) async {
+      final unsupported = _form(<String, dynamic>{
+        'mode': 'form',
+        'requestedSchema': <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{
+            'mooring': {'type': 'object'},
+          },
+        },
+      });
+      for (final (button, action) in [
+        ('Decline', 'decline'),
+        ('Cancel', 'cancel'),
+      ]) {
+        final sent = <Map<String, dynamic>>[];
+        await _pump(
+          tester,
+          OpenWebUiPromptOverlay(prompt: unsupported, onElicit: sent.add),
+        );
+        expect(
+          find.byKey(const ValueKey('openwebui-elicitation-unsupported')),
+          findsOneWidget,
+        );
+        expect(find.text('Submit'), findsNothing);
+
+        await tester.tap(find.text(button));
+        await tester.pump();
+
+        expect(sent, [
+          {'action': action},
+        ]);
+      }
+    });
+
+    testWidgets('a second tap while the browser is opening starts nothing', (
+      tester,
+    ) async {
+      const url = 'https://desk.example.test/berth-agreement';
+      final sent = <Map<String, dynamic>>[];
+      final launches = <Completer<bool>>[];
+      await _pump(
+        tester,
+        OpenWebUiElicitationCard(
+          prompt: _form(<String, dynamic>{'mode': 'url', 'url': url}),
+          onRespond: sent.add,
+          openLink: (_) {
+            final launch = Completer<bool>();
+            launches.add(launch);
+            return launch.future;
+          },
+        ),
+      );
+
+      await tester.tap(find.text('Open in Browser'));
+      await tester.pump();
+      await tester.tap(find.text('Open in Browser'), warnIfMissed: false);
+      await tester.pump();
+      expect(launches, hasLength(1));
+
+      launches.single.complete(true);
+      await tester.pump();
+      expect(sent, [
+        {'action': 'accept'},
+      ]);
+    });
+
+    testWidgets('opens a link only on the tap, and tells the server only once '
+        'it opened', (tester) async {
+      const url = 'https://desk.example.test/berth-agreement';
+      final link = _form(<String, dynamic>{'mode': 'url', 'url': url});
+      final sent = <Map<String, dynamic>>[];
+      final opened = <String>[];
+      var opens = false;
+      await _pump(
+        tester,
+        OpenWebUiElicitationCard(
+          prompt: link,
+          onRespond: sent.add,
+          openLink: (address) async {
+            opened.add(address);
+            return opens;
+          },
+        ),
+      );
+      expect(find.text(url), findsOneWidget);
+      expect(opened, isEmpty);
+
+      await tester.tap(find.text('Open in Browser'));
+      await tester.pump();
+      expect(opened, [url]);
+      expect(sent, isEmpty);
+      expect(
+        find.byKey(const ValueKey('openwebui-elicitation-error')),
+        findsOneWidget,
+      );
+
+      opens = true;
+      await tester.tap(find.text('Open in Browser'));
+      await tester.pump();
+      expect(sent, [
+        {'action': 'accept'},
+      ]);
     });
   });
 
@@ -184,6 +430,52 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
+
+/// An MCP server's form as the core holds it, from what Open WebUI sends.
+OpenWebUiComposerPrompt _form(Map<String, dynamic> data) {
+  final form = parseOpenWebUiElicitation(<String, dynamic>{
+    'server_name': 'Harbour Desk',
+    'message': 'Which berth tonight?',
+    ...data,
+  })!;
+  return OpenWebUiComposerPrompt(
+    identity: 'live:form',
+    kind: OpenWebUiComposerPromptKind.elicitation,
+    title: form.serverName,
+    message: form.message,
+    elicitation: form,
+  );
+}
+
+final _berthForm = _form(<String, dynamic>{
+  'mode': 'form',
+  'requestedSchema': <String, dynamic>{
+    'type': 'object',
+    'properties': <String, dynamic>{
+      'vessel': {'type': 'string', 'title': 'Vessel'},
+      'crew': {'type': 'integer', 'title': 'Crew', 'minimum': 1, 'maximum': 12},
+      'pilot': {'type': 'boolean', 'title': 'Pilot'},
+      'berth': {
+        'type': 'string',
+        'title': 'Berth',
+        'enum': ['n', 's'],
+        'enumNames': ['North Mole', 'South Quay'],
+      },
+      'services': {
+        'type': 'array',
+        'title': 'Services',
+        'items': {
+          'anyOf': [
+            {'const': 'water', 'title': 'Fresh water'},
+            {'const': 'fuel', 'title': 'Fuel'},
+            {'const': 'power', 'title': 'Shore power'},
+          ],
+        },
+      },
+    },
+    'required': ['vessel'],
+  },
+});
 
 Future<void> _pump(
   WidgetTester tester,

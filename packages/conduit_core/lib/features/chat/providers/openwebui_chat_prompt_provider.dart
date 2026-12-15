@@ -41,9 +41,16 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   /// kind's terms, and `state` cannot be read while disposing.
   OpenWebUiComposerPromptKind? _pendingKind;
 
-  /// Stops listening for the server's end of the form held, on the socket
-  /// it came over: kept apart from any answer's stream, which goes when the
-  /// person leaves the form's chat.
+  /// Open WebUI's id for the request held (`interaction_id`), which the
+  /// server's end of it names; for one from an Open WebUI older than those
+  /// ids, a key of our own, which only the socket going ends.
+  String? _interaction;
+
+  /// Stops listening for the end of the request held on the socket it came
+  /// over: the server saying so, or the socket going (it dropped, or a new
+  /// token, another account or another route replaced it), after which no
+  /// answer can reach the server. Kept apart from any answer's stream,
+  /// which goes when the person leaves the chat.
   void Function()? _stopWatchingEnd;
 
   @override
@@ -90,19 +97,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
               : 120000,
         ),
       );
-      _hold(conversationId, prompt, acknowledge);
-      final id = elicitation.interactionId;
-      if (socket != null && id != null) {
-        // A socket being replaced ends it from inside the build that
-        // replaces it, where no other provider may change: it goes just
-        // after.
-        _stopWatchingEnd = socket.onInteractionDone(
-          id,
-          () => scheduleMicrotask(() {
-            if (ref.mounted) _ended(id);
-          }),
-        );
-      }
+      _hold(conversationId, prompt, acknowledge, data, socket);
       return;
     }
     if (type == 'request:user_input') {
@@ -116,7 +111,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
         });
         return;
       }
-      _hold(conversationId, prompt, acknowledge);
+      _hold(conversationId, prompt, acknowledge, data, socket);
       return;
     }
 
@@ -128,7 +123,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
         title: text.title,
         message: text.message,
       );
-      _hold(conversationId, prompt, acknowledge);
+      _hold(conversationId, prompt, acknowledge, data, socket);
       return;
     }
 
@@ -221,6 +216,14 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     cancel();
   }
 
+  /// The page that shows prompts went away (the person opened a folder, a
+  /// note or a channel in its place). A question or confirmation is
+  /// cancelled; an MCP server's form waits on, as when they leave its chat.
+  void pageClosed() {
+    if (state?.prompt.kind == OpenWebUiComposerPromptKind.elicitation) return;
+    cancel();
+  }
+
   void cancel() {
     if (state == null && _acknowledge == null) return;
     _settle(_cancelledAnswer(state?.prompt.kind));
@@ -230,6 +233,8 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     String conversationId,
     OpenWebUiComposerPrompt prompt,
     void Function(dynamic response) acknowledge,
+    Map<String, dynamic> data,
+    SocketService? socket,
   ) {
     final wait = debugOpenWebUiPromptTimeoutOverride ?? prompt.timeout;
     _acknowledge = acknowledge;
@@ -240,13 +245,25 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       expiresAt: clock.now().add(wait),
     );
     _timeout = Timer(wait, cancel);
+    final named = data['interaction_id'];
+    final id = named is String ? named : 'conduit:${prompt.identity}';
+    _interaction = id;
+    if (socket == null) return;
+    // A socket being replaced ends it from inside the build that replaces
+    // it, where no other provider may change: it goes just after.
+    _stopWatchingEnd = socket.onInteractionDone(
+      id,
+      () => scheduleMicrotask(() {
+        if (ref.mounted) _ended(id);
+      }),
+    );
   }
 
-  /// The server stopped waiting on the form [interactionId] (answered,
-  /// timed out, or its session went): it goes without an answer, which
+  /// The server stopped waiting on the request [interactionId] (answered,
+  /// timed out, or its connection went): it goes without an answer, which
   /// nobody would read.
   void _ended(String interactionId) {
-    if (state?.prompt.elicitation?.interactionId != interactionId) return;
+    if (state == null || _interaction != interactionId) return;
     _acknowledge = null;
     _pendingKind = null;
     _timeout?.cancel();
@@ -258,6 +275,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
   void _unwatchEnd() {
     final stop = _stopWatchingEnd;
     _stopWatchingEnd = null;
+    _interaction = null;
     stop?.call();
   }
 

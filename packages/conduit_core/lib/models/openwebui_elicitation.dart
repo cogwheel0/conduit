@@ -290,18 +290,27 @@ int? _int(Object? value) => value is int
     ? value.toInt()
     : null;
 
-/// [value] (a schema's `default`) when a field of [kind] takes it.
-Object? _default(OpenWebUiElicitationFieldKind kind, Object? value) =>
-    switch (kind) {
-      OpenWebUiElicitationFieldKind.text =>
-        value is String && value.length <= _maxDefaultText ? value : null,
-      OpenWebUiElicitationFieldKind.number => value is num ? value : null,
-      OpenWebUiElicitationFieldKind.boolean => value is bool ? value : null,
-      OpenWebUiElicitationFieldKind.choice =>
-        value is List || value is Map ? null : value,
-      OpenWebUiElicitationFieldKind.choices =>
-        value is List && value.length <= _maxOptions ? value : null,
-    };
+/// [value] (a schema's `default`) when a field of [kind] takes it. A whole
+/// number an integer field gets as `2.0` is `2`, as the field reads it back.
+Object? _default(
+  OpenWebUiElicitationFieldKind kind,
+  Object? value, {
+  bool integer = false,
+}) => switch (kind) {
+  OpenWebUiElicitationFieldKind.text =>
+    value is String && value.length <= _maxDefaultText ? value : null,
+  OpenWebUiElicitationFieldKind.number =>
+    integer && value is double && value.isFinite && value == value.truncate()
+        ? value.toInt()
+        : value is num
+        ? value
+        : null,
+  OpenWebUiElicitationFieldKind.boolean => value is bool ? value : null,
+  OpenWebUiElicitationFieldKind.choice =>
+    value is List || value is Map ? null : value,
+  OpenWebUiElicitationFieldKind.choices =>
+    value is List && value.length <= _maxOptions ? value : null,
+};
 
 OpenWebUiElicitationField? _field(String name, Object? raw, bool required) {
   if (raw is! Map || name.length > _maxNameLength) return null;
@@ -365,7 +374,7 @@ OpenWebUiElicitationField? _field(String name, Object? raw, bool required) {
     maxLength: _int(raw['maxLength']),
     minimum: minimum is num ? minimum : null,
     maximum: maximum is num ? maximum : null,
-    defaultValue: _default(kind, raw['default']),
+    defaultValue: _default(kind, raw['default'], integer: type == 'integer'),
   );
 }
 

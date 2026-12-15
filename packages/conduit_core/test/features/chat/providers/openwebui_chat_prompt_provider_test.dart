@@ -214,7 +214,7 @@ void main() {
           ),
           authToken: 'token-1',
           allowWebsocketUpgrade: false,
-        )..answersElicitation = true;
+        );
         addTearDown(socket.dispose);
         final container = ProviderContainer();
         addTearDown(container.dispose);
@@ -261,44 +261,69 @@ void main() {
       });
     }
 
-    test('kept after its chat is left, it ends without an answer when its '
-        'socket is replaced, as nothing could carry one any more', () async {
-      final socket = SocketService(
-        serverConfig: const ServerConfig(
-          id: 'server-1',
-          name: 'Harbour',
-          url: 'https://owui.example',
-        ),
-        authToken: 'token-1',
-        allowWebsocketUpgrade: false,
-      )..answersElicitation = true;
-      // As `SocketServiceManager.build` replaces the socket on a new token
-      // (an account's token renewed, another account) or another route to
-      // the server: inside a provider's build.
-      final replacing = Provider<int>((ref) {
-        socket.dispose();
-        return 0;
+    // A sign-out, another account, a renewed token or another route to the
+    // server replaces the socket: whatever waits on it ends, a form kept
+    // after its chat was left as much as a question in the chat still open.
+    for (final (label, type, data, leaves)
+        in <(String, String, Map<String, dynamic>, bool)>[
+          (
+            'a form kept after its chat is left',
+            'request:elicitation',
+            request('i-1'),
+            true,
+          ),
+          (
+            'a question in the chat still open',
+            'request:user_input',
+            {..._questionData(), 'interaction_id': 'i-1'},
+            false,
+          ),
+          (
+            // As an Open WebUI older than its interaction ids sends it.
+            'a legacy confirmation with no id',
+            'confirmation',
+            {'title': 'Continue?', 'message': 'Run the tool?'},
+            false,
+          ),
+        ]) {
+      test('$label ends without an answer when its socket is replaced, as '
+          'nothing could carry one any more', () async {
+        final socket = SocketService(
+          serverConfig: const ServerConfig(
+            id: 'server-1',
+            name: 'Harbour',
+            url: 'https://owui.example',
+          ),
+          authToken: 'token-1',
+          allowWebsocketUpgrade: false,
+        );
+        // As `SocketServiceManager.build` replaces it: inside a provider's
+        // build.
+        final replacing = Provider<int>((ref) {
+          socket.dispose();
+          return 0;
+        });
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final responses = <dynamic>[];
+        final notifier = container.read(openWebUiLivePromptProvider.notifier);
+        notifier.takeFromStream(
+          owned: true,
+          conversationId: 'chat-1',
+          type: type,
+          data: data,
+          acknowledge: responses.add,
+          socket: socket,
+        );
+        if (leaves) notifier.leftConversation('chat-1');
+
+        container.read(replacing);
+        await Future<void>.value();
+
+        check(container.read(openWebUiLivePromptProvider)).isNull();
+        check(responses).isEmpty();
       });
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      final responses = <dynamic>[];
-      final notifier = container.read(openWebUiLivePromptProvider.notifier);
-      notifier.takeFromStream(
-        owned: true,
-        conversationId: 'chat-1',
-        type: 'request:elicitation',
-        data: request('i-1'),
-        acknowledge: responses.add,
-        socket: socket,
-      );
-      notifier.leftConversation('chat-1');
-
-      container.read(replacing);
-      await Future<void>.value();
-
-      check(container.read(openWebUiLivePromptProvider)).isNull();
-      check(responses).isEmpty();
-    });
+    }
 
     test('kept after its chat is left, it ends at the server\'s deadline, '
         'fixed when it arrived, though nothing says so', () {
@@ -328,6 +353,36 @@ void main() {
           {'action': 'cancel'},
         ]);
       });
+    });
+
+    test('the chat page closing cancels a question, and leaves a form '
+        'waiting', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final responses = <dynamic>[];
+      final notifier = container.read(openWebUiLivePromptProvider.notifier);
+      notifier.handleSocketRequest(
+        conversationId: 'chat-1',
+        type: 'request:elicitation',
+        data: request('i-1'),
+        acknowledge: responses.add,
+      );
+      notifier.pageClosed();
+      check(responses).isEmpty();
+      check(container.read(openWebUiLivePromptProvider)).isNotNull();
+
+      notifier.handleSocketRequest(
+        conversationId: 'chat-1',
+        type: 'request:user_input',
+        data: _questionData(),
+        acknowledge: responses.add,
+      );
+      responses.clear();
+      notifier.pageClosed();
+      check(responses).deepEquals([
+        {'status': 'cancelled', 'answers': {}},
+      ]);
+      check(container.read(openWebUiLivePromptProvider)).isNull();
     });
 
     test('nobody answering it, or the chat closing, cancels it', () {
