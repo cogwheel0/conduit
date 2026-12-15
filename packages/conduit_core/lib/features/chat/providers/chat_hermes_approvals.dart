@@ -14,6 +14,7 @@ final class HermesPendingApproval {
     required this.resolving,
     this.cost,
     this.summary,
+    this.kind,
     this.executionGeneration,
     this.storedSessionId,
     this.restoredDesktopDecision = false,
@@ -27,6 +28,10 @@ final class HermesPendingApproval {
 
   /// What the agent wants to do, in its own words.
   final String? summary;
+
+  /// A sandbox's request for a folder (`access`) or a site (`network`),
+  /// which [summary] names; null for a command.
+  final String? kind;
   final HermesApprovalCost? cost;
 
   /// A visible card already being answered cannot be answered again.
@@ -150,6 +155,10 @@ HermesPendingApproval? pendingHermesApprovalOf(
     runId: runId,
     resolving: resolving,
     summary: shown.summary,
+    kind: switch (approval['approvalKind']) {
+      'access' || 'network' => approval['approvalKind'] as String,
+      _ => null,
+    },
     cost: shown.cost,
     choices: hermesApprovalChoices(
       approval['choices'],

@@ -234,4 +234,72 @@ void main() {
     check(cost.cost).equals('5 credits');
     check(cost.overLimit).isTrue();
   });
+
+  // A sandbox asks for a folder (`kind: access`) or a site (`kind: network`)
+  // with no command (Hermes 0.23.4's contract): the card was empty.
+  group('a folder or site approval', () {
+    test('is named by its path or host, with its risk under it', () {
+      for (final (payload, summary, target) in [
+        (
+          {
+            'kind': 'access',
+            'path': '/srv/demo-notes',
+            'access': 'read_write',
+            'risk': 'Hermes could change these files.',
+          },
+          '/srv/demo-notes\nHermes could change these files.',
+          ('access', '/srv/demo-notes', 'read_write'),
+        ),
+        (
+          {'kind': 'network', 'host': 'tides.example', 'label': 'Demo Tides'},
+          'Demo Tides (tides.example)',
+          ('network', 'tides.example', null),
+        ),
+        (
+          {'command': 'rm -r shed/old', 'description': 'Delete old files'},
+          'rm -r shed/old',
+          null,
+        ),
+        // Refused upstream: an access request without a path names nothing.
+        ({'kind': 'access', 'description': 'A folder'}, 'A folder', null),
+      ]) {
+        check(
+          because: '$payload',
+          hermesApprovalSummary(payload),
+        ).equals(summary);
+        final found = hermesApprovalTarget(payload);
+        check(
+          because: '$payload',
+          found == null ? null : (found.kind, found.subject, found.access),
+        ).equals(target);
+      }
+    });
+
+    test('keeps its kind, subject and access on the card', () {
+      const payload = {
+        'kind': 'access',
+        'path': '/srv/demo-notes',
+        'access': 'read',
+      };
+      final message = applyHermesRunEventForTest(
+        ChatMessage(
+          id: 'assistant-1',
+          role: 'assistant',
+          content: '',
+          timestamp: DateTime.utc(2030),
+        ),
+        HermesApprovalRequested(
+          approvalId: 'srq-folder',
+          summary: hermesApprovalSummary(payload),
+          raw: payload,
+        ),
+        runId: 'runtime-1',
+      );
+      final approval = message.metadata![kHermesApprovalMeta] as Map;
+      check(approval['summary']).equals('/srv/demo-notes');
+      check(approval['approvalKind']).equals('access');
+      check(approval['subject']).equals('/srv/demo-notes');
+      check(approval['access']).equals('read');
+    });
+  });
 }

@@ -341,9 +341,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             payload['request_id'] ?? payload['id'],
           );
           if (requestId != null) {
-            final prompt = value('command').isNotEmpty
-                ? value('command')
-                : value('description');
+            final prompt = hermesApprovalSummary(payload);
             _persistPendingQuietly(
               _rememberPendingDecision(
                 binding,
@@ -1091,8 +1089,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     };
     if (kind == null) return false;
     final prompt = switch (event.type) {
-      'approval.request' =>
-        event.payload['command'] ?? event.payload['description'],
+      'approval.request' => hermesApprovalSummary(event.payload),
       'clarify.request' => event.payload['question'],
       'secret.request' => event.payload['prompt'] ?? event.payload['env_var'],
       'mcp.setup.request' => event.payload['reason'] ?? event.payload['server'],

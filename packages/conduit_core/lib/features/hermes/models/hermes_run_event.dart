@@ -97,6 +97,54 @@ final class HermesApprovalRequested extends HermesRunEvent {
   final Map<String, dynamic> raw;
 }
 
+/// What a sandbox's approval asks for: a folder (`kind: access`, its
+/// `path`, read or read-write) or a site (`kind: network`, its `host`).
+/// Null for a command, and for a request that names no folder or site,
+/// which Hermes's contract refuses.
+({String kind, String subject, String? access})? hermesApprovalTarget(
+  Map<Object?, Object?> payload,
+) {
+  String? text(Object? value) =>
+      value is String && value.trim().isNotEmpty ? value.trim() : null;
+  return switch (payload['kind']) {
+    'access' => switch (text(payload['path'])) {
+      final path? => (
+        kind: 'access',
+        subject: path,
+        access: switch (payload['access']) {
+          'read' || 'read_write' => payload['access'] as String,
+          _ => null,
+        },
+      ),
+      null => null,
+    },
+    'network' => switch (text(payload['host'])) {
+      final host? => (kind: 'network', subject: host, access: null),
+      null => null,
+    },
+    _ => null,
+  };
+}
+
+/// An approval's text for its card: the command, else its description. A
+/// folder or site request has neither: it is named by its path, or by its
+/// site's label and host, with Hermes's one-line `risk` under it.
+String hermesApprovalSummary(Map<Object?, Object?> payload) {
+  String text(Object? value) => value is String ? value.trim() : '';
+  final command = text(payload['command']);
+  if (command.isNotEmpty) return command;
+  final target = hermesApprovalTarget(payload);
+  if (target == null) return text(payload['description']);
+  final label = text(payload['label']);
+  final risk = text(payload['risk']);
+  return [
+    label.isEmpty || label == target.subject
+        ? target.subject
+        : '$label (${target.subject})',
+    if (risk.isNotEmpty) risk,
+  ].join('\n');
+}
+
 /// An approval or clarify prompt was answered, timed out, or was withdrawn.
 ///
 /// The card for [promptId] must close and never come back for this prompt.

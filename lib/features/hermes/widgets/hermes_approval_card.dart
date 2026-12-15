@@ -22,6 +22,7 @@ class HermesApprovalCard extends StatelessWidget {
     required this.state,
     required this.onDecision,
     this.summary,
+    this.kind,
     this.choices = const <String>[],
     this.onChoice,
     this.cost,
@@ -29,6 +30,10 @@ class HermesApprovalCard extends StatelessWidget {
 
   final HermesApprovalState state;
   final String? summary;
+
+  /// A sandbox's request for a folder (`access`) or a site (`network`),
+  /// which [summary] names; null for a command.
+  final String? kind;
   final void Function(bool approved) onDecision;
   final List<String> choices;
   final void Function(String choice)? onChoice;
@@ -56,7 +61,11 @@ class HermesApprovalCard extends StatelessWidget {
           Row(
             children: [
               Icon(
-                Icons.verified_user_outlined,
+                switch (kind) {
+                  'access' => Icons.folder_outlined,
+                  'network' => Icons.language,
+                  _ => Icons.verified_user_outlined,
+                },
                 size: 18,
                 color: theme.buttonPrimary,
               ),

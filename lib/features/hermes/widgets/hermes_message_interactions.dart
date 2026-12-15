@@ -108,6 +108,7 @@ class _HermesComposerPromptOverlayState
           ? HermesApprovalState.resolving
           : HermesApprovalState.pending,
       summary: approval.summary,
+      kind: approval.kind,
       cost: approval.cost,
       choices: approval.choices,
       onChoice: answer,
