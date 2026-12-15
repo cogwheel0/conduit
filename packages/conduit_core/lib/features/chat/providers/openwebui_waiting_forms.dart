@@ -55,8 +55,10 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
       currentUserProvider2.select((user) => user?.id),
       accountChanged,
     );
+    // The last server resolved, through a reload: removing another account
+    // reads the servers again without changing the active one.
     ref.listen<String?>(
-      activeServerProvider.select((server) => server.asData?.value?.id),
+      activeServerProvider.select((server) => server.value?.id),
       accountChanged,
     );
     final kept = _read();

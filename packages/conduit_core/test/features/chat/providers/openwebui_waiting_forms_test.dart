@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
@@ -12,9 +13,10 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart'
-    show socketServiceProvider;
+    show activeServerProvider, socketServiceProvider;
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:test/test.dart';
@@ -34,6 +36,17 @@ class _Account extends Notifier<User?> {
 }
 
 final _accountProvider = NotifierProvider<_Account, User?>(_Account.new);
+
+/// Stands for the saved servers, which the active server reads: read again
+/// when an account is added or removed.
+class _Servers extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void readAgain() => state++;
+}
+
+final _serversProvider = NotifierProvider<_Servers, int>(_Servers.new);
 
 Map<String, dynamic> _form(String interaction) => <String, dynamic>{
   'mode': 'form',
@@ -85,11 +98,15 @@ void main() {
     addTearDown(PreferencesStore.debugReset);
   });
 
-  ProviderContainer container({SocketService? socket}) {
+  ProviderContainer container({
+    SocketService? socket,
+    List<Override> overrides = const [],
+  }) {
     final container = ProviderContainer(
       overrides: [
         currentUserProvider2.overrideWith((ref) => ref.watch(_accountProvider)),
         socketServiceProvider.overrideWithValue(socket),
+        ...overrides,
       ],
     );
     addTearDown(container.dispose);
@@ -352,6 +369,63 @@ void main() {
       check(c.read(openWebUiWaitingFormsProvider).keys).deepEquals(['chat-1']);
       check(c.read(awaitingApprovalChatIdsProvider))
           .not((it) => it.contains('chat-2'));
+    });
+  });
+
+  test('another account removed reads the active server again, and leaves '
+      'its waiting forms; another server made active lets them go', () {
+    fakeAsync((time) {
+      const lab = ServerConfig(
+        id: 'server-lab',
+        name: 'Lab',
+        url: 'https://lab.example',
+      );
+      const shed = ServerConfig(
+        id: 'server-shed',
+        name: 'Shed',
+        url: 'https://shed.example',
+      );
+      final reads = <Completer<ServerConfig?>>[];
+      final c = container(
+        overrides: [
+          activeServerProvider.overrideWith((ref) {
+            ref.watch(_serversProvider);
+            final read = Completer<ServerConfig?>();
+            reads.add(read);
+            return read.future;
+          }),
+        ],
+      );
+      c.read(openWebUiWaitingFormsProvider);
+      reads.last.complete(lab);
+      time.flushMicrotasks();
+      c
+          .read(openWebUiLivePromptProvider.notifier)
+          .handleSocketRequest(
+            conversationId: 'chat-1',
+            type: 'request:elicitation',
+            data: _form('i-1'),
+            acknowledge: (_) {},
+          );
+
+      // Removing an account that is not the active one reads the servers
+      // again: the active one is the same throughout.
+      c.read(_serversProvider.notifier).readAgain();
+      c.read(activeServerProvider);
+      time.elapse(Duration.zero);
+      check(reads).length.equals(2);
+      reads.last.complete(lab);
+      time.elapse(Duration.zero);
+      check(c.read(openWebUiWaitingFormsProvider).keys).deepEquals(['chat-1']);
+      check(c.read(openWebUiLivePromptProvider)).isNotNull();
+
+      c.read(_serversProvider.notifier).readAgain();
+      c.read(activeServerProvider);
+      time.elapse(Duration.zero);
+      reads.last.complete(shed);
+      time.elapse(Duration.zero);
+      check(c.read(openWebUiWaitingFormsProvider)).isEmpty();
+      check(c.read(openWebUiLivePromptProvider)).isNull();
     });
   });
 
