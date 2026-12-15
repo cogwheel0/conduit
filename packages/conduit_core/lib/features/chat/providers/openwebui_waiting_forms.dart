@@ -131,11 +131,13 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
       // Two deliveries of one request: the form keeps the newer.
       _letParkedGo(chatId, answer: true);
     }
-    final parked = _Parked(data, acknowledge, socket);
+    // A form a stream brought without naming its socket came over the app's.
+    final over = socket ?? _socket;
+    final parked = _Parked(data, acknowledge, over);
     // Known on the socket as a held form is: by Open WebUI's id, or a key
     // of our own, so its connection going ends it either way.
-    if (socket != null) {
-      parked.stopWatching = socket.onInteractionDone(
+    if (over != null) {
+      parked.stopWatching = over.onInteractionDone(
         openWebUiInteractionKey(
           data,
           'parked:$chatId:${clock.now().microsecondsSinceEpoch}',
@@ -267,11 +269,9 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     });
   }
 
-  /// The connection a join was answered on went: what waits for the form
-  /// to be sent again starts over with the next one's join (the form's own
-  /// limits still hold: its deadline, and the minute from the first drop).
   /// The connection went: what waited on a join starts over with the next
-  /// one, and each kept chat's minute starts if it has not.
+  /// one's join, and each kept chat's minute starts if it has not (the
+  /// form's own deadline still holds).
   void _connectionLost() {
     _joinsLost();
     for (final chat in state.keys) {

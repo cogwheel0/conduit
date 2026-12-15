@@ -890,6 +890,50 @@ void main() {
         check(overB).isEmpty();
       });
     });
+
+    test('a form waiting behind another chat\'s prompt that came with no '
+        'socket of its own ends with the app\'s, and is never offered after '
+        'it', () {
+      fakeAsync((time) {
+        prefs.setString(
+          PreferenceKeys.openWebUiWaitingForms,
+          jsonEncode({
+            'chat-a': clock
+                .now()
+                .add(const Duration(seconds: 90))
+                .millisecondsSinceEpoch,
+          }),
+        );
+        final socket = signedIn(time);
+        final c = container(socket: socket.service);
+        c.read(openWebUiWaitingFormsProvider);
+        socket.answerLast(true);
+        final notifier = c.read(openWebUiLivePromptProvider.notifier);
+        notifier.handleSocketRequest(
+          conversationId: 'chat-b',
+          type: 'confirmation',
+          data: const {'title': 'Empty the bin?'},
+          acknowledge: (_) {},
+          socket: socket.service,
+        );
+        final overA = <Object?>[];
+        notifier.takeFromStream(
+          owned: false,
+          conversationId: 'chat-a',
+          type: 'request:elicitation',
+          data: _form('i-a'),
+          acknowledge: overA.add,
+        );
+
+        // The app's connection goes, and B's prompt with it.
+        socket.service.dispose();
+        time.flushMicrotasks();
+        check(c.read(openWebUiLivePromptProvider)).isNull();
+        check(overA).isEmpty();
+        check(c.read(openWebUiWaitingFormsProvider).keys)
+            .deepEquals(['chat-a']);
+      });
+    });
   });
 
   test('another account lets every waiting form go', () {
