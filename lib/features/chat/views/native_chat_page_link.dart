@@ -321,6 +321,19 @@ abstract interface class NativeComposerPort {
   void runAttachAction(String id);
 }
 
+/// A prompt the composer can hold waiting for an answer in the open chat.
+enum NativeChatPagePromptKind { hermes, directMcpApproval, libreChatAction }
+
+/// Whether the native iPhone chat page draws [kind] itself; for one it does
+/// not, Flutter's page shows it ([NativeChatPageCover.needsFlutter]). Open
+/// WebUI's prompts are left to the native page, which steps aside itself
+/// for the kinds it does not draw.
+bool nativeChatPageDraws(NativeChatPagePromptKind kind) => switch (kind) {
+  NativeChatPagePromptKind.hermes => true,
+  NativeChatPagePromptKind.directMcpApproval => true,
+  NativeChatPagePromptKind.libreChatAction => false,
+};
+
 /// Flutter's chat page under the native one: a plain page of [color] while
 /// [covered], with everything kept but not drawn, not focusable, unheard by
 /// VoiceOver and with its tickers off. The tree is the same either way, so

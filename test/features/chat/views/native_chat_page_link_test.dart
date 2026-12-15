@@ -205,6 +205,17 @@ void main() {
     });
   });
 
+  test('the page draws a waiting Hermes prompt and Direct MCP approval '
+      'itself, and steps aside for a LibreChat pending action', () {
+    check(nativeChatPageDraws(NativeChatPagePromptKind.hermes)).isTrue();
+    check(
+      nativeChatPageDraws(NativeChatPagePromptKind.directMcpApproval),
+    ).isTrue();
+    check(
+      nativeChatPageDraws(NativeChatPagePromptKind.libreChatAction),
+    ).isFalse();
+  });
+
   test('a draft with a picked model or skill in it is the standard '
       'composer\'s: the page steps aside as it arrives', () {
     fakeAsync((async) {

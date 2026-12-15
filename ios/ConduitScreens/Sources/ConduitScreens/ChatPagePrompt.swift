@@ -11,8 +11,8 @@
   /// failed, and Deny and Approve (Cancel and Confirm); for questions,
   /// `ChatPromptQuestionsView`; for an MCP server's form,
   /// `ChatPromptFormView`; for a Hermes approval, `ChatHermesApprovalView`;
-  /// for a Hermes question, `ChatHermesQuestionView`. Plain, on the page's
-  /// own background.
+  /// for a Hermes question, `ChatHermesQuestionView`; for a Direct MCP
+  /// approval, `ChatMcpApprovalView`. Plain, on the page's own background.
   final class ChatPromptCard: UIView {
     var onDecide: ((String, Bool) -> Void)?
     var onAnswer: ((String, [ChatPromptAnswerItem]) -> Void)?
@@ -20,6 +20,17 @@
       get { hermes.onChoice }
       set { hermes.onChoice = newValue }
     }
+    var onMcpChoice: ((String, String) -> Void)? {
+      get { mcp.onChoice }
+      set { mcp.onChoice = newValue }
+    }
+    var onMcpAlways: ((String) -> Void)? {
+      get { mcp.onAlways }
+      set { mcp.onAlways = newValue }
+    }
+    /// The Always Allow confirmation up for the card's Direct MCP approval:
+    /// it closes with the approval.
+    weak var confirming: UIViewController?
     var onHermesAnswer: ((String, [HermesClarifyAnswer], String?) -> Void)? {
       get { hermesQuestion.onAnswer }
       set { hermesQuestion.onAnswer = newValue }
@@ -72,6 +83,7 @@
     private let form = ChatPromptFormView()
     private let hermes = ChatHermesApprovalView()
     private let hermesQuestion = ChatHermesQuestionView()
+    private let mcp = ChatMcpApprovalView()
     private var scrollHeight: NSLayoutConstraint!
     private var scrollAtLeast: NSLayoutConstraint!
     private var shownId: String?
@@ -111,7 +123,8 @@
       questions.onDecline = { [weak self] id in self?.onDecide?(id, false) }
       form.isHidden = true
       hermesQuestion.isHidden = true
-      let column = UIStackView(arrangedSubviews: [decision, questions, form, hermes, hermesQuestion])
+      mcp.isHidden = true
+      let column = UIStackView(arrangedSubviews: [decision, questions, form, hermes, hermesQuestion, mcp])
       column.axis = .vertical
       column.translatesAutoresizingMaskIntoConstraints = false
       backing.translatesAutoresizingMaskIntoConstraints = false
@@ -147,6 +160,7 @@
     ) {
       last = (prompt, arrival, deciding, failed, invalidField, strings)
       hermes.isHidden = true
+      mcp.isHidden = true
       hermesQuestion.forget()
       hermesQuestion.isHidden = true
       let fills = prompt.kind == .elicitation
@@ -196,8 +210,23 @@
       form.isHidden = true
       hermesQuestion.forget()
       hermesQuestion.isHidden = true
+      mcp.isHidden = true
       hermes.isHidden = false
       hermes.show(approval, deciding: deciding, failed: failed, strings: strings)
+    }
+
+    /// A Direct MCP approval in place of an Open WebUI prompt.
+    func show(_ approval: ChatApprovalModel.McpApproval, deciding: Bool, failed: Bool, strings: ConduitStrings) {
+      last = nil
+      endTyping()
+      decision.isHidden = true
+      questions.isHidden = true
+      form.isHidden = true
+      hermes.isHidden = true
+      hermesQuestion.forget()
+      hermesQuestion.isHidden = true
+      mcp.isHidden = false
+      mcp.show(approval, deciding: deciding, failed: failed, strings: strings)
     }
 
     /// A Hermes question in place of an Open WebUI prompt.
@@ -211,6 +240,7 @@
       questions.isHidden = true
       form.isHidden = true
       hermes.isHidden = true
+      mcp.isHidden = true
       hermesQuestion.isHidden = false
       hermesQuestion.show(question, deciding: deciding, failed: failed, sent: sent, strings: strings)
     }
@@ -290,6 +320,8 @@
         guard let approval = self?.approval else { return }
         Task { await approval.choose(requestId, choice) }
       }
+      promptCard.onMcpChoice = promptCard.onChoice
+      promptCard.onMcpAlways = { [weak self] requestId in self?.confirmAlways(requestId) }
       // The value is only passed on: the answer call is the last to hold it.
       promptCard.onHermesAnswer = { [weak self] requestId, answers, value in
         guard let approval = self?.approval else { return }
@@ -344,6 +376,9 @@
       } else if let approval, let waiting = approval.approval, !facts.readOnly {
         promptCard.show(waiting, deciding: approval.deciding != nil, failed: approval.failed, strings: strings)
         shown = true
+      } else if let approval, let waiting = approval.mcp, !facts.readOnly {
+        promptCard.show(waiting, deciding: approval.deciding != nil, failed: approval.failed, strings: strings)
+        shown = true
       } else if let approval, let waiting = approval.question, !facts.readOnly {
         promptCard.show(
           waiting, deciding: approval.deciding != nil, failed: approval.failed, sent: approval.sent, strings: strings)
@@ -352,6 +387,12 @@
       // The card going takes the keyboard its field had (the message box
       // comes back), and any password or secret typed into it.
       if !shown { promptCard.forget() }
+      // An Always Allow asked about for an approval no longer shown (Stop,
+      // its time limit, answered elsewhere, another chat): the question goes.
+      if let alert = promptCard.confirming, approval?.confirming == nil || approval?.mcp?.requestId != approval?.confirming {
+        approval?.cancelAlways()
+        alert.dismiss(animated: true)
+      }
       guard promptCard.isHidden == shown else { return }
       let change = {
         self.promptCard.isHidden = !shown
@@ -376,9 +417,30 @@
       present(safari, animated: true) { done(true) }
     }
   
-    /// What VoiceOver says as a Hermes approval or question arrives.
+    /// Always Allow pressed on a Direct MCP approval: asked first, as on
+    /// Flutter's card, and sent only on the confirm.
+    private func confirmAlways(_ requestId: String) {
+      guard let approval, let mcp = approval.askAlways(requestId) else { return }
+      let alert = UIAlertController(
+        title: strings.directMcpApprovalAlwaysTitle,
+        message: strings.directMcpApprovalAlwaysMessage(serverName: mcp.serverName, toolName: mcp.toolName),
+        preferredStyle: .alert)
+      alert.addAction(UIAlertAction(title: strings.cancel, style: .cancel) { _ in approval.cancelAlways() })
+      alert.addAction(
+        UIAlertAction(title: strings.directMcpApprovalAllowAlways, style: .default) { _ in
+          Task { await approval.confirmAlways(requestId) }
+        })
+      promptCard.confirming = alert
+      chatOpened.add(alert)
+      presentOnTop(alert)
+    }
+
+    /// What VoiceOver says as a Hermes approval or question, or a Direct
+    /// MCP approval, arrives.
     private func announcement(_ arrived: ChatApprovalModel.Shown) -> String {
       switch arrived {
+      case .mcp(let mcp):
+        return "\(strings.directMcpApprovalTitle), \(mcp.serverName) · \(mcp.toolName)"
       case .approval(let approval):
         return "\(strings.hermesApprovalRequired), \(approval.summary.isEmpty ? strings.hermesApprovalFallback : approval.summary)"
       case .question(let question):
