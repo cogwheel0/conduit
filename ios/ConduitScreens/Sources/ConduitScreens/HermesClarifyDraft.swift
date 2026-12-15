@@ -2,7 +2,9 @@ import ConduitProtocol
 import Foundation
 
 /// What the person gave a Hermes clarify form's question: the choices
-/// picked, in the order picked, their own words as typed, and whether they
+/// picked, in the order picked, each as the value the services send for it
+/// (the core's `hermesClarifyBareChoice` of what Hermes wrote, so the
+/// "(Recommended)" label is already off, once), their own words as typed, and whether they
 /// skipped it. The core's `HermesClarifyDraft`, copied because Send follows
 /// every tap and keystroke, and held to it by the core's own cases
 /// (`packages/conduit_core/test/fixtures/hermes_clarify_answers.json`).
@@ -18,26 +20,18 @@ struct HermesClarifyDraft: Equatable {
     if skipped { return nil }
     let typed = text.trimmingCharacters(in: Self.whitespace)
     if multiSelect {
-      let values = choices.map(Self.bare) + (typed.isEmpty ? [] : [typed])
+      let values = choices + (typed.isEmpty ? [] : [typed])
       guard !values.isEmpty else { return nil }
       let encoder = JSONEncoder()
       encoder.outputFormatting = .withoutEscapingSlashes
       return (try? encoder.encode(values)).flatMap { String(data: $0, encoding: .utf8) }
     }
-    if let first = choices.first { return Self.bare(first) }
+    if let first = choices.first { return first }
     return typed.isEmpty ? nil : typed
   }
 
   /// Answered, or skipped on purpose.
   func settles(multiSelect: Bool) -> Bool { skipped || answer(multiSelect: multiSelect) != nil }
-
-  /// `choice` without the "(Recommended)" label Hermes adds to one.
-  static func bare(_ choice: String) -> String {
-    let trimmed = choice.trimmingCharacters(in: Self.whitespace)
-    let label = "(Recommended)"
-    guard trimmed.lowercased().hasSuffix(label.lowercased()) else { return trimmed }
-    return String(trimmed.dropLast(label.count)).trimmingCharacters(in: Self.whitespace)
-  }
 
   /// What Dart's `String.trim()` takes off, exactly: Unicode's White_Space
   /// and the byte-order mark. Foundation's `.whitespacesAndNewlines` lacks

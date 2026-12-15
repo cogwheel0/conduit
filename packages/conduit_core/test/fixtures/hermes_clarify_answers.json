@@ -696,6 +696,71 @@
         },
         "ready": false
       }
+    },
+    {
+      "name": "a choice labelled recommended twice loses the label once",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "Teal (Recommended) (Recommended)",
+            "Amber"
+          ],
+          "multiSelect": false,
+          "locked": false
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [
+            "Teal (Recommended) (Recommended)"
+          ],
+          "text": "",
+          "skipped": false
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": "Teal (Recommended)"
+        },
+        "settles": {
+          "q0": true
+        },
+        "ready": true
+      }
+    },
+    {
+      "name": "several choices, one labelled recommended twice",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "Teal (Recommended) (Recommended)",
+            "Amber"
+          ],
+          "multiSelect": true,
+          "locked": false
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [
+            "Teal (Recommended) (Recommended)",
+            "Amber"
+          ],
+          "text": "",
+          "skipped": false
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": "[\"Teal (Recommended)\",\"Amber\"]"
+        },
+        "settles": {
+          "q0": true
+        },
+        "ready": true
+      }
     }
   ]
 }

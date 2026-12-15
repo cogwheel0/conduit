@@ -46,18 +46,29 @@ final class HermesClarifyDraftTests: XCTestCase {
     let cases: [Case]
   }
 
+  /// A choice as Hermes wrote it, as the card is given it: the services
+  /// send the core's `hermesClarifyBareChoice` of it, which takes the
+  /// "(Recommended)" label off once, trimmed as Dart's `trim()` trims.
+  static func sent(_ choice: String) -> String {
+    let trimmed = choice.trimmingCharacters(in: HermesClarifyDraft.whitespace)
+    let label = "(Recommended)"
+    guard trimmed.lowercased().hasSuffix(label.lowercased()) else { return trimmed }
+    return String(trimmed.dropLast(label.count)).trimmingCharacters(in: HermesClarifyDraft.whitespace)
+  }
+
   func testTheCoresCasesHold() throws {
     let cases = try JSONDecoder().decode(File.self, from: Data(contentsOf: Self.fixture)).cases
-    XCTAssertEqual(cases.count, 21)
+    XCTAssertEqual(cases.count, 23)
     for testCase in cases {
       let name = testCase.name
       let questions = testCase.questions.map {
         ChatApprovalModel.ClarifyQuestion(
-          id: $0.id, text: $0.id, choices: $0.choices.map { .init(value: $0, label: $0, recommended: false) },
+          id: $0.id, text: $0.id,
+          choices: $0.choices.map { .init(value: Self.sent($0), label: $0, recommended: false) },
           multiSelect: $0.multiSelect, locked: $0.locked, lockedAnswer: nil)
       }
       let drafts = testCase.drafts.mapValues {
-        HermesClarifyDraft(choices: $0.choices, text: $0.text, skipped: $0.skipped)
+        HermesClarifyDraft(choices: $0.choices.map(Self.sent), text: $0.text, skipped: $0.skipped)
       }
       let answers = HermesClarifyDraft.answers(questions, drafts)
       let sent = Dictionary(uniqueKeysWithValues: answers.map { ($0.questionId, $0.answer) })

@@ -151,7 +151,7 @@ void main() {
         File('test/fixtures/hermes_clarify_answers.json').readAsStringSync(),
       ) as Map<String, dynamic>;
       final cases = (file['cases'] as List).cast<Map<String, dynamic>>();
-      check(cases).length.equals(21);
+      check(cases).length.equals(23);
       for (final testCase in cases) {
         final name = testCase['name'] as String;
         final questions = <HermesClarifyQuestion>[
