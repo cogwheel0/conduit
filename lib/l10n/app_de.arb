@@ -4750,6 +4750,8 @@
   "@hermesContextRateLimitedUntil": {"placeholders": {"time": {"type": "String", "example": "3:00 PM"}}},
   "hermesContextUsageLevel": "Verbrauch dieses Modells: {level}",
   "@hermesContextUsageLevel": {"placeholders": {"level": {"type": "String", "example": "medium"}}},
+  "hermesContextUsageMultiplier": "Dieses Modell verbraucht pro Anfrage etwa {multiplier} so viel vom Tarif wie {model}.",
+  "@hermesContextUsageMultiplier": {"placeholders": {"multiplier": {"type": "String", "example": "3×"}, "model": {"type": "String", "example": "Synthetic Small"}}},
   "hermesContextLevelFree": "kostenlos",
   "hermesContextLevelLow": "niedrig",
   "hermesContextLevelMedium": "mittel",

@@ -384,6 +384,16 @@ class _HermesContextUsageSheetState
     ];
   }
 
+  /// Hermes's multiplier as it writes it (`3×`, `0.4×`, `<0.1×`), in the
+  /// reader's digits.
+  static String _multiplier(BuildContext context, double value) {
+    final format = NumberFormat(
+      '0.#',
+      Localizations.localeOf(context).toString(),
+    );
+    return value < 0.1 ? '<${format.format(0.1)}×' : '${format.format(value)}×';
+  }
+
   List<Widget> _plan(
     BuildContext context,
     HermesContextReport report,
@@ -453,6 +463,20 @@ class _HermesContextUsageSheetState
               'medium' => l10n.hermesContextLevelMedium,
               _ => l10n.hermesContextLevelTopTier,
             }),
+            style: hint,
+          ),
+        )
+      else if ((plan?.usageMultiplier, plan?.usageBasis) case (
+        final multiplier?,
+        final basis?,
+      ))
+        Padding(
+          padding: const EdgeInsets.only(top: Spacing.xs),
+          child: Text(
+            l10n.hermesContextUsageMultiplier(
+              _multiplier(context, multiplier),
+              basis,
+            ),
             style: hint,
           ),
         ),

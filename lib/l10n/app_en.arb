@@ -10842,6 +10842,20 @@
       }
     }
   },
+  "hermesContextUsageMultiplier": "This model draws about {multiplier} as much of the plan per request as {model}.",
+  "@hermesContextUsageMultiplier": {
+    "description": "How much of the plan a request on the chat's model draws, against the model Hermes compares every model with. Shown where hermesContextUsageLevel was, for newer Hermes servers.",
+    "placeholders": {
+      "multiplier": {
+        "type": "String",
+        "example": "3×"
+      },
+      "model": {
+        "type": "String",
+        "example": "Synthetic Small"
+      }
+    }
+  },
   "hermesContextLevelFree": "free",
   "@hermesContextLevelFree": {
     "description": "Usage level of a model that is free on the plan."
