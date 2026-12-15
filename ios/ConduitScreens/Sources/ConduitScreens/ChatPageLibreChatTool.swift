@@ -11,9 +11,10 @@
   /// arguments, typed on a sheet the page shows) and Respond (what the tool
   /// returns instead, typed here, with Send Response and Cancel). A call only
   /// Respond may answer opens with its field. What the card holds scrolls in
-  /// a window when the room is short; the buttons, with the field and what
-  /// went wrong, join it when the room cannot show the title and the
-  /// question whole above them.
+  /// a window when the room is short, the field at its end, kept in view
+  /// while it is open or typed in (as the keyboard shrinks the window); the
+  /// buttons, with what went wrong, join it when the room cannot show the
+  /// title and the question whole above them.
   final class ChatLibreChatToolView: UIView, UITextFieldDelegate {
     /// The request, a decision, and its text: what to send.
     var onDecide: ((String, String, String?) -> Void)?
@@ -46,10 +47,15 @@
     private lazy var buttons = PromptButtons([approve, reject, edit, respond, cancel, sendResponse])
     private var windowHeight: NSLayoutConstraint!
     private var windowAtLeast: NSLayoutConstraint!
-    /// The buttons, the field and what went wrong scroll in the window.
+    /// The buttons and what went wrong scroll in the window.
     private var outsideInWindow = false
     /// Respond's field is open in place of the decisions.
     private var responding = false
+    /// The field is typed in.
+    private var typingResponse = false
+    /// What the field was last brought into view for: again only when one
+    /// of these changes, so the person's own scrolling otherwise stays.
+    private var keptInView: (height: CGFloat, requestId: String, outside: Bool)?
     private var shown: (tool: ChatApprovalModel.LibreChatTool, deciding: Bool, failed: Bool, strings: ConduitStrings)?
     /// The decision pressed for the request shown, whose button shows it
     /// working while the answer is out.
@@ -72,8 +78,11 @@
       body.axis = .vertical
       body.spacing = 4
       body.translatesAutoresizingMaskIntoConstraints = false
-      for view in [title, line, arguments] { body.addArrangedSubview(view) }
+      // The field never moves while typed in (a field moved out of its
+      // window loses the keyboard): it is the window's last part.
+      for view in [title, line, arguments, response] { body.addArrangedSubview(view) }
       body.setCustomSpacing(8, after: line)
+      body.setCustomSpacing(8, after: arguments)
       scrollWindow.addSubview(body)
       scrollWindow.onHeight = { [weak self] in self?.setNeedsLayout() }
       response.font = .preferredFont(forTextStyle: .body)
@@ -97,7 +106,7 @@
       column.axis = .vertical
       column.spacing = 4
       column.translatesAutoresizingMaskIntoConstraints = false
-      for view in [scrollWindow, problem, response, buttons] { column.addArrangedSubview(view) }
+      for view in [scrollWindow, problem, buttons] { column.addArrangedSubview(view) }
       addSubview(column)
       windowHeight = scrollWindow.heightAnchor.constraint(equalToConstant: 0)
       windowHeight.priority = UILayoutPriority(700)
@@ -129,6 +138,7 @@
         let again = tool.again?.choice == "respond" ? tool.again?.text : nil
         responding = again != nil || tool.decisions == ["respond"]
         response.text = again ?? ""
+        keptInView = nil
       }
       shown = (tool, deciding, failed, strings)
       title.text = strings.hermesApprovalRequired
@@ -197,6 +207,7 @@
     private func respondTapped() {
       guard let shown, !shown.deciding else { return }
       responding = true
+      keptInView = nil
       refreshButtons()
       response.becomeFirstResponder()
     }
@@ -218,11 +229,13 @@
     }
 
     func textFieldDidBeginEditing(_ textField: UITextField) {
+      typingResponse = true
       onTyping?(true)
       setNeedsLayout()
     }
 
     func textFieldDidEndEditing(_ textField: UITextField) {
+      typingResponse = false
       onTyping?(false)
       setNeedsLayout()
     }
@@ -246,17 +259,14 @@
         scrollWindow.layoutIfNeeded()
         body.layoutIfNeeded()
       }
-      // The buttons, with the field and what went wrong, join the window when
-      // the room cannot show the title and the question whole above them:
-      // decided from sizes that do not depend on where they are now.
+      // The buttons, with what went wrong, join the window when the room
+      // cannot show the title and the question whole above them: decided
+      // from sizes that do not depend on where they are now.
       guard !isHidden, shown != nil else { return }
       let width = column.bounds.width
       let unbounded = CGSize(width: width, height: .greatestFiniteMagnitude)
       var outside = 0.0
       if !problem.isHidden { outside += problem.sizeThatFits(unbounded).height + column.spacing }
-      if !response.isHidden {
-        outside += max(44, response.systemLayoutSizeFitting(unbounded).height) + column.spacing
-      }
       let firstRow = title.sizeThatFits(unbounded).height + body.spacing + line.sizeThatFits(unbounded).height
       buttons.layoutIfNeeded()
       let rows = buttons.systemLayoutSizeFitting(
@@ -268,22 +278,39 @@
         wanted != outsideInWindow
       {
         outsideInWindow = wanted
-        let typing = response.isFirstResponder
-        for view in [problem, response, buttons] as [UIView] { view.removeFromSuperview() }
+        for view in [problem, buttons] as [UIView] { view.removeFromSuperview() }
         let target = wanted ? body : column
-        for view in [problem, response, buttons] as [UIView] { target.addArrangedSubview(view) }
-        if wanted {
-          body.setCustomSpacing(8, after: arguments)
-          DispatchQueue.main.async { [weak self] in self?.scrollWindow.flashScrollIndicators() }
-        }
-        // Moving the field lets its keyboard go: it takes it back.
-        if typing { response.becomeFirstResponder() }
+        for view in [problem, buttons] as [UIView] { target.addArrangedSubview(view) }
+        if wanted { DispatchQueue.main.async { [weak self] in self?.scrollWindow.flashScrollIndicators() } }
         setNeedsLayout()
+        super.layoutSubviews()
+        scrollWindow.layoutIfNeeded()
+        body.layoutIfNeeded()
       }
-      // The field, while typed in, is in sight in the window.
-      if outsideInWindow, response.isFirstResponder {
-        scrollWindow.scrollRectToVisible(response.convert(response.bounds, to: scrollWindow), animated: false)
+      keepResponseInView()
+    }
+
+    /// The open field in view, with Send Response below it when both fit:
+    /// always while it is typed in (the keyboard shrinks the window), else
+    /// once each time the window, the request or the buttons' place change.
+    private func keepResponseInView() {
+      guard responding, !response.isHidden, let requestId = shown?.tool.requestId else { return }
+      let window = scrollWindow.bounds.height
+      guard window > 0 else { return }
+      let now = (height: window, requestId: requestId, outside: outsideInWindow)
+      let changed = keptInView.map { $0.height != now.height || $0.requestId != now.requestId || $0.outside != now.outside } ?? true
+      guard typingResponse || changed else { return }
+      keptInView = now
+      let field = response.convert(response.bounds, to: body)
+      var target = field
+      if outsideInWindow {
+        let below = buttons.convert(buttons.bounds, to: body)
+        if below.maxY - field.minY <= window { target = field.union(below) }
       }
+      let offset = scrollWindow.contentOffset.y
+      guard target.maxY > offset + window || target.minY < offset else { return }
+      let fits = body.bounds.height
+      scrollWindow.contentOffset.y = min(max(0, target.maxY - window), max(0, fits - window))
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
@@ -337,9 +364,7 @@
         title: strings.send, primaryAction: UIAction { [weak self] _ in self?.sent() })
       navigationItem.rightBarButtonItem?.style = .done
       // JSON as typed: no curly quotes, dashes or capitals put in.
-      textView.font = UIFontMetrics(forTextStyle: .body).scaledFont(
-        for: .monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular))
-      textView.adjustsFontForContentSizeCategory = true
+      sizeText()
       textView.autocapitalizationType = .none
       textView.autocorrectionType = .no
       textView.spellCheckingType = .no
@@ -367,6 +392,18 @@
         // Above the keyboard, so what is typed stays in sight.
         stack.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -8),
       ])
+    }
+
+    /// The card's own monospace size for arguments (the footnote style at
+    /// the text size), so the editor reads as the card does at any size.
+    private func sizeText() {
+      let footnote = UIFont.preferredFont(forTextStyle: .footnote)
+      textView.font = .monospacedSystemFont(ofSize: footnote.pointSize, weight: .regular)
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      if previous?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory { sizeText() }
     }
 
     override func viewDidAppear(_ animated: Bool) {

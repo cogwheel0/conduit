@@ -146,12 +146,14 @@ enum PromptButtonRows {
     private var packed: [[Int]] = []
     private var measured: (width: CGFloat, titles: [String], size: UIContentSizeCategory)?
     private var scales: [ObjectIdentifier: Double] = [:]
+    /// Each button at least its title's one-line width (or the row's, when
+    /// wider), so a row never squeezes a title that fits it.
+    private var floors: [ObjectIdentifier: NSLayoutConstraint] = [:]
 
     init(_ buttons: [UIButton]) {
       self.buttons = buttons
       super.init(frame: .zero)
       for button in buttons {
-        button.configuration?.titleLineBreakMode = .byWordWrapping
         button.configuration?.contentInsets = Self.insets
         button.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
           [weak self, weak button] in
@@ -235,6 +237,21 @@ enum PromptButtonRows {
         let id = ObjectIdentifier(buttons[index])
         scales[id] = scale
         buttons[index].setNeedsUpdateConfiguration()
+        let oneLine = Double((titles[place] as NSString).size(withAttributes: [.font: Self.titleFont(scale: scale)]).width)
+          .rounded(.up) + insets
+        // Only a title wider than a whole row, even shrunk, wraps: a wrapping
+        // title's own width follows its button's, so a row it fits could
+        // squeeze it and break a word.
+        let wraps = oneLine > Double(bounds.width)
+        let mode: NSLineBreakMode = wraps ? .byWordWrapping : .byTruncatingTail
+        if buttons[index].configuration?.titleLineBreakMode != mode {
+          buttons[index].configuration?.titleLineBreakMode = mode
+        }
+        let floor = floors[id] ?? buttons[index].widthAnchor.constraint(greaterThanOrEqualToConstant: 0)
+        floor.priority = UILayoutPriority(999)
+        floor.constant = CGFloat(min(oneLine, Double(bounds.width)))
+        floor.isActive = true
+        floors[id] = floor
       }
       let packing = layout.rows.map { $0.map { shown[$0] } }
       guard packing != packed else { return }
