@@ -4,8 +4,8 @@ import Foundation
 /// The question or approval Open WebUI waits on in the chat the page shows
 /// (`chatPrompts.*`): read once the page's subscription names the chat, then
 /// taken from `chatPrompts.changed`. The page draws a tool's approval, a
-/// confirmation and questions; for an MCP server's form, which the phone does
-/// not take today, it steps aside to Flutter's page.
+/// confirmation, questions and an MCP server's form; for a kind it does not
+/// know, it steps aside to Flutter's page.
 ///
 /// A prompt belongs to its chat and account. A decision or an answer is sent
 /// for the prompt shown when it was pressed, once: a second press while one
@@ -69,7 +69,8 @@ public final class ChatPromptModel {
     switch prompt.kind {
     case .toolApproval, .confirmation: return .card(prompt)
     case .askUser: return prompt.questions.isEmpty ? .standardPage : .card(prompt)
-    case .elicitation, .unknown: return .standardPage
+    case .elicitation: return prompt.elicitation == nil ? .standardPage : .card(prompt)
+    case .unknown: return .standardPage
     }
   }
 

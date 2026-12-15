@@ -44,7 +44,7 @@ final class ChatPromptModelTests: XCTestCase {
     XCTAssertEqual(model.shown, .none)
   }
 
-  func testQuestionsAreDrawnHereAndAFormIsLeftToTheStandardPageOnceEach() async {
+  func testQuestionsAndFormsAreDrawnHereAndAnUnknownKindIsLeftToTheStandardPageOnceEach() async {
     let questions = ChatPromptDto(
       id: "live:3", chatId: "chat-greenhouse", kind: .askUser,
       questions: [ChatPromptQuestionDto(id: "when", header: "Watering", question: "When?")])
@@ -53,9 +53,30 @@ final class ChatPromptModelTests: XCTestCase {
     XCTAssertEqual(model.takeArrival(), .card(questions))
     XCTAssertEqual(model.takeArrival(), .none)
 
-    // An MCP server's form, which the phone does not take today.
-    let form = ChatPromptDto(id: "live:4", chatId: "chat-greenhouse", kind: .elicitation, title: "Garden log")
-    changed(form)
+    // An MCP server's form in each of its shapes, and one waiting for its
+    // connection: drawn here, each arriving once.
+    let fields = [ChatElicitationFieldDto(name: "bed", title: "Bed", kind: .text)]
+    for (index, elicitation) in [
+      ChatElicitationDto(fields: fields),
+      ChatElicitationDto(url: "https://garden.example/log"),
+      ChatElicitationDto(supported: false),
+    ].enumerated() {
+      let form = ChatPromptDto(
+        id: "live:form-\(index)", chatId: "chat-greenhouse", kind: .elicitation, title: "Garden log",
+        elicitation: elicitation)
+      changed(form)
+      XCTAssertEqual(model.takeArrival(), .card(form))
+      XCTAssertEqual(model.takeArrival(), .none)
+    }
+    let paused = ChatPromptDto(
+      id: "live:form-0", chatId: "chat-greenhouse", kind: .elicitation, title: "Garden log",
+      elicitation: ChatElicitationDto(fields: fields), reconnecting: true)
+    changed(paused)
+    XCTAssertEqual(model.shown, .card(paused))
+
+    // A kind this build does not know.
+    let unknown = ChatPromptDto(id: "live:9", chatId: "chat-greenhouse", kind: .unknown("survey"))
+    changed(unknown)
     XCTAssertEqual(model.takeArrival(), .standardPage)
     XCTAssertEqual(model.takeArrival(), .none)
   }
