@@ -135,47 +135,12 @@ void main() {
   });
 
   group('clarify answers', () {
-    final questions = hermesClarifyQuestions(
-      _questions,
-      answers: {'q2': 'already said'},
-    );
-
-    test('send bare choices, arrays for multi-select, and skip locks', () {
-      final answers = hermesClarifyAnswers(questions, {
-        'q0': const HermesClarifyDraft(choices: ['Teal (Recommended)']),
-        'q1': const HermesClarifyDraft(
-          choices: ['Small', 'Large'],
-          text: 'Huge',
-        ),
-        'q2': const HermesClarifyDraft(text: 'ignored: it is locked'),
-      });
-
-      check(answers).deepEquals({
-        'q0': 'Teal',
-        'q1': '["Small","Large","Huge"]',
-      });
+    test('a whole form is sent as Hermes takes it', () {
+      final answers = <String, String?>{'q0': 'Teal', 'q1': null};
       check(hermesClarifySubmission(answers)).deepEquals({
         'answers': answers,
         'outcome': 'submitted',
       });
-    });
-
-    test('a skipped or empty question is null', () {
-      final answers = hermesClarifyAnswers(questions, {
-        'q0': const HermesClarifyDraft(choices: ['Amber'], skipped: true),
-      });
-
-      check(answers).deepEquals({'q0': null, 'q1': null});
-    });
-
-    test('typed words answer a single-select question', () {
-      const draft = HermesClarifyDraft(text: '  Violet  ');
-
-      check(draft.answerFor(questions[0])).equals('Violet');
-      check(draft.settles(questions[0])).isTrue();
-      check(const HermesClarifyDraft().settles(questions[0])).isFalse();
-      check(const HermesClarifyDraft(skipped: true).settles(questions[0]))
-          .isTrue();
     });
 
     // The rule the native iPhone page copies for its Hermes question card
@@ -186,7 +151,7 @@ void main() {
         File('test/fixtures/hermes_clarify_answers.json').readAsStringSync(),
       ) as Map<String, dynamic>;
       final cases = (file['cases'] as List).cast<Map<String, dynamic>>();
-      check(cases).length.equals(19);
+      check(cases).length.equals(21);
       for (final testCase in cases) {
         final name = testCase['name'] as String;
         final questions = <HermesClarifyQuestion>[

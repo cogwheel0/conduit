@@ -48,7 +48,7 @@ final class HermesClarifyDraftTests: XCTestCase {
 
   func testTheCoresCasesHold() throws {
     let cases = try JSONDecoder().decode(File.self, from: Data(contentsOf: Self.fixture)).cases
-    XCTAssertEqual(cases.count, 19)
+    XCTAssertEqual(cases.count, 21)
     for testCase in cases {
       let name = testCase.name
       let questions = testCase.questions.map {

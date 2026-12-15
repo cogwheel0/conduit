@@ -585,6 +585,117 @@
         },
         "ready": true
       }
+    },
+    {
+      "name": "a form: a bare choice, several as an array with own words, a locked question left out",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "Teal (Recommended)",
+            "Amber"
+          ],
+          "multiSelect": false,
+          "locked": false
+        },
+        {
+          "id": "q1",
+          "choices": [
+            "Small",
+            "Large"
+          ],
+          "multiSelect": true,
+          "locked": false
+        },
+        {
+          "id": "q2",
+          "choices": [],
+          "multiSelect": false,
+          "locked": true
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [
+            "Teal (Recommended)"
+          ],
+          "text": "",
+          "skipped": false
+        },
+        "q1": {
+          "choices": [
+            "Small",
+            "Large"
+          ],
+          "text": "Huge",
+          "skipped": false
+        },
+        "q2": {
+          "choices": [],
+          "text": "ignored: it is locked",
+          "skipped": false
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": "Teal",
+          "q1": "[\"Small\",\"Large\",\"Huge\"]"
+        },
+        "settles": {
+          "q0": true,
+          "q1": true
+        },
+        "ready": true
+      }
+    },
+    {
+      "name": "a form: one question skipped, one left empty",
+      "questions": [
+        {
+          "id": "q0",
+          "choices": [
+            "Teal (Recommended)",
+            "Amber"
+          ],
+          "multiSelect": false,
+          "locked": false
+        },
+        {
+          "id": "q1",
+          "choices": [
+            "Small",
+            "Large"
+          ],
+          "multiSelect": true,
+          "locked": false
+        },
+        {
+          "id": "q2",
+          "choices": [],
+          "multiSelect": false,
+          "locked": true
+        }
+      ],
+      "drafts": {
+        "q0": {
+          "choices": [
+            "Amber"
+          ],
+          "text": "",
+          "skipped": true
+        }
+      },
+      "expected": {
+        "answers": {
+          "q0": null,
+          "q1": null
+        },
+        "settles": {
+          "q0": true,
+          "q1": false
+        },
+        "ready": false
+      }
     }
   ]
 }
