@@ -15,6 +15,7 @@ final class HermesPendingApproval {
     this.cost,
     this.summary,
     this.kind,
+    this.access,
     this.executionGeneration,
     this.storedSessionId,
     this.restoredDesktopDecision = false,
@@ -32,6 +33,9 @@ final class HermesPendingApproval {
   /// A sandbox's request for a folder (`access`) or a site (`network`),
   /// which [summary] names; null for a command.
   final String? kind;
+
+  /// A folder's access: `read` or `read_write`.
+  final String? access;
   final HermesApprovalCost? cost;
 
   /// A visible card already being answered cannot be answered again.
@@ -149,21 +153,31 @@ HermesPendingApproval? pendingHermesApprovalOf(
     approval['summary'] is String ? approval['summary'] as String : null,
     approval['cost'],
   );
+  final kind = switch (approval['approvalKind']) {
+    'access' || 'network' => approval['approvalKind'] as String,
+    _ => null,
+  };
   return HermesPendingApproval._(
     messageId: message.id,
     approvalId: approvalId,
     runId: runId,
     resolving: resolving,
     summary: shown.summary,
-    kind: switch (approval['approvalKind']) {
-      'access' || 'network' => approval['approvalKind'] as String,
+    kind: kind,
+    access: switch (approval['access']) {
+      'read' || 'read_write' => approval['access'] as String,
       _ => null,
     },
     cost: shown.cost,
-    choices: hermesApprovalChoices(
-      approval['choices'],
-      overLimit: shown.cost?.overLimit == true,
-    ),
+    choices: [
+      for (final choice in hermesApprovalChoices(
+        approval['choices'],
+        overLimit: shown.cost?.overLimit == true,
+      ))
+        // A folder or site is allowed until the sandbox is switched off, or
+        // always: Hermes Desktop offers no session answer for it.
+        if (kind == null || choice != 'session') choice,
+    ],
     executionGeneration: approval['executionGeneration'] is int
         ? approval['executionGeneration'] as int
         : null,

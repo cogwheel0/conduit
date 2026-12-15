@@ -1,8 +1,11 @@
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show pendingHermesApprovalOf;
 import 'package:conduit_core/features/hermes/models/hermes_approval_cost.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 // Sentences as Hermes v0.23.0 writes them (`tools/mcp_tool_costs.py`,
@@ -247,11 +250,16 @@ void main() {
             'access': 'read_write',
             'risk': 'Hermes could change these files.',
           },
-          '/srv/demo-notes\nHermes could change these files.',
+          '/srv/demo-notes\n\nHermes could change these files.',
           ('access', '/srv/demo-notes', 'read_write'),
         ),
         (
-          {'kind': 'network', 'host': 'tides.example', 'label': 'Demo Tides'},
+          // Upstream's labels name the host themselves.
+          {
+            'kind': 'network',
+            'host': 'tides.example',
+            'label': 'Demo Tides (tides.example)',
+          },
           'Demo Tides (tides.example)',
           ('network', 'tides.example', null),
         ),
@@ -280,6 +288,7 @@ void main() {
         'kind': 'access',
         'path': '/srv/demo-notes',
         'access': 'read',
+        'risk': 'Hermes could read these files.',
       };
       final message = applyHermesRunEventForTest(
         ChatMessage(
@@ -296,10 +305,47 @@ void main() {
         runId: 'runtime-1',
       );
       final approval = message.metadata![kHermesApprovalMeta] as Map;
-      check(approval['summary']).equals('/srv/demo-notes');
+      // The risk stays its own paragraph through the sanitizer.
+      check(approval['summary'])
+          .equals('/srv/demo-notes\n\nHermes could read these files.');
       check(approval['approvalKind']).equals('access');
       check(approval['subject']).equals('/srv/demo-notes');
       check(approval['access']).equals('read');
+    });
+
+    // Once lasts until the sandbox is switched off and Always saves the
+    // rule (server_requests.py's contract); there is no session answer.
+    test('offers no session answer, and keeps its access', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      for (final (kind, choices) in [
+        ('access', ['once', 'always', 'deny']),
+        (null, ['once', 'session', 'always', 'deny']),
+      ]) {
+        final message = ChatMessage(
+          id: 'restored-1',
+          role: 'assistant',
+          content: '',
+          timestamp: DateTime.utc(2030),
+          metadata: {
+            'transport': kHermesTransport,
+            'restoredDesktopDecision': true,
+            kHermesApprovalMeta: {
+              'state': 'pending',
+              'approvalId': 'srq-folder',
+              'runId': 'runtime-1',
+              'storedSessionId': 'stored-1',
+              'summary': '/srv/demo-notes',
+              'choices': ['once', 'session', 'always', 'deny'],
+              'approvalKind': ?kind,
+              if (kind != null) 'access': 'read_write',
+            },
+          },
+        );
+        final pending = pendingHermesApprovalOf(container, message)!;
+        check(because: '$kind', pending.choices).deepEquals(choices);
+        check(pending.access).equals(kind == null ? null : 'read_write');
+      }
     });
   });
 }

@@ -128,7 +128,8 @@ final class HermesApprovalRequested extends HermesRunEvent {
 
 /// An approval's text for its card: the command, else its description. A
 /// folder or site request has neither: it is named by its path, or by its
-/// site's label and host, with Hermes's one-line `risk` under it.
+/// site's label (else its host), as Hermes Desktop names it, with Hermes's
+/// one-line `risk` as a paragraph under it.
 String hermesApprovalSummary(Map<Object?, Object?> payload) {
   String text(Object? value) => value is String ? value.trim() : '';
   final command = text(payload['command']);
@@ -137,12 +138,12 @@ String hermesApprovalSummary(Map<Object?, Object?> payload) {
   if (target == null) return text(payload['description']);
   final label = text(payload['label']);
   final risk = text(payload['risk']);
+  // A paragraph: the approval's sanitizer keeps it apart, where it folds a
+  // single line break.
   return [
-    label.isEmpty || label == target.subject
-        ? target.subject
-        : '$label (${target.subject})',
+    if (target.kind == 'network' && label.isNotEmpty) label else target.subject,
     if (risk.isNotEmpty) risk,
-  ].join('\n');
+  ].join('\n\n');
 }
 
 /// An approval or clarify prompt was answered, timed out, or was withdrawn.

@@ -23,6 +23,7 @@ class HermesApprovalCard extends StatelessWidget {
     required this.onDecision,
     this.summary,
     this.kind,
+    this.access,
     this.choices = const <String>[],
     this.onChoice,
     this.cost,
@@ -34,6 +35,9 @@ class HermesApprovalCard extends StatelessWidget {
   /// A sandbox's request for a folder (`access`) or a site (`network`),
   /// which [summary] names; null for a command.
   final String? kind;
+
+  /// A folder's access: `read` or `read_write`.
+  final String? access;
   final void Function(bool approved) onDecision;
   final List<String> choices;
   final void Function(String choice)? onChoice;
@@ -81,11 +85,27 @@ class HermesApprovalCard extends StatelessWidget {
           ),
           const SizedBox(height: Spacing.xs),
           Text(
-            summary ?? l10n.hermesApprovalFallback,
+            [
+              summary ?? l10n.hermesApprovalFallback,
+              if (access == 'read') l10n.hermesApprovalAccessReadOnly,
+              if (access == 'read_write') l10n.hermesApprovalAccessReadWrite,
+            ].join('\n'),
             style: AppTypography.bodySmallStyle.copyWith(
               color: theme.textSecondary,
             ),
           ),
+          // A sandbox's folder or site: Always Allow saves it for good.
+          if (kind != null && offered.contains('always')) ...[
+            const SizedBox(height: Spacing.xs),
+            Text(
+              kind == 'network'
+                  ? l10n.hermesApprovalAlwaysSiteNote
+                  : l10n.hermesApprovalAlwaysFolderNote,
+              style: AppTypography.bodySmallStyle.copyWith(
+                color: theme.textSecondary,
+              ),
+            ),
+          ],
           if (cost case final cost? when cost.hasDetails) ...[
             const SizedBox(height: Spacing.sm),
             HermesApprovalCostChips(cost: cost),
@@ -110,6 +130,8 @@ class HermesApprovalCard extends StatelessWidget {
                 for (final choice in offered)
                   ConduitButton(
                     text: switch (choice) {
+                      'once' when kind != null =>
+                        l10n.hermesApprovalAllowUntilSandboxOff,
                       'once' => l10n.hermesApprovalAllowOnce,
                       'session' => l10n.hermesApprovalAllowSession,
                       'always' => l10n.hermesApprovalAlwaysAllow,
