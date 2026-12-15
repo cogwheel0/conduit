@@ -1,3 +1,28 @@
+import Foundation
+
+/// Where an MCP form card's heading and the server's words sit when the room
+/// is short: above the window with the fields (`fields`), the words in the
+/// window (`message`), or both in it (`all`). Decided from sizes alone, never
+/// from where they sit now, so the same sizes always give the same answer
+/// and the card settles.
+enum PromptFormTiers {
+  enum Tier: CaseIterable, Equatable { case fields, message, all }
+
+  /// `room`: the height the card gives the heading, the words and the window
+  /// together (the window's bottom in its column), however they sit now.
+  /// `heading`, `message`: their heights at the card's width, `message` 0
+  /// when there are none. `must`: what the window must show whole (the
+  /// first field, or the one typed in). `gap`: the column's spacing. Nil when
+  /// there is nothing to decide from: nothing laid out yet.
+  static func tier(room: Double, heading: Double, message: Double, must: Double, gap: Double) -> Tier? {
+    guard room > 0, heading > 0, message >= 0, must >= 0, gap >= 0 else { return nil }
+    let words = message > 0 ? message + gap : 0
+    if room + 0.5 >= heading + gap + words + must { return .fields }
+    if room + 0.5 >= heading + gap + must { return .message }
+    return .all
+  }
+}
+
 #if os(iOS)
   import ConduitProtocol
   import ConduitStrings
@@ -43,8 +68,12 @@
     /// What gives way when the room is short: first the fields scroll; then
     /// the server's words scroll with them, so the window keeps one whole
     /// field; then the heading too, with the line and buttons always below.
-    private enum Tier { case fields, message, all }
+    private typealias Tier = PromptFormTiers.Tier
     private var tier = Tier.fields
+    /// The tier changed in this layout cycle: it changes at most once a
+    /// cycle, whatever the sizes say, so a layout can never keep moving the
+    /// heading back and forth.
+    private var tierChangedThisCycle = false
     private var startedFor: (tier: Tier, height: CGFloat, activeField: String?)?
 
     private var prompt: ChatPromptDto?
@@ -456,27 +485,31 @@
       body.layoutIfNeeded()
       let fits = body.bounds.height
       if scrollHeight.constant != fits {
+        // The card changes height with it: it is laid out again at its new
+        // size in this same cycle, and the room is measured then.
         scrollHeight.constant = fits
         super.layoutSubviews()
-        scroll.layoutIfNeeded()
-        body.layoutIfNeeded()
+        setNeedsLayout()
+        return
       }
+      // Nothing to place while hidden, before a form is shown, or before the
+      // card has a size.
+      guard !isHidden, prompt != nil, column.bounds.height > 0 else { return }
       let gap = column.spacing
+      let unbounded = CGSize(width: width, height: .greatestFiniteMagnitude)
       let messageShown = !(message.text ?? "").isEmpty
-      var room = scroll.bounds.height
-      if tier != .fields, messageShown { room += message.bounds.height + gap }
-      if tier == .all { room += heading.bounds.height + gap }
-      let headingHeight = heading.bounds.height
-      let messageHeight =
-        messageShown ? message.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height + gap : 0
       // What the window must hold whole: the field typed in, else the first.
       let activeBlock = blocks.first { $0.name == activeName }?.view
       let first = body.arrangedSubviews.first { $0 !== heading && $0 !== message }
-      let must = min(fits, (activeBlock ?? first)?.bounds.height ?? fits)
-      let wanted: Tier =
-        room + 0.5 >= headingHeight + gap + messageHeight + must
-        ? .fields : room + 0.5 >= headingHeight + gap + must ? .message : .all
-      if wanted != tier {
+      let wanted = PromptFormTiers.tier(
+        room: scroll.frame.maxY,
+        heading: heading.sizeThatFits(unbounded).height,
+        message: messageShown ? message.sizeThatFits(unbounded).height : 0,
+        must: min(fits, (activeBlock ?? first)?.bounds.height ?? fits),
+        gap: gap)
+      if let wanted, wanted != tier, !tierChangedThisCycle {
+        tierChangedThisCycle = true
+        DispatchQueue.main.async { [weak self] in self?.tierChangedThisCycle = false }
         hold(wanted)
         return
       }

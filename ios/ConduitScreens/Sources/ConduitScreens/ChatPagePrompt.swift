@@ -92,6 +92,7 @@
       decision.spacing = 4
       questions.onAnswer = { [weak self] id, answers in self?.onAnswer?(id, answers) }
       questions.onDecline = { [weak self] id in self?.onDecide?(id, false) }
+      form.isHidden = true
       let column = UIStackView(arrangedSubviews: [decision, questions, form, hermes])
       column.axis = .vertical
       column.translatesAutoresizingMaskIntoConstraints = false
