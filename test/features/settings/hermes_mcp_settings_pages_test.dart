@@ -315,6 +315,39 @@ void main() {
     await rig.change(hermesMcpRowId('catalog-add', name));
   }
 
+  // Hermes 1.0 removed its catalog: the page showed an empty catalog whose
+  // install Hermes refuses. Adding a server by hand stays.
+  testWidgets('a Hermes without a catalog offers no Add from Catalog', (
+    tester,
+  ) async {
+    for (final (dashboard, offered) in [
+      (<Map<String, Object?>>[], false),
+      (
+        <Map<String, Object?>>[
+          {'name': 'tide-tables', 'installed': true},
+        ],
+        true,
+      ),
+    ]) {
+      final hermes = _Hermes(dashboardCatalog: dashboard);
+      addTearDown(hermes.dispose);
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [hermesApiServiceProvider.overrideWithValue(hermes.service)],
+      );
+      addTearDown(container.dispose);
+      final rig = _Rig(tester, container);
+      await rig.open(hermesMcpPageId);
+
+      final ids = rig.rows(hermesMcpPageId).map((row) => row.id);
+      check(ids).contains(hermesMcpAddPageId);
+      check(
+        because: '$dashboard',
+        ids.contains(hermesMcpCatalogPageId),
+      ).equals(offered);
+    }
+  });
+
   // A catalog server was added with its name only, so one that needs keys
   // was refused, or added without them.
   testWidgets('asks for what a catalog server needs and adds it with that', (

@@ -143,7 +143,11 @@ final class _HermesDesktopAdministration {
   /// catalog says what each one asks for and whose install takes those
   /// values. The gateway's catalog does neither: read from it, an entry that
   /// asks for anything cannot be added from the app.
-  Future<List<HermesMcpCatalogEntry>> mcpCatalog() async {
+  ///
+  /// Null when this Hermes has no catalog: 1.0 removed it, and its reads
+  /// answer no entries at all, where an older one lists every server it
+  /// bundles, added or not.
+  Future<List<HermesMcpCatalogEntry>?> mcpCatalog() async {
     Object? rows;
     try {
       rows = _owner._object(
@@ -161,6 +165,7 @@ final class _HermesDesktopAdministration {
       rows = (await mcpRequest('mcp.catalog'))['servers'];
     }
     if (rows is! List) return const [];
+    if (rows.isEmpty) return null;
     return rows
         .whereType<Map>()
         .map(

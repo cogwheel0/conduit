@@ -54,6 +54,7 @@ final class HermesMcpState {
     this.busy = const {},
     this.supportsCredentialUpdate = false,
     this.notice,
+    this.catalogRemoved = false,
   });
 
   /// Null while they are read.
@@ -65,6 +66,9 @@ final class HermesMcpState {
   final Set<String> busy;
   final bool supportsCredentialUpdate;
   final String? notice;
+
+  /// This Hermes has no catalog (1.0 removed it): none is offered.
+  final bool catalogRemoved;
 
   HermesMcpServer? server(String name) =>
       servers?.where((server) => server.name == name).firstOrNull;
@@ -131,12 +135,13 @@ NativeSheetDetailConfig buildHermesMcpPage(
             sfSymbol: 'plus.circle',
             accent: true,
           ),
-          NativeSheetItemConfig(
-            id: hermesMcpCatalogPageId,
-            title: l10n.hermesMcpAddFromCatalog,
-            sfSymbol: 'sparkles',
-            accent: true,
-          ),
+          if (!state.catalogRemoved)
+            NativeSheetItemConfig(
+              id: hermesMcpCatalogPageId,
+              title: l10n.hermesMcpAddFromCatalog,
+              sfSymbol: 'sparkles',
+              accent: true,
+            ),
         ],
       ),
       if (state.failed)
@@ -602,6 +607,7 @@ class HermesMcpSettingsPages extends SettingsPageModule {
   String? _notice;
   List<HermesMcpCatalogEntry>? _catalog;
   bool _catalogFailed = false;
+  bool _catalogRemoved = false;
 
   /// The Hermes connection the lists above were read from.
   String? _readFor;
@@ -657,6 +663,7 @@ class HermesMcpSettingsPages extends SettingsPageModule {
     busy: Set.of(_busy),
     supportsCredentialUpdate: _service?.supportsMcpCredentialUpdate ?? false,
     notice: _notice,
+    catalogRemoved: _catalogRemoved,
   );
 
   /// Another connection in use since the lists were read: they are its
@@ -673,6 +680,7 @@ class HermesMcpSettingsPages extends SettingsPageModule {
     _testResults.clear();
     _catalog = null;
     _catalogFailed = false;
+    _catalogRemoved = false;
     // The last connection's actions mark its servers, not this one's by
     // the same names.
     _testing.clear();
@@ -769,7 +777,8 @@ class HermesMcpSettingsPages extends SettingsPageModule {
         if (!_ref.read(settingsPagesProvider).contains(hermesMcpAddPageId))
           buildHermesMcpAddPage(l10n),
         // A catalog already drawn keeps what it shows.
-        if (!_ref.read(settingsPagesProvider).contains(hermesMcpCatalogPageId))
+        if (!state.catalogRemoved &&
+            !_ref.read(settingsPagesProvider).contains(hermesMcpCatalogPageId))
           buildNativeLoadingDetail(
             l10n: l10n,
             id: hermesMcpCatalogPageId,
@@ -825,6 +834,7 @@ class HermesMcpSettingsPages extends SettingsPageModule {
     try {
       // A read a newer one overtook says nothing of how loading went.
       if (!await _readServers(service)) return false;
+      if (_catalog == null && !_catalogRemoved) await _readCatalog(service);
       _failed = false;
       // Read again: the word that it could not be is no longer true.
       if (_notice == l10n.hermesMcpLoadFailed) _notice = null;
@@ -862,6 +872,27 @@ class HermesMcpSettingsPages extends SettingsPageModule {
   /// Counts catalog reads; only the latest one's answer is the page's.
   int _catalogRead = 0;
 
+  /// Reads the catalog with the list, to learn whether this Hermes has one;
+  /// a read that fails leaves the catalog offered, read again when opened.
+  Future<void> _readCatalog(HermesDesktopApiService service) async {
+    final connection = _ref.read(hermesActiveConnectionIdProvider);
+    try {
+      final catalog = await service.mcpCatalog();
+      if (_ref.read(hermesActiveConnectionIdProvider) != connection ||
+          !identical(service, _service)) {
+        return;
+      }
+      _catalog = catalog ?? const [];
+      _catalogRemoved = catalog == null;
+    } catch (error) {
+      DebugLogger.warning(
+        'mcp-catalog-probe-failed',
+        scope: 'settings/hermes-mcp',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }
+
   Future<void> _loadCatalog(AppLocalizations l10n) async {
     // Taken first, so a read still on its way stops counting as this
     // page's from the moment this one starts.
@@ -890,7 +921,8 @@ class HermesMcpSettingsPages extends SettingsPageModule {
       // this page's catalog. A client rebuilt on the same connection (a
       // token refresh) reads the same Hermes, whose catalog it is.
       if (!current()) return;
-      _catalog = catalog;
+      _catalog = catalog ?? const [];
+      _catalogRemoved = catalog == null;
       _catalogFailed = false;
     } catch (error) {
       DebugLogger.warning(
