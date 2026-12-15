@@ -959,6 +959,7 @@
       sheets.shown.forEach(dress)
       if let diffSheet = transcript?.diffSheet { dress(diffSheet) }
       if let embedSheet = transcript?.embedSheet { dress(embedSheet) }
+      if let editing = promptCard.editing { dress(editing) }
     }
 
     /// Presents `alert` over what is presented over the window now, or over
