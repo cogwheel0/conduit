@@ -1,19 +1,23 @@
 import ConduitProtocol
 import Foundation
 
-/// The Hermes approval waiting in the chat the page shows: the services put
-/// the app's open chat's approvals to the page as `ui.request`s
-/// (`hermesDecision` with `hermes.approval`, naming the chat in
-/// `detail.chatId`), each until it is answered here or on Flutter's card,
-/// or the app no longer holds it (`ui.settled`). A window that subscribes
-/// is sent the ones still waiting. When several wait, the newest shows, as
-/// on Flutter's card.
+/// The Hermes approval, or else the Hermes question, waiting in the chat the
+/// page shows: the services put the app's open chat's approvals and its
+/// question (a clarify form, a sudo password, a secret, an MCP set-up) to
+/// the page as `ui.request`s naming the chat in `detail.chatId`, each until
+/// it is answered here or on Flutter's card, or the app no longer holds it
+/// (`ui.settled`). A window that subscribes is sent the ones still waiting.
+/// When several wait, the newest shows, an approval before a question, as
+/// on Flutter's card. A request's `timeoutMs` is the earliest the host may
+/// give up; it is over only at its `ui.settled`.
 ///
-/// A request belongs to its account and chat. A choice is sent for the
-/// request shown when it was pressed, once: a second press while it is out
-/// sends nothing, and a reply once the page shows another chat or account
-/// changes nothing. Nothing is ever answered without a press, and the
-/// services never answer these by default.
+/// A request belongs to its account and chat. A choice or an answer is sent
+/// for the request shown when it was pressed, once: a second press while it
+/// is out sends nothing, and a reply once the page shows another chat or
+/// account changes nothing. Nothing is ever answered without a press, and
+/// the services never answer these by default. A typed password or secret
+/// is only ever an argument of the one call that sends it: nothing here
+/// keeps it.
 @MainActor
 public final class ChatApprovalModel {
   /// A paid tool's price and the chat's spend, as the request carries it.
@@ -47,6 +51,90 @@ public final class ChatApprovalModel {
 
     /// What each button answers.
     public var answers: [String] { buttons.map(\.choice) }
+  }
+
+  /// A question Hermes waits on, as the request puts it.
+  public struct Question: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable {
+      /// A clarify form, or a plain reply as its one question.
+      case clarify([ClarifyQuestion])
+      case sudo
+      case secret
+      /// An MCP server's set-up, answered `approve` or `decline`; either
+      /// may be empty when Hermes did not say.
+      case mcpSetup(server: String, action: String)
+    }
+
+    public var requestId: String
+    public var chatId: String
+    /// What Hermes says with it; empty when it said nothing.
+    public var prompt: String
+    public var kind: Kind
+
+    /// Answered with a value typed into a secure field.
+    public var sensitive: Bool { kind == .sudo || kind == .secret }
+
+    /// May be approved: anything but an MCP request for an action the core
+    /// does not name (it sends no action for one, such as a removal), which
+    /// only the decline answers, as on Flutter's card.
+    public var canApprove: Bool {
+      if case .mcpSetup(_, let action) = kind { return !action.isEmpty }
+      return true
+    }
+  }
+
+  /// One question of a clarify form.
+  public struct ClarifyQuestion: Equatable, Sendable {
+    public var id: String
+    public var text: String
+    public var choices: [ClarifyChoice]
+    public var multiSelect: Bool
+    /// Answered already on another surface: shown with its answer, read
+    /// only, and not sent from here.
+    public var locked: Bool
+    /// A locked question's answer; nil when it was skipped.
+    public var lockedAnswer: String?
+  }
+
+  public struct ClarifyChoice: Equatable, Sendable {
+    /// What is sent.
+    public var value: String
+    public var label: String
+    public var recommended: Bool
+  }
+
+  /// What is waiting: an approval or a question.
+  public enum Shown: Equatable, Sendable {
+    case approval(Approval)
+    case question(Question)
+
+    public var requestId: String {
+      switch self {
+      case .approval(let approval): approval.requestId
+      case .question(let question): question.requestId
+      }
+    }
+
+    public var chatId: String {
+      switch self {
+      case .approval(let approval): approval.chatId
+      case .question(let question): question.chatId
+      }
+    }
+  }
+
+  /// What an answer to a question came to.
+  public enum Answered: Equatable, Sendable {
+    /// Hermes took it.
+    case taken
+    /// Hermes had settled it already (answered elsewhere, or it expired):
+    /// it was not sent.
+    case settledElsewhere
+    /// It did not arrive: the card says so, to be answered again.
+    case failed
+    /// Nothing to say: not sent (not the request shown, not in its shape,
+    /// one already out), or the page has left its chat or account since.
+    case ignored
   }
 
   /// One button of the card.
@@ -92,7 +180,9 @@ public final class ChatApprovalModel {
   /// nil until one has.
   private var activeAccount: String??
   /// The requests waiting, oldest first, each with the account it came under.
-  private var waiting: [(approval: Approval, accounts: Int)] = []
+  private var waiting: [(request: Shown, accounts: Int)] = []
+  /// The questions Hermes took an answer to, until their `ui.settled`.
+  private var sentFor: Set<Owned> = []
   /// The requests a choice is out for, each its own.
   private var out: Set<Owned> = []
   /// The request whose answer failed: its card says so until pressed again.
@@ -110,16 +200,39 @@ public final class ChatApprovalModel {
 
   /// The newest approval waiting in the chat shown.
   public var approval: Approval? {
-    guard let chatId = current() else { return nil }
-    return waiting.last { $0.accounts == accounts && $0.approval.chatId == chatId }?.approval
+    for case (.approval(let approval), let asked) in waiting.reversed()
+    where asked == accounts && approval.chatId == current() {
+      return approval
+    }
+    return nil
   }
+
+  /// The newest question waiting in the chat shown, while no approval does.
+  public var question: Question? {
+    guard approval == nil else { return nil }
+    for case (.question(let question), let asked) in waiting.reversed()
+    where asked == accounts && question.chatId == current() {
+      return question
+    }
+    return nil
+  }
+
+  /// What the card shows: the approval, or else the question.
+  public var shown: Shown? { approval.map(Shown.approval) ?? question.map(Shown.question) }
 
   private var owned: Owned? {
-    guard let approval else { return nil }
-    return Owned(accounts: accounts, chatId: approval.chatId, requestId: approval.requestId)
+    guard let shown else { return nil }
+    return Owned(accounts: accounts, chatId: shown.chatId, requestId: shown.requestId)
   }
 
-  /// The approval shown, while a choice on it is out.
+  /// Hermes took the answer to the question shown, which goes at its
+  /// `ui.settled`.
+  public var sent: Bool {
+    guard let owned, case .question = shown else { return false }
+    return sentFor.contains(owned)
+  }
+
+  /// What is shown, while a choice or an answer on it is out.
   public var deciding: String? {
     guard let owned, out.contains(owned) else { return nil }
     return owned.requestId
@@ -128,15 +241,15 @@ public final class ChatApprovalModel {
   /// The last choice on the approval shown failed.
   public var failed: Bool { failedFor != nil && failedFor == owned }
 
-  /// The approval shown, once each time it comes: what the page announces.
-  public func takeArrival() -> Approval? {
+  /// What is shown, once each time it comes: what the page announces.
+  public func takeArrival() -> Shown? {
     guard let owned else {
       arrived = nil
       return nil
     }
     guard owned != arrived else { return nil }
     arrived = owned
-    return approval
+    return shown
   }
 
   /// Answers the request `requestId` shown when pressed with `choice`. True
@@ -166,9 +279,58 @@ public final class ChatApprovalModel {
     }
   }
 
+  /// Answers the question `requestId` shown when pressed: a form with
+  /// `answers` (one per open question, nil skipping one), a password or a
+  /// secret with `value` (empty for Skip), a set-up with `approve` or
+  /// `decline`. Each is sent only in its own shape. `value` is passed on and
+  /// not kept.
+  public func answer(
+    _ requestId: String, answers: [HermesClarifyAnswer] = [], value: String? = nil
+  ) async -> Answered {
+    guard let owned, owned.requestId == requestId, case .question(let question) = shown else { return .ignored }
+    let fits =
+      switch question.kind {
+      case .clarify: value == nil && !answers.isEmpty
+      case .sudo, .secret: value != nil && answers.isEmpty
+      case .mcpSetup: answers.isEmpty && (value == "decline" || (value == "approve" && question.canApprove))
+      }
+    guard fits, !sentFor.contains(owned), out.insert(owned).inserted else { return .ignored }
+    if failedFor == owned { failedFor = nil }
+    onChange?()
+    defer {
+      out.remove(owned)
+      onChange?()
+    }
+    let status: HermesDecisionStatus
+    do {
+      status = try await client.call(
+        Methods.HermesDecisionsAnswer.self,
+        HermesDecisionAnswer(requestId: requestId, answers: answers, value: value)
+      ).status
+    } catch {
+      status = .failed
+    }
+    // Its ui.settled may come before the answer's result: the request may be
+    // gone already.
+    let here = accounts == owned.accounts && current() == owned.chatId
+    switch status {
+    case .answered:
+      if waiting.contains(where: { $0.request.requestId == requestId }) { sentFor.insert(owned) }
+      return here ? .taken : .ignored
+    case .settled:
+      drop(requestId)
+      return here ? .settledElsewhere : .ignored
+    default:
+      guard here else { return .ignored }
+      failedFor = owned
+      return .failed
+    }
+  }
+
   private func drop(_ requestId: String) {
     let before = waiting.count
-    waiting.removeAll { $0.approval.requestId == requestId }
+    waiting.removeAll { $0.request.requestId == requestId }
+    sentFor = sentFor.filter { $0.requestId != requestId }
     if waiting.count != before { onChange?() }
   }
 
@@ -178,6 +340,7 @@ public final class ChatApprovalModel {
       // A new session sends the requests still waiting when the page
       // subscribes.
       waiting = []
+      sentFor = []
       onChange?()
     case .event(_, .success(.accountsChanged(let changed))):
       // Sent for any change to the account list (another account removed
@@ -190,12 +353,14 @@ public final class ChatApprovalModel {
       guard let before, before != changed.activeAccountId else { return }
       accounts += 1
       waiting = []
+      sentFor = []
       failedFor = nil
       onChange?()
     case .event(_, .success(.uiRequest(let request))):
-      guard let approval = Self.approval(request) else { return }
-      waiting.removeAll { $0.approval.requestId == approval.requestId }
-      waiting.append((approval, accounts))
+      guard let shown = Self.approval(request).map(Shown.approval) ?? Self.question(request).map(Shown.question)
+      else { return }
+      waiting.removeAll { $0.request.requestId == shown.requestId }
+      waiting.append((shown, accounts))
       onChange?()
     case .event(_, .success(.uiSettled(let settled))):
       drop(settled.requestId)
@@ -230,5 +395,50 @@ public final class ChatApprovalModel {
     return Approval(
       requestId: request.requestId, chatId: chatId, summary: request.messageArgs["summary"] ?? "",
       choices: choices, cost: cost)
+  }
+
+  /// A Hermes question for the app's open chat, as the request puts it.
+  static func question(_ request: UiRequest) -> Question? {
+    guard case .string(let chatId) = request.detail["chatId"] else { return nil }
+    let prompt = request.messageArgs["prompt"] ?? ""
+    let kind: Question.Kind
+    switch (request.kind, request.messageCode) {
+    case (.hermesSudo, _): kind = .sudo
+    case (.hermesSecret, _): kind = .secret
+    case (.hermesDecision, "hermes.mcpSetup"):
+      kind = .mcpSetup(server: request.messageArgs["server"] ?? "", action: request.messageArgs["action"] ?? "")
+    case (.hermesClarify, _):
+      guard case .array(let raw) = request.detail["questions"] else { return nil }
+      let questions = raw.compactMap(clarifyQuestion)
+      guard !questions.isEmpty else { return nil }
+      kind = .clarify(questions)
+    default: return nil
+    }
+    return Question(requestId: request.requestId, chatId: chatId, prompt: prompt, kind: kind)
+  }
+
+  private static func clarifyQuestion(_ raw: JSONValue) -> ClarifyQuestion? {
+    guard case .object(let fields) = raw, case .string(let id) = fields["id"], case .string(let text) = fields["text"]
+    else { return nil }
+    var choices: [ClarifyChoice] = []
+    if case .array(let list) = fields["choices"] {
+      for case .object(let choice) in list {
+        guard case .string(let value) = choice["value"] else { continue }
+        var label = value
+        if case .string(let shown) = choice["label"], !shown.isEmpty { label = shown }
+        var recommended = false
+        if case .bool(let flag) = choice["recommended"] { recommended = flag }
+        choices.append(ClarifyChoice(value: value, label: label, recommended: recommended))
+      }
+    }
+    func flag(_ key: String) -> Bool {
+      if case .bool(let value) = fields[key] { return value }
+      return false
+    }
+    var lockedAnswer: String?
+    if case .string(let answer) = fields["lockedAnswer"] { lockedAnswer = answer }
+    return ClarifyQuestion(
+      id: id, text: text, choices: choices, multiSelect: flag("multiSelect"), locked: flag("locked"),
+      lockedAnswer: lockedAnswer)
   }
 }
