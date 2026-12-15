@@ -74,6 +74,8 @@ void main() {
       _row('adm-run', 1, 'Plan the weekend', status: 'started'),
       _row('adm-2', 2, 'Then list the ferry times'),
       _row('adm-3', 3, 'And the parking', controls: const []),
+      // Model-facing input (a goal control) that no client shows.
+      {..._row('adm-h', 4, 'Goal check-in'), 'display_kind': 'hidden'},
     ];
     gateway.answers['session.resume'] = (params) => {
       'session_id': 'rt-${params['session_id']}',

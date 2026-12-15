@@ -1866,7 +1866,7 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
   ) {
     if (!projectionStore.update(projection, updater)) return;
     if (owner.isActive(ref)) {
-      notifier.updateMessageById(assistantMessageId, updater);
+      updateHermesTurnRow(ref, assistantMessageId, updater);
     }
   }
 

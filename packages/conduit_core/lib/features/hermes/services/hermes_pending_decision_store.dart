@@ -136,14 +136,9 @@ final class HermesPendingDesktopDecision {
         value['mcp_server'],
         maxCharacters: 128,
       );
-      final mcpAction = switch (value['mcp_action']) {
-        'authorize' ||
-        'connect' ||
-        'enable' ||
-        'install' ||
-        'reconnect' => value['mcp_action']!.toString(),
-        _ => null,
-      };
+      final mcpAction = kHermesNamedMcpActions.contains(value['mcp_action'])
+          ? value['mcp_action'] as String
+          : null;
       final choices = _sanitizeChoices(value['choices']);
       return HermesPendingDesktopDecision(
         origin: origin,
@@ -284,13 +279,7 @@ final class HermesPendingDecisionStore {
           : null,
       mcpAction:
           kind == HermesPendingDesktopDecisionKind.mcpSetup &&
-              const {
-                'authorize',
-                'connect',
-                'enable',
-                'install',
-                'reconnect',
-              }.contains(mcpAction)
+              kHermesNamedMcpActions.contains(mcpAction)
           ? mcpAction
           : null,
       choices: sanitizedChoices.isEmpty
