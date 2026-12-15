@@ -49,6 +49,9 @@ final class UiRequestsService implements UiRequestPort {
   /// Requests the app's own open chat asked: no default settles them.
   final Set<String> _held = <String>{};
 
+  /// When each request with a timeout takes its default ([extend] moves it).
+  final Map<String, Timer> _deadlines = <String, Timer>{};
+
   /// Requests still waiting, for a window that connects after they were
   /// sent.
   List<UiRequest> get pending =>
@@ -59,6 +62,7 @@ final class UiRequestsService implements UiRequestPort {
   bool respond(UiResponse response) {
     final entry = _pending.remove(response.requestId);
     _held.remove(response.requestId);
+    _deadlines.remove(response.requestId)?.cancel();
     if (entry == null || entry.answer.isCompleted) return false;
     _answeredByWindow.add(response.requestId);
     entry.answer.complete(response);
@@ -72,6 +76,7 @@ final class UiRequestsService implements UiRequestPort {
     for (final id in _pending.keys.toList()) {
       if (_held.contains(id)) continue;
       final entry = _pending.remove(id)!;
+      _deadlines.remove(id)?.cancel();
       entry.answer.complete(
         UiResponse(requestId: id, choice: entry.request.defaultChoice),
       );
@@ -560,6 +565,7 @@ final class UiRequestsService implements UiRequestPort {
     unawaited(
       until?.then((_) {
         _held.remove(request.requestId);
+        _deadlines.remove(request.requestId)?.cancel();
         if (_pending.remove(request.requestId) == null) return;
         _publishSettled(request.requestId);
         if (!answer.isCompleted) {
@@ -570,23 +576,47 @@ final class UiRequestsService implements UiRequestPort {
       }),
     );
 
-    if (timeout == null) {
-      return (requestId: request.requestId, answer: answer.future);
-    }
-    return (
-      requestId: request.requestId,
-      answer: answer.future.timeout(
+    if (timeout != null) {
+      _deadlines[request.requestId] = Timer(
         timeout,
-        onTimeout: () {
-          _pending.remove(request.requestId);
-          _publishSettled(request.requestId);
-          return UiResponse(
-            requestId: request.requestId,
-            choice: defaultChoice,
-          );
-        },
-      ),
+        () => _expire(request.requestId),
+      );
+    }
+    return (requestId: request.requestId, answer: answer.future);
+  }
+
+  /// Gives [requestId] [timeout] from now before it takes its default, as
+  /// the same request: a question that now waits longer than when it was
+  /// put. False when nothing with a timeout waits for it. A request already
+  /// sent keeps the `timeoutMs` it was sent with, as no event moves it; one
+  /// sent again (to a window that subscribes later) carries the new one. A
+  /// request ends at its `ui.settled`, never before.
+  bool extend(String requestId, Duration timeout) {
+    final entry = _pending[requestId];
+    final deadline = _deadlines[requestId];
+    if (entry == null || deadline == null) return false;
+    deadline.cancel();
+    _deadlines[requestId] = Timer(timeout, () => _expire(requestId));
+    _pending[requestId] = (
+      request: entry.request.copyWith(timeoutMs: timeout.inMilliseconds),
+      answer: entry.answer,
     );
+    return true;
+  }
+
+  /// [requestId]'s timeout passed: it takes its default, and every window
+  /// is told.
+  void _expire(String requestId) {
+    _deadlines.remove(requestId);
+    _held.remove(requestId);
+    final entry = _pending.remove(requestId);
+    if (entry == null) return;
+    _publishSettled(requestId);
+    if (!entry.answer.isCompleted) {
+      entry.answer.complete(
+        UiResponse(requestId: requestId, choice: entry.request.defaultChoice),
+      );
+    }
   }
 
   /// Takes back, now, the cards of a paused LibreChat reply in [chatId]
@@ -603,6 +633,7 @@ final class UiRequestsService implements UiRequestPort {
     for (final open in waiting) {
       final id = open.request.requestId;
       _pending.remove(id);
+      _deadlines.remove(id)?.cancel();
       _publishSettled(id);
       if (!open.answer.isCompleted) {
         open.answer.complete(

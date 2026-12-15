@@ -1154,6 +1154,14 @@ final class HermesCardsService {
       data: <String, Object?>{'kind': decision.kind.name},
     );
     if (_offered[offer.key] == offer.requestId) _offered.remove(offer.key);
+    // Asked again with more time: its card waits until then, under the same
+    // request, and never less than it had.
+    if (decision.expiresAt.isAfter(offer.decision.expiresAt)) {
+      _uiRequests?.extend(
+        offer.requestId,
+        decision.expiresAt.difference(DateTime.now().toUtc()),
+      );
+    }
     offer.key = _key(chatId, decision);
     offer.decision = decision;
     offer.turn++;
