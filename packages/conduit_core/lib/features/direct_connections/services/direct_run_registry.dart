@@ -91,6 +91,10 @@ final class DirectRunRegistry {
   final Map<DirectRunKey, DirectRunReservation> _active = {};
   final Map<DirectRunKey, DirectRunReservation> _latest = {};
   final Map<String, _PendingDirectMcpApproval> _mcpApprovals = {};
+
+  /// Approvals whose Always answer is being saved
+  /// ([resolveMcpApprovalAlwaysById]).
+  final Set<String> _savingAlwaysMcpApprovals = {};
   final StreamController<int> _mcpApprovalRevisions =
       StreamController<int>.broadcast(sync: true);
   final StreamController<DirectRunCompletion> _completions =
@@ -589,7 +593,34 @@ final class DirectRunRegistry {
     );
   }
 
+  /// Answers approval [approvalId] with Always once [persist] has saved the
+  /// remembered approval. One Always at a time per approval: a second one
+  /// while the first is saving is refused at once, writing and revoking
+  /// nothing. It would find the grant already written and, the approval
+  /// settled by then, revoke the grant both share. Once the first is over,
+  /// saved or failed, the approval can be answered again.
   Future<bool> resolveMcpApprovalAlwaysById(
+    String approvalId,
+    Future<List<DirectMcpServer>> Function(
+      DirectMcpServer expectedServer,
+      DirectMcpRememberedApproval approval,
+    )
+    persist,
+    Future<List<DirectMcpServer>> Function(
+      DirectMcpServer expectedServer,
+      String digest,
+    )
+    revoke,
+  ) async {
+    if (!_savingAlwaysMcpApprovals.add(approvalId)) return false;
+    try {
+      return await _resolveMcpApprovalAlways(approvalId, persist, revoke);
+    } finally {
+      _savingAlwaysMcpApprovals.remove(approvalId);
+    }
+  }
+
+  Future<bool> _resolveMcpApprovalAlways(
     String approvalId,
     Future<List<DirectMcpServer>> Function(
       DirectMcpServer expectedServer,
