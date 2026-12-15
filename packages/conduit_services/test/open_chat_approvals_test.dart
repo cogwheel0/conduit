@@ -380,8 +380,10 @@ void main() {
         UiResponse(requestId: request.requestId, choice: 'allowAlways'),
       );
 
-      // Refused while the card's save runs: the window is asked again.
+      // Refused while the card's save runs: the window is asked again, with
+      // nothing to say about why (no save of its own failed).
       final again = await asked(besides: request.requestId);
+      check(again.detail['askedAgain']).isNull();
       check(ui.pending.map((r) => r.requestId))
           .deepEquals(<String>[again.requestId]);
       save.complete();
@@ -391,6 +393,24 @@ void main() {
             .read(directRunRegistryProvider)
             .hasLiveMcpApproval(id),
       ).isTrue();
+      ui.respond(UiResponse(requestId: again.requestId, choice: 'allow'));
+      await send;
+      check(mcpServer.calls).length.equals(1);
+    });
+
+    test('a window\'s "always" whose save fails is asked again, saying '
+        'its save failed, and answered after', () async {
+      final (chatId: _, :request, :send) = await waitingInApp();
+      final save = store.failNextServersWrite = Completer<void>();
+
+      ui.respond(
+        UiResponse(requestId: request.requestId, choice: 'allowAlways'),
+      );
+      await store.serversWriteAsked.future;
+      save.complete();
+
+      final again = await asked(besides: request.requestId);
+      check(again.detail['askedAgain']).equals('saveFailed');
       ui.respond(UiResponse(requestId: again.requestId, choice: 'allow'));
       await send;
       check(mcpServer.calls).length.equals(1);
