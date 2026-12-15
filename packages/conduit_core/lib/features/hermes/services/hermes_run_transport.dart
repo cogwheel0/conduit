@@ -2159,10 +2159,9 @@ void _handleEvent(
               raw['server'],
               maxCharacters: 128,
             ),
-            'mcpAction': switch (raw['action']) {
-              'authorize' || 'enable' || 'install' => raw['action'],
-              _ => null,
-            },
+            'mcpAction': kHermesNamedMcpActions.contains(raw['action'])
+                ? raw['action']
+                : null,
           },
           'expiresAt': DateTime.now()
               .add(const Duration(hours: 24))
