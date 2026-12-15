@@ -47,6 +47,30 @@ final class PageNoticesTests: XCTestCase {
     XCTAssertEqual(notices.passing?.text, "The draft could not be read")
   }
 
+  /// A notice from the composer takes the capsule at once, over dictation's
+  /// state (a recording that could not be saved comes while it records), and
+  /// dictation's state comes back when it goes; the chat's state shows only
+  /// when neither does.
+  func testTheComposersNoticeShowsOverDictationAndTheChatsState() {
+    var notices = PageNotices()
+    notices.composer("Your recording could not be saved", action: nil, revision: 1)
+    XCTAssertEqual(
+      notices.capsule(dictation: "Recording 0:05", status: "Responding"),
+      PageNotices.Capsule(text: "Your recording could not be saved", action: nil, wide: true))
+    notices.dismiss(revision: 1)
+    XCTAssertEqual(
+      notices.capsule(dictation: "Recording 0:09", status: "Responding"),
+      PageNotices.Capsule(text: "Recording 0:09", action: nil, wide: false))
+    notices.composer("The draft could not be saved", action: "Retry", revision: 2)
+    XCTAssertEqual(
+      notices.capsule(dictation: nil, status: "Responding"),
+      PageNotices.Capsule(text: "The draft could not be saved", action: "Retry", wide: true))
+    _ = notices.act()
+    XCTAssertEqual(
+      notices.capsule(dictation: nil, status: "Responding"), PageNotices.Capsule(text: "Responding", action: nil, wide: false))
+    XCTAssertEqual(notices.capsule(dictation: nil, status: nil), PageNotices.Capsule(text: nil, action: nil, wide: false))
+  }
+
   /// A notice for one conversation (an edit's refusal) is not said once the
   /// page shows another, however long it waited for a sheet or an alert.
   func testANoticeForAConversationThePageLeftIsNotSaid() {

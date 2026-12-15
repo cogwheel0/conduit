@@ -1030,24 +1030,25 @@
       showStatus()
     }
 
-    /// The capsule: the dictation's state while it runs, else the
-    /// composer's passing notice, else the chat's state.
+    /// The capsule: the composer's passing notice, else the dictation's
+    /// state while it runs, else the chat's state (`PageNotices.capsule`).
     func showStatus() {
-      let said: String?
+      let dictating: String?
       switch DictationFace(facts.dictation).status {
       case .recording:
         let elapsed = DictationFace.elapsed(Date().timeIntervalSince(recordingSince ?? Date()))
-        said = "\(strings.recordingAudio) \(elapsed)"
+        dictating = "\(strings.recordingAudio) \(elapsed)"
       case .transcribing:
-        said = strings.transcribingAudio
+        dictating = strings.transcribingAudio
       case nil:
-        said = notices.passing?.text ?? status
+        dictating = nil
       }
+      let says = notices.capsule(dictation: dictating, status: status)
+      let said = says.text
       // The composer's sentence across the page, at most a third of its
       // height, so the message box and its words stay in sight.
-      let passing = DictationFace(facts.dictation).status == nil ? notices.passing : nil
       noticeBar.maximumHeight = max(88, view.bounds.height / 3)
-      noticeBar.show(said, action: passing?.action, wide: passing != nil)
+      noticeBar.show(said, action: says.action, wide: says.wide)
       let hidden = said == nil
       if noticeBar.isHidden != hidden {
         noticeBar.isHidden = hidden

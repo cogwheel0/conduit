@@ -764,6 +764,23 @@ public struct PageNotices: Equatable, Sendable {
     if passing?.revision == revision { passing = nil }
   }
 
+  /// What the capsule over the message box says.
+  public struct Capsule: Equatable, Sendable {
+    public var text: String?
+    public var action: String?
+    /// The composer's sentence, across the page; else a few words, hugged.
+    public var wide: Bool
+  }
+
+  /// The capsule: the composer's passing notice while it passes, over
+  /// dictation's state too (one that comes while dictation records is about
+  /// the recording or the draft being lost, and its time runs only while it
+  /// shows), else `dictation`'s state, else the chat's `status`.
+  public func capsule(dictation: String?, status: String?) -> Capsule {
+    if let passing { return Capsule(text: passing.text, action: passing.action, wide: true) }
+    return Capsule(text: dictation ?? status, action: nil, wide: false)
+  }
+
   /// One of the page's own, about `conversation` when it is one's only.
   public mutating func page(_ text: String, conversation: Int? = nil) {
     waiting.append(Notice(text: text, conversation: conversation))
