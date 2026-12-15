@@ -16,17 +16,15 @@ String? _sanitizeHermesApprovalSummary(
         : hermesApprovalBound(safe, maxCharacters);
   }
 
-  // Configured secrets first, each whole, on the raw text: a label's value
-  // (which ends at a comma) or the blank line split below could part one.
-  // Then credentials across the whole text: a label and its value can sit
-  // on either side of that split, which stays.
-  raw = redactCredentialLabels(
-    redactSensitiveValuesInUnicodePrefix(
-      raw,
-      sensitiveValues: sensitiveValues.where(
-        (secret) => secret.isNotEmpty && secret.length <= 8192,
-      ),
-      maxVisibleScalars: raw.runes.length,
+  // Configured secrets and credential labels, both found on the raw text
+  // and replaced as one: neither the split below, a label's value (which
+  // ends at a comma) nor a secret starting inside a quoted value parts the
+  // other. A label and its value can sit on either side of that split,
+  // which stays.
+  raw = redactSecretsAndCredentialLabels(
+    raw,
+    sensitiveValues: sensitiveValues.where(
+      (secret) => secret.isNotEmpty && secret.length <= 8192,
     ),
     keepParagraphs: true,
   );

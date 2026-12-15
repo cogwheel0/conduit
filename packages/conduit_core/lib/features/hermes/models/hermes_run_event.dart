@@ -1,6 +1,5 @@
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
-import 'package:conduit_core/utils/unicode_prefix.dart';
 
 /// Typed events emitted by the Hermes Agent runs stream
 /// (`GET /v1/runs/{id}/events`) and the chat-completions
@@ -141,8 +140,8 @@ String hermesApprovalSummary(Map<Object?, Object?> payload) {
 /// A folder's path or a site's name as an approval card shows it, the same
 /// live and restored. What is approved is what is read, so nothing in it is
 /// folded or trimmed. In order, on the whole name:
-/// - each connection secret, then a credential label's value
-///   (`password=…`), is `[REDACTED]`;
+/// - each connection secret and each credential label's value
+///   (`password=…`), found on the name itself, is `[REDACTED]`;
 /// - every character that shows as nothing or as a blank other than a space
 ///   (general categories Cc, Cf, Cs, Zl, Zp, and Zs other than U+0020: the
 ///   controls, the bidi overrides, isolates and marks, the zero-width and
@@ -155,15 +154,12 @@ String hermesApprovalSubjectText(
   String name, {
   Iterable<String> sensitiveValues = const [],
 }) {
-  // Each secret whole, before a label's value (which ends at a comma) can
-  // split one; then the labels, on what that left. Neither cuts the name:
-  // the only cut is the marked one below.
-  final redacted = redactCredentialLabels(
-    redactSensitiveValuesInUnicodePrefix(
-      name,
-      sensitiveValues: sensitiveValues,
-      maxVisibleScalars: name.runes.length,
-    ),
+  // Secrets and labels found on the name itself and replaced as one, so
+  // neither parts the other; neither cuts it: the only cut is the marked
+  // one below.
+  final redacted = redactSecretsAndCredentialLabels(
+    name,
+    sensitiveValues: sensitiveValues,
     keepLines: true,
   );
   final shown = StringBuffer();

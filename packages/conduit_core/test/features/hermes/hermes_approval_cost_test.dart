@@ -9,6 +9,7 @@ import 'package:conduit_core/features/hermes/services/hermes_pending_decision_st
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/utils/sensitive_value_utils.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -395,6 +396,13 @@ void main() {
           sensitiveValues: secrets,
           approval: hermesApprovalTarget(payload),
         );
+        // A resume rebinds what was saved, even to the same session.
+        await HermesPendingDecisionStore.rebindSession(
+          origin: 'https://hermes.example',
+          fromStoredSessionId: 'stored-1',
+          toStoredSessionId: 'stored-1',
+          runtimeId: 'runtime-2',
+        );
         final saved = await HermesPendingDecisionStore.forSession(
           origin: 'https://hermes.example',
           storedSessionId: 'stored-1',
@@ -441,10 +449,11 @@ void main() {
         // A label's redaction, longer than its value, cuts nothing after it.
         ('password=a /srv/docs', 'password: [REDACTED] /srv/docs'),
         ('/srv/password=x', '/srv/password: [REDACTED]'),
-        // A secret with a comma, redacted whole before the labels.
+        // A secret with a comma, which a label's value would part: the
+        // secret goes whole, and only the secret.
         (
           '/srv/password=synthetic-first-part,synthetic-tail/notes',
-          '/srv/password: [REDACTED]',
+          '/srv/password: [REDACTED]/notes',
         ),
       ]) {
         check(
@@ -570,6 +579,17 @@ void main() {
           'Reads [REDACTED] files.',
           'synthetic-tail',
         ),
+        // A secret that starts a quoted value: the value still goes whole.
+        (
+          {
+            'kind': 'access',
+            'path': '/srv/demo-notes',
+            'risk': 'Reads password="synthetic-known synthetic-tail" files.',
+          },
+          const ['"synthetic-known'],
+          'Reads password: [REDACTED] files.',
+          'synthetic-tail',
+        ),
         // A secret that is a marker's own word leaves the marker alone.
         (
           {
@@ -586,6 +606,109 @@ void main() {
         check(because: '$payload', summary)
           ..contains(shown)
           ..not((it) => it.contains(hidden));
+      }
+    });
+
+    // Main's approval sanitizer, frozen: the branch's must hide at least
+    // what it hid, and be it where no configured secret is in a label's
+    // value.
+    test('hides at least what main did, and is main where no secret is in a '
+        "label's value", () {
+      // Each row: the text, its configured secrets, and whether the result
+      // must be main's, character for character.
+      final rows = <(String, List<String>, bool)>[];
+      const values = {
+        '': 'synvalue-known',
+        '"': '"synvalue-known synvalue-tail"',
+        "'": "'synvalue-known synvalue-tail'",
+      };
+      for (final label in [
+        'password',
+        'api_key',
+        'secret',
+        'access_token',
+        'Authorization',
+        'Bearer',
+      ]) {
+        final header = label == 'Authorization' || label == 'Bearer';
+        for (final MapEntry(key: quote, value: value) in values.entries) {
+          if (header && quote.isNotEmpty) continue;
+          for (final separator in header ? [' '] : ['=', ': ', ' = ']) {
+            final credential = '$label$separator$value';
+            final secretInValue = quote.isEmpty
+                ? 'synvalue'
+                : '${quote}synvalue-known';
+            final straddling = quote.isEmpty
+                ? 'value-known now-trail'
+                : 'synvalue-tail$quote now-trail';
+            for (final (secret, sameAsMain) in [
+              (null, true),
+              ('before-secret-xyz', true),
+              (secretInValue, false),
+              (straddling, false),
+              ('after-secret-xyz', true),
+            ]) {
+              rows.add((
+                'Run before-secret-xyz then $credential now-trailer '
+                    'then after-secret-xyz',
+                [?secret],
+                sameAsMain,
+              ));
+            }
+          }
+        }
+      }
+      // Where main parts a secret (a blank line, a comma, a quote), it
+      // shows part of it: these differ from main by design.
+      rows.addAll([
+        ('Run alpha123\n\nbeta456 now', ['alpha123\n\nbeta456'], false),
+        (
+          'Run password=synth-first,synth-tail now',
+          ['synth-first,synth-tail'],
+          false,
+        ),
+        ('Run REDACTED now', ['REDACTED'], true),
+        (
+          'Reads password="synthetic-known synthetic-tail" files.',
+          ['"synthetic-known'],
+          false,
+        ),
+      ]);
+
+      final word = RegExp(r'[A-Za-z0-9_-]{3,}');
+      Set<String> words(String text) => {
+        for (final match in word.allMatches(text)) match[0]!,
+      };
+      for (final (text, secrets, sameAsMain) in rows) {
+        final main = _mainApprovalSanitizer(text, sensitiveValues: secrets);
+        final ours =
+            cardOf({'command': text}, secrets: secrets)['summary'] as String?;
+        final because = '$text | $secrets';
+        // What shows, markers aside.
+        final shown = (ours ?? '').replaceAll('[REDACTED]', ' ');
+        // What main hid stays hidden.
+        final hiddenByMain = words(text)
+            .difference(words((main ?? '').replaceAll('[REDACTED]', ' ')));
+        for (final hidden in hiddenByMain) {
+          check(
+            because: '$because: $hidden',
+            shown,
+          ).not((it) => it.contains(hidden));
+        }
+        // No part of a configured secret is shown.
+        for (final secret in secrets) {
+          for (final part in words(secret)) {
+            check(
+              because: '$because: $part',
+              shown,
+            ).not((it) => it.contains(part));
+          }
+        }
+        check(because: because, ours ?? '')
+          ..not((it) => it.contains('[[REDACTED'))
+          ..not((it) => it.contains('REDACTED]]'));
+        // Where no secret is in a label's value, it is main's text.
+        if (sameAsMain) check(because: because, ours).equals(main);
       }
     });
 
@@ -609,4 +732,31 @@ void main() {
         ..not((it) => it.contains('tok-SYNTHETIC1234'));
     });
   });
+}
+
+/// Main's approval sanitizer (`_sanitizeHermesApprovalSummary` on main, as
+/// of 916a41b904), frozen as the reference the branch's must not hide less
+/// than.
+String? _mainApprovalSanitizer(
+  String raw, {
+  required Iterable<String> sensitiveValues,
+}) {
+  String? sanitize(String text, int maxCharacters) {
+    final safe = sanitizeHermesProviderErrorMessage(
+      text,
+      sensitiveValues: sensitiveValues,
+      maxCharacters: maxCharacters,
+    );
+    return safe == 'Hermes run failed.' || safe == '[REDACTED]' ? null : safe;
+  }
+
+  raw = redactCredentialLabels(raw, keepParagraphs: true);
+  final split = raw.indexOf('\n\n');
+  if (split < 0) return sanitize(raw, kMaxHermesApprovalSummaryCharacters);
+  final head =
+      sanitize(raw.substring(0, split), kMaxHermesApprovalSummaryCharacters) ??
+      '[REDACTED]';
+  final room = kMaxHermesApprovalSummaryCharacters - head.runes.length - 2;
+  final tail = room <= 0 ? null : sanitize(raw.substring(split + 2), room);
+  return tail == null ? head : '$head\n\n$tail';
 }
