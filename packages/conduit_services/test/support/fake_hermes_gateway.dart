@@ -173,8 +173,12 @@ final class FakeHermesGateway {
     // An answer may be a future: the method answers once it completes. A
     // [FakeRpcRefusal] is answered as Hermes's error.
     void send(Object? result) {
-      // The client may have gone by the time a held answer completes.
-      if (socket.readyState != WebSocket.open) return;
+      // The client may have gone by the time a held answer completes, or
+      // [dropSockets] may be closing it: a socket being closed still reads
+      // as open until its incoming stream ends.
+      if (!_sockets.contains(socket) || socket.readyState != WebSocket.open) {
+        return;
+      }
       socket.add(
         jsonEncode({
           'jsonrpc': '2.0',
