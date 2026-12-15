@@ -266,7 +266,10 @@ enum PromptFormTiers {
       submit.configuration?.title = form?.url == nil ? strings.openWebUiPromptSubmit : strings.terminalOpenInBrowserAction
       submit.isHidden = form?.url == nil && form?.supported != true
       buttons.refresh()
-      setNeedsLayout()
+      // The new content went in after whatever the tier had in the window:
+      // put the heading, the words, the line and the buttons back where the
+      // tier keeps them, around it.
+      hold(tier)
     }
 
     private func note(_ text: String) -> UILabel {
