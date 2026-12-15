@@ -23,7 +23,8 @@ import 'event_bus.dart';
 /// answer: no window open, the last window closed, a timeout. A tool never
 /// runs, and a prompt never gets a value, by omission. The one exception is
 /// what the app's own open chat asks ([askAppHermesApproval],
-/// [askAppMcpApproval]): the app shows it on its own card too, so it waits
+/// [askAppMcpApproval], a Hermes question [open]ed held): the app shows it
+/// on its own card too, so it waits
 /// for a person on either, and its request only goes.
 final class UiRequestsService implements UiRequestPort {
   UiRequestsService(this._events, {Duration? promptTimeout})
@@ -396,7 +397,8 @@ final class UiRequestsService implements UiRequestPort {
   /// Hermes question answered with `hermes.decisions.answer`): the request
   /// goes out like any other, and [settle] takes it away once answered.
   /// The future completes with the window's dismissal, the timeout's
-  /// default, or [settle]'s choice.
+  /// default, or [settle]'s choice. [held]: the app's own open chat asks it,
+  /// so it waits for a window as [_askForAppChat]'s requests do.
   ({String requestId, Future<UiResponse> answer}) open(
     UiRequestKind kind, {
     required String messageCode,
@@ -405,6 +407,7 @@ final class UiRequestsService implements UiRequestPort {
     Duration? timeout,
     String defaultChoice = 'deny',
     Future<void>? until,
+    bool held = false,
   }) => _open(
     kind,
     args: args,
@@ -413,6 +416,7 @@ final class UiRequestsService implements UiRequestPort {
     defaultChoice: defaultChoice,
     timeout: timeout,
     until: until,
+    held: held,
   );
 
   /// Settles [requestId] with [choice] and tells every window, as an answer

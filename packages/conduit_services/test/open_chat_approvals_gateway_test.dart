@@ -2,22 +2,26 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatMessagesProvider;
+    show answerHermesDecision, chatMessagesProvider, pendingHermesDecisionOf;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
-    show kHermesApprovalMeta, kHermesTransport;
+    show kHermesApprovalMeta, kHermesDecisionMeta, kHermesTransport;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
     show kHermesSessionConversationIdPrefix, markNativeHermesConversation;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/ports/ports.dart'
+    show LogLevel, LogSink, NullLogSink;
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider;
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -26,16 +30,29 @@ import 'support/core.dart';
 import 'support/fake_hermes_gateway.dart';
 import 'support/window.dart';
 
-/// A Hermes approval the Desktop Gateway restored in the chat the phone app
-/// has open, as its native page reads it (`open_chat_approvals_test.dart`
-/// has the rest): an answer Hermes's connection refuses leaves it to be
-/// answered again.
+/// Hermes's approvals and questions in the chat the phone app has open, over
+/// a Desktop Gateway, as its native page reads them
+/// (`open_chat_approvals_test.dart` has the rest): an answer Hermes's
+/// connection refuses leaves an approval to be answered again, and a
+/// question waits for the page's answer, which goes through the root and
+/// nowhere else.
 void main() {
-  test('an answer refused while Hermes\'s connection changes is asked '
-      'again, and the next answer reaches the gateway', () async {
-    final temporary = Directory.systemTemp.createTempSync('approvals-gateway');
+  late Directory temporary;
+  late FakeHermesGateway gateway;
+  late CoreRuntime runtime;
+  late EventBus events;
+  late List<EventEnvelope> heard;
+  late List<(bool Function(EventEnvelope), Completer<void>)> waiting;
+  late UiRequestsService ui;
+  late TurnsService turns;
+  late HermesCardsService cards;
+  late Conversation chat;
+  final now = DateTime.utc(2026, 12, 15);
+
+  setUp(() async {
+    temporary = Directory.systemTemp.createTempSync('approvals-gateway');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    final gateway = await FakeHermesGateway.start();
+    gateway = await FakeHermesGateway.start();
     addTearDown(gateway.close);
     final service = HermesDesktopApiService(
       config: HermesConfig(
@@ -47,7 +64,7 @@ void main() {
       ),
     );
     addTearDown(service.close);
-    final runtime = await startTestCore(
+    runtime = await startTestCore(
       temporary,
       overrides: [
         hermesApiServiceProvider.overrideWith((ref) => service),
@@ -55,9 +72,9 @@ void main() {
       ],
     );
     addTearDown(runtime.dispose);
-    final events = EventBus();
-    final heard = <EventEnvelope>[];
-    final waiting = <(bool Function(EventEnvelope), Completer<void>)>[];
+    events = EventBus();
+    heard = <EventEnvelope>[];
+    waiting = <(bool Function(EventEnvelope), Completer<void>)>[];
     events.attach('window', (envelope) {
       heard.add(envelope);
       waiting.removeWhere((waiter) {
@@ -66,34 +83,25 @@ void main() {
         return true;
       });
     });
-    Future<void> hears(bool Function(EventEnvelope) test) {
-      if (heard.any(test)) return Future<void>.value();
-      final done = Completer<void>();
-      waiting.add((test, done));
-      return done.future;
-    }
-
-    UiRequest request(int index) => UiRequest.fromJson(
-      heard
-          .where((e) => e.event == ConduitEvents.uiRequest)
-          .elementAt(index)
-          .payload,
-    );
-    bool requests(EventEnvelope e, int count) =>
-        e.event == ConduitEvents.uiRequest &&
-        heard.where((e) => e.event == ConduitEvents.uiRequest).length >= count;
-
     // The phone host's wiring.
-    final ui = UiRequestsService(events);
-    final turns = TurnsService(
+    ui = UiRequestsService(events);
+    turns = TurnsService(
       runtime.container,
       events,
       uiRequests: ui,
       followsAppChat: true,
     );
     addTearDown(turns.dispose);
-    final now = DateTime.utc(2026, 12, 15);
-    final chat = markNativeHermesConversation(
+    cards = HermesCardsService(
+      runtime.container,
+      events,
+      hold: turns.holdScope,
+      release: turns.releaseScope,
+      uiRequests: ui,
+    );
+    addTearDown(cards.dispose);
+    turns.hermesCards = cards;
+    chat = markNativeHermesConversation(
       Conversation(
         id: '${kHermesSessionConversationIdPrefix}stored-1',
         title: 'Garden shed',
@@ -106,6 +114,30 @@ void main() {
       ),
     );
     runtime.container.read(activeConversationProvider.notifier).set(chat);
+  });
+
+  Future<void> hears(bool Function(EventEnvelope) test) {
+    if (heard.any(test)) return Future<void>.value();
+    final done = Completer<void>();
+    waiting.add((test, done));
+    return done.future;
+  }
+
+  List<UiRequest> asked() => <UiRequest>[
+    for (final e in heard)
+      if (e.event == ConduitEvents.uiRequest) UiRequest.fromJson(e.payload),
+  ];
+  UiRequest request(int index) => asked()[index];
+  bool requests(EventEnvelope e, int count) =>
+      e.event == ConduitEvents.uiRequest && asked().length >= count;
+  Future<void> settled(String requestId) => hears(
+    (e) =>
+        e.event == ConduitEvents.uiSettled &&
+        e.payload['requestId'] == requestId,
+  );
+
+  test('an answer refused while Hermes\'s connection changes is asked '
+      'again, and the next answer reaches the gateway', () async {
     // The gateway restored, on reopening the chat, the approval its agent
     // still waits on.
     runtime.container.read(chatMessagesProvider.notifier).setMessages(
@@ -176,6 +208,341 @@ void main() {
     check(answer.$2['id']).equals('approval-1');
     check((answer.$2['result'] as Map)['choice']).equals('once');
   });
+
+  group('a question', () {
+    /// The app's answer, waiting on [decision] (Hermes's `hermesDecision`
+    /// metadata, as the run transport writes it).
+    ChatMessage waitingOn(
+      Map<String, Object?> decision, {
+      Map<String, Object?> also = const <String, Object?>{},
+    }) => ChatMessage(
+      id: 'answer-1',
+      role: 'assistant',
+      content: 'Before I tidy the shed:',
+      timestamp: now,
+      metadata: <String, dynamic>{
+        'transport': kHermesTransport,
+        'hermesSessionId': 'stored-1',
+        ...also,
+        kHermesDecisionMeta: <String, Object?>{
+          'requestId': 'srq-1',
+          'runtimeId': 'rt-stored-1',
+          'storedSessionId': 'stored-1',
+          'state': 'pending',
+          // Hermes waits on its own clock, not the test's.
+          'expiresAt': DateTime.now()
+              .toUtc()
+              .add(const Duration(minutes: 5))
+              .toIso8601String(),
+          ...decision,
+        },
+      },
+    );
+
+    void show(ChatMessage message) => runtime.container
+        .read(chatMessagesProvider.notifier)
+        .setMessages(<ChatMessage>[message]);
+
+    /// The app shows [message]'s question, and the page subscribes.
+    Future<UiRequest> askedOf(ChatMessage message) async {
+      show(message);
+      subscribeWindow(events, turns, 'window', <String>[chat.id]);
+      await pumpEventQueue();
+      check(asked()).length.equals(1);
+      return asked().single;
+    }
+
+    List<Map<String, dynamic>> answersSent() => <Map<String, dynamic>>[
+      for (final (method, params) in gateway.calls)
+        if (method == 'request.answer') params,
+    ];
+
+    String? stateOf() =>
+        (runtime.container
+                    .read(chatMessagesProvider)
+                    .single
+                    .metadata![kHermesDecisionMeta]
+                as Map)['state']
+            as String?;
+
+    for (final (name, decision, kind, code, answer, result) in [
+      (
+        'sudo password',
+        <String, Object?>{
+          'kind': 'sudo',
+          'prompt': 'Password for the demo box',
+        },
+        UiRequestKind.hermesSudo,
+        'hermes.sudo',
+        const HermesDecisionAnswer(requestId: '', value: 'demo-pass-41'),
+        <String, Object?>{'value': 'demo-pass-41'},
+      ),
+      (
+        'secret',
+        <String, Object?>{
+          'kind': 'secret',
+          'prompt': 'Enter your Demo Weather API key',
+        },
+        UiRequestKind.hermesSecret,
+        'hermes.secret',
+        const HermesDecisionAnswer(requestId: '', value: 'demo-secret-7f'),
+        <String, Object?>{'value': 'demo-secret-7f'},
+      ),
+      // Skip, as the Mac's card skips: an empty value, which Hermes reads
+      // as none given.
+      (
+        'secret, skipped',
+        <String, Object?>{
+          'kind': 'secret',
+          'prompt': 'Enter your Demo Weather API key',
+        },
+        UiRequestKind.hermesSecret,
+        'hermes.secret',
+        const HermesDecisionAnswer(requestId: '', value: ''),
+        <String, Object?>{'value': ''},
+      ),
+      (
+        'reply',
+        <String, Object?>{
+          'kind': 'clarification',
+          'prompt': 'Which shelf first?',
+          'choices': <String>['Top', 'Bottom'],
+        },
+        UiRequestKind.hermesClarify,
+        'hermes.clarify',
+        const HermesDecisionAnswer(
+          requestId: '',
+          answers: <HermesClarifyAnswer>[
+            HermesClarifyAnswer(questionId: 'q0', answer: 'Top'),
+          ],
+        ),
+        <String, Object?>{
+          'answers': <String, Object?>{'q0': 'Top'},
+          'outcome': 'submitted',
+        },
+      ),
+      (
+        'clarify form',
+        <String, Object?>{
+          'kind': 'clarification',
+          'questions': <Object>[
+            <String, Object>{
+              'qid': 'q1',
+              'question': 'Which pots?',
+              'choices': <String>['Clay', 'Plastic'],
+              'multi_select': true,
+            },
+            <String, Object>{'qid': 'q2', 'question': 'Which paint?'},
+          ],
+        },
+        UiRequestKind.hermesClarify,
+        'hermes.clarify',
+        const HermesDecisionAnswer(
+          requestId: '',
+          answers: <HermesClarifyAnswer>[
+            HermesClarifyAnswer(questionId: 'q1', answer: '["Clay"]'),
+            HermesClarifyAnswer(questionId: 'q2'),
+          ],
+        ),
+        <String, Object?>{
+          'answers': <String, Object?>{'q1': '["Clay"]', 'q2': null},
+          'outcome': 'submitted',
+        },
+      ),
+    ]) {
+      test('a $name waiting in the app\'s chat is put to the page naming '
+          'it, with no default, and the page\'s answer reaches Hermes '
+          'through the app', () async {
+        final put = await askedOf(waitingOn(decision));
+        check(put)
+          ..has((r) => r.kind, 'kind').equals(kind)
+          ..has((r) => r.messageCode, 'code').equals(code)
+          ..has((r) => r.detail['chatId'], 'chatId').equals(chat.id)
+          ..has((r) => r.defaultChoice, 'default').equals('none')
+          ..has((r) => r.timeoutMs, 'timeout').isNotNull().isLessOrEqual(
+            const Duration(minutes: 5).inMilliseconds,
+          );
+        if (kind == UiRequestKind.hermesClarify) {
+          check(put.detail['questions']).isA<List<Object?>>().isNotEmpty();
+        }
+
+        final took = await cards.answer(
+          answer.copyWith(requestId: put.requestId),
+        );
+        check(took.status).equals(HermesDecisionStatus.answered);
+        await settled(put.requestId);
+        check(answersSent()).length.equals(1);
+        check(answersSent().single['id']).equals('srq-1');
+        check(answersSent().single['result'])
+            .isA<Map<Object?, Object?>>()
+            .deepEquals(result);
+        // The app's own card goes with it.
+        check(stateOf()).equals('resolved');
+      });
+    }
+
+    test('an MCP set-up waiting in the app\'s chat is put to the page as a '
+        'Hermes decision naming it', () async {
+      final put = await askedOf(
+        waitingOn(<String, Object?>{
+          'kind': 'mcpSetup',
+          'mcpServer': 'Demo Notes',
+          'mcpAction': 'Connect',
+        }),
+      );
+      check(put)
+        ..has((r) => r.kind, 'kind').equals(UiRequestKind.hermesDecision)
+        ..has((r) => r.messageCode, 'code').equals('hermes.mcpSetup')
+        ..has((r) => r.messageArgs['server'], 'server').equals('Demo Notes')
+        ..has((r) => r.detail['chatId'], 'chatId').equals(chat.id)
+        ..has((r) => r.defaultChoice, 'default').equals('none');
+    });
+
+    test('nothing answers it: the page going leaves it waiting, and the app '
+        'leaving the chat takes it back unanswered', () async {
+      final put = await askedOf(
+        waitingOn(<String, Object?>{'kind': 'sudo', 'prompt': 'Password'}),
+      );
+
+      events.detach('window');
+      ui.onWindowsChanged();
+      await pumpEventQueue();
+      check(ui.pending.map((r) => r.requestId)).contains(put.requestId);
+
+      events.attach('window', heard.add);
+      runtime.container.read(activeConversationProvider.notifier).set(null);
+      await settled(put.requestId);
+      check(ui.pending).isEmpty();
+      // An answer that comes after is not sent.
+      final late = await cards.answer(
+        HermesDecisionAnswer(requestId: put.requestId, value: 'too-late'),
+      );
+      check(late.status).not((it) => it.equals(HermesDecisionStatus.answered));
+      check(answersSent()).isEmpty();
+    });
+
+    test('answered on the app\'s own card, its request goes', () async {
+      final message = waitingOn(<String, Object?>{
+        'kind': 'secret',
+        'prompt': 'Enter your Demo Weather API key',
+      });
+      final put = await askedOf(message);
+
+      final outcome = await answerHermesDecision(
+        runtime.container,
+        pendingHermesDecisionOf(message)!,
+        ownerConversationId: chat.id,
+        value: 'demo-secret-7f',
+      );
+      check(outcome.name).equals('answered');
+
+      await settled(put.requestId);
+      check(ui.pending).isEmpty();
+      check(answersSent()).length.equals(1);
+    });
+
+    test('asked again under new ids (a resumed session), it keeps its '
+        'request, and the answer goes to the question as asked now', () async {
+      final first = waitingOn(<String, Object?>{
+        'kind': 'secret',
+        'prompt': 'Enter your Demo Weather API key',
+      });
+      final put = await askedOf(first);
+
+      show(
+        waitingOn(<String, Object?>{
+          'kind': 'secret',
+          'prompt': 'Enter your Demo Weather API key',
+          'requestId': 'srq-2',
+          'runtimeId': 'rt-2',
+        }),
+      );
+      await pumpEventQueue();
+      check(asked()).length.equals(1);
+      check(ui.pending.map((r) => r.requestId))
+          .deepEquals(<String>[put.requestId]);
+
+      final took = await cards.answer(
+        HermesDecisionAnswer(requestId: put.requestId, value: 'demo-secret-7f'),
+      );
+      check(took.status).equals(HermesDecisionStatus.answered);
+      check(answersSent().single['id']).equals('srq-2');
+    });
+
+    test('an approval on the same answer shows first, as on the app\'s '
+        'card; the question follows once it is answered', () async {
+      final put = await askedOf(
+        waitingOn(
+          <String, Object?>{'kind': 'sudo', 'prompt': 'Password'},
+          also: <String, Object?>{
+            'restoredDesktopDecision': true,
+            kHermesApprovalMeta: <String, dynamic>{
+              'approvalId': 'approval-1',
+              'runId': 'run-1',
+              'state': 'pending',
+              'storedSessionId': 'stored-1',
+              'summary': 'rm -r shed/old',
+              'choices': <String>['once', 'deny'],
+            },
+          },
+        ),
+      );
+      check(put.messageCode).equals('hermes.approval');
+
+      ui.respond(UiResponse(requestId: put.requestId, choice: 'once'));
+      await hears((e) => requests(e, 2));
+      check(request(1).messageCode).equals('hermes.sudo');
+    });
+
+    test('a password or secret goes only into the answer: never a log, an '
+        'event, a request put again, or anything saved', () async {
+      const secret = 'demo-secret-7f';
+      final records = <String>[];
+      DebugLogger.sink = _Records(records);
+      addTearDown(() => DebugLogger.sink = const NullLogSink());
+      final put = await askedOf(
+        waitingOn(<String, Object?>{
+          'kind': 'secret',
+          'prompt': 'Enter your Demo Weather API key',
+        }),
+      );
+
+      // Hermes refuses the first answer; the page sends it again.
+      gateway.answers['request.answer'] = (_) =>
+          const FakeRpcRefusal(5000, 'Not now');
+      final failed = await cards.answer(
+        HermesDecisionAnswer(requestId: put.requestId, value: secret),
+      );
+      check(failed.status).equals(HermesDecisionStatus.failed);
+      // A page subscribing meanwhile is sent the request again.
+      subscribeWindow(events, turns, 'window', <String>[chat.id]);
+      await pumpEventQueue();
+      gateway.answers.remove('request.answer');
+      final took = await cards.answer(
+        HermesDecisionAnswer(requestId: put.requestId, value: secret),
+      );
+      check(took.status).equals(HermesDecisionStatus.answered);
+      await settled(put.requestId);
+      await pumpEventQueue();
+
+      check(answersSent()).length.equals(2);
+      check(records.where((r) => r.contains(secret))).isEmpty();
+      check(
+        heard
+            .map((e) => jsonEncode(e.payload))
+            .where((p) => p.contains(secret)),
+      ).isEmpty();
+      check(jsonEncode(runtime.container.read(chatMessagesProvider)))
+          .not((it) => it.contains(secret));
+      await runtime.dispose();
+      final saved = <String>[
+        for (final file in temporary.listSync(recursive: true))
+          if (file is File && file.readAsBytesSync().containsText(secret))
+            file.path,
+      ];
+      check(saved).isEmpty();
+    });
+  });
 }
 
 /// A Desktop Gateway connection whose settings are being changed while
@@ -193,4 +560,28 @@ final class _ChangingConfig extends HermesConfigController {
   @override
   int? captureSessionActionAdmission() =>
       changing ? null : super.captureSessionActionAdmission();
+}
+
+/// Every log record, as its message and error text.
+final class _Records implements LogSink {
+  _Records(this.records);
+
+  final List<String> records;
+
+  @override
+  bool get isVerbose => true;
+
+  @override
+  void write(
+    LogLevel level,
+    String message, {
+    String? scope,
+    Object? error,
+    StackTrace? stackTrace,
+  }) => records.add('$message $error');
+}
+
+extension on List<int> {
+  bool containsText(String text) =>
+      latin1.decode(this, allowInvalid: true).contains(text);
 }
