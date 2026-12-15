@@ -31,6 +31,17 @@
     private let progress = UILabel()
     private let prompt = UILabel()
     private let body = UIStackView()
+    /// What the question holds (a form's questions, the secure field), in
+    /// the window's body; the title, prompt and hint join it there when the
+    /// room is short ([hold]).
+    private let content = UIStackView()
+    /// The title, prompt and hint are in the window, scrolling with what
+    /// the question holds: the room above the message box is too short to
+    /// show them and the question's first part whole.
+    private var inWindow = false
+    /// What the window's start was last set for: set again only when one of
+    /// these changes, so the person's own scrolling stays.
+    private var startedFor: (inWindow: Bool, height: CGFloat, requestId: String)?
     private let scrollWindow = PromptWindow()
     private let hint = UILabel()
     private let problem = UILabel()
@@ -97,8 +108,11 @@
       headerRow.alignment = .firstBaseline
       headerRow.spacing = 8
       body.axis = .vertical
-      body.spacing = 8
+      body.spacing = 4
       body.translatesAutoresizingMaskIntoConstraints = false
+      content.axis = .vertical
+      content.spacing = 8
+      body.addArrangedSubview(content)
       scrollWindow.addSubview(body)
       // The keyboard can resize the page's stack without this view's own
       // layout running: the window says when its height changes.
@@ -164,13 +178,19 @@
       if sent { secure.text = "" }
       shown = (question, deciding, sent ? false : failed, sent)
       self.strings = strings
-      title.text =
+      let heading =
         switch question.kind {
         case .clarify: strings.hermesClarificationTitle
         case .sudo: strings.hermesSudoTitle
         case .secret: strings.hermesSecretTitle
         case .mcpSetup: strings.hermesMcpSetupTitle
         }
+      // Wrapped between words, never hyphenated.
+      let unbroken = NSMutableParagraphStyle()
+      unbroken.hyphenationFactor = 0
+      unbroken.usesDefaultHyphenation = false
+      title.attributedText = NSAttributedString(string: heading, attributes: [.paragraphStyle: unbroken])
+      title.accessibilityLabel = heading
       var words = question.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
       if case .mcpSetup(let server, let action) = question.kind {
         let line = [action, server].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
@@ -224,13 +244,14 @@
       }
       builtFor = (shown.question.requestId, strings.localization)
       endTyping()
-      body.arrangedSubviews.forEach { $0.removeFromSuperview() }
+      content.arrangedSubviews.forEach { $0.removeFromSuperview() }
       controls = [:]
+      startedFor = nil
       switch shown.question.kind {
       case .clarify(let questions):
-        for question in questions { body.addArrangedSubview(section(question, strings: strings)) }
+        for question in questions { content.addArrangedSubview(section(question, strings: strings)) }
       case .sudo, .secret:
-        body.addArrangedSubview(secure)
+        content.addArrangedSubview(secure)
       case .mcpSetup:
         break
       }
@@ -507,6 +528,19 @@
     override func layoutSubviews() {
       super.layoutSubviews()
       guard scrollWindow.bounds.width > 0 else { return }
+      // The title and the progress side by side while both fit on one line
+      // each; else the progress goes under the title, whole.
+      let width = column.bounds.width
+      let side =
+        progress.isHidden
+        || ((title.attributedText?.string ?? "") as NSString).size(withAttributes: [.font: title.font as Any]).width
+          .rounded(.up) + headerRow.spacing + progress.intrinsicContentSize.width <= width
+      let axis: NSLayoutConstraint.Axis = side ? .horizontal : .vertical
+      if headerRow.axis != axis {
+        headerRow.axis = axis
+        headerRow.alignment = side ? .firstBaseline : .leading
+        super.layoutSubviews()
+      }
       // As tall as what it holds, as laid out (a wrapped choice measures
       // true only then), and at least two lines of it when the page has no
       // more room above the message box.
@@ -519,16 +553,73 @@
         windowAtLeast.constant = least
         super.layoutSubviews()
         scrollWindow.layoutIfNeeded()
+        body.layoutIfNeeded()
+      }
+      // The question's first part must show whole: the secure field, or a
+      // form's first question with its first choice (or its field). When
+      // the window cannot hold it below the title, prompt and hint, those
+      // scroll in the window with it; back above it once there is room.
+      let window = scrollWindow.bounds.height
+      let must = mustShow()
+      let outside = [headerRow, prompt, hint].filter { !$0.isHidden }
+        .reduce(CGFloat(0)) { $0 + $1.bounds.height + column.spacing }
+      let wanted = inWindow ? window + 0.5 < outside + must.height : window + 0.5 < must.height
+      if wanted != inWindow {
+        hold(inWindow: wanted)
+        return
       }
       // The field being typed in stays in view as the window shrinks.
       if let editing, editing.isDescendant(of: body) {
         let frame = editing.convert(editing.bounds, to: body)
-        let window = scrollWindow.bounds.height
         let offset = scrollWindow.contentOffset.y
         if frame.maxY > offset + window || frame.minY < offset {
           scrollWindow.contentOffset.y = min(max(0, frame.maxY - window), max(0, fits - window))
         }
+        return
       }
+      // The window starts with the first part whole, from its top when even
+      // it does not fit; set when the window's height, the tier or the
+      // request changes, so a person's own scrolling otherwise stays.
+      guard let requestId = shown?.question.requestId else { return }
+      let now = (inWindow: inWindow, height: window, requestId: requestId)
+      guard
+        startedFor.map({ $0.inWindow != now.inWindow || $0.height != now.height || $0.requestId != now.requestId })
+          ?? true
+      else { return }
+      startedFor = now
+      let start = must.maxY > window ? min(must.minY, must.maxY - window) : 0
+      scrollWindow.contentOffset.y = min(max(0, start), max(0, fits - window))
+    }
+
+    /// Where the question's first part is in the window's body: the secure
+    /// field, or a form's first open question with its first choice or field.
+    private func mustShow() -> CGRect {
+      var parts: [UIView] = []
+      if !secure.isHidden, secure.isDescendant(of: content) {
+        parts = [secure]
+      } else if let first = content.arrangedSubviews.first as? UIStackView {
+        parts = Array(first.arrangedSubviews.prefix(2))
+      }
+      let frames = parts.map { $0.convert($0.bounds, to: body) }
+      guard let top = frames.map(\.minY).min(), let bottom = frames.map(\.maxY).max() else { return .zero }
+      return CGRect(x: 0, y: top, width: body.bounds.width, height: bottom - top)
+    }
+
+    /// Puts the title, prompt and hint above the window, or in it.
+    private func hold(inWindow: Bool) {
+      self.inWindow = inWindow
+      startedFor = nil
+      for view in [headerRow, prompt, hint] { view.removeFromSuperview() }
+      if inWindow {
+        body.insertArrangedSubview(headerRow, at: 0)
+        body.insertArrangedSubview(prompt, at: 1)
+        body.addArrangedSubview(hint)
+      } else {
+        column.insertArrangedSubview(headerRow, at: 0)
+        column.insertArrangedSubview(prompt, at: 1)
+        column.insertArrangedSubview(hint, at: 3)
+      }
+      setNeedsLayout()
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
