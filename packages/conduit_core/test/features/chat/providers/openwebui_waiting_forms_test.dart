@@ -704,6 +704,141 @@ void main() {
             .deepEquals(['chat-a']);
       });
     });
+
+    test('a kept form sent again through its own chat\'s answer, while '
+        'another chat\'s prompt is live, waits behind it as one sent any '
+        'other way does; a form no chat keeps is cancelled as before', () {
+      fakeAsync((time) {
+        final first = signedIn(time);
+        final second = signedIn(time);
+        final c = container(socket: first.service);
+        final notifier = c.read(openWebUiLivePromptProvider.notifier);
+        notifier.handleSocketRequest(
+          conversationId: 'chat-a',
+          type: 'request:elicitation',
+          data: _form('i-a'),
+          acknowledge: (_) {},
+          socket: first.service,
+        );
+        first.answerLast(true);
+        final deadline = c.read(openWebUiLivePromptProvider)!.expiresAt;
+        // A's connection goes: A waits to be sent again.
+        first.service.dispose();
+        time.flushMicrotasks();
+        check(c.read(openWebUiLivePromptProvider)?.reconnecting).equals(true);
+        final overB = <Object?>[];
+        notifier.handleSocketRequest(
+          conversationId: 'chat-b',
+          type: 'confirmation',
+          data: const {'title': 'Empty the bin?'},
+          acknowledge: overB.add,
+          socket: second.service,
+        );
+
+        // Open WebUI sends A again through A's own answer, which is not the
+        // chat open.
+        final overA = <Object?>[];
+        notifier.takeFromStream(
+          owned: false,
+          conversationId: 'chat-a',
+          type: 'request:elicitation',
+          data: _form('i-a'),
+          acknowledge: overA.add,
+          socket: second.service,
+        );
+        final overC = <Object?>[];
+        notifier.takeFromStream(
+          owned: false,
+          conversationId: 'chat-c',
+          type: 'request:elicitation',
+          data: _form('i-c'),
+          acknowledge: overC.add,
+          socket: second.service,
+        );
+        time.flushMicrotasks();
+        check(c.read(openWebUiLivePromptProvider)?.conversationId)
+            .equals('chat-b');
+        check(overB).isEmpty();
+        check(overA).isEmpty();
+        check(overC).deepEquals([
+          {'action': 'cancel'},
+        ]);
+
+        notifier.decide(
+          c.read(openWebUiLivePromptProvider)!.prompt.identity,
+          true,
+        );
+        time.flushMicrotasks();
+        final back = c.read(openWebUiLivePromptProvider)!;
+        check(back.conversationId).equals('chat-a');
+        check(back.reconnecting).isFalse();
+        check(back.expiresAt).equals(deadline);
+        notifier.respondElicitation(back.prompt.identity, const {
+          'action': 'decline',
+        });
+        check(overA).deepEquals([
+          {'action': 'decline'},
+        ]);
+      });
+    });
+
+    test('a kept chat\'s form sent again through the open chat\'s own '
+        'answer takes the live place, and another chat\'s kept form waits '
+        'behind it', () {
+      fakeAsync((time) {
+        final socket = signedIn(time);
+        final c = container(socket: socket.service);
+        final notifier = c.read(openWebUiLivePromptProvider.notifier);
+        // A form waited in A when the person left it; B's form is live.
+        final overA1 = <Object?>[];
+        notifier.handleSocketRequest(
+          conversationId: 'chat-a',
+          type: 'request:elicitation',
+          data: _form('i-a'),
+          acknowledge: overA1.add,
+          socket: socket.service,
+        );
+        socket.answerLast(true);
+        final overB = <Object?>[];
+        notifier.handleSocketRequest(
+          conversationId: 'chat-b',
+          type: 'request:elicitation',
+          data: _form('i-b'),
+          acknowledge: overB.add,
+          socket: socket.service,
+        );
+        socket.answerLast(true);
+        check(c.read(openWebUiLivePromptProvider)?.conversationId)
+            .equals('chat-b');
+
+        // The person opens A, and its answer brings A's form again.
+        final overA = <Object?>[];
+        notifier.takeFromStream(
+          owned: true,
+          conversationId: 'chat-a',
+          type: 'request:elicitation',
+          data: _form('i-a'),
+          acknowledge: overA.add,
+          socket: socket.service,
+        );
+        time.flushMicrotasks();
+        check(c.read(openWebUiLivePromptProvider)?.conversationId)
+            .equals('chat-a');
+        check(overB).isEmpty();
+
+        notifier.respondElicitation(
+          c.read(openWebUiLivePromptProvider)!.prompt.identity,
+          const {'action': 'decline'},
+        );
+        time.flushMicrotasks();
+        check(overA).deepEquals([
+          {'action': 'decline'},
+        ]);
+        check(c.read(openWebUiLivePromptProvider)?.conversationId)
+            .equals('chat-b');
+        check(overB).isEmpty();
+      });
+    });
   });
 
   test('another account lets every waiting form go', () {

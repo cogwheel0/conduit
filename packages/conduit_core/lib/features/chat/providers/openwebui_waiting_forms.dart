@@ -291,12 +291,7 @@ class OpenWebUiWaitingForms extends Notifier<Map<String, DateTime>> {
     }
     final live = _live();
     if (live == null) return false;
-    // Another prompt holds the one live place: never replaced by a form
-    // sent again for a chat the person may not even have open.
-    if (live.holdsAnotherPrompt((data['data'] as Map)['interaction_id'])) {
-      park(chatId, Map<String, dynamic>.from(data['data'] as Map), ack, socket);
-      return true;
-    }
+    // Held, or waiting behind another chat's prompt: the live prompt decides.
     live.handleSocketRequest(
       conversationId: chatId,
       type: data['type'] as String,

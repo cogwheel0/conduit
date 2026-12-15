@@ -118,12 +118,15 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
     return null;
   }
 
+  /// [open]: it came through the answer of the chat the person has open,
+  /// which then takes the live place.
   void handleSocketRequest({
     required String conversationId,
     required String type,
     required Map<String, dynamic> data,
     required void Function(dynamic response) acknowledge,
     SocketService? socket,
+    bool open = false,
   }) {
     if (type == 'request:interaction:done') {
       final id = data['interaction_id'];
@@ -139,6 +142,11 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
         state?.prompt.kind == OpenWebUiComposerPromptKind.elicitation &&
         _interaction == resentId) {
       _resent(acknowledge, socket);
+      return;
+    }
+    if (type == 'request:elicitation' &&
+        !open &&
+        _waitBehind(conversationId, data, acknowledge, socket)) {
       return;
     }
     if (!_stepAsideFor(conversationId)) cancel();
@@ -273,7 +281,13 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       );
       return;
     }
-    if (!owned || conversationId == null || conversationId.isEmpty) {
+    // A form for a chat a form is kept in goes where any form for that chat
+    // goes, whichever chat is open (handleSocketRequest decides).
+    final kept =
+        type == 'request:elicitation' &&
+        conversationId != null &&
+        _keeps(conversationId);
+    if (!kept && (!owned || conversationId == null || conversationId.isEmpty)) {
       _safeAcknowledge(acknowledge, switch (type) {
         'confirmation' => false,
         'request:elicitation' => OpenWebUiElicitation.cancelled,
@@ -287,6 +301,7 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
       data: data,
       acknowledge: acknowledge,
       socket: socket,
+      open: owned,
     );
   }
 
@@ -336,15 +351,32 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
         held.prompt.kind == OpenWebUiComposerPromptKind.elicitation;
   }
 
-  /// Whether the one live prompt is anything but the form [interactionId]
-  /// names: a form sent again for another chat then waits behind it
-  /// ([OpenWebUiWaitingForms.park]).
-  bool holdsAnotherPrompt(Object? interactionId) {
+  /// Whether a form is kept in [chatId] ([OpenWebUiWaitingForms]): one Open
+  /// WebUI may send again, by whichever route.
+  bool _keeps(String chatId) =>
+      ref.read(openWebUiFormsRejoinProvider) &&
+      _waitingForms()?.deadlineFor(chatId) != null;
+
+  /// A form for a chat a form is kept in, while another chat's prompt holds
+  /// the one live place: it waits behind it ([OpenWebUiWaitingForms.park])
+  /// rather than replacing it, whether it came through the socket alone or
+  /// through a stream of a chat not open. Every route to the live place
+  /// passes here. (Through the open chat's own answer it takes the place,
+  /// and a kept form there steps aside: [_stepAsideFor].)
+  bool _waitBehind(
+    String conversationId,
+    Map<String, dynamic> data,
+    void Function(dynamic response) acknowledge,
+    SocketService? socket,
+  ) {
     final held = state;
-    return held != null &&
-        !(held.prompt.kind == OpenWebUiComposerPromptKind.elicitation &&
-            interactionId is String &&
-            _interaction == interactionId);
+    if (held == null ||
+        held.conversationId == conversationId ||
+        !_keeps(conversationId)) {
+      return false;
+    }
+    _waitingForms()!.park(conversationId, data, acknowledge, socket);
+    return true;
   }
 
   /// A form kept in another chat than [conversationId], whose prompt takes
