@@ -149,6 +149,15 @@ class OpenWebUiLivePromptNotifier extends Notifier<OpenWebUiLivePromptState?> {
         _waitBehind(conversationId, data, acknowledge, socket)) {
       return;
     }
+    // A form for a chat whose kept form Open WebUI has stopped waiting on,
+    // by any route: answered as expired, and never given a new deadline.
+    if (type == 'request:elicitation' &&
+        ref.read(openWebUiFormsRejoinProvider) &&
+        (_waitingForms()?.expired(conversationId) ?? false)) {
+      _safeAcknowledge(acknowledge, OpenWebUiElicitation.cancelled);
+      _waitingForms()?.forget(conversationId);
+      return;
+    }
     if (!_stepAsideFor(conversationId)) cancel();
     if (type == 'request:elicitation') {
       final elicitation = parseOpenWebUiElicitation(data);

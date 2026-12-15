@@ -936,6 +936,40 @@ void main() {
     });
   });
 
+  test('a kept form sent again after its deadline, before its record is '
+      'let go, is answered as expired and never given a new deadline', () {
+    fakeAsync((time) {
+      final deadline = DateTime.fromMillisecondsSinceEpoch(
+        clock.now().add(const Duration(seconds: 30)).millisecondsSinceEpoch,
+      );
+      prefs.setString(
+        PreferenceKeys.openWebUiWaitingForms,
+        jsonEncode({'chat-a': deadline.millisecondsSinceEpoch}),
+      );
+      final c = container();
+      c.read(openWebUiWaitingFormsProvider);
+      // One tick past the deadline, the record's own timer not run yet.
+      time.elapseBlocking(const Duration(seconds: 30, milliseconds: 1));
+
+      final overA = <Object?>[];
+      c
+          .read(openWebUiLivePromptProvider.notifier)
+          .takeFromStream(
+            owned: true,
+            conversationId: 'chat-a',
+            type: 'request:elicitation',
+            data: _form('i-a'),
+            acknowledge: overA.add,
+          );
+      check(overA).deepEquals([
+        {'action': 'cancel'},
+      ]);
+      check(c.read(openWebUiLivePromptProvider)).isNull();
+      check(c.read(openWebUiWaitingFormsProvider)).isEmpty();
+      check(prefs.getString(PreferenceKeys.openWebUiWaitingForms)).isNull();
+    });
+  });
+
   test('another account lets every waiting form go', () {
     fakeAsync((time) {
       final c = container();
