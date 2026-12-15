@@ -50,6 +50,15 @@ class OpenWebUiElicitationDraft {
     _set.add(name);
   }
 
+  /// The field let go as if never set: left out of what Submit sends (the
+  /// native card's date picker clears a date this way).
+  void clear(String name) {
+    _texts.remove(name);
+    _set.remove(name);
+    _booleans.remove(name);
+    _choices.remove(name);
+  }
+
   /// A Yes-or-No field's answer; null until one is picked.
   bool? boolean(String name) => _booleans[name];
 
