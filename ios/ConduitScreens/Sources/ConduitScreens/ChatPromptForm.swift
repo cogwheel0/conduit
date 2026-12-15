@@ -181,7 +181,9 @@ enum PromptFormTiers {
       heading.text = prompt.title.isEmpty ? strings.openWebUiElicitationTitle : prompt.title
       message.text = prompt.message
       message.isHidden = prompt.message.isEmpty
-      body.arrangedSubviews.forEach { $0.removeFromSuperview() }
+      // The heading and the words stay where the tier has them, in the
+      // window or above it; only the last form's content goes.
+      body.arrangedSubviews.filter { $0 !== heading && $0 !== message }.forEach { $0.removeFromSuperview() }
       blocks = []
       textFields = []
       rows = []
