@@ -901,10 +901,10 @@ jobs:
           desktop/packaging/linux/smoke.sh --update-feed feeds/linux --update-feed-port 8471
           dist/*.deb "$RUNNER_TEMP/conduit-smoke"
       # The AppImage: extracted (no FUSE needed), laid out and smoke-tested
-      # the same way, on the same feed (port 8472).
+      # the same way, on the same feed (the build bakes port 8471 in).
       - name: Smoke the AppImage
         run: >-
-          desktop/packaging/linux/smoke.sh --update-feed feeds/linux --update-feed-port 8472
+          desktop/packaging/linux/smoke.sh --update-feed feeds/linux --update-feed-port 8471
           --appimage dist/*.AppImage "$RUNNER_TEMP/conduit-smoke-appimage"
       - name: The .deb in clean Ubuntu 22.04 and Debian 12
         run: |

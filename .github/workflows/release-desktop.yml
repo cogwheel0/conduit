@@ -1012,7 +1012,7 @@ jobs:
           if [ "$DRY_RUN" = true ]; then
             mkdir -p feeds/linux
             cp release-files/appcast-linux.xml feeds/linux/
-            feed=(--update-feed feeds/linux --update-feed-port 8472)
+            feed=(--update-feed feeds/linux --update-feed-port 8471)
           fi
           desktop/packaging/linux/smoke.sh ${feed[@]+"${feed[@]}"} --appimage \
             "release-files/Conduit-${VERSION}-x86_64.AppImage" "$RUNNER_TEMP/conduit-smoke-appimage"
