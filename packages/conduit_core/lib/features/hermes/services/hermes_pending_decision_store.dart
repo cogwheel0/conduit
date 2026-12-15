@@ -427,6 +427,8 @@ final class HermesPendingDecisionStore {
               // profile, or the rebound decision answers under the connection.
               profile: record.profile,
               connectionId: record.connectionId,
+              approvalKind: record.approvalKind,
+              access: record.access,
             )
           : record;
       rebound.removeWhere(
