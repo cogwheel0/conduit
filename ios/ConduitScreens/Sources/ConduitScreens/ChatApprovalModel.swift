@@ -234,6 +234,15 @@ public final class ChatApprovalModel {
   /// The last answer the page sent to a LibreChat card, to put back if the
   /// services put that card again after a failed send.
   private var lastSent: (chatId: String, accounts: Int, card: String, again: LibreChatAgain)?
+  /// LibreChat answers that did not reach the services, by card (its chat,
+  /// account, kind, title and place): put back when that card comes again.
+  /// A session that ends takes the page's requests with it, and the
+  /// services put the same card again, under a new id, to the next one.
+  /// Kept until the card is answered or settles, or another account takes
+  /// charge.
+  private var tried: [String: LibreChatAgain] = [:]
+
+  private func triedKey(_ chatId: String, _ card: String) -> String { "\(accounts)\u{0}\(chatId)\u{0}\(card)" }
   /// Something shown changed.
   public var onChange: (() -> Void)?
 
@@ -430,6 +439,7 @@ public final class ChatApprovalModel {
         Methods.UiRespond.self, UiResponse(requestId: requestId, choice: choice, text: text))
       // Answered already (on Flutter's card, or by another window): it goes.
       if !result.accepted { drop(requestId) }
+      if result.accepted, let card { tried[triedKey(owned.chatId, card)] = nil }
       if result.accepted, let card {
         lastSent = (owned.chatId, owned.accounts, card, LibreChatAgain(choice: choice, text: text ?? ""))
       }
@@ -438,7 +448,7 @@ public final class ChatApprovalModel {
       return result.accepted && accounts == owned.accounts && current() == owned.chatId
     } catch {
       if self.owned == owned { failedFor = owned }
-      keepTried(requestId, LibreChatAgain(choice: choice, text: text ?? ""))
+      keepTried(requestId, card: card, LibreChatAgain(choice: choice, text: text ?? ""))
       return false
     }
   }
@@ -446,7 +456,7 @@ public final class ChatApprovalModel {
   /// A LibreChat answer that did not reach the services (the host's session
   /// down): kept on its card, which stays, so what was typed (an edit's
   /// JSON, a response, a question's words or picks) is there to send again.
-  private func keepTried(_ requestId: String, _ tried: LibreChatAgain) {
+  private func keepTried(_ requestId: String, card: String?, _ tried: LibreChatAgain) {
     guard !tried.text.isEmpty, let place = waiting.firstIndex(where: { $0.request.requestId == requestId }) else {
       return
     }
@@ -459,6 +469,7 @@ public final class ChatApprovalModel {
       waiting[place].request = .question(question)
     default: return
     }
+    if let card { self.tried[triedKey(waiting[place].request.chatId, card)] = tried }
   }
 
   /// Answers the question `requestId` shown when pressed: a form with
@@ -511,9 +522,15 @@ public final class ChatApprovalModel {
   }
 
   private func drop(_ requestId: String) {
+    let gone = waiting.first { $0.request.requestId == requestId }
     let before = waiting.count
     waiting.removeAll { $0.request.requestId == requestId }
     sentFor = sentFor.filter { $0.requestId != requestId }
+    // Settled (Stop, answered elsewhere, the chat left): what was tried for
+    // its card goes with it. A session that ends sends no ui.settled.
+    if let card = cards[requestId], let gone, gone.accounts == accounts {
+      tried[triedKey(gone.request.chatId, card)] = nil
+    }
     cards[requestId] = nil
     if waiting.count != before { onChange?() }
   }
@@ -522,7 +539,8 @@ public final class ChatApprovalModel {
     switch event {
     case .connected:
       // A new session sends the requests still waiting when the page
-      // subscribes.
+      // subscribes (a LibreChat card under a new id): what did not reach the
+      // services (`tried`) stays for them.
       waiting = []
       sentFor = []
       onChange?()
@@ -539,6 +557,7 @@ public final class ChatApprovalModel {
       waiting = []
       sentFor = []
       failedFor = nil
+      tried = [:]
       onChange?()
     case .event(_, .success(.uiRequest(let request))):
       guard
@@ -564,15 +583,24 @@ public final class ChatApprovalModel {
     let card = [String(describing: request.kind), request.messageArgs["title"] ?? "", request.messageArgs["progress"] ?? ""]
       .joined(separator: "\u{0}")
     cards[request.requestId] = card
-    guard request.detail["failed"] == .bool(true), let last = lastSent, last.chatId == shown.chatId,
+    let again: LibreChatAgain
+    if let kept = tried[triedKey(shown.chatId, card)] {
+      // The same card again (a new session): what did not reach the
+      // services comes back with it.
+      again = kept
+    } else if request.detail["failed"] == .bool(true), let last = lastSent, last.chatId == shown.chatId,
       last.accounts == accounts, last.card == card
-    else { return shown }
+    {
+      again = last.again
+    } else {
+      return shown
+    }
     switch shown {
     case .libreChatTool(var tool) where tool.again == nil:
-      tool.again = last.again
+      tool.again = again
       return .libreChatTool(tool)
     case .question(var question) where question.libreChat != nil && question.libreChat?.again == nil:
-      question.libreChat?.again = last.again
+      question.libreChat?.again = again
       return .question(question)
     default: return shown
     }

@@ -208,6 +208,52 @@ final class ChatApprovalLibreChatTests: XCTestCase {
     XCTAssertEqual(model.question?.libreChat?.again, Again(choice: "options", text: "[1]"))
   }
 
+  private func newSession() {
+    host.emit(
+      .connected(
+        HandshakeResponse(
+          protocolVersion: protocolVersion, daemonVersion: "0.0.0", sessionId: "s",
+          capabilities: Capabilities(),
+          paths: DaemonPaths(userData: "", database: "", cache: "", logs: "", staging: ""), platform: "ios")))
+  }
+
+  /// The session ends while the answer cannot be sent. The services settle
+  /// the request with it and put the same card again, under a new id, to the
+  /// next session: what was typed comes back with it. Not once the card
+  /// settled for real, and not under another account.
+  func testWhatWasTypedComesBackWithTheSameCardAfterANewSession() async {
+    host.send(.accountsChanged(AccountsChanged(activeAccountId: "a")), named: "accounts.changed")
+    host.fail(Methods.UiRespond.self, .daemonUnavailable)
+    tool("t-1", progress: "1/2")
+    _ = await model.decide("t-1", "edit", text: #"{"harbour":"Gull Haven"}"#)
+    newSession()
+    XCTAssertNil(model.libreChatTool, "the page is sent what still waits")
+    tool("t-1b", progress: "1/2")
+    XCTAssertEqual(model.libreChatTool?.again, Again(choice: "edit", text: #"{"harbour":"Gull Haven"}"#))
+    XCTAssertEqual(model.libreChatTool?.requestId, "t-1b", "the new request")
+    // Another card of the pause does not take it.
+    newSession()
+    tool("t-2", progress: "2/2")
+    XCTAssertNil(model.libreChatTool?.again)
+    // Settled (Stop): it goes with the card.
+    settled("t-2")
+    tool("t-1c", progress: "1/2")
+    XCTAssertNotNil(model.libreChatTool?.again, "still the card's, until it settles")
+    settled("t-1c")
+    tool("t-1d", progress: "1/2")
+    XCTAssertNil(model.libreChatTool?.again, "settled: what was typed for it went with it")
+    settled("t-1d")
+
+    question("q-1")
+    _ = await model.answerLibreChat("q-1", places: [], words: "Fern Cove")
+    newSession()
+    question("q-1b")
+    XCTAssertEqual(model.question?.libreChat?.again, Again(choice: "answer", text: "Fern Cove"))
+    host.send(.accountsChanged(AccountsChanged(activeAccountId: "b")), named: "accounts.changed")
+    question("q-1c")
+    XCTAssertNil(model.question?.libreChat?.again, "another account in charge")
+  }
+
   func testOneAnswerIsOutAtATimeAcrossKinds() async {
     tool("t-1")
     host.hold(Methods.UiRespond.self)
