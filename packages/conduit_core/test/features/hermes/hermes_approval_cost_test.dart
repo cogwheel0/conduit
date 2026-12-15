@@ -270,7 +270,11 @@ void main() {
           ('network', 'updates.example', null),
         ),
         (
-          {'kind': 'network', 'host': 'tides.example', 'label': 'tides.example'},
+          {
+            'kind': 'network',
+            'host': 'tides.example',
+            'label': 'tides.example',
+          },
           'tides.example',
           ('network', 'tides.example', null),
         ),
@@ -639,11 +643,33 @@ void main() {
           'Reads [REDACTED] files.',
           '[[REDACTED]]',
         ),
+        // The contract's `kind` selects the card (server_requests.py), as
+        // Hermes Desktop's card does: a folder approval it stays. Its
+        // command is neither dropped nor shown as sent.
+        (
+          {
+            'kind': 'access',
+            'path': '/srv/demo-notes',
+            'command': 'echo tok-SYNTHETIC1234',
+            'risk': 'Hermes could change these files.',
+          },
+          const ['tok-SYNTHETIC1234'],
+          'echo [REDACTED]',
+          'tok-SYNTHETIC1234',
+        ),
       ]) {
-        final summary = cardOf(payload, secrets: secrets)['summary'] as String;
+        final card = cardOf(payload, secrets: secrets);
+        check(
+          because: '$payload',
+          card['approvalKind'],
+        ).equals(payload['kind']);
+        final summary = card['summary'] as String;
         check(because: '$payload', summary)
           ..contains(shown)
           ..not((it) => it.contains(hidden));
+        if (payload['path'] case final String path) {
+          check(because: '$payload', summary).startsWith('$path\n\n');
+        }
       }
     });
 
@@ -965,26 +991,6 @@ void main() {
         ].join('\n'),
         failures,
       ).isEmpty();
-    });
-
-    // The contract's `kind` selects the card (server_requests.py), as
-    // Hermes Desktop's card does: a folder approval it stays. Its command is
-    // neither dropped nor shown as sent.
-    test('shows a command a folder approval also carries, sanitized', () {
-      final card = cardOf(
-        {
-          'kind': 'access',
-          'path': '/srv/demo-notes',
-          'command': 'echo tok-SYNTHETIC1234',
-          'risk': 'Hermes could change these files.',
-        },
-        secrets: const ['tok-SYNTHETIC1234'],
-      );
-      check(card['approvalKind']).equals('access');
-      check(card['summary'] as String)
-        ..startsWith('/srv/demo-notes\n\n')
-        ..contains('echo [REDACTED]')
-        ..not((it) => it.contains('tok-SYNTHETIC1234'));
     });
   });
 }
